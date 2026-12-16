@@ -1,8 +1,10 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { useInRouterContext } from "react-router-dom";
 import { Inbox as InboxTray } from "lucide-react";
 import { SEGMENT_ICON_STROKE, ShellTouchReach } from "@/components/shell/corner-segments";
 import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
 import { InboxPhoneSheet } from "@/components/inbox-unified/InboxSurfaces";
+import { useInboxPageToList } from "@/components/inbox-unified/inbox-back";
 import { openInbox } from "@/lib/inbox/inbox-open";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -66,11 +68,20 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   const phone = useIsMobile();
   // Outside the layout's Inbox provider (a gallery, a test of the corner) the icon still draws, with no count.
   const sources = useInboxSourcesOptional();
+  // Outside a router (a gallery) there is no page to go back on.
+  const routed = useInRouterContext();
   const alarms = phone ? (status?.alarms ?? 0) : 0;
   const count = (sources?.needsYouCount ?? 0) + alarms;
   const shouldFlash = Boolean(sources?.flash) || (alarms > 0 && Boolean(status?.animate));
   const flashKey = `${sources?.flashKey ?? 0}-${alarms > 0 ? (status?.attentionKey ?? "") : ""}`;
   const trigger = <TrayButton count={count} shouldFlash={shouldFlash} flashKey={flashKey} />;
   if (phone && sources) return <InboxPhoneSheet trigger={trigger} status={status} />;
-  return <TrayButton count={count} shouldFlash={shouldFlash} flashKey={flashKey} onClick={() => openInbox()} />;
+  const tray = { count, shouldFlash, flashKey };
+  return routed ? <RoutedTray {...tray} /> : <TrayButton {...tray} onClick={() => openInbox()} />;
+}
+
+/** With an entry open on the Inbox page, the icon goes back to the page's list; anywhere else it opens the panel. */
+function RoutedTray(props: { count: number; shouldFlash: boolean; flashKey: string }) {
+  const toPageList = useInboxPageToList();
+  return <TrayButton {...props} onClick={() => (toPageList ? toPageList() : openInbox())} />;
 }
