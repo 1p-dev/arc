@@ -145,6 +145,7 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
     candidate: string;
     reason?: string;
     canBill?: boolean;
+    retryAt?: number;
     required?: number;
     candidateContextWindow?: number;
     message: string;

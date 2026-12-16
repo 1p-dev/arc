@@ -335,6 +335,14 @@ export type HarnessDefinition = {
      */
     version?: string;
     /**
+     * The oldest version of its CLI that works with what Arc gives it, where one already installed may be older than
+     * that. `harness_setup` reads the found CLI's version from its own package's `package.json` (never by running it)
+     * and says not ready below it (`agents/harnesses/setup-readiness.ts`); a version it cannot read passes with a note.
+     */
+    minVersion?: string;
+    /** The oldest Node the pinned `version` runs on (its package's `engines.node`), named in that not-ready answer. */
+    node?: string;
+    /**
      * For a harness set up by hand on the computer it runs on: its maker's pinned build for each platform, as its
      * maker's release manifest lists it (`manifest`, with `<platform>` in it), for the setup skill and the person to
      * check a download against. Documentation only: Arc downloads none of them.

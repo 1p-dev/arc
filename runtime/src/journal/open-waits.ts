@@ -67,16 +67,17 @@ export function readOpenWaits(
     if (row.task_id === null) {
       continue;
     }
+    // Check task-latest before recording `seen`: a newer entry whose clock stepped back
+    // must not be shadowed by an older row that sorted ahead on `at DESC`.
+    if (latestOf(row.task_id, row.project)?.id !== row.id) {
+      continue;
+    }
     const key = JSON.stringify([row.task_id, row.project]);
     if (seen.has(key)) {
       continue;
     }
     seen.add(key);
     if (row.status !== "waiting" && row.status !== "blocked") {
-      continue;
-    }
-    // Still the task's latest, by anyone: a later entry moved it on, or closed it.
-    if (latestOf(row.task_id, row.project)?.id !== row.id) {
       continue;
     }
     open.push({
@@ -162,6 +163,69 @@ export function markOpenWaitsEscalated(
   }
 }
 
+/**
+ * Subset of `entryIds` that still exist as non-runtime `waiting` or `blocked`
+ * rows and are still their task's latest entry under `task-status.ts` (by any
+ * writer, per project). Uses one primary-key lookup per id plus one probe of
+ * `idx_journal_entries_task` per distinct task.
+ */
+export function filterStillLatestOpenWaitEntryIds(db: DatabaseSync, entryIds: readonly number[]): number[] {
+  if (entryIds.length === 0) {
+    return [];
+  }
+  const byId = db.prepare(
+    `SELECT id, task_id, project, status
+       FROM journal_entries
+      WHERE id = ? AND runtime = 0`,
+  );
+  const latestOf = createTaskLatestReader(db, { kind: null, minScale: null, minUrgency: null, untilMs: null });
+  const seen = new Set<number>();
+  const stillLatest: number[] = [];
+  for (const id of entryIds) {
+    if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const row = byId.get(id) as
+      | { id: number; task_id: string | null; project: string | null; status: string }
+      | undefined;
+    if (!row || row.task_id === null || (row.status !== "waiting" && row.status !== "blocked")) {
+      continue;
+    }
+    if (latestOf(row.task_id, row.project)?.id === row.id) {
+      stillLatest.push(row.id);
+    }
+  }
+  return stillLatest;
+}
+
+/**
+ * Drops unescalated `told_at` marks for a queued `open-wait` turn that was dropped before delivery, so a later
+ * waiting entry for the same task is not escalated as if the session had received and ignored the dropped turn.
+ */
+export function clearOpenWaitToldMarks(db: DatabaseSync, entryIds: readonly number[]): void {
+  const remove = db.prepare("DELETE FROM journal_wait_checks WHERE entry_id = ? AND escalated_at IS NULL");
+  for (const id of entryIds) {
+    remove.run(id);
+  }
+}
+
+/** Clears `escalated_at` marks for a queued manager escalation that was dropped before delivery. */
+export function clearOpenWaitEscalatedMarks(db: DatabaseSync, entryIds: readonly number[]): void {
+  const clear = db.prepare("UPDATE journal_wait_checks SET escalated_at = NULL WHERE entry_id = ?");
+  for (const id of entryIds) {
+    clear.run(id);
+  }
+}
+
+/** Removes stale-wait flags for still-open entries whose batched notice was dropped before delivery. */
+export function clearStaleWaitFlags(db: DatabaseSync, entryIds: readonly number[]): void {
+  const remove = db.prepare("DELETE FROM journal_stale_wait_flags WHERE entry_id = ?");
+  for (const id of entryIds) {
+    remove.run(id);
+  }
+}
+
 export type AgedNamedWait = OpenWait & {
   who: string;
   sessionKey: string;
@@ -224,14 +288,16 @@ export function readAgedSessionOrTaskWaits(
     ) {
       continue;
     }
+    // Check task-latest before recording `seen` so an older row with a later clock
+    // cannot shadow the task's actual latest entry on `at DESC`.
+    if (latestOf(row.task_id, row.project)?.id !== row.id) {
+      continue;
+    }
     const key = JSON.stringify([row.task_id, row.project]);
     if (seen.has(key)) {
       continue;
     }
     seen.add(key);
-    if (latestOf(row.task_id, row.project)?.id !== row.id) {
-      continue;
-    }
     open.push({
       entryId: row.id,
       at: row.at,

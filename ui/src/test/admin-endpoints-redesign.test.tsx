@@ -50,8 +50,8 @@ const state = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({
+vi.mock("@/gateway/hooks", () => {
+  const gateway = {
     httpBaseUrl: "https://mai.example.test",
     request: async (method: string) => {
       if (method === "endpoints.list") return { ok: true, payload: { endpoints: state.endpoints } };
@@ -59,9 +59,12 @@ vi.mock("@/gateway/hooks", () => ({
       return { ok: true, payload: {} };
     },
     on: () => () => undefined,
-  }),
-  useGatewayStatus: () => ({ status: "connected" }),
-}));
+  };
+  return {
+    useGateway: () => gateway,
+    useGatewayStatus: () => ({ status: "connected" }),
+  };
+});
 
 vi.mock("@/gateway/jobsApi", () => ({
   useApiKeyUsage: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),

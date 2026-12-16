@@ -20,7 +20,7 @@ import { useSession, type SessionMessage } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { buildForgeBootstrapMessage } from "@/lib/forgeBootstrap";
-import { isSafeUiPath } from "@/lib/safe-ui-path";
+import { safeAppPath } from "@/lib/safe-app-path";
 import { ONBOARDING_SESSION_KEY } from "@/lib/onboardingSession";
 import { isSilentReplyStreamingPrefix } from "@/lib/sanitize-text";
 import { cn } from "@/lib/utils";
@@ -696,16 +696,19 @@ function ChatArtifactWorkspaceView({
           dispatch();
           break;
         }
-        case "page.navigate":
+        case "page.navigate": {
           // Agent-driven page move. Consent is enforced agent-side (the
           // tool description only permits it on an explicit operator ask);
-          // the path check mirrors the plugin-side validator. A host can
-          // intercept it (the onboarding overlay turns it into a gate switch).
-          if (isSafeUiPath(path)) {
-            if (onPageNavigate) onPageNavigate(path);
-            else navigate(path);
+          // the path must be one of this app's own as the browser resolves
+          // it (safeAppPath). A host can intercept it (the onboarding
+          // overlay turns it into a gate switch).
+          const target = safeAppPath(path);
+          if (target) {
+            if (onPageNavigate) onPageNavigate(target);
+            else navigate(target);
           }
           break;
+        }
       }
       return;
     }

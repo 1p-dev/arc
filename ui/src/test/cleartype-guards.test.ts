@@ -85,11 +85,11 @@ describe("ClearType guards", () => {
     expect(css).toMatch(/:where\(\[data-header-popover\]\) > div \{\s*background-color: hsl\(var\(--popover\)\);/);
     expect(css).not.toMatch(/\[data-header-popover\]\) > \*/);
     for (const file of [
-      "src/components/OperatorInbox.tsx",
       "src/components/shell/provider-status/ProviderStatusIndicator.tsx",
       "src/components/system-resources/SystemResourcesChip.tsx",
       "src/components/notes/NotesPopover.tsx",
       // The project picker left this list: a popover only on a phone, it is the one sheet there now (mobile shell).
+      // The bell left it too: the corner's Inbox icon opens the Inbox panel, not a popover.
     ]) {
       const source = readFileSync(file, "utf8");
       expect(source, file).toContain("{...HEADER_POPOVER_MARKER}");
@@ -165,9 +165,11 @@ describe("ClearType guards", () => {
   it("the sidebar column's text sits on opaque paint and dims through opaque tones (private-repo/1p/plans/ui-shell/ ruling 4)", () => {
     // The Dashboard row's flow-run count (once on Automations) drew its digits on status-running at 12%.
     const nav = readFileSync("src/components/nav/NavMenu.tsx", "utf8");
-    const badge = nav.match(/<span className="[^"]*min-w-\[18px\][^"]*">\s*\{badge\}/);
+    // The Inbox's count shares the span in the alerts' red; both fills are opaque.
+    const badge = nav.match(/<span\s+className=\{cn\(\s*"[^"]*min-w-\[18px\][^"]*",[^}]*\)\}\s*>\s*\{badge\}/);
     expect(badge, "the run-count badge").not.toBeNull();
     expect(badge![0]).toContain("bg-primary text-primary-foreground");
+    expect(badge![0]).toContain("bg-destructive text-destructive-foreground");
     expect(badge![0]).not.toMatch(/bg-\[[^\]]*\/0?\.\d+\)\]|bg-[a-z-]+\/\d+/);
     // The New chat row's scoped-agent suffix (" – Mai") dimmed by alpha on
     // the active row; it takes the opaque muted tone in every state.

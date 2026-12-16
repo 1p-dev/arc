@@ -222,7 +222,7 @@ describe("Machines tab with two Antigravity sign-in homes on one computer", () =
     expect(within(own).getByText("first@example.com")).toBeTruthy();
     expect(within(own).getByText("Isolated store")).toBeTruthy();
     expect(within(own).getByText("81% wk")).toBeTruthy();
-    expect(own.textContent).toContain("0 limit hits today");
+    expect(own.textContent).not.toContain("limit hit");
 
     expect(within(home).getByText("second@example.com")).toBeTruthy();
     expect(within(home).getByText("Home ~/agy2-home")).toBeTruthy();
@@ -275,12 +275,13 @@ describe("Machines tab fallback (no machines.list) with two sign-in homes on one
       const own = rows.find((row) => !row.hasAttribute("data-harness-machine-home"));
       const home = rows.find((row) => row.getAttribute("data-harness-machine-home") === "agy2-home");
       expect(own?.textContent).toContain("Default");
-      expect(home?.textContent).toContain("wsl-box (~/agy2-home)");
       expect(home?.textContent).not.toContain("Default");
-      expect(home?.textContent).toContain("2 active sessions");
+      expect(home?.textContent).toContain("Sign-in home ~/agy2-home");
+      expect(home?.textContent).toContain("2 running");
+      // The home is drawn under its computer, as part of that computer's row.
+      expect(own?.contains(home ?? null)).toBe(true);
 
       const header = screen.getByTestId("harness-machines-header");
-      expect(header.textContent).toContain("1 machine");
       expect(header.textContent).toContain("1 online");
 
       // React warns on duplicate keys; one row per home must not reuse the machine's key.

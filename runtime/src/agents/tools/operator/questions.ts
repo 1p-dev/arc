@@ -56,6 +56,7 @@ import {
   checkOperatorTextWorkspaceLinksAccess,
   type WorkspaceLinkAccessChecker,
 } from "../../../workspaces/card-workspace-links.js";
+import { checkInboxWritingGate, isInboxWritingGatedAction, type ReadInboxSkillWindow } from "./inbox-writing-gate.js";
 
 const ACTIONS = ["ask", "inform", "list", "update", "replace", "close", "withdraw", "answered_here", "remind"] as const;
 type Action = (typeof ACTIONS)[number];
@@ -172,6 +173,10 @@ const QuestionsInput = {
       description:
         "For answered_here: what the operator said, in their words. For a question with choices, the choice's text or number.",
     },
+    confirm: {
+      type: "string",
+      description: "One-time confirm token, when asked.",
+    },
     reason: {
       type: "string",
       description:
@@ -200,6 +205,7 @@ type Input = {
   remindAfterMinutes?: unknown;
   outcome?: unknown;
   answer?: unknown;
+  confirm?: unknown;
   reason?: unknown;
 };
 
@@ -248,12 +254,19 @@ const MESSAGES: Record<string, string> = {
   owner_only: "Only the operator's own reply in this chat can settle a held question.",
 };
 
+export type QuestionsToolOptions = {
+  readonly runId?: string;
+  readonly now?: () => number;
+  readonly readSkillWindow?: ReadInboxSkillWindow;
+};
+
 export function createQuestionsTool(
   agentId?: string,
   sessionKey?: string,
   caller?: WorkspaceCallerContext,
   checkWorkspaceLink?: WorkspaceLinkAccessChecker,
   ownerContext?: HeldAnswerOwnerContext,
+  options?: QuestionsToolOptions,
 ) {
   return {
     name: "questions",
@@ -272,8 +285,35 @@ export function createQuestionsTool(
         return fail("no_chat");
       }
       const resolvedAgent = agentId ?? "unknown";
+      let effectiveInput = input;
+      if (isInboxWritingGatedAction(action)) {
+        const verdict = checkInboxWritingGate({
+          action,
+          params,
+          agentId: resolvedAgent,
+          sessionKey: callerSession,
+          ...(options?.runId !== undefined ? { runId: options.runId } : {}),
+          ...(options?.now !== undefined ? { now: options.now() } : {}),
+          ...(options?.readSkillWindow !== undefined ? { readSkillWindow: options.readSkillWindow } : {}),
+        });
+        if (!verdict.ok) {
+          return fail(verdict.error, verdict.message);
+        }
+        verdict.recordConfirmed?.();
+        if (verdict.stripConfirmReason) {
+          effectiveInput = { ...input, reason: undefined };
+        }
+      }
       const workspaceCaller: WorkspaceCallerContext = caller ?? { agentId: resolvedAgent, sessionKey: callerSession };
-      return await run(action, input, resolvedAgent, callerSession, workspaceCaller, checkWorkspaceLink, ownerContext);
+      return await run(
+        action,
+        effectiveInput,
+        resolvedAgent,
+        callerSession,
+        workspaceCaller,
+        checkWorkspaceLink,
+        ownerContext,
+      );
     },
   };
 }

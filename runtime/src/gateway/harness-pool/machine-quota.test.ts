@@ -313,7 +313,8 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
 
     const usageCall = launches.find((l) => l.command === "/home/test/.local/bin/agy");
     expect(usageCall?.args).toEqual(["usage", "--json"]);
-    expect(usageCall?.env).toEqual({});
+    // Its own updater off on every start (`spawnEnv`), and nothing of Windows's.
+    expect(usageCall?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "1" });
 
     // Within 60s floor: throttled, no extra process opened.
     clock = NOW + 30_000;
@@ -351,7 +352,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
     expect(outcome.entry.status).toBe("ok");
     const agyCall = launches.find((l) => l.command.endsWith("agy.exe"));
     expect(agyCall?.args).toEqual(["usage", "--json"]);
-    expect(agyCall?.env).toEqual({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" });
+    expect(agyCall?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "1", AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" });
 
     // Safety boundary (D-1215): storeId: "desktop" is forbidden and never spawns agy.exe.
     const desktopOutcome = await refreshMachineQuota({
@@ -618,6 +619,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
       store: baseStore,
       nodes,
       sessions: [],
+      hasLiveTurn: () => false,
       now: NOW + 10 * 60_000,
     });
     expect(at10m[0]?.quota?.stale).toBe(true);
@@ -628,6 +630,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
       store: baseStore,
       nodes,
       sessions: [],
+      hasLiveTurn: () => false,
       now: NOW + MACHINE_QUOTA_HOLD_MAX_AGE_MS + 60_000,
     });
     expect(at16m[0]?.quotaState).toBe("ready");

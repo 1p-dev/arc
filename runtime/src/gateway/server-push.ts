@@ -194,7 +194,7 @@ export async function ringForPhoneChannel(calls: IncomingCalls, ring: PhoneRingI
  * The push title is always the agent's own name or `PRODUCT_NAME` — never a
  * chat title or free-form `senderName`. Wire `kind` follows the confirmed N-01
  * vocabulary (`question`, `approval`, `notice`, `info`, `reply`, `test`); `requestId`,
- * `itemId`, and `webPath` (`/dashboard?entry=<itemId>`) ride only on inbox items
+ * `itemId`, and `webPath` (`/apps/arc/arc-live?entry=<itemId>`) ride only on inbox items
  * (`question`, `approval`, `notice`, `info`).
  */
 export function buildPhoneOperatorPushRequest(

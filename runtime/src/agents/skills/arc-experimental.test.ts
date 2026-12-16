@@ -182,8 +182,7 @@ describe("Arc is experimental", () => {
       expect(existsSync(playerOneConfigHomePath("skills", name)), name).toBe(false);
       const out = await load(name);
       expect(out, name).toContain(`# Skill: ${name}`);
-      // The parked arc-review keeps the older line (it is left as it was by the 24 Nov redesign).
-      expect(out, name).toContain(name === "arc-review" ? "**Experimental, pre-release:" : `**${EXPERIMENTAL}**`);
+      expect(out, name).toContain(`**${EXPERIMENTAL}**`);
       expect(out, name).not.toContain("No skill matched");
     }
   });

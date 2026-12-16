@@ -66,11 +66,16 @@ export type JudgementFailureKind =
 export class JudgementError extends Error {
   readonly kind: JudgementFailureKind;
   readonly status?: number;
-  constructor(kind: JudgementFailureKind, message: string, status?: number) {
+  /** True when the vendor explicitly signaled out-of-credits or a billing stop. */
+  readonly billing?: boolean;
+  constructor(kind: JudgementFailureKind, message: string, status?: number, options?: { billing?: boolean }) {
     super(message);
     this.name = "JudgementError";
     this.kind = kind;
     this.status = status;
+    if (options?.billing) {
+      this.billing = true;
+    }
   }
 }
 

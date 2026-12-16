@@ -45,8 +45,6 @@ const ALL_PROJECTS_READS: ReadonlySet<string> = new Set([
   // All-projects Inbox list & entry thread: pinned single-project twins are `operator.inboxList` / `inboxThread`.
   "operator.inboxListAll",
   "operator.inboxThreadAll",
-  // All-projects Chats list: `session_index.list` is pinned to one project; `sessions.list` is instance-wide and paged.
-  "sessions.list",
   // All-projects media URL signing for another project's entry (entry's own non-pretend projectId checked server-side).
   "workspace.files.signUrlAll",
 ]);
@@ -70,9 +68,6 @@ describe("the Live arc app's gateway methods", () => {
       "operator.replyToRequest",
       "operator.respondToRequest",
       "operator.undoDismiss",
-      "session_index.list",
-      "session_index.search",
-      "sessions.list",
       "workspace.files.signUrl",
       "workspace.files.signUrlAll",
     ]);

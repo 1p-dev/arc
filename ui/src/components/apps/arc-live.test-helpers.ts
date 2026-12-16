@@ -58,7 +58,6 @@ export const ARC_LIVE_GLOBALS = [
   "ArcLiveActivity",
   "ArcLiveTasks",
   "ArcLiveDecisions",
-  "ArcLiveChats",
   "PlayerOne",
   "PlayerOneUI",
 ] as const;

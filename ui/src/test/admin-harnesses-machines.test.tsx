@@ -339,7 +339,8 @@ describe("Admin > Harnesses Machines tab (T-1214 PR 2)", () => {
     expect(linuxRow.textContent).toContain("56% wk");
     expect(linuxRow.textContent).toContain("85% 5h");
     expect(linuxRow.textContent).toContain("100% wk");
-    expect(linuxRow.textContent).toContain("0 limit hits today");
+    // No limit hits today is said by saying nothing; a hit shows in the warning tone.
+    expect(linuxRow.textContent).not.toContain("limit hits today");
     expect(linuxRow.textContent).toContain("Also runs:");
     expect(linuxRow.textContent).not.toContain("Endpoint coders:");
     expect(within(linuxRow).getByRole("link", { name: /Antigravity/ })).toHaveAttribute("href", "/admin/harnesses");

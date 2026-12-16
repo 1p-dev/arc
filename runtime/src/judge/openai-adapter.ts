@@ -1,3 +1,4 @@
+import { isBillingErrorMessage } from "../agents/pi-embedded-helpers/failover-matches.js";
 import type {
   JudgementAnswer,
   JudgementDescription,
@@ -53,13 +54,10 @@ import {
 /** Where the Decisions API is against the base, when the provider names no path of its own. */
 const DECISIONS_PATH = "decisions";
 
+/** Error codes that mean the account is out of credit or billing is stopped. */
+const BILLING_ACCOUNT_CODES = new Set(["insufficient_quota", "billing_hard_limit_reached", "billing_not_active"]);
 /** Error codes that mean the account, not the key or the request. */
-const ACCOUNT_CODES = new Set([
-  "insufficient_quota",
-  "billing_hard_limit_reached",
-  "billing_not_active",
-  "model_not_found",
-]);
+const ACCOUNT_CODES = new Set([...BILLING_ACCOUNT_CODES, "model_not_found"]);
 
 function text(description: JudgementDescription): string {
   return typeof description === "string" ? description : JSON.stringify(description);
@@ -253,10 +251,15 @@ export function openAiDecisionsAdapter(spec: JudgementWireSpec): JudgementAdapte
 
       if (!response.ok) {
         const message = `${vendor}: ${describeFailure(response.status, body)}`;
+        const code = errorCode(body) ?? "";
+        // Billing is checked before auth and rate limits (D-dc7429a35127).
+        if (response.status === 402 || BILLING_ACCOUNT_CODES.has(code) || isBillingErrorMessage(message)) {
+          throw new JudgementError("account", message, response.status, { billing: true });
+        }
         if (response.status === 401 || response.status === 403) {
           throw new JudgementError("auth", message, response.status);
         }
-        if (ACCOUNT_CODES.has(errorCode(body) ?? "")) {
+        if (ACCOUNT_CODES.has(code)) {
           // A spent quota, a billing limit or no access to the model is the account's to fix: no retry mends it.
           throw new JudgementError("account", message, response.status);
         }

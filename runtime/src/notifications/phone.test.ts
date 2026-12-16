@@ -93,7 +93,7 @@ describe("the phone channel's delivery", () => {
 
 describe("inboxEntryWebPath", () => {
   it("builds the Dashboard Live arc entry path and encodes the item id", () => {
-    expect(inboxEntryWebPath("op_42")).toBe("/dashboard?entry=op_42");
-    expect(inboxEntryWebPath(" req:1/2 ")).toBe("/dashboard?entry=req%3A1%2F2");
+    expect(inboxEntryWebPath("op_42")).toBe("/apps/arc/arc-live?entry=op_42");
+    expect(inboxEntryWebPath(" req:1/2 ")).toBe("/apps/arc/arc-live?entry=req%3A1%2F2");
   });
 });

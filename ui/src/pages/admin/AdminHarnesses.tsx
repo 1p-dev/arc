@@ -178,7 +178,8 @@ function HarnessesTopTabs({
 }
 
 /**
- * Two-mode harness selector bar inside per-harness detail view (`/admin/harnesses/<name>`):
+ * Two-mode harness selector inside per-harness detail view (`/admin/harnesses/<name>`), flat on the page: the open
+ * harness lifts one tier (ui-surfaces: a selection "moves an element up one tier; it does not draw a box").
  * - Endpoint-routed harnesses (use an Account Pool + Routing Profile)
  * - Machine-signed-in harnesses (Antigravity — run on paired Sidekick machines)
  */
@@ -198,7 +199,7 @@ function HarnessModeSelector({ open }: { open: string }) {
 
   return (
     <div
-      className="flex flex-col gap-3 rounded-2xl bg-card p-3.5 shadow-surface sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+      className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-10"
       data-harness-mode-selector
     >
       <div className="min-w-0 space-y-1.5" data-harness-group="endpoint-routed">
@@ -218,8 +219,8 @@ function HarnessModeSelector({ open }: { open: string }) {
                 className={cn(
                   "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-10",
                   active
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                    ? "bg-card font-semibold text-foreground shadow-raised"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
               >
                 {harnessLabel(id)}
@@ -229,7 +230,7 @@ function HarnessModeSelector({ open }: { open: string }) {
         </div>
       </div>
 
-      <div className="shrink-0 space-y-1.5 sm:border-l sm:border-border/60 sm:pl-5" data-harness-group="machine-signed-in">
+      <div className="shrink-0 space-y-1.5" data-harness-group="machine-signed-in">
         <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           <Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>Machine-signed-in</span>
@@ -246,8 +247,8 @@ function HarnessModeSelector({ open }: { open: string }) {
                 className={cn(
                   "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-10",
                   active
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                    ? "bg-card font-semibold text-foreground shadow-raised"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
               >
                 {harnessLabel(id)}

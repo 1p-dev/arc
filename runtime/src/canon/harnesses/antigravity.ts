@@ -275,6 +275,11 @@ export const ANTIGRAVITY_HARNESS = {
   reach: {},
   runsOn: ["linux", "macos", "windows"],
   mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, attachesAtOpen: true, quirks: [] },
+  // Every start of agy checks for a newer build (at most every 15 minutes) and spawns its own updater, which moves the
+  // CLI off `install.version` and, on Windows, ran `agy.exe --version` in a console window of its own over and over
+  // (agy 1.5.32's log on a paired Windows computer, 16 Dec 2026). Arc's pin is the version wanted, updated on purpose,
+  // so every start Arc makes turns it off: the ACP launch, the usage read and the sign-in probe all take `spawnEnv`.
+  spawnEnv: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
   // Read-only quota check (agy 1.5.30+, no model call): runs strictly on the sign-in's own computer over Sidekick,
   // minutes apart or on demand (never per turn). On Windows, AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 reads the file token
   // store instead of Credential Manager.

@@ -8,7 +8,10 @@
 import type { HarnessComputerDeps } from "../acp/harness-client/computer-session.js";
 import { publicHarnessEndpoints } from "../acp/harness-client/session-facts.js";
 import { SidekickTransport } from "../acp/harness-client/transport-sidekick.js";
-import { sidekickNodeServesProcessStreamRelay } from "../infra/sidekick-process-stream.js";
+import {
+  sidekickNodeServesProcessStreamOpenKeys,
+  sidekickNodeServesProcessStreamRelay,
+} from "../infra/sidekick-process-stream.js";
 import type { NodeRegistry } from "./node-registry.js";
 import { sidekickTransportDeps } from "./sidekick-transport-deps.js";
 
@@ -25,6 +28,7 @@ export function harnessComputerDeps(
         ? {
             connected: true,
             relay: sidekickNodeServesProcessStreamRelay(node),
+            openKeys: sidekickNodeServesProcessStreamOpenKeys(node),
             connection: node.connId,
             ...(node.platform ? { platform: node.platform } : {}),
             ...(node.version ? { sidekickVersion: node.version } : {}),

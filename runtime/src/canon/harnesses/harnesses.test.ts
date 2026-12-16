@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HARNESS_NAME_KEYS } from "../../catalog/catalogue-format.js";
+import { isSemverVersion, satisfiesSemverRange } from "../../infra/semver-range.js";
 import {
   type HarnessDefinition,
   HARNESS_IDS,
@@ -23,6 +24,21 @@ describe("one definition per harness", () => {
     expect(Object.keys(HARNESSES)).toEqual([...HARNESS_IDS]);
     for (const id of HARNESS_IDS) {
       expect(harnessDefinition(id).id).toBe(id);
+    }
+  });
+
+  // harness_setup holds a found CLI below `minVersion` and names the pin and its Node as the fix.
+  it("names a minimum CLI version only with a pin at or above it, and Node only beside a minimum", () => {
+    for (const id of HARNESS_IDS) {
+      const install: HarnessDefinition["install"] = harnessDefinition(id).install;
+      if (install.minVersion) {
+        expect(isSemverVersion(install.minVersion), id).toBe(true);
+        expect(install.version && satisfiesSemverRange(install.version, `>=${install.minVersion}`), id).toBe(true);
+      }
+      if (install.node) {
+        expect(install.minVersion, id).toBeTruthy();
+        expect(isSemverVersion(install.node), id).toBe(true);
+      }
     }
   });
 
@@ -368,14 +384,22 @@ describe("where a harness runs on a paired computer, per kind of computer", () =
     }
   });
 
-  it("delivers key files in the prompt header only for own-process harnesses on a paired computer", () => {
+  it("delivers key files in the prompt header only for own-process harnesses on a paired computer without open-keys", () => {
     expect(harnessUsesOwnProcess(HARNESSES.claude)).toBe(false);
     expect(harnessKeyFileDelivery({ harness: "claude", onComputer: false })).toBe("env");
     expect(harnessKeyFileDelivery({ harness: "claude", onComputer: true })).toBe("env");
+    expect(harnessKeyFileDelivery({ harness: "claude", onComputer: true, openKeys: false })).toBe("env");
+    expect(harnessKeyFileDelivery({ harness: "claude", onComputer: true, openKeys: true })).toBe("env");
     for (const id of HARNESS_IDS.filter((candidate) => candidate !== "claude")) {
       expect(harnessUsesOwnProcess(HARNESSES[id]), id).toBe(true);
       expect(harnessKeyFileDelivery({ harness: id, onComputer: false }), `${id} local`).toBe("env");
-      expect(harnessKeyFileDelivery({ harness: id, onComputer: true }), `${id} paired`).toBe("prompt");
+      expect(harnessKeyFileDelivery({ harness: id, onComputer: true }), `${id} paired default`).toBe("prompt");
+      expect(harnessKeyFileDelivery({ harness: id, onComputer: true, openKeys: false }), `${id} paired old`).toBe(
+        "prompt",
+      );
+      expect(harnessKeyFileDelivery({ harness: id, onComputer: true, openKeys: true }), `${id} paired open-keys`).toBe(
+        "env",
+      );
     }
   });
 

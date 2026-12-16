@@ -577,11 +577,11 @@ describe("the nav", () => {
     expect(memories.className).toContain("rounded-[9px]");
   });
 
-  it("is New chat, Dashboard and Manage, in the column's order (ruling 12, B65)", () => {
+  it("is New chat, Inbox, Dashboard and Manage, in the column's order (ruling 12, B65, the unified Inbox)", () => {
     render(<Harness path="/" />);
     const names = [...aside().querySelectorAll<HTMLElement>("[data-sidebar-navigation-row]")]
       .map((row) => row.textContent?.trim());
-    expect(names).toEqual(["New chat", "Dashboard", "Manage"]);
+    expect(names).toEqual(["New chat", "Inbox", "Dashboard", "Manage"]);
     // New chat is pinned above the scroller; the rest ride inside the chat list.
     expect(screen.getByTestId("chat-list").contains(screen.getByRole("link", { name: /^New chat/ }))).toBe(false);
     expect(screen.getByTestId("chat-list").contains(screen.getByRole("link", { name: "Dashboard" }))).toBe(true);

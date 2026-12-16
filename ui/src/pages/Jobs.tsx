@@ -561,7 +561,10 @@ export default function Jobs() {
     setStartingRunId(runId);
     try {
       const res = await api.startRun(job.id, runId);
-      if (!res.ok) return;
+      if (!res.ok) {
+        toast.error(res.error?.message ?? "This run didn't start.");
+        return;
+      }
       const payload = res.payload as { sessionKey: string };
       const resolvedSessionKey = (await api.resolveSessionKey(payload.sessionKey)) ?? payload.sessionKey;
       navigate(`/?session=${encodeURIComponent(resolvedSessionKey)}`);
