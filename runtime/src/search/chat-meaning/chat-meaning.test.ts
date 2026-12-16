@@ -414,6 +414,30 @@ describe("the query's vector", () => {
   });
 });
 
+describe("the opened embedder is kept per pool", () => {
+  it.each([
+    ["g1", "default"],
+    ["default", "g1"],
+  ])("never reuses an embedder opened for a chat on %s for a chat on %s", async (first, second) => {
+    const { deps } = world();
+    await setChatMeaning(true, deps);
+    const opens: Array<string | undefined> = [];
+    const poolAware: ChatMeaningDeps = {
+      ...deps,
+      open: async (binding) => {
+        opens.push(currentTurnUseScope()?.poolId);
+        return await deps.open(binding);
+      },
+    };
+    const turn = (poolId: string) => ({ unattended: false, outside: false, poolId });
+    await runInTurnUseScope(turn(first), () => chatMeaningQueryVector("trip", poolAware));
+    // Within the reuse window, a chat on the other pool opens its own, and its own is then reused.
+    await runInTurnUseScope(turn(second), () => chatMeaningQueryVector("trip", poolAware));
+    await runInTurnUseScope(turn(second), () => chatMeaningQueryVector("trip", poolAware));
+    expect(opens).toEqual([first, second]);
+  });
+});
+
 describe("the merge of keyword and meaning hits", () => {
   const keyword = [
     { id: "msg:1", type: "session_message", score: -4, body: "the Lisbon flights" },
