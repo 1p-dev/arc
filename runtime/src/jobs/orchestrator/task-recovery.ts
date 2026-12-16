@@ -120,7 +120,7 @@ export async function parkResumeWithNoRunnableRun(
     `Job "${job.title}" cannot resume: it has no runnable run left. ` +
     "Its runs and tasks are all in a finished or cancelled state.";
   if (!job.orchestrator?.needsOperatorAt && !job.orchestrator?.operatorAlertedAt) {
-    await alertOperator(job, headline);
+    await alertOperator(job, headline, { waitsOnOperator: true });
   }
   let bubbled = false;
   if (!job.orchestrator?.operatorBubbleAt) {
