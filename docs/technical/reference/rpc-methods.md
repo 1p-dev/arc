@@ -1484,7 +1484,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 
 | Kind | Count |
 |---|---|
-| Lifecycle hook installers | 28 |
+| Lifecycle hook installers | 29 |
 | Tool factories | 30 |
 | Services | 3 |
 | HTTP route prefixes | 1 (`/webhooks/`) |
