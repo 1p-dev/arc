@@ -15,7 +15,13 @@ const { resetPhoneLinePoolNotices, resolvePhoneLinePool } = await import("./phon
 
 function deps() {
   const notify = vi.fn(async (_message: string): Promise<unknown> => undefined);
-  return { notify, value: { poolExists: (id: string) => id === "g1", notify } };
+  return {
+    notify,
+    value: {
+      poolState: (id: string) => (id === "g1" ? ("present" as const) : ("missing" as const)),
+      notify,
+    },
+  };
 }
 
 beforeEach(() => {
@@ -66,5 +72,35 @@ describe("resolvePhoneLinePool", () => {
     await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining("pool-notice-failed")));
     resolvePhoneLinePool({ line: "c", poolId: "gone" }, value);
     expect(notify).toHaveBeenCalledTimes(5);
+  });
+
+  it("answers on Default when the pools cannot be read: a 'couldn't be read' notice once, never a 'does not exist' one", () => {
+    const { value, notify } = deps();
+    const unreadable = { ...value, poolState: () => "unreadable" as const };
+    expect(resolvePhoneLinePool({ line: "+442079460000", poolId: "g1" }, unreadable)).toBeUndefined();
+    expect(resolvePhoneLinePool({ line: "+442079460000", poolId: "g1" }, unreadable)).toBeUndefined();
+
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith("evt=voice-call.pool-unreadable line=+442079460000 pool=g1 fallback=default");
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("pool-unknown"));
+    expect(notify).toHaveBeenCalledTimes(1);
+    const message = String(notify.mock.calls[0]?.[0]);
+    expect(message).toContain("couldn't be read");
+    expect(message).toContain("+442079460000");
+    expect(message).not.toContain("does not exist");
+
+    // Once the pools read again, a pool that really is missing still gets its own notice.
+    expect(resolvePhoneLinePool({ line: "+442079460000", poolId: "gone" }, value)).toBeUndefined();
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify.mock.calls[1]?.[0]).toContain("does not exist");
+  });
+
+  it("does not read the pools for a line with no pool set, so an unreadable store stays silent there", () => {
+    const { notify } = deps();
+    const poolState = vi.fn(() => "unreadable" as const);
+    expect(resolvePhoneLinePool({ line: "voice-call" }, { poolState, notify })).toBeUndefined();
+    expect(poolState).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 });
