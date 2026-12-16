@@ -1,5 +1,11 @@
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
-import type { EngramMemorySettings, EngramPendingWork, EngramQueueReason } from "./types.js";
+import {
+  ENGRAM_TIMER_MIN_INBOX_FILES,
+  ENGRAM_TIMER_STALE_MINUTES,
+  type EngramMemorySettings,
+  type EngramPendingWork,
+  type EngramQueueReason,
+} from "./types.js";
 
 export const ENGRAM_MINIMUM_START_INTERVAL_MINUTES = 60;
 const MINIMUM_START_INTERVAL_MINUTES = ENGRAM_MINIMUM_START_INTERVAL_MINUTES;
@@ -149,8 +155,17 @@ export function evaluateAutomaticEngramCandidate(params: {
   }
 
   const timeAnchor = parsedTime(memory.lastSleepAt) ?? parsedTime(memory.discoveredAt) ?? parsedTime(memory.migratedAt);
+  // The timer path waits for a few notes: a run costs the same tokens whether it
+  // handles one note or many. The floor never exceeds the space's own file
+  // threshold, and a space below the floor still sleeps once its anchor is stale.
+  const timerFloorFiles = Math.min(ENGRAM_TIMER_MIN_INBOX_FILES, memory.thresholdFiles);
+  const timerStaleMinutes = Math.max(memory.thresholdMinutes, ENGRAM_TIMER_STALE_MINUTES);
+  const anchorAgeMs = timeAnchor === null ? null : now - timeAnchor;
   const dueByTime =
-    pending.inboxFiles > 0 && timeAnchor !== null && now - timeAnchor >= memory.thresholdMinutes * 60_000;
+    pending.inboxFiles > 0 &&
+    anchorAgeMs !== null &&
+    anchorAgeMs >= memory.thresholdMinutes * 60_000 &&
+    (pending.inboxFiles >= timerFloorFiles || anchorAgeMs >= timerStaleMinutes * 60_000);
   const dueByFiles = pending.inboxFiles >= memory.thresholdFiles && pending.inboxFiles > 0;
   const dueByZone = pending.hasZoneWork;
   const dueByCleanup = pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
