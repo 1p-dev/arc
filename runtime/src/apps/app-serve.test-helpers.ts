@@ -9,6 +9,8 @@ export const FAKE_SDK = "/* the shipped SDK */";
 export const FAKE_UI_FILES: Record<string, string> = {
   "org-chart.js": "/* the shipped org chart */",
   "org-chart.css": "/* the shipped org chart styles */",
+  "chat-thread.js": "/* the shipped chat thread */",
+  "chat-thread.css": "/* the shipped chat thread styles */",
 };
 
 export type Served = { status: number; headers: Record<string, string | number>; body: Buffer | undefined };
@@ -24,7 +26,12 @@ export function appServeHarness(roots: AppRoots, overrides: Partial<AppServeDeps
     readUiFile: async (file) => (file in FAKE_UI_FILES ? Buffer.from(FAKE_UI_FILES[file]) : null),
     ...overrides,
   };
-  async function get(instanceId: string, restRaw: string | undefined, method = "GET"): Promise<Served | null> {
+  async function get(
+    instanceId: string,
+    restRaw: string | undefined,
+    method = "GET",
+    ifNoneMatch?: string,
+  ): Promise<Served | null> {
     let served: Served | undefined;
     const res = {
       writeHead: (status: number, headers: Record<string, string | number> = {}) => {
@@ -37,7 +44,7 @@ export function appServeHarness(roots: AppRoots, overrides: Partial<AppServeDeps
       },
     };
     const urlPath = `/__files__/${instanceId}${restRaw ?? ""}`;
-    const handled = await tryServeAppInstance({ instanceId, restRaw, urlPath, method, res }, deps);
+    const handled = await tryServeAppInstance({ instanceId, restRaw, urlPath, method, ifNoneMatch, res }, deps);
     return handled ? (served ?? null) : null;
   }
   return {
