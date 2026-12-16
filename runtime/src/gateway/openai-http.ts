@@ -29,7 +29,7 @@ import {
   type InputImageSource,
 } from "../media/input-files.js";
 import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from "../process/command-queue.js";
-import { buildAgentMainSessionKey } from "../routing/session-key.js";
+import { buildAgentMainSessionKey, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
@@ -593,13 +593,20 @@ export function resolveOpenAiRequestExecutionContext(params: {
  * session's own routing. Only a caller holding the gateway's own token or
  * password may name one: an API key (pool-bound keys are their own route), a
  * trusted proxy, a phone line, a runtime capability or a software caller is
- * ignored, so an outside caller can't choose who pays.
+ * ignored, so an outside caller can't choose who pays. The turn runs as its
+ * session key's agent, which a caller can name apart from the request's agent,
+ * so both must be passthrough: another agent's chat keeps its own filing.
  */
 export function resolveFoldRoutingProjectId(
-  params: { req: IncomingMessage; gatewaySecret: boolean; telephony: boolean; agentId: string },
+  params: { req: IncomingMessage; gatewaySecret: boolean; telephony: boolean; agentId: string; sessionKey: string },
   resolve: (headerValue: string | undefined) => string | undefined = foldProjectRoutingProjectId,
 ): string | undefined {
-  if (!params.gatewaySecret || params.telephony || params.agentId !== FALLBACK_AGENT_ID) {
+  if (
+    !params.gatewaySecret ||
+    params.telephony ||
+    params.agentId !== FALLBACK_AGENT_ID ||
+    resolveAgentIdFromSessionKey(params.sessionKey) !== FALLBACK_AGENT_ID
+  ) {
     return undefined;
   }
   const header = getHeader(params.req, FOLD_PROJECT_HEADER);
@@ -1177,6 +1184,7 @@ export async function handleOpenAiHttpRequest(
     gatewaySecret: Boolean(handled.gatewaySecret),
     telephony: Boolean(telephony),
     agentId,
+    sessionKey,
   });
 
   const runId = `chatcmpl_${randomUUID()}`;

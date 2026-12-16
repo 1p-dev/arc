@@ -6,7 +6,12 @@ function request(headers: Record<string, string> = { "x-fold-project": "fold-nor
   return { headers } as unknown as IncomingMessage;
 }
 
-const trusted = { gatewaySecret: true, telephony: false, agentId: "passthrough" };
+const trusted = {
+  gatewaySecret: true,
+  telephony: false,
+  agentId: "passthrough",
+  sessionKey: "agent:passthrough:openai:1",
+};
 
 describe("resolveFoldRoutingProjectId", () => {
   it("routes a passthrough call from the gateway's own token as the named Fold project's space", () => {
@@ -26,6 +31,23 @@ describe("resolveFoldRoutingProjectId", () => {
     expect(resolveFoldRoutingProjectId({ req: request(), ...trusted, telephony: true }, resolve)).toBeUndefined();
     expect(resolveFoldRoutingProjectId({ req: request(), ...trusted, agentId: "main" }, resolve)).toBeUndefined();
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("ignores the header when the turn runs in another agent's chat, whatever the request's agent", () => {
+    const resolve = vi.fn(() => "p-north");
+    for (const sessionKey of ["agent:main:main", "agent:team-agent:openai:1", "main"]) {
+      expect(resolveFoldRoutingProjectId({ req: request(), ...trusted, sessionKey }, resolve)).toBeUndefined();
+    }
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("routes a proxy-mode passthrough turn too", () => {
+    expect(
+      resolveFoldRoutingProjectId(
+        { req: request(), ...trusted, sessionKey: "agent:passthrough:openai:1:proxy:2" },
+        () => "p-north",
+      ),
+    ).toBe("p-north");
   });
 
   it("keeps the session's routing with no header", () => {
