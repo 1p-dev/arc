@@ -791,6 +791,7 @@ function runAgentAttempt(params: {
     hasRepliedRef: params.runContext.hasRepliedRef,
     senderIsOwner: params.opts.senderIsOwner,
     ownerAuthoritySource: params.opts.ownerAuthoritySource,
+    ...(params.opts.primaryOperatorTurn === true ? { primaryOperatorTurn: true } : {}),
     bashElevated: runElevation.defaults,
     // The dashboard's own chat turns enter through this handler (the `agent`
     // RPC), and they have a person in front of them: they count as attended, so

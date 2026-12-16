@@ -155,6 +155,12 @@ export type PlayerOnePluginToolContext = {
   senderIsOwner?: boolean;
   /** Which arm of the owner-authority resolver made this an owner turn. */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /** True strictly when this exact turn was started by the primary operator's own user message. */
+  primaryOperatorTurn?: boolean;
+  /** Inbound provenance kind for this turn (`external_user`, `internal_system`, `inter_session`, `remote_peer`). */
+  inputProvenanceKind?: string;
+  /** True when this turn belongs to a telephony phone call. */
+  telephonyTurn?: boolean;
   /** The run's facts for whether it may reach the operator's paired devices (`agents/tools/policy/operator-devices.ts`). */
   operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;

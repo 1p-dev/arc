@@ -302,7 +302,11 @@ describe("setupOperatorChannel: the return adapters (wiring 3)", () => {
         },
       }),
     );
-    expect(order).toEqual(["hook:inbound_claim:adapters=1", "hook:message_received:adapters=1"]);
+    expect(order).toEqual([
+      "hook:inbound_claim:adapters=1",
+      "hook:message_received:adapters=1",
+      "hook:session_end:adapters=1",
+    ]);
   });
 
   it("re-registering replaces rather than accumulates", () => {
@@ -313,9 +317,9 @@ describe("setupOperatorChannel: the return adapters (wiring 3)", () => {
 });
 
 describe("setupOperatorChannel: the hooks and the methods it no longer registers (wiring 4)", () => {
-  it("installs exactly the two hooks and registers NO gateway method", () => {
+  it("installs exactly the three hooks and registers NO gateway method", () => {
     setupOperatorChannel(fakeApi());
-    expect(hooks).toEqual(["inbound_claim", "message_received"]);
+    expect(hooks).toEqual(["inbound_claim", "message_received", "session_end"]);
     // The eleven operator.* names are core handlers; registering one here
     // would be a duplicate-registration diagnostic at boot.
     expect(registeredMethods).toEqual([]);
