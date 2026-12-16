@@ -1,4 +1,6 @@
 /** @vitest-environment jsdom */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +72,7 @@ import OperatorInbox from "@/components/OperatorInbox";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
 import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
 import { useInboxRowToList } from "@/components/inbox-unified/inbox-back";
+import { inboxPathFor, INBOX_PATH } from "@/components/inbox-unified/inbox-entry-seam";
 import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 import InboxRoute from "@/pages/Inbox";
 import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
@@ -219,11 +222,12 @@ describe("Inbox page: an entry is its own history step", () => {
   });
 
   it("an entry opened from a link goes back to the list in its place, not to whatever came before", async () => {
-    render(<App path="/inbox/first" />);
+    render(<App path={inboxPathFor({ entryId: "first" })} />);
     await waitFor(() => expect(entry()).not.toBeNull());
 
     backArrow();
-    expect(where()).toBe("/inbox");
+    // The list's path comes from the Inbox's own route helper, never from where the link came from.
+    expect(where()).toBe(inboxPathFor({ tab: "waiting" }));
     expect(entry()).toBeNull();
   });
 });
@@ -410,5 +414,28 @@ describe("Clicking Inbox with an entry open goes back to the list", () => {
     browserBack();
     expect(panel()).toBeNull();
     expect(where()).toBe("/before");
+  });
+});
+
+describe("The way back names no route of its own", () => {
+  // The runtime's entry links move (`INBOX_ENTRY_WEB_ROUTE`: `/dashboard?entry=` today, Live arc's page next), and the
+  // Inbox's own routes live in one helper (inbox-entry-seam.ts). The way back builds every path from that helper, so it
+  // holds whichever of them changes first.
+  const SOURCES = ["components/inbox-unified/inbox-back.ts", "components/inbox-unified/InboxSurfaces.tsx", "components/inbox-unified/InboxView.tsx"];
+  it.each(SOURCES)("%s holds no Inbox, Dashboard, Live arc or ?entry= path literal", (file) => {
+    // Code only: the comments may describe the routes.
+    const text = readFileSync(path.join(process.cwd(), "src", file), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "")
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+    expect(text).not.toMatch(/["'`]\/inbox/);
+    expect(text).not.toMatch(/\/dashboard/);
+    expect(text).not.toMatch(/\/apps\/arc/);
+    expect(text).not.toMatch(/[?&]entry=/);
+  });
+
+  it("the helper still owns the Inbox's routes", () => {
+    expect(inboxPathFor({ tab: "waiting" })).toBe(INBOX_PATH);
+    expect(inboxPathFor({ entryId: "a b" })).toBe(`${INBOX_PATH}/a%20b`);
   });
 });
