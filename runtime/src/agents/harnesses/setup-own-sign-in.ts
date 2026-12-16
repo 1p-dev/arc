@@ -55,8 +55,12 @@ export type OwnSignInSetupDeps = {
     computerName: string;
     told: OwnSignInTold;
   }) => Promise<MachineSignInCredential | undefined>;
-  /** `login --status` in a sign-in home on the computer; undefined when it could not be answered. */
-  probeHome: (params: {
+  /**
+   * `login --status` in a sign-in home on the computer; undefined when it could not be answered. Given by the tool
+   * (`tools/harness-setup.ts`), never here: the probe is the gateway's, and this file is in the plugin SDK's type graph
+   * (through `harnesses/types.ts`), which must not reach it. Without it, nothing is probed or recorded.
+   */
+  probeHome?: (params: {
     harness: HarnessId;
     machineName: string;
     nodeId: string;
@@ -76,8 +80,6 @@ export const DEFAULT_OWN_SIGN_IN_SETUP_DEPS: OwnSignInSetupDeps = {
   machine: (name) => readMachine(name),
   account: (target, harness) => harnessSignIn(harness)?.account(target),
   tell: async ({ harness, ...params }) => await harnessSignIn(harness)?.tell(params),
-  probeHome: async (params) =>
-    await (await import("../../gateway/harness-pool/machine-sign-in-probe.js")).probeSignInHome(params),
   recordProbed: async ({ email, ...params }) =>
     await recordMachineSignIn({ ...params, now: Date.now(), change: { kind: "probed", ...(email ? { email } : {}) } }),
 };
@@ -107,7 +109,7 @@ export async function runOwnSignInSetup(params: {
   const emailRefused = params.told?.email !== undefined && !email;
   const status = params.told?.status;
   let account: MachineSignInCredential | undefined;
-  if (home) {
+  if (home && deps.probeHome) {
     try {
       const probed = await deps.probeHome({
         harness: harness.id,

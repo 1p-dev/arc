@@ -129,6 +129,25 @@ async function ownSignIn(allowed: boolean | undefined) {
 
 const startRefusal = async () => await harnessAgentUseRefusal({ agentId: "agy2", ...TEAMMATE });
 
+describe("harness_setup's live deps", () => {
+  it("probe a sign-in home: the tool gives the gateway's probe, which the setup file itself cannot import", async () => {
+    const { HARNESS_SETUP_OWN_SIGN_IN_DEPS } = await import("../tools/harness-setup.js");
+    const { DEFAULT_OWN_SIGN_IN_SETUP_DEPS } = await import("./setup-own-sign-in.js");
+    expect(typeof HARNESS_SETUP_OWN_SIGN_IN_DEPS.probeHome).toBe("function");
+    expect(DEFAULT_OWN_SIGN_IN_SETUP_DEPS.probeHome).toBeUndefined();
+  });
+
+  it("with no probe given (no gateway), setup writes nothing, as for an offline probe", async () => {
+    world.store = { version: 1, profiles: {} };
+    const { probeHome: _probe, ...noProbe } = deps({ signedIn: true, email: "sam@example.com" });
+    const read = await runOwnSignInSetup({ harness: HARNESSES.antigravity, row: row(HOME), deps: noProbe });
+    expect(noProbe.recordProbed).not.toHaveBeenCalled();
+    expect(world.store.profiles).toEqual({});
+    expect(read).toMatchObject({ home: HOME, profileId: HOME_ID });
+    expect(read?.account).toBeUndefined();
+  });
+});
+
 describe("harness_setup records a sign-in home's account", () => {
   beforeEach(() => {
     world.store = { version: 1, profiles: {} };
