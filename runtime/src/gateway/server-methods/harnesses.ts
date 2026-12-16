@@ -1,19 +1,37 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { listAcpSessionEntries } from "../../acp/runtime/session-meta.js";
 import { HARNESS_NAME_PATTERN } from "../../agents/harness-scope.js";
+import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from "../../agents/routing/pools-store.js";
 import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
 import { listDevicePairing } from "../../infra/device-pairing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isPairedComputer } from "../../machines/paired.js";
+import { platformOf } from "../../machines/platform.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
+import { readHarnessQuotaHoldPercent } from "../harness-pool/list-store.js";
+import {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  buildMachineQuotaSnapshot,
+  defaultMachineQuotaStoreId,
+  normalizeQuotaHoldPercent,
+} from "../harness-pool/machine-quota-store.js";
+import { createMachineQuotaRunnerDeps, refreshHarnessMachineQuotas } from "../harness-pool/machine-quota.js";
+import { listHarnessMachineSignIns, refreshHarnessMachineSignIns } from "../harness-pool/machine-sign-in-probe.js";
+import {
+  isHarnessMachineReauthInProgress,
+  startHarnessMachineSignInReauth,
+} from "../harness-pool/machine-sign-in-reauth.js";
 import { readEffectiveHarnessPoolForSession, readHarnessOverview } from "../harness-pool/overview.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
+import { signInHomeStore } from "../harness-pool/sign-in-home-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
@@ -150,7 +168,10 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
   // mutations require trusted operator provenance (`isOperatorCaller`); agents request binding
   // changes via a `harness-binding` operator confirmation card (`harness_pools` action="set").
   const hasBindingPatch =
-    params.poolId !== undefined || params.routingProfile !== undefined || params.defaultMachineId !== undefined;
+    params.poolId !== undefined ||
+    params.routingProfile !== undefined ||
+    params.defaultMachineId !== undefined ||
+    params.quotaHoldPercent !== undefined;
   if (hasBindingPatch) {
     if (!isOperatorCaller(client)) {
       respond(
@@ -240,11 +261,43 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
         return;
       }
     }
+    let quotaHoldPercent: number | null | undefined;
+    if ("quotaHoldPercent" in params && params.quotaHoldPercent !== undefined) {
+      if (definition.transportMode !== "machine-signed-in") {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `${definition.displayName} runs in endpoint-routed mode and does not use quotaHoldPercent.`,
+          ),
+        );
+        return;
+      }
+      if (params.quotaHoldPercent === null) {
+        quotaHoldPercent = null;
+      } else {
+        const normalized = normalizeQuotaHoldPercent(params.quotaHoldPercent);
+        if (normalized === undefined) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              "harnesses.settings.set: quotaHoldPercent must be an integer between 0 and 50, or null for default",
+            ),
+          );
+          return;
+        }
+        quotaHoldPercent = normalized;
+      }
+    }
     try {
       const updated = writeHarnessBinding(harness, {
         ...(poolId !== undefined ? { poolId } : {}),
         ...(routingProfile !== undefined ? { routingProfile } : {}),
         ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+        ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
       });
       // Optional reporting/connectors setting alongside binding fields.
       const setting = SETTINGS.find((one) => one === params.setting);
@@ -253,7 +306,7 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
         writeHarnessSetting(harness, setting, value);
       }
       log.info(
-        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} by=operator`,
+        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} quotaHoldPercent=${updated.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT} by=operator`,
       );
       respond(
         true,
@@ -264,6 +317,9 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
           ...(updated.poolId ? { poolId: updated.poolId } : {}),
           ...(updated.routingProfile ? { routingProfile: updated.routingProfile } : {}),
           ...(updated.defaultMachineId ? { defaultMachineId: updated.defaultMachineId } : {}),
+          ...(definition.transportMode === "machine-signed-in"
+            ? { quotaHoldPercent: updated.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT }
+            : {}),
         },
         undefined,
       );
@@ -344,11 +400,255 @@ async function listMergedNodesForHarnesses(
   }
 }
 
+function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
+  return async ({ params, respond, context }) => {
+    const harness = harnessOf(params);
+    const definition = harness ? harnessDefinitionOf(harness) : undefined;
+    if (!harness || !definition) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          !harness
+            ? `harnesses.quota.${mode} needs a harness name, such as antigravity`
+            : `harnesses.quota.${mode}: Arc defines no harness ${harness}`,
+        ),
+      );
+      return;
+    }
+    const rawNodeId = params.nodeId;
+    if (
+      rawNodeId !== undefined &&
+      (typeof rawNodeId !== "string" || !rawNodeId.trim() || rawNodeId.trim().length > 200)
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.quota.${mode}: invalid nodeId`));
+      return;
+    }
+    const nodeIdFilter = typeof rawNodeId === "string" ? rawNodeId.trim() : undefined;
+    const rawStoreId = params.storeId;
+    if (rawStoreId !== undefined && typeof rawStoreId !== "string") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.quota.${mode}: invalid storeId`));
+      return;
+    }
+    const storeIdFilter = typeof rawStoreId === "string" ? rawStoreId.trim().toLowerCase() : undefined;
+    if (storeIdFilter === "desktop") {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `harnesses.quota.${mode}: desktop store is forbidden (desktop_store_forbidden)`,
+        ),
+      );
+      return;
+    }
+    if (storeIdFilter !== undefined && storeIdFilter !== "default" && storeIdFilter !== "file") {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `harnesses.quota.${mode}: invalid storeId (expected 'default' or 'file')`,
+        ),
+      );
+      return;
+    }
+    try {
+      let refreshOutcome: { refreshedNodeIds: string[]; throttledNodeIds: string[] } | undefined;
+      if (mode === "refresh") {
+        refreshOutcome = await refreshHarnessMachineQuotas({
+          harness,
+          ...(nodeIdFilter ? { nodeId: nodeIdFilter } : {}),
+          force: true,
+          ...(context?.nodeRegistry ? { deps: createMachineQuotaRunnerDeps(context.nodeRegistry) } : {}),
+        });
+      }
+      const now = Date.now();
+      const thresholdPercent = readHarnessQuotaHoldPercent(harness);
+      const nodes = await listMergedNodesForHarnesses(context?.nodeRegistry);
+      const pairedComputers = nodes.filter((node) => isPairedComputer(node));
+      const matchedNodes = nodeIdFilter
+        ? pairedComputers.filter((node) => node.nodeId === nodeIdFilter)
+        : pairedComputers;
+      // One snapshot per sign-in: the account's own home on each computer, and each home of its own an agent uses
+      // there (POSIX only), as its `home:<name>` store.
+      const homesByNode = new Map<string, string[]>();
+      for (const { computer } of listHarnessSidekickComputers(harness)) {
+        if (computer.home) {
+          homesByNode.set(computer.nodeId, [...(homesByNode.get(computer.nodeId) ?? []), computer.home]);
+        }
+      }
+      const machines = matchedNodes
+        .flatMap((node) => {
+          const displayName = resolveShownDeviceName(node)?.trim() || node.nodeId;
+          const online = node.connected === true;
+          const homes = platformOf(node.platform) === "windows" ? [] : (homesByNode.get(node.nodeId) ?? []);
+          return [
+            {
+              nodeId: node.nodeId,
+              storeId: defaultMachineQuotaStoreId(node.platform),
+              displayName,
+              online,
+              quota: buildMachineQuotaSnapshot({ harness, nodeId: node.nodeId, online, thresholdPercent, now }),
+            },
+            ...homes.map((home) => ({
+              nodeId: node.nodeId,
+              home,
+              storeId: signInHomeStore(home).storeId,
+              displayName: `${displayName} (~/${home})`,
+              online,
+              quota: buildMachineQuotaSnapshot({ harness, nodeId: node.nodeId, home, online, thresholdPercent, now }),
+            })),
+          ];
+        })
+        .toSorted((a, b) => Number(b.online) - Number(a.online) || a.displayName.localeCompare(b.displayName));
+      if (nodeIdFilter && machines.length === 0) {
+        const storeId = defaultMachineQuotaStoreId();
+        machines.push({
+          nodeId: nodeIdFilter,
+          storeId,
+          displayName: nodeIdFilter,
+          online: false,
+          quota: buildMachineQuotaSnapshot({
+            harness,
+            nodeId: nodeIdFilter,
+            online: false,
+            thresholdPercent,
+            now,
+          }),
+        });
+      }
+      respond(
+        true,
+        {
+          harness,
+          now,
+          hold: { thresholdPercent },
+          machines,
+          ...(refreshOutcome ? refreshOutcome : {}),
+        },
+        undefined,
+      );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  };
+}
+
 export const harnessesHandlers: GatewayRequestHandlers = {
   "harnesses.settings.set": setSetting,
   "harnesses.pool.add": editHandler("harnesses.pool.add"),
   "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
   "harnesses.pool.order": editHandler("harnesses.pool.order"),
+  "harnesses.signIns.list": async ({ params, respond, context }) => {
+    const rawHarness = params.harness;
+    if (
+      rawHarness !== undefined &&
+      (typeof rawHarness !== "string" || !HARNESS_NAME_PATTERN.test(rawHarness.trim().toLowerCase()))
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.list: invalid harness"));
+      return;
+    }
+    const rawMachine = params.machine;
+    if (rawMachine !== undefined && typeof rawMachine !== "string") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.list: invalid machine"));
+      return;
+    }
+    try {
+      const result = await listHarnessMachineSignIns(
+        {
+          ...(typeof rawHarness === "string" && rawHarness.trim() ? { harness: rawHarness.trim().toLowerCase() } : {}),
+          ...(typeof rawMachine === "string" && rawMachine.trim() ? { machine: rawMachine.trim().toLowerCase() } : {}),
+        },
+        {
+          listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+          nodeRegistry: context?.nodeRegistry,
+          isReauthInProgress: isHarnessMachineReauthInProgress,
+        },
+      );
+      respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+  "harnesses.signIns.refresh": async ({ params, respond, context }) => {
+    const rawHarness = params.harness;
+    if (
+      rawHarness !== undefined &&
+      (typeof rawHarness !== "string" || !HARNESS_NAME_PATTERN.test(rawHarness.trim().toLowerCase()))
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.refresh: invalid harness"));
+      return;
+    }
+    const rawMachine = params.machine;
+    if (rawMachine !== undefined && typeof rawMachine !== "string") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.refresh: invalid machine"));
+      return;
+    }
+    try {
+      const result = await refreshHarnessMachineSignIns(
+        {
+          ...(typeof rawHarness === "string" && rawHarness.trim() ? { harness: rawHarness.trim().toLowerCase() } : {}),
+          ...(typeof rawMachine === "string" && rawMachine.trim() ? { machine: rawMachine.trim().toLowerCase() } : {}),
+        },
+        {
+          listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+          nodeRegistry: context?.nodeRegistry,
+          isReauthInProgress: isHarnessMachineReauthInProgress,
+        },
+      );
+      respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+  "harnesses.signIns.reauth": async ({ params, respond, client, context }) => {
+    if (!isOperatorCaller(client)) {
+      respond(
+        false,
+        { code: "needs_operator_confirmation", requiresConfirmation: true },
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Starting interactive harness sign-in on a paired computer requires the operator's own connection.",
+        ),
+      );
+      return;
+    }
+    const harness = harnessOf(params);
+    const machine = typeof params.machine === "string" ? params.machine.trim().toLowerCase() : "";
+    const storeId = typeof params.storeId === "string" ? params.storeId.trim().toLowerCase() : "";
+    if (!harness || !machine || !storeId) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.reauth requires harness, machine, and storeId"),
+      );
+      return;
+    }
+    try {
+      const outcome = await startHarnessMachineSignInReauth(
+        { harness, machine, storeId },
+        {
+          nodeRegistry: context?.nodeRegistry,
+          probeDeps: {
+            listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+            nodeRegistry: context?.nodeRegistry,
+            isReauthInProgress: isHarnessMachineReauthInProgress,
+          },
+        },
+      );
+      if (!outcome.ok) {
+        respond(false, { code: outcome.code }, errorShape(ErrorCodes.INVALID_REQUEST, outcome.message));
+        return;
+      }
+      respond(true, outcome, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+  "harnesses.quota.get": buildQuotaHandler("get"),
+  "harnesses.quota.refresh": buildQuotaHandler("refresh"),
   "harnesses.overview.get": async ({ params, respond, context }) => {
     const rawAgentId = params.agentId;
     if (rawAgentId !== undefined && typeof rawAgentId !== "string") {

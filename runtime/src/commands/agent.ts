@@ -33,6 +33,7 @@ import {
   isEngramAgentId,
   resolveSystemEntryToolDisable,
 } from "../engram/runtime-policy.js";
+import { routingProjectIdForSession } from "../engram/sleep-routing-project.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { getSessionProjectId } from "../projects/store.js";
@@ -139,7 +140,7 @@ import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
-import { isHardPoolFenceId } from "../agents/routing/pools-store.js";
+import { isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
@@ -213,6 +214,8 @@ import {
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSystemEventOriginClass } from "../infra/system-event-origin.js";
+import { lockGrantClaimIdFromEntry } from "../locks/notice.js";
+import { isLockClaimHeld } from "../locks/store.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
@@ -589,7 +592,12 @@ function runAgentAttempt(params: {
       requestTimestampMs: params.requestTimestampMs,
       replyTimestampMs: Date.now(),
       forceReplyTimestamp: params.isOpeningTurn,
-      timeZone: operatorTimeZoneForTurn({ agentId: params.sessionAgentId, sessionKey: params.sessionKey }),
+      timeZone: operatorTimeZoneForTurn({
+        agentId: params.sessionAgentId,
+        sessionKey: params.sessionKey,
+        telephonyTurn: isTelephonyRoutingScope(params.runContext.routing?.scope),
+        senderIsOwner: params.opts.senderIsOwner,
+      }),
     });
     const runCliWithSession = (nextCliSessionId: string | undefined) =>
       runCliAgent({
@@ -784,6 +792,7 @@ function runAgentAttempt(params: {
     hasRepliedRef: params.runContext.hasRepliedRef,
     senderIsOwner: params.opts.senderIsOwner,
     ownerAuthoritySource: params.opts.ownerAuthoritySource,
+    ...(params.opts.primaryOperatorTurn === true ? { primaryOperatorTurn: true } : {}),
     bashElevated: runElevation.defaults,
     // The dashboard's own chat turns enter through this handler (the `agent`
     // RPC), and they have a person in front of them: they count as attended, so
@@ -1016,7 +1025,12 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
   // instance started, which keep UTC (`operatorTimeZoneForTurn`).
   const requestSystemContext = buildAgentRequestTimeContext(
     requestTimestampMs,
-    operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
+    operatorTimeZoneForTurn({
+      agentId: sessionAgentId,
+      sessionKey,
+      telephonyTurn: isTelephonyRoutingScope(opts.runContext?.routing?.scope),
+      senderIsOwner: opts.senderIsOwner,
+    }),
   );
   const outboundSession = buildOutboundSessionContext({
     cfg,
@@ -1431,6 +1445,20 @@ async function agentCommandInternalAdmitted(
       };
       const skipTurn = () => {
         const resumeOf = systemEntries?.map((entry) => harnessResumeOf(entry.data)).find(Boolean);
+        let staleLockGrant = false;
+        if (systemEntries) {
+          const nowMs = Date.now();
+          for (const entry of systemEntries) {
+            const claimId = lockGrantClaimIdFromEntry(entry);
+            if (!claimId) {
+              continue;
+            }
+            if (!isLockClaimHeld(claimId, nowMs)) {
+              staleLockGrant = true;
+              break;
+            }
+          }
+        }
         const reason = inTrash()
           ? "trashed"
           : !systemEntries
@@ -1439,7 +1467,9 @@ async function agentCommandInternalAdmitted(
               ? "halted"
               : resumeOf && !resumeStillDue(resumeOf)
                 ? "overtaken"
-                : undefined;
+                : staleLockGrant
+                  ? "stale-lock-grant"
+                  : undefined;
         turnSkipped = reason !== undefined;
         if (reason) {
           const evt = systemEntries ? "harness-notice-skipped" : "harness-turn-skipped";
@@ -1581,7 +1611,12 @@ async function agentCommandInternalAdmitted(
           requestTimestampMs,
           replyTimestampMs: Date.now(),
           forceReplyTimestamp: isNewSession,
-          timeZone: operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
+          timeZone: operatorTimeZoneForTurn({
+            agentId: sessionAgentId,
+            sessionKey,
+            telephonyTurn: isTelephonyRoutingScope(opts.runContext?.routing?.scope),
+            senderIsOwner: opts.senderIsOwner,
+          }),
         });
         if (systemEntries?.some((entry) => entry.type === "gateway-restart")) {
           try {
@@ -1951,13 +1986,7 @@ async function agentCommandInternalAdmitted(
     const messageChannel = resolveMessageChannel(runContext.messageChannel, opts.replyChannel ?? opts.channel);
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
     const sessionProjectId = sessionKey
-      ? (() => {
-          try {
-            return getSessionProjectId(sessionKey)?.trim();
-          } catch {
-            return undefined;
-          }
-        })()
+      ? routingProjectIdForSession(sessionKey, (key) => getSessionProjectId(key))
       : undefined;
     const isOnboardingKickoffTurn = isOnboardingKickoffSystemEntry(opts.inputSystemEntry);
     const routingContext = applyOnboardingKickoffRouting(
@@ -2255,7 +2284,7 @@ async function agentCommandInternalAdmitted(
         inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
       });
       const storedPinOutsideHardPool =
-        isHardPoolFenceId(effectiveTurnPoolId) &&
+        isPoolListFenced(effectiveTurnPoolId) &&
         resolveAuthProfileOrder({
           cfg,
           store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
@@ -2409,7 +2438,7 @@ async function agentCommandInternalAdmitted(
         const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
         const profile = store.profiles[authProfileId];
         const outsideHardPool =
-          Boolean(profile && profile.provider === authProfileProvider && isHardPoolFenceId(effectiveTurnPoolId)) &&
+          Boolean(profile && profile.provider === authProfileProvider && isPoolListFenced(effectiveTurnPoolId)) &&
           !resolveAuthProfileOrder({
             cfg,
             store,
@@ -2491,6 +2520,7 @@ async function agentCommandInternalAdmitted(
           profileId: route.primaryProfileId,
           provider,
           modelId: model,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
           includeSameConnectionSiblings: true,
         });
       }

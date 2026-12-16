@@ -12,7 +12,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | Bundled extensions | `runtime/extensions/` | None | 82 extension directories, 75 of them with a `package.json`, and none of those manifests carries a `license` field |
 | Shipped skills, skill data and template packs | `runtime/assets/skills/`, `runtime/assets/skill-data/`, `runtime/assets/templates/packs/` | None | No `LICENSE` file and no `license` key in any skill or template front matter. The one exception is the vendored `prose` skill listed below |
 | Web UI | `ui/` | None | `ui/package.json` carries no `license` field and is marked `"private": true` |
-| Flowdown library | `flowdown/` | None | `flowdown/runtime/js/package.json` carries no `license` field and is marked `"private": true` |
+| Flowdown runtime assets | `runtime/assets/flowdown/` | None | `runtime/assets/flowdown/runtime/js/package.json` carries no `license` field and is marked `"private": true` |
 | Document service | `services/player-one-docs/` | None | `services/player-one-docs/package.json` carries no `license` field |
 | Search indexer | `services/search-indexer/` | None | `services/search-indexer/package.json` carries no `license` field |
 | Vault | `services/vault/` | None | Go module, and `services/vault/go.mod` declares no licence |
@@ -53,6 +53,7 @@ These files were copied into the repository from other projects and carry their 
 | `runtime/extensions/open-prose/skills/prose/` | The OpenProse skill pack | MIT, copyright 2025 OpenProse | `runtime/extensions/open-prose/skills/prose/LICENSE` |
 | `runtime/src/auto-reply/reply/export-html/vendor/highlight.min.js` | Highlight.js v11.9.0 | BSD-3-Clause | The licence header at the top of the file |
 | `runtime/src/auto-reply/reply/export-html/vendor/marked.min.js` | marked v15.0.4 | MIT, copyright 2011-2024 Christopher Jeffrey | The licence header at the top of the file |
+| `vendor/sheetjs/xlsx-0.20.3.tgz` | SheetJS Community Edition (`xlsx`) v0.20.3 | Apache-2.0, copyright 2012-present SheetJS LLC | `package/LICENSE` inside the tarball, `vendor/sheetjs/README.md` and `NOTICE` |
 
 ## Dependencies the audit flags
 
@@ -72,10 +73,10 @@ These are the packages it marks as notable, with the licence names as the audit 
 | `@whiskeysockets/libsignal-node@2.0.1` | GPL-3.0 | A transitive dependency of `@whiskeysockets/baileys`, which the WhatsApp channel extension `runtime/extensions/whatsapp/` depends on | The extension now pins `@whiskeysockets/baileys` at `7.0.0-rc14`, and `runtime/pnpm-lock.yaml` resolves `libsignal@6.0.0` beneath it. No file in the repository declares a licence for that package: pnpm lockfiles carry no `license` fields |
 | `@img/sharp-libvips-linux-x64@1.2.4` | LGPL-3.0-or-later | A prebuilt native binary beneath `sharp`, declared in `runtime/package.json` at `^0.34.5` | `runtime/pnpm-lock.yaml` still resolves `@img/sharp-libvips-linux-x64@1.2.4` |
 | `jszip@3.10.1` | MIT OR GPL-3.0-or-later | Declared in `runtime/package.json` and reached from the UI tree | `ui/package-lock.json` declares `"license": "(MIT OR GPL-3.0-or-later)"` for it |
-| `xlsx@0.18.5` | Apache-2.0 | Declared in `ui/package.json` | `ui/package-lock.json` declares `"license": "Apache-2.0"`. The audit notes this is the last open-source release of the package before it was relicensed, and that it receives no security patches |
+| `xlsx@0.18.5` | Apache-2.0 | Declared in `ui/package.json` | Replaced by vendored SheetJS Community Edition `xlsx@0.20.3` (`vendor/sheetjs/xlsx-0.20.3.tgz`, `file:` spec in `ui/package.json`); `ui/package-lock.json` declares `"license": "Apache-2.0"` and pins its SHA-512 integrity |
 | `duck@0.1.12` | BSD-2-Clause | A transitive dependency in the UI tree | `ui/package-lock.json` declares `"license": "BSD"` |
 
-Two of the audit's four action items can be checked against the tree, and both are still open: `xlsx@0.18.5` is the version `ui/package.json` declares, and no `THIRD-PARTY-LICENSES` file exists anywhere in the repository.
+Of the audit's two action items checkable against the tree, `xlsx` has been upgraded to vendored `0.20.3` (Apache-2.0), while no `THIRD-PARTY-LICENSES` file exists anywhere in the repository.
 
 ## Where the audit and the files disagree
 

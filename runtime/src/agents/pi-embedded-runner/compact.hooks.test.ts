@@ -26,6 +26,7 @@ import {
   resolveBootstrapContextForRunMock,
   resolveContextEngineMock,
   resolveModelMock,
+  resolveSandboxContextMock,
   resolveSkillsPromptForRunMock,
   resolveSessionAgentIdMock,
   resetCompactHooksHarnessMocks,
@@ -256,6 +257,29 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(createBundleLspToolRuntimeMock).not.toHaveBeenCalled();
     expect(buildEmbeddedSystemPromptMock).not.toHaveBeenCalled();
     expect(createSystemPromptOverrideMock).toHaveBeenCalledWith("");
+  });
+
+  it("does not spawn host MCP or LSP bundles during compaction for a sandboxed session", async () => {
+    resolveSandboxContextMock.mockResolvedValue({ enabled: true, workspaceDir: TEST_WORKSPACE_DIR });
+    const sandboxedResult = await compactEmbeddedPiSessionDirect(
+      wrappedCompactionArgs({
+        config: { agents: { defaults: { compaction: { mode: "default" } } } },
+      }),
+    );
+    expect(sandboxedResult.ok).toBe(true);
+    expect(createBundleMcpToolRuntimeMock).not.toHaveBeenCalled();
+    expect(createBundleLspToolRuntimeMock).not.toHaveBeenCalled();
+
+    // Control: unsandboxed non-standalone compaction still builds bundle runtimes.
+    resolveSandboxContextMock.mockResolvedValue(null);
+    const unsandboxedResult = await compactEmbeddedPiSessionDirect(
+      wrappedCompactionArgs({
+        config: { agents: { defaults: { compaction: { mode: "default" } } } },
+      }),
+    );
+    expect(unsandboxedResult.ok).toBe(true);
+    expect(createBundleMcpToolRuntimeMock).toHaveBeenCalledTimes(1);
+    expect(createBundleLspToolRuntimeMock).toHaveBeenCalledTimes(1);
   });
 
   it("rejects direct Engram compaction before runtime bootstrap without active admission", async () => {

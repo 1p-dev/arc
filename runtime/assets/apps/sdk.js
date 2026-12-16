@@ -16,9 +16,10 @@
  *
  *   PlayerOne.context();                                         // the page's context, or null before it has said
  *   PlayerOne.onContextChange((context) => { ... });             // each change, not at subscribe; returns an unsubscribe
- *   // context = { projectId, agentId, sessionKey, person: { id, name } | null, theme, locale }: what Arc's own pages
- *   // have. The project is the one the person works in and follows their picker. Every request this SDK makes is held
- *   // to it by the page, which adds it; the app passes nothing and cannot change it. Read it once, then listen:
+ *   // context = { projectId, allProjects, projectName, agentId, sessionKey, person: { id, name } | null, theme, locale }
+ *   // What Arc's own pages have. The project is the one the person works in and follows their picker (`allProjects: true`
+ *   // when the shell is on All projects, with `projectId` still the last selected concrete project). Every request this
+ *   // SDK makes is held to it by the page, which adds it; the app passes nothing and cannot change it. Read it once, then listen:
  *   //   const now = PlayerOne.context(); if (now) use(now); PlayerOne.onContextChange(use);
  *   // Types: `sdk.d.ts`, beside this file in the Arc repo (it is not served into the frame).
  *
@@ -49,6 +50,8 @@
   var INSTANCE_META = "player-one-app-instance";
   // The host answers every request (its own deadline is 30 seconds); this only frees a request it never answers.
   var REQUEST_TIMEOUT_MS = 60000;
+  // Voice notes can run for several minutes on the host page before finishing.
+  var VOICE_CAPTURE_TIMEOUT_MS = 600000;
 
   var meta = document.querySelector('meta[name="' + INSTANCE_META + '"]');
   var instanceId = meta ? meta.getAttribute("content") || "" : "";
@@ -88,8 +91,11 @@
       who && typeof who === "object" && typeof who.id === "string" && typeof who.name === "string"
         ? Object.freeze({ id: who.id, name: who.name })
         : null;
+    var allProjects = raw.allProjects === true;
     return Object.freeze({
       projectId: raw.projectId,
+      allProjects: allProjects,
+      projectName: allProjects ? null : textOrNull(raw.projectName),
       agentId: textOrNull(raw.agentId),
       sessionKey: textOrNull(raw.sessionKey),
       person: person,
@@ -108,9 +114,11 @@
     var nextId = 1;
     var pending = {};
     var pendingCanOpen = {};
+    var pendingVoice = {};
     var events = {};
     var statusListeners = [];
     var themeListeners = [];
+    var navigateListeners = [];
     var status = "connecting";
     var theme = null;
 
@@ -141,6 +149,25 @@
         delete pendingCanOpen[msg.id];
         window.clearTimeout(checkEntry.timer);
         checkEntry.resolve(msg.allowed === true);
+      } else if (msg.t === "voiceCaptureRes") {
+        var voiceEntry = pendingVoice[msg.id];
+        if (!voiceEntry) return;
+        delete pendingVoice[msg.id];
+        window.clearTimeout(voiceEntry.timer);
+        if (msg.ok === true) {
+          var res = msg.result;
+          if (res && res.kind === "text" && typeof res.text === "string") {
+            voiceEntry.resolve(res.text);
+          } else if (res && res.kind === "attachment" && res.attachment && typeof res.attachment === "object") {
+            voiceEntry.resolve(res.attachment);
+          } else {
+            voiceEntry.resolve(null);
+          }
+        } else {
+          voiceEntry.reject(new Error((msg.error && msg.error.message) || "Voice capture failed."));
+        }
+      } else if (msg.t === "navigate" && typeof msg.entryId === "string" && msg.entryId) {
+        call(navigateListeners.slice(), Object.freeze({ entryId: msg.entryId }));
       } else if (msg.t === "evt" && typeof msg.event === "string") {
         call((events[msg.event] || []).slice(), msg.payload);
       } else if (msg.t === "status" && typeof msg.status === "string") {
@@ -249,6 +276,32 @@
       /** From a side panel tab, move this app to a window of its own, at its view. Elsewhere nothing happens. */
       popout: function () {
         port.postMessage({ t: "popout" });
+      },
+      /**
+       * Ask the host page to capture a voice note or dictation on its own origin (the frame never receives
+       * microphone permission). Must be called from a click/key inside the frame. Resolves to an attachment ref,
+       * dictated text string, or null if cancelled.
+       */
+      captureVoice: function (options) {
+        return new Promise(function (resolve, reject) {
+          var id = "vc_" + String(nextId++);
+          var timer = window.setTimeout(function () {
+            delete pendingVoice[id];
+            reject(new Error("Voice capture timed out."));
+          }, VOICE_CAPTURE_TIMEOUT_MS);
+          pendingVoice[id] = { resolve: resolve, reject: reject, timer: timer };
+          var msg = { t: "voiceCapture", id: id };
+          if (options && (options.mode === "record" || options.mode === "dictate")) msg.mode = options.mode;
+          port.postMessage(msg);
+        });
+      },
+      /** Hear host-pushed navigation targets (e.g. `{ entryId }` from `?entry=<id>` without reloading the frame). */
+      onNavigate: function (fn) {
+        if (typeof fn !== "function") return function () {};
+        navigateListeners.push(fn);
+        return function () {
+          remove(navigateListeners, fn);
+        };
       },
     });
   }

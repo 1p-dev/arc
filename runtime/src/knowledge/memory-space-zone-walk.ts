@@ -62,6 +62,7 @@ export type ZoneFileVisitor = (memoryRelative: string) => boolean | Promise<bool
 
 type ZoneWalk = {
   systemRoot: string;
+  anchorRoot?: string | null;
   target: ZoneTarget;
   ownsPath: (relativeToMemory: string) => boolean;
   signal: AbortSignal | undefined;
@@ -232,6 +233,7 @@ async function walkByPath(walk: ZoneWalk, zoneRoot: string, dir: string, rel: st
         "file",
         entryUnsafeCode(child.memoryRelative),
         walk.target.unreadableCode,
+        walk.anchorRoot,
       );
       if (checked && !(await visitFile(walk, child.memoryRelative))) {
         return;
@@ -272,8 +274,9 @@ export async function walkZoneFiles(
   ownsPath: (relativeToMemory: string) => boolean,
   signal: AbortSignal | undefined,
   visit: ZoneFileVisitor,
+  anchorRoot?: string | null,
 ): Promise<void> {
-  const walk: ZoneWalk = { systemRoot, target, ownsPath, signal, visit, stopped: false };
+  const walk: ZoneWalk = { systemRoot, anchorRoot, target, ownsPath, signal, visit, stopped: false };
   if (descriptorWalkAvailable()) {
     const root = await openSafeExistingAsync(
       systemRoot,
@@ -281,6 +284,7 @@ export async function walkZoneFiles(
       "directory",
       target.unsafeCode,
       target.unreadableCode,
+      anchorRoot,
     );
     if (!root) {
       return;
@@ -298,6 +302,7 @@ export async function walkZoneFiles(
     "directory",
     target.unsafeCode,
     target.unreadableCode,
+    anchorRoot,
   );
   if (physicalRoot) {
     await walkByPath(walk, physicalRoot, physicalRoot, "");
@@ -316,13 +321,14 @@ export async function walkZoneFiles(
  */
 export async function walkZoneNewFilesCached(params: {
   systemRoot: string;
+  anchorRoot?: string | null;
   target: ZoneTarget;
   ownsPath: (relativeToMemory: string) => boolean;
   signal: AbortSignal | undefined;
   policyFingerprint: string;
   loadManifest: () => Promise<{ strings: ReadonlySet<string>; stamp: string }>;
 }): Promise<string[]> {
-  const { systemRoot, target, ownsPath, signal, policyFingerprint, loadManifest } = params;
+  const { systemRoot, anchorRoot, target, ownsPath, signal, policyFingerprint, loadManifest } = params;
   const cacheKey = `${resolve(systemRoot)}\0${target.lexicalRoot}\0${policyFingerprint}`;
   const previousDirs = getCachedZoneTree(cacheKey)?.dirs;
   const root = await openSafeExistingAsync(
@@ -331,6 +337,7 @@ export async function walkZoneNewFilesCached(params: {
     "directory",
     target.unsafeCode,
     target.unreadableCode,
+    anchorRoot,
   );
   if (!root) {
     deleteCachedZoneTree(cacheKey);

@@ -49,9 +49,9 @@ describe("domain event bus across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
+    pluginGraph = await jiti.import<PluginSdkDomainEvents>(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "infra", "domain-events", "bus.ts"),
-    )) as PluginSdkDomainEvents;
+    );
   });
 
   afterEach(() => {

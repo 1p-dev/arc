@@ -21,6 +21,7 @@ import {
   isVirtualAccountCredential,
 } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { harnessRoutingScope } from "../../agents/harness-scope.js";
+import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
@@ -28,7 +29,7 @@ import { readRoutingTable } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
 import { harnessDefinitionOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
-import { isMachineSignInCredentialType } from "../../canon/machine-sign-in.js";
+import { isMachineSignInCredentialType, type MachineSignInTarget } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
@@ -50,6 +51,7 @@ import {
   type HarnessPoolRecord,
   usableListedAccounts,
 } from "./list.js";
+import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
 import { buildHarnessMachinesSummary, type HarnessMachineSummary } from "./machine-sessions.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
@@ -108,6 +110,11 @@ export type HarnessPoolView = {
   machines?: HarnessMachineSummary[];
   /** Mode 2 (`machine-signed-in`): explicit default Sidekick machine `nodeId` for new sessions. */
   defaultMachineId?: string;
+  /**
+   * Mode 2 (`machine-signed-in`): operator-configurable low-quota hold threshold (%) for new starts (0 = off), the
+   * runtime's default, and `chosen` when the operator set one (absent means it follows the default).
+   */
+  quotaHold?: { thresholdPercent: number; defaultPercent: number; chosen?: true };
   /** The routing scope the harness's rule names: `harness:<name>`. */
   scope: string;
   /**
@@ -156,14 +163,23 @@ export type HarnessPoolViewDeps = {
   /** Paired Sidekick nodes for Mode 2 (`machine-signed-in`) harnesses. */
   nodes?: () => Promise<NodeListNode[]> | NodeListNode[];
   /** Resolves an ACP session key's paired computer `nodeId` when session metadata carries none. */
-  sessionNodeIdOf?: (sessionKey: string) => string | undefined;
+  sessionNodeIdOf?: (sessionKey: string) => string | MachineSignInTarget | undefined;
+  /** The homes of their own that this harness's agents use on their computers (`agent_harness.sign_in_home`). */
+  homesInUse?: (harness: string) => MachineSignInTarget[];
 };
 
-function defaultSessionNodeIdResolver(): (sessionKey: string) => string | undefined {
-  let nodeIdByAgent: Map<string, string> | undefined;
-  return (sessionKey: string): string | undefined => {
+/** The homes of their own this harness's agents use, by the computer each agent's row names. */
+function defaultHomesInUse(harness: string): MachineSignInTarget[] {
+  return listHarnessSidekickComputers(harness).flatMap(({ computer }) =>
+    computer.home ? [{ nodeId: computer.nodeId, home: computer.home }] : [],
+  );
+}
+
+function defaultSessionNodeIdResolver(): (sessionKey: string) => MachineSignInTarget | undefined {
+  let nodeIdByAgent: Map<string, MachineSignInTarget> | undefined;
+  return (sessionKey: string): MachineSignInTarget | undefined => {
     if (!nodeIdByAgent) {
-      nodeIdByAgent = new Map<string, string>();
+      nodeIdByAgent = new Map<string, MachineSignInTarget>();
       try {
         const nodeIdByMachine = new Map<string, string>();
         for (const machine of listMachines()) {
@@ -175,7 +191,10 @@ function defaultSessionNodeIdResolver(): (sessionKey: string) => string | undefi
           const machineName = row.machine?.trim().toLowerCase();
           const nodeId = machineName ? nodeIdByMachine.get(machineName) : undefined;
           if (nodeId) {
-            nodeIdByAgent.set(row.agentId.trim().toLowerCase(), nodeId);
+            nodeIdByAgent.set(row.agentId.trim().toLowerCase(), {
+              nodeId,
+              ...(row.signInHome ? { home: row.signInHome } : {}),
+            });
           }
         }
       } catch {
@@ -202,6 +221,7 @@ export function defaultHarnessPoolViewDeps(
     readRecord: readHarnessPoolRecord,
     readRecordStrict: readHarnessPoolRecordStrict,
     sessionNodeIdOf: defaultSessionNodeIdResolver(),
+    homesInUse: defaultHomesInUse,
     ...rest,
   };
 }
@@ -337,17 +357,25 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   let modeFields: Partial<HarnessPoolView>;
   if (transportMode === "machine-signed-in") {
     const nodes = deps.nodes ? await Promise.resolve(deps.nodes()).catch((): NodeListNode[] => []) : [];
+    const thresholdPercent = record?.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
     const machines = buildHarnessMachinesSummary({
       harness,
       store,
       nodes,
       sessions: rows,
       now: deps.now,
+      quotaHoldPercent: thresholdPercent,
       sessionNodeIdResolver: deps.sessionNodeIdOf,
+      homesInUse: readOr("homes", harness, [], () => deps.homesInUse?.(harness) ?? []),
     });
     modeFields = {
       machines,
       ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
+      quotaHold: {
+        thresholdPercent,
+        defaultPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+        ...(record?.quotaHoldPercent !== undefined ? { chosen: true as const } : {}),
+      },
     };
   } else {
     const bound = recordUnreadable

@@ -71,7 +71,7 @@ describe("vault capture stores across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "capture.ts"))) as CaptureModule;
+    pluginGraph = await jiti.import<CaptureModule>(join(dirname(fileURLToPath(import.meta.url)), "capture.ts"));
     // The capture stores left the player-one-vault-tools seam with chunk 23's http
     // move; the proof compiles the module by path -- the same second evaluation
     // any transitive plugin-graph import gets.

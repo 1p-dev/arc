@@ -97,16 +97,23 @@ export function shouldLoadAttemptPromptImages(params: {
 export function installAttemptReplyTimeContext(params: {
   agentId: string | undefined;
   sessionKey: string | undefined;
+  telephonyTurn?: boolean;
+  senderIsOwner?: boolean;
   agent: ReplyTimeAgent;
 }): (() => void) | undefined {
   if (isEngramAgentId(params.agentId)) {
     return undefined;
   }
-  // In the operator's zone, except for a sandboxed agent or a chat another
-  // instance started, which keep UTC (`operatorTimeZoneForTurn`).
+  // In the operator's zone, except where operator facts are withheld
+  // (`operatorTimeZoneForTurn`).
   return installAgentReplyTimeContext({
     agent: params.agent,
-    timeZone: operatorTimeZoneForTurn({ agentId: params.agentId, sessionKey: params.sessionKey }),
+    timeZone: operatorTimeZoneForTurn({
+      agentId: params.agentId,
+      sessionKey: params.sessionKey,
+      telephonyTurn: params.telephonyTurn,
+      senderIsOwner: params.senderIsOwner,
+    }),
   });
 }
 

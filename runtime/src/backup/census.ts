@@ -806,6 +806,7 @@ export const CENSUS: readonly CensusEntry[] = [
   table("1p.db", "connection_oauth_intents", { owner: "leave" }, "OAuth connection attempts, in flight."),
   table("1p.db", "session_input_queue", { owner: "leave" }, "The session input queue, in flight."),
   table("1p.db", "session_input_receipts", { owner: "leave" }, "Session input receipts, in flight."),
+  table("1p.db", "session_composer_queue_state", { owner: "leave" }, "Composer queue pause state, in flight."),
   table(
     "1p.db",
     "session_input_sender_watermarks",
@@ -1070,6 +1071,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "operator_request_tags",
     { owner: "leave" },
     "Indexed tag lookup table for operator requests.",
+  ),
+  table(
+    "orchestration.db",
+    "operator_request_cards",
+    { owner: "leave" },
+    "Indexed body-card lookup table for operator requests.",
   ),
   table("orchestration.db", "pending_asks", { owner: "leave" }, "Questions in flight."),
   table("orchestration.db", "session_nudge_state", { owner: "leave" }, "Live session nudge state."),

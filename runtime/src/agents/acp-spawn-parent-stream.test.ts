@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CUT_SHORT_LIFECYCLE_FIELD, emitAgentEvent } from "../infra/agent-events.js";
 import { __testing as turnChains, takeQueuedTeamChatChain } from "../sessions/team-chat-turn-chain.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
+import { managerToldSince, resetSessionToldForTest } from "./session-told.js";
 
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
   deliveryId: "delivery-1",
@@ -26,6 +27,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
     resolveSessionFilePathMock.mockReset();
     resolveSessionFilePathOptionsMock.mockReset();
     resolveSessionFilePathOptionsMock.mockImplementation((value: unknown) => value);
+    resetSessionToldForTest();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-04T01:00:00.000Z"));
   });
@@ -168,6 +170,124 @@ describe("startAcpSpawnParentStreamRelay", () => {
     vi.advanceTimersByTime(5);
 
     expect(deliverSystemSessionInputMock.mock.calls).toHaveLength(before);
+    relay.dispose();
+  });
+
+  it("enriches a 6h relay timeout with still-running status, quiet-since time, child meta update, and noteManagerTold (T-1213 Part B)", () => {
+    const childKey = "agent:agy-local:acp:child-running";
+    const lastActivityAt = Date.parse("2026-03-04T00:15:00.000Z");
+    let storedAcp: Record<string, unknown> = {
+      backend: "arc",
+      agent: "antigravity",
+      runtimeSessionName: childKey,
+      mode: "persistent",
+      state: "running",
+      lastActivityAt,
+    };
+    const upsertAcpSessionMetaMock = vi.fn(
+      (params: {
+        sessionKey: string;
+        mutate: (current: Record<string, unknown> | undefined) => Record<string, unknown> | null | undefined;
+      }) => {
+        const next = params.mutate(storedAcp);
+        if (next) {
+          storedAcp = next;
+        }
+        return Promise.resolve(null);
+      },
+    );
+
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-timeout-running",
+      parentSessionKey: "agent:main:aa:parent-1",
+      childSessionKey: childKey,
+      agentId: "agy-local",
+      maxRelayLifetimeMs: 21_600_000,
+      deps: {
+        deliverSystemSessionInput: deliverSystemSessionInputMock,
+        hasRunningTurn: () => true,
+        readAcpSessionEntry: () =>
+          ({
+            sessionKey: childKey,
+            acp: storedAcp,
+            entry: { sessionId: "s-run", updatedAt: lastActivityAt, acp: storedAcp },
+          }) as never,
+        upsertAcpSessionMeta: upsertAcpSessionMetaMock as never,
+      },
+    });
+
+    const beforeTimeout = Date.now();
+    vi.advanceTimersByTime(21_600_001);
+
+    expect(collectedTexts()).toEqual([
+      "agy-local stream relay timed out after 21600s without completion (still running, quiet since 00:15 UTC). Send it a message or stop it.",
+    ]);
+    expect(upsertAcpSessionMetaMock).toHaveBeenCalledTimes(1);
+    expect(storedAcp).toMatchObject({
+      state: "running",
+      lastActivityAt,
+      lastError: expect.stringContaining("still running, quiet since 00:15 UTC"),
+    });
+    expect(managerToldSince(childKey, beforeTimeout)).toBe(true);
+    relay.dispose();
+  });
+
+  it("marks a non-running child as error with lastError on relay timeout and calls noteManagerTold (T-1213 Part B)", () => {
+    const childKey = "agent:agy-local:acp:child-stopped";
+    const lastActivityAt = Date.parse("2026-03-04T00:45:00.000Z");
+    let storedAcp: Record<string, unknown> = {
+      backend: "arc",
+      agent: "antigravity",
+      runtimeSessionName: childKey,
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt,
+    };
+    const upsertAcpSessionMetaMock = vi.fn(
+      (params: {
+        sessionKey: string;
+        mutate: (current: Record<string, unknown> | undefined) => Record<string, unknown> | null | undefined;
+      }) => {
+        const next = params.mutate(storedAcp);
+        if (next) {
+          storedAcp = next;
+        }
+        return Promise.resolve(null);
+      },
+    );
+
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-timeout-idle",
+      parentSessionKey: "agent:main:aa:parent-1",
+      childSessionKey: childKey,
+      agentId: "agy-local",
+      maxRelayLifetimeMs: 21_600_000,
+      deps: {
+        deliverSystemSessionInput: deliverSystemSessionInputMock,
+        hasRunningTurn: () => false,
+        readAcpSessionEntry: () =>
+          ({
+            sessionKey: childKey,
+            acp: storedAcp,
+            entry: { sessionId: "s-idle", updatedAt: lastActivityAt, acp: storedAcp },
+          }) as never,
+        upsertAcpSessionMeta: upsertAcpSessionMetaMock as never,
+      },
+    });
+
+    const beforeTimeout = Date.now();
+    vi.advanceTimersByTime(21_600_001);
+
+    expect(collectedTexts()).toEqual([
+      "agy-local stream relay timed out after 21600s without completion (not running, quiet since 00:45 UTC). Check its transcript, send it a message, or stop it.",
+    ]);
+    expect(upsertAcpSessionMetaMock).toHaveBeenCalledTimes(1);
+    expect(storedAcp).toMatchObject({
+      state: "error",
+      lastActivityAt,
+      lastError: expect.stringContaining("not running, quiet since 00:45 UTC"),
+    });
+    expect(managerToldSince(childKey, beforeTimeout)).toBe(true);
     relay.dispose();
   });
 

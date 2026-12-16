@@ -155,12 +155,20 @@ export function countSpaceDirectoryEntriesSync(
   max: number,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): number | null {
   if (!descriptorWalkAvailable()) {
-    const physical = resolveSafeExistingPath(boundaryRoot, directory, "directory", unsafeCode, unreadableCode);
+    const physical = resolveSafeExistingPath(
+      boundaryRoot,
+      directory,
+      "directory",
+      unsafeCode,
+      unreadableCode,
+      anchorRoot,
+    );
     return physical === null ? null : countDirectoryEntriesSync(physical, include, max);
   }
-  const opened = openSafeExistingSync(boundaryRoot, directory, "directory", unsafeCode, unreadableCode);
+  const opened = openSafeExistingSync(boundaryRoot, directory, "directory", unsafeCode, unreadableCode, anchorRoot);
   if (!opened) {
     return null;
   }

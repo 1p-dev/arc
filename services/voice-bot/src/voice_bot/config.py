@@ -51,6 +51,7 @@ class RuntimeConfig:
     log_level: str
     log_path: str | None
     boot_mode: str
+    status_token: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,7 @@ def load_config() -> AppConfig:
         log_level=os.getenv("VOICE_BOT_LOG_LEVEL", "info"),
         log_path=(os.getenv("VOICE_BOT_LOG_PATH") or "").strip() or None,
         boot_mode=os.getenv("VOICE_BOOT_MODE", "live").strip().lower(),
+        status_token=(os.getenv("VOICE_STATUS_TOKEN") or "").strip() or None,
     )
 
     chat = ChatConfig(

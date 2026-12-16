@@ -93,6 +93,7 @@ export async function reconcileProviderUsageCooldowns(
           profileId,
           until: decision.until,
           reason: decision.reason,
+          now,
         });
         emitCooldownEvent({
           type: "set",

@@ -283,20 +283,40 @@ describe("runtime-native vs plugin-owned KNOWN_PROVIDERS", () => {
     }
   });
 
-  it("projects deduplicated officialProviderEndpoints across all approved Player One proxy origins", () => {
+  it("projects deduplicated officialProviderEndpoints across built-in and PLAYER_ONE_EXTRA_PROXY_HOSTS origins at call time", () => {
     for (const id of ["player-one-provider", "player-one-trial"] as const) {
-      const endpoints = officialProviderEndpoints(id);
-      expect(endpoints.length).toBe(new Set(endpoints).size);
-      expect(endpoints).toEqual(
-        expect.arrayContaining([
-          "https://providers.1p.dev",
-          "https://providers.1p.dev/v1",
-          "https://providers.1p.dev/v1beta",
-          "https://dev.example.com",
-          "https://dev.example.com/v1",
-          "https://dev.example.com/v1beta",
-        ]),
-      );
+      const defaultEndpoints = officialProviderEndpoints(id);
+      expect(defaultEndpoints.length).toBe(new Set(defaultEndpoints).size);
+      expect(defaultEndpoints).toEqual([
+        "https://providers.1p.dev",
+        "https://providers.1p.dev/v1",
+        "https://providers.1p.dev/v1beta",
+      ]);
+    }
+
+    const prev = process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS;
+    process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS = "proxy.example.com";
+    try {
+      for (const id of ["player-one-provider", "player-one-trial"] as const) {
+        const endpoints = officialProviderEndpoints(id);
+        expect(endpoints.length).toBe(new Set(endpoints).size);
+        expect(endpoints).toEqual(
+          expect.arrayContaining([
+            "https://providers.1p.dev",
+            "https://providers.1p.dev/v1",
+            "https://providers.1p.dev/v1beta",
+            "https://proxy.example.com",
+            "https://proxy.example.com/v1",
+            "https://proxy.example.com/v1beta",
+          ]),
+        );
+      }
+    } finally {
+      if (prev === undefined) {
+        delete process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS;
+      } else {
+        process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS = prev;
+      }
     }
   });
 });

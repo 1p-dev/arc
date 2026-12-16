@@ -29,6 +29,8 @@ Setup is agent-first: asking the assistant for a separate login runs `create_pro
 
 Screenshots come from `screenshot`: PNG or JPEG, whole page or one element addressed by a `ref` from `snapshot` with `snapshotFormat="ai"`, returned to the agent as an image.
 
+Files go into a page with `upload`, from paths under the uploads directory (`/tmp/player-one/uploads`), in one of three ways (`runtime/src/browser/routes/agent.act.hooks.ts`). Given the file input itself, as `selector` or `element` (its CSS selector) or `inputRef`, the files are set on it as Playwright's `setInputFiles` does: this works on a hidden input, and the page gets one `input` and one `change` event. Given a `ref` to click, the click must open a file chooser within `timeoutMs` (5 seconds by default) and the files must be set on it, or the call fails, saying so: a button that opens a menu instead fails with "opened no file chooser". Given neither, the files are only armed for the chooser a later click opens, and the answer says so (`armed: true` with a note) rather than claiming a file was attached. `selector` with `ref` or `inputRef`, or with a different `element`, is refused.
+
 ## Per-project binding
 
 Bindings live in the table `project_browser_profiles` (`runtime/src/player-one-db/schema.ts`), keyed on `(project_id, profile_name)` with an `is_default` column, a cascade from `projects`, and a partial unique index enforcing one default per Project rather than application code. The API is `runtime/src/projects/browser-profiles.ts`.

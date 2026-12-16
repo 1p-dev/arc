@@ -127,6 +127,14 @@ const ADVERTISED = [
   "chat.history.page",
   "chat.inject",
   "chat.mode",
+  "chat.queue.clear",
+  "chat.queue.edit",
+  "chat.queue.enqueue",
+  "chat.queue.list",
+  "chat.queue.pause",
+  "chat.queue.remove",
+  "chat.queue.reorder",
+  "chat.queue.resume",
   "chat.redactCredentials",
   "chat.reports.list",
   "chat.rewind",
@@ -244,7 +252,12 @@ const ADVERTISED = [
   "harnesses.pool.get",
   "harnesses.pool.order",
   "harnesses.pool.remove",
+  "harnesses.quota.get",
+  "harnesses.quota.refresh",
   "harnesses.settings.set",
+  "harnesses.signIns.list",
+  "harnesses.signIns.reauth",
+  "harnesses.signIns.refresh",
   "health",
   "health.ready",
   "inbox.read",
@@ -350,20 +363,28 @@ const ADVERTISED = [
   "operator.ask",
   "operator.cancelRequest",
   "operator.claimAction",
+  // Operator-only dismissal of any pending or unread info inbox entry.
+  "operator.dismissRequest",
   // "Explain more" on a question: not an answer (Frank, 26 Nov 2026).
   "operator.explainRequest",
   "operator.finaliseAction",
   "operator.getConfig",
   "operator.getRequest",
+  "operator.inboxList",
+  "operator.inboxListAll",
+  "operator.inboxThread",
+  "operator.inboxThreadAll",
   "operator.listRequests",
   // Notices read or dismissed in the bell (#880).
   "operator.markNoticesRead",
   // The one-way notification a harness sends through `/mcp` (private-repo/1p/plans/easy-mcp/).
   "operator.notify",
   "operator.releaseAction",
+  "operator.replyToRequest",
   "operator.respondToRequest",
   "operator.setConfig",
   "operator.testChannel",
+  "operator.undoDismiss",
   // A chat's tabs (private-repo/1p/plans/panels/): read, and the person's own changes.
   "panels.close",
   "panels.focus",
@@ -612,6 +633,8 @@ const ADVERTISED = [
   "workspace.files.move",
   "workspace.files.rename",
   "workspace.files.search",
+  "workspace.files.signUrl",
+  "workspace.files.signUrlAll",
   "workspace.files.upload",
   "workspace.get",
   "workspace.getDefault",
@@ -775,6 +798,22 @@ describe("the gateway hello frame", () => {
     // `ui.cards.changed` when the card moves (`server/ui-cards-events.ts`).
     expect(listGatewayMethods()).toEqual(expect.arrayContaining(["ui.cards.get", "ui.cards.list"]));
     expect(GATEWAY_EVENTS).toContain("ui.cards.changed");
+  });
+
+  it("advertises the composer queue RPCs beside the chat.queue event", () => {
+    expect(listGatewayMethods()).toEqual(
+      expect.arrayContaining([
+        "chat.queue.list",
+        "chat.queue.enqueue",
+        "chat.queue.edit",
+        "chat.queue.remove",
+        "chat.queue.clear",
+        "chat.queue.pause",
+        "chat.queue.resume",
+        "chat.queue.reorder",
+      ]),
+    );
+    expect(GATEWAY_EVENTS).toContain("chat.queue");
   });
 
   it("advertises the platform upgrade pair beside their change event", () => {

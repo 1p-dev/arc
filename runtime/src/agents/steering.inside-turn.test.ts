@@ -78,33 +78,50 @@ describe("inside input still joins an inside running turn", () => {
     resetRunTurnOriginsForTest();
   });
 
-  const inside: Array<[string, "user" | "inter_session", InputProvenance | undefined]> = [
-    // Stamped as the channel and dashboard path stamps it (`auto-reply/reply/steer-origin.ts`).
-    ["the operator's own mid-turn message in their chat", "user", { kind: "external_user", origin: "operator" }],
-    [
-      "an inside agent's teammate message, stamped with the operator's origin",
-      "inter_session",
-      { kind: "inter_session", origin: "operator", sourceSessionKey: "agent:arc-orch:subagent:lyra" },
-    ],
-  ];
-
-  for (const [name, source, inputProvenance] of inside) {
-    it(`${name} steers`, () => {
-      setActiveEmbeddedRun("sid-builder", runHandle(), B_SESSION, "builder");
-      const release = holdRunTurnOrigin(B_RUN, { origin: "operator", passedOn: false }, B_SESSION);
-      const steered = steerIntoActiveRun("sid-builder", "and run the tests too", {
-        source,
-        sessionKey: B_SESSION,
-        ...(inputProvenance ? { inputProvenance } : {}),
-      });
-      expect(steered).toBe(true);
-      expect(turnIsInside(readRunTurnOrigin(B_RUN))).toBe(true);
-      release();
+  it("the operator's own mid-turn message in their chat still steers into a live owner turn", () => {
+    setActiveEmbeddedRun("sid-builder", runHandle(), B_SESSION, "builder");
+    const release = holdRunTurnOrigin(B_RUN, { origin: "operator", passedOn: false }, B_SESSION);
+    const steered = steerIntoActiveRun("sid-builder", "and run the tests too", {
+      source: "user",
+      sessionKey: B_SESSION,
+      inputProvenance: { kind: "external_user", origin: "operator" },
     });
-  }
+    expect(steered).toBe(true);
+    expect(turnIsInside(readRunTurnOrigin(B_RUN))).toBe(true);
+    release();
+  });
+
+  it("an inside-origin teammate reply refuses mid-turn steering into a live owner turn so it queues behind it", () => {
+    setActiveEmbeddedRun("sid-builder", runHandle(), B_SESSION, "builder");
+    const release = holdRunTurnOrigin(B_RUN, { origin: "operator", passedOn: false }, B_SESSION);
+    const rejected: string[] = [];
+    const steered = steerIntoActiveRun("sid-builder", "worker reply arriving mid-owner-turn", {
+      source: "inter_session",
+      sessionKey: B_SESSION,
+      inputProvenance: { kind: "inter_session", origin: "operator", sourceSessionKey: "agent:arc-orch:subagent:lyra" },
+      onRejected: (reason) => rejected.push(reason),
+    });
+    expect(steered).toBe(false);
+    expect(rejected).toEqual(["origin_mismatch"]);
+    expect(turnIsInside(readRunTurnOrigin(B_RUN))).toBe(true);
+    release();
+  });
+
+  it("an inside-origin teammate message still steers into a non-owner inside turn", () => {
+    setActiveEmbeddedRun("sid-builder", { ...runHandle(), ownerTurn: false }, B_SESSION, "builder");
+    const release = holdRunTurnOrigin(B_RUN, { origin: "operator", passedOn: false }, B_SESSION);
+    const steered = steerIntoActiveRun("sid-builder", "and run the tests too", {
+      source: "inter_session",
+      sessionKey: B_SESSION,
+      inputProvenance: { kind: "inter_session", origin: "operator", sourceSessionKey: "agent:arc-orch:subagent:lyra" },
+    });
+    expect(steered).toBe(true);
+    expect(turnIsInside(readRunTurnOrigin(B_RUN))).toBe(true);
+    release();
+  });
 
   it("an outside message still joins a turn that is outside already", () => {
-    setActiveEmbeddedRun("sid-builder", { ...runHandle(), runId: B_RUN }, B_SESSION, "builder");
+    setActiveEmbeddedRun("sid-builder", { ...runHandle(), ownerTurn: false, runId: B_RUN }, B_SESSION, "builder");
     const release = holdRunTurnOrigin(B_RUN, { origin: "contact", passedOn: true }, B_SESSION);
     const steered = steerIntoActiveRun("sid-builder", "one more thing", {
       source: "inter_session",

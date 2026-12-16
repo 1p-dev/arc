@@ -1,8 +1,8 @@
 import type { AgentUseProviderFacts } from "../../canon/agent-use.js";
 import type { HarnessCapabilities, HarnessDefinition } from "../../canon/harnesses/index.js";
-import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
+import type { MachineSignInProvider, MachineSignInStatus, MachineSignInTarget } from "../../canon/machine-sign-in.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
-import type { ProviderMachineSignInLineFacts } from "../../plugins/types.js";
+import type { ProviderHarnessQuotaGroup, ProviderMachineSignInLineFacts } from "../../plugins/types.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
@@ -62,8 +62,11 @@ export type HarnessBehaviour = {
   agentHome?: (agentId: string) => string;
 };
 
-/** The paired computer a sign-in of the person's own is held on, as the agent's row names it. */
-export type HarnessSignInComputer = { name: string; nodeId: string };
+/**
+ * The paired computer a sign-in of the person's own is held on, as the agent's row names it, and the CLI's home there
+ * when the row gives the agent one of its own (`sign_in_home`); no `home` is the account's own home.
+ */
+export type HarnessSignInComputer = { name: string; nodeId: string; home?: string };
 
 /** A rest at the provider's limit: the sign-in runs nothing until `until`. */
 export type HarnessSignInRest = { until: number; reason: string };
@@ -82,19 +85,20 @@ export type HarnessSignInChange =
 /** Where a session's changes to the account go; tests give their own. */
 export type HarnessSignInWrite = (params: {
   nodeId: string;
+  home?: string;
   computerName?: string;
   now: number;
   change: HarnessSignInChange;
 }) => Promise<unknown>;
 
 /**
- * The status corner's usage entry for a sign-in held on a computer: one per paired computer a harness agent on it runs
- * on (the harness keeps one sign-in per computer, shared by every agent there), in the shape of a provider usage
+ * The status corner's usage entry for a sign-in held on a computer: one per paired computer and home a harness agent on
+ * it runs on (the harness keeps one sign-in per home, shared by every agent there), in the shape of a provider usage
  * snapshot, keyed by the account Arc keeps for it there.
  */
 export type OwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "profileId"> & {
   provider: string;
-  /** The account Arc keeps for the sign-in on that computer, `<provider>:<nodeId>`, whether or not it exists yet. */
+  /** The account Arc keeps for the sign-in there, `<provider>:<nodeId>` (`~<home>` after it), whether or not it exists yet. */
   profileId: string;
   /**
    * The mark: this entry is a harness's own sign-in on a computer. `status` is its account's, when there is one; `email`
@@ -103,11 +107,19 @@ export type OwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "prof
   signIn: {
     harness: string;
     nodeId: string;
+    /** The CLI's home on the computer when it is one of its own; none for the account's own home. */
+    home?: string;
     computerName: string;
     agentIds: string[];
+    /** Project ids the sign-in's agents belong to (derived server-side on `usage.status`). */
+    projectIds?: string[];
     status?: MachineSignInStatus;
     email?: string;
     emailTold?: true;
+    /** Status of the on-machine quota read (`"ok"` or `"not_reported"`; absent before first attempt). */
+    quotaStatus?: "ok" | "not_reported";
+    /** Reason when `quotaStatus === "not_reported"` (e.g. `"unsupported_version"` for agy < 1.5.30). */
+    quotaReason?: string;
   };
   /** The sign-in is at its limit until `until`. */
   resting?: HarnessSignInRest;
@@ -172,13 +184,14 @@ export type HarnessSignIn = {
   }) => void;
   /** What a turn used, from its prompt answer's `usage`: Arc's endpoint never sees the harness's calls. */
   turnUsage: (usage: unknown) => HarnessTurnUsage | undefined;
-  /** The status corner's usage entries, one per computer a harness agent of it runs on. */
+  /** The status corner's usage entries, one per computer and home a harness agent of it runs on. */
   usageEntries: () => OwnSignInUsageEntry[];
-  /** The account Arc keeps for the sign-in on `nodeId`, when there is one. */
-  account: (nodeId: string) => MachineSignInCredential | undefined;
+  /** The account Arc keeps for the sign-in `target` names, when there is one. */
+  account: (target: MachineSignInTarget) => MachineSignInCredential | undefined;
   /** Keeps what the person told the setup on that account, and answers the account as stored after it. */
   tell: (params: {
     nodeId: string;
+    home?: string;
     computerName: string;
     told: { email?: string; status?: MachineSignInStatus };
   }) => Promise<MachineSignInCredential | undefined>;
@@ -193,4 +206,11 @@ export type HarnessSignIn = {
   };
   /** Optional `providers` tool single-line account description for a machine sign-in row. */
   formatAccountLine?: (facts: ProviderMachineSignInLineFacts) => string;
+  /** Parse stdout of the harness's read-only usage command (`canon.usage.args`) into model-group buckets. */
+  parseUsageOutput?: (stdout: string) => ProviderHarnessQuotaGroup[] | undefined;
+  /** Choose which reported quota group governs a start on `model` (undefined when default/unpinned). */
+  quotaGroupForModel?: (
+    model: string | undefined,
+    groups: readonly ProviderHarnessQuotaGroup[],
+  ) => ProviderHarnessQuotaGroup | undefined;
 };

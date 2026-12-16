@@ -97,10 +97,11 @@ const SmartTextInner = ({ text, allowHtml = true, untrustedMedia = false, textPa
   if (internal) {
     return <InternalEventCard data={internal} />;
   }
-  // [hangup]: the voice hang-up control tag. The voice-bot strips it before
-  // speaking; in the thread, render a red phone chip instead of the raw tag.
+  // [hangup] and [pin]: voice control tags. Both are stripped before speech;
+  // [hangup] renders as a red phone chip below, and [pin] stays hidden.
   const hasHangup = /\[hangup\]/i.test(masked);
-  const display = hasHangup ? masked.replace(/\[hangup\]/gi, "").trim() : masked;
+  const withoutHangup = hasHangup ? masked.replace(/\[hangup\]/gi, "").trim() : masked;
+  const display = /\[pin\]/i.test(withoutHangup) ? withoutHangup.replace(/\s*\[pin\]/gi, "").trim() : withoutHangup;
 
   // [[e:say]] blocks: the spoken parts of a voice reply. Render each as a
   // voice-quote widget and the surrounding text as normal markdown, in order.

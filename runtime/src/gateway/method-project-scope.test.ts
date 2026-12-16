@@ -30,7 +30,7 @@ describe("the method registry's project scope", () => {
   it("declares nothing for a method nobody registered, so it refuses an app token", () => {
     for (const method of [
       "someplugin.anything",
-      "voicecall.initiate",
+      "thirdparty.action",
       "brand.new.method",
       "",
       "constructor",

@@ -29,17 +29,21 @@ export async function harnessSessionStop(sessionKey: string): Promise<{ haltedAt
 export async function readOwnSignInAccountFacts(params: {
   harness: string;
   machine: string;
+  /** The sign-in's own home on that computer; none for the account's own home. */
+  home?: string;
   now: number;
+  pinnedModel?: string;
 }): Promise<OwnSignInAccountFacts | undefined> {
   const [
     { readMachine },
     { loadAuthProfileStore },
     { isMachineSignInCredential },
-    { readHarnessPoolRecord },
+    { readHarnessPoolRecord, readHarnessQuotaHoldPercent },
     { harnessDefinitionOf },
     { machineSignInProfileId },
     { isOperatorDisableActive, isUsageCooldownActive },
     { harnessSignIn },
+    { evaluateMachineQuotaStartHold },
   ] = await Promise.all([
     import("../../machines/store.js"),
     import("../../agents/auth-profiles/store.js"),
@@ -49,6 +53,7 @@ export async function readOwnSignInAccountFacts(params: {
     import("../../canon/machine-sign-in.js"),
     import("../../canon/availability.js"),
     import("../../agents/harnesses/sign-in.js"),
+    import("../../gateway/harness-pool/machine-quota-store.js"),
   ]);
   const signIn = harnessSignIn(params.harness);
   const definition = harnessDefinitionOf(params.harness);
@@ -56,13 +61,27 @@ export async function readOwnSignInAccountFacts(params: {
   if (!signIn || !definition || machine?.kind !== "sidekick") {
     return undefined;
   }
-  const profileId = machineSignInProfileId(machine.nodeId, signIn.provider);
+  const profileId = machineSignInProfileId(machine.nodeId, signIn.provider, params.home);
+  // A sign-in in a home of its own is named with it, so two on one computer read apart.
+  const where = params.home ? `${machine.name} (~/${params.home})` : machine.name;
+  const hold = evaluateMachineQuotaStartHold({
+    harness: definition.id,
+    displayName: definition.displayName,
+    nodeId: machine.nodeId,
+    ...(params.home ? { home: params.home } : {}),
+    computerName: where,
+    ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
+    thresholdPercent: readHarnessQuotaHoldPercent(definition.id),
+    now: params.now,
+    ...(signIn.quotaGroupForModel ? { selectGroup: signIn.quotaGroupForModel } : {}),
+  });
   const facts: OwnSignInAccountFacts = {
     profileId,
     accountWords: signIn.accountWords,
     ...(signIn.expiredRefusalPrefix ? { expiredRefusalPrefix: signIn.expiredRefusalPrefix } : {}),
     setupSkill: definition.setupSkill,
-    computerName: machine.name,
+    computerName: where,
+    ...(hold.held ? { quotaHold: { message: hold.message } } : {}),
   };
   const store = loadAuthProfileStore();
   const account = store.profiles[profileId];

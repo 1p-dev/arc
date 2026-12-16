@@ -95,6 +95,7 @@ async function inboxEntriesByDescriptor(
     "directory",
     "engram_pending_inbox_unsafe",
     "engram_pending_inbox_unreadable",
+    row.workspace_path,
   );
   if (!opened) {
     deleteCachedEmptyInbox(cacheKey);
@@ -154,6 +155,7 @@ async function inboxEntriesByPath(
     "directory",
     "engram_pending_inbox_unsafe",
     "engram_pending_inbox_unreadable",
+    row.workspace_path,
   );
   if (!physicalInbox) {
     return [];
@@ -173,6 +175,7 @@ async function inboxEntriesByPath(
       "file",
       `engram_pending_inbox_entry_unsafe:${entry.name}`,
       `engram_pending_inbox_entry_unreadable:${entry.name}`,
+      row.workspace_path,
     );
     // Null: listed, then gone before its check. Nothing is pending there.
     const snapshot = safeEntry ? await snapshotPendingInboxEntry(safeEntry, entry.name) : null;

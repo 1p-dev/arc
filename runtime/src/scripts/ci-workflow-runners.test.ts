@@ -50,6 +50,9 @@ const HOSTED_BY_DESIGN = new Set([
   // Public PR identity-boundary check (T-934961ddbbd1, open-source N3): runs on fork PRs with contents:read
   // and zero secrets, so it must run on GitHub-hosted ubuntu-24.04 rather than self-hosted runners.
   "identity-scan.yml:identity-scan",
+  // Public PR and main-branch check (T-1213, open-source N3 / Q7): runs on fork PRs with contents:read
+  // and zero secrets, gated to public repos (plus workflow_dispatch), so it must run on GitHub-hosted ubuntu-24.04.
+  "pr-check-public.yml:check-landing",
 ]);
 /** The only jobs that may name the UI CDN's R2 secrets, each also in HOSTED_BY_DESIGN. */
 const UI_ASSETS_R2_JOBS = new Set(["ui-build.yml:ui-assets-cdn", "ui-assets-backfill.yml:copy"]);

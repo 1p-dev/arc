@@ -184,7 +184,7 @@ function installInternalHooksIfEnabled(): void {
  *
  * An installer with no name falls back to identity: keying those on `""` would
  * drop every anonymous installer after the first, which loses hooks rather
- * than doubling them. `engram/concepts/problems/plugin-double-evaluation.md`.
+ * than doubling them (plugin double-evaluation guard).
  */
 function hasCoreHookInstaller(install: CoreHookInstaller): boolean {
   return install.name
@@ -349,8 +349,8 @@ export type CoreService = {
  * (`plugins/tools.ts`). The key is the tool's name where the caller knows it; the
  * FIRST registration under a key holds, as for commands, routes and services,
  * because the first graph is the one the gateway runs. With no key the same
- * function is still one registration, and a different function is a new one.
- * `engram/concepts/problems/plugin-double-evaluation.md`.
+ * function is still one registration, and a different function is a new one
+ * (plugin double-evaluation guard).
  *
  * Answers whether the factory was added.
  */
