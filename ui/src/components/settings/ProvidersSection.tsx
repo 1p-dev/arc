@@ -93,11 +93,17 @@ import {
   type VirtualAccountVia,
 } from "@/lib/accountPoolDisplay";
 import { AccountFilterBar, PoolHeaderStrip } from "@/components/settings/pools/PoolHeaderStrip";
+import { PoolBoundKeysSection } from "@/components/settings/pools/PoolBoundKeysSection";
 import {
   PoolSettingsModal,
   type PoolSelectableAccount,
   type PoolSettingsPayload,
 } from "@/components/settings/pools/PoolSettingsModal";
+import {
+  isPlainCompletionsKey,
+  keyStatus,
+  type ApiKeyRecord,
+} from "@/pages/api-keys/key-format";
 import {
   RoutersConnectionBlock,
   type RouterConnectionCardItem,
@@ -678,6 +684,42 @@ export function ProvidersSection({
       displayPools.find((pool) => pool.id === defaultPoolId) ??
       displayPools[0],
     [displayPools, activePoolId, defaultPoolId],
+  );
+
+  // Live plain model API keys bound to pools, so the open pool shows its bound keys
+  // and the Delete pool confirmation names which keys will become blocked.
+  const [liveBoundKeys, setLiveBoundKeys] = useState<ApiKeyRecord[]>([]);
+  const loadBoundKeys = useCallback(async () => {
+    try {
+      const res = await gw.request("apikeys.list", {});
+      if (!res.ok || !res.payload) return;
+      const list = Array.isArray((res.payload as { keys?: unknown }).keys)
+        ? ((res.payload as { keys: ApiKeyRecord[] }).keys)
+        : [];
+      setLiveBoundKeys(
+        list.filter((k) => keyStatus(k) === "active" && isPlainCompletionsKey(k) && Boolean(k.poolId)),
+      );
+    } catch {
+      /* ignore if apikeys.list is unavailable; PoolBoundKeysSection still falls back to apiKeyCount */
+    }
+  }, [gw]);
+
+  useEffect(() => {
+    if (embedded) return;
+    void loadBoundKeys();
+    return gw.on("apikeys.changed", () => {
+      void loadBoundKeys();
+      void reloadPools();
+    });
+  }, [embedded, gw, loadBoundKeys, reloadPools]);
+
+  const activePoolBoundKeys = useMemo(
+    () => (activePool ? liveBoundKeys.filter((k) => k.poolId === activePool.id) : []),
+    [activePool, liveBoundKeys],
+  );
+  const modalPoolBoundKeys = useMemo(
+    () => (poolModal?.pool ? liveBoundKeys.filter((k) => k.poolId === poolModal.pool?.id) : []),
+    [poolModal, liveBoundKeys],
   );
 
   // Reset filter when switching pools so the user never lands on an empty filtered slice.
@@ -3284,6 +3326,15 @@ export function ProvidersSection({
         </div>
       )}
 
+      {/* Live API keys bound to the open pool (hidden on single-pool installs with none) */}
+      {!loading && !embedded && poolsSupported && activePool ? (
+        <PoolBoundKeysSection
+          pool={activePool}
+          poolsCount={displayPools.length}
+          keys={activePoolBoundKeys}
+        />
+      ) : null}
+
       {!loading && !embedded ? (
         <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
           Computers&apos; own sign-ins are managed in{" "}
@@ -3314,6 +3365,8 @@ export function ProvidersSection({
         defaultName={nextDefaultPoolName(displayPools)}
         accounts={selectablePoolAccounts}
         profiles={routingProfiles ?? []}
+        boundKeyCount={poolModal?.pool?.apiKeyCount ?? modalPoolBoundKeys.length}
+        boundKeyNames={modalPoolBoundKeys.map((k) => k.name)}
         busy={savingPool}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setPoolModal(null);

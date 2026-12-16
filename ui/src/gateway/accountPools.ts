@@ -35,6 +35,8 @@ export type AccountPool = {
   placement?: AccountPoolPlacement;
   readyCount?: number;
   accountCount: number;
+  /** Number of live non-seat model API keys currently bound to this pool. */
+  apiKeyCount?: number;
   /**
    * Who pays for this pool, in the runtime's own words (`describePoolPayer`): the one line the agent's `assign_pool`
    * card shows too, so the operator's dialog and the agent's card read the same. Absent from an older runtime.
@@ -148,6 +150,10 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
   const readyCount = typeof raw.readyCount === "number" && Number.isFinite(raw.readyCount) ? raw.readyCount : undefined;
   const accountCount =
     typeof raw.accountCount === "number" && Number.isFinite(raw.accountCount) ? raw.accountCount : accountOrder.length;
+  const apiKeyCount =
+    typeof raw.apiKeyCount === "number" && Number.isFinite(raw.apiKeyCount)
+      ? Math.max(0, Math.floor(raw.apiKeyCount))
+      : undefined;
   const payerSummary = typeof raw.payerSummary === "string" && raw.payerSummary.trim() ? raw.payerSummary.trim() : undefined;
   return {
     id,
@@ -159,6 +165,7 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     ...(placement ? { placement } : {}),
     ...(readyCount !== undefined ? { readyCount } : {}),
     accountCount,
+    ...(apiKeyCount !== undefined ? { apiKeyCount } : {}),
     ...(payerSummary ? { payerSummary } : {}),
   };
 }
