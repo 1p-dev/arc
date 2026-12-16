@@ -176,12 +176,8 @@ describe("harness_setup records a sign-in home's account", () => {
   it("starts the home's switch on when the computer's own sign-in is on", async () => {
     await ownSignIn(true);
     await setup(row(HOME), { signedIn: true, email: null });
-    // Marked as a copy at the copy's time: the operator never set the home's switch themselves.
-    expect(world.store.agentUse?.[HOME_ID]).toEqual({
-      allowed: true,
-      by: "copied from the computer's own sign-in",
-      at: AT,
-    });
+    // The computer's own decision as it stands, its setter and time included.
+    expect(world.store.agentUse?.[HOME_ID]).toEqual({ allowed: true, by: "operator", at: AT });
     expect(accountAgentUse(world.store, HOME_ID)?.allowed).toBe(true);
   });
 

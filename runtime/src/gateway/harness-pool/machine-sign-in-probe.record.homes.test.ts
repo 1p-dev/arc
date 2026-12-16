@@ -143,11 +143,7 @@ describe("a sign-in home's probe records its missing account", () => {
       email: EMAIL,
       metadata: { computerName: "dev-wsl" },
     });
-    expect(store.agentUse?.[HOME_ID]).toEqual({
-      allowed: true,
-      by: "copied from the computer's own sign-in",
-      at: new Date(NOW).toISOString(),
-    });
+    expect(store.agentUse?.[HOME_ID]).toEqual({ allowed: true, by: "operator", at: AT });
     expect(poolRow()).toMatchObject({ signedIn: true });
   });
 
