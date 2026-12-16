@@ -13,11 +13,15 @@ import { HARNESS_SESSION_MCP_TOOL_DENY } from "../../agents/harness-permissions/
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
 import { scrubHarnessText } from "../../agents/tool-result-mask/harness-text.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
+import { errorResult, ToolInputError } from "../../agents/tools/common.js";
+import { jsonToolResultWithBlocks } from "../../agents/tools/registry/tool-result.js";
 import { createRunNoticeTool, RUN_NOTICE_TOOL_NAME } from "../../agents/tools/run-notice-tool.js";
 import { currentTurnUseScope, effectiveTurnUseContext, runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { invokeAgentDoorTool } from "../../gateway/agent-tool-door-invoke.js";
 import type { AgentToolDoorInput } from "../../gateway/agent-tool-door.js";
 import type { WebhookEndpoint } from "../../infra/webhook-endpoints.js";
+import { buildFileToolContent } from "../../plugin-sdk/tool-file-content.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { McpToolError } from "../tool-definition.js";
 import { runMcpSessionTool } from "../tool-runner.js";
@@ -520,5 +524,120 @@ describe("a call to one of them", () => {
     const scrubbed = scrubHarnessText(`RUN_ON_NOTIFY_URL=${syntheticUrl} bash scripts/runners/run-on.sh`, secrets);
     expect(scrubbed).not.toContain(syntheticToken);
     expect(scrubbed).not.toContain(syntheticUrl);
+  });
+
+  it("delivers real buildFileToolContent image blocks over MCP and never claims visibility when omitted", async () => {
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const pngBytes = Buffer.from(pngBase64, "base64");
+    const actor = actorFor(operatorTurn);
+    const readFileTool = agentTool("workspace_read_file", {
+      parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      execute: async (_id, args) => {
+        const filePath = (args as { path: string }).path;
+        const fileContent = await buildFileToolContent({
+          bytes: filePath === "empty.png" ? Buffer.alloc(0) : pngBytes,
+          mimeType: "image/png",
+          fileName: filePath,
+          label: filePath,
+        });
+        const response = {
+          fileName: filePath,
+          mimeType: fileContent.mimeType,
+          encoding: fileContent.encoding,
+          content: fileContent.payloadText,
+        };
+        return fileContent.blocks.length > 0
+          ? ({ ...jsonToolResultWithBlocks(response, fileContent.blocks), details: undefined } as ReturnType<
+              typeof errorResult
+            >)
+          : { content: [{ type: "text", text: JSON.stringify(response, null, 2) }], details: undefined };
+      },
+    });
+
+    const tools = buildSessionAgentTools(actor, RESERVED, depsWith([readFileTool]).deps);
+    const pngResult = await callTool(tools, "workspace_read_file", { path: "shot.png" }, actor);
+    if ("refusedArguments" in pngResult) {
+      throw new Error(`unexpected refusedArguments: ${pngResult.refusedArguments}`);
+    }
+    const validatedPng = CallToolResultSchema.parse(pngResult);
+    expect(validatedPng.isError).toBeUndefined();
+    expect(validatedPng.content).toHaveLength(2);
+    expect(validatedPng.content[0]?.type).toBe("text");
+    expect(validatedPng.content[1]).toEqual({
+      type: "image",
+      data: pngBase64,
+      mimeType: "image/png",
+    });
+
+    const emptyResult = await callTool(tools, "workspace_read_file", { path: "empty.png" }, actor);
+    if ("refusedArguments" in emptyResult) {
+      throw new Error(`unexpected refusedArguments: ${emptyResult.refusedArguments}`);
+    }
+    const validatedEmpty = CallToolResultSchema.parse(emptyResult);
+    expect(validatedEmpty.content).toHaveLength(1);
+    const emptyText = validatedEmpty.content[0]?.type === "text" ? validatedEmpty.content[0].text : "";
+    expect(emptyText).not.toMatch(/visible in this result/i);
+    expect(JSON.parse(emptyText)).toMatchObject({ encoding: "omitted" });
+  });
+
+  it("surfaces real oc_image multi-image failures through invokeAgentDoorTool instead of opaque 500s", async () => {
+    const actor: McpSessionActor = {
+      ...actorFor({ origin: { origin: "operator", passedOn: false } }),
+      betweenTurnsOrigin: () => ({ origin: "operator", passedOn: false }),
+    };
+    const failingImageTool = agentTool("oc_image", {
+      parameters: {
+        type: "object",
+        properties: {
+          images: { type: "array", items: { type: "string" } },
+          mode: { type: "string" },
+        },
+      },
+      execute: async (_id, args) => {
+        const mode = (args as { mode?: string }).mode;
+        if (mode === "missing") {
+          throw new ToolInputError("image required");
+        }
+        return errorResult({
+          message: "All image models failed (1): google/gemini-3-pro-preview: Image model timed out after 135s.",
+          kind: "transient",
+          retriable: true,
+          tool: "image",
+          details: { code: "image_analysis_failed", imageCount: 8 },
+        });
+      },
+    });
+
+    const tools = buildSessionAgentTools(
+      actor,
+      RESERVED,
+      depsWith([failingImageTool], { invoke: invokeAgentDoorTool }).deps,
+    );
+
+    const timeoutResult = await callTool(tools, "oc_image", { images: ["a.png", "b.png"], mode: "timeout" }, actor);
+    if ("refusedArguments" in timeoutResult) {
+      throw new Error(`unexpected refusedArguments: ${timeoutResult.refusedArguments}`);
+    }
+    expect(timeoutResult.isError).toBe(true);
+    expect(timeoutResult.structuredContent).toMatchObject({
+      code: "unavailable",
+      reason: "image_analysis_failed",
+      message: expect.stringContaining("Image model timed out after 135s"),
+    });
+    expect(timeoutResult.content[0]).toMatchObject({
+      type: "text",
+      text: expect.stringContaining("Image model timed out after 135s"),
+    });
+
+    const missingResult = await callTool(tools, "oc_image", { mode: "missing" }, actor);
+    if ("refusedArguments" in missingResult) {
+      throw new Error(`unexpected refusedArguments: ${missingResult.refusedArguments}`);
+    }
+    expect(missingResult.isError).toBe(true);
+    expect(missingResult.structuredContent).toMatchObject({
+      code: "invalid_argument",
+      message: "image required",
+    });
   });
 });
