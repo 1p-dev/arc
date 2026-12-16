@@ -7,7 +7,7 @@ import { appPageNavNodes } from "./useAppPageNavNodes";
 const placed = (rows: unknown[]) => ({ placements: { page: rows, panel: [], tile: [], window: [] } });
 
 describe("the menu rows for apps placed as pages", () => {
-  it("gives each of Arc's own placed pages a row with its title, omitting arc/arc-live because Dashboard opens it", () => {
+  it("gives each of Arc's own placed pages a row with its title, Live arc included, in the placed order", () => {
     const pages = readPlacedAppPages(
       placed([
         { ref: { source: "arc", name: "arc-live" }, key: "arc/arc-live", title: "Live arc", missing: false },
@@ -15,6 +15,7 @@ describe("the menu rows for apps placed as pages", () => {
       ]),
     );
     expect(appPageNavNodes(pages)).toEqual([
+      expect.objectContaining({ key: "app-arc-arc-live", to: "/apps/arc/arc-live", label: "Live arc" }),
       expect.objectContaining({ key: "app-arc-standup", to: "/apps/arc/standup", label: "standup" }),
     ]);
   });
