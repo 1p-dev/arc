@@ -1,5 +1,5 @@
 /**
- * Why a router's last account sync could not read its management API (T-1209, Example Org, 9 Dec 2026).
+ * Why a router's last account sync could not read its management API (T-1209, Acme Family, 9 Dec 2026).
  *
  * A router connected with a client key alone, or whose management API sits behind a sign-in page, synced no accounts
  * and the card said only "0 synced accounts". The sync records the reason here and `routers.panel.status` reports it,

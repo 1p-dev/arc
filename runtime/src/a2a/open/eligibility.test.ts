@@ -96,8 +96,16 @@ describe("who may be opened to anyone", () => {
     expect(isA2aOpenEligible("shopbot")).toBe(true);
   });
 
+  it("refuses an agent whose sandbox block omits mode", () => {
+    register([{ id: "shopbot", sandbox: { backend: "ssh", ssh: { target: "oc-test@localhost:22" } } }]);
+    const answer = resolveA2aOpenEligibility("shopbot");
+    expect(answer.eligible).toBe(false);
+    expect(answer.principal).toBe("local");
+  });
+
   it("says why, in words an operator can act on", () => {
     expect(a2aOpenIneligibilityDetail("local")).toContain("sandboxed");
+    expect(a2aOpenIneligibilityDetail("local")).toContain("set a sandbox mode on this agent to publish it");
     expect(a2aOpenIneligibilityDetail("none")).toContain("another instance");
   });
 });

@@ -273,10 +273,10 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
 
   it("shows a read-only line for machine sign-ins with no Use in Arc switch", () => {
     renderModal({
-      machineOnlyLine: "Used only by Antigravity on host.example.com-wsl, never by Arc.",
+      machineOnlyLine: "Used only by Antigravity on workstation-1-wsl, never by Arc.",
     });
     expect(document.querySelector("[data-use-in-arc-machine]")?.textContent).toContain(
-      "Used only by Antigravity on host.example.com-wsl, never by Arc.",
+      "Used only by Antigravity on workstation-1-wsl, never by Arc.",
     );
     expect(document.querySelector("[data-use-in-arc-switch]")).toBeNull();
   });

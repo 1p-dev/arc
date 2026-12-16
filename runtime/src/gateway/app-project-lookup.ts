@@ -56,9 +56,20 @@ export const appProjectLookup: AppProjectLookup = {
   // The pretend projects come from the live config on every call, and a config that cannot be read throws: the fence
   // refuses the call (`arc-live/pretend.ts`).
   isPretendProject: (projectId) => isPretendProject(projectId),
-  // The asking chat is read from the stored request, never from what the app sent (`apps/permissions/pretend-fence.ts`).
+  // Every chat an answer/dismiss reaches is read from the stored request, never
+  // from what the app sent (`apps/permissions/pretend-fence.ts`): both the
+  // asking chat (`source.sessionKey`) and any explicit `replyTo` target must
+  // sit in the pretend project, failing closed when either cannot be placed.
   sessionOfRequest: (requestId) => {
     const request = getOperatorRequest(requestId);
-    return request ? (operatorRequestSourceChat(request.source) ?? null) : null;
+    if (!request) {
+      return null;
+    }
+    const asker = operatorRequestSourceChat(request.source) ?? null;
+    if (!asker) {
+      return null;
+    }
+    const replyTo = request.replyTo?.trim();
+    return replyTo && replyTo !== asker ? [asker, replyTo] : asker;
   },
 };

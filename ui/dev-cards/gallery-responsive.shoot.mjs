@@ -13,6 +13,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { measureMount } from "./responsive-measure.mjs";
@@ -22,7 +23,7 @@ const { chromium } = require("playwright-core");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const shared = "/home/operator/git/g1/player-one/.local/cards-shots";
+const shared = process.env.CARDS_SHOTS_DIR ?? path.join(repo, ".local/cards-shots");
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : fallback;
@@ -32,7 +33,7 @@ const out = path.resolve(process.argv[3] ?? `${shared}/responsive/gallery`);
 const recordsPath = arg("--records", `${shared}/responsive/live-before/records.json`);
 const widths = (arg("--widths", "1280,768,390") ?? "").split(",").map(Number);
 const only = arg("--only", null)?.split(",");
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 mkdirSync(out, { recursive: true });
 
 // ── The cases ────────────────────────────────────────────────────────────────────────────────────────────────────

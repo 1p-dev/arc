@@ -153,11 +153,17 @@ export function createOperatorAskTool(
             failedChannels,
           });
         }
-        if (current?.status === "cancelled" || current?.status === "timed_out") {
+        if (
+          current?.status === "cancelled" ||
+          current?.status === "timed_out" ||
+          current?.status === "dismissed" ||
+          current?.status === "closed"
+        ) {
           return ok({
             requestId,
             token,
             status: current.status,
+            ...(current.outcome ? { outcome: current.outcome } : {}),
             notifiedChannels,
             failedChannels,
           });

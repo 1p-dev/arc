@@ -31,9 +31,11 @@ import { createA2aTestEnvironment, type A2aTestEnvironment } from "../../a2a/a2a
 import { resetA2aPeerRateLimitsForTests } from "../../a2a/http/peer-rate-limit.js";
 import { db } from "../../a2a/store/rows.js";
 import { runPlayerOneDbWrite } from "../../player-one-db/database.js";
+import { admitShareDocument } from "../documents.js";
 import { createSharesHandlers, type shareAuthorityForConnection } from "../rpc.js";
 import { SHARES_RPC_METHODS, type ShareAuthority } from "../types.js";
 import { createReadonlyShare, refreshLiveReadonlyCopy, rotateReadonlyShare, updateReadonlyShare } from "./arm.js";
+import { readonlyRefId } from "./file-id.js";
 import { readonlySigninPath } from "./reader.js";
 import { readonlyHttpHandler, resetReadonlyPageCacheForTests, resetReadonlyReadLimitForTests } from "./route.js";
 import { resetReadonlySigninForTests } from "./signin.js";
@@ -856,6 +858,72 @@ describe("A file the agent links, and a file the operator does not share", () =>
     );
     expect(updated).toMatchObject({ ok: true });
     expect(getReadonlyCopy(copy.id)?.excluded).toEqual(["ok-id"]);
+  });
+
+  it("keeps a saved exclusion on a slug-linked file across Live and Update copy retakes", async () => {
+    const canonicalDeps: TakeReadonlyDeps = {
+      ...deps,
+      admitFiles: undefined,
+      admitDocument: (params) =>
+        admitShareDocument(params, {
+          resolveWorkspace: async (workspaceId) => {
+            if (workspaceId !== "ws-1" && workspaceId !== "shoot-slug") {
+              throw new Error("workspace_not_found_or_inaccessible");
+            }
+            return {
+              id: "ws-1",
+              localPath: workspace,
+              protection: { protectedPaths: [], protectedExact: [], immutablePaths: [] },
+            };
+          },
+          assertReadable: async () => undefined,
+        }),
+    };
+
+    // Live copy: file originally admitted and excluded under its workspace slug id.
+    tabs = [];
+    say(
+      "assistant",
+      "See [the plan](workspace://shoot-slug/docs/plan.md) and [notes](workspace://ws-1/docs/notes.txt).",
+    );
+    const liveCopy = await made({ live: true }, deps);
+    const liveSlugId = readonlyRefId(liveCopy.id, { workspaceId: "shoot-slug", path: "docs/plan.md" });
+    const liveCanonicalId = readonlyRefId(liveCopy.id, { workspaceId: "ws-1", path: "docs/plan.md" });
+    expect(liveSlugId).not.toBe(liveCanonicalId);
+    await updateReadonlyShare(PERSON, { shareId: liveCopy.id, excluded: [liveSlugId] }, tick(), deps);
+
+    await refreshLiveReadonlyCopy(liveCopy.id, tick(), canonicalDeps);
+    expect(getReadonlyCopy(liveCopy.id)?.excluded).toEqual([liveCanonicalId]);
+    const liveBody = await page(liveCopy.path);
+    expect(liveBody).not.toContain(`data-file="${liveCanonicalId}"`);
+    expect(previewOf(liveBody, "notes.txt")).toMatch(/\/p\//);
+    expect((await get(`${liveCopy.path}/p/${liveCanonicalId}`)).status).toBe(404);
+    expect((await get(`${liveCopy.path}/f/${liveCanonicalId}`)).status).toBe(404);
+
+    // Sharing it again removes the carried exclusion, and a later Live refresh keeps it shared.
+    await updateReadonlyShare(PERSON, { shareId: liveCopy.id, excluded: [] }, tick(), canonicalDeps);
+    await refreshLiveReadonlyCopy(liveCopy.id, tick(), canonicalDeps);
+    expect(getReadonlyCopy(liveCopy.id)?.excluded).toEqual([]);
+    expect(previewOf(await page(liveCopy.path), "plan.md")).toBe(`${liveCopy.path}/p/${liveCanonicalId}`);
+
+    // Non-Live Copy: excluded under slug id, then "Update copy" retakes with canonical id.
+    const staticCopy = await made({ live: false }, deps);
+    const staticSlugId = readonlyRefId(staticCopy.id, { workspaceId: "shoot-slug", path: "docs/plan.md" });
+    const staticCanonicalId = readonlyRefId(staticCopy.id, { workspaceId: "ws-1", path: "docs/plan.md" });
+    await updateReadonlyShare(PERSON, { shareId: staticCopy.id, excluded: [staticSlugId] }, tick(), deps);
+
+    const retaken = await updateReadonlyShare(PERSON, { shareId: staticCopy.id }, tick(), canonicalDeps);
+    expect(retaken).toMatchObject({ ok: true });
+    expect(retaken.ok && retaken.view.readonlyCopy?.files).toContainEqual({
+      id: staticCanonicalId,
+      name: "plan.md",
+      excluded: true,
+    });
+    expect(getReadonlyCopy(staticCopy.id)?.excluded).toEqual([staticCanonicalId]);
+    const staticBody = await page(staticCopy.path);
+    expect(staticBody).not.toContain(`data-file="${staticCanonicalId}"`);
+    expect((await get(`${staticCopy.path}/p/${staticCanonicalId}`)).status).toBe(404);
+    expect((await get(`${staticCopy.path}/f/${staticCanonicalId}`)).status).toBe(404);
   });
 });
 

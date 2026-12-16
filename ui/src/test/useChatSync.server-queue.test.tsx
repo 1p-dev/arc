@@ -1,0 +1,1020 @@
+/** @vitest-environment jsdom */
+
+import "fake-indexeddb/auto";
+import { type ReactNode } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GatewayContext } from "@/gateway/store";
+import { GatewayRequestError } from "@/gateway/requestError";
+import { useChatSync } from "@/hooks/useChatSync";
+import * as chatAttachmentStore from "@/lib/chat-attachment-store";
+import { SendPreAcceptError } from "@/lib/server-composer-queue";
+import { getVoiceMediaStore } from "@/lib/voice-media-store";
+
+const mocks = vi.hoisted(() => ({
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: mocks.toastError,
+    success: mocks.toastSuccess,
+  },
+}));
+
+interface MockServerQueueItem {
+  deliveryId: string;
+  idempotencyKey: string;
+  kind: "message" | "session-settings";
+  state:
+    | "queued"
+    | "preprocessing"
+    | "delivering"
+    | "steered"
+    | "next_turn"
+    | "read"
+    | "paused"
+    | "failed"
+    | "applying";
+  text?: string;
+  displayText?: string;
+  attachments?: unknown[];
+  patch?: Record<string, unknown>;
+  processingKind?: "audio";
+  steerRejectReason?: string;
+  deliveryIssue?: string;
+  cancellable: boolean;
+  editable: boolean;
+  agentRead: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface MockQueueSnapshot {
+  sessionKey: string;
+  paused: boolean;
+  pauseReason: "user" | "error" | null;
+  revision: number;
+  items: MockServerQueueItem[];
+}
+
+function makeMessageItem(
+  overrides: Partial<MockServerQueueItem> & { idempotencyKey: string; text: string },
+): MockServerQueueItem {
+  const now = 1_700_000_000_000;
+  return {
+    deliveryId: `del-${overrides.idempotencyKey}`,
+    kind: "message",
+    state: "queued",
+    cancellable: true,
+    editable: true,
+    agentRead: false,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makeSettingsItem(
+  overrides: Partial<MockServerQueueItem> & { idempotencyKey: string; patch: Record<string, unknown> },
+): MockServerQueueItem {
+  const now = 1_700_000_000_000;
+  return {
+    deliveryId: `del-${overrides.idempotencyKey}`,
+    kind: "session-settings",
+    state: "queued",
+    cancellable: true,
+    editable: false,
+    agentRead: false,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+class ServerQueueMockGateway {
+  status = "connected";
+  error = null;
+  httpBaseUrl = "mock://server-queue-gateway";
+  snapshot: { bootedAtMs?: number } | null = { bootedAtMs: 1_000 };
+  serverInfo = null;
+  features: { methods: string[]; events: string[] } | null = {
+    methods: ["sessions.messages.open"],
+    events: ["chat.queue", "session.message"],
+  };
+
+  historyMessages: Record<string, unknown>[] = [];
+  activityStatus: string | null = null;
+  activeRunId: string | null = null;
+  composerQueue: MockQueueSnapshot = {
+    sessionKey: "agent:main:server-queue",
+    paused: false,
+    pauseReason: null,
+    revision: 0,
+    items: [],
+  };
+
+  requests: Array<{ method: string; params: Record<string, unknown> }> = [];
+  handlers = new Map<
+    string,
+    (params: Record<string, unknown>) => Promise<{ ok: boolean; payload?: unknown; error?: unknown }>
+  >();
+
+  private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
+  private statusSubs = new Set<(status: string, error?: string) => void>();
+
+  on(event: string, cb: (payload: unknown) => void) {
+    let set = this.eventSubs.get(event);
+    if (!set) {
+      set = new Set();
+      this.eventSubs.set(event, set);
+    }
+    set.add(cb);
+    return () => {
+      set?.delete(cb);
+    };
+  }
+
+  onStatus(cb: (status: string, error?: string) => void) {
+    this.statusSubs.add(cb);
+    return () => {
+      this.statusSubs.delete(cb);
+    };
+  }
+
+  emit(event: string, payload: unknown) {
+    for (const cb of this.eventSubs.get(event) ?? []) {
+      cb(payload);
+    }
+  }
+
+  emitStatus(status: string) {
+    this.status = status;
+    for (const cb of this.statusSubs) {
+      cb(status);
+    }
+  }
+
+  async request(method: string, params: Record<string, unknown> = {}) {
+    this.requests.push({ method, params });
+    const custom = this.handlers.get(method);
+    if (custom) return custom(params);
+
+    const sessionKey = typeof params.sessionKey === "string"
+      ? params.sessionKey
+      : typeof params.key === "string"
+        ? params.key
+        : this.composerQueue.sessionKey;
+
+    if (method === "sessions.messages.open") {
+      const latestSeq = this.historyMessages.length;
+      const page = {
+        sessionId: `session:${sessionKey}`,
+        messages: this.historyMessages,
+        hasMore: false,
+        oldestSeq: latestSeq > 0 ? 1 : null,
+        latestSeq,
+        totalCount: latestSeq,
+        lineage: `lineage:${sessionKey}`,
+        throughSeq: latestSeq,
+        rev: `rev:${latestSeq}`,
+        resetRequired: false,
+      };
+      return {
+        ok: true,
+        payload: {
+          subscribed: true,
+          history: page,
+          watermark: page,
+          activity: {
+            status: this.activityStatus,
+            activeRunId: this.activeRunId,
+            queuedRunPending: false,
+            sessionActivity: {
+              state: this.activityStatus === "running" ? "running" : "idle",
+              active: this.activityStatus === "running",
+              activeRunId: this.activeRunId,
+            },
+          },
+          composerQueue: { ...this.composerQueue, sessionKey },
+        },
+      };
+    }
+
+    if (method === "sessions.messages.subscribe") {
+      return { ok: true, payload: { subscribed: true } };
+    }
+
+    if (method === "chat.history.page") {
+      const latestSeq = this.historyMessages.length;
+      const after = typeof params.after === "number" ? params.after : null;
+      const rows = after == null
+        ? this.historyMessages
+        : this.historyMessages.filter((msg, idx) => {
+            const seq = (msg.__playerOne as { seq?: number } | undefined)?.seq ?? idx + 1;
+            return seq > after;
+          });
+      return {
+        ok: true,
+        payload: {
+          sessionId: `session:${sessionKey}`,
+          messages: rows,
+          hasMore: false,
+          oldestSeq: rows.length > 0 ? 1 : null,
+          latestSeq,
+          totalCount: latestSeq,
+          lineage: `lineage:${sessionKey}`,
+          throughSeq: latestSeq,
+          rev: `rev:${latestSeq}`,
+          resetRequired: false,
+        },
+      };
+    }
+
+    if (method === "chat.activity") {
+      return {
+        ok: true,
+        payload: {
+          status: this.activityStatus,
+          activeRunId: this.activeRunId,
+          queuedRunPending: false,
+          sessionActivity: {
+            state: this.activityStatus === "running" ? "running" : "idle",
+            active: this.activityStatus === "running",
+            activeRunId: this.activeRunId,
+          },
+        },
+      };
+    }
+
+    if (method === "chat.queue.list") {
+      return { ok: true, payload: { ...this.composerQueue, sessionKey } };
+    }
+
+    if (method === "chat.queue.enqueue") {
+      const kind = params.kind === "session-settings" ? "session-settings" : "message";
+      const id = String(params.idempotencyKey ?? "idem-1");
+      const item: MockServerQueueItem = kind === "session-settings"
+        ? makeSettingsItem({
+            idempotencyKey: id,
+            patch: (params.patch as Record<string, unknown>) ?? {},
+          })
+        : makeMessageItem({
+            idempotencyKey: id,
+            text: String(params.text ?? ""),
+            displayText: typeof params.displayText === "string" ? params.displayText : undefined,
+          });
+      this.composerQueue = {
+        ...this.composerQueue,
+        sessionKey,
+        paused: false,
+        pauseReason: null,
+        revision: this.composerQueue.revision + 1,
+        items: [...this.composerQueue.items, item],
+      };
+      return { ok: true, payload: { ok: true, item, queue: this.composerQueue } };
+    }
+
+    if (method === "chat.queue.edit") {
+      const id = String(params.idempotencyKey ?? "");
+      const text = String(params.text ?? "");
+      const nextItems = this.composerQueue.items.map((item) =>
+        item.idempotencyKey === id ? { ...item, text, displayText: text } : item,
+      );
+      this.composerQueue = {
+        ...this.composerQueue,
+        revision: this.composerQueue.revision + 1,
+        items: nextItems,
+      };
+      const item = nextItems.find((candidate) => candidate.idempotencyKey === id);
+      return { ok: true, payload: { ok: true, item, queue: this.composerQueue } };
+    }
+
+    if (method === "chat.queue.remove") {
+      const id = String(params.idempotencyKey ?? "");
+      const target = this.composerQueue.items.find((item) => item.idempotencyKey === id);
+      this.composerQueue = {
+        ...this.composerQueue,
+        revision: this.composerQueue.revision + 1,
+        items: this.composerQueue.items.filter((item) => item.idempotencyKey !== id),
+      };
+      return {
+        ok: true,
+        payload: {
+          cancelled: true,
+          removedKind: target?.kind,
+          removedPatch: target?.patch,
+          queue: this.composerQueue,
+        },
+      };
+    }
+
+    if (method === "chat.queue.clear") {
+      const before = this.composerQueue.items.length;
+      const kept = this.composerQueue.items.filter(
+        (item) => item.kind === "session-settings" || !item.editable,
+      );
+      this.composerQueue = {
+        ...this.composerQueue,
+        revision: this.composerQueue.revision + 1,
+        items: kept,
+      };
+      return { ok: true, payload: { removedCount: before - kept.length, queue: this.composerQueue } };
+    }
+
+    if (method === "chat.queue.pause") {
+      this.composerQueue = {
+        ...this.composerQueue,
+        paused: true,
+        pauseReason: "user",
+        revision: this.composerQueue.revision + 1,
+      };
+      return { ok: true, payload: { ok: true, queue: this.composerQueue } };
+    }
+
+    if (method === "chat.queue.resume") {
+      this.composerQueue = {
+        ...this.composerQueue,
+        paused: false,
+        pauseReason: null,
+        revision: this.composerQueue.revision + 1,
+      };
+      return { ok: true, payload: { ok: true, queue: this.composerQueue } };
+    }
+
+    if (method === "chat.queue.reorder") {
+      const orderedIds = Array.isArray(params.orderedIds) ? params.orderedIds.map(String) : [];
+      const byId = new Map(this.composerQueue.items.map((item) => [item.idempotencyKey, item]));
+      const reordered = orderedIds
+        .map((id) => byId.get(id))
+        .filter((item): item is MockServerQueueItem => Boolean(item));
+      const reorderedSet = new Set(orderedIds);
+      const others = this.composerQueue.items.filter((item) => !reorderedSet.has(item.idempotencyKey));
+      this.composerQueue = {
+        ...this.composerQueue,
+        revision: this.composerQueue.revision + 1,
+        items: [...others, ...reordered],
+      };
+      return { ok: true, payload: { ok: true, queue: this.composerQueue } };
+    }
+
+    if (method === "chat.abort") {
+      this.activityStatus = null;
+      this.activeRunId = null;
+      return { ok: true, payload: { ok: true } };
+    }
+
+    if (method === "agent") {
+      return { ok: true, payload: { runId: String(params.idempotencyKey ?? "run-1") } };
+    }
+
+    return { ok: true, payload: {} };
+  }
+}
+
+function createWrapper(gw: ServerQueueMockGateway) {
+  return ({ children }: { children: ReactNode }) => (
+    <GatewayContext.Provider value={gw as never}>{children}</GatewayContext.Provider>
+  );
+}
+
+describe("useChatSync server-held composer queue (T-1214)", () => {
+  const SESSION = "agent:main:server-queue";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  it("enqueues straight to chat.queue.enqueue when busy and writes nothing to player-one:chat-queue localStorage", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-active-1";
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+
+    await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+    await act(async () => {
+      await result.current.sendMessage("Follow up while busy");
+    });
+
+    const enqueueCalls = gw.requests.filter((r) => r.method === "chat.queue.enqueue");
+    expect(enqueueCalls).toHaveLength(1);
+    expect(enqueueCalls[0]!.params).toMatchObject({
+      sessionKey: SESSION,
+      kind: "message",
+      text: "Follow up while busy",
+    });
+    expect(gw.requests.some((r) => r.method === "chat.send")).toBe(false);
+    expect(result.current.queuedMessages).toHaveLength(1);
+    expect(result.current.queuedMessages[0]).toMatchObject({ kind: "message" });
+    expect(window.localStorage.getItem(`player-one:chat-queue:${SESSION}`)).toBeNull();
+  });
+
+  it("hydrates server queue from sessions.messages.open and applies live chat.queue pushes with revision guard", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: true,
+      pauseReason: "user",
+      revision: 3,
+      items: [makeMessageItem({ idempotencyKey: "m-1", text: "From another device", state: "paused" })],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+    expect(gw.requests.some((r) => r.method === "sessions.messages.open")).toBe(true);
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(result.current.queuePauseReason).toBe("user");
+    expect(result.current.queuedMessages[0]?.id).toBe("m-1");
+
+    // Push for a different chat must be ignored.
+    act(() => {
+      gw.emit("chat.queue", {
+        sessionKey: "agent:main:other-chat",
+        paused: false,
+        pauseReason: null,
+        revision: 99,
+        items: [],
+      });
+    });
+    expect(result.current.queuedMessages).toHaveLength(1);
+    expect(result.current.isQueuePaused).toBe(true);
+
+    // Stale revision push must be ignored.
+    act(() => {
+      gw.emit("chat.queue", {
+        sessionKey: SESSION,
+        paused: false,
+        pauseReason: null,
+        revision: 2,
+        items: [],
+      });
+    });
+    expect(result.current.queuedMessages).toHaveLength(1);
+    expect(result.current.isQueuePaused).toBe(true);
+
+    // Newer revision push updates live across devices.
+    act(() => {
+      gw.emit("chat.queue", {
+        sessionKey: SESSION,
+        paused: false,
+        pauseReason: null,
+        revision: 4,
+        items: [
+          makeMessageItem({ idempotencyKey: "m-1", text: "From another device", state: "delivering", editable: false }),
+          makeMessageItem({ idempotencyKey: "m-2", text: "Queued second", state: "queued" }),
+        ],
+      });
+    });
+    expect(result.current.isQueuePaused).toBe(false);
+    expect(result.current.queuedMessages.map((item) => item.id)).toEqual(["m-1", "m-2"]);
+    expect(result.current.queuedMessages[0]).toMatchObject({ status: "delivering" });
+  });
+
+  it("refreshes from chat.queue.list after a gateway restart instead of parking or resending", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.snapshot = { bootedAtMs: 1_000 };
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [
+        makeMessageItem({
+          idempotencyKey: "m-restart",
+          text: "Survives restart on server",
+          state: "delivering",
+          editable: false,
+        }),
+      ],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+
+    gw.snapshot = { bootedAtMs: 2_000 };
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 2,
+      items: [
+        makeMessageItem({
+          idempotencyKey: "m-restart",
+          text: "Survives restart on server",
+          state: "queued",
+          editable: true,
+        }),
+      ],
+    };
+
+    act(() => {
+      gw.emitStatus("disconnected");
+      gw.emitStatus("connected");
+    });
+
+    await waitFor(() =>
+      expect(gw.requests.some((r) => r.method === "chat.queue.list")).toBe(true),
+    );
+    expect(result.current.isQueuePaused).toBe(false);
+    expect(result.current.queuedMessages).toHaveLength(1);
+    expect(result.current.queuedMessages[0]).toMatchObject({ id: "m-restart" });
+    expect(gw.requests.some((r) => r.method === "chat.send" || r.method === "agent")).toBe(false);
+  });
+
+  it("removes items via chat.queue.remove and marks Read when the agent already read the row", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [
+        makeMessageItem({ idempotencyKey: "m-cancel", text: "Take back" }),
+        makeMessageItem({
+          idempotencyKey: "m-read",
+          text: "Already read",
+          state: "steered",
+          editable: false,
+        }),
+      ],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(2));
+
+    await act(async () => {
+      result.current.removeQueuedMessage("m-cancel");
+    });
+    await waitFor(() =>
+      expect(result.current.queuedMessages.map((item) => item.id)).toEqual(["m-read"]),
+    );
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Message removed. The agent never saw it.");
+
+    gw.handlers.set("chat.queue.remove", async () => {
+      gw.composerQueue = {
+        ...gw.composerQueue,
+        revision: gw.composerQueue.revision + 1,
+        items: [
+          makeMessageItem({
+            idempotencyKey: "m-read",
+            text: "Already read",
+            state: "read",
+            editable: false,
+            cancellable: false,
+            agentRead: true,
+          }),
+        ],
+      };
+      return { ok: true, payload: { cancelled: false, reason: "read", queue: gw.composerQueue } };
+    });
+
+    await act(async () => {
+      result.current.removeQueuedMessage("m-read");
+    });
+    await waitFor(() =>
+      expect(result.current.queuedMessages[0]).toMatchObject({
+        id: "m-read",
+        agentRead: true,
+      }),
+    );
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "The agent has already read this message, so it can’t be removed.",
+    );
+  });
+
+  it("edits via chat.queue.edit and returns false on a started/read race without silent loss", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [makeMessageItem({ idempotencyKey: "m-edit", text: "Original" })],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+
+    let ok = false;
+    await act(async () => {
+      ok = Boolean(await result.current.updateQueuedMessage("m-edit", "Updated"));
+    });
+    expect(ok).toBe(true);
+    expect(gw.requests.some((r) => r.method === "chat.queue.edit" && r.params.text === "Updated")).toBe(true);
+
+    gw.handlers.set("chat.queue.edit", async () => ({
+      ok: true,
+      payload: {
+        ok: false,
+        reason: "started",
+        queue: {
+          ...gw.composerQueue,
+          revision: gw.composerQueue.revision + 1,
+          items: [
+            makeMessageItem({
+              idempotencyKey: "m-edit",
+              text: "Updated",
+              state: "delivering",
+              editable: false,
+            }),
+          ],
+        },
+      },
+    }));
+
+    let secondOk = true;
+    await act(async () => {
+      secondOk = Boolean(await result.current.updateQueuedMessage("m-edit", "Too late edit"));
+    });
+    expect(secondOk).toBe(false);
+    expect(mocks.toastError).toHaveBeenCalled();
+  });
+
+  it("reorders, clears, pauses, resumes, and queues session-settings with unsetFields via chat.queue.*", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [
+        makeMessageItem({ idempotencyKey: "m-1", text: "First" }),
+        makeMessageItem({ idempotencyKey: "m-2", text: "Second" }),
+      ],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(2));
+
+    await act(async () => {
+      result.current.moveQueuedMessage("m-2", "m-1");
+    });
+    await waitFor(() =>
+      expect(gw.requests.some((r) => r.method === "chat.queue.reorder")).toBe(true),
+    );
+    const reorderReq = gw.requests.find((r) => r.method === "chat.queue.reorder");
+    expect(reorderReq?.params.orderedIds).toEqual(["m-2", "m-1"]);
+
+    await act(async () => {
+      result.current.pauseQueue();
+    });
+    await waitFor(() => expect(result.current.isQueuePaused).toBe(true));
+
+    await act(async () => {
+      result.current.resumeQueue();
+    });
+    await waitFor(() => expect(result.current.isQueuePaused).toBe(false));
+
+    await act(async () => {
+      result.current.enqueueSessionSettingsChange({
+        model: "openai/gpt-5.4",
+        thinkingLevel: undefined,
+      });
+    });
+    await waitFor(() =>
+      expect(
+        gw.requests.some(
+          (r) => r.method === "chat.queue.enqueue" && r.params.kind === "session-settings",
+        ),
+      ).toBe(true),
+    );
+    const settingsReq = gw.requests.find(
+      (r) => r.method === "chat.queue.enqueue" && r.params.kind === "session-settings",
+    );
+    expect(settingsReq?.params).toMatchObject({
+      sessionKey: SESSION,
+      kind: "session-settings",
+      patch: { model: "openai/gpt-5.4" },
+      unsetFields: ["thinkingLevel"],
+    });
+
+    await act(async () => {
+      result.current.clearQueuedMessages();
+    });
+    await waitFor(() =>
+      expect(gw.requests.some((r) => r.method === "chat.queue.clear")).toBe(true),
+    );
+  });
+
+  it("drops transient idle preview without error or restore when server refuses duplicate_message_id", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.handlers.set("agent", async () => ({
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: "Duplicate message id",
+        details: { reason: "duplicate_message_id" },
+      },
+    }));
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.initialHistoryReady).toBe(true));
+
+    let threw = false;
+    await act(async () => {
+      try {
+        await result.current.sendMessage("Already delivered earlier");
+      } catch {
+        threw = true;
+      }
+    });
+
+    expect(threw).toBe(false);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(result.current.messages).toHaveLength(0);
+    expect(result.current.queuedMessages).toHaveLength(0);
+    expect(gw.requests.some((r) => r.method === "chat.history.page")).toBe(true);
+  });
+
+  it("drops idle timeline preview cleanly when agent races another device and returns status queued", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.handlers.set("agent", async (params) => {
+      const id = String(params.idempotencyKey);
+      gw.composerQueue = {
+        sessionKey: SESSION,
+        paused: false,
+        pauseReason: null,
+        revision: 1,
+        items: [makeMessageItem({ idempotencyKey: id, text: String(params.message) })],
+      };
+      gw.emit("chat.queue", gw.composerQueue);
+      return { ok: true, payload: { runId: id, status: "queued" } };
+    });
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.initialHistoryReady).toBe(true));
+
+    await act(async () => {
+      await result.current.sendMessage("Raced with another device");
+    });
+
+    expect(result.current.messages).toHaveLength(0);
+    expect(result.current.queuedMessages).toHaveLength(1);
+  });
+
+  it("rejects sendMessage on pre-accept failure without writing to localStorage so the composer restores the draft", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-active-2";
+    gw.handlers.set("chat.queue.enqueue", async () => {
+      throw new GatewayRequestError("Not connected", "not_connected");
+    });
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+    let caught: unknown = null;
+    await act(async () => {
+      try {
+        await result.current.sendMessage("Do not lose this offline");
+      } catch (err) {
+        caught = err;
+      }
+    });
+
+    expect(caught).toBeTruthy();
+    expect(result.current.queuedMessages).toHaveLength(0);
+    expect(window.localStorage.getItem(`player-one:chat-queue:${SESSION}`)).toBeNull();
+  });
+
+  it("falls back to chat.queue.list when sessions.messages.open is not advertised", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.features = null;
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 5,
+      items: [makeMessageItem({ idempotencyKey: "m-fallback", text: "Loaded via list" })],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+    expect(gw.requests.some((r) => r.method === "chat.queue.list")).toBe(true);
+    expect(result.current.queuedMessages[0]?.id).toBe("m-fallback");
+  });
+
+  it("handles typed stop while busy through chat.queue.enqueue without adding stop as a queued row", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-stop-me";
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [makeMessageItem({ idempotencyKey: "m-pending", text: "Wait for me", state: "steered", editable: false })],
+    };
+    gw.handlers.set("chat.queue.enqueue", async () => {
+      gw.composerQueue = {
+        sessionKey: SESSION,
+        paused: true,
+        pauseReason: "user",
+        revision: 2,
+        items: [makeMessageItem({ idempotencyKey: "m-pending", text: "Wait for me", state: "paused", editable: true })],
+      };
+      return {
+        ok: true,
+        payload: { ok: true, stopped: true, aborted: true, runIds: ["run-stop-me"], queue: gw.composerQueue },
+      };
+    });
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+    await act(async () => {
+      await result.current.sendMessage("stop");
+    });
+
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(result.current.queuedMessages.map((item) => item.id)).toEqual(["m-pending"]);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("cancels a preprocessing audio queue item via chat.queue.remove when Stop is pressed", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [
+        makeMessageItem({
+          idempotencyKey: "m-audio-prep",
+          text: "Voice note",
+          state: "preprocessing",
+          processingKind: "audio",
+          cancellable: true,
+          editable: false,
+        }),
+      ],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+    await act(async () => {
+      await result.current.cancelRun();
+    });
+
+    expect(
+      gw.requests.some(
+        (r) => r.method === "chat.queue.remove" && r.params.idempotencyKey === "m-audio-prep",
+      ),
+    ).toBe(true);
+    expect(gw.requests.some((r) => r.method === "chat.abort")).toBe(false);
+    expect(result.current.queuedMessages).toHaveLength(0);
+  });
+
+  it("keeps a recorded voice note recoverable in IndexedDB when chat.queue.enqueue fails after upload", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-voice-fail";
+    gw.handlers.set("chat.queue.enqueue", async () => ({
+      ok: false,
+      error: { code: "UNAVAILABLE", message: "gateway restarting" },
+    }));
+
+    const store = getVoiceMediaStore();
+    await store.open();
+    const job = await store.createJob({
+      ownerId: SESSION,
+      sessionKey: SESSION,
+      mimeType: "audio/webm",
+      fileName: "recording.webm",
+    });
+    await store.finaliseJob(job.id, {
+      sequence: 0,
+      blob: new Blob(["opus-voice-bytes"], { type: "audio/webm" }),
+    });
+
+    const uploadSpy = vi.spyOn(chatAttachmentStore, "uploadChatAttachment").mockResolvedValueOnce({
+      workspaceId: "ws-main",
+      path: "attachments/2026/dec/16/recording.webm",
+      fileName: "recording.webm",
+      mimeType: "audio/webm",
+      size: 16,
+    });
+
+    try {
+      const { result } = renderHook(() => useChatSync(SESSION, { agentId: "main" }), {
+        wrapper: createWrapper(gw),
+      });
+      await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+      let caught: unknown = null;
+      await act(async () => {
+        try {
+          await result.current.sendMessage(
+            "",
+            undefined,
+            [{
+              mimeType: "audio/webm",
+              fileName: "recording.webm",
+              size: 16,
+              localVoiceJobId: job.id,
+              origin: "voice-recorder",
+            }],
+            "Voice note",
+            { requireDurableOutbox: true },
+          );
+        } catch (err) {
+          caught = err;
+        }
+      });
+
+      expect(caught).toBeInstanceOf(SendPreAcceptError);
+      expect(mocks.toastError).toHaveBeenCalledTimes(1);
+      // The server refused the enqueue after upload succeeded; the IndexedDB job
+      // must remain in a recoverable status ("ready") with its cached workspaceRef
+      // so a reload or chat switch still recovers it without re-uploading.
+      const savedJob = await store.getJob(job.id);
+      expect(savedJob).toMatchObject({
+        id: job.id,
+        status: "ready",
+        workspaceRef: {
+          workspaceId: "ws-main",
+          path: "attachments/2026/dec/16/recording.webm",
+          origin: "voice-recorder",
+        },
+      });
+    } finally {
+      uploadSpy.mockRestore();
+      await store.deleteJob(job.id).catch(() => undefined);
+    }
+  });
+
+  it("enqueues a paperclip audio file with its caption while busy and rejects cleanly on failure", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-paperclip-audio";
+
+    const { result } = renderHook(() => useChatSync(SESSION, { agentId: "main" }), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+    const paperclipRef = {
+      workspaceId: "ws-main",
+      path: "attachments/2026/dec/16/tone.webm",
+      fileName: "tone.webm",
+      mimeType: "audio/webm",
+      size: 4096,
+    };
+    const textWithManifest = chatAttachmentStore.appendAttachmentManifest(
+      "R139-q2-voice: check this clip",
+      [paperclipRef],
+    );
+
+    await act(async () => {
+      await result.current.sendMessage(
+        textWithManifest,
+        undefined,
+        [{ ...paperclipRef, url: "https://signed/tone.webm" }],
+        "R139-q2-voice: check this clip",
+      );
+    });
+
+    const enqueue = gw.requests.find((r) => r.method === "chat.queue.enqueue");
+    expect(enqueue).toBeDefined();
+    expect(enqueue?.params).toMatchObject({
+      sessionKey: SESSION,
+      kind: "message",
+      text: textWithManifest,
+      displayText: "R139-q2-voice: check this clip",
+    });
+    // Paperclip audio stays in the <chat-attachments> manifest and is never sent as a transcribable attachment.
+    expect(enqueue?.params.attachments).toBeUndefined();
+    expect(result.current.queuedMessages).toHaveLength(1);
+  });
+});

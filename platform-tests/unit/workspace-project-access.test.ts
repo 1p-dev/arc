@@ -1388,7 +1388,7 @@ describe("Workspace refusal messages", () => {
       );
       expect(missed).toMatchObject({ error: "workspace_holds_memory_spaces" });
       expect(missed.message).toMatch(/^'Memory systems' holds Memory Spaces/u);
-      expect(missed.message).toMatch(/workspaceId and basePath it returns/u);
+      expect(missed.message).toMatch(/memorySpace slug it returns/u);
       expect(missed.message).not.toMatch(/linked to no project|belongs to project/u);
 
       expect(

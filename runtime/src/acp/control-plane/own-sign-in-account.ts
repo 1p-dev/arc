@@ -22,6 +22,10 @@ export type OwnSignInAccountFacts = {
   setupSkill: string;
   /** The computer's name, as the agent's row names it. */
   computerName: string;
+  /** Pre-start quota hold when a fresh on-machine quota read is at or below the harness's hold threshold. */
+  quotaHold?: {
+    message: string;
+  };
   /** The account, when the store holds one for that computer. */
   account?: {
     status: MachineSignInStatus;
@@ -42,22 +46,24 @@ export function ownSignInAccountRefusal(params: {
 }): string | undefined {
   const { harness, facts, now } = params;
   const account = facts.account;
-  if (!account) {
-    return undefined;
+  if (account) {
+    const its = `its ${facts.accountWords} on ${facts.computerName} (${facts.profileId})`;
+    if (account.parked) {
+      return `${harness} was not started: ${its} is turned off on Accounts. Turn it back on there to use it.`;
+    }
+    if (account.removed) {
+      return `${harness} was not started: ${its} was taken out of ${harness}'s account list (Admin, Harnesses). Put it back in the list there to use it; its sign-in is on Accounts.`;
+    }
+    if (account.status === "expired") {
+      const expiredPrefix = facts.expiredRefusalPrefix ?? "the sign-in of";
+      return `${harness} was not started: ${expiredPrefix} ${its} has expired. Sign in again from that account on Accounts (Sign in again), which runs the ${facts.setupSkill} skill with your assistant.`;
+    }
+    if (account.restingUntil !== undefined && account.restingUntil > now) {
+      return `${harness} was not started: ${its} is at its limit until ${new Date(account.restingUntil).toISOString()}, as Accounts shows. It can run again after that time.`;
+    }
   }
-  const its = `its ${facts.accountWords} on ${facts.computerName} (${facts.profileId})`;
-  if (account.parked) {
-    return `${harness} was not started: ${its} is turned off on Accounts. Turn it back on there to use it.`;
-  }
-  if (account.removed) {
-    return `${harness} was not started: ${its} was taken out of ${harness}'s account list (Admin, Harnesses). Put it back in the list there to use it; its sign-in is on Accounts.`;
-  }
-  if (account.status === "expired") {
-    const expiredPrefix = facts.expiredRefusalPrefix ?? "the sign-in of";
-    return `${harness} was not started: ${expiredPrefix} ${its} has expired. Sign in again from that account on Accounts (Sign in again), which runs the ${facts.setupSkill} skill with your assistant.`;
-  }
-  if (account.restingUntil !== undefined && account.restingUntil > now) {
-    return `${harness} was not started: ${its} is at its limit until ${new Date(account.restingUntil).toISOString()}, as Accounts shows. It can run again after that time.`;
+  if (facts.quotaHold?.message) {
+    return facts.quotaHold.message;
   }
   return undefined;
 }

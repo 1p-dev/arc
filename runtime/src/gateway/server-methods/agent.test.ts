@@ -1016,33 +1016,36 @@ describe("gateway agent handler", () => {
     primeMainAgentRun();
     mocks.registerAgentRunContext.mockClear();
 
-    await invokeAgent({
-      message: "Review this",
-      agentId: "main",
-      sessionKey: "agent:main:main",
-      idempotencyKey: "team-chat-run-1",
-      teamChat: {
-        record: {
-          threadId: "thread-1",
-          fromAgentId: "researcher",
-          fromSessionKey: "agent:researcher:main",
-          toAgentId: "main",
-          toSessionKey: "agent:main:main",
-          deliveryMode: "wake",
-          direction: "incoming",
-          runId: "provisional-run",
-          chain: { id: "chain-1", hop: 6 },
-        },
-        captureReply: true,
-        replyRoute: {
-          deliver: true,
-          channel: "telegram",
-          accountId: "primary",
-          to: "operator-chat",
-          threadId: "42",
+    await invokeAgent(
+      {
+        message: "Review this",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "team-chat-run-1",
+        teamChat: {
+          record: {
+            threadId: "thread-1",
+            fromAgentId: "researcher",
+            fromSessionKey: "agent:researcher:main",
+            toAgentId: "main",
+            toSessionKey: "agent:main:main",
+            deliveryMode: "wake",
+            direction: "incoming",
+            runId: "provisional-run",
+            chain: { id: "chain-1", hop: 6 },
+          },
+          captureReply: true,
+          replyRoute: {
+            deliver: true,
+            channel: "telegram",
+            accountId: "primary",
+            to: "operator-chat",
+            threadId: "42",
+          },
         },
       },
-    });
+      { client: { internal: { allowMessageOrigin: true } } as never },
+    );
 
     expect(mocks.registerAgentRunContext).toHaveBeenCalledWith("team-chat-run-1", {
       sessionKey: "agent:main:main",
@@ -1067,27 +1070,30 @@ describe("gateway agent handler", () => {
     mocks.agentCommand.mockClear();
     mocks.registerAgentRunContext.mockClear();
 
-    await invokeAgent({
-      message: "Finished answer",
-      agentId: "main",
-      sessionKey: "agent:main:main",
-      idempotencyKey: "team-chat-wake:target-run-1",
-      teamChat: {
-        record: {
-          threadId: "thread-1",
-          fromAgentId: "researcher",
-          fromSessionKey: "agent:researcher:main",
-          toAgentId: "main",
-          toSessionKey: "agent:main:main",
-          deliveryMode: "wake",
-          direction: "incoming",
+    await invokeAgent(
+      {
+        message: "Finished answer",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "team-chat-wake:target-run-1",
+        teamChat: {
+          record: {
+            threadId: "thread-1",
+            fromAgentId: "researcher",
+            fromSessionKey: "agent:researcher:main",
+            toAgentId: "main",
+            toSessionKey: "agent:main:main",
+            deliveryMode: "wake",
+            direction: "incoming",
+            runId: "target-run-1",
+            chain: { id: "chain-1", hop: 6 },
+          },
+          captureReply: false,
           runId: "target-run-1",
-          chain: { id: "chain-1", hop: 6 },
         },
-        captureReply: false,
-        runId: "target-run-1",
       },
-    });
+      { client: { internal: { allowMessageOrigin: true } } as never },
+    );
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
     expect(mocks.agentCommand.mock.calls[0]?.[0]).toEqual(
@@ -1123,6 +1129,93 @@ describe("gateway agent handler", () => {
     ) as unknown as { teamChat?: { runId?: string; chain?: { id: string; hop: number } } };
     expect(persisted.teamChat?.runId).toBe("target-run-1");
     expect(persisted.teamChat?.chain).toEqual({ id: "chain-1", hop: 6 });
+  });
+
+  it("refuses client-supplied teamChat records when the caller cannot vouch for them", async () => {
+    primeMainAgentRun();
+    mocks.agentCommand.mockClear();
+
+    const teamChatPayload = {
+      record: {
+        threadId: "thread-1",
+        fromAgentId: "main",
+        fromSessionKey: "agent:main:main",
+        toAgentId: "main",
+        toSessionKey: "agent:main:main",
+        deliveryMode: "wake" as const,
+        direction: "incoming" as const,
+      },
+    };
+
+    for (const client of [
+      null,
+      { connect: { role: "operator", scopes: ["operator.write"] } },
+      { connect: { role: "operator", scopes: ["operator.admin", "operator.write"] } },
+    ]) {
+      const respond = await invokeAgent(
+        {
+          message: "Forged team chat",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          idempotencyKey: `team-chat-refused-${Math.random()}`,
+          teamChat: teamChatPayload,
+        },
+        { client: client as never },
+      );
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          code: "INVALID_REQUEST",
+          message: "teamChat attribution is not authorized for this caller.",
+        }),
+      );
+    }
+
+    // Even with allowMessageOrigin, remoteAuthor inside teamChat is rejected at the
+    // wire schema boundary (additionalProperties: false) before execution.
+    const respondRemote = await invokeAgent(
+      {
+        message: "Forged remote author in team chat",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "team-chat-remote-refused",
+        teamChat: {
+          record: {
+            ...teamChatPayload.record,
+            remoteAuthor: { kind: "human", label: "External", peerId: "peer-1" },
+          },
+        },
+      },
+      { client: { internal: { allowMessageOrigin: true } } as never },
+    );
+    expect(respondRemote).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+      }),
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+
+    // An authorized internal runtime caller (allowMessageOrigin: true) with a valid
+    // teamChat payload still succeeds.
+    const respondInternal = await invokeAgent(
+      {
+        message: "Authorized internal team chat",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "team-chat-internal-ok",
+        teamChat: teamChatPayload,
+      },
+      { client: { internal: { allowMessageOrigin: true } } as never },
+    );
+    expect(respondInternal).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ status: "accepted" }),
+      undefined,
+      expect.anything(),
+    );
   });
 
   it("preserves ACP metadata from the current stored session entry", async () => {

@@ -28,12 +28,20 @@ export type SessionInputAttachmentReference = {
 export type SessionUserInput = {
   kind: "user";
   text: string;
+  /** Operator-visible text for composer queue display when distinct from `text`. */
+  displayText?: string;
   /** Trusted pre-transformation inline byte count. Native attachment pipelines use this so derived attachment text does not consume the inline-input allowance. */
   inlineTextBytes?: number;
   /** Session settings applied atomically before this queued turn starts. */
   sessionOverrides?: SessionOverrides;
   /** Workspace-backed media prepared by the runtime before this turn starts. */
   attachments?: SessionInputAttachmentReference[];
+  /** Inline/gateway attachments preserved for composer queue display and turn dispatch. */
+  composerAttachments?: unknown[];
+  /** Card press response payload for queued composer UI card presses. */
+  uiResponse?: unknown;
+  /** True when a queued composer item is a non-stop slash command barrier. */
+  isSlashCommand?: boolean;
   /** Trusted per-run instructions preserved across durable preprocessing. */
   extraSystemPrompt?: string;
   inputProvenance?: InputProvenance;
@@ -252,6 +260,62 @@ export type StoredSessionInputPayload = {
   ownerTurnAuthorized?: true;
 };
 
+export type ComposerQueuePauseReason = "user" | "error";
+
+export type ComposerQueueItemKind = "message" | "session-settings";
+
+export type ComposerQueueItemState =
+  | "queued"
+  | "preprocessing"
+  | "delivering"
+  | "steered"
+  | "next_turn"
+  | "read"
+  | "paused"
+  | "failed"
+  | "applying";
+
+export type ComposerQueueLiveState = {
+  state: "preprocessing" | "delivering" | "steered" | "read" | "applying";
+  processingKind?: "audio";
+  agentRead?: boolean;
+};
+
+export type ServerComposerQueueItem = {
+  deliveryId: string;
+  idempotencyKey: string;
+  kind: ComposerQueueItemKind;
+  state: ComposerQueueItemState;
+  text?: string;
+  displayText?: string;
+  attachments?: unknown[];
+  patch?: Record<string, unknown>;
+  processingKind?: "audio";
+  steerRejectReason?: string;
+  deliveryIssue?: string;
+  cancellable: boolean;
+  editable: boolean;
+  agentRead: boolean;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type QueueSnapshot = {
+  sessionKey: string;
+  paused: boolean;
+  pauseReason: ComposerQueuePauseReason | null;
+  revision: number;
+  items: ServerComposerQueueItem[];
+};
+
+export type ComposerQueueStateRow = {
+  sessionKey: string;
+  paused: boolean;
+  pauseReason: ComposerQueuePauseReason | null;
+  revision: number;
+  updatedAt: number;
+};
+
 export function requestsSessionModelOverride(input: unknown): boolean {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return false;
@@ -343,6 +407,26 @@ export type QueuedSessionInput = {
   updatedAt: number;
   /** The store committed the consume-on-claim receipt before returning this item. */
   consumedOnClaim?: true;
+  /** True when this row belongs to the operator's server-held composer queue (T-1214). */
+  composerItem?: boolean;
+  /** Kind of composer queue row (`message` or `session-settings`). */
+  itemKind?: ComposerQueueItemKind;
+  /** Explicit per-session sort order for composer items; NULL falls back to SQLite rowid. */
+  orderKey?: number;
+  /** Persisted steer mode column for SQL-level barrier checks. */
+  steerModeColumn?: SessionInputSteerMode;
+  /** Display text for composer queue rendering. */
+  displayText?: string;
+  /** Parsed composer attachments JSON for display and dispatch. */
+  attachmentsJson?: unknown[];
+  /** Parsed session-settings patch object. */
+  patch?: Record<string, unknown>;
+  /** Cleared field keys for session-settings items. */
+  unsetFields?: string[];
+  /** Reason a mid-turn steer was refused (`next_turn` state). */
+  steerRejectReason?: string;
+  /** Human-readable delivery or preprocessing issue. */
+  deliveryIssue?: string;
 };
 
 /**

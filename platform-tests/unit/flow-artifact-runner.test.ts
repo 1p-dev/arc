@@ -13,6 +13,7 @@ import {
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
 } from "../../runtime/src/flowdown/builds/artifacts.js";
+import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import {
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
   cleanupFlowdownAcceptanceAppData,
@@ -1378,12 +1379,22 @@ describe("named agents a build declares (#919)", () => {
     const script = nodePath.join(tmpDir, "legacy-agent-probe.cjs");
     nodeFs.writeFileSync(script, PROBE);
     makeApi();
+    const flowPath = nodePath.join(tmpDir, "FLOW.md");
+    const artifact = { command: process.execPath, args: [script, "zz-reviewer", "main", "passthrough"], cwd: tmpDir };
+    const build = createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "legacy-agent-flow",
+      flowPath,
+      artifact,
+      makerOrigin: "operator",
+    });
 
     const started = await startArtifactRun({
       workspaceId: "ws_test",
       flowName: "legacy-agent-flow",
-      flowPath: nodePath.join(tmpDir, "FLOW.md"),
-      artifact: { command: process.execPath, args: [script, "zz-reviewer", "main", "passthrough"], cwd: tmpDir },
+      flowPath,
+      artifact,
+      buildId: build.id,
       input: {},
       agentId: "main",
     });
