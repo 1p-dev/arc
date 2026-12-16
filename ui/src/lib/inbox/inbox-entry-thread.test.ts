@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OperatorInboxThreadResult } from "../../../../runtime/src/channels/operator/inbox-conversation-contract";
+import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
 import { entryOfferOf, entryOptions, entryRowOf, entryThreadRows, isEntrySettled } from "./inbox-entry-thread";
 
 const thread = (over: Partial<OperatorInboxThreadResult> = {}): OperatorInboxThreadResult => ({
