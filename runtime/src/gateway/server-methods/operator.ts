@@ -535,7 +535,9 @@ function workspaceBelongsToProject(workspaceId: string, projectId: string): bool
  */
 function inboxAgentName(agentId: string, names: Map<string, string>): string {
   const cached = names.get(agentId);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    return cached;
+  }
   let name = agentId;
   try {
     name = resolveOwnAgentName(loadConfig(), agentId) ?? agentId;
@@ -553,7 +555,9 @@ function inboxAgentName(agentId: string, names: Map<string, string>): string {
  */
 function withAgentName<T extends { source: OperatorRequestSource }>(request: T, names?: Map<string, string>): T {
   const { source } = request;
-  if (!names || source.kind !== "agent" || typeof source.agentId !== "string" || !source.agentId.trim()) return request;
+  if (!names || source.kind !== "agent" || typeof source.agentId !== "string" || !source.agentId.trim()) {
+    return request;
+  }
   return { ...request, source: { ...source, agentName: inboxAgentName(source.agentId.trim(), names) } };
 }
 
