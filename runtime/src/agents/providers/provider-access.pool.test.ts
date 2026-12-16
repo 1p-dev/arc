@@ -11,6 +11,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { resolveApiKeyForProvider } from "../model-auth.js";
 import * as poolFenceSeen from "../routing/pool-fence-seen.js";
 import * as poolsStore from "../routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
@@ -159,7 +160,8 @@ describe("the provider access seam follows the turn's account pool", () => {
 
   it("serves a managed-infrastructure key in Default, as the account order does, and never in G1", () => {
     seedPools();
-    // No pool row holds a managed-infrastructure key; Default's account order offers it beside its list.
+    // A single-pool install: no pool row holds a managed-infrastructure key, and Default's account order (the one chat's
+    // selector reads) offers it beside its list.
     const held = store({
       profiles: {
         ...store().profiles,
@@ -286,6 +288,28 @@ describe("the provider access seam follows the turn's account pool", () => {
         deps(store()),
       ),
     ).toMatchObject({ ok: true, profileId: "brave:default" });
+  });
+
+  it("a direct key lookup made in a G1 turn takes G1's account, and is refused for a provider G1 does not hold", async () => {
+    // The callers that read a key themselves (media, images, one-shot completions, plugins) take the run's pool from the
+    // scope as the seam does: G1's own account, never Default's, and the key door's pool refusal otherwise.
+    seedPools();
+    const held = store();
+    await runInTurnUseScope({ ...INSIDE, poolId: "g1" }, async () => {
+      await expect(resolveApiKeyForProvider({ provider: "brave", store: held })).resolves.toMatchObject({
+        profileId: "brave:g1",
+        apiKey: G1_KEY,
+      });
+      await expect(resolveApiKeyForProvider({ provider: "typesafe", store: held })).rejects.toMatchObject({
+        reason: "auth",
+        message: expect.stringContaining('pool "g1"'),
+      });
+    });
+    await runInTurnUseScope({ ...INSIDE, poolId: "default" }, async () => {
+      await expect(resolveApiKeyForProvider({ provider: "typesafe", store: held })).resolves.toMatchObject({
+        profileId: "typesafe:default",
+      });
+    });
   });
 
   it("resolves the key of the pool's own account through the real key door, with the turn's pool and no other", async () => {

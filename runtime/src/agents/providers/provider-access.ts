@@ -17,7 +17,7 @@ import {
   accountUseRefusalMessage,
   accountUseSubject,
 } from "../auth-profiles/account-use-refusal.js";
-import { managedInfrastructureFallbacksOf, poolMemberAccountsOfProvider } from "../auth-profiles/order.js";
+import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import {
   onlyWhenPickedMessage,
@@ -30,7 +30,6 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
-import { normalizeProviderIdForAuth } from "../model-selection.js";
 import { isHardPoolFenceId, readAccountPool, UNREADABLE_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
 import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
@@ -447,8 +446,9 @@ function refusalForPool(params: {
   accounts: readonly string[];
   kind: RoutableKind | undefined;
   turn: TurnUseContext;
+  now: number;
 }): ProviderAccessRefused | undefined {
-  const { store, provider, accounts, kind, turn } = params;
+  const { store, provider, accounts, kind, turn, now } = params;
   const poolId = turn.poolId;
   if (!poolId) {
     return undefined;
@@ -469,21 +469,17 @@ function refusalForPool(params: {
   }
   const poolName = pool?.name;
   const lacksKind = Boolean(kind && pool?.disabledKinds?.[kind] === true);
-  const members = pool
-    ? poolMemberAccountsOfProvider({
-        store,
-        providerAuthKey: normalizeProviderIdForAuth(provider),
-        pool,
-        turnContext: turn,
-      })
-    : [];
-  // Default keeps the payer fallback the account order gives it (order.ts): managed-infrastructure keys, which no pool
-  // row can hold. A named pool offers only its own list.
-  if (!isHardPoolFenceId(poolId)) {
-    members.push(...managedInfrastructureFallbacksOf({ store, provider, excludeManaged: kind === "chat" }));
-  }
-  if (!lacksKind && members.length > 0) {
-    return undefined;
+  if (!lacksKind) {
+    // The pool's answer is the selector's own (`selectAuthProfile` reads this order with the turn's pool): whatever that
+    // pool offers a call, Default's payer fallbacks included, it offers here. Only when that order is empty while the
+    // provider's own accounts, read by the same order with no pool's list (`listed`), are not is the pool the reason;
+    // any other empty answer is left to the later checks, which name their own reason.
+    if (resolveAuthProfileOrder({ store, provider, poolId, now }).length > 0) {
+      return undefined;
+    }
+    if (resolveAuthProfileOrder({ store, provider, listed: accounts, now }).length === 0) {
+      return undefined;
+    }
   }
   const profileId = accounts[0];
   log.debug(
@@ -575,7 +571,7 @@ function accessStatusForTurn(
   if (isProviderSwitchedOff(provider, deps)) {
     return refuse("switched-off");
   }
-  const notInPool = refusalForPool({ store, provider, accounts, kind: params.kind, turn });
+  const notInPool = refusalForPool({ store, provider, accounts, kind: params.kind, turn, now: deps.now() });
   if (notInPool) {
     return notInPool;
   }
