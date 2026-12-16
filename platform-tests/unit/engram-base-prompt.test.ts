@@ -280,7 +280,7 @@ describe("Engram base prompt contract", () => {
     expect(prompt).toContain("omit `memory_space` so it searches the current Space");
     expect(prompt).toContain("Cover every distinct subject; related notes may share a search");
     expect(prompt).toContain("Read only relevant Fold results");
-    expect(prompt).toContain("use `workspace_search` only for an exact string or filename");
+    expect(prompt).toContain("`workspace_search` only for an exact string or filename");
     expect(prompt).toContain(
       "Update relevant nodes, or create one focused node when no result fits",
     );
@@ -365,6 +365,90 @@ describe("Engram base prompt contract", () => {
     );
     expect(prompt.indexOf("Your last action in every run is")).toBeLessThan(
       prompt.indexOf("Call `memory_system_sleep_complete` with:"),
+    );
+  });
+
+  it("reads files sparingly because everything read is paid for on every later turn", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "Open a file only when you are about to change it or need a detail its search result lacks, and do not reread a file you already hold.",
+    );
+    expect(prompt).toContain(
+      "Everything you read stays in context and is paid for again on every later turn.",
+    );
+    expect(prompt).toContain(
+      "Use `workspace_search` only for an exact string or filename you need and cannot already see.",
+    );
+  });
+
+  it("updates a monthly recap only for notable events", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "update it when an admitted batch adds an event that belongs among the month's notable ones; a batch that adds nothing notable leaves it unchanged.",
+    );
+  });
+
+  it("reconciles RECALL.md only when the batch changed a tier", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "reconcile `RECALL.md` only when this batch changed significance or relevance; most small batches change no tier and leave it untouched. When it does change:",
+    );
+  });
+
+  it("leaves SUMMARY, READ and WRITE alone unless this batch made them wrong", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "Leave `SUMMARY.md`, `READ.md` and `WRITE.md` unchanged unless this batch has made them wrong or incomplete. Never rewrite one only to restate it.",
+    );
+  });
+
+  it("keeps NOTES.md small and strategic", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "Update it when your strategy changes and remove stale or resolved items. Keep it under about 6 KB. It records strategy and open questions, not a log of what each pass did; when it is over that size, cut resolved and historical entries first.",
+    );
+  });
+
+  it("changes one file one call at a time and edits with a unique old_string", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "Change one file one call at a time and wait for each result before the next change to that file; never send several edits to the same file in one turn. Give `workspace_edit_file` an `old_string` that appears exactly once. Pass only a directory path to a directory tool.",
+    );
+  });
+
+  it("tells Engram its context is finite and to hand back what is left", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain("There is no fixed runtime limit. Your context is finite, though.");
+    expect(prompt).toContain(
+      "If the pass grows large, stop taking on new items, finish the one in hand, and complete with `remaining` set to what is left. Those items stay in the inbox for the next run.",
     );
   });
 });
