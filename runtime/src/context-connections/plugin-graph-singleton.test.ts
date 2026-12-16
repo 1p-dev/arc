@@ -49,7 +49,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(path.join(path.dirname(modulePath), "default-service.ts"))) as DefaultServiceModule;
+  pluginGraph = await jiti.import<DefaultServiceModule>(path.join(path.dirname(modulePath), "default-service.ts"));
 });
 
 afterAll(async () => {

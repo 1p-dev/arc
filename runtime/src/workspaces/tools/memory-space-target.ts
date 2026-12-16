@@ -30,12 +30,13 @@ import {
   resolveMemorySystemScopePolicies,
 } from "../../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../../knowledge/memory-system-access.js";
-import { getMemorySystem, listMemorySystems, type MemorySystemRow } from "../../knowledge/memory-systems.js";
+import { getMemorySystem, type MemorySystemRow } from "../../knowledge/memory-systems.js";
 import {
   MemoryWorkspaceTargetError,
   resolveMemorySpaceContainerTarget,
 } from "../../memory-providers/fold-community/save-target.js";
 import { instanceRefServer } from "../../memory-space-registry/ref.js";
+import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import { quoteWithoutControlCharacters } from "../../shared/text/control-characters.js";
 import {
   resolveWorkspaceCallerProjectId,
@@ -345,7 +346,8 @@ export async function resolveMemorySpaceToolTarget(params: {
     };
   }
 
-  const allSpaces = listMemorySystems();
+  // The instance's Spaces through the one registry, as save_memory lists them.
+  const allSpaces = listInstanceMemorySpaces().map((space) => space.system);
   const policies = readScopePolicies(params.context);
   const row = resolveInstanceMemoryRow(rawMemorySpace, allSpaces);
 

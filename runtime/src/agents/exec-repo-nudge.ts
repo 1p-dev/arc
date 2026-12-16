@@ -36,6 +36,7 @@ import {
   type HarnessNudgeLedger,
 } from "../acp/harness-nudge/rules.js";
 import type { HarnessDefinition } from "../canon/harnesses/index.js";
+import { withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { repositoryName } from "../memory-providers/repository-facts.js";
 import { listConnectedMemorySpaces } from "../memory-space-registry/registry.js";
@@ -336,26 +337,6 @@ function extractExecArgs(params: unknown): { command: string; workdir?: string }
   return workdir ? { command, workdir } : { command };
 }
 
-async function runWithTimeout<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-): Promise<{ timedOut: false; value: T } | { timedOut: true }> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise.then((value) => ({ timedOut: false as const, value })),
-      new Promise<{ timedOut: true }>((resolve) => {
-        timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
-}
-
 function rollbackNudgedRepo(state: NativeExecRepoSessionState, generation: number, target: TouchedRepo): void {
   if (state.ledger.r2Generation !== generation || !state.ledger.r2NudgedRepos?.length) {
     return;
@@ -514,21 +495,29 @@ export function createNativeExecRepoNudgeHook(
     }
 
     if (state.observer.hasRawBareUnsearchedRepos()) {
+      // The deadline's own signal tells its timeout apart from a TimeoutError the
+      // read itself throws, which stays a read failure.
+      let deadline: AbortSignal | undefined;
       try {
-        const raced = await runWithTimeout(
-          Promise.resolve().then(() => readConnectedRepos()),
-          timeoutMs,
+        const connected = await withTimeout(
+          (signal) => {
+            deadline = signal;
+            return Promise.resolve().then(() => readConnectedRepos());
+          },
+          { timeoutMs, label: "harness-nudge connected repos" },
         );
-        if (raced.timedOut) {
-          log.warn(`evt=harness-nudge-connected-repos-timeout session=${canonicalKey} timeoutMs=${timeoutMs}`);
-        } else if (raced.value.length > 0) {
-          state.observer.absorbKnownRepos(raced.value);
+        if (connected.length > 0) {
+          state.observer.absorbKnownRepos(connected);
           currentView = state.observer.view;
         }
       } catch (error) {
-        log.warn(
-          `evt=harness-nudge-connected-repos-read-failed session=${canonicalKey} error=${error instanceof Error ? error.name : "unknown"}`,
-        );
+        if (deadline?.aborted && error === deadline.reason) {
+          log.warn(`evt=harness-nudge-connected-repos-timeout session=${canonicalKey} timeoutMs=${timeoutMs}`);
+        } else {
+          log.warn(
+            `evt=harness-nudge-connected-repos-read-failed session=${canonicalKey} error=${error instanceof Error ? error.name : "unknown"}`,
+          );
+        }
       }
 
       // Identity-only fallback for a bare post-compaction path when connected repos did not resolve it.
