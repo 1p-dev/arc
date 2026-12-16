@@ -1,0 +1,642 @@
+#!/usr/bin/env bash
+# End-to-end Docker-in-Docker (DinD) harness for deploy/install.sh,
+# deploy/upgrade.sh, and deploy/restore.sh across two pinned versions (4.1.0 -> 4.2.0 -> restore 4.1.0).
+#
+# Runs against a real Docker Engine 29 daemon (inside docker:29-dind on a build runner)
+# with the real pinned Traefik v3.6.25 image talking to /var/run/docker.sock.
+# Builds lightweight stand-in app images locally (no private registry required) so
+# it tests real Docker 29 API negotiation, real Traefik routing, real Docker volumes,
+# real container stop order, real tar/SHA-256 backup & restore, Traefik override
+# preservation across upgrades, and real HTTP smoke checks.
+#
+# Usage:
+#   # Direct (when already inside a DinD container or isolated Docker host):
+#   ./deploy/test/dind-harness.sh --in-daemon
+#
+#   # Outer launcher (starts an isolated docker:29-dind container, runs inside,
+#   # and cleans up with docker rm -fv + volume/disk check):
+#   ./deploy/test/dind-harness.sh
+
+set -euo pipefail
+
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/.." && pwd)"
+
+DIND_IMAGE="${DIND_IMAGE:-docker:29-dind}"
+DIND_CONTAINER="arc-installer-dind-$$"
+DIND_VOLUME="arc-installer-dind-var-$$"
+BASE_ALPINE="${BASE_ALPINE:-alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab}"
+TRAEFIK_IMAGE_REAL="${TRAEFIK_IMAGE_REAL:-traefik:v3.6.25}"
+
+run_outer_dind() {
+  local repo_root
+  repo_root="$(CDPATH='' cd -- "${DEPLOY_DIR}/.." && pwd)"
+
+  cleanup_outer() {
+    docker rm -fv "$DIND_CONTAINER" >/dev/null 2>&1 || true
+    docker volume rm -f "$DIND_VOLUME" >/dev/null 2>&1 || true
+    printf '\n=== Post-cleanup Docker volumes & disk ===\n'
+    docker volume ls || true
+    df -h / || true
+  }
+  trap cleanup_outer EXIT INT TERM
+
+  echo "Starting isolated DinD container (${DIND_IMAGE}) as ${DIND_CONTAINER} (named volume ${DIND_VOLUME})..."
+  docker volume create "$DIND_VOLUME" >/dev/null
+  docker run -d --privileged \
+    --name "$DIND_CONTAINER" \
+    -v "${DIND_VOLUME}:/var/lib/docker" \
+    -v "${repo_root}:/repo:ro" \
+    -e DOCKER_TLS_CERTDIR="" \
+    "$DIND_IMAGE" \
+    --host=unix:///var/run/docker.sock >/dev/null
+
+  echo "Waiting for inner dockerd..."
+  local i
+  for i in $(seq 1 60); do
+    if docker exec "$DIND_CONTAINER" docker info >/dev/null 2>&1; then
+      break
+    fi
+    if (( i == 60 )); then
+      echo "FATAL: inner dockerd failed to start" >&2
+      docker logs "$DIND_CONTAINER" >&2 || true
+      exit 1
+    fi
+    sleep 1
+  done
+
+  echo "Installing bash, curl, openssl, tar, util-linux, python3 inside DinD container..."
+  docker exec "$DIND_CONTAINER" apk add --no-cache bash curl openssl tar coreutils util-linux python3 >/dev/null
+
+  echo "Running installer/upgrade/restore harness inside DinD..."
+  docker exec "$DIND_CONTAINER" bash /repo/deploy/test/dind-harness.sh --in-daemon
+}
+
+# Stand-in container image builder: serves real HTTP on port 80/18789/3030 and
+# writes versioned state into the mounted named volumes.
+build_standin_image() {
+  local tag="$1"
+  local version="$2"
+  local build_dir="$3"
+  mkdir -p "$build_dir"
+  cat > "${build_dir}/Dockerfile" <<EOF
+FROM ${BASE_ALPINE}
+RUN apk add --no-cache python3 curl
+COPY server.py /server.py
+ENV STANDIN_VERSION=${version}
+CMD ["python3", "/server.py"]
+EOF
+  cat > "${build_dir}/server.py" <<'PY'
+import http.server, json, os, signal, socketserver, sys, urllib.parse
+
+PORT = int(os.environ.get("STANDIN_PORT", "8080"))
+ROLE = os.environ.get("STANDIN_ROLE", "gateway")
+VER = os.environ.get("STANDIN_VERSION", "0.0.0")
+
+# Seed persistent state files into mounted volumes on boot if missing.
+if ROLE == "gateway":
+    os.makedirs("/home/node/.1p/vault-keys", exist_ok=True)
+    os.makedirs("/data/state", exist_ok=True)
+    kr = "/home/node/.1p/vault-keys/keyring.json"
+    if not os.path.exists(kr):
+        with open(kr, "w") as fh:
+            fh.write(json.dumps({"keyring_origin_version": VER}) + "\n")
+    db = "/data/state/vault.db"
+    if not os.path.exists(db):
+        with open(db, "w") as fh:
+            fh.write(f"vault-db-origin:{VER}\n")
+    with open("/data/state/migration.marker", "w") as fh:
+        fh.write(f"migrated-to:{VER}\n")
+elif ROLE == "fold":
+    os.makedirs("/data", exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        p = f"/data/fold.db{suffix}"
+        if not os.path.exists(p):
+            with open(p, "w") as fh:
+                fh.write(f"fold-origin:{VER}{suffix}\n")
+    with open("/data/fold.version", "w") as fh:
+        fh.write(f"{VER}\n")
+elif ROLE == "qdrant":
+    os.makedirs("/qdrant/storage", exist_ok=True)
+    p = "/qdrant/storage/collection.meta"
+    if not os.path.exists(p):
+        with open(p, "w") as fh:
+            fh.write(f"qdrant-origin:{VER}\n")
+    with open("/qdrant/storage/qdrant.version", "w") as fh:
+        fh.write(f"{VER}\n")
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        req_path = parsed.path
+        if ROLE == "ui":
+            # Mirror nginx UI container: never answer /health as healthy JSON,
+            # so smoke-check.sh only passes once Traefik routes /health to gateway.
+            if req_path == "/health":
+                self.send_response(404)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"not gateway")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", "default-src 'self'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(f'<!doctype html><div id="root" data-ver="{VER}">Arc {VER}</div>'.encode())
+            return
+        if req_path == "/health":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"ok": True, "role": ROLE, "version": VER}).encode())
+        elif req_path in ("/api/auth/status", "/mcp", "/__jobs__/workspace-file") or req_path.startswith("/__files__/"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"ok": True, "role": ROLE, "route": req_path, "query": parsed.query, "version": VER}).encode())
+        else:
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"ok": False, "role": ROLE, "route": req_path}).encode())
+
+    def log_message(self, fmt, *args):
+        pass
+
+class ReusableTCPServer(socketserver.TCPServer):
+    allow_reuse_address = True
+
+httpd = ReusableTCPServer(("0.0.0.0", PORT), Handler)
+
+def handle_sigterm(_sig, _frame):
+    # Exit cleanly with code 0 on SIGTERM so docker compose stop is clean (never 137).
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, handle_sigterm)
+signal.signal(signal.SIGINT, handle_sigterm)
+httpd.serve_forever()
+PY
+  docker build -q -t "$tag" "$build_dir" >/dev/null
+}
+
+make_dind_compose() {
+  local dst="$1"
+  cat > "$dst" <<'EOF'
+name: arc
+
+services:
+  traefik:
+    image: ${TRAEFIK_IMAGE:-traefik:v3.6.25}
+    restart: unless-stopped
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSlash=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedBackSlash=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedNullCharacter=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSemicolon=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedPercent=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedQuestionMark=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedHash=true"
+      - "--global.checkNewVersion=false"
+      - "--global.sendAnonymousUsage=false"
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    networks:
+      - arc
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  ui:
+    image: ${PLAYER_ONE_UI_IMAGE:-ghcr.io/1p-dev/arc/ui:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "80"
+      STANDIN_ROLE: "ui"
+    networks:
+      - arc
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.ui.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.ui.entrypoints=web"
+      - "traefik.http.routers.ui.service=ui"
+      - "traefik.http.routers.ui.priority=1"
+      - "traefik.http.services.ui.loadbalancer.server.port=80"
+
+  gateway:
+    image: ${PLAYER_ONE_GATEWAY_IMAGE:-ghcr.io/1p-dev/arc/gateway:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "18789"
+      STANDIN_ROLE: "gateway"
+      PLAYER_ONE_SEED_PASSWORD: "${PLAYER_ONE_SEED_PASSWORD:?missing password}" # secret-scan-ok: env interpolation only
+    volumes:
+      - player-one-home:/home/node/.1p
+      - player-one-state:/data/state
+      - player-one-tools:/data/tools
+    networks:
+      - arc
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.api.rule=PathPrefix(`/api`)"
+      - "traefik.http.routers.api.entrypoints=web"
+      - "traefik.http.routers.api.service=gateway"
+      - "traefik.http.routers.api.priority=10"
+      - "traefik.http.routers.health.rule=Path(`/health`)"
+      - "traefik.http.routers.health.entrypoints=web"
+      - "traefik.http.routers.health.service=gateway"
+      - "traefik.http.routers.health.priority=10"
+      - "traefik.http.routers.jobs.rule=PathPrefix(`/__jobs__`)"
+      - "traefik.http.routers.jobs.entrypoints=web"
+      - "traefik.http.routers.jobs.service=gateway"
+      - "traefik.http.routers.jobs.priority=10"
+      - "traefik.http.routers.files.rule=PathPrefix(`/__files__`)"
+      - "traefik.http.routers.files.entrypoints=web"
+      - "traefik.http.routers.files.service=gateway"
+      - "traefik.http.routers.files.priority=10"
+      - "traefik.http.routers.mcp.rule=Path(`/mcp`)"
+      - "traefik.http.routers.mcp.entrypoints=web"
+      - "traefik.http.routers.mcp.service=gateway"
+      - "traefik.http.routers.mcp.priority=10"
+      - "traefik.http.services.gateway.loadbalancer.server.port=18789"
+
+  search-indexer:
+    image: ${PLAYER_ONE_SEARCH_INDEXER_IMAGE:-ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "4318"
+      STANDIN_ROLE: "search-indexer"
+    volumes:
+      - player-one-home:/player-one:ro
+      - player-one-state:/data/state:ro
+      - search-indexer-data:/data
+    networks:
+      - arc
+
+  fold:
+    profiles: ["fold"]
+    image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "3030"
+      STANDIN_ROLE: "fold"
+    volumes:
+      - fold-data:/data
+      - player-one-home:/player-one:ro
+    networks:
+      - arc
+
+  qdrant:
+    profiles: ["fold"]
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.13.6}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "6333"
+      STANDIN_ROLE: "qdrant"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - arc
+
+volumes:
+  player-one-home:
+  player-one-state:
+  player-one-tools:
+  search-indexer-data:
+  fold-data:
+  qdrant-data:
+
+networks:
+  arc:
+EOF
+}
+
+make_dind_tarball() {
+  local ver="$1"
+  local fold_ver="$2"
+  local out_tgz="$3"
+  local stage="$4"
+  local traefik_pin="${5:-${TRAEFIK_IMAGE_REAL}}"
+  mkdir -p "${stage}/arc-${ver}/deploy"
+  cp "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${DEPLOY_DIR}/smoke-check.sh" "${stage}/arc-${ver}/deploy/"
+  make_dind_compose "${stage}/arc-${ver}/deploy/docker-compose.yml"
+  cat > "${stage}/arc-${ver}/deploy/versions.env" <<EOF
+ARC_VERSION=${ver}
+FOLD_VERSION=${fold_ver}
+QDRANT_IMAGE=qdrant/qdrant:v1.13.6
+TRAEFIK_IMAGE=${traefik_pin}
+BACKUP_HELPER_IMAGE=${BASE_ALPINE}
+EOF
+  tar -czf "$out_tgz" -C "$stage" "arc-${ver}"
+}
+
+INNER_WORK=""
+INNER_INSTALL_DIR=""
+INNER_MOCK_PID=""
+
+cleanup_inner() {
+  if [[ -n "${INNER_MOCK_PID:-}" ]]; then
+    kill "$INNER_MOCK_PID" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${INNER_INSTALL_DIR:-}" && -f "${INNER_INSTALL_DIR}/docker-compose.yml" ]]; then
+    (
+      cd "$INNER_INSTALL_DIR" || exit 0
+      docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
+    )
+  fi
+  if [[ -n "${INNER_WORK:-}" && -d "$INNER_WORK" ]]; then
+    rm -rf "$INNER_WORK"
+  fi
+}
+
+run_in_daemon() {
+  local work
+  work="$(mktemp -d)"
+  local install_dir="${work}/arc-install"
+  INNER_WORK="$work"
+  INNER_INSTALL_DIR="$install_dir"
+  trap cleanup_inner EXIT INT TERM
+
+  echo "=== [DinD 1/6] Verify Docker 29 daemon, compose unpinned ARC_VERSION refusal, pull ${BASE_ALPINE} + ${TRAEFIK_IMAGE_REAL}, and build stand-ins ==="
+  local srv_ver srv_min_api
+  srv_ver="$(docker version --format '{{.Server.Version}}')"
+  srv_min_api="$(docker version --format '{{.Server.MinAPIVersion}}')"
+  echo "Inner Docker Engine: ${srv_ver} (min API ${srv_min_api})"
+  if [[ "$srv_ver" != 29.* ]]; then
+    echo "FATAL: expected Docker Engine 29.x inside DinD, got ${srv_ver}" >&2
+    exit 1
+  fi
+
+  # Verify the real shipped deploy/docker-compose.yml refuses to run when ARC_VERSION is unset.
+  set +e
+  local unpinned_out unpinned_rc
+  unpinned_out="$(docker compose -f "${DEPLOY_DIR}/docker-compose.yml" --env-file /dev/null config 2>&1)"
+  unpinned_rc=$?
+  set -e
+  if (( unpinned_rc == 0 )) || ! grep -Fq "set ARC_VERSION in .env" <<< "$unpinned_out"; then
+    echo "FATAL: deploy/docker-compose.yml did not refuse unset ARC_VERSION (rc=${unpinned_rc}): ${unpinned_out}" >&2
+    exit 1
+  fi
+  echo "Verified deploy/docker-compose.yml refuses unset ARC_VERSION cleanly."
+
+  docker pull -q "$BASE_ALPINE" >/dev/null
+  docker pull -q "$TRAEFIK_IMAGE_REAL" >/dev/null
+  build_standin_image "arc-standin:4.1.0" "4.1.0" "${work}/img-410"
+  build_standin_image "arc-standin:4.2.0" "4.2.0" "${work}/img-420"
+  build_standin_image "fold-standin:0.6.3" "0.6.3" "${work}/img-fold-63"
+  build_standin_image "fold-standin:0.6.4" "0.6.4" "${work}/img-fold-64"
+
+  # Tag images to match the compose references (local tags; compose pull uses local shim,
+  # while traefik runs the real pulled traefik:v3.6.25 image talking to Docker 29's socket).
+  for svc in gateway ui search-indexer; do
+    docker tag "arc-standin:4.1.0" "ghcr.io/1p-dev/arc/${svc}:4.1.0"
+    docker tag "arc-standin:4.2.0" "ghcr.io/1p-dev/arc/${svc}:4.2.0"
+  done
+  docker tag "fold-standin:0.6.3" "ghcr.io/1p-dev/fold-community:0.6.3"
+  docker tag "fold-standin:0.6.4" "ghcr.io/1p-dev/fold-community:0.6.4"
+  docker tag "arc-standin:4.1.0" "qdrant/qdrant:v1.13.6"
+  # Tag a user-override alias of real traefik:v3.6.25 for the upgrade-override check in step 5.
+  local user_traefik_override="traefik:v3.6-user-override"
+  docker tag "$TRAEFIK_IMAGE_REAL" "$user_traefik_override"
+
+  # Wrap docker so `docker compose ... pull` succeeds against our local test images
+  # while every other docker/compose command hits the real DinD daemon!
+  local wrap_bin="${work}/wrap-bin"
+  mkdir -p "$wrap_bin"
+  local real_docker
+  real_docker="$(command -v docker)"
+  cat > "${wrap_bin}/docker" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "compose" ]]; then
+  for a in "\$@"; do
+    if [[ "\$a" == "pull" ]]; then
+      exit 0
+    fi
+  done
+fi
+exec "${real_docker}" "\$@"
+EOF
+  chmod +x "${wrap_bin}/docker"
+
+  make_dind_tarball "4.1.0" "0.6.3" "${work}/v4.1.0.tar.gz" "${work}/stage-410" "$TRAEFIK_IMAGE_REAL"
+  # v4.2.0 advertises a different Traefik pin not present locally so step 5 proves the user override survives.
+  make_dind_tarball "4.2.0" "0.6.4" "${work}/v4.2.0.tar.gz" "${work}/stage-420" "traefik:v3.6.99-target-default"
+
+  # Serve mock GitHub Releases API + release archive URLs locally inside DinD (for --api-base-url / --release-base-url).
+  local mock_www="${work}/mock-www"
+  mkdir -p "${mock_www}/repos/1p-dev/arc/releases" "${mock_www}/1p-dev/arc/archive/refs/tags"
+  printf '{"tag_name": "v4.1.0"}\n' > "${mock_www}/repos/1p-dev/arc/releases/latest"
+  cp "${work}/v4.1.0.tar.gz" "${mock_www}/1p-dev/arc/archive/refs/tags/v4.1.0.tar.gz"
+  cp "${work}/v4.2.0.tar.gz" "${mock_www}/1p-dev/arc/archive/refs/tags/v4.2.0.tar.gz"
+  local mock_port_file="${work}/mock.port"
+  python3 - "$mock_www" "$mock_port_file" <<'PY' &
+import http.server, os, socketserver, sys
+root, port_file = sys.argv[1], sys.argv[2]
+os.chdir(root)
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+httpd = socketserver.TCPServer(("127.0.0.1", 0), QuietHandler)
+with open(port_file, "w") as fh:
+    fh.write(str(httpd.server_address[1]))
+httpd.serve_forever()
+PY
+  INNER_MOCK_PID=$!
+  for _ in $(seq 1 30); do
+    [[ -s "$mock_port_file" ]] && break
+    sleep 0.1
+  done
+  local mock_port mock_base
+  mock_port="$(cat "$mock_port_file")"
+  mock_base="http://127.0.0.1:${mock_port}"
+
+  echo "=== [DinD 2/6] Piped install checks: no-TTY refusal and real TTY (script) prompt flow ==="
+  # 2a. Piped with no controlling TTY must exit 2 and point to --non-interactive.
+  set +e
+  local no_tty_out no_tty_rc
+  no_tty_out="$(setsid -w env PATH="${wrap_bin}:$PATH" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- --dir "${work}/arc-notty" --api-base-url "$mock_base" --release-base-url "$mock_base" --skip-smoke < "${DEPLOY_DIR}/install.sh" 2>&1)"
+  no_tty_rc=$?
+  set -e
+  [[ "$no_tty_rc" == "2" ]] || { echo "FATAL: piped no-TTY expected rc 2, got $no_tty_rc ($no_tty_out)" >&2; exit 1; }
+  grep -Fq -- "--non-interactive" <<< "$no_tty_out" || { echo "FATAL: piped no-TTY missing --non-interactive hint" >&2; exit 1; }
+
+  # 2b. Piped WITH a real TTY via `script` reads prompts from /dev/tty and resolves latest v4.1.0 from mock API.
+  local tty_dir="${work}/arc-piped-tty"
+  local tty_cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${wrap_bin}:$PATH' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --api-base-url '${mock_base}' --release-base-url '${mock_base}' --skip-smoke"
+  {
+    sleep 0.4; printf '%s\n' "$tty_dir"
+    sleep 0.8; printf 'ttyadmin\n'
+    sleep 0.3; printf 'tty-dind-pass\n'
+    sleep 0.3; printf 'tty-dind-pass\n'
+    sleep 0.3; printf 'http://127.0.0.1:18081\n'
+    sleep 0.3; printf 'n\n'
+    sleep 0.3; printf 'n\n'
+  } | script -qec "$tty_cmd" /dev/null
+  grep -Fq "ARC_VERSION=4.1.0" "${tty_dir}/.env" || { echo "FATAL: piped TTY install did not pin ARC_VERSION=4.1.0" >&2; exit 1; }
+  (
+    cd "$tty_dir" || exit 0
+    docker compose down -v >/dev/null 2>&1 || true
+  )
+
+  echo "=== [DinD 3/6] Fresh piped install via latest API (Docker absent simulated -> installed, live start + smoke-check) ==="
+  # First simulate Docker absent by hiding docker behind a shim dir that installs wrap_bin/docker on sudo sh get-docker.sh
+  local dabs_bin="${work}/dabs-bin"
+  mkdir -p "$dabs_bin"
+  cat > "${dabs_bin}/curl" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ "$arg" == "https://get.docker.com" ]]; then
+    out_file=""
+    prev=""
+    for a in "$@"; do
+      [[ "$prev" == "-o" ]] && out_file="$a"
+      prev="$a"
+    done
+    printf '#!/bin/sh\necho "simulated get.docker.com"\n' > "$out_file"
+    exit 0
+  fi
+done
+exec /usr/bin/curl "$@"
+EOF
+  chmod +x "${dabs_bin}/curl"
+
+  cat > "${dabs_bin}/sudo" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "sh" && "\$2" == *get-docker.sh ]]; then
+  cp "${wrap_bin}/docker" "${dabs_bin}/docker"
+  chmod +x "${dabs_bin}/docker"
+  exit 0
+fi
+if [[ "\$1" == "docker" ]]; then
+  shift
+  exec "${dabs_bin}/docker" "\$@"
+fi
+exit 0
+EOF
+  chmod +x "${dabs_bin}/sudo"
+
+  # Build PATH excluding the directory holding real docker so install.sh triggers Docker setup.
+  local filtered_path
+  # Symlink needed utilities into dabs_bin so we do not need real docker's dir in PATH.
+  local util
+  for util in bash sh tar gzip gunzip openssl awk sed grep tr head cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep; do
+    if command -v "$util" >/dev/null 2>&1; then
+      ln -sf "$(command -v "$util")" "${dabs_bin}/${util}"
+    fi
+  done
+  filtered_path="${dabs_bin}"
+
+  # shellcheck disable=SC2016
+  printf "p'w\$x #1\n" > "${work}/pw.txt"
+  PATH="$filtered_path" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive --install-docker \
+      --dir "$install_dir" \
+      --api-base-url "$mock_base" \
+      --release-base-url "$mock_base" \
+      --username "admin" \
+      --password-file "${work}/pw.txt" \
+      --url "http://127.0.0.1:18080" \
+      --port 18080 \
+      --with-fold --no-voice < "${DEPLOY_DIR}/install.sh"
+
+  # Verify Compose parsed .env double-quoted password containing single quote, '$', and space literally.
+  local parsed_pw
+  parsed_pw="$(docker exec arc-gateway-1 printenv PLAYER_ONE_SEED_PASSWORD)"
+  [[ "$parsed_pw" == "p'w\$x #1" ]] || { echo "FATAL: Compose misparsed password (got: $parsed_pw)" >&2; exit 1; }
+
+  # Verify real Traefik v3.6.25 routed /health, /__jobs__/workspace-file (with %2F in query),
+  # and /__files__/ (including percent-encoded filename segments %25 and %23) to gateway
+  # over Docker 29's socket API >= 1.40.
+  local health_json qs_json files_json encoded_files_json
+  health_json="$(curl -fsS 'http://127.0.0.1:18080/health')"
+  grep -Fq '"role": "gateway"' <<< "$health_json" || { echo "FATAL: /health did not reach gateway through Traefik (${health_json})" >&2; exit 1; }
+  qs_json="$(curl -fsS 'http://127.0.0.1:18080/__jobs__/workspace-file?workspaceId=ws-1&path=dir%2Ffile.txt')"
+  grep -Fq '"role": "gateway"' <<< "$qs_json" || { echo "FATAL: /__jobs__/workspace-file did not reach gateway (${qs_json})" >&2; exit 1; }
+  grep -Fq 'path=dir%2Ffile.txt' <<< "$qs_json" || { echo "FATAL: Traefik altered %2F query string (${qs_json})" >&2; exit 1; }
+  files_json="$(curl -fsS 'http://127.0.0.1:18080/__files__/abc/page.html')"
+  grep -Fq '"role": "gateway"' <<< "$files_json" || { echo "FATAL: /__files__/ did not reach gateway (${files_json})" >&2; exit 1; }
+  encoded_files_json="$(curl -fsS 'http://127.0.0.1:18080/__files__/tok/a%25b%23c.html')"
+  grep -Fq '"role": "gateway"' <<< "$encoded_files_json" || { echo "FATAL: /__files__/tok/a%25b%23c.html did not reach gateway (${encoded_files_json})" >&2; exit 1; }
+  grep -Fq '/__files__/tok/a%25b%23c.html' <<< "$encoded_files_json" || { echo "FATAL: Traefik altered encoded path segment (${encoded_files_json})" >&2; exit 1; }
+  echo "Verified real ${TRAEFIK_IMAGE_REAL} on Docker ${srv_ver}: /health, /__jobs__/workspace-file?path=dir%2Ffile.txt, /__files__/abc/page.html, and /__files__/tok/a%25b%23c.html routed to gateway."
+
+  echo "=== [DinD 4/6] Re-run piped install.sh with Docker present (idempotency check) ==="
+  local env_hash_before env_hash_after
+  env_hash_before="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
+  printf '{"tag_name": "v4.2.0"}\n' > "${mock_www}/repos/1p-dev/arc/releases/latest"
+  PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive \
+      --dir "$install_dir" \
+      --api-base-url "$mock_base" \
+      --release-base-url "$mock_base" \
+      --password "SHOULD-NOT-WRITE" < "${DEPLOY_DIR}/install.sh"
+  env_hash_after="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
+  [[ "$env_hash_before" == "$env_hash_after" ]] || { echo "FATAL: .env changed on re-run" >&2; exit 1; }
+
+  # Verify v4.1.0 state files exist in real Docker volumes
+  local m_before
+  m_before="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
+  [[ "$m_before" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected migrated-to:4.1.0, got $m_before" >&2; exit 1; }
+
+  echo "=== [DinD 5/6] Upgrade v4.1.0 -> v4.2.0 with real backup and appended TRAEFIK_IMAGE override on Docker 29 ==="
+  # Append an explicit TRAEFIK_IMAGE override to .env (leaving install.sh's original default line above it,
+  # matching `echo TRAEFIK_IMAGE=... >> .env` where compose-go uses the last line).
+  printf 'TRAEFIK_IMAGE=%s\n' "$user_traefik_override" >> "${install_dir}/.env"
+  PATH="${wrap_bin}:$PATH" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    "${install_dir}/upgrade.sh" v4.2.0 --backup --tarball-url "file://${work}/v4.2.0.tar.gz"
+
+  # Verify the appended TRAEFIK_IMAGE override survived untouched in .env and on the running traefik container.
+  local env_traefik_last env_traefik_count running_traefik
+  env_traefik_last="$(grep '^TRAEFIK_IMAGE=' "${install_dir}/.env" | tail -n 1 || true)"
+  env_traefik_count="$(grep -c '^TRAEFIK_IMAGE=' "${install_dir}/.env" || true)"
+  running_traefik="$(docker inspect --format '{{.Config.Image}}' arc-traefik-1)"
+  [[ "$env_traefik_last" == "TRAEFIK_IMAGE=${user_traefik_override}" ]] || { echo "FATAL: appended TRAEFIK_IMAGE override lost in .env (got: ${env_traefik_last})" >&2; exit 1; }
+  [[ "$env_traefik_count" == "2" ]] || { echo "FATAL: expected both TRAEFIK_IMAGE lines untouched (got count: ${env_traefik_count})" >&2; exit 1; }
+  ! grep -Fq 'traefik:v3.6.99-target-default' "${install_dir}/.env" || { echo "FATAL: target TRAEFIK_IMAGE default overwrote appended override" >&2; exit 1; }
+  [[ "$running_traefik" == "$user_traefik_override" ]] || { echo "FATAL: running traefik image mismatch (got: ${running_traefik}, want: ${user_traefik_override})" >&2; exit 1; }
+  echo "Verified appended TRAEFIK_IMAGE override (${user_traefik_override}) survived upgrade on Docker ${srv_ver} and passed smoke-check."
+
+  # Wait briefly for v4.2.0 container boot to update migration.marker
+  sleep 2
+  local m_after fold_after
+  m_after="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
+  fold_after="$(docker run --rm -v arc_fold-data:/f:ro "$BASE_ALPINE" cat /f/fold.version)"
+  [[ "$m_after" == "migrated-to:4.2.0" ]] || { echo "FATAL: expected migrated-to:4.2.0, got $m_after" >&2; exit 1; }
+  [[ "$fold_after" == "0.6.4" ]] || { echo "FATAL: expected fold 0.6.4, got $fold_after" >&2; exit 1; }
+
+  echo "=== [DinD 6/6] Downgrade refusal + full restore back to v4.1.0 ==="
+  if PATH="${wrap_bin}:$PATH" "${install_dir}/upgrade.sh" v4.1.0 >/dev/null 2>&1; then
+    echo "FATAL: downgrade without --restore should have failed" >&2
+    exit 1
+  fi
+
+  local backup_dir
+  backup_dir="$(find "${install_dir}/backups" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  [[ -n "$backup_dir" ]] || { echo "FATAL: backup dir not found" >&2; exit 1; }
+
+  PATH="${wrap_bin}:$PATH" "${install_dir}/restore.sh" "$backup_dir" --yes
+
+  sleep 2
+  local m_restored fold_restored keyring_restored
+  m_restored="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
+  fold_restored="$(docker run --rm -v arc_fold-data:/f:ro "$BASE_ALPINE" cat /f/fold.version)"
+  keyring_restored="$(docker run --rm -v arc_player-one-home:/h:ro "$BASE_ALPINE" cat /h/vault-keys/keyring.json)"
+
+  [[ "$m_restored" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected restored 4.1.0, got $m_restored" >&2; exit 1; }
+  [[ "$fold_restored" == "0.6.3" ]] || { echo "FATAL: expected restored fold 0.6.3, got $fold_restored" >&2; exit 1; }
+  grep -Fq '"keyring_origin_version": "4.1.0"' <<< "$keyring_restored" || { echo "FATAL: keyring missing after restore" >&2; exit 1; }
+
+  echo "=== DinD HARNESS PASSED (install Docker-absent -> idempotent re-run -> upgrade with backup -> downgrade guard -> full restore) ==="
+}
+
+if [[ "${1:-}" == "--in-daemon" ]]; then
+  run_in_daemon
+else
+  run_outer_dind
+fi

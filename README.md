@@ -14,6 +14,32 @@
 
 > Player One is a UI-first self-hosted agentic platform based on proto-holographic memory. Its self-healing, self-learning runtime turns language models into a working team of agents with durable memory, tools, skills, channels and scheduled work. It also runs flows: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs.
 
+## Quick start
+
+Install Arc (with optional Fold Community memory) on Linux, macOS, or Windows (WSL2) with one command:
+
+```bash
+curl -fsSL https://1p.dev/install | bash
+```
+
+The installer fetches the latest release at install time and pins that exact version in `.env` (it never tracks `latest`).
+
+What it does:
+
+- Checks memory (8 GB or more) and free disk space first.
+- Offers to install Docker (or Homebrew and Colima on macOS) if it is missing, asking before it installs anything.
+- Downloads only the `deploy/` files for that release (no git required), asks for your sign-in details, address, and optional services (Fold Community semantic memory and voice calls), generates your secrets, starts the stack, and runs a smoke check.
+- Sends no telemetry.
+
+To upgrade later to a newer release (with a backup offered first):
+
+```bash
+cd ~/arc
+./upgrade.sh v4.2.0
+```
+
+Prefer to configure Docker Compose by hand, or build from source? See [deploy/README.md](deploy/README.md) for the manual five-step setup.
+
 ## Why?
 
 We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Player One puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since March 2026.

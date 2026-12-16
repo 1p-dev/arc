@@ -24,6 +24,14 @@ services:
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
       - "--entrypoints.web.address=:80"
+      # Allow percent-encoded characters in path segments (Arc's /__files__/<token>/<filename> encodes %, #, ?, ;).
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSlash=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedBackSlash=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedNullCharacter=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSemicolon=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedPercent=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedQuestionMark=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedHash=true"
       # Keep Traefik's version check and anonymous usage telemetry off.
       - "--global.checkNewVersion=false"
       - "--global.sendAnonymousUsage=false"
