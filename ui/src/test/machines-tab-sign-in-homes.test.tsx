@@ -1,6 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+
+const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toastMock }));
 import {
   type HarnessesQuotaResponse,
   type HarnessesSignInsListResponse,
@@ -157,9 +160,26 @@ function makeGateway(quota: HarnessesQuotaResponse, options: { machinesList?: bo
   return {
     status: "connected",
     error: null,
-    request: vi.fn(async (method: string) =>
-      method in answers ? { ok: true, payload: answers[method] } : { ok: false, error: { message: `unknown method ${method}` } },
-    ),
+    request: vi.fn(async (method: string, params?: { storeId?: string }) => {
+      if (method === "harnesses.signIns.reauth") {
+        // The runtime's own answer (`machine-sign-in-reauth.ts`): it names the computer and the store id only.
+        const storeId = params?.storeId ?? "default";
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            status: "started",
+            machine: "wsl-box",
+            nodeId: NODE,
+            storeId,
+            message: `Opened browser sign-in for Antigravity CLI (${storeId}) on wsl-box. Complete sign-in there to refresh status.`,
+          },
+        };
+      }
+      return method in answers
+        ? { ok: true, payload: answers[method] }
+        : { ok: false, error: { message: `unknown method ${method}` } };
+    }),
     on: vi.fn(() => () => {}),
     onStatus: vi.fn(() => () => {}),
   } as never;
@@ -217,6 +237,28 @@ describe("Machines tab with two Antigravity sign-in homes on one computer", () =
     const button = home.querySelector('[data-signin-reauth="wsl-box:home:agy2-home"]');
     expect(button).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Sign in again/u })).toHaveLength(2);
+  });
+
+  it("names the home in the toast when a sign-in home's row signs in again", async () => {
+    toastMock.success.mockClear();
+    renderMachines();
+    const home = await signInRow("wsl-box:home:agy2-home");
+    fireEvent.click(home.querySelector('[data-signin-reauth="wsl-box:home:agy2-home"]') as HTMLElement);
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+    expect(toastMock.success).toHaveBeenCalledWith(
+      "Sign-in started on wsl-box (~/agy2-home). Complete it in the browser there.",
+    );
+  });
+
+  it("keeps the runtime's toast for the account's own home", async () => {
+    toastMock.success.mockClear();
+    renderMachines();
+    const own = await signInRow("wsl-box:default");
+    fireEvent.click(own.querySelector('[data-signin-reauth="wsl-box:default"]') as HTMLElement);
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+    expect(toastMock.success).toHaveBeenCalledWith(
+      "Opened browser sign-in for Antigravity CLI (default) on wsl-box. Complete sign-in there to refresh status.",
+    );
   });
 });
 
