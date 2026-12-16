@@ -30,12 +30,35 @@ export function bodyRowOf(thread: OperatorInboxThreadResult, request: InboxReque
   };
 }
 
-/** The entry's thread as chat rows: the body first, then what the operator and the agent said about it. */
-export function entryThreadRows(thread: OperatorInboxThreadResult | null): RawChatMessage[] {
+/**
+ * An entry with no body opens on its own words: its question, as its title, and its one-liner, as the agent's first
+ * row, drawn as a body would be. The body is optional for the agent ("when the description is enough, write no body"),
+ * so without this an entry could open on an empty thread.
+ */
+export function askRowOf(request: InboxRequest | null, entryId: string): RawChatMessage | null {
+  const question = typeof request?.question === "string" ? request.question.trim() : "";
+  const tagline = typeof request?.tagline === "string" ? request.tagline.trim() : "";
+  if (!question && !tagline) return null;
+  const text = [question ? `**${question}**` : "", tagline].filter(Boolean).join("\n\n");
+  const created = request?.createdAt;
+  const createdAt = typeof created === "string" || typeof created === "number" ? new Date(created) : undefined;
+  return {
+    role: "assistant",
+    content: [{ type: "text", text } as ChatContentBlock],
+    ...(createdAt && !Number.isNaN(createdAt.getTime()) ? { createdAt } : {}),
+    messageId: `inbox-ask:${entryId}`,
+  };
+}
+
+/**
+ * The entry's thread as chat rows: the body first (or, with no body, the entry's question and one-liner), then what
+ * the operator and the agent said about it. `given` is the list's copy of the entry, for when the thread has none.
+ */
+export function entryThreadRows(thread: OperatorInboxThreadResult | null, given: InboxRequest | null = null): RawChatMessage[] {
   if (!thread) return [];
-  const request = (thread.request ?? null) as InboxRequest | null;
+  const request = ((thread.request ?? given) ?? null) as InboxRequest | null;
   const rows: RawChatMessage[] = [];
-  const body = bodyRowOf(thread, request);
+  const body = bodyRowOf(thread, request) ?? askRowOf(request, thread.id);
   if (body) rows.push(body);
   for (const message of thread.messages ?? []) {
     if (!message || !Array.isArray(message.parts)) continue;
