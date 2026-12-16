@@ -36,6 +36,7 @@ import type {
   ComposerQueueItemKind,
   ComposerQueueLiveState,
   ComposerQueuePauseReason,
+  ComposerRowEditor,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
@@ -2538,9 +2539,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       text: string;
       displayText?: string;
       steerProvenance?: InputProvenance;
+      editor: ComposerRowEditor;
     }):
       | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
-      | { ok: false; reason: "started" | "read" | "processed" | "dropped" | "missing"; queue: QueueSnapshot } {
+      | {
+          ok: false;
+          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+          queue: QueueSnapshot;
+        } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
       const existing = deps.store.findComposerItemByKey(sessionKey, idempotencyKey);
@@ -2573,6 +2579,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         text: params.text,
         displayText: params.displayText,
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        editor: params.editor,
         nonEditableDeliveryIds: nonEditableIds,
         now: now(),
       });
