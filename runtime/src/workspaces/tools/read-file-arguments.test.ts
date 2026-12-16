@@ -33,7 +33,7 @@ describe("workspace_read_file and a line range", () => {
     expect(refusal.envelope.message).toContain("`lines` is not a parameter of workspace_read_file");
     expect(refusal.envelope.message).toContain("no line range and returns the whole file");
     // The two confirm fields are its parameters too (A-1126-37), named like any other.
-    expect(refusal.envelope.message).toContain("It takes: workspaceId, basePath, path, confirm, reason.");
+    expect(refusal.envelope.message).toContain("It takes: workspaceId, memorySpace, basePath, path, confirm, reason.");
     expect(refusal.envelope.message).toContain("workspace_search");
   });
 

@@ -2,11 +2,14 @@
  * A Feishu broadcast group dispatches one inbound message to several agents,
  * and each recipient reads the message envelope: its timestamps, the pending
  * group history and a topic's thread history (#782). The zone those times are
- * printed in follows one rule, `operatorTimeZoneForTurn`, for the route that
- * reads them: the operator's zone for their own agents, UTC for a sandboxed
- * agent. The envelope used to be formatted once, for the primary route, so a
- * sandboxed agent in a group whose primary is the operator's agent read the
- * operator's zone.
+ * printed in follows one rule, `operatorTimeZoneForTurn`, asked for the route
+ * that reads them. The envelope used to be formatted once, for the primary
+ * route, so a sandboxed agent read the zone of the operator's agent.
+ *
+ * A group is a shared chat, so the rule withholds the operator's card facts,
+ * their zone included, from every route in it, the operator's own agent too
+ * (`withholdsOperatorFacts`, `agents/prompt/operator-section.ts`): everyone in
+ * the group reads UTC. Each route is still asked for by its own agent and key.
  *
  * The real envelope formatter and the real rule run here; only the rule's two
  * inputs are stubbed (which agent is sandboxed, and that no chat is hosted for
@@ -67,15 +70,14 @@ import { setFeishuRuntime } from "./runtime.js";
 
 // 2025-01-02T03:04:00Z: Thu 16:04 in Auckland (GMT+13), Wed 21:04 in Chicago.
 const TS = Date.UTC(2025, 0, 2, 3, 4);
-const AUCKLAND_NOW = "Thu 2025-01-02 16:04 GMT+13";
 const UTC_NOW = "Thu 2025-01-02T03:04Z";
-const AUCKLAND_EARLIER = "Thu 2025-01-02 16:03 GMT+13";
 const UTC_EARLIER = "Thu 2025-01-02T03:03Z";
 const AUCKLAND_ZONE = /GMT\+13/;
 const CHICAGO = /2025-01-01 21:0|CST/;
 
 const GROUP = "oc-zone-group";
 const inbound: Array<Record<string, unknown>> = [];
+const envelopeTurns: Array<{ agentId?: string; sessionKey?: string }> = [];
 let messageSeq = 0;
 const previousTz = process.env.TZ;
 
@@ -87,6 +89,7 @@ beforeEach(() => {
   resetOperatorTimeZoneForTests();
   registerOperatorCardFacts(() => ({ timezone: "Pacific/Auckland" }));
   inbound.length = 0;
+  envelopeTurns.length = 0;
   mockGetMessageFeishu.mockReset().mockResolvedValue(null);
   mockListFeishuThreadMessages.mockReset().mockResolvedValue([]);
 
@@ -108,7 +111,12 @@ beforeEach(() => {
         readSessionUpdatedAt: () => undefined,
       },
       reply: {
-        resolveEnvelopeFormatOptions,
+        resolveEnvelopeFormatOptions: (...args: Parameters<typeof resolveEnvelopeFormatOptions>) => {
+          if (args[1]) {
+            envelopeTurns.push(args[1]);
+          }
+          return resolveEnvelopeFormatOptions(...args);
+        },
         formatAgentEnvelope,
         finalizeInboundContext: (ctx: Record<string, unknown>) => {
           inbound.push(ctx);
@@ -175,7 +183,7 @@ function inboundFor(agentId: string): Record<string, unknown> {
 }
 
 describe("a Feishu broadcast group with the operator's agent and a sandboxed agent", () => {
-  it("gives each recipient the envelope and group history in its own route's zone", async () => {
+  it("formats the envelope and group history for each recipient's own route, in UTC for both", async () => {
     const chatHistories = new Map([[GROUP, [{ sender: "ou-earlier", body: "earlier note", timestamp: TS - 60_000 }]]]);
 
     await handleFeishuMessage({
@@ -185,19 +193,22 @@ describe("a Feishu broadcast group with the operator's agent and a sandboxed age
       chatHistories,
     });
 
-    const operators = String(inboundFor("main").Body);
-    expect(operators).toContain(`${GROUP}:ou-sender ${AUCKLAND_NOW}]`);
-    expect(operators).toContain(`${GROUP}:ou-earlier ${AUCKLAND_EARLIER}]`);
-    expect(operators).not.toMatch(CHICAGO);
-
-    const sandboxed = String(inboundFor("sandboxed").Body);
-    expect(sandboxed).toContain(`${GROUP}:ou-sender ${UTC_NOW}]`);
-    expect(sandboxed).toContain(`${GROUP}:ou-earlier ${UTC_EARLIER}]`);
-    expect(sandboxed).not.toMatch(AUCKLAND_ZONE);
-    expect(sandboxed).not.toMatch(CHICAGO);
+    expect(envelopeTurns).toEqual(
+      expect.arrayContaining([
+        { agentId: "main", sessionKey: `agent:main:feishu:group:${GROUP}` },
+        { agentId: "sandboxed", sessionKey: `agent:sandboxed:feishu:group:${GROUP}` },
+      ]),
+    );
+    for (const agentId of ["main", "sandboxed"]) {
+      const body = String(inboundFor(agentId).Body);
+      expect(body, agentId).toContain(`${GROUP}:ou-sender ${UTC_NOW}]`);
+      expect(body, agentId).toContain(`${GROUP}:ou-earlier ${UTC_EARLIER}]`);
+      expect(body, agentId).not.toMatch(AUCKLAND_ZONE);
+      expect(body, agentId).not.toMatch(CHICAGO);
+    }
   });
 
-  it("gives each recipient a topic's thread history in its own route's zone", async () => {
+  it("gives each recipient a topic's thread history in UTC, the operator's agent too", async () => {
     mockGetMessageFeishu.mockResolvedValue({ messageId: "om-root", content: "topic starter", threadId: "omt-1" });
     mockListFeishuThreadMessages.mockResolvedValue([
       {
@@ -219,7 +230,8 @@ describe("a Feishu broadcast group with the operator's agent and a sandboxed age
       inbound.find((entry) => String(entry.SessionKey).startsWith(`agent:${agentId}:`));
     const operators = String(topicKey("main")?.ThreadHistoryBody);
     const sandboxed = String(topicKey("sandboxed")?.ThreadHistoryBody);
-    expect(operators).toContain(AUCKLAND_EARLIER);
+    expect(operators).toContain(UTC_EARLIER);
+    expect(operators).not.toMatch(AUCKLAND_ZONE);
     expect(sandboxed).toContain(UTC_EARLIER);
     expect(sandboxed).not.toMatch(AUCKLAND_ZONE);
   });
