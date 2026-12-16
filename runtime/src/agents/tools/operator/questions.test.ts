@@ -132,9 +132,11 @@ describe("the questions tool's contract", () => {
     expect(tool.parameters.required).toEqual(["action"]);
     expect(tool.parameters.properties.action.enum).toEqual([
       "ask",
+      "inform",
       "list",
       "update",
       "replace",
+      "close",
       "withdraw",
       "answered_here",
       "remind",

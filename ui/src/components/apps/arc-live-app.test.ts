@@ -163,8 +163,8 @@ function fakeGateway(
       return { ok: true, payload: { ok: true, rootKey: KEYED, divisions: [], sessions: [top] } };
     }
     if (method === "arc.tree" && params.sessionKey === OPS_ARC) {
-      const top = { ...TREE.sessions[0], key: OPS_ARC, agentId: "main", title: null, label: "arc-000000000000:lead", description: null, firstLine: null, divisionId: "arc-000000000000", divisionName: "Operations" };
-      const divisions = [{ id: "arc-000000000000", name: "Operations", leadKey: OPS_ARC, managerKeys: [OPS_ARC], counts: {} }];
+      const top = { ...TREE.sessions[0], key: OPS_ARC, agentId: "main", title: null, label: "ops-abcdef012345:lead", description: null, firstLine: null, divisionId: "ops-abcdef012345", divisionName: "Operations" };
+      const divisions = [{ id: "ops-abcdef012345", name: "Operations", leadKey: OPS_ARC, managerKeys: [OPS_ARC], counts: {} }];
       return { ok: true, payload: { ok: true, rootKey: OPS_ARC, divisions, sessions: [top] } };
     }
     if (method === "arc.tree" && params.sessionKey === QUIET) {
@@ -525,7 +525,7 @@ describe("the live arc app", () => {
       return { x: 0, y: 0, left: 0, top: 0, right: 0, width: 0, height: 0, bottom: this.classList.contains("nd-card") ? -10 : 0, toJSON: () => ({}) };
     });
     try {
-      const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+      const gw = start(`?chat=${encodeURIComponent(LEAD)}&tab=now`);
       await settle();
       const pill = document.querySelector(".jump") as HTMLElement;
       expect(pill.hidden).toBe(false);
@@ -559,7 +559,7 @@ describe("the live arc app", () => {
     const gw = start("");
     await settle();
     const select = document.getElementById("arc-select") as HTMLSelectElement;
-    // Live on host.example.com, 22 Nov 2026: a Claude Code session main started wrote nothing to the journal itself, so its tree
+    // Live on a dev instance, 22 Nov 2026: a Claude Code session main started wrote nothing to the journal itself, so its tree
     // was never offered. The runtime's own rows count.
     expect(gw.request).toHaveBeenCalledWith("journal.query", { limit: 100, runtime: true });
     expect([...select.options].map((option) => [option.value, option.textContent])).toEqual([
@@ -1251,7 +1251,7 @@ describe("Blocked and on hold, and Recently done", () => {
   // Frank, 25 Nov 2026 15:28: no raw ids. A row whose words carry one goes by its chat's name, said once.
   it("titles a finished task whose note carries a commit by its chat's name, and does not say the name twice", async () => {
     const gw = fakeGateway({ waiting: [] });
-    gw.journal.unshift(entry(17, 0.5, WORKER, "completed", "#254 green at edfaa939b3 (runner-host).", { taskId: "ci" }));
+    gw.journal.unshift(entry(17, 0.5, WORKER, "completed", "#254 green at edfaa939b3 (runner-3).", { taskId: "ci" }));
     start(`?chat=${encodeURIComponent(LEAD)}`, gw);
     await settle();
     // The whole note is one step away, in the row's detail.
@@ -1403,7 +1403,7 @@ describe("the row of the arc's pages", () => {
   const panel = (id: string) => document.getElementById(`panel-${id}`) as HTMLElement;
   const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   // The row's own rules are pinned with Now and Organization alone, so they hold as each other page is built.
-  const OTHER_PAGES = /^(activity|chats|records|tasks|decisions)/;
+  const OTHER_PAGES = /^(inbox|activity|chats|records|tasks|decisions)/;
   const nowAndOrg = () => arcLiveScripts().filter((name) => !OTHER_PAGES.test(name));
   const withoutOrg = () => nowAndOrg().filter((name) => name !== "org.js" && name !== "org-tree.js");
 
@@ -1428,11 +1428,21 @@ describe("the row of the arc's pages", () => {
   it("gives every page that is built a tab, in the row's order, each with its own panel", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
-    const order = ["tab-now", "tab-organization", "tab-activity", "tab-tasks", "tab-decisions", "tab-chats"];
+    const order = ["tab-inbox", "tab-now", "tab-organization", "tab-activity", "tab-tasks", "tab-decisions", "tab-chats"];
     const ids = tabs().map((tab) => tab.id);
-    expect(ids.slice(0, 2)).toEqual(["tab-now", "tab-organization"]);
+    expect(ids.slice(0, 3)).toEqual(["tab-inbox", "tab-now", "tab-organization"]);
     expect([...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b))).toEqual(ids);
     for (const tab of tabs()) expect(document.getElementById(tab.getAttribute("aria-controls") ?? "")?.getAttribute("aria-labelledby")).toBe(tab.id);
+    // Inbox opens by default; ?tab=now still opens Now directly.
+    expect(selected()?.id).toBe("tab-inbox");
+    expect([panel("inbox").hidden, panel("now").hidden]).toEqual([false, true]);
+  });
+
+  it("opens Now directly when ?tab=now is requested", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=now`);
+    await settle();
+    expect(selected()?.id).toBe("tab-now");
+    expect([panel("inbox").hidden, panel("now").hidden]).toEqual([true, false]);
   });
 
   it("has no row when Now is the only page: without the Organization page's script", async () => {
@@ -1530,7 +1540,7 @@ describe("the lanes on their own", () => {
   };
 
   it("keep a mark at its own time when the picture's origin moves on, hours later", () => {
-    runArcLiveScripts(["dom.js", "model.js", "timeline.js", "popover.js", "lanes.js"]);
+    runArcLiveScripts(["dom.js", "model.js", "lanes.js"]);
     const lanes = (window as unknown as { ArcLiveLanes: { mount: () => LanesView } }).ArcLiveLanes.mount();
     document.body.appendChild(lanes.el);
     lanes.measure(NOW);

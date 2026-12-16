@@ -39,6 +39,8 @@ import type {
   PlayerOnePluginHttpRouteHandler,
   PlayerOnePluginHttpRouteParams,
   PlayerOnePluginHookOptions,
+  PlayerOnePluginGatewayMethodOptions,
+  PluginGatewayMethodScope,
   MediaUnderstandingProviderPlugin,
   ProviderConnectionAttachment,
   ProviderPlugin,
@@ -272,6 +274,7 @@ export type PluginRegistry = {
   imageGenerationProviders: PluginImageGenerationProviderRegistration[];
   webSearchProviders: PluginWebSearchProviderRegistration[];
   gatewayHandlers: GatewayRequestHandlers;
+  gatewayMethodScopes?: Record<string, PluginGatewayMethodScope>;
   httpRoutes: PluginHttpRouteRegistration[];
   cliRegistrars: PluginCliRegistration[];
   services: PluginServiceRegistration[];
@@ -448,7 +451,14 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     }
   };
 
-  const registerGatewayMethod = (record: PluginRecord, method: string, handler: GatewayRequestHandler) => {
+  const VALID_PLUGIN_GATEWAY_METHOD_SCOPES = new Set<string>(["operator.read", "operator.write", "operator.admin"]);
+
+  const registerGatewayMethod = (
+    record: PluginRecord,
+    method: string,
+    handler: GatewayRequestHandler,
+    opts?: PlayerOnePluginGatewayMethodOptions,
+  ) => {
     const trimmed = method.trim();
     if (!trimmed) {
       return;
@@ -464,6 +474,18 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     }
     registry.gatewayHandlers[trimmed] = handler;
     record.gatewayMethods.push(trimmed);
+    if (opts?.scope !== undefined) {
+      if (!VALID_PLUGIN_GATEWAY_METHOD_SCOPES.has(opts.scope)) {
+        pushDiagnostic({
+          level: "error",
+          pluginId: record.id,
+          source: record.source,
+          message: `invalid gateway method scope "${String(opts.scope)}" for ${trimmed}; expected operator.read, operator.write, or operator.admin`,
+        });
+      } else {
+        (registry.gatewayMethodScopes ??= {})[trimmed] = opts.scope;
+      }
+    }
   };
 
   const describeHttpRouteOwner = (entry: PluginHttpRouteRegistration): string => {
@@ -1418,7 +1440,9 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       registerWebSearchProvider:
         registrationMode === "full" ? (provider) => registerWebSearchProvider(record, provider) : () => {},
       registerGatewayMethod:
-        registrationMode === "full" ? (method, handler) => registerGatewayMethod(record, method, handler) : () => {},
+        registrationMode === "full"
+          ? (method, handler, opts) => registerGatewayMethod(record, method, handler, opts)
+          : () => {},
       registerCli: registrationMode === "full" ? (registrar, opts) => registerCli(record, registrar, opts) : () => {},
       registerService: registrationMode === "full" ? (service) => registerService(record, service) : () => {},
       registerPreListenTask: registrationMode === "full" ? (task) => registerPreListenTask(record, task) : () => {},

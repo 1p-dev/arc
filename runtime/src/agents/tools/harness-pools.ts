@@ -15,6 +15,11 @@ import {
   harnessDisplayName,
   harnessRoster,
 } from "../../canon/harnesses/index.js";
+import {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  MAX_MACHINE_QUOTA_HOLD_PERCENT,
+  normalizeQuotaHoldPercent,
+} from "../../canon/harnesses/quota-hold.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { HARNESS_NAME_PATTERN } from "../harness-scope.js";
 import { readRunOperatorText } from "../run-operator-text.js";
@@ -282,9 +287,10 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
 }
 
 /**
- * Global harness binding changes (`poolId`, `routingProfile`, `defaultMachineId`) alter payer,
- * routing, or machine boundaries across sessions. Direct RPC writes require trusted operator origin,
- * so the agent path always raises a `harness-binding` confirmation card for the operator to approve.
+ * Global harness binding changes (`poolId`, `routingProfile`, `defaultMachineId`, `quotaHoldPercent`) alter payer,
+ * routing or machine boundaries, or how much of a machine's quota starts may spend, across sessions. Direct RPC
+ * writes require trusted operator origin, so the agent path always raises a `harness-binding` confirmation card for
+ * the operator to approve.
  */
 async function requestBindingChange(
   ctx: HarnessPoolsToolContext,
@@ -352,6 +358,24 @@ async function requestBindingChange(
     }
   }
 
+  let quotaHoldPercent: number | null | undefined;
+  if ("quotaHoldPercent" in params && params.quotaHoldPercent !== undefined) {
+    if (definition.transportMode !== "machine-signed-in") {
+      return err("invalid_params", `${name} runs in endpoint-routed mode and does not use quotaHoldPercent.`);
+    }
+    if (params.quotaHoldPercent === null) {
+      quotaHoldPercent = null;
+    } else {
+      quotaHoldPercent = normalizeQuotaHoldPercent(params.quotaHoldPercent);
+      if (quotaHoldPercent === undefined) {
+        return err(
+          "invalid_params",
+          `quotaHoldPercent must be an integer from 0 to ${MAX_MACHINE_QUOTA_HOLD_PERCENT}, or null for the default (${DEFAULT_MACHINE_QUOTA_HOLD_PERCENT}).`,
+        );
+      }
+    }
+  }
+
   const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
   const reason =
     typeof params.reason === "string" && params.reason.trim()
@@ -367,6 +391,7 @@ async function requestBindingChange(
       ...(poolName ? { poolName } : {}),
       ...(routingProfile !== undefined ? { routingProfile } : {}),
       ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+      ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
     },
     reason,
     sessionKey,
@@ -385,6 +410,7 @@ async function requestBindingChange(
     ...(poolId !== undefined ? { poolId } : {}),
     ...(routingProfile !== undefined ? { routingProfile } : {}),
     ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+    ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
     note: `${asking.message} Changing ${name}'s binding requires the operator's Allow on the card in this chat. Nothing changes until they answer.`,
   });
 }
@@ -393,11 +419,15 @@ async function requestBindingChange(
  * One of the harness's settings, set only on the operator's own message in this turn, as the page sets it only for
  * them (Frank, 25 Nov 2026: "make it an option on the harness page"): their typed message, or their harness's on
  * their authority (`run-operator-text.ts`). Anyone else's turn is refused, and told to ask them.
- * Binding changes (`poolId`, `routingProfile`, `defaultMachineId`) always raise an operator confirmation card.
+ * Binding changes (`poolId`, `routingProfile`, `defaultMachineId`, `quotaHoldPercent`) always raise an operator
+ * confirmation card.
  */
 async function set(ctx: HarnessPoolsToolContext, agentId: string, harness: string, params: Record<string, unknown>) {
   const hasBindingPatch =
-    params.poolId !== undefined || params.routingProfile !== undefined || params.defaultMachineId !== undefined;
+    params.poolId !== undefined ||
+    params.routingProfile !== undefined ||
+    params.defaultMachineId !== undefined ||
+    params.quotaHoldPercent !== undefined;
   if (hasBindingPatch) {
     return await requestBindingChange(ctx, agentId, harness, params);
   }
@@ -406,7 +436,7 @@ async function set(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
   if (!setting || !value) {
     return err(
       "invalid_params",
-      "set needs setting (reporting or connectors) and value (on, off, or default, which is off), or a binding field (poolId, routingProfile, defaultMachineId).",
+      "set needs setting (reporting or connectors) and value (on, off, or default, which is off), or a binding field (poolId, routingProfile, defaultMachineId, quotaHoldPercent).",
     );
   }
   const name = harnessDisplayName(harness);
@@ -494,6 +524,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       "action=remove (harness, profileId): out at once, and it stays out, a plan account of the family included, until added again. " +
       "action=order (harness, order: account ids in the order to try them; those left out follow in their order). A cooling account is tried last while it cools, whatever the order. " +
       "action=set (harness, setting: reporting or connectors, value: on, off or default, which is off): whether the harness's sessions report usage and errors to its maker, and whether Claude Code loads the operator's claude.ai connectors; both are off unless the operator turns one on. Only when the operator asks in their own message; action=list shows each and what off turns off. " +
+      `action=set with quotaHoldPercent (harness: a machine-signed-in one such as antigravity; an integer 0 to ${MAX_MACHINE_QUOTA_HOLD_PERCENT}, 0 turns the hold off, or null for the default ${DEFAULT_MACHINE_QUOTA_HOLD_PERCENT}): the quota percentage left at which its starts wait; it raises a card in this chat and changes only on the operator's Allow. ` +
       "Say what changed, and that it applies from the harness's next request. What the harness does at a limit (switch account or wait) is the routing rule's, not this list's. Main and owner only.",
     parameters: {
       type: "object",
@@ -535,6 +566,12 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
           type: ["string", "null"],
           description:
             "set: bind a Mode 2 harness's default Sidekick machine id (or null to clear); raises an operator confirmation card.",
+        },
+        quotaHoldPercent: {
+          type: ["integer", "null"],
+          minimum: 0,
+          maximum: MAX_MACHINE_QUOTA_HOLD_PERCENT,
+          description: `set: a Mode 2 harness's quota hold, the percentage of quota left at which its starts wait (0 turns it off), or null for the default (${DEFAULT_MACHINE_QUOTA_HOLD_PERCENT}); raises an operator confirmation card.`,
         },
       },
       required: ["harness"],

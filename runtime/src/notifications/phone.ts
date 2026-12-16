@@ -10,7 +10,7 @@
  * - `answering`: answered by opening the item (`operator.respondToRequest`),
  *   with inline banner buttons for up to 3 options when previews are allowed
  * - `canUpdate`: false
- * - `navigation`: tap opens the item or chat; does not open a fresh chat
+ * - `navigation`: tap opens the item (`/dashboard?entry=<itemId>` via `webPath`) or chat; does not open a fresh chat
  * - `testable`: true
  * - `canDeliverNow()`: true iff at least one phone is registered right now
  *
@@ -28,6 +28,7 @@
 
 import { PUSH_MAX_OPTION_BUTTONS } from "../push/notification.js";
 import {
+  isInboxEntryNotificationKind,
   normalizeUrgentReason,
   type NotificationChannel,
   type NotificationChannelCapabilities,
@@ -70,7 +71,7 @@ export function shouldRingPhone(input: NotificationDeliveryInput): PhoneRingInpu
   if (input.routedByOperatorMode !== true || input.level !== "urgent") {
     return null;
   }
-  if (input.kind !== "question" && input.kind !== "approval" && input.kind !== "notice") {
+  if (!isInboxEntryNotificationKind(input.kind)) {
     return null;
   }
   const reason = normalizeUrgentReason(input.reason);

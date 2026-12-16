@@ -11,12 +11,20 @@ import { APP_OUTSIDE_PROJECT_CODE, APP_ANSWER_METHODS, appProjectScope, type App
 const PRETEND = "pppppppp-0000-4000-8000-00000000000a";
 const REAL = "rrrrrrrr-0000-4000-8000-00000000000b";
 const PRETEND_CHAT = "agent:main:aa:pretend";
+const PRETEND_CHILD = "agent:main:aa:pretend-child";
 const REAL_CHAT = "agent:main:aa:real";
 
-const FILED: Record<string, string> = { [PRETEND_CHAT]: PRETEND, [REAL_CHAT]: REAL };
-/** The operator inbox's stored requests: the chat that asked each, or none for a flow's, a job's or a notice. */
-const ASKED_FROM: Record<string, string | null> = {
+const FILED: Record<string, string> = {
+  [PRETEND_CHAT]: PRETEND,
+  [PRETEND_CHILD]: PRETEND,
+  [REAL_CHAT]: REAL,
+};
+/** The operator inbox's stored requests: the chat(s) each reaches, or none for a flow's, a job's or a notice. */
+const ASKED_FROM: Record<string, string | readonly string[] | null> = {
   "req-pretend": PRETEND_CHAT,
+  "req-pretend-same-reply": [PRETEND_CHAT, PRETEND_CHILD],
+  "req-pretend-escape-reply": [PRETEND_CHAT, REAL_CHAT],
+  "req-pretend-blank-reply": [PRETEND_CHAT, "   "],
   "req-real": REAL_CHAT,
   "req-flow": null,
 };
@@ -118,9 +126,53 @@ describe("the answers an app in a pretend project may give", () => {
     }
   });
 
+  it("checks replyTo alongside the asking chat and refuses when replyTo points outside the pretend project", () => {
+    for (const method of APP_ANSWER_METHODS) {
+      expect(scope(method, { requestId: "req-pretend-same-reply", answer: "yes" }), method).toMatchObject({
+        ok: true,
+        project: PRETEND,
+      });
+      expect(expectRefused(method, { requestId: "req-pretend-escape-reply", answer: "yes" }), method).toContain(
+        "another project",
+      );
+      expectRefused(method, { requestId: "req-pretend-blank-reply", answer: "yes" });
+    }
+  });
+
   it("decides from the stored question, never from a chat the app names beside it", () => {
     expectRefused("operator.respondToRequest", { requestId: "req-real", sessionKey: PRETEND_CHAT, answer: "yes" });
     expectRefused("operator.cancelRequest", { requestId: "req-real", session: PRETEND_CHAT });
+  });
+
+  it("never lets a pretend requestIds array smuggle a real requestId or token past the fence", () => {
+    for (const method of APP_ANSWER_METHODS) {
+      expect(
+        expectRefused(method, { requestId: "req-real", requestIds: ["req-pretend"], answer: "yes" }),
+        method,
+      ).toContain("another project");
+    }
+    expectRefused("operator.respondToRequest", {
+      token: "real-request-token", // secret-scan-ok -- made-up test token
+      requestIds: ["req-pretend"],
+      answer: "yes",
+    });
+    expect(expectRefused("operator.markNoticesRead", { requestIds: ["req-pretend", "req-real"] })).toContain(
+      "another project",
+    );
+    expect(
+      expectRefused("operator.markNoticesRead", { requestIds: ["req-pretend", "req-real"], unread: true }),
+    ).toContain("another project");
+    expect(expectRefused("operator.markNoticesRead", { requestIds: ["req-real"], unread: true })).toContain(
+      "another project",
+    );
+    expect(scope("operator.markNoticesRead", { requestIds: ["req-pretend"] })).toMatchObject({
+      ok: true,
+      project: PRETEND,
+    });
+    expect(scope("operator.markNoticesRead", { requestIds: ["req-pretend"], unread: true })).toMatchObject({
+      ok: true,
+      project: PRETEND,
+    });
   });
 
   it("refuses a question that cannot be placed: none, unknown, a flow's, or named in a form that is no id", () => {

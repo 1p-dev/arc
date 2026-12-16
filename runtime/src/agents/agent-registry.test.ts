@@ -134,9 +134,9 @@ describe("registration authority", () => {
       offblock: false,
       noneblock: false,
       disabledblock: false,
-      // Legacy no-mode block: still active, deliberately. Also the control
-      // that the fix did not simply turn the flag off for every block.
-      emptyblock: true,
+      // A block without an explicit mode resolves to mode="off" at runtime,
+      // so the classifier agrees and does not mark it sandboxed.
+      emptyblock: false,
       jailed: true,
       nonmain: true,
     });

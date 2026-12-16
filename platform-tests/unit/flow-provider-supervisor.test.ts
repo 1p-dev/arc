@@ -138,49 +138,38 @@ describe("the Flowdown CLI candidate ladder", () => {
     cwd: "/srv",
   };
 
-  /**
-   * The rung that answers on mai bare metal, where the plugin is installed as
-   * an extension under the operator's home. Two shapes are probed there --
-   * the shipped runtime CLI and a built dist -- and both matter.
-   */
-  it("probes both bare-metal extension layouts under $HOME", () => {
+  it("puts the canon path first when provided, ahead of module-relative, image and cwd rungs", () => {
+    const rungs = flowdownCliCandidates({
+      ...ctx,
+      fromCanon: "/canon/assets/flowdown/runtime/cli/flowdown.mjs",
+    });
+    expect(rungs[0]).toBe("/canon/assets/flowdown/runtime/cli/flowdown.mjs");
+    const moduleAsset = rungs.indexOf("/opt/gw/runtime/assets/flowdown/runtime/cli/flowdown.mjs");
+    const image = rungs.indexOf("/app/assets/flowdown/runtime/cli/flowdown.mjs");
+    const imageDist = rungs.indexOf("/app/dist/assets/flowdown/runtime/cli/flowdown.mjs");
+    const cwdRuntime = rungs.indexOf("/srv/runtime/assets/flowdown/runtime/cli/flowdown.mjs");
+    expect(moduleAsset).toBeGreaterThan(0);
+    expect(image).toBeGreaterThan(moduleAsset);
+    expect(imageDist).toBeGreaterThan(image);
+    expect(cwdRuntime).toBeGreaterThan(imageDist);
+  });
+
+  it("retires the old plugin-era and repo-root rungs", () => {
     const rungs = flowdownCliCandidates(ctx);
-    expect(rungs).toContain(
+    expect(rungs).not.toContain("/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs");
+    expect(rungs).not.toContain(
       "/home/op/.1p/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
     );
-    expect(rungs).toContain(
+    expect(rungs).not.toContain(
       "/home/op/.1p/extensions/team-orchestration/dist/flowdown/flowdown.mjs",
     );
+    expect(rungs).not.toContain("/opt/gw/flowdown/runtime/cli/flowdown.mjs");
   });
 
-  it("probes the container layout", () => {
+  it("reaches the runtime assets CLI three levels up from the module", () => {
     expect(flowdownCliCandidates(ctx)).toContain(
-      "/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
+      "/opt/gw/runtime/assets/flowdown/runtime/cli/flowdown.mjs",
     );
-  });
-
-  /**
-   * The rung that moves when this module moves. From plugin/src the three
-   * shallow module-relative probes reached the repository's own
-   * flowdown/runtime/cli; from runtime/src/flowdown/runtime they do not, so a
-   * four-levels-up rung was added when the supervisor came home. Same fault as
-   * the artifact runner's, and #584 before it.
-   */
-  it("reaches the repository CLI four levels up from the module", () => {
-    expect(flowdownCliCandidates(ctx)).toContain(
-      "/opt/gw/flowdown/runtime/cli/flowdown.mjs",
-    );
-  });
-
-  it("keeps the module-relative rungs ahead of the container and home rungs", () => {
-    const rungs = flowdownCliCandidates(ctx);
-    const lastModuleRelative = rungs.indexOf("/opt/gw/flowdown/runtime/cli/flowdown.mjs");
-    const image = rungs.indexOf("/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs");
-    const home = rungs.indexOf(
-      "/home/op/.1p/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs",
-    );
-    expect(lastModuleRelative).toBeLessThan(image);
-    expect(image).toBeLessThan(home);
   });
 
   /**
@@ -189,27 +178,20 @@ describe("the Flowdown CLI candidate ladder", () => {
    * missing file rather than a missing answer. Pinned because it is a real
    * difference between the two ladders and easy to "tidy" into a null.
    */
-  it("falls back to a cwd-relative path rather than nothing", () => {
-    expect(flowdownCliFallbackPath("/srv")).toBe("/srv/flowdown/runtime/cli/flowdown.mjs");
+  it("falls back to a cwd-relative runtime-assets path rather than nothing", () => {
+    expect(flowdownCliFallbackPath("/srv")).toBe(
+      "/srv/runtime/assets/flowdown/runtime/cli/flowdown.mjs",
+    );
   });
 
-  it("resolves to the home rung when it is the only one present", () => {
-    const home = nodePath.join(tmpDir, "home");
-    const installed = nodePath.join(
-      home,
-      ".1p",
-      "extensions",
-      "team-orchestration",
-      "flowdown",
-      "runtime",
-      "cli",
-      "flowdown.mjs",
-    );
+  it("resolves to the dist assets rung when built into dist/", () => {
+    const distPkg = nodePath.join(tmpDir, "pkg", "dist");
+    const installed = nodePath.join(distPkg, "assets", "flowdown", "runtime", "cli", "flowdown.mjs");
     nodeFs.mkdirSync(nodePath.dirname(installed), { recursive: true });
     nodeFs.writeFileSync(installed, "#!/usr/bin/env node\n");
     const rungs = flowdownCliCandidates({
-      moduleDir: nodePath.join(tmpDir, "nowhere"),
-      home,
+      moduleDir: nodePath.join(distPkg, "plugin-sdk"),
+      home: nodePath.join(tmpDir, "home"),
       cwd: nodePath.join(tmpDir, "elsewhere"),
     });
     expect(rungs.find((c) => nodeFs.existsSync(c))).toBe(installed);

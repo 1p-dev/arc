@@ -63,7 +63,7 @@ export type HarnessPoolRecord = {
   routingProfile?: string;
   /** Mode 2 (`machine-signed-in`): explicit default Sidekick machine `nodeId` for new sessions. */
   defaultMachineId?: string;
-  /** Mode 2 (`machine-signed-in`): hold new starts when remaining quota is at or below this % (0 = off, absent = default 10). */
+  /** Mode 2 (`machine-signed-in`): hold new starts when remaining quota is at or below this % (0 = off, absent = default `DEFAULT_MACHINE_QUOTA_HOLD_PERCENT`, 3). */
   quotaHoldPercent?: number;
 };
 

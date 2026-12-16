@@ -6,11 +6,23 @@ const mocks = vi.hoisted(() => ({
   readChatHistoryPage: vi.fn(),
   resolveChatActivitySnapshot: vi.fn(),
   isSessionWorkInFlight: vi.fn(),
+  readComposerQueueSnapshotForSession: vi.fn(),
   warn: vi.fn(),
 }));
 
 vi.mock("../../logging/subsystem.js", () => ({
   createSubsystemLogger: () => ({ warn: mocks.warn, info: vi.fn(), debug: vi.fn(), error: vi.fn() }),
+}));
+
+vi.mock("../composer-queue-runtime.js", () => ({
+  emptyComposerQueueSnapshot: (sessionKey: string) => ({
+    sessionKey,
+    paused: false,
+    pauseReason: null,
+    revision: 0,
+    items: [],
+  }),
+  readComposerQueueSnapshotForSession: (sessionKey: string) => mocks.readComposerQueueSnapshotForSession(sessionKey),
 }));
 
 vi.mock("../chat-history-index.js", () => ({
@@ -42,6 +54,13 @@ beforeEach(() => {
   // Fail-closed default: leniency for a missing transcript must be opted into
   // by an explicit true, never inherited from an unset mock.
   mocks.isSessionWorkInFlight.mockReset().mockResolvedValue(false);
+  mocks.readComposerQueueSnapshotForSession.mockReset().mockImplementation((sessionKey: string) => ({
+    sessionKey,
+    paused: false,
+    pauseReason: null,
+    revision: 0,
+    items: [],
+  }));
 });
 
 function handlerOptions(params: Record<string, unknown>, order: string[], respond = vi.fn(), subscribeResult = true) {
@@ -119,6 +138,13 @@ describe("sessions.messages.open", () => {
         key: "agent:main:main",
         history,
         activity,
+        composerQueue: {
+          sessionKey: "agent:main:main",
+          paused: false,
+          pauseReason: null,
+          revision: 0,
+          items: [],
+        },
         watermark: {
           sessionId: "session-one",
           lineage: "lineage-one",
@@ -168,6 +194,13 @@ describe("sessions.messages.open", () => {
         subscribed: true,
         key: "agent:main:aa:new-chat",
         sessionPending: true,
+        composerQueue: {
+          sessionKey: "agent:main:aa:new-chat",
+          paused: false,
+          pauseReason: null,
+          revision: 0,
+          items: [],
+        },
       },
       undefined,
     );
@@ -372,6 +405,13 @@ describe("sessions.messages.open", () => {
         subscribed: true,
         key: "agent:main:aa:first-turn",
         sessionPending: true,
+        composerQueue: {
+          sessionKey: "agent:main:aa:first-turn",
+          paused: false,
+          pauseReason: null,
+          revision: 0,
+          items: [],
+        },
       },
       undefined,
     );

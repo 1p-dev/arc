@@ -315,9 +315,8 @@ export type ProviderHealthSummary = {
 
 const USAGE_CACHE_TTL_MS = 30_000;
 const USAGE_TIMEOUT_MS = 10_000;
-// Runtime returns { providers: [] } on the first call while Jiti plugins warm up
-// (see engram/concepts/problems/jiti-warmup-blockage.md). Retry faster than the
-// normal cache TTL so the bars appear once warm-up completes.
+// Runtime returns { providers: [] } on the first call while Jiti plugins warm up.
+// Retry faster than the normal cache TTL so the bars appear once warm-up completes.
 const USAGE_WARMUP_RETRY_MS = 3_000;
 
 const dbg = (..._args: unknown[]) => {};

@@ -14,10 +14,8 @@
  * bodies as guidance; it is NOT instructed to call `skills_load`.
  *
  * Replaces the deprecated `skillPreamble → skills_load` pattern that
- * leaked `<skills_load>` markup into agent output (2026-05-17
- * zendesk-draft-replies bug). See
- * runtime/assets/skill-data/flowdown-compiler-credentials/SKILL.md § 6 and
- * engram/inbox/2026-05-18-skills-as-runtime-injection.md.
+ * leaked `<skills_load>` markup into agent output (2026-05-17). See
+ * `runtime/assets/skill-data/flowdown-compiler-credentials/SKILL.md` § 6.
  */
 
 import { resolveSkillWithContext } from "../../../agents/skills/resolution.js";

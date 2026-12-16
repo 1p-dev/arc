@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSpokenStreamFilter, filterSpokenText } from "./spoken-stream.js";
+import { createSpokenStreamFilter, filterSpokenText, stripTelephonyPinTag } from "./spoken-stream.js";
 
 function drive(chunks: string[]): { out: string[]; filter: ReturnType<typeof createSpokenStreamFilter> } {
   const filter = createSpokenStreamFilter();
@@ -59,8 +59,32 @@ describe("spoken stream filter: the say block", () => {
   it("filters a whole reply at once for the non-streaming path", () => {
     expect(filterSpokenText("[[e:say]]Bye for now.[[/e:say]] [hangup]")).toEqual({
       text: "Bye for now.",
-      state: { hangup: true, spokenText: "Bye for now.", spokenChars: 12, chatOnlyChars: 1, sawSayBlock: true },
+      state: {
+        hangup: true,
+        pin: false,
+        spokenText: "Bye for now.",
+        spokenChars: 12,
+        chatOnlyChars: 1,
+        sawSayBlock: true,
+      },
     });
+  });
+
+  it("strips [pin] from speech across chunks and records pin armed, and stripTelephonyPinTag removes it from stored replies outside code", () => {
+    const streamed = drive(["[[e:say]]What is your PIN? [pi", "n][[/e:say]]"]);
+    expect(streamed.out.join("")).toBe("What is your PIN? ");
+    expect(streamed.filter.state.pin).toBe(true);
+    expect(streamed.filter.state.hangup).toBe(false);
+
+    const outside = filterSpokenText("[[e:say]]Please give your phone PIN.[[/e:say]] [pin]");
+    expect(outside.text).toBe("Please give your phone PIN.");
+    expect(outside.state.pin).toBe(true);
+
+    expect(stripTelephonyPinTag("[[e:say]]What's your PIN?[[/e:say]] [pin]")).toBe(
+      "[[e:say]]What's your PIN?[[/e:say]]",
+    );
+    expect(stripTelephonyPinTag("Use `[pin]` at the end of a prompt [pin]")).toBe("Use `[pin]` at the end of a prompt");
+    expect(stripTelephonyPinTag("```\n[pin]\n```\nAsk now. [pin]")).toBe("```\n[pin]\n```\nAsk now.");
   });
 });
 

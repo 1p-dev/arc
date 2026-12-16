@@ -126,6 +126,44 @@ describe("the new refs resolve to what this instance holds", () => {
     const resolved = resolveMemorySpaceRef(`arc://arc.example.com/${NOTES_ID}/inbox/a.md#L3-9`, facts());
     expect(resolved.ok && resolved.file).toEqual({ path: "inbox/a.md", judged: true, lines: { start: 3, end: 9 } });
   });
+
+  it("matches arc:// UUID space ids case-insensitively while keeping non-UUID ids exact", () => {
+    const upperUuid = NOTES_ID.toUpperCase();
+    const upperSpace: InstanceMemorySpace = {
+      ...notes,
+      id: upperUuid,
+      spaceId: upperUuid,
+      system: { slug: "notes", memory_id: upperUuid } as MemorySystemRow,
+    };
+    const opaqueSpace: InstanceMemorySpace = {
+      ...notes,
+      id: "m-1Abc",
+      spaceId: "m-1Abc",
+      slug: "opaque",
+      system: { slug: "opaque", memory_id: "m-1Abc" } as MemorySystemRow,
+    };
+    const given = facts({
+      spaces: [upperSpace, opaqueSpace, foldSpace, community],
+      spaceSources: {
+        sourceOf: new Map([
+          [upperUuid, "fold:notes-fold"],
+          ["m-1Abc", "fold:code"],
+        ]),
+        spaceOf: new Map<string, MemorySpace>([
+          ["fold:notes-fold", upperSpace],
+          ["fold:code", opaqueSpace],
+        ]),
+      },
+    });
+
+    // Lowercase canonical ref and uppercase input both resolve to the stored uppercase UUID.
+    expect(spaceIdOf(`arc://arc.example.com/${NOTES_ID}`, given)).toBe(upperUuid);
+    expect(spaceIdOf(`arc://arc.example.com/${upperUuid}`, given)).toBe(upperUuid);
+
+    // Non-UUID opaque ids stay case-sensitive.
+    expect(spaceIdOf("arc://arc.example.com/m-1Abc", given)).toBe("m-1Abc");
+    expect(spaceIdOf("arc://arc.example.com/m-1abc", given)).toBeNull();
+  });
 });
 
 describe("a ref from elsewhere names nothing here and contacts nothing", () => {

@@ -19,7 +19,7 @@ const HELPER = "agent:main:helper";
 const OPS_LEAD = "agent:ops:lead";
 const OPS_TEAM = "agent:ops:team-chat";
 const BRAND = "brand-4c2f9a1b";
-const OPS = "arc-000000000000";
+const OPS = "ops-abcdef012345";
 const OPS_TEAM_LABEL = "team-chat-ops-manager-89d554ad";
 const MIN = 60_000;
 /** Noon in the viewer's own time: today, yesterday and earlier days match in every time zone. */

@@ -21,18 +21,17 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import {
+  createFlowRuntimeGrant,
+  revokeFlowRuntimeGrant,
+  validateFlowRuntimeGrant,
+} from "../../runtime/src/flowdown/runtime/grants.js";
 import {
   createFlowProviderGrant,
   FLOW_PROVIDER_ALLOWED_METHODS,
   revokeFlowProviderGrant,
   validateFlowProviderGrant,
 } from "../../runtime/src/flowdown/runtime/provider-grants.js";
-import {
-  createFlowRuntimeGrant,
-  revokeFlowRuntimeGrant,
-  validateFlowRuntimeGrant,
-} from "../../runtime/src/flowdown/runtime/grants.js";
 
 const START = new Date("2026-08-30T00:00:00.000Z");
 
@@ -72,10 +71,7 @@ describe("createFlowRuntimeGrant", () => {
   });
 
   it("falls back to main when the run has no agent", () => {
-    expect([...createFlowRuntimeGrant(run({ agentId: "" })).agents].sort()).toEqual([
-      "main",
-      "passthrough",
-    ]);
+    expect([...createFlowRuntimeGrant(run({ agentId: "" })).agents].sort()).toEqual(["main", "passthrough"]);
   });
 
   it("adds the agents a build's FLOW.md declares to the run's own agent and passthrough (#919)", () => {
@@ -188,11 +184,13 @@ describe("callAgent is the metered method", () => {
     });
     expect(mismatch).toMatchObject({ ok: false, status: 403 });
     expect(mismatch).not.toHaveProperty("refusal");
-    expect(validateFlowRuntimeGrant({
-      grantId: "nope",
-      method: "flow.runtime.callAgent",
-      payload: { runId: "run_1", agentId: "stranger" },
-    })).not.toHaveProperty("refusal");
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: "nope",
+        method: "flow.runtime.callAgent",
+        payload: { runId: "run_1", agentId: "stranger" },
+      }),
+    ).not.toHaveProperty("refusal");
   });
 
   it("VALIDATION CONSUMES A CALL: it is a meter read, not a pure check", () => {
@@ -243,6 +241,100 @@ describe("callAgent is the metered method", () => {
       payload: { runId: "run_1", result: { a: "x".repeat(50) } },
     });
     expect(tooBig).toMatchObject({ ok: false, status: 413 });
+  });
+});
+
+describe("askAgent honours declared runtimeAgents on restricted (non-owner / unknown-maker) runs", () => {
+  const askAgent = (grantId: string, payload: Record<string, unknown> = {}) =>
+    validateFlowRuntimeGrant({
+      grantId,
+      method: "flow.runtime.askAgent",
+      payload: { runId: "run_1", ...payload },
+    });
+
+  it("fails closed when a run has no recorded operator maker: no default main, no implicit run agent, declared agents allowed with limits", () => {
+    const grant = createFlowRuntimeGrant(run({ agentId: "main" }), {
+      limits: { maxAgentCalls: 1, maxPromptChars: 12 },
+      runtimeAgents: ["reviewer"],
+    });
+    expect(grant.enforceAskAgentGrant).toBe(true);
+
+    // No default "main" and no implicit run agent:
+    const refusedMain = askAgent(grant.id, { agent: "main", prompt: "hi" });
+    expect(refusedMain).toMatchObject({
+      ok: false,
+      status: 403,
+      refusal: { runId: "run_1", method: "flow.runtime.askAgent", agentId: "main" },
+    });
+    expect(grant.usage.agentCalls).toBe(0);
+
+    const supportGrant = createFlowRuntimeGrant(run({ agentId: "support" }));
+    expect(supportGrant.enforceAskAgentGrant).toBe(true);
+    expect(askAgent(supportGrant.id, { agent: "support", prompt: "hi" })).toMatchObject({
+      ok: false,
+      status: 403,
+      refusal: { runId: "run_1", method: "flow.runtime.askAgent", agentId: "support" },
+    });
+
+    const oversized = askAgent(grant.id, { agent: "reviewer", prompt: "x".repeat(13) });
+    expect(oversized).toMatchObject({ ok: false, status: 413 });
+    expect(grant.usage.agentCalls).toBe(0);
+
+    const allowed = askAgent(grant.id, { agent: "reviewer", prompt: "x".repeat(12) });
+    expect(allowed.ok).toBe(true);
+    expect(grant.usage.agentCalls).toBe(1);
+
+    const limited = askAgent(grant.id, { agent: "reviewer", prompt: "ok" });
+    expect(limited).toMatchObject({ ok: false, status: 429 });
+    expect(grant.usage.agentCalls).toBe(1);
+  });
+
+  it("keeps owner-made runs open when enforceAskAgentGrant is false (regardless of trigger)", () => {
+    const ownerWebhookGrant = createFlowRuntimeGrant(
+      run({
+        agentId: "support",
+        triggeredBy: { kind: "webhook", ref: "wh_1" },
+      }),
+      { enforceAskAgentGrant: false, limits: { maxAgentCalls: 1, maxPromptChars: 5 } },
+    );
+    expect(ownerWebhookGrant.enforceAskAgentGrant).toBe(false);
+    expect(askAgent(ownerWebhookGrant.id, { agent: "main", prompt: "longer prompt for owner" }).ok).toBe(true);
+  });
+
+  it("holds callAgent on restricted runs to declared runtimeAgents plus passthrough only (no default main or implicit run agent)", () => {
+    const callAgent = (grantId: string, payload: Record<string, unknown> = {}) =>
+      validateFlowRuntimeGrant({
+        grantId,
+        method: "flow.runtime.callAgent",
+        payload: { runId: "run_1", ...payload },
+      });
+
+    const restricted = createFlowRuntimeGrant(run({ agentId: "main" }), {
+      runtimeAgents: ["reviewer"],
+    });
+    expect(restricted.enforceAskAgentGrant).toBe(true);
+    expect(callAgent(restricted.id, { agentId: "main" })).toMatchObject({
+      ok: false,
+      status: 403,
+      refusal: { runId: "run_1", method: "flow.runtime.callAgent", agentId: "main" },
+    });
+    expect(callAgent(restricted.id, { agentId: "reviewer" }).ok).toBe(true);
+    expect(callAgent(restricted.id, { agentId: "passthrough" }).ok).toBe(true);
+    expect(callAgent(restricted.id).ok).toBe(true);
+
+    const implicitRunAgent = createFlowRuntimeGrant(run({ agentId: "support" }));
+    expect(implicitRunAgent.enforceAskAgentGrant).toBe(true);
+    expect(callAgent(implicitRunAgent.id, { agentId: "support" })).toMatchObject({
+      ok: false,
+      status: 403,
+      refusal: { runId: "run_1", method: "flow.runtime.callAgent", agentId: "support" },
+    });
+
+    const ownerGrant = createFlowRuntimeGrant(run({ agentId: "support" }), {
+      enforceAskAgentGrant: false,
+    });
+    expect(callAgent(ownerGrant.id, { agentId: "support" }).ok).toBe(true);
+    expect(callAgent(ownerGrant.id, { agentId: "passthrough" }).ok).toBe(true);
   });
 });
 

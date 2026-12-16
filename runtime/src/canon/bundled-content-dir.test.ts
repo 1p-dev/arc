@@ -2,7 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { playerOneBundledContentDirCandidates, resolvePlayerOneBundledSkillsDir } from "./bundled-content-dir.js";
+import {
+  playerOneBundledContentDirCandidates,
+  resolvePlayerOneBundledFlowdownDir,
+  resolvePlayerOneBundledSkillsDir,
+  resolvePlayerOneFlowdownCliPath,
+  resolvePlayerOneFlowdownRuntimeJsDir,
+} from "./bundled-content-dir.js";
 import { playerOneBundledTemplatesDirCandidates } from "./bundled-templates.js";
 
 /**
@@ -80,5 +86,17 @@ describe("where a bundled content directory is", () => {
 
     expect(resolved.endsWith(path.join("assets", "skills"))).toBe(true);
     expect(fs.existsSync(path.join(resolved, "search-router", "SKILL.md"))).toBe(true);
+  });
+
+  it("answers the repo's own shipped Flowdown CLI and JS runtime from assets/flowdown", () => {
+    const flowdownDir = resolvePlayerOneBundledFlowdownDir();
+    const runtimeJsDir = resolvePlayerOneFlowdownRuntimeJsDir();
+    const cliPath = resolvePlayerOneFlowdownCliPath();
+
+    expect(flowdownDir.endsWith(path.join("assets", "flowdown"))).toBe(true);
+    expect(runtimeJsDir).toBe(path.join(flowdownDir, "runtime", "js"));
+    expect(cliPath).toBe(path.join(flowdownDir, "runtime", "cli", "flowdown.mjs"));
+    expect(fs.existsSync(path.join(runtimeJsDir, "flowdown-runtime.mjs"))).toBe(true);
+    expect(fs.existsSync(cliPath)).toBe(true);
   });
 });

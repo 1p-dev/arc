@@ -738,11 +738,19 @@ export function rebindVoiceSessionCall(params: {
     return undefined;
   }
   const callId = cleanString(params.callId) ?? existing.callId;
+  const merged: Record<string, unknown> = { ...existing.metadata };
+  for (const [key, value] of Object.entries(params.metadata ?? {})) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
   const updated: VoiceSessionRecord = {
     ...existing,
     callId,
     updatedAt: new Date().toISOString(),
-    metadata: cleanMetadata({ ...existing.metadata, ...params.metadata }) ?? existing.metadata,
+    metadata: cleanMetadata(merged),
   };
   return storeVoiceSession(updated, existing.callId);
 }
@@ -756,12 +764,77 @@ export function updateVoiceSessionMetadata(
   if (!existing) {
     return undefined;
   }
+  const merged: Record<string, unknown> = { ...existing.metadata };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
   const updated: VoiceSessionRecord = {
     ...existing,
     updatedAt: new Date().toISOString(),
-    metadata: cleanMetadata({ ...existing.metadata, ...patch }) ?? existing.metadata,
+    metadata: cleanMetadata(merged),
   };
   return storeVoiceSession(updated);
+}
+
+/**
+ * Atomically move a live call from its current chat (e.g. an unconfirmed
+ * holding chat) to a target chat (e.g. main) once verified. Detaches the voice
+ * surface and routing session on the old chat and re-attaches them on the
+ * target chat without firing call-ended listeners. Returns undefined if the
+ * call is no longer live or if the target chat already holds a live call.
+ */
+export function moveVoiceSessionToChat(params: {
+  sessionKey: string;
+  callId: string;
+  targetSessionKey: string;
+  metadataPatch?: Record<string, unknown>;
+}): VoiceSessionRecord | undefined {
+  const fromKey = cleanString(params.sessionKey);
+  const toKey = cleanString(params.targetSessionKey);
+  const callId = cleanString(params.callId);
+  if (!fromKey || !toKey || !callId) {
+    return undefined;
+  }
+  const existing = sessionsBySessionKey.get(fromKey);
+  if (!existing || existing.callId !== callId) {
+    return undefined;
+  }
+  if (fromKey === toKey) {
+    return params.metadataPatch ? updateVoiceSessionMetadata(fromKey, params.metadataPatch) : existing;
+  }
+  if (sessionsBySessionKey.has(toKey)) {
+    return undefined;
+  }
+  cancelVoiceSessionPreparationLease(existing);
+  sessionsBySessionKey.delete(fromKey);
+  detachSurface(fromKey, "voice", existing.callId);
+  endVoiceRoutingSession({
+    sessionKey: fromKey,
+    instanceId: existing.instanceId,
+  });
+  const merged: Record<string, unknown> = { ...existing.metadata };
+  for (const [key, value] of Object.entries(params.metadataPatch ?? {})) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
+  const moved: VoiceSessionRecord = {
+    ...existing,
+    sessionKey: toKey,
+    updatedAt: new Date().toISOString(),
+    metadata: cleanMetadata(merged),
+  };
+  beginVoiceRoutingSession({
+    sessionKey: toKey,
+    instanceId: moved.instanceId,
+  });
+  return storeVoiceSession(moved);
 }
 
 /**

@@ -1,13 +1,18 @@
 /**
  * `harness_setup`'s check for a harness on the user's own sign-in (Antigravity CLI, plan A-1126-42): the agent's
- * computer, and the account Arc keeps for that sign-in there (`google-antigravity:<nodeId>`) as the sessions left it.
+ * computer, and the account Arc keeps for that sign-in there (`google-antigravity:<nodeId>`, `~<home>` after it for an
+ * agent with a sign-in home of its own) as the sessions left it.
  * Arc runs nothing on the computer for it (no `agy -p`): the account is made by the first chat that runs there. What
  * the person told the setup goes on that account: the email (kept as told, `metadata.emailTold`, never checked) and a
  * status the setup saw (Google's "not eligible ... Verify your account" is `needs-verifying`).
  */
 
 import type { HarnessDefinition, HarnessId } from "../../canon/harnesses/index.js";
-import { type MachineSignInStatus, machineSignInProfileId } from "../../canon/machine-sign-in.js";
+import {
+  type MachineSignInStatus,
+  type MachineSignInTarget,
+  machineSignInProfileId,
+} from "../../canon/machine-sign-in.js";
 import { readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
@@ -34,11 +39,12 @@ export type OwnSignInSetup = {
 export type OwnSignInSetupDeps = {
   machine: (name: string) => MachineRecord | undefined;
   /** The account as stored now. */
-  account: (nodeId: string, harness: HarnessId) => MachineSignInCredential | undefined;
+  account: (target: MachineSignInTarget, harness: HarnessId) => MachineSignInCredential | undefined;
   /** Keeps what the person told on the account. */
   tell: (params: {
     harness: HarnessId;
     nodeId: string;
+    home?: string;
     computerName: string;
     told: OwnSignInTold;
   }) => Promise<MachineSignInCredential | undefined>;
@@ -46,7 +52,7 @@ export type OwnSignInSetupDeps = {
 
 export const DEFAULT_OWN_SIGN_IN_SETUP_DEPS: OwnSignInSetupDeps = {
   machine: (name) => readMachine(name),
-  account: (nodeId, harness) => harnessSignIn(harness)?.account(nodeId),
+  account: (target, harness) => harnessSignIn(harness)?.account(target),
   tell: async ({ harness, ...params }) => await harnessSignIn(harness)?.tell(params),
 };
 
@@ -69,7 +75,8 @@ export async function runOwnSignInSetup(params: {
   if (machine?.kind !== "sidekick") {
     return { computer: row.machine, noComputer: true };
   }
-  const profileId = machineSignInProfileId(machine.nodeId, provider);
+  const home = row.signInHome || undefined;
+  const profileId = machineSignInProfileId(machine.nodeId, provider, home);
   const email = params.told?.email === undefined ? undefined : toldEmail(params.told.email);
   const emailRefused = params.told?.email !== undefined && !email;
   const status = params.told?.status;
@@ -80,10 +87,11 @@ export async function runOwnSignInSetup(params: {
         ? await deps.tell({
             harness: harness.id,
             nodeId: machine.nodeId,
+            ...(home ? { home } : {}),
             computerName: machine.name,
             told: { ...(email ? { email } : {}), ...(status ? { status } : {}) },
           })
-        : deps.account(machine.nodeId, harness.id);
+        : deps.account({ nodeId: machine.nodeId, ...(home ? { home } : {}) }, harness.id);
   } catch {
     account = undefined;
   }

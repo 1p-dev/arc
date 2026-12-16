@@ -172,6 +172,7 @@ describe("the APNs payload", () => {
       instance: "https://arc.example.com",
       requestId: "op_9",
       itemId: "op_9",
+      webPath: "/dashboard?entry=op_9",
       kind: "notice",
       level: "low",
     });
@@ -446,6 +447,7 @@ describe("the FCM message", () => {
       chatRef: CHAT_REF,
       requestId: "op_123",
       itemId: "op_123",
+      webPath: "/dashboard?entry=op_123",
       kind: "question",
       level: "normal",
     });
@@ -603,5 +605,35 @@ describe("urgent reason and privacy gating", () => {
     const reason = buildApnsPushMessage(notif, wantsPreview, open).payload.reason as string;
     expect(Array.from(reason)).toHaveLength(PUSH_PREVIEW_MAX_CHARS);
     expect(reason.endsWith("…")).toBe(true);
+  });
+});
+
+describe("entry webPath in phone push payloads", () => {
+  it("emits webPath on APNs and FCM for every inbox kind regardless of preview toggles, and omits it on reply and test", () => {
+    for (const kind of ["question", "approval", "notice", "info"] as const) {
+      const notif: PushNotification = {
+        kind,
+        level: "normal",
+        title: "Ready",
+        requestId: `op_${kind}`,
+        itemId: `op_${kind}`,
+      };
+      for (const [registration, facts] of [
+        [noPreview, closed],
+        [wantsPreview, open],
+      ] as const) {
+        const apns = buildApnsPushMessage(notif, registration, facts);
+        expect(apns.payload.webPath).toBe(`/dashboard?entry=op_${kind}`);
+        const fcm = buildFcmPushMessage(notif, registration, facts).message as { data: Record<string, string> };
+        expect(fcm.data.webPath).toBe(`/dashboard?entry=op_${kind}`);
+      }
+    }
+
+    for (const nonInbox of [reply, { kind: "test" as const, title: "Arc" }]) {
+      const apns = buildApnsPushMessage(nonInbox, wantsPreview, open);
+      expect(apns.payload).not.toHaveProperty("webPath");
+      const fcm = buildFcmPushMessage(nonInbox, wantsPreview, open).message as { data: Record<string, string> };
+      expect(fcm.data).not.toHaveProperty("webPath");
+    }
   });
 });

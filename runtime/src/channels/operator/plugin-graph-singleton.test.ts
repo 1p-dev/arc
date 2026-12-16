@@ -101,9 +101,9 @@ beforeAll(async () => {
   // below would fail for a reason that has nothing to do with the singleton.
   // Point both graphs at one file, the way one runtime process has one
   // orchestration.db.
-  pluginOrchestrationDb = (await jiti.import(
+  pluginOrchestrationDb = await jiti.import<OrchestrationDbModule>(
     path.join(HERE, "..", "..", "player-one-db", "orchestration-store.ts"),
-  )) as OrchestrationDbModule;
+  );
   const dbPath = path.join(root, "orchestration.db");
   setOrchestrationDbPathForTests(dbPath);
   pluginOrchestrationDb.setOrchestrationDbPathForTests(dbPath);

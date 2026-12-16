@@ -67,6 +67,7 @@ function deps(overrides: Partial<TelephonyResolverDeps> = {}): TelephonyResolver
     touchVoiceSession: vi.fn(),
     rebindVoiceSessionCall: vi.fn(),
     updateVoiceSessionMetadata: vi.fn(),
+    moveVoiceSessionToChat: vi.fn(),
     hasActiveVoiceCall: vi.fn(() => false),
     armVoiceSessionPreparationLease: vi.fn(),
     appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true, messageId: "m1" })),
@@ -74,6 +75,9 @@ function deps(overrides: Partial<TelephonyResolverDeps> = {}): TelephonyResolver
     insertCall: vi.fn(),
     bindCallProviderId: vi.fn(() => true),
     stampCallTurn: vi.fn(() => true),
+    updateCallSessionKey: vi.fn(() => true),
+    readOwnerPin: vi.fn(async () => undefined),
+    evaluateOwnerPinAttempt: vi.fn(async () => ({ status: "unset" as const, replacementText: "" })),
     ...overrides,
   };
 }
@@ -179,18 +183,27 @@ describe("resolveTelephonyTurn: first turn", () => {
     expect(d.stampCallTurn).not.toHaveBeenCalled();
   });
 
-  it("lands the operator's own number in the agent's main chat", async () => {
-    const d = deps();
+  it("holds the operator's own number in a separate holding chat targeting main until PIN confirmation", async () => {
+    const d = deps({ readOwnerPin: vi.fn(async () => "482910") });
     const plan = await resolveTelephonyTurn({
       line,
       body: vapiBody({ call: { id: "vapi-2", type: "inboundPhoneCall", customer: { number: "+44 7400 123456" } } }),
       deps: d,
     });
-    expect(plan.kind === "turn" && plan.sessionKey).toBe("agent:main:main");
-    expect(d.startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: "agent:main:main" }));
+    expect(plan.kind === "turn" && plan.sessionKey).toBe("agent:main:voice:vapi-2");
+    expect(d.startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:voice:vapi-2",
+        metadata: expect.objectContaining({ ownerNumber: true, holdingTargetSessionKey: "agent:main:main" }),
+      }),
+    );
   });
 
   it("refuses a phone call into a chat that already has a live call, rather than merging", async () => {
+    const boundLine: PhoneLineRecord = {
+      ...line,
+      bindings: [{ number: "+447400123999", chat: "main" }],
+    };
     const d = deps({
       hasActiveVoiceCall: vi.fn(() => true),
       getVoiceSession: vi.fn((lookup: { sessionKey?: string; callId?: string }) =>
@@ -198,8 +211,8 @@ describe("resolveTelephonyTurn: first turn", () => {
       ),
     });
     const plan = await resolveTelephonyTurn({
-      line,
-      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447400123456" } } }),
+      line: boundLine,
+      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447400123999" } } }),
       deps: d,
     });
     expect(plan).toMatchObject({ kind: "refused", status: 409, code: "telephony_chat_busy" });
@@ -261,43 +274,45 @@ describe("resolveTelephonyTurn: first turn", () => {
     expect(plan.kind === "turn" && plan.senderLabel).toBeUndefined();
   });
 
-  it("runs the operator's number as the owner, a stranger as non-owner, and a prepared call with its chat's authority", async () => {
-    // Operator ruling, 2026-09-04: the 09:56 call on mai from the operator's
-    // own number had oc_cron, gateway and connections stripped for a
-    // non-owner sender.
-    const operatorDeps = deps();
+  it("routes the operator's number to a holding chat unconfirmed, a stranger as non-owner, and a prepared call unconfirmed", async () => {
+    // D-1213: caller ID alone no longer grants owner authority. An inbound call
+    // from an operator number waits in a holding chat (no view of main) with
+    // ownerNumber: true and senderIsOwner: false until the phone PIN is said.
+    const operatorDeps = deps({ readOwnerPin: vi.fn(async () => "482910") });
     const operator = await resolveTelephonyTurn({
       line,
       body: vapiBody({ call: { id: "vapi-op", type: "inboundPhoneCall", customer: { number: "+447400123456" } } }),
       deps: operatorDeps,
     });
-    expect(operator).toMatchObject({ kind: "turn", sessionKey: "agent:main:main", senderIsOwner: true });
-    expect(operator.kind === "turn" && operator.session.metadata?.ownerAuthority).toBe(true);
-    // The started marker the model reads says so too; it used to say the opposite.
+    expect(operator).toMatchObject({ kind: "turn", sessionKey: "agent:main:voice:vapi-op", senderIsOwner: false });
+    expect(operator.kind === "turn" && operator.session.metadata?.ownerAuthority).toBeUndefined();
+    expect(operator.kind === "turn" && operator.session.metadata?.ownerNumber).toBe(true);
+    expect(operator.kind === "turn" && operator.session.metadata?.holdingTargetSessionKey).toBe("agent:main:main");
     const started = vi.mocked(operatorDeps.appendSystemEntryInSessionLane).mock.calls[0]?.[0] as { text: string };
-    expect(started.text).toContain("this call carries the operator's authority");
-    expect(started.text).not.toContain("has no operator authority");
+    expect(started.text).toContain("holding chat");
+    expect(started.text).toContain("[pin]");
 
     const stranger = await resolveTelephonyTurn({
       line,
       body: vapiBody({ call: { id: "vapi-str", type: "inboundPhoneCall", customer: { number: "+447700900999" } } }),
-      deps: deps(),
+      deps: deps({ readOwnerPin: vi.fn(async () => "482910") }),
     });
     expect(stranger).toMatchObject({ kind: "turn", sessionKey: "agent:main:voice:vapi-str", senderIsOwner: false });
     expect(stranger.kind === "turn" && stranger.session.metadata?.ownerAuthority).toBeUndefined();
 
-    // Prepared from the owner's chat: the tool stamped ownerAuthority at
-    // prepare time, and the rebind keeps the prepared metadata.
+    // Prepared from the owner's chat: outbound calls also start unconfirmed
+    // (ownerNumber: true, no ownerAuthority) until the phone PIN is said.
     const prepared = session({
       callId: "ct_owner",
       sessionKey: "agent:main:main",
-      metadata: { lineId: "line_1", direction: "outbound", provider: "vapi", ownerAuthority: true },
+      metadata: { lineId: "line_1", direction: "outbound", provider: "vapi", ownerNumber: true },
     });
     const outboundDeps = deps({
       getVoiceSession: vi.fn((lookup: { callId?: string }) => (lookup.callId === "ct_owner" ? prepared : undefined)),
       rebindVoiceSessionCall: vi.fn((params) =>
         session({ ...prepared, callId: params.callId, metadata: { ...prepared.metadata, ...params.metadata } }),
       ),
+      readOwnerPin: vi.fn(async () => "482910"),
     });
     const outbound = await resolveTelephonyTurn({
       line,
@@ -316,7 +331,7 @@ describe("resolveTelephonyTurn: first turn", () => {
       kind: "turn",
       sessionKey: "agent:main:main",
       greeting: true,
-      senderIsOwner: true,
+      senderIsOwner: false,
     });
   });
 
@@ -391,17 +406,17 @@ describe("resolveTelephonyTurn: first turn", () => {
       deps: deps(),
     });
     expect(optedOut).toMatchObject({ kind: "turn", sessionKey: "agent:main:voice:vapi-b3", route: "bound" });
-    // The operator's number still lands in main with the operator's authority.
+    // The operator's number waits in a holding chat until the PIN is confirmed (D-1213).
     const operator = await resolveTelephonyTurn({
       line: bound,
       body: vapiBody({ call: { id: "vapi-b4", type: "inboundPhoneCall", customer: { number: "+447400123456" } } }),
-      deps: deps(),
+      deps: deps({ readOwnerPin: vi.fn(async () => "482910") }),
     });
     expect(operator).toMatchObject({
       kind: "turn",
-      sessionKey: "agent:main:main",
+      sessionKey: "agent:main:voice:vapi-b4",
       route: "operator",
-      senderIsOwner: true,
+      senderIsOwner: false,
     });
   });
 

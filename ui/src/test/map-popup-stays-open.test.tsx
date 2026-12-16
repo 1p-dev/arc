@@ -11,10 +11,10 @@ import OperatorInbox from "@/components/OperatorInbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { GatewayContext } from "@/gateway/store";
 import type { OperatorRequest } from "@/gateway/jobsApi";
-import type { OrgNeedItem, OrgSession } from "@/components/org-popup/org-types";
+import type { OrgSession } from "@/components/org-popup/org-types";
 import type { SessionTeam } from "@/hooks/useSessionTeam";
 import { isModalOpen } from "@/lib/modal-open";
-import { ARCM, MAI, NOW, SESSIONS, UIM, need } from "./org-popup-fixtures";
+import { DIVISIONS, ENTRIES, LUMI, MAI, NOW, SESSIONS, WREN } from "./org-popup-fixtures";
 
 const mocks = vi.hoisted(() => {
   const emptyList: OperatorRequest[] = [];
@@ -164,7 +164,7 @@ const TEAM: SessionTeam = {
     {
       key: MAI,
       agentId: "main",
-      childKeys: [ARCM],
+      childKeys: [LUMI],
       role: "root",
       depth: 0,
       rootKey: MAI,
@@ -173,10 +173,10 @@ const TEAM: SessionTeam = {
       status: "idle",
     },
     {
-      key: ARCM,
+      key: LUMI,
       parentKey: MAI,
       agentId: "main",
-      childKeys: [UIM],
+      childKeys: [WREN],
       role: "child",
       depth: 1,
       rootKey: MAI,
@@ -186,8 +186,8 @@ const TEAM: SessionTeam = {
     },
   ],
   current: {
-    key: UIM,
-    parentKey: ARCM,
+    key: WREN,
+    parentKey: LUMI,
     agentId: "coder",
     childKeys: [],
     role: "child",
@@ -209,7 +209,7 @@ function createBellRequest(id: string, question: string): OperatorRequest {
     id,
     token: `tok-${id}`,
     question,
-    source: { kind: "agent", agentId: "main", sessionKey: ARCM },
+    source: { kind: "agent", agentId: "main", sessionKey: LUMI },
     urgency: "normal",
     channels: ["in-app"],
     status: "pending",
@@ -218,8 +218,7 @@ function createBellRequest(id: string, question: string): OperatorRequest {
   };
 }
 
-function createFakeGateway(initialNeeds: OrgNeedItem[], initialSessions: OrgSession[] = SESSIONS) {
-  let needs = initialNeeds;
+function createFakeGateway(initialSessions: OrgSession[] = SESSIONS) {
   let sessions = initialSessions;
   let failTeam = false;
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -238,13 +237,10 @@ function createFakeGateway(initialNeeds: OrgNeedItem[], initialSessions: OrgSess
         return { ok: true, payload: { team: TEAM } };
       }
       if (method === "arc.tree") {
-        return { ok: true, payload: { ok: true, rootKey: MAI, sessions, divisions: [{ id: "ui", name: "Arc UI" }], truncated: false } };
+        return { ok: true, payload: { ok: true, rootKey: MAI, sessions, divisions: DIVISIONS, truncated: false } };
       }
-      if (method === "arc.waiting") {
-        return { ok: true, payload: { ok: true, items: [], truncated: false } };
-      }
-      if (method === "arc.needs") {
-        return { ok: true, payload: { ok: true, rootKey: MAI, items: needs, truncated: false } };
+      if (method === "journal.query") {
+        return { ok: true, payload: { ok: true, entries: ENTRIES, nextCursor: null } };
       }
       return { ok: true, payload: {} };
     }),
@@ -262,14 +258,10 @@ function createFakeGateway(initialNeeds: OrgNeedItem[], initialSessions: OrgSess
   return {
     gw,
     emit,
-    setNeeds: (next: OrgNeedItem[]) => {
-      needs = next;
-      emit("arc.changed", { what: "session", sessionKey: ARCM, reason: "question" });
-    },
     setSessions: (next: OrgSession[]) => {
       sessions = next;
-      emit("arc.changed", { what: "journal", rootKey: MAI, sessionKey: ARCM });
-      emit("sessions.changed", { sessionKey: UIM, parentSessionKey: ARCM, reason: "subagent-status" });
+      emit("arc.changed", { what: "journal", rootKey: MAI, sessionKey: LUMI });
+      emit("sessions.changed", { sessionKey: WREN, parentSessionKey: LUMI, reason: "subagent-status" });
     },
     setFailTeam: (fail: boolean) => {
       failTeam = fail;
@@ -312,7 +304,7 @@ function ChatHarness({
               </button>
             </div>
             <OperatorInbox />
-            <AgentSlider sessionKey={UIM} />
+            <AgentSlider sessionKey={WREN} />
             <ComposerPrimitive.Root>
               <ComposerTextInput placeholder="Write to Mia" autoFocus />
             </ComposerPrimitive.Root>
@@ -335,10 +327,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("map pop-up and notifications bell stay open while typing across inbox and chat events", () => {
-  it("keeps the map pop-up open with focus in its input on inbox changes, thread.runStart, stream deltas, tool calls, team-chat cards, and session updates", async () => {
+describe("map pop-up and notifications bell stay open across chat and session events", () => {
+  it("keeps the map pop-up open with focus on its control on thread.runStart, stream deltas, tool calls, team-chat cards, and session updates", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const fake = createFakeGateway([need({ id: "req-1", question: "Merge #178 into main?" })]);
+    const fake = createFakeGateway(SESSIONS);
     const onCancel = vi.fn();
     let messages: ThreadMessageLike[] = [];
 
@@ -348,41 +340,18 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     fireEvent.click(mapButton);
 
     const popup = await screen.findByTestId("org-popup");
-    const answerInput = (await screen.findByLabelText(/Your answer to/)) as HTMLInputElement;
-    act(() => answerInput.focus());
-    fireEvent.change(answerInput, { target: { value: "Keep typing draft" } });
-    expect(document.activeElement).toBe(answerInput);
-    expect(answerInput.value).toBe("Keep typing draft");
+    const openLiveArc = (await screen.findByTestId("open-live-arc-button")) as HTMLButtonElement;
+    act(() => openLiveArc.focus());
+    expect(document.activeElement).toBe(openLiveArc);
 
-    // 1) Inbox updates first: a 2nd question is asked, then answered/withdrawn.
-    act(() => {
-      fake.setNeeds([
-        need({ id: "req-1", question: "Merge #178 into main?" }),
-        need({ id: "req-2", question: "Deploy staging too?" }),
-      ]);
-    });
-    act(() => {
-      fake.setNeeds([need({ id: "req-1", question: "Merge #178 into main?" })]);
-    });
-    act(() => {
-      fake.setNeeds([]);
-    });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.getByTestId("org-popup")).toBe(popup);
-    expect(document.activeElement).toBe(answerInput);
-    expect(answerInput.value).toBe("Keep typing draft");
-
-    // 2) Real thread.runStart (isRunning: false -> true), streaming deltas, tool call, team-chat card, and new message.
+    // 1) Real thread.runStart (isRunning: false -> true), streaming deltas, tool call, team-chat card, and new message.
     messages = [{ id: "m-1", role: "assistant", content: [{ type: "text", text: "Starting..." }] }];
     view.rerender(<ChatHarness gw={fake.gw} queryClient={queryClient} running messages={messages} onCancel={onCancel} />);
 
-    // Give thread.runStart microtask/effect every chance to steal focus.
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(screen.getByTestId("org-popup")).toBe(popup);
-    expect(document.activeElement).toBe(answerInput);
-    expect(answerInput.value).toBe("Keep typing draft");
+    expect(document.activeElement).toBe(openLiveArc);
 
-    // Streaming delta + tool-call part + team-chat card text + completion.
     messages = [
       {
         id: "m-1",
@@ -400,15 +369,14 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     fake.setFailTeam(true);
     act(() => {
       fake.setSessions([...SESSIONS]);
-      void queryClient.invalidateQueries({ queryKey: ["session-team", UIM] });
+      void queryClient.invalidateQueries({ queryKey: ["session-team", WREN] });
     });
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(screen.getByTestId("org-popup")).toBe(popup);
-    expect(document.activeElement).toBe(answerInput);
-    expect(answerInput.value).toBe("Keep typing draft");
+    expect(document.activeElement).toBe(openLiveArc);
 
     // Pressing Escape while a run is active closes the pop-up and does NOT cancel the running chat.
-    fireEvent.keyDown(answerInput, { key: "Escape" });
+    fireEvent.keyDown(openLiveArc, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("org-popup")).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onCancel).not.toHaveBeenCalled();
@@ -416,7 +384,7 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     // Once closed, a subsequent run start returns focus to the composer the way it does today.
     fake.setFailTeam(false);
     act(() => {
-      void queryClient.invalidateQueries({ queryKey: ["session-team", UIM] });
+      void queryClient.invalidateQueries({ queryKey: ["session-team", WREN] });
     });
     view.rerender(<ChatHarness gw={fake.gw} queryClient={queryClient} running={false} messages={messages} onCancel={onCancel} />);
     act(() => screen.getByTestId("outside-button").focus());
@@ -437,7 +405,7 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
 
   it("keeps the notifications bell pop-up open with focus in its reply input on inbox updates and real thread.runStart", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const fake = createFakeGateway([]);
+    const fake = createFakeGateway();
     const onCancel = vi.fn();
     let messages: ThreadMessageLike[] = [];
 
