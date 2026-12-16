@@ -19,6 +19,7 @@ vi.mock("../../agents/simple-completion.js", () => ({ completeSimpleText: double
 
 import { useFixtureCatalogue } from "../../../test/helpers/models.js";
 import type { HelperChoice } from "../../agents/routing/helper-model.js";
+import { effectiveTurnUseContext, runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { JudgementQuestions } from "../../canon/judgement-contract.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { Candidate, CandidateKind } from "../context-search-candidates.js";
@@ -264,5 +265,43 @@ describe("the helper", () => {
     );
     expect(run).toEqual({ ok: false, reason: "none here", latencyMs: 0 });
     expect(doubles.judge).not.toHaveBeenCalled();
+  });
+});
+
+describe("the hydrated judge pays from the chat's account pool", () => {
+  it("prepares and judges in the pool the context names, when no run carries one", async () => {
+    const pools: Array<[string, string | undefined]> = [];
+    doubles.prepareJudgeTarget.mockImplementation(async () => {
+      pools.push(["prepare", effectiveTurnUseContext(undefined).poolId]);
+      return PREPARED_STUB;
+    });
+    doubles.judge.mockImplementation(async (params: { questions: JudgementQuestions }) => {
+      pools.push(["judge", effectiveTurnUseContext(undefined).poolId]);
+      return answerAll()(params);
+    });
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    await createHydratedJudge({ ...ctx, poolId: "g1" }, chooser(JEV))("skills", "the brief", keyed);
+    expect(pools).toEqual([
+      ["prepare", "g1"],
+      ["judge", "g1"],
+    ]);
+  });
+
+  it("keeps the run's own pool, Default included, whatever the context names", async () => {
+    for (const [scoped, named] of [
+      ["default", "g1"],
+      ["g1", "default"],
+    ] as const) {
+      const pools: Array<string | undefined> = [];
+      doubles.judge.mockImplementation(async (params: { questions: JudgementQuestions }) => {
+        pools.push(effectiveTurnUseContext(undefined).poolId);
+        return answerAll()(params);
+      });
+      const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+      await runInTurnUseScope({ unattended: false, outside: false, poolId: scoped }, () =>
+        createHydratedJudge({ ...ctx, poolId: named }, chooser(JEV))("skills", "the brief", keyed),
+      );
+      expect(pools).toEqual([scoped]);
+    }
   });
 });

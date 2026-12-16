@@ -11,6 +11,7 @@
 
 import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
 import { judgementPin, type HelperChoice } from "../../agents/routing/helper-model.js";
+import { withHelperPoolScope } from "../../agents/routing/helper-model.runtime.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
 import { judge, prepareJudgeTarget, type PreparedJudgeTarget } from "../../judge/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -69,16 +70,19 @@ async function judgePart(
   const deadlineMs = RANKER_DEADLINE_MS.judgement;
   try {
     const { state, questions } = buildHydratedJudgeRequest(brief, part.keyed, situation);
+    // The part's call pays from the pool of the chat it searches for (its scope's, else the context's), as the ranker's.
     const result = await answerWithin(
-      judge({
-        state,
-        questions,
-        ...judgementPin(choice),
-        cfg: ctx.config,
-        agentDir: ctx.agentDir,
-        deadlineMs,
-        ...(prepared ? { prepared } : {}),
-      }),
+      withHelperPoolScope(ctx, () =>
+        judge({
+          state,
+          questions,
+          ...judgementPin(choice),
+          cfg: ctx.config,
+          agentDir: ctx.agentDir,
+          deadlineMs,
+          ...(prepared ? { prepared } : {}),
+        }),
+      ),
       deadlineMs + 500,
       "the judge",
     );
@@ -154,12 +158,15 @@ export function createHydratedJudge(
       return mergePartRuns([]);
     }
     if (!preparedPromise) {
+      // Prepared on the account of the same pool its parts are judged in, so the target is reused for them.
       preparedPromise = answerWithin(
-        prepareJudgeTarget({
-          ...judgementPin(choice),
-          cfg: ctx.config,
-          agentDir: ctx.agentDir,
-        }),
+        withHelperPoolScope(ctx, () =>
+          prepareJudgeTarget({
+            ...judgementPin(choice),
+            cfg: ctx.config,
+            agentDir: ctx.agentDir,
+          }),
+        ),
         RANKER_DEADLINE_MS.judgement + 500,
         "the judge",
       );
