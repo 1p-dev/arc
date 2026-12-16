@@ -17,9 +17,9 @@ import {
  *
  * Two of the three pieces the collapse moves had NO test of any kind:
  * `dist-path.ts` -- 34 lines, a three-tier fallback and a Windows path split --
- * and the jiti cache instrument, which is what the 2026-07 blockage is watched
- * with (`engram/concepts/problems/jiti-warmup-blockage.md`). The third,
- * two-graph identity, is already held by `gateway-warmup.plugin-graph.test.ts`.
+ * and the jiti cache instrument, which watches for the 2026-07 jiti warm-up
+ * blockage. The third, two-graph identity, is already held by
+ * `gateway-warmup.plugin-graph.test.ts`.
  *
  * What is deliberately NOT exercised here: the ready branch. It writes
  * `/tmp/gateway-ready` and `/tmp/gateway-ready.json`, which are a contract with

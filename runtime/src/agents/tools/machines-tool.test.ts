@@ -699,7 +699,7 @@ describe("the seat key route is gone", () => {
     const tool = createMachinesTool({ sessionKey: "agent:main:main" });
     expect(() => assertToolArguments(tool, { action: "seat_key", name: "runner-host", harness: "claude" })).toThrow();
     await expect(toolFor(OPERATOR).execute("t", { action: "seat_key", name: "runner-host" })).rejects.toThrow(
-      /action must be one of list, get, add, update, remove/,
+      /action must be one of list, get, add, update, set_seat_limit, remove/,
     );
     expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM api_keys").get()).toEqual({ n: 0 });
   });

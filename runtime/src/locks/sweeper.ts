@@ -11,6 +11,7 @@
 
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveMachineSeatLimitForResource } from "../machines/seat-limit.js";
 import { settleResource } from "./decide.js";
 import { lockNoticeDelivery, lockNoticeIdempotencyKey } from "./notice.js";
 import { lockServiceState as state } from "./service-state.js";
@@ -59,7 +60,7 @@ export async function sweepDueLocks(): Promise<number> {
   const endedHeld: EndedHeldLockClaim[] = [];
   for (const resource of listDueLockResources(now)) {
     changed += await changeResource(resource, (rows) => {
-      const settled = settleResource(rows, now);
+      const settled = settleResource(rows, now, undefined, resolveMachineSeatLimitForResource(resource));
       for (const row of settled) {
         if (row.state === "ended" && row.endReason === "expired") {
           endedHeld.push({ id: row.id, sessionKey: row.sessionKey });

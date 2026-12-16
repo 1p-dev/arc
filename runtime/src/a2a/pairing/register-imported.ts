@@ -3,7 +3,7 @@
  *
  * Two writes that have to agree: the canonical registration in `agents.list`,
  * which is the ONLY thing that makes an agent exist
- * (`engram/concepts/decisions/agent-registration-authority.md`), and the
+ * (`docs/technical/subsystems/agents.md`), and the
  * `a2a_imported_agents` row, which is the only thing that says which peer and
  * which publication it stands for. Registration without the mapping is an
  * agent that fails closed at every dispatch; the mapping without registration

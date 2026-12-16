@@ -194,6 +194,14 @@ export const ANTIGRAVITY_HARNESS = {
       serverField: { field: "ServerName", value: "player-one" },
       seen: "agy 1.5.18 (`Run mcp_player-one_context_search`, 30 Nov 2026) and lazy `call_mcp_tool` (`MCP Tool context_search`, 12 Dec 2026)",
     },
+    // agy acp 1.5.18 surfaces upstream provider 4xx/5xx failures (e.g. `⚠ NOT_FOUND (code 404): Requested entity was
+    // not found.`) as an ordinary `agent_message_chunk` followed by a normal `stopReason: "end_turn"` instead of an
+    // ACP JSON-RPC error (T-1213, 13 Dec 2026). Matching this exact prefix on the turn's final text chunk lets
+    // `turn.ts` end the turn via `finishWithError` without general free-text matching across other harnesses.
+    terminalErrorChunks: {
+      patterns: [/^⚠\s+([A-Z][A-Z0-9_]*)\s+\(code\s+([45]\d{2})\):\s*(.+)$/su],
+      seen: "agy 1.5.18, live transcript of agy-local (NOT_FOUND code 404 ending as end_turn), 13 Dec 2026",
+    },
     // For the memory nudges (`acp/harness-nudge/`): it sends `usage_update { used, size }` (the 27 Nov wire trace),
     // but no compaction over ACP and no point it compacts at. Its binary has compaction internally
     // (`compaction_threshold`, `CompactionStep`), yet `cli/acp` holds nothing of it, and no agy-pc transcript has a
@@ -206,6 +214,34 @@ export const ANTIGRAVITY_HARNESS = {
   home: ".gemini/antigravity-cli",
   // Its account is the sign-in on the agent's computer, `google-antigravity:<nodeId>`, which holds no secret.
   login: { kind: "own-sign-in-on-machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER },
+  signInProbe: {
+    statusArgs: ["login", "--status"],
+    reauthArgs: ["login"],
+    stores: {
+      posix: [
+        {
+          storeId: "default",
+          storeKind: "default-posix",
+          isolated: true,
+          reauthAllowed: true,
+          label: "Isolated store",
+          env: {},
+        },
+      ],
+      // D-1215: Windows probes only the isolated file store (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`).
+      // Never probe or touch the shared desktop app store (even `agy login --status` may refresh/write it).
+      windows: [
+        {
+          storeId: "file",
+          storeKind: "isolated-file",
+          isolated: true,
+          reauthAllowed: true,
+          label: "Isolated store",
+          env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+        },
+      ],
+    },
+  },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
   models: {
@@ -237,6 +273,14 @@ export const ANTIGRAVITY_HARNESS = {
   reach: {},
   runsOn: ["linux", "macos", "windows"],
   mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, attachesAtOpen: true, quirks: [] },
+  // Read-only quota check (agy 1.5.30+, no model call): runs strictly on the sign-in's own computer over Sidekick,
+  // minutes apart or on demand (never per turn). On Windows, AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 reads the file token
+  // store instead of Credential Manager.
+  usage: {
+    args: ["usage", "--json"],
+    windowsEnv: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+    minVersion: "1.5.30",
+  },
   reporting: {
     maker: "Google",
     // Always off: `--disable-telemetry` is in its launch command, whatever the setting says.

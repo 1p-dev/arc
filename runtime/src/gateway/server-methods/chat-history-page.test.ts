@@ -260,8 +260,8 @@ describe("chat.history.page", () => {
     // 21:45:32Z), with sessions.messages.open -- which reads through this same
     // function -- refusing alongside them. The sessions were real and had just
     // been created; a transcript file does not exist until the first assistant
-    // reply lands (engram/concepts/problems/new-chat-transcript-deferral.md), so
-    // opening a brand-new chat asks for a file that is not there yet.
+    // reply lands (new-chat transcript deferral), so opening a brand-new chat
+    // asks for a file that is not there yet.
     //
     // A session with no transcript has an EMPTY history, not an invalid request,
     // and the HTTP reader already answers exactly that

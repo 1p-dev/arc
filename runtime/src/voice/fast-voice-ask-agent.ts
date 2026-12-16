@@ -219,7 +219,7 @@ async function askOnce(params: AskParams, deadline: number, deps: AskAgentDeps):
   );
   let answer: AskAgentAnswer | undefined;
   try {
-    answer = await askAndWait(params, requestId, deadline, deps);
+    answer = await askAndWait({ ...params, call: live }, requestId, deadline, deps);
     return answer;
   } finally {
     settle(answer !== undefined && answer.outcome !== "still_working");

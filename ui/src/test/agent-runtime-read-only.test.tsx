@@ -12,7 +12,6 @@ const state = vi.hoisted(() => ({
   runtimeOptions: null as null | { onNew?: (message: unknown) => Promise<void> },
   sendAudio: null as null | ((recording: unknown, draft?: unknown) => Promise<void>),
   sendMessage: vi.fn(),
-  sendNowFromQueue: vi.fn(),
   setChatActive: vi.fn(),
   uploadChatAttachment: vi.fn(),
   chatSyncOverrides: {} as Record<string, unknown>,
@@ -74,7 +73,6 @@ vi.mock("@/hooks/useChatSync", () => ({
     editingQueuedId: null,
     startEditingQueued: vi.fn(),
     stopEditingQueued: vi.fn(),
-    sendNowFromQueue: state.sendNowFromQueue,
     pauseQueue: vi.fn(),
     resumeQueue: vi.fn(),
     cancelRun: state.cancelRun,
@@ -156,7 +154,6 @@ function ProgrammaticSubmitProbe() {
 
   useEffect(() => {
     void composer.sendMessage("blocked direct submit");
-    void composer.sendNowFromQueue("queued-message");
   }, [composer]);
 
   return null;
@@ -172,7 +169,6 @@ beforeEach(() => {
   state.project.scopeProjectId = undefined;
   state.buildSignedWorkspaceFileUrl.mockResolvedValue("https://example.test/signed/interview.m4a");
   state.sendMessage.mockResolvedValue(undefined);
-  state.sendNowFromQueue.mockResolvedValue(undefined);
   state.uploadChatAttachment.mockResolvedValue({
     workspaceId: "workspace-test",
     path: "attachments/interview.m4a",
@@ -205,7 +201,6 @@ describe("AgentRuntimeProvider read-only policy", () => {
     });
 
     expect(state.sendMessage).not.toHaveBeenCalled();
-    expect(state.sendNowFromQueue).not.toHaveBeenCalled();
     expect(state.cancelRun).not.toHaveBeenCalled();
   });
 });

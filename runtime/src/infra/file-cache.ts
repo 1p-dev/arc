@@ -5,9 +5,8 @@
 // effect immediately. That property must survive: this cache validates the
 // stored content against the file's mtime + size on EVERY read (an fs.stat
 // instead of a full read), so any write invalidates on the next turn and
-// there is no flush to coordinate and no staleness window. Same pattern as
-// the player-one-side caches from the turn-timing work -- see
-// engram/inbox/2026-06-10-turn-timing-and-hot-path-perf.md.
+// there is no flush to coordinate and no staleness window. Same mtime+size
+// validation pattern used by the other hot-path caches.
 //
 // Bounds: a single Map capped at MAX_ENTRIES, FIFO-evicted. Force-loaded
 // skills + bootstrap files are a few dozen small files, so the cap exists

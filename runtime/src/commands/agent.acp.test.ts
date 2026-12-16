@@ -15,6 +15,10 @@ import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { onAgentEvent } from "../infra/agent-events.js";
+import { setLockServiceDepsForTests } from "../locks/service-state.js";
+import { claimLock, releaseLock } from "../locks/service.js";
+import { stopLockService } from "../locks/sweeper.js";
+import { readLockClaim } from "../locks/validate.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -813,6 +817,85 @@ describe("agentCommand ACP runtime routing", () => {
 
       await agentCommand({ message: "are you there?", sessionKey: "agent:codex:acp:test", deliver: false }, runtime);
       expect(runTurn).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("skips a lock grant notice whose claim ended while waiting behind a harness turn (T-1210)", async () => {
+    await withAcpSessionEnvInfo(async ({ home }) => {
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      setLockServiceDepsForTests({
+        now: () => Date.now(),
+        newId: () => "claim-acp-1",
+        deliver: async () => ({ deliveryId: "d-1", status: "queued" }),
+        cancel: undefined,
+      });
+      try {
+        const input = readLockClaim({ resource: "test-runner", reason: "harness run", ttl_minutes: 20 });
+        if ("error" in input) {
+          throw new Error(input.error);
+        }
+        await claimLock({ sessionKey: "agent:codex:acp:test", agentId: "codex" }, input, { queue: false });
+        const runTurn = createRunTurnFromTextDeltas(["started"]);
+        mockAcpManager({ runTurn: (turnInput: unknown) => runTurn(turnInput) });
+
+        // Released before the harness's skipTurn runs: no turn starts.
+        await releaseLock("agent:codex:acp:test", "test-runner");
+        await agentCommand(
+          {
+            message: 'You now hold the exclusive lock "test-runner".',
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: {
+              type: "lock",
+              text: 'You now hold the exclusive lock "test-runner".',
+              idempotencyKey: "lock:claim-acp-1:granted",
+              data: {
+                source: "lock",
+                event: "granted",
+                resource: "test-runner",
+                claimId: "claim-acp-1",
+                kind: "exclusive",
+              },
+            },
+            deliver: false,
+          },
+          runtime,
+        );
+        expect(runTurn).not.toHaveBeenCalled();
+
+        // A current (held) claim still wakes the harness normally.
+        setLockServiceDepsForTests({
+          now: () => Date.now(),
+          newId: () => "claim-acp-2",
+          deliver: async () => ({ deliveryId: "d-2", status: "queued" }),
+          cancel: undefined,
+        });
+        await claimLock({ sessionKey: "agent:codex:acp:test", agentId: "codex" }, input, { queue: false });
+        await agentCommand(
+          {
+            message: 'You now hold the exclusive lock "test-runner".',
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: {
+              type: "lock",
+              text: 'You now hold the exclusive lock "test-runner".',
+              idempotencyKey: "lock:claim-acp-2:granted",
+              data: {
+                source: "lock",
+                event: "granted",
+                resource: "test-runner",
+                claimId: "claim-acp-2",
+                kind: "exclusive",
+              },
+            },
+            deliver: false,
+          },
+          runtime,
+        );
+        expect(runTurn).toHaveBeenCalledTimes(1);
+      } finally {
+        stopLockService();
+        setLockServiceDepsForTests(null);
+        setPlayerOneDbPathForTests(null);
+      }
     });
   });
 

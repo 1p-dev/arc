@@ -109,6 +109,7 @@ import {
 import { isConfiguredProviderModelWindowUnknown } from "../../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
+import { createNativeExecRepoNudgeHook, isContextSearchReachable } from "../../exec-repo-nudge.js";
 import { isTimeoutError } from "../../failover-error.js";
 import { isAgentRunTimeoutUnbounded } from "../../lanes.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
@@ -305,6 +306,7 @@ import {
   createCompactionTriggerObservers,
   isEndOfTurnTrigger,
 } from "./compaction-trigger.js";
+import { installStaleLockGrantDrainGuard } from "./drop-stale-lock-grants.js";
 import {
   continueFailedTurn,
   prepareFallbackTransitionContext,
@@ -2550,6 +2552,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
     let sessionManager: ReturnType<typeof guardSessionManager> | undefined;
     let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
+    let removeStaleLockGrantGuard: (() => void) | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
     let removePinnedFiles: (() => void) | undefined;
     let removeTrailingModelContext: (() => void) | undefined;
@@ -2759,6 +2762,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: params.authProfileId,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
             sessionKey: params.sessionKey,
             runId: params.runId,
             compactionSettings,
@@ -2786,11 +2791,25 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         sandboxed: Boolean(sandbox?.enabled),
       };
 
+      const contextSearchReachable = isContextSearchReachable(allowedToolNames, loadableToolNames);
+      const nativeExecRepoNudge = createNativeExecRepoNudgeHook({
+        agentId: sessionAgentId,
+        sessionKey: params.sessionKey,
+        sessionId: params.sessionId,
+        spawnedBy: params.spawnedBy ?? undefined,
+        sandboxed: Boolean(sandbox?.enabled),
+        contextSearchReachable,
+        engramPromptBuild: Boolean(engramPromptBuild),
+        getBranchEntries: () =>
+          typeof sessionManager?.getBranch === "function" ? sessionManager.getBranch() : undefined,
+      });
+
       const { customTools } = splitSdkTools({
         tools: effectiveTools,
         sandboxEnabled: !!sandbox?.enabled,
         maskScope: toolResultMaskScope,
         hookContext: turnHookContext,
+        onToolExecuted: nativeExecRepoNudge?.onToolExecuted,
       });
 
       // Add client tools (OpenResponses hosted tools) to customTools
@@ -2827,6 +2846,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             sandboxEnabled: !!sandbox?.enabled,
             maskScope: toolResultMaskScope,
             hookContext: turnHookContext,
+            onToolExecuted: nativeExecRepoNudge?.onToolExecuted,
           }).customTools;
         },
         allowedToolNames,
@@ -2881,6 +2901,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           sandboxEnabled: !!sandbox?.enabled,
           maskScope: toolResultMaskScope,
           hookContext: turnHookContext,
+          onToolExecuted: nativeExecRepoNudge?.onToolExecuted,
         }).customTools;
         const byName = new Map(resolved.map((tool) => [tool.name, tool]));
         // Plan order, so the array pi hands us is already the order the
@@ -3073,6 +3094,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         sessionKey: params.sessionKey,
         entry: sessionStoreEntry,
       });
+      // Innermost steering-queue drain guard: drops stale `lock` `granted`
+      // notices before reply-time, pinned-files, or trailing context see them.
+      removeStaleLockGrantGuard = installStaleLockGrantDrainGuard(activeSession.agent);
       removeReplyTimeContext = installAttemptReplyTimeContext({
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
@@ -4519,9 +4543,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
         try {
           // An answered image stays in the history as it was sent, on every later turn of every kind, until compaction
-          // summarises it with everything else. Swapping it for a marker after the fact rewrote the cached prompt from the
-          // image onward (A-1126, mai 26 Nov 2026), and history is not edited after the fact to save room (Frank, 11 Nov
-          // 2026, engram/inbox/2026-11-11-tool-result-trim-removed.md).
+          // summarizes it with everything else. Swapping it for a marker after the fact rewrote the cached prompt from the
+          // image onward (26 Nov 2026), and history is not edited after the fact to save room (operator ruling, 11 Nov 2026).
 
           // Detect and load images referenced in the prompt for vision-capable models.
           // Images are prompt-local only (pi-like behavior).
@@ -5338,9 +5361,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // *before* tool execution completes in the retried agent loop. Without this wait,
       // flushPendingToolResults() fires while tools are still executing, inserting
       // synthetic "missing tool result" errors and causing silent agent failures.
-      removeReplyTimeContext?.();
       removeTrailingModelContext?.();
       removePinnedFiles?.();
+      removeReplyTimeContext?.();
+      removeStaleLockGrantGuard?.();
       removeToolResultContextGuard?.();
       removeTeamChatRunInputRecord?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield

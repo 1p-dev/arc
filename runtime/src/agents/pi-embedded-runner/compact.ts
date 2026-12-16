@@ -1442,6 +1442,8 @@ export async function compactEmbeddedPiSessionDirect(
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: apiKeyInfo?.profileId ?? authProfileId,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(allowedProfiles !== undefined ? { allowedProfileIds: allowedProfiles } : {}),
             sessionKey: params.sessionKey,
             runId: params.runId,
             compactionSettings: resolveCompactionSettings({

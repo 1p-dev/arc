@@ -3,11 +3,11 @@ import { analyzeShellCommand } from "../infra/exec-approvals.js";
 import { describeVaultShapeRefusal } from "./bash-tools.exec-host-gateway.js";
 
 /**
- * The nine shapes the Vault reference parser refused on 2026-09-07, from
- * `engram/inbox/2026-09-07-vault-approvals-incident-27d393f1.md` section 2.A.
- * One chat re-derived the same workaround eight times because the refusal named
- * no construct and printed no split. Each case pins the construct and the exact
- * two commands the agent should have run.
+ * The nine shapes the Vault reference parser refused on 2026-09-07 (see
+ * `docs/technical/subsystems/vault.md`). One chat re-derived the same
+ * workaround eight times because the refusal named no construct and printed no
+ * split. Each case pins the construct and the exact two commands the agent
+ * should have run.
  */
 
 const SRV = "3f1a2b8c-1111-4a2b-9c3d-5e6f7a8b9c0d";

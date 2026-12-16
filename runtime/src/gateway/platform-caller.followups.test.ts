@@ -1,6 +1,9 @@
+import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { Readable } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { resetOutsideAgentTurnLimitForTests } from "../infra/outside-turn-limit.js";
@@ -17,6 +20,8 @@ import { ErrorCodes } from "./protocol/index.js";
 import type { GatewayClient, GatewayRequestContext, RespondFn } from "./server-methods/types.js";
 
 const state = vi.hoisted(() => ({
+  storeDir: "",
+  storePath: "",
   sessions: new Map<string, SessionEntry>(),
   agentCommandCalls: [] as Array<Record<string, unknown>>,
   chatContexts: [] as MsgContext[],
@@ -104,7 +109,7 @@ vi.mock("./session-utils.js", async (importOriginal) => {
       const entry = state.sessions.get(canonicalKey);
       return {
         cfg: { session: { mainKey: "main" } },
-        storePath: "/tmp/test-platform-caller-followups-sessions.json",
+        storePath: state.storePath,
         store: entry ? { [canonicalKey]: entry } : {},
         entry,
         canonicalKey,
@@ -300,6 +305,19 @@ function makeGatewayContext(chatAbortControllers = new Map<string, ChatAbortCont
     loadGatewayModelCatalog: vi.fn(async () => []),
   } as unknown as GatewayRequestContext;
 }
+
+beforeAll(() => {
+  state.storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-platform-caller-followups-"));
+  state.storePath = path.join(state.storeDir, "sessions.json");
+});
+
+afterAll(() => {
+  if (state.storeDir) {
+    fs.rmSync(state.storeDir, { recursive: true, force: true });
+    state.storeDir = "";
+    state.storePath = "";
+  }
+});
 
 beforeEach(() => {
   state.sessions.clear();
