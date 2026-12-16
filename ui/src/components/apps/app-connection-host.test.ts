@@ -19,6 +19,8 @@ const SESSION: AppSession = {
 
 const CONTEXT: AppContext = {
   projectId: "proj-a",
+  allProjects: false,
+  projectName: null,
   agentId: "main",
   sessionKey: "agent:main:main",
   person: { id: "contact-1", name: "Frank" },

@@ -70,7 +70,7 @@ async function fetchServed(url: string): Promise<{ status: number; body: Buffer 
   const chunks: Buffer[] = [];
   res.on("data", (chunk: Buffer) => chunks.push(chunk));
   const ended = new Promise<void>((resolve) => res.on("end", () => resolve()));
-  await serveFileHttpHandler({ method: "GET", url }, res);
+  await serveFileHttpHandler({ method: "GET", url, headers: {} }, res);
   await ended;
   return { status: res.statusCode, body: Buffer.concat(chunks) };
 }

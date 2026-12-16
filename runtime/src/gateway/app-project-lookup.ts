@@ -66,10 +66,10 @@ export const appProjectLookup: AppProjectLookup = {
       return null;
     }
     const asker = operatorRequestSourceChat(request.source) ?? null;
-    if (!asker) {
-      return null;
-    }
     const replyTo = request.replyTo?.trim();
+    if (!asker) {
+      return replyTo || null;
+    }
     return replyTo && replyTo !== asker ? [asker, replyTo] : asker;
   },
 };

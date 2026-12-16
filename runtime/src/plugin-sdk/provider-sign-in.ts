@@ -41,6 +41,7 @@ export type {
   ProviderHarnessSignInRuntimeContext,
   ProviderHarnessSignInSetupCheck,
   ProviderHarnessSignInSetupRead,
+  ProviderHarnessSignInTarget,
   ProviderHarnessSignInWatch,
   ProviderHarnessSignInWrite,
   ProviderMachineSignInLineFacts,

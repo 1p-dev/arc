@@ -14,11 +14,26 @@ describe("the page context an app is told", () => {
   it("is what Arc's own pages have: the project, the person, the theme and the language", () => {
     expect(buildAppContext(BASE)).toEqual({
       projectId: "proj-a",
+      allProjects: false,
+      projectName: null,
       agentId: null,
       sessionKey: null,
       person: { id: "contact-1", name: "Frank" },
       theme: "dark",
       locale: "en-GB",
+    });
+  });
+
+  it("carries projectName for a concrete project and clears it when allProjects is true", () => {
+    expect(buildAppContext({ ...BASE, projectName: " Home " })).toMatchObject({
+      projectId: "proj-a",
+      allProjects: false,
+      projectName: "Home",
+    });
+    expect(buildAppContext({ ...BASE, allProjects: true, projectName: "Home" })).toMatchObject({
+      projectId: "proj-a",
+      allProjects: true,
+      projectName: null,
     });
   });
 

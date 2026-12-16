@@ -33,6 +33,7 @@ import {
   isEngramAgentId,
   resolveSystemEntryToolDisable,
 } from "../engram/runtime-policy.js";
+import { routingProjectIdForSession } from "../engram/sleep-routing-project.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { getSessionProjectId } from "../projects/store.js";
@@ -791,6 +792,7 @@ function runAgentAttempt(params: {
     hasRepliedRef: params.runContext.hasRepliedRef,
     senderIsOwner: params.opts.senderIsOwner,
     ownerAuthoritySource: params.opts.ownerAuthoritySource,
+    ...(params.opts.primaryOperatorTurn === true ? { primaryOperatorTurn: true } : {}),
     bashElevated: runElevation.defaults,
     // The dashboard's own chat turns enter through this handler (the `agent`
     // RPC), and they have a person in front of them: they count as attended, so
@@ -1984,13 +1986,7 @@ async function agentCommandInternalAdmitted(
     const messageChannel = resolveMessageChannel(runContext.messageChannel, opts.replyChannel ?? opts.channel);
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
     const sessionProjectId = sessionKey
-      ? (() => {
-          try {
-            return getSessionProjectId(sessionKey)?.trim();
-          } catch {
-            return undefined;
-          }
-        })()
+      ? routingProjectIdForSession(sessionKey, (key) => getSessionProjectId(key))
       : undefined;
     const isOnboardingKickoffTurn = isOnboardingKickoffSystemEntry(opts.inputSystemEntry);
     const routingContext = applyOnboardingKickoffRouting(

@@ -64,12 +64,36 @@ function installServerQueueRuntime(gateway: GatewayClient, sessionKey: string): 
   let gatewayStatus: "connected" | "disconnected" = "connected";
   const now = Date.now();
 
+  // `?case=voice-wait` / `?case=voice-failed`: one voice note waiting while the
+  // agent replies, as the running reply refused it, or as a real failure.
+  const singleCase = params.get("case");
+  const voiceNote = (patch: Partial<ServerComposerQueueItem>): ServerComposerQueueItem => ({
+    deliveryId: "del-voice-1",
+    idempotencyKey: "row-voice-1",
+    kind: "message",
+    state: "next_turn",
+    text: "This is a voice note test",
+    displayText: "This is a voice note test",
+    cancellable: true,
+    editable: true,
+    agentRead: false,
+    createdAt: now - 10_000,
+    updatedAt: now - 5_000,
+    ...patch,
+  });
+  const singleItems: ServerComposerQueueItem[] | null =
+    singleCase === "voice-wait"
+      ? [voiceNote({ steerRejectReason: "origin_mismatch" })]
+      : singleCase === "voice-failed"
+        ? [voiceNote({ state: "failed", editable: false, deliveryIssue: "This voice note could not be transcribed." })]
+        : null;
+
   let queue: QueueSnapshot = {
     sessionKey,
     paused: false,
     pauseReason: null,
     revision: 1,
-    items: [
+    items: singleItems ?? [
       {
         deliveryId: "del-read-1",
         idempotencyKey: "row-read-1",

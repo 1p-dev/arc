@@ -206,6 +206,7 @@
     "message_received",
     "inbound_claim",
     "message_received",
+    "session_end",
     "before_model_resolve",
     "agent_end",
     "session_start",

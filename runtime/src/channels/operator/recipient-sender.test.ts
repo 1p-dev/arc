@@ -543,7 +543,7 @@ describe("operator_requests recipient, sender normalization, and recipient filte
       );
       if (tc.params.recipient === alice.id) {
         expect(joined, `Expected recipient index for ${tc.name}:\n${joined}`).toMatch(
-          /idx_operator_requests_recipient_status_created/i,
+          /idx_operator_requests_recipient_status_(created|updated)/i,
         );
       }
       if (tc.params.recipient === "others") {

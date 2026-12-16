@@ -20,6 +20,10 @@ export const ENGRAM_RUN_DETAIL_HISTORY_LIMIT = 200;
 export const ENGRAM_RUN_DAILY_HISTORY_LIMIT = 200;
 export const ENGRAM_DEFAULT_THRESHOLD_FILES = 15;
 export const ENGRAM_DEFAULT_THRESHOLD_MINUTES = 48 * 60;
+/** The timer path waits for this many inbox files (or the space's own file threshold, if lower). */
+export const ENGRAM_TIMER_MIN_INBOX_FILES = 5;
+/** A space with fewer inbox files than the timer floor still sleeps once its anchor is this old. */
+export const ENGRAM_TIMER_STALE_MINUTES = 7 * 24 * 60;
 export const ENGRAM_BASELINE_MAINTENANCE_RECHECK_MS = 24 * 60 * 60 * 1_000;
 
 export type EngramBaselineMaintenanceStatus = "healthy" | "repaired" | "deferred" | "unsupported" | "failed";

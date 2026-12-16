@@ -9,7 +9,9 @@ import {
   MACHINE_SIGN_IN_METADATA,
   parseMachineSignInPlanAt,
   type MachineSignInProvider,
+  type MachineSignInTarget,
   machineSignInProfileId,
+  machineSignInTargetKey,
 } from "../../canon/machine-sign-in.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import { readMachine } from "../../machines/store.js";
@@ -20,14 +22,14 @@ import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
 import type { HarnessSignInComputer, HarnessSignInRest, OwnSignInUsageEntry } from "./types.js";
 
-/** The account of `provider`'s sign-in on `nodeId` in `store`, with its rest when resting now. */
+/** The account of `provider`'s sign-in `target` names in `store`, with its rest when resting now. */
 export function machineSignInAccountState(
   store: AuthProfileStore,
-  nodeId: string,
+  target: MachineSignInTarget,
   provider: MachineSignInProvider,
   now: number,
 ): { account?: MachineSignInCredential; resting?: HarnessSignInRest } {
-  const profileId = machineSignInProfileId(nodeId, provider);
+  const profileId = machineSignInProfileId(target.nodeId, provider, target.home);
   const found = store.profiles[profileId];
   if (!isMachineSignInCredential(found)) {
     return {};
@@ -88,10 +90,11 @@ export function buildOwnSignInUsageEntry(params: {
     ...(lastSuccessAt !== undefined ? { lastSuccessAt } : {}),
     ...(stale ? { stale: true } : {}),
     ...(nextRefreshAt !== undefined ? { nextRefreshAt } : {}),
-    profileId: machineSignInProfileId(computer.nodeId, provider),
+    profileId: machineSignInProfileId(computer.nodeId, provider, computer.home),
     signIn: {
       harness,
       nodeId: computer.nodeId,
+      ...(computer.home ? { home: computer.home } : {}),
       computerName: computer.name,
       agentIds,
       ...(account ? { status: account.status } : {}),
@@ -106,7 +109,7 @@ export function buildOwnSignInUsageEntry(params: {
 }
 
 export type MachineSignInUsageDeps = {
-  agents: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine">>;
+  agents: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine" | "signInHome">>;
   readMachine: (name: string) => MachineRecord | undefined;
   store: () => AuthProfileStore;
   now: () => number;
@@ -120,15 +123,16 @@ const liveDeps: MachineSignInUsageDeps = {
 };
 
 /**
- * Paired Sidekick computers that run at least one harness agent on `harness`, grouped by Sidekick `nodeId`
- * (since a vendor CLI keeps one sign-in per OS user, shared by every agent on that computer).
+ * The sign-ins in use by harness agents on `harness`: one per paired Sidekick computer and home there (a vendor CLI keeps
+ * one sign-in per home, shared by every agent that runs in it), the account's own home for an agent with none.
+ * A home no agent uses is not listed.
  */
 export function listHarnessSidekickComputers(
   harness: string,
   deps: Pick<MachineSignInUsageDeps, "agents" | "readMachine"> = liveDeps,
 ): Array<{ harness: string; computer: HarnessSignInComputer; agentIds: string[] }> {
   const target = harness.trim().toLowerCase();
-  const byNode = new Map<string, { harness: string; computer: HarnessSignInComputer; agentIds: string[] }>();
+  const byTarget = new Map<string, { harness: string; computer: HarnessSignInComputer; agentIds: string[] }>();
   for (const agent of deps.agents()) {
     if (agent.harness.trim().toLowerCase() !== target || !agent.machine) {
       continue;
@@ -137,18 +141,20 @@ export function listHarnessSidekickComputers(
     if (machine?.kind !== "sidekick") {
       continue;
     }
-    const found = byNode.get(machine.nodeId);
+    const home = agent.signInHome || undefined;
+    const key = machineSignInTargetKey({ nodeId: machine.nodeId, ...(home ? { home } : {}) });
+    const found = byTarget.get(key);
     if (found) {
       found.agentIds.push(agent.agentId);
     } else {
-      byNode.set(machine.nodeId, {
+      byTarget.set(key, {
         harness: agent.harness,
-        computer: { name: machine.name, nodeId: machine.nodeId },
+        computer: { name: machine.name, nodeId: machine.nodeId, ...(home ? { home } : {}) },
         agentIds: [agent.agentId],
       });
     }
   }
-  return [...byNode.values()];
+  return [...byTarget.values()];
 }
 
 /** Build all usage entries for a machine-held sign-in harness using `displayName` formatter and `deps`. */
@@ -173,7 +179,7 @@ export function buildMachineSignInUsageEntries(
       displayName: params.displayName(signIn.computer.name),
       computer: signIn.computer,
       agentIds: signIn.agentIds,
-      ...machineSignInAccountState(store, signIn.computer.nodeId, params.provider, now),
+      ...machineSignInAccountState(store, signIn.computer, params.provider, now),
     }),
   );
 }
