@@ -56,10 +56,8 @@ beforeAll(async () => {
     tryNative: false,
   });
   // The second evaluation any transitive plugin-graph import gets.
-  pluginGraphStore = (await jiti.import(
-    path.join(path.dirname(modulePath), "connection-runtime-store.ts"),
-  )) as StoreModule;
-  pluginGraphBridge = (await jiti.import(path.join(path.dirname(modulePath), "cloud-drive-bridge.ts"))) as BridgeModule;
+  pluginGraphStore = await jiti.import<StoreModule>(path.join(path.dirname(modulePath), "connection-runtime-store.ts"));
+  pluginGraphBridge = await jiti.import<BridgeModule>(path.join(path.dirname(modulePath), "cloud-drive-bridge.ts"));
 });
 
 afterEach(() => {
