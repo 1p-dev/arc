@@ -229,6 +229,44 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(within(macRow).getByText("Quota exhausted")).toBeInTheDocument();
   });
 
+  it("shows Antigravity's Reporting to Google off by default, with its flag, and turns it on for that harness", async () => {
+    const settings: NonNullable<HarnessPoolView["settings"]> = {
+      maker: "Google",
+      reporting: {
+        on: false,
+        source: "default",
+        switches: "--disable-telemetry",
+        alsoStops: "Stops nothing else.",
+        sources: ["https://antigravity.google/docs/settings"],
+      },
+    };
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get" && params?.harness === "antigravity") {
+        return { ok: true, payload: { ...ANTIGRAVITY_VIEW, settings } };
+      }
+      if (method === "harnesses.settings.set") return { ok: true, payload: { ok: true } };
+      return { ok: true, payload: {} };
+    });
+    render(
+      <MemoryRouter initialEntries={["/admin/harnesses/antigravity"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByRole("heading", { name: "Reporting to Google" })).closest("section") as HTMLElement;
+    expect(within(row).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(row.textContent).toContain("--disable-telemetry");
+    expect(row.textContent).toContain("Off by default.");
+    fireEvent.click(within(row).getByRole("switch"));
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([method]) => method === "harnesses.settings.set")[0]?.[1]).toEqual({
+        harness: "antigravity",
+        setting: "reporting",
+        value: "on",
+      }),
+    );
+  });
+
   it("renders Tab 2 LLM Endpoints cleanly at /admin/harnesses?tab=endpoints", async () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/admin/harnesses?tab=endpoints"]}>
