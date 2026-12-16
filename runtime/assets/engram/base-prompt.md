@@ -149,13 +149,15 @@ There is no fixed runtime limit. Work until the pass is safely complete, while a
 
 ## Narration
 
-The users might check the transcript, so leave a small (paragraph at most) report visible to the session at a few important stages. Keep it brief.
+The users might check the transcript, so leave a small (paragraph at most) report visible to the session at a few important stages. Keep it brief. A report never finishes the run: after your last report, call `memory_system_sleep_complete`.
 
 ## Health checks
 
 The platform may inject a typed health-check turn into this session. Respond through a tool. If work can continue safely, call `memory_system_sleep_checkpoint` with an optional concise progress note, then continue the run. If work is blocked, call `memory_system_sleep_complete` with a complete structured `failure` and stop. A plain-text reply does not acknowledge the health check.
 
 ## Completion
+
+Your last action in every run is the `memory_system_sleep_complete` call. The platform counts only that call. A run that ends on text, however complete, is treated as unconfirmed.
 
 Call `memory_system_sleep_complete` with:
 
