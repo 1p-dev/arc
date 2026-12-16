@@ -257,12 +257,15 @@ describe("the provider access seam follows the turn's account pool", () => {
 
   it("is not-in-pool for a kind the pool has switched off, though it holds the provider's account", () => {
     seedPools({ g1Kinds: { "web-search": true } });
-    expect(
-      providerAccessStatus(
-        { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "g1" } },
-        deps(store()),
-      ),
-    ).toMatchObject({ ok: false, reason: "not-in-pool" });
+    const off = providerAccessStatus(
+      { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "g1" } },
+      deps(store()),
+    );
+    expect(off).toMatchObject({ ok: false, reason: "not-in-pool" });
+    // The provider is named, never Default's account (`brave:default`), which this pool does not hold.
+    expect((off as { message?: string }).message).toBe(
+      "Brave Search isn't used for this in this chat's account pool, G1.",
+    );
     expect(
       providerAccessStatus(
         { provider: "brave", kind: "image-generation", turnContext: { ...INSIDE, poolId: "g1" } },
@@ -280,7 +283,7 @@ describe("the provider access seam follows the turn's account pool", () => {
     );
     expect(off).toMatchObject({ ok: false, reason: "not-in-pool" });
     expect((off as { message?: string }).message).toBe(
-      "Brave Search (default) isn't used for this in this chat's account pool, Default Pool.",
+      "Brave Search isn't used for this in this chat's account pool, Default Pool.",
     );
     expect(
       providerAccessStatus(

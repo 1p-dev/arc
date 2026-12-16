@@ -495,7 +495,9 @@ function refusalForPool(params: {
       ...(poolName ? { poolName } : {}),
       outside: turn.outside,
       lacksKind,
-      ...(profileId ? { account: accountUseSubject(store, profileId) } : {}),
+      // A kind switched off in the pool is the pool's word on the provider, not on one account: the provider is named,
+      // never an account the pool may not hold (`accounts[0]` can be another pool's).
+      ...(profileId && !lacksKind ? { account: accountUseSubject(store, profileId) } : {}),
     }),
   };
 }
