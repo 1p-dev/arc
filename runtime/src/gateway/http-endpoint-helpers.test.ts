@@ -85,6 +85,33 @@ describe("handleGatewayPostJsonEndpoint", () => {
     expect(result).toEqual({ body: { hello: "world" } });
   });
 
+  it("marks only the gateway's own token or password as the gateway secret", async () => {
+    vi.mocked(readJsonBodyOrError).mockResolvedValue({ model: "agent:passthrough" });
+    const call = () =>
+      handleGatewayPostJsonEndpoint(
+        {
+          url: "/v1/chat/completions",
+          method: "POST",
+          headers: { host: "localhost" },
+        } as unknown as IncomingMessage,
+        {} as unknown as ServerResponse,
+        {
+          pathname: "/v1/chat/completions",
+          localRuntimeOperation: LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS,
+          auth: {} as unknown as ResolvedGatewayAuth,
+          maxBodyBytes: 123,
+        },
+      );
+    for (const method of ["token", "password"] as const) {
+      vi.mocked(authorizeGatewayRouteBearerRequestOrReply).mockResolvedValue({ kind: "gateway", method });
+      await expect(call()).resolves.toEqual({ body: { model: "agent:passthrough" }, gatewaySecret: true });
+    }
+    for (const method of ["api-key", "trusted-proxy", "tailscale", "none", undefined] as const) {
+      vi.mocked(authorizeGatewayRouteBearerRequestOrReply).mockResolvedValue({ kind: "gateway", method });
+      await expect(call()).resolves.toEqual({ body: { model: "agent:passthrough" } });
+    }
+  });
+
   it("returns immutable local runtime identity for an explicitly mapped operation", async () => {
     vi.mocked(authorizeGatewayBearerRequestOrReply).mockClear();
     const capability = Object.freeze({

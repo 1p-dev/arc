@@ -199,6 +199,7 @@ describe("authorizeGatewayBearerRequestOrReply", () => {
 
     await expect(authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams())).resolves.toEqual({
       kind: "gateway",
+      method: "token",
     });
     expect(authorizeHttpGatewayConnect).toHaveBeenCalledTimes(1);
   });

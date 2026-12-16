@@ -63,6 +63,13 @@ export type AgentRunContext = {
     scope?: string;
     /** The calling chat's account, for a run by need (agents/model-picks.ts). */
     account?: { provider: string; profileId?: string; model?: string };
+    /**
+     * The project this run is routed as, in place of the session's own filing.
+     * Set only in process, by an ingress that has decided it for a caller it
+     * trusts (a Fold call for a Memory Space, gateway/fold-project-routing.ts);
+     * never read from a wire request.
+     */
+    projectId?: string;
   };
 };
 

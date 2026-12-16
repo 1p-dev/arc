@@ -65,6 +65,7 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import { peekAutoContinuationPending } from "./auto-continuation.js";
 import { recordClientUsage } from "./client-usage-store.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
+import { FOLD_PROJECT_HEADER, foldProjectRoutingProjectId } from "./fold-project-routing.js";
 import { resolveHttpApiAppName, resolveSharedTokenHttpInputProvenance } from "./http-api-provenance.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
@@ -321,7 +322,7 @@ function writeSse(res: ServerResponse, data: unknown) {
   res.write(`data: ${JSON.stringify(data)}\n\n`);
 }
 
-function buildAgentCommandInput(params: {
+export function buildAgentCommandInput(params: {
   prompt: { message: string; extraSystemPrompt?: string; images?: ImageContent[] };
   sessionKey: string;
   runId: string;
@@ -339,6 +340,8 @@ function buildAgentCommandInput(params: {
   abortSignal: AbortSignal;
   /** Whose words the turn is, when not the operator's (#772): `http-api-provenance.ts`. */
   inputProvenance?: InputProvenance;
+  /** The project the run is routed as instead of the session's filing (gateway/fold-project-routing.ts). */
+  routingProjectId?: string;
   /** The turn's input is this typed entry, not the request's words (a voice-bot's resume, `voice/voice-resume.ts`). */
   inputSystemEntry?: InputSystemEntry;
 }) {
@@ -376,6 +379,7 @@ function buildAgentCommandInput(params: {
         surface: params.routingSurface,
         voiceMode: params.routingSurface === "voice" ? true : undefined,
         ...(params.routingScope ? { scope: params.routingScope } : {}),
+        ...(params.routingProjectId ? { projectId: params.routingProjectId } : {}),
       },
     },
   };
@@ -581,6 +585,25 @@ export function resolveOpenAiRequestExecutionContext(params: {
     allowCatalogModelOverride: qualifiedOverride,
     ...(inputProvenance ? { inputProvenance } : {}),
   };
+}
+
+/**
+ * The project a passthrough turn is routed as, from the Fold project its
+ * caller names (gateway/fold-project-routing.ts), or undefined for the
+ * session's own routing. Only a caller holding the gateway's own token or
+ * password may name one: an API key (pool-bound keys are their own route), a
+ * trusted proxy, a phone line, a runtime capability or a software caller is
+ * ignored, so an outside caller can't choose who pays.
+ */
+export function resolveFoldRoutingProjectId(
+  params: { req: IncomingMessage; gatewaySecret: boolean; telephony: boolean; agentId: string },
+  resolve: (headerValue: string | undefined) => string | undefined = foldProjectRoutingProjectId,
+): string | undefined {
+  if (!params.gatewaySecret || params.telephony || params.agentId !== FALLBACK_AGENT_ID) {
+    return undefined;
+  }
+  const header = getHeader(params.req, FOLD_PROJECT_HEADER);
+  return header === undefined ? undefined : resolve(header);
 }
 
 /**
@@ -1149,6 +1172,13 @@ export async function handleOpenAiHttpRequest(
     }
   }
 
+  const routingProjectId = resolveFoldRoutingProjectId({
+    req,
+    gatewaySecret: Boolean(handled.gatewaySecret),
+    telephony: Boolean(telephony),
+    agentId,
+  });
+
   const runId = `chatcmpl_${randomUUID()}`;
   const deps = createDefaultDeps();
 
@@ -1308,6 +1338,7 @@ export async function handleOpenAiHttpRequest(
     model: modelOverride,
     allowCatalogModelOverride,
     routingScope: telephony ? TELEPHONY_TURN_ROUTING.scope : undefined,
+    ...(routingProjectId ? { routingProjectId } : {}),
     abortSignal: runAbort.signal,
     inputProvenance,
   });

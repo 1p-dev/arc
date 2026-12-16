@@ -3,6 +3,7 @@ import type { ApiKeyRecord } from "./api-keys-store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import {
+  type GatewayBearerAuthorization,
   authorizeGatewayBearerRequestOrReply,
   authorizeGatewayBearerRequestResultOrReply,
   authorizeGatewayRouteBearerRequestOrReply,
@@ -38,6 +39,8 @@ export async function handleGatewayPostJsonEndpoint(
       localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
       phoneLineKey?: ApiKeyRecord;
       platformCaller?: Readonly<{ actor: string }>;
+      /** The caller signed in with the gateway's own shared token or password, not a key, a proxy or no auth. */
+      gatewaySecret?: true;
     }
   | undefined
 > {
@@ -54,6 +57,7 @@ export async function handleGatewayPostJsonEndpoint(
   let localRuntimeCapability: LocalRuntimeGatewayCapabilityMetadata | undefined;
   let phoneLineKey: ApiKeyRecord | undefined;
   let platformCaller: Readonly<{ actor: string }> | undefined;
+  let gatewaySecret = false;
   if (opts.localRuntimeOperation) {
     const authorization = await authorizeGatewayRouteBearerRequestOrReply({
       req,
@@ -77,6 +81,8 @@ export async function handleGatewayPostJsonEndpoint(
       phoneLineKey = authorization.key;
     } else if (authorization.kind === "platform-caller") {
       platformCaller = Object.freeze({ actor: authorization.actor });
+    } else if (authorization.kind === "gateway") {
+      gatewaySecret = isGatewaySecretMethod(authorization.method);
     }
   } else if (opts.platformCallerScope !== undefined) {
     const authorization = await authorizeGatewayBearerRequestResultOrReply({
@@ -95,6 +101,8 @@ export async function handleGatewayPostJsonEndpoint(
     }
     if (authorization.kind === "platform-caller") {
       platformCaller = Object.freeze({ actor: authorization.actor });
+    } else {
+      gatewaySecret = isGatewaySecretMethod(authorization.method);
     }
   } else {
     const authorized = await authorizeGatewayBearerRequestOrReply({
@@ -121,5 +129,10 @@ export async function handleGatewayPostJsonEndpoint(
     ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
     ...(phoneLineKey ? { phoneLineKey } : {}),
     ...(platformCaller ? { platformCaller } : {}),
+    ...(gatewaySecret ? { gatewaySecret: true as const } : {}),
   };
+}
+
+function isGatewaySecretMethod(method: GatewayBearerAuthorization["method"]): boolean {
+  return method === "token" || method === "password";
 }

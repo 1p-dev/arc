@@ -194,6 +194,12 @@ export function findStoredMemorySpaceByIndexSource(sourceId: string): StoredMemo
   return row ? spaceOf(row) : null;
 }
 
+/** Every space whose index the instance made with this id: one, normally; the column is not unique, so the caller decides what more than one means. */
+export function findStoredMemorySpacesByIndexMade(indexId: string): StoredMemorySpace[] {
+  const rows = getPlayerOneDb().prepare(`${SELECT} WHERE index_made = ? ORDER BY id`).all(indexId) as Row[];
+  return rows.flatMap((row) => spaceOf(row) ?? []);
+}
+
 /** The instance's own space, recorded once: a second call changes nothing. True when it was new. */
 export function recordInstanceMemorySpace(
   memoryId: string,
