@@ -113,7 +113,7 @@ function makeRunnerDeps(params: {
   };
 }
 
-/** A POSIX computer whose default home reads 80% and whose `agy2-home` reads 5%. */
+/** A POSIX computer whose default home reads 80% and whose `agy2-home` reads 2%. */
 function posixDeps(nodeId: string, now: () => number, launches: AcpLaunch[], onUsage?: () => Promise<void>) {
   return makeRunnerDeps({
     nodeId,
@@ -128,7 +128,7 @@ function posixDeps(nodeId: string, now: () => number, launches: AcpLaunch[], onU
         return fakeChannel(ACCOUNT_HOME);
       }
       await onUsage?.();
-      return fakeChannel(usageJson(launch.env?.HOME ? 0.05 : 0.8));
+      return fakeChannel(usageJson(launch.env?.HOME ? 0.02 : 0.8));
     },
   });
 }
@@ -235,7 +235,7 @@ describe("machine quota per sign-in home", () => {
     const held = holdFor("node-wsl", HOME_DIR);
     expect(held.held).toBe(true);
     if (held.held) {
-      expect(held.remainingPercent).toBe(5);
+      expect(held.remainingPercent).toBe(2);
     }
 
     clearCachedMachineQuotaForNode("node-wsl");
