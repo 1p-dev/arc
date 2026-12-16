@@ -11,6 +11,22 @@ vi.mock("../logging/subsystem.js", () => ({
   createSubsystemLogger: () => ({ info, warn, error: vi.fn(), debug: vi.fn() }),
 }));
 
+// The real store reads behind the default deps: the routing store's handle, and the pool row.
+const store = vi.hoisted(() => ({ handle: {} as unknown, readPool: vi.fn((_id: string): unknown => undefined) }));
+const notifyOperator = vi.hoisted(() => vi.fn(async (_input: { message: string }): Promise<unknown> => undefined));
+vi.mock("../agents/routing/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/routing/store.js")>()),
+  openRoutingStoreHandle: () => store.handle,
+}));
+vi.mock("../agents/routing/pools-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/routing/pools-store.js")>()),
+  readAccountPool: (id: string) => store.readPool(id),
+}));
+vi.mock("../channels/operator/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../channels/operator/registry.js")>()),
+  notifyOperator,
+}));
+
 const { resetPhoneLinePoolNotices, resolvePhoneLinePool } = await import("./phone-line-voice.js");
 
 function deps() {
@@ -28,6 +44,9 @@ beforeEach(() => {
   resetPhoneLinePoolNotices();
   warn.mockClear();
   info.mockClear();
+  notifyOperator.mockClear();
+  store.handle = {};
+  store.readPool.mockReset().mockReturnValue(undefined);
 });
 
 describe("resolvePhoneLinePool", () => {
@@ -102,5 +121,39 @@ describe("resolvePhoneLinePool", () => {
     expect(poolState).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  describe("with the real pool reads", () => {
+    async function noticesSent(): Promise<string[]> {
+      await vi.waitFor(() => expect(notifyOperator).toHaveBeenCalled());
+      return notifyOperator.mock.calls.map((call) => call[0].message);
+    }
+
+    it("reads a routing store that failed to open as unreadable, not as a missing pool", async () => {
+      store.handle = null;
+      expect(resolvePhoneLinePool({ line: "+442079460000", poolId: "g1" })).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith("evt=voice-call.pool-unreadable line=+442079460000 pool=g1 fallback=default");
+      const [message, ...rest] = await noticesSent();
+      expect(rest).toEqual([]);
+      expect(message).toContain("couldn't be read");
+      expect(message).not.toContain("does not exist");
+    });
+
+    it("reads a pool read that throws as unreadable", async () => {
+      store.readPool.mockImplementation(() => {
+        throw new Error("database is locked");
+      });
+      expect(resolvePhoneLinePool({ line: "+442079460000", poolId: "g1" })).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith("evt=voice-call.pool-unreadable line=+442079460000 pool=g1 fallback=default");
+      expect((await noticesSent())[0]).toContain("couldn't be read");
+    });
+
+    it("reads an open store with no such pool as missing, and a present pool as itself", async () => {
+      store.readPool.mockImplementation((id) => (id === "g1" ? { id: "g1" } : undefined));
+      expect(resolvePhoneLinePool({ line: "+442079460000", poolId: "g1" })).toBe("g1");
+      expect(resolvePhoneLinePool({ line: "+442079460000", poolId: "gone" })).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith("evt=voice-call.pool-unknown line=+442079460000 pool=gone fallback=default");
+      expect((await noticesSent())[0]).toContain("does not exist");
+    });
   });
 });
