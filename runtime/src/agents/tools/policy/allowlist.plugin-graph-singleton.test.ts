@@ -56,12 +56,12 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<AllowlistModule>(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "allowlist.ts"),
-  )) as AllowlistModule;
-  pluginGraphClaims = (await jiti.import(
+  );
+  pluginGraphClaims = await jiti.import<ClaimsModule>(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "operator-tool-claims.ts"),
-  )) as ClaimsModule;
+  );
   // The seam died with chunk 23's tool cutover; the proof compiles the module
   // by path -- the same second evaluation any transitive plugin-graph import
   // gets.
