@@ -89,9 +89,9 @@ describe("resolveEngramSpaceRoutingProject", () => {
   });
 
   it("routes a shared space linked to several projects on one pool", () => {
-    expect(resolveEngramSpaceRoutingProject(space({ projects: [NORTH, SOUTH] }), deps)).toMatchObject({
+    expect(resolveEngramSpaceRoutingProject(space({ projects: [SOUTH, NORTH] }), deps)).toMatchObject({
       kind: "project",
-      projectId: "p-south",
+      projectId: "p-north",
     });
   });
 
