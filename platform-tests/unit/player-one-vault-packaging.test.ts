@@ -20,38 +20,33 @@ if (!repoRoot) {
 const read = (path: string): string => readFileSync(resolve(repoRoot, path), "utf8");
 
 describe("player-one-vault packaging contract", () => {
-  it("builds a static broker from services/vault/ per target arch without leaking Go into final-runtime", () => {
-    const vaultWorkflow = read(".github/workflows/player-one-vault-build.yml");
+  it("verifies the static vault broker in gateway-build.yml and builds it from services/vault/ per target arch without leaking Go into final-runtime", () => {
     const gatewayWorkflow = read(".github/workflows/gateway-build.yml");
     const dockerfile = read("Dockerfile");
     const finalStageIndex = dockerfile.lastIndexOf("\nFROM ");
     const finalStage = finalStageIndex >= 0 ? dockerfile.slice(finalStageIndex) : dockerfile;
 
-    // Pin the toolchain against the module's own requirement rather than a
-    // literal, so a deliberate Go bump updates one file instead of two.
-    const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultWorkflow)?.[1];
+    const vaultVerifyStart = gatewayWorkflow.indexOf("\n  vault-verify:\n");
+    expect(vaultVerifyStart, "gateway-build.yml must define a vault-verify job").toBeGreaterThan(-1);
+    const nextJobOffset = gatewayWorkflow.slice(vaultVerifyStart + 16).search(/\n  [a-zA-Z0-9_-]+:\n/u);
+    const vaultVerify =
+      nextJobOffset >= 0
+        ? gatewayWorkflow.slice(vaultVerifyStart, vaultVerifyStart + 16 + nextJobOffset)
+        : gatewayWorkflow.slice(vaultVerifyStart);
+
+    // Pin the toolchain against the module's own requirement across go.mod,
+    // the Dockerfile builder stage, and CI so a Go bump updates one source of truth.
+    const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultVerify)?.[1];
     const dockerfileGo = /^ARG GO_IMAGE="golang:([\d.]+)-bookworm@sha256:[a-f0-9]{64}"$/mu.exec(dockerfile)?.[1];
     const moduleGo = /^go (\S+)$/mu.exec(read("services/vault/go.mod"))?.[1];
     expect(moduleGo).toBeDefined();
     expect(workflowGo).toBe(moduleGo);
     expect(dockerfileGo).toBe(moduleGo);
-    expect(vaultWorkflow).toContain("CGO_ENABLED: '0'");
-    expect(vaultWorkflow).toContain("-trimpath");
-    expect(vaultWorkflow).toContain("go test -mod=readonly ./...");
-    expect(vaultWorkflow).toContain("govulncheck ./...");
-    expect(vaultWorkflow).toContain("player-one-vault.spdx.json");
-    expect(vaultWorkflow).toContain("actions/attest-build-provenance@v2");
-    expect(vaultWorkflow).toContain("git log -1 --format=%H -- services/vault");
-    expect(vaultWorkflow).toContain("FROM scratch");
-
-    expect(gatewayWorkflow).toContain("uses: ./.github/workflows/player-one-vault-build.yml");
-    // The gateway takes the tag the vault build published, or, for a verify
-    // build that skips it, the same immutable tag worked out the same way.
-    expect(gatewayWorkflow).toContain("PUBLISHED: ${{ needs.player_one_vault.outputs.image_tag }}");
-    expect(gatewayWorkflow).toContain('SOURCE_SHA="$(git log -1 --format=%H HEAD -- services/vault)"');
-    expect(vaultWorkflow).toContain('echo "image_tag=${SOURCE_SHA::12}"');
-    expect(gatewayWorkflow).toContain('TAG="${SOURCE_SHA::12}"');
-    expect(gatewayWorkflow).toContain("PLAYER_ONE_VAULT_SHA=${{ steps.vault.outputs.image_tag }}");
+    expect(vaultVerify).toContain("go test -mod=readonly ./...");
+    expect(vaultVerify).toContain("govulncheck ./...");
+    expect(vaultVerify).toContain("go-licenses check ./...");
+    expect(gatewayWorkflow).toContain("needs: [release_on_main, vault-verify]");
+    expect(gatewayWorkflow).not.toContain("PLAYER_ONE_VAULT_SHA");
 
     // Gateway Dockerfile builds the static broker in its own builder stage so
     // multi-arch public builds require no private vault-bin image.
@@ -66,6 +61,7 @@ describe("player-one-vault packaging contract", () => {
     expect(dockerfile).not.toMatch(/readelf -l \/player-one-vault\s*\|/u);
     expect(dockerfile).toContain("sha256sum player-one-vault > /player-one-vault.sha256");
     expect(dockerfile).not.toContain("FROM ghcr.io/1p-dev/1p/vault-bin:");
+    expect(dockerfile).not.toContain("PLAYER_ONE_VAULT_SHA");
     expect(finalStage).toContain(
       "COPY --from=player-one-vault-bin /player-one-vault /usr/local/bin/player-one-vault",
     );

@@ -5,8 +5,8 @@
 <br><br>
 
 [![Checks](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml/badge.svg?branch=main)](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml)
-[![Runtime image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/1p-dev/arc/actions/workflows/gateway-build.yml)
-[![UI image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/ui-build.yml?event=push&label=ui%20image)](https://github.com/1p-dev/arc/actions/workflows/ui-build.yml)
+[![Runtime image](https://img.shields.io/badge/ghcr.io-arc%2Fgateway-0f766e?logo=docker&logoColor=white)](https://github.com/1p-dev/arc/pkgs/container/arc%2Fgateway)
+[![UI image](https://img.shields.io/badge/ghcr.io-arc%2Fui-0f766e?logo=docker&logoColor=white)](https://github.com/1p-dev/arc/pkgs/container/arc%2Fui)
 [![Release](https://img.shields.io/github/v/tag/1p-dev/arc?filter=v*&label=release&color=0f766e)](https://github.com/1p-dev/arc/tags)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](.nvmrc)
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
@@ -115,5 +115,7 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 The Player One name and logo are trademarks of Player One and are not covered by the Apache License 2.0, which says so itself (section 6). [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
 
 Player One is its own project and tracks no upstream. [Heritage](docs/technical/heritage.md) tells the story.
+
+PR and issue numbers in commit messages before this repository became public refer to the private repository its history was imported from.
 
 Every agent turn executes on an embedded, reduced and modified build of the [Pi](https://github.com/earendil-works/pi) coding agent: Pi's agent loop and tools, with Player One's own routing, failover, compaction, tool policy and session storage in place of Pi's. Player One is released under the Apache License 2.0 (`LICENSE`). Code derived from other open-source projects keeps its original licence and copyright notices, which travel with the code, and Pi is credited in `NOTICE`. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.

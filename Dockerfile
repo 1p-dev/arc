@@ -16,11 +16,6 @@
 # build args) must stay BELOW the static/lockfile layers, or the chain
 # rule re-runs the expensive installs on every build.
 
-# Legacy build arg kept unused for compatibility with existing build workflows
-# until they stop passing it; the vault broker is now compiled from source in
-# the player-one-vault-bin stage below so public builds need no private image.
-ARG PLAYER_ONE_VAULT_SHA=latest
-
 # Go toolchain image for building the static player-one-vault credential broker
 # from services/vault/, pinned to a multi-arch manifest list SHA256 digest.
 # Keep the version aligned with services/vault/go.mod.

@@ -1,5 +1,8 @@
 name: Gateway (Build)
 
+# Public multi-arch gateway image build (linux/amd64 + linux/arm64) on
+# GitHub-hosted runners. The vault broker is compiled from services/vault/
+# inside the Dockerfile.
 on:
   push:
     tags:
@@ -12,106 +15,207 @@ on:
         required: false
         default: ''
       ref:
-        description: 'Commit, branch or tag to build (default: the tag above, then the ref this was dispatched on)'
+        description: 'Commit, branch or tag to build (default: the tag above if it exists, otherwise the ref this was dispatched on)'
         required: false
         default: ''
-      runner:
-        description: 'Where the image is built: runner-host (our runners, the default) or hosted (GitHub-hosted, only where the box cannot)'
-        type: choice
-        default: 'runner-host'
-        options: ['runner-host', 'hosted']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   REGISTRY: ghcr.io
-  # Pinned, not github.repository: the platform, Helm and k8s manifests pull this exact path, so a repository rename must not move it.
-  IMAGE_NAME: 1p-dev/1p/gateway
 
 jobs:
-  # A tag whose commit is not on main fails here, before anything is built.
+  # Inline release gate (no repo script executed from the checked commit).
+  # Fetches only refs/heads/* and refs/tags/* (never refs/pull/*), disables
+  # partial-clone lazy fetch, verifies the commit is reachable from an in-repo
+  # branch or tag, and requires main ancestry whenever publishing.
   release_on_main:
-    uses: ./.github/workflows/release-on-main.yml
-    # A hosted dispatch checks on hosted too, so it never waits on the box.
-    with:
-      runner: ${{ inputs.runner || 'runner-host' }}
+    name: verify release commit is on main
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.gate.outputs.sha }}
+      publish: ${{ steps.gate.outputs.publish }}
+      version: ${{ steps.gate.outputs.version }}
+      stable: ${{ steps.gate.outputs.stable }}
+      image_name: ${{ steps.gate.outputs.image_name }}
+    steps:
+      - name: Resolve commit and enforce main ancestry
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_REF: ${{ github.event.inputs.ref }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-}"
+          if [[ -z "$TAG" && "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          fi
+          if [[ -n "$TAG" ]]; then
+            if [[ "$TAG" == *$'\n'* || "$TAG" == *$'\r'* ]] || ! [[ "$TAG" =~ ^(gateway-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+              echo "::error::refusing invalid tag: $(printf '%q' "$TAG")" >&2
+              exit 1
+            fi
+            PUBLISH=true
+            CLEAN_TAG="${TAG#gateway-}"
+            VERSION="${CLEAN_TAG#v}"
+            if [[ "$CLEAN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              STABLE=true
+            else
+              STABLE=false
+            fi
+          else
+            PUBLISH=false
+            VERSION="0.0.0"
+            STABLE=false
+          fi
+          IMAGE_NAME="$(printf '%s/gateway' "$REPO" | tr '[:upper:]' '[:lower:]')"
 
-  # Publishes vault-bin (and moves its latest from main), so only for a build
-  # that publishes: a dispatch with no tag skips it and builds against the
-  # vault-bin already published for the built commit's services/vault.
-  player_one_vault:
+          WORKDIR="$(mktemp -d)"
+          trap 'rm -rf "$WORKDIR"' EXIT
+          git init --bare -q "$WORKDIR"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.${SERVER_URL}/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            git -C "$WORKDIR" fetch -q --filter=blob:none --no-tags "${SERVER_URL}/${REPO}.git" \
+              '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+
+          TARGET_SHA=""
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            TARGET_REF="$GITHUB_SHA"
+          elif [[ -n "${INPUT_REF:-}" ]]; then
+            TARGET_REF="$INPUT_REF"
+          elif [[ -n "${INPUT_TAG:-}" ]]; then
+            case "$INPUT_TAG" in
+              -*|*..*)
+                echo "::error::refusing invalid tag: '$INPUT_TAG'" >&2
+                exit 1
+                ;;
+            esac
+            if RESOLVED_TAG="$(GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" rev-parse --verify --quiet "refs/tags/${INPUT_TAG}^{commit}" 2>/dev/null)"; then
+              TARGET_SHA="$RESOLVED_TAG"
+            else
+              echo "Tag '${INPUT_TAG}' does not exist in git; falling back to dispatched commit ${GITHUB_SHA}."
+              TARGET_REF="$GITHUB_SHA"
+            fi
+          else
+            TARGET_REF="$GITHUB_SHA"
+          fi
+
+          if [[ -z "$TARGET_SHA" ]]; then
+            case "$TARGET_REF" in
+              ""|-*|*..*)
+                echo "::error::refusing invalid target ref: '$TARGET_REF'" >&2
+                exit 1
+                ;;
+            esac
+            TARGET_SHA="$(GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" rev-parse --verify "${TARGET_REF}^{commit}")"
+          fi
+          if ! [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::resolved target is not a commit SHA: '$TARGET_SHA'" >&2
+            exit 1
+          fi
+          if [[ -z "$(GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" for-each-ref --contains="$TARGET_SHA" refs/heads refs/tags)" ]]; then
+            echo "::error::refusing ${TARGET_SHA}: commit is not reachable from refs/heads/* or refs/tags/*" >&2
+            exit 1
+          fi
+
+          if [[ "$PUBLISH" == "true" ]]; then
+            if ! git -C "$WORKDIR" show-ref --verify --quiet refs/heads/main; then
+              echo "::error::refs/heads/main is missing; refusing to publish" >&2
+              exit 1
+            fi
+            if ! GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" merge-base --is-ancestor "$TARGET_SHA" refs/heads/main; then
+              echo "::error::refusing to publish ${TARGET_SHA}: commit is not an ancestor of main" >&2
+              exit 1
+            fi
+          fi
+
+          {
+            echo "sha=${TARGET_SHA}"
+            echo "publish=${PUBLISH}"
+            echo "version=${VERSION:-0.0.0}"
+            echo "stable=${STABLE}"
+            echo "image_name=${IMAGE_NAME}"
+          } >> "$GITHUB_OUTPUT"
+
+  # Verifies the static vault broker module before the multi-arch gateway images build.
+  vault-verify:
+    name: verify static vault broker
     needs: [release_on_main]
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag != ''
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    uses: ./.github/workflows/player-one-vault-build.yml
-    secrets: inherit
-
-  build-and-push:
-    needs: [release_on_main, player_one_vault]
-    # Runs after the vault build, or without it when it was skipped (a verify
-    # build); never after a failed one.
-    if: ${{ !cancelled() && needs.release_on_main.result == 'success' && (needs.player_one_vault.result == 'success' || needs.player_one_vault.result == 'skipped') }}
-    # Docker builds on the build box's KVM slot (runner-host); the push uses
-    # only this job's GITHUB_TOKEN, which ends with the job (Frank, 27 Nov 2026:
-    # Linux builds off GitHub-hosted runners). A dispatch with runner: hosted
-    # builds on GitHub's ubuntu-24.04 instead, for when the box cannot (v4.0.41's
-    # build ran the then 5 GB guest out of memory, 28 Nov 2026; the box's docker
-    # guest is sized in box.conf since). Tag pushes stay on the box.
-    # On our build box: if this workflow ever gains a pull_request trigger, this job needs the own-branch guard (if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository).
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
-    permissions:
-      contents: read
-      packages: write
-    env:
-      # A dispatch with no tag builds and verifies the image and publishes
-      # nothing: no image tag, no build cache written, no vault-bin.
-      PUBLISH: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.tag != '' }}
-
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # A dispatch builds what it names (ref, else the tag), not the tip of
-          # the branch it was dispatched on; a tag push builds its own commit.
-          ref: ${{ github.event.inputs.ref || github.event.inputs.tag || github.sha }}
-          # A verify build finds the vault-bin tag from services/vault's last
-          # commit, so it needs the history (commits and trees only).
-          fetch-depth: ${{ env.PUBLISH == 'true' && 1 || 0 }}
-          filter: ${{ env.PUBLISH != 'true' && 'blob:none' || '' }}
+          ref: ${{ needs.release_on_main.outputs.sha }}
+          persist-credentials: false
 
-      # The commit actually checked out, for the image's BUILD_COMMIT.
-      - name: Resolve the built commit
-        id: commit
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: services/vault/go.mod
 
-      # The vault-bin image the gateway copies its broker from: the one the
-      # vault build just published, or, for a verify build, the one published
-      # for the built commit's services/vault (the same immutable tag the vault
-      # build gives it: that path's last commit, 12 characters).
-      - name: Resolve the vault-bin tag
-        id: vault
-        env:
-          PUBLISHED: ${{ needs.player_one_vault.outputs.image_tag }}
+      - name: Verify locked modules
+        working-directory: services/vault
         run: |
-          if [[ "$PUBLISH" == true ]]; then
-            TAG="$PUBLISHED"
-          else
-            SOURCE_SHA="$(git log -1 --format=%H HEAD -- services/vault)"
-            TAG="${SOURCE_SHA::12}"
-          fi
-          [[ -n "$TAG" ]] || { echo 'no vault-bin tag' >&2; exit 1; }
-          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+          go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+          test -z "$(git status --porcelain -- go.mod go.sum)"
 
-      # The merged gateway build (runtime compiled from source) needs more
-      # disk than the standard runner's ~14 GB free. Drop preinstalled
-      # toolchains we never use (~30 GB reclaimed).
-      # Hosted runners only. On the build box the job is a fresh KVM guest whose
-      # Docker is its own, but nothing on our runners should prune or delete
-      # outside its work tree, and the guest has room.
+      - name: Unit tests and vet
+        working-directory: services/vault
+        run: |
+          go vet ./...
+          go test -mod=readonly ./...
+
+      - name: Vulnerability scan
+        working-directory: services/vault
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          govulncheck ./...
+
+      - name: Licence review
+        working-directory: services/vault
+        run: |
+          go install github.com/google/go-licenses@v1.6.0
+          # The --ignore argument is the Go module path declared in services/vault/go.mod.
+          go-licenses check ./... \
+            --ignore github.com/1p-dev/1p/services/vault \
+            --allowed_licenses=Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,MIT,MPL-2.0
+
+  build-amd64:
+    name: build gateway (linux/amd64)
+    needs: [release_on_main, vault-verify]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.release_on_main.outputs.sha }}
+          persist-credentials: false
+
       - name: Free runner disk space
-        if: runner.environment == 'github-hosted'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /opt/hostedtoolcache/CodeQL /usr/local/.ghcup /usr/share/swift
@@ -119,66 +223,191 @@ jobs:
           df -h /
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      # Also for a verify build: it pulls the private vault-bin image and reads
-      # the build cache. It pushes nothing then (push and cache-to are off).
       - name: Log in to Container Registry
-        uses: docker/login-action@v3
+        if: needs.release_on_main.outputs.publish == 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Resolve version tag
-        id: version
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
+      - name: Build and push linux/amd64 image by digest
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          outputs: ${{ needs.release_on_main.outputs.publish == 'true' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, needs.release_on_main.outputs.image_name) || 'type=cacheonly' }}
+          labels: |
+            org.opencontainers.image.revision=${{ needs.release_on_main.outputs.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          build-args: |
+            BUILD_VERSION=${{ needs.release_on_main.outputs.version }}
+            BUILD_COMMIT=${{ needs.release_on_main.outputs.sha }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}:buildcache-amd64
+          cache-to: ${{ needs.release_on_main.outputs.publish == 'true' && format('type=registry,ref={0}/{1}:buildcache-amd64,mode=max,compression=zstd,ignore-error=true', env.REGISTRY, needs.release_on_main.outputs.image_name) || '' }}
+
+  build-arm64:
+    name: build gateway (linux/arm64)
+    needs: [release_on_main, vault-verify]
+    runs-on: ubuntu-24.04-arm
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.release_on_main.outputs.sha }}
+          persist-credentials: false
+
+      - name: Free runner disk space
         run: |
-          TAG="$INPUT_TAG"
-          if [[ -z "$TAG" && "$PUBLISH" == true ]]; then
-            TAG="$GITHUB_REF_NAME"
-          fi
-          CLEAN_TAG="${TAG#gateway-}"
-          VERSION="${CLEAN_TAG#v}"
-          case "$CLEAN_TAG" in
-            *-*) STABLE=false ;;
-            *)   STABLE=true ;;
-          esac
-          echo "version=${VERSION:-0.0.0}" >> "$GITHUB_OUTPUT"
-          echo "stable=$STABLE" >> "$GITHUB_OUTPUT"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/.ghcup /usr/share/swift
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to Container Registry
+        if: needs.release_on_main.outputs.publish == 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push linux/arm64 image by digest
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          outputs: ${{ needs.release_on_main.outputs.publish == 'true' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, needs.release_on_main.outputs.image_name) || 'type=cacheonly' }}
+          labels: |
+            org.opencontainers.image.revision=${{ needs.release_on_main.outputs.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          build-args: |
+            BUILD_VERSION=${{ needs.release_on_main.outputs.version }}
+            BUILD_COMMIT=${{ needs.release_on_main.outputs.sha }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}:buildcache-arm64
+          cache-to: ${{ needs.release_on_main.outputs.publish == 'true' && format('type=registry,ref={0}/{1}:buildcache-arm64,mode=max,compression=zstd,ignore-error=true', env.REGISTRY, needs.release_on_main.outputs.image_name) || '' }}
+
+  merge:
+    name: publish multi-arch gateway manifest
+    needs: [release_on_main, build-amd64, build-arm64]
+    if: needs.release_on_main.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata
         id: meta
-        if: env.PUBLISH == 'true'
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # The commit built, not the run's: a dispatch from main that builds
-          # another ref would otherwise label the image with main's tip.
+          images: ${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}
           labels: |
-            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
+            org.opencontainers.image.revision=${{ needs.release_on_main.outputs.sha }}
           tags: |
-            type=semver,pattern={{version}},value=v${{ steps.version.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ steps.version.outputs.version }}
-            type=semver,pattern={{major}},value=v${{ steps.version.outputs.version }}
-            type=raw,value=latest,enable=${{ steps.version.outputs.stable == 'true' }}
+            type=semver,pattern={{version}},value=v${{ needs.release_on_main.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.release_on_main.outputs.version }}
+            type=semver,pattern={{major}},value=v${{ needs.release_on_main.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.release_on_main.outputs.stable == 'true' }}
 
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+      - name: Create multi-arch manifest list
+        id: manifest
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          AMD64_DIGEST: ${{ needs.build-amd64.outputs.digest }}
+          ARM64_DIGEST: ${{ needs.build-arm64.outputs.digest }}
+        run: |
+          set -euo pipefail
+          tag_args=()
+          first_tag=""
+          while IFS= read -r t; do
+            if [ -n "$t" ]; then
+              tag_args+=(-t "$t")
+              if [ -z "$first_tag" ]; then
+                first_tag="$t"
+              fi
+            fi
+          done <<< "$TAGS"
+          docker buildx imagetools create "${tag_args[@]}" \
+            "${IMAGE}@${AMD64_DIGEST}" \
+            "${IMAGE}@${ARM64_DIGEST}"
+          docker buildx imagetools inspect "$first_tag"
+          DIGEST="$(docker buildx imagetools inspect "$first_tag" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      # GitHub attests private-repository artefacts only on Enterprise Cloud;
+      # run provenance attestation once the repository is public.
+      - name: Attest image provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
-          context: .
-          push: ${{ env.PUBLISH == 'true' }}
-          tags: ${{ env.PUBLISH == 'true' && steps.meta.outputs.tags || 'player-one-gateway:verify' }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            BUILD_VERSION=${{ steps.version.outputs.version }}
-            BUILD_COMMIT=${{ steps.commit.outputs.sha }}
-            PLAYER_ONE_VAULT_SHA=${{ steps.vault.outputs.image_tag }}
-          # Registry-backed layer cache: the GHA cache caps at 10GB per repo
-          # (shared across all four workflows) and this build alone exceeds it,
-          # so layers were self-evicting and "warm" builds ran cold.
-          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
-          # A verify build reads the cache but never writes it.
-          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0}/{1}:buildcache,mode=max,compression=zstd,ignore-error=true', env.REGISTRY, env.IMAGE_NAME) || '' }}
-          platforms: linux/amd64
+          subject-name: ${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
+          push-to-registry: true
+
+  # Attach deploy/install.sh as the exact `install.sh` asset on every full
+  # release so https://1p.dev/install (302 to releases/latest/download/install.sh)
+  # resolves to the latest full release. Skips v0.0.0-* test tags, pre-releases
+  # (anything with `-`), component-only gateway-v* tags, and manual dispatches.
+  publish-release-asset:
+    name: upload install.sh release asset
+    needs: [release_on_main, merge]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref_name, 'v0.0.0-') && !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.release_on_main.outputs.sha }}
+          persist-credentials: false
+
+      - name: Upload install.sh release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -f deploy/install.sh ]; then
+            echo "::error::deploy/install.sh is missing at ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          cp deploy/install.sh install.sh
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" install.sh --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" install.sh --repo "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --generate-notes
+          fi
