@@ -146,6 +146,9 @@ describe("sidebar gateway handlers", () => {
       { allProjects: 1 },
       { allProjectFolders: "true" },
       { includeFolderStats: null },
+      { includePinned: "true" },
+      { includePinned: 1 },
+      { includePinned: null },
       { excludeAgentIds: [""] },
       { excludeSessionKeyContains: [7] },
       { allowSessionKeyContains: null },
@@ -163,5 +166,60 @@ describe("sidebar gateway handlers", () => {
         },
       });
     }
+  });
+
+  it("includes pinned chats only when includePinned is explicitly true", async () => {
+    importChats([
+      {
+        sessionKey: "agent:main:aa:pinned",
+        sessionId: "pinned-id",
+        agentId: "main",
+        title: "Pinned",
+        isPinned: true,
+        messageCount: 2,
+        lastTextAt: "2026-07-29T13:00:00.000Z",
+        createdAt: "2026-07-29T13:00:00.000Z",
+        updatedAt: "2026-07-29T13:00:00.000Z",
+      },
+      {
+        sessionKey: "agent:main:aa:regular",
+        sessionId: "regular-id",
+        agentId: "main",
+        title: "Regular",
+        isPinned: false,
+        messageCount: 2,
+        lastTextAt: "2026-07-29T12:00:00.000Z",
+        createdAt: "2026-07-29T12:00:00.000Z",
+        updatedAt: "2026-07-29T12:00:00.000Z",
+      },
+    ]);
+
+    expect(
+      await call({
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+      }),
+    ).toMatchObject({
+      ok: true,
+      payload: {
+        sessions: [{ sessionKey: "agent:main:aa:regular", isPinned: false }],
+      },
+    });
+
+    expect(
+      await call({
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        includePinned: true,
+      }),
+    ).toMatchObject({
+      ok: true,
+      payload: {
+        sessions: [
+          { sessionKey: "agent:main:aa:pinned", isPinned: true },
+          { sessionKey: "agent:main:aa:regular", isPinned: false },
+        ],
+      },
+    });
   });
 });

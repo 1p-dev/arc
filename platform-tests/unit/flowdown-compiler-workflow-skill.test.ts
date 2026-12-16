@@ -136,7 +136,7 @@ describe("Flowdown compiler workflow skills", () => {
     ] as const;
 
     for (const [name, sender] of examples) {
-      const manifest = JSON.parse(readSkill(`flowdown/runtime/js/lib/examples/${name}/manifest.json`));
+      const manifest = JSON.parse(readSkill(`runtime/assets/flowdown/runtime/js/lib/examples/${name}/manifest.json`));
       const subscription = manifest.triggerSubscriptions[0];
       expect(subscription).toMatchObject({
         eventType: "channel.message",
@@ -152,7 +152,7 @@ describe("Flowdown compiler workflow skills", () => {
     }
 
     const slackManifest = JSON.parse(
-      readSkill("flowdown/runtime/js/lib/examples/cli-inspect/manifest.json"),
+      readSkill("runtime/assets/flowdown/runtime/js/lib/examples/cli-inspect/manifest.json"),
     );
     expect(slackManifest.triggerSubscriptions[0]).toMatchObject({
       eventType: "channel.message",
@@ -181,10 +181,10 @@ describe("Flowdown compiler workflow skills", () => {
 
     for (const name of examples) {
       const bindings = JSON.parse(
-        readSkill(`flowdown/runtime/js/lib/examples/${name}/bindings.json`),
+        readSkill(`runtime/assets/flowdown/runtime/js/lib/examples/${name}/bindings.json`),
       );
       const schema = JSON.parse(
-        readSkill(`flowdown/runtime/js/lib/examples/${name}/bindings.schema.json`),
+        readSkill(`runtime/assets/flowdown/runtime/js/lib/examples/${name}/bindings.schema.json`),
       );
       expect(bindings.reasoningAgentId).toBe("");
       expect(schema.properties.reasoningAgentId.default).toBe("");
@@ -192,13 +192,13 @@ describe("Flowdown compiler workflow skills", () => {
 
     for (const name of examples.filter((name) => name !== "message-triage")) {
       const smokeBindings = JSON.parse(
-        readSkill(`flowdown/runtime/js/lib/examples/${name}/bindings.smoke.json`),
+        readSkill(`runtime/assets/flowdown/runtime/js/lib/examples/${name}/bindings.smoke.json`),
       );
       expect(smokeBindings.reasoningAgentId).toBe("");
     }
 
     const raceBindings = JSON.parse(
-      readSkill("flowdown/runtime/js/lib/examples/race-asks/bindings.json"),
+      readSkill("runtime/assets/flowdown/runtime/js/lib/examples/race-asks/bindings.json"),
     );
     expect(raceBindings.triageAgentId).toBe("");
   });

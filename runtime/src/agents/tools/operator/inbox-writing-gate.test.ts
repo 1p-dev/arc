@@ -70,7 +70,7 @@ function makeTool(
 ) {
   const sessionKey = opts.sessionKey ?? CHAT;
   const agentId = opts.agentId ?? "main";
-  return createQuestionsTool(agentId, sessionKey, { agentId, sessionKey }, async () => ({ ok: true }), {
+  return createQuestionsTool(agentId, sessionKey, { agentId, sessionKey }, async () => ({ ok: true }), undefined, {
     runId: opts.runId ?? "run-1",
     readSkillWindow: opts.row ?? (() => undefined),
   });

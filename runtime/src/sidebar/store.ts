@@ -87,6 +87,13 @@ export type SidebarChatListOptions = {
    * ordered by `session_operator_last.last_at DESC, session_key ASC`.
    */
   participatedByOperatorId?: string;
+  /**
+   * Opt-in: include pinned chats in the unfiled Recent page (`folder: null`),
+   * including pinned chats that still carry a stale folder assignment (Pinned
+   * wins over folder placement). Folder pages, `folderStats`, and
+   * `prefetchFolders` continue to exclude pinned chats. Off by default.
+   */
+  includePinned?: boolean;
   limit?: number;
   cursor?: SidebarChatCursor;
   includeFolderStats?: boolean;
@@ -242,7 +249,11 @@ function folderCteValues(options: SidebarChatListOptions): SQLInputValue[] {
  */
 const CHAT_SORT_AT = "COALESCE(chat.lastTextAt, chat.updatedAt)";
 
-function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: boolean): QueryParts {
+function commonQueryParts(
+  options: SidebarChatListOptions,
+  includeUnreadFilter: boolean,
+  includePinned = false,
+): QueryParts {
   const conditions = [
     "chat.deletedAt IS NULL",
     `NOT EXISTS (
@@ -253,7 +264,7 @@ function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: 
          AND trash.snapshotVersion = 1
          AND json_extract(trash.snapshotJson, '$.currentSessionId') = chat.sessionId
     )`,
-    "chat.isPinned = 0",
+    ...(includePinned ? [] : ["chat.isPinned = 0"]),
     "chat.isArchived = 0",
     "chat.messageCount >= 1",
   ];
@@ -495,7 +506,8 @@ export function listSidebarChats(
       ? undefined
       : requiredText(options.participatedByOperatorId, "sidebar_operator_id_required");
   const normalizedOptions = { ...options, projectId, folder, participatedByOperatorId };
-  const query = commonQueryParts(normalizedOptions, true);
+  const includePinnedInRecent = folder === null && options.includePinned === true;
+  const query = commonQueryParts(normalizedOptions, true, includePinnedInRecent);
 
   const sortExpr = participatedByOperatorId ? "participation.last_at" : CHAT_SORT_AT;
   const sortKeyExpr = participatedByOperatorId ? "participation.session_key" : "chat.sessionKey";
@@ -538,7 +550,11 @@ export function listSidebarChats(
            ON assigned_folder.project_id = assignment.project_id
           AND assigned_folder.folder_id = assignment.folder_id`;
     }
-    query.conditions.push("assigned_folder.folder_id IS NULL");
+    query.conditions.push(
+      includePinnedInRecent
+        ? "(assigned_folder.folder_id IS NULL OR chat.isPinned = 1)"
+        : "assigned_folder.folder_id IS NULL",
+    );
   } else {
     if (participatedByOperatorId) {
       source = `chat_folder_assignments assignment

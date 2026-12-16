@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { parentLineageOf } from "../../cron/scheduled-lineage.js";
+import { CRON_SESSION_INPUT_SET_BY, type CronSessionInputSetBy, resolveTimerSetBy } from "../../cron/types.js";
 import { originToRecord } from "../../sessions/message-origin.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
@@ -46,7 +47,7 @@ const TimerToolSchema = Type.Object(
         minLength: 1,
         maxLength: MAX_UI_MESSAGE_CHARS,
         description:
-          'Short status shown to the user as a thin system notice strip in this chat when the timer fires. It is NOT a chat reply and nobody reads it as one: anything the user is waiting to see must be said in the callback turn. Required for action:"set".',
+          'Short status label shown in this chat when the timer fires (a thin system notice strip when set_by:"person", or inside the collapsed turn detail when set_by:"agent"). It is NOT a chat reply and nobody reads it as one: anything the user is waiting to see must be said in the callback turn. Required for action:"set".',
       }),
     ),
     delay_seconds: Type.Optional(
@@ -63,6 +64,10 @@ const TimerToolSchema = Type.Object(
           'Total callbacks including the first. Defaults to 1; maximum 10. For polling that should stop when a condition becomes terminal, keep this at 1 and schedule another one-shot callback only after confirming the condition is still pending, or cancel a repeating timer with action:"cancel" once it is done.',
       }),
     ),
+    set_by: optionalStringEnum(CRON_SESSION_INPUT_SET_BY, {
+      description:
+        'Who asked for this timer: "agent" (default) for your own check-back or polling timer; "person" only when the person asked for this reminder in their message. Used with action:"set".',
+    }),
     timer_id: Type.Optional(
       Type.String({
         description: 'Timer id, as returned by action:"set" (timerId) or action:"list". Required for action:"cancel".',
@@ -94,7 +99,7 @@ type TimerCronJob = {
   name?: string;
   sessionKey?: string;
   schedule?: { kind?: string; everyMs?: number };
-  payload?: { kind?: string; maxRuns?: number };
+  payload?: { kind?: string; maxRuns?: number; setBy?: CronSessionInputSetBy };
   state?: {
     nextRunAtMs?: number;
     completedRuns?: number;
@@ -156,6 +161,7 @@ function describeTimer(job: TimerCronJob) {
       typeof job.state?.nextRunAtMs === "number" ? new Date(job.state.nextRunAtMs).toISOString() : undefined,
     completedCallbacks: job.state?.completedRuns ?? 0,
     repeatCount: job.payload?.maxRuns,
+    setBy: resolveTimerSetBy(job.payload?.setBy),
     ...(typeof everyMs === "number" ? { intervalSeconds: everyMs / 1_000 } : {}),
   };
 }
@@ -173,7 +179,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
     label: "Timer",
     name: "timer",
     description:
-      'Schedule a quick reminder or callback into this current chat only, and manage those timers. Use it to revisit a background command, process or external condition that will not emit its own completion event. To say a sequence with pauses (count, countdown, staged report), set ONE timer with repeat_count and reply with the next item in each callback turn; do not put the items in ui_message and answer NO_REPLY, the strip is not the reply. Never poll jobs, tasks, workers, delegated agents or Flowdown builds: their lifecycle events or team chat messages wake the session. Actions: "set" (default) schedules a callback; "list" returns this chat\'s pending timers; "cancel" removes one by timer_id before its remaining callbacks fire (one-shot or repeating). Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending, or cancel a repeating timer once its condition is met instead of letting it run out its count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session. A callback set from a channel (Telegram, say) answers on that channel as well as here. A command a callback starts that outlives its turn comes back as an "Exec completed" event: that is the callback\'s own work, not an auto-message, and the report is delivered then, never answered with NO_REPLY.',
+      'Schedule a quick reminder or callback into this current chat only, and manage those timers. Use it to revisit a background command, process or external condition that will not emit its own completion event. To say a sequence with pauses (count, countdown, staged report), set ONE timer with repeat_count and reply with the next item in each callback turn; do not put the items in ui_message and answer NO_REPLY, the strip is not the reply. Never poll jobs, tasks, workers, delegated agents or Flowdown builds: their lifecycle events or team chat messages wake the session. Actions: "set" (default) schedules a callback; "list" returns this chat\'s pending timers; "cancel" removes one by timer_id before its remaining callbacks fire (one-shot or repeating). Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending, or cancel a repeating timer once its condition is met instead of letting it run out its count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. set_by defaults to "agent" for your own check-backs and polling; pass set_by:"person" only when the person asked for this reminder. Use Scheduled Tasks for absolute dates, cron expressions or another session. A callback set from a channel (Telegram, say) answers on that channel as well as here. A command a callback starts that outlives its turn comes back as an "Exec completed" event: that is the callback\'s own work, not an auto-message, and the report is delivered then, never answered with NO_REPLY.',
     parameters: TimerToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -284,6 +290,12 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
       if (!Number.isInteger(repeatCountValue) || repeatCountValue < 1 || repeatCountValue > MAX_REPEAT_COUNT) {
         throw new ToolInputError(`repeat_count must be an integer from 1 to ${MAX_REPEAT_COUNT}`);
       }
+      const setByRaw = readStringParam(params, "set_by") ?? "agent";
+      const normalizedSetBy = setByRaw.toLowerCase();
+      if (!(CRON_SESSION_INPUT_SET_BY as readonly string[]).includes(normalizedSetBy)) {
+        throw new ToolInputError(`Unknown set_by: ${setByRaw}. Expected "agent" or "person".`);
+      }
+      const setBy = normalizedSetBy as CronSessionInputSetBy;
       const currentTime = nowMs();
       const delayMs = Math.round(delaySeconds * 1_000);
       if (!Number.isSafeInteger(delayMs) || delayMs < 2_000) {
@@ -350,6 +362,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
             systemMessage,
             uiMessage,
             maxRuns: repeatCountValue,
+            setBy,
             ...(route ? { route } : {}),
             // Each callback's turn carries the origin of the turn setting it;
             // one with none is outside.
@@ -363,6 +376,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
       return jsonResult({
         status: "scheduled",
         timerId: created.id,
+        setBy,
         recipient: route ? `this chat and ${route.channel}` : "this chat",
         firstCallbackAt: new Date(created.state?.nextRunAtMs ?? firstRunAtMs).toISOString(),
         repeatCount: repeatCountValue,

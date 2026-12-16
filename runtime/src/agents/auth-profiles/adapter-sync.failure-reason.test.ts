@@ -1,4 +1,4 @@
-// T-1209 (Example Org, 9 Dec 2026): a router whose management API could not be read synced no accounts, and the card
+// T-1209 (Acme Family, 9 Dec 2026): a router whose management API could not be read synced no accounts, and the card
 // said only "0 synced accounts". The sync now records why, and `routers.panel.status` reports it:
 // - a sign-in proxy in front of the management API (302 to Pocket ID, or an HTML page) -> redirect_to_signin;
 // - the router refusing the key (401 `{"error":"invalid management key"}`) -> key_refused, then nothing more is sent

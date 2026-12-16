@@ -66,6 +66,10 @@ export type CompactionSafeguardRuntimeValue = {
    * with the move written on the row (account placement, part 6; Frank, 25 Nov 2026).
    */
   authProfileId?: string;
+  /** Active account pool id fencing compaction account rotation and fallback lookup. */
+  poolId?: string;
+  /** Hard payer-affinity allowlist intersected with the active pool during compaction rotation. */
+  allowedProfileIds?: readonly string[];
   /**
    * The session and run this compaction belongs to.
    *

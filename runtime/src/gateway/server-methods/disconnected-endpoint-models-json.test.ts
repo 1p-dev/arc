@@ -60,7 +60,8 @@ vi.mock("../../infra/provider-usage.load.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../infra/provider-usage.load.js")>()),
   peekProviderUsageSnapshots: () => [],
 }));
-vi.mock("../../channels/plugins/index.js", () => ({
+vi.mock("../../channels/plugins/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../channels/plugins/index.js")>()),
   listChannelPlugins: () => [],
 }));
 vi.mock("../../plugins/loader.js", async () => {

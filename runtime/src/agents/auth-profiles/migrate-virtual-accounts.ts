@@ -57,6 +57,7 @@ import {
   writeVirtualAccountSavedChoicesMarker,
 } from "../routing/migration-redirects.js";
 import {
+  listAccountPools,
   readDefaultAccountPool,
   rewriteProfilesInAccountPools,
   rewriteStrategyModelsInAccountPools,
@@ -1392,10 +1393,13 @@ async function runMigrationOnce(opts: MigrateVirtualAccountsOptions): Promise<Vi
     existingModelRedirects: ReadonlyMap<string, string>;
     tightenBareV1Refs?: boolean;
   }): Promise<{ ok: boolean; plan: MigratedModelRefPlan }> => {
+    const allPools = listAccountPools();
+    const pooledProfileIds = allPools.length > 0 ? new Set(allPools.flatMap((pool) => pool.accountOrder)) : undefined;
     const defaultPoolOrder = readDefaultAccountPool()?.accountOrder;
     const plan = buildMigratedModelRefPlan({
       store: params.store,
       defaultPoolAccountOrder: defaultPoolOrder,
+      ...(pooledProfileIds ? { pooledProfileIds } : {}),
       existingModelRefs: params.existingModelRedirects,
       ...(params.tightenBareV1Refs ? { tightenBareV1Refs: true } : {}),
     });

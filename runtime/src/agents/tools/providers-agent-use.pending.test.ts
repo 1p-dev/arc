@@ -13,6 +13,7 @@ vi.mock("../../logging/subsystem.js", () => {
 const { clearTakeOnCardsForTest } = await import("./policy/take-on-card.js");
 const { executeAgentUse } = await import("./providers-agent-use.js");
 
+const OFF_ROW = { allowed: false, by: "operator", at: "2026-12-01T09:00:00.000Z" };
 const STORE: AuthProfileStore = {
   version: 1,
   profiles: {
@@ -24,6 +25,7 @@ const STORE: AuthProfileStore = {
       statusAt: 1,
     },
   },
+  agentUse: { "google-antigravity:node-1": OFF_ROW },
 };
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 const ON = { action: "agent_use", profileId: "google-antigravity:node-1", allowed: true };
@@ -67,7 +69,7 @@ describe("providers agent_use on, without holding the turn", () => {
       profileId: "google-antigravity:node-1",
       allowed: true,
       by: "agent:main:main: approved by the operator on the card",
-      asAsked: { allowed: false, row: null },
+      asAsked: { allowed: false, row: OFF_ROW },
     });
     expect(r.notes).toEqual([{ text: expect.stringMatching(/turned on/i), event: "completed" }]);
   });

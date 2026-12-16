@@ -51,7 +51,12 @@ function readEmailChannelConfig(cfg: unknown): EmailChannelConfig {
 }
 
 export function registerEmailGatewayMethods(api: PlayerOnePluginApi): void {
-  api.registerGatewayMethod("channels.email.filters.test", async ({ params, respond }) => {
+  api.registerGatewayMethod("channels.email.filters.test", async ({ params, respond, client }) => {
+    const scopes = client?.connect?.scopes;
+    if (!Array.isArray(scopes) || !scopes.includes("operator.admin")) {
+      respond(false, { error: "missing scope: operator.admin" });
+      return;
+    }
     try {
       const input = params ?? {};
       const cfg = await api.runtime.config.loadConfig();

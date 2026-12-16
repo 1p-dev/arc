@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { onAgentEvent, type AgentEventPayload } from "../../infra/agent-events.js";
 import type { LaneQueuedInfo } from "../../process/command-queue.js";
+import { readHeldRunTurnOrigin, reportTurnFor, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { isSessionRunQueued, readQueuedRun, resetQueuedRunsForTest } from "./queued-runs.js";
 import { makeAttemptResult } from "./run.overflow-compaction.fixture.js";
 import {
@@ -218,5 +219,81 @@ describe("runEmbeddedPiAgent queued in a lane", () => {
     await runEmbeddedPiAgent(overflowBaseRunParams);
 
     expect(queuedEvents()).toEqual([]);
+  });
+
+  it("holds turn origin under the session lane so a queued turn cannot overwrite an active turn's origin", async () => {
+    resetRunTurnOriginsForTest();
+    const sharedSessionKey = "agent:main:shared-origin-test";
+    let sessionChain = Promise.resolve();
+    let sessionLaneCalls = 0;
+    let resolveSecondQueued!: () => void;
+    const secondRunEnqueuedOnSessionLane = new Promise<void>((resolve) => {
+      resolveSecondQueued = resolve;
+    });
+    mockedEnqueueCommandInLane.mockImplementation((lane: string, task: () => unknown) => {
+      if (lane === "session-lane") {
+        sessionLaneCalls += 1;
+        if (sessionLaneCalls === 2) {
+          resolveSecondQueued();
+        }
+        const next = sessionChain.then(() => task());
+        sessionChain = next.then(
+          () => undefined,
+          () => undefined,
+        );
+        return next;
+      }
+      return task();
+    });
+
+    let releaseFirstAttempt!: () => void;
+    const firstAttemptEntered = new Promise<void>((resolve) => {
+      mockedRunEmbeddedAttempt.mockImplementationOnce(async () => {
+        resolve();
+        await new Promise<void>((done) => {
+          releaseFirstAttempt = done;
+        });
+        return makeAttemptResult();
+      });
+    });
+
+    let secondOriginWhileRunning: string | undefined;
+    mockedRunEmbeddedAttempt.mockImplementationOnce(async () => {
+      secondOriginWhileRunning = reportTurnFor({ sessionKey: sharedSessionKey }).origin;
+      return makeAttemptResult();
+    });
+
+    const firstRun = runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      runId: "run-outside-active",
+      sessionKey: sharedSessionKey,
+      messageChannel: "telegram",
+      inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
+      senderIsOwner: false,
+      ownerAuthoritySource: "none",
+    });
+    await firstAttemptEntered;
+    expect(readHeldRunTurnOrigin("run-outside-active")?.origin).toBe("contact");
+    expect(reportTurnFor({ sessionKey: sharedSessionKey }).origin).toBe("contact");
+
+    // Enqueue an operator turn behind the active outside turn on the same session lane.
+    const secondRun = runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      runId: "run-operator-queued",
+      sessionKey: sharedSessionKey,
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+    });
+    await secondRunEnqueuedOnSessionLane;
+
+    // While the outside turn still holds the session lane, the queued operator turn
+    // has not held its origin or overwritten latestRunOfSession.
+    expect(readHeldRunTurnOrigin("run-operator-queued")).toBeUndefined();
+    expect(reportTurnFor({ sessionKey: sharedSessionKey }).origin).toBe("contact");
+
+    releaseFirstAttempt();
+    await Promise.all([firstRun, secondRun]);
+    expect(secondOriginWhileRunning).toBe("operator");
+    resetRunTurnOriginsForTest();
   });
 });

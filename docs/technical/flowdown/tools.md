@@ -11,7 +11,7 @@ Setting a flow up is a conversation. The assistant drives the same tools and run
 | Agent tools (`flow_*`, `flowdown_*`, `list_flows`) | an agent in a session, subject to tool policy | `runtime/src/agents/tools/flowdown/` and `runtime/src/gateway/player-one-registrations/runtime/` |
 | Management methods (`flow.build`, `flow.runs.*`, `flow.providers.*`, `flow.events.*`, `flow.providerState.*`, `flowdown.*`) | the build chat, the compile job, the web UI and tests | `runtime/src/gateway/player-one-registrations/` and `runtime/src/flowdown/rpc.ts` |
 | Runtime verbs (`flow.runtime.*`, `webhook.*`) | a running artefact, through the SDK, the CLI or the method directly | `runtime/src/gateway/player-one-registrations/runtime/` and `runtime/src/gateway/player-one-registrations/webhooks/` |
-| The `flowdown` CLI | an artefact in any language, plus four local-only commands safe from any shell | `flowdown/runtime/cli/flowdown.mjs` |
+| The `flowdown` CLI | an artefact in any language, plus four local-only commands safe from any shell | `runtime/assets/flowdown/runtime/cli/flowdown.mjs` |
 
 The `flowdown-tools` skill draws the line, and the code holds it. Management methods are not for artefacts: an artefact never calls `flow.build` or `flow.providers.setState`, and never writes the contacts directory. It reads contacts through `flow.runtime.contacts.*` and asks a person for anything else, because contacts writes go through one agent tool, `contacts_manage`. Runtime verbs are not for agents either: an agent does not call a verb on someone else's run, it reports into one with `flow_response`.
 
@@ -189,7 +189,7 @@ The bridge answers 404 for an unknown method, 403 for a method or agent the gran
 
 ### The verbs
 
-The SDK is `flowdown/runtime/js/flowdown-runtime.mjs`, imported as the bare specifier `flowdown-runtime`. The build copies it into the flow's `node_modules/flowdown-runtime` rather than linking a shared one, so an accepted build keeps running against exactly the runtime it was smoke-tested with until the flow is recompiled. The SDK's own method names are camel case; the snake case names are aliases so a template reads the same in any language. Both forms work.
+The SDK is `runtime/assets/flowdown/runtime/js/flowdown-runtime.mjs`, imported as the bare specifier `flowdown-runtime`. The build copies it into the flow's `node_modules/flowdown-runtime` rather than linking a shared one, so an accepted build keeps running against exactly the runtime it was smoke-tested with until the flow is recompiled. The SDK's own method names are camel case; the snake case names are aliases so a template reads the same in any language. Both forms work.
 
 | SDK | CLI | Runtime method | What it does |
 | --- | --- | --- | --- |
@@ -233,7 +233,7 @@ Resume delivery is at least once, so an artefact must be idempotent about the ev
 
 ## The flowdown CLI
 
-`flowdown/runtime/cli/flowdown.mjs` is the language-neutral form of the same verbs, for an artefact that is not JavaScript and for debugging one that is. No package manifest installs it as a command on the path. The runtime sets `FLOWDOWN_CLI_PATH` on every spawn and falls back to an ordered ladder of candidate locations when the variable is unset or points at nothing, so an artefact should invoke `node $FLOWDOWN_CLI_PATH`. Success goes to stdout as JSON; diagnostics and errors go to stderr.
+`runtime/assets/flowdown/runtime/cli/flowdown.mjs` is the language-neutral form of the same verbs, for an artefact that is not JavaScript and for debugging one that is. No package manifest installs it as a command on the path. The runtime sets `FLOWDOWN_CLI_PATH` on every spawn and falls back to an ordered ladder of candidate locations when the variable is unset or points at nothing, so an artefact should invoke `node $FLOWDOWN_CLI_PATH`. Success goes to stdout as JSON; diagnostics and errors go to stderr.
 
 `flowdown commands` prints the catalogue. Four commands need no runtime at all and are safe from any developer shell or an agent's `exec`.
 
@@ -261,15 +261,15 @@ The CLI has its own exit codes, separate from the artefact exit contract above.
 
 ## Repository scripts
 
-Three scripts under `flowdown/` run the same libraries outside a running installation, for development. They are run with `npx tsx`, not installed.
+Three scripts under `runtime/assets/flowdown/` run the same libraries outside a running installation, for development. They are run with `npx tsx`, not installed.
 
 | Script | What it does |
 | --- | --- |
-| `flowdown/lint.ts` | The linter as a standalone command over a file or a directory. `--structural-only` skips the semantic pass, `--json`, `--quiet` and `--fix` shape the output, `--flows-dir` sets where `RUN FLOW` references resolve, and `--gateway-url` points the semantic pass at a running installation. |
-| `flowdown/check-capabilities.ts` | Verify a flow's required tools, skills and channels against a supplied `--available` list. `--json` for machine output. |
-| `flowdown/dump-visual-graph.ts` | Print the visualiser's graph decomposition for a flow as text or `--json`. A development aid; the UI builds its own graph. |
+| `runtime/assets/flowdown/lint.ts` | The linter as a standalone command over a file or a directory. `--structural-only` skips the semantic pass, `--json`, `--quiet` and `--fix` shape the output, `--flows-dir` sets where `RUN FLOW` references resolve, and `--gateway-url` points the semantic pass at a running installation. |
+| `runtime/assets/flowdown/check-capabilities.ts` | Verify a flow's required tools, skills and channels against a supplied `--available` list. `--json` for machine output. |
+| `runtime/assets/flowdown/dump-visual-graph.ts` | Print the visualiser's graph decomposition for a flow as text or `--json`. A development aid; the UI builds its own graph. |
 
-`flowdown/runtime/lib/lint-entry.ts` is the bundle entry point that exposes `parseFlow`, `runPass1` and `formatJSON` for the `flowdown lint` command, so linting works in an authoring context with no runtime.
+`runtime/assets/flowdown/runtime/lib/lint-entry.ts` is the bundle entry point that exposes `parseFlow`, `runPass1` and `formatJSON` for the `flowdown lint` command, so linting works in an authoring context with no runtime.
 
 ## Related
 

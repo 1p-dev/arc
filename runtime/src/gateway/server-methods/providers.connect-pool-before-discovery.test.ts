@@ -1,4 +1,4 @@
-// T-1209 (Example Org, 9 Dec 2026): a key connected through `providers.connect` on an install with account pools was not
+// T-1209 (Acme Family, 9 Dec 2026): a key connected through `providers.connect` on an install with account pools was not
 // in any pool when the connect's own discovery read its key. The key lookup reads the Default Pool's list, so it found
 // no account, threw `Vault-backed credentials for provider "cliproxy" are unavailable.`, asked the router with no key,
 // took a 401 and backed off for minutes. The connect now places the new account in its pool before that discovery.

@@ -19,7 +19,9 @@ export interface AccountStatusBadgeInput {
   operatorDisabled?: { until: number | null; note?: string } | null;
   /** The provider extension backing this stored account is not installed (Slice 6D). */
   extensionNotInstalled?: boolean;
-  /** Optional operator-facing hint explaining which extension is missing. */
+  /** True when the provider itself has been retired (D-1215), rendering "No longer supported" instead of "Extension not installed". */
+  extensionRetired?: boolean;
+  /** Optional operator-facing hint explaining which extension is missing or retired. */
   missingExtensionHint?: string;
   /** The vendor suspended this account: outranks "Disabled in CLIProxyAPI", which is only how the router reacted. */
   suspendedByProvider?: VendorSuspension | null;
@@ -60,6 +62,7 @@ export function AccountStatusBadge({
   notUsedInArcTitle,
   operatorDisabled,
   extensionNotInstalled,
+  extensionRetired,
   missingExtensionHint,
   suspendedByProvider,
   providerName,
@@ -127,6 +130,24 @@ export function AccountStatusBadge({
         <span className={textClass}>
           {activeDisabled.until === null ? "Off" : `Off until ${formatAvailabilityUntil(activeDisabled.until)}`}
         </span>
+      </span>
+    );
+  }
+
+  if (extensionRetired && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-muted font-medium text-muted-foreground",
+          sizeClass,
+        )}
+        title={
+          missingExtensionHint?.trim() ||
+          "This provider is no longer supported. Remove this account when you are ready."
+        }
+        data-extension-retired={profileId}
+      >
+        <span className={textClass}>No longer supported</span>
       </span>
     );
   }

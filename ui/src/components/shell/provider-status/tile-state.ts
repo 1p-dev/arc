@@ -43,8 +43,8 @@ export type HeaderTileState =
   | { kind: "no-limits"; label?: string }
   /** A subscription whose usage has not been read yet. */
   | { kind: "waiting" }
-  /** A sign-in held on a computer, whose provider shares no usage reading: its plan, when a session named one. */
-  | { kind: "unshared"; plan?: string }
+  /** A sign-in held on a computer whose CLI has not reported quota yet (e.g. agy < 1.5.30 or offline). */
+  | { kind: "not-reported"; plan?: string }
   /** Account has Use in Arc switched off: usage is not read. */
   | { kind: "not-used-in-arc" };
 
@@ -96,7 +96,11 @@ export function headerChipTileState(
   }
   const alert = resolveHeaderProviderAlert(chip, cooled, healthIssue);
   if (alert?.kind === "issue") return { kind: "problem", title: alert.issue.title };
-  if (alert?.kind === "error") return alert.error === "Signed out" ? { kind: "signed-out" } : { kind: "problem", title: "Error" };
+  if (alert?.kind === "error") {
+    if (alert.error === "Signed out") return { kind: "signed-out" };
+    if (alert.error === "Needs verifying") return { kind: "problem", title: "Needs verifying" };
+    return { kind: "problem", title: "Error" };
+  }
   if (alert?.kind === "cooldown" && !isModelScopedCooldown(alert.cooldown)) {
     return { kind: "paused", until: alert.cooldown.until };
   }
@@ -114,7 +118,7 @@ export function headerChipTileState(
     if (window.blocked) {
       return { kind: "blocked", label: window.label, ...(window.retryAt ? { retryAt: window.retryAt } : {}) };
     }
-    if (isCpaKeyBillingUsage(provider)) {
+    if (isCpaKeyBillingUsage(provider) || Boolean(provider.signIn)) {
       return { kind: "meter", percent: window.percent, label: window.label, reads: "left" };
     }
     return window.percent === 0 ? { kind: "idle" } : { kind: "meter", percent: window.percent, label: window.label };
@@ -122,7 +126,7 @@ export function headerChipTileState(
   if (provider.limitsReached === true) {
     return { kind: "blocked", label: "Usage" };
   }
-  if (provider.signIn) return provider.plan ? { kind: "unshared", plan: provider.plan } : { kind: "unshared" };
+  if (provider.signIn) return provider.plan ? { kind: "not-reported", plan: provider.plan } : { kind: "not-reported" };
   if (provider.balance) return { kind: "balance", amount: formatProviderUsageBalance(provider.balance) };
   if (isCpaKeyBillingUsage(provider) && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
     return { kind: "no-limits", label: provider.plan };
@@ -163,8 +167,8 @@ export function tileValueText(state: HeaderTileState): string {
       return state.label ?? "No limits";
     case "waiting":
       return "Not read yet";
-    case "unshared":
-      return state.plan ?? "Signed in";
+    case "not-reported":
+      return "Not reported";
     case "not-used-in-arc":
       return "Not used in Arc";
   }
@@ -185,7 +189,7 @@ export function tileValueIsQuiet(state: HeaderTileState): boolean {
     state.kind === "idle" ||
     state.kind === "no-limits" ||
     state.kind === "waiting" ||
-    state.kind === "unshared" ||
+    state.kind === "not-reported" ||
     state.kind === "not-used-in-arc"
   );
 }
@@ -205,8 +209,8 @@ export function tileStateWords(state: HeaderTileState, now: number): string {
       return `${formatTokenCount(state.count)} tokens in the last 24 hours`;
     case "balance":
       return `${state.amount} balance`;
-    case "unshared":
-      return state.plan ? `plan ${state.plan}, usage not shared` : "usage not shared";
+    case "not-reported":
+      return "not reported";
     case "problem":
       // The runtime's own title, kept as it is written ("API key rejected" must not become "aPI key rejected").
       return state.title;

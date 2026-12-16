@@ -131,7 +131,7 @@ The operator chooses each one, and "no limit" is a real answer. Ask in plain wor
 
 Leave out what they did not ask for. `dailyAllowance`, `turnsPerConversation` and `retentionDays` each take a number or null, and omitting one leaves it off.
 
-Flood protection is always on whatever they choose, and is not something they turn off: a cap on messages a minute, on new conversations an hour and on replies open at once from one network address. Its sizes are in the answer the tool gives you. It tells visitors apart by address, so an installation behind a reverse proxy has to list that proxy in `gateway.trustedProxies`; behind a proxy that is not listed, every visitor shares one bucket.
+Flood protection is always on whatever they choose, and is not something they turn off: a cap on messages a minute, on new conversations an hour and on replies open at once from one network address, and on the same three across the whole link (new conversations counted a minute there), with a deadline on how long one reply streams. Each link's caps and deadline can be changed for that link. Its sizes are in the answer the tool gives you. It tells visitors apart by address, so an installation behind a reverse proxy has to list that proxy in `gateway.trustedProxies`; behind a proxy that is not listed, every visitor shares one bucket.
 
 The link never expires by itself. It ends when somebody closes or rotates it, when the agent is unpublished, or when the agent leaves the jail -- then it suspends itself, and resuming it works again once the agent is back in.
 

@@ -21,10 +21,10 @@
  * account owns.
  */
 
-import { HarnessRequestError } from "./connection.js";
 import { posixHostOver } from "./place/posix.js";
 import type { PlaceHelperHost } from "./place/types.js";
 import { REMOTE_HARNESSES_FOLDER } from "./remote-folder.js";
+import { HarnessRequestError } from "./request-error.js";
 import { REMOTE_ENDPOINT_FOLDER } from "./session-facts.js";
 import type { AcpTransport } from "./transport.js";
 
