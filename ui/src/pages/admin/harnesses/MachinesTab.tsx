@@ -411,12 +411,15 @@ export function MachinesTab({
 
                           <Button
                             type="button"
-                            variant="outline"
+                            variant={signIn.signedIn ? "ghost" : "outline"}
                             size="sm"
                             disabled={isReauthing}
                             data-signin-reauth={signIn.id}
                             onClick={() => void handleReauth(signIn)}
-                            className="h-7 gap-1 px-2 text-xs [@media(pointer:coarse)]:min-h-11"
+                            className={cn(
+                              "h-7 gap-1 px-2 text-xs [@media(pointer:coarse)]:min-h-11",
+                              signIn.signedIn && "text-muted-foreground hover:text-foreground",
+                            )}
                           >
                             <LogIn className="h-3 w-3" aria-hidden="true" />
                             {isReauthing ? "Signing in…" : "Sign in again"}
