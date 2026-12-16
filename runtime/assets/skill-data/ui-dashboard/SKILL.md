@@ -20,7 +20,7 @@ The status cards, each figure a link to the page behind it:
 - **Needs attention**: **Work** waiting on the operator or needing attention (opens the list filtered to Active), and **Accounts** whose sign-in has lapsed (opens Accounts).
 - **System resources**: **CPU**, **Memory** and an overall **State**; it opens System resources.
 
-Warning cards appear only when there is something to say: a provider account signed out (opens Accounts), Engram switched off, in a safety cooldown, safety-locked or unreachable (opens Engram), and Memory sleep, which has **Fix with assistant** (not on a phone) and **Show N affected spaces**, each space linking to its Memory space.
+Warning cards appear only when there is something to say: a provider account signed out (opens Accounts), Engram switched off, in a safety cooldown, safety-locked or unreachable (opens Engram), and Memory sleep, which says in plain words why each Space needs attention (a held-back unsafe note with its choices, an unconfirmed run paused until a deadline, or a failure) and offers **Fix with assistant** (not on a phone), **Resume** for a paused Space, and **Show N affected spaces**, each space linking to its Memory space with **Resume** and **Run now** (or **Re-enable & run** after a permanent fault).
 
 The list follows the persisted scope in the sidebar's project row; **All projects** broadens it to the whole instance.
 
@@ -52,7 +52,7 @@ The list itself only stops two things: an agent's run (the stop button on its ro
 - **Agents at work** -- the `ui-active-agents` skill.
 - **Starting something new, or explaining the difference** -- the `work-router` skill explains how the kinds of automation differ (a one-off background job, a recurring scheduled task, a multi-step flow) and decides which one a request should be.
 
-The Memory sleep card's **Fix with assistant** opens this panel with the affected spaces and a request to use the `heal-engram` skill.
+The Memory sleep card's **Fix with assistant** opens this panel with the affected spaces, why each needs attention (held-back notes, unconfirmed pause deadline or fault), and a request to use the `heal-engram` skill.
 
 ## When nothing is running
 

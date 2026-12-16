@@ -208,6 +208,18 @@ describe("the OpenAI judgement adapter", () => {
     await expect(call(html)).rejects.toMatchObject({ kind: "transient", status: 502, message: "OpenAI: HTTP 502" });
   });
 
+  it("classifies billing text as a billing account failure even on 403 or 429 without a billing code", async () => {
+    for (const [status, code] of [
+      [403, "forbidden"],
+      [429, "rate_limit_exceeded"],
+    ] as const) {
+      await expect(
+        call(answering(status, { error: { code, message: "Please add more credits to continue." } })),
+        `HTTP ${status}`,
+      ).rejects.toMatchObject({ kind: "account", status, billing: true });
+    }
+  });
+
   it("never lets the API key reach an error message, even when the fetch library echoes it", async () => {
     const echoing = vi.fn(async () => {
       throw new TypeError('Headers.append: "Bearer k-secret-key" is an invalid header value.');

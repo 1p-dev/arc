@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createOperatorAskTool } from "../../agents/tools/operator/ask.js";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
 import type { AppConnectionMark } from "../../apps/app-credential.js";
 import { APP_REFUSED_METHODS } from "../../apps/permissions/index.js";
@@ -163,6 +167,10 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
     closePlayerOneDb();
     setOrchestrationDbPathForTests(":memory:");
     setPlayerOneDbPathForTests(":memory:");
+    resetInboxWritingGateForTests();
+    markInboxWritingSkillConfirmedForTests(CHAT_A);
+    markInboxWritingSkillConfirmedForTests(CHAT_SHARED_GROUP);
+    markInboxWritingSkillConfirmedForTests(CHAT_PRETEND);
     setProcessPlayerOneAuthServiceForTest(undefined);
     resetInboxHoldSettingsCache();
     clearOperatorChannelAdapters();
@@ -219,6 +227,7 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
     stopOperatorTimeoutSweep();
     setOperatorPretendOrigin(null);
     resetInboxHoldSettingsCache();
+    resetInboxWritingGateForTests();
     closeOrchestrationDb();
     closePlayerOneDb();
     setOrchestrationDbPathForTests(null);

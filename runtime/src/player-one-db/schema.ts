@@ -322,7 +322,15 @@ const MACHINES_SEAT_LIMIT_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION 
  * boot (D-687ad6f74548). Chained after `machines.seat_limit`, never a literal.
  */
 const COMPOSER_QUEUE_SCHEMA_VERSION = MACHINES_SEAT_LIMIT_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = COMPOSER_QUEUE_SCHEMA_VERSION;
+/**
+ * Optional account-pool binding and model allowlist on scoped API keys:
+ * nullable `pool_id TEXT` and `allowed_models_json TEXT` columns on `api_keys`,
+ * plus a partial index on `pool_id` for per-pool bound-key counts. Additive
+ * columns only; unset/NULL preserves existing key behavior. Chained after
+ * `composer_queue`, never a literal.
+ */
+const API_KEY_POOL_AND_MODELS_SCHEMA_VERSION = COMPOSER_QUEUE_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -724,6 +732,21 @@ function ensureApiKeyContactColumn(db: DatabaseSync): void {
     // null for every key that is not a harness key (planning/player-one-mcp/README.md).
     db.exec("ALTER TABLE api_keys ADD COLUMN contact_id TEXT");
   }
+}
+
+function ensureApiKeyPoolAndModelsColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(api_keys)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "pool_id")) {
+    // Optional account pool id this model key bills exclusively (null = unset, default behavior).
+    db.exec("ALTER TABLE api_keys ADD COLUMN pool_id TEXT");
+  }
+  if (!columns.some((column) => column.name === "allowed_models_json")) {
+    // Optional JSON array of canonical `provider/model` ids this model key may call (null = unrestricted).
+    db.exec(
+      "ALTER TABLE api_keys ADD COLUMN allowed_models_json TEXT CHECK (allowed_models_json IS NULL OR json_valid(allowed_models_json))",
+    );
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS idx_api_keys_pool_id ON api_keys(pool_id) WHERE pool_id IS NOT NULL");
 }
 
 /**
@@ -1523,6 +1546,8 @@ function ensureEngramBaselineMaintenanceColumns(db: DatabaseSync): void {
   );
   ensureColumn("baseline_code", "TEXT");
   ensureColumn("baseline_reason", "TEXT");
+  ensureColumn("held_back_notes_json", "TEXT");
+  ensureColumn("sleep_disabled_by_fault", "INTEGER NOT NULL DEFAULT 0 CHECK (sleep_disabled_by_fault IN (0, 1))");
 }
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
@@ -1944,6 +1969,8 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       ),
       baseline_code TEXT,
       baseline_reason TEXT,
+      held_back_notes_json TEXT,
+      sleep_disabled_by_fault INTEGER NOT NULL DEFAULT 0 CHECK (sleep_disabled_by_fault IN (0, 1)),
       migrated_at       TEXT NOT NULL,
       updated_at        TEXT NOT NULL
     );
@@ -2929,6 +2956,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
     ON instance_transfer_sets(peer_id, purpose_kind, purpose_ref, ref) WHERE ref IS NOT NULL`);
   ensureApiKeyStorePreviewColumn(db);
   ensureApiKeyContactColumn(db);
+  ensureApiKeyPoolAndModelsColumns(db);
   ensureA2aPairingRequesterColumns(db);
   ensureA2aPairingCodeSaltColumn(db);
   ensureA2aPublicationProjectColumn(db);
