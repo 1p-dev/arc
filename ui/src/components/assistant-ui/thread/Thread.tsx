@@ -387,6 +387,11 @@ interface ThreadProps {
   hideVoiceMessage?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
+  /** Hide the composer's model picker, account pool chip and context gauge (an Inbox entry, whose reply runs in the
+   *  entry's own reply session, has none to set). */
+  hideModelControls?: boolean;
+  /** Drawn at the top of the transcript, above the first message, and scrolled with it (an Inbox entry's header). */
+  leading?: ReactNode;
 }
 
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms, or at
@@ -716,6 +721,8 @@ const Thread = ({
   hideSpeakBack,
   hideVoiceMessage,
   hideVoiceCall,
+  hideModelControls,
+  leading,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -1833,6 +1840,7 @@ const Thread = ({
         <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
+        {leading}
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
         {/* After the list, so the rows' own layout effects have run when the hold measures. */}
@@ -1956,7 +1964,7 @@ const Thread = ({
                 <VoiceSetupCard need={voiceSetupNeed} onDone={() => setVoiceSetupNeed(null)} />
               </div>
             )}
-            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
           </div>
         )}
         {/* The strip's place beside the input's right edge, laid over the composer's column (or the read-only note's,
