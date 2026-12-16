@@ -3420,6 +3420,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         const wrappedOutbound = createOutboundTransportStreamWrapper(activeSession.agent.streamFunction, {
           agentDir,
           profileId: params.authProfileId,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
           kind: "chat",
           cfg: params.config,
           onFailureTrace: (trace) => {
