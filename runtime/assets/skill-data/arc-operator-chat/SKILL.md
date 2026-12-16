@@ -41,6 +41,7 @@ When the operator says they are going to sleep or can't be disturbed, switch the
 - **What waits on the operator:** one list, current, with nothing answered left on it.
 - **Memory:** the arc's memory list (the company's or project's spaces, the arc's, each division's), each with what it is for. Pass a new space to the leads it concerns.
 - **The journal:** what you decide and send on. Read it when you need to know where work stands, not to watch it. A lead's stuck wait that the runtime sends up to you (one it was asked to name or close, and didn't) is yours to act on: nudge the lead with exactly what is open, or write down why it may wait. Routine run ends are the leads' own.
+- **The arc's check-up** (`arc-check-up`): a recurring task, which a stop does not pause. When the operator stops the arc, switch it off (`oc_cron` `update`, `enabled: false`) in the same turn, and back on when they resume. What it finds for the operator to decide comes to you, to ask as rule 4 says.
 - **Important:** whenever you make a change to an arc, consider how future agents will read and retrieve it: from the repo, a directive, memory, or a combination.
 
 ## Keeping light
