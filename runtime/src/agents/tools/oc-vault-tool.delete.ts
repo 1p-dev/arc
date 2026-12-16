@@ -32,7 +32,7 @@ import {
  * - only on an owner-flag turn (the inside rule, `resolveOperatorDeviceDenial`, the check the Trash makes per call):
  *   never a sandboxed agent, an outside or passed-on turn, a phone call, a shared chat or a coding harness (a harness
  *   is refused before this, `oc-vault-tool.harness.ts`, and by the Vault's policy too);
- * - and either the agent holds `delete` on the item (it made it, or was given owner access), or this exact turn is
+ * - and either the agent really made the item and still holds `delete` on it (`madeByThisAgent`), or this exact turn is
  *   the operator's own message in their own chat (`currentTurnCarriesOperatorAuthority`, the predicate that settles a
  *   held question) and the item is in this chat's own project. That second path runs with the agent's own context
  *   plus `operator: true`, the Vault policy's operator branch, so the audit row still names the agent.
@@ -43,6 +43,9 @@ import {
  */
 
 export const VAULT_DELETE_CONFIRM_KIND = "vault:delete";
+
+/** The provenance an agent's own write gives an item (`vault/user-prompt-vault.ts`). */
+const AGENT_IMPORT_SOURCE_TYPE = "agent-import";
 
 /** The turn's facts a delete is judged by, all server-side (the tool factory's context). */
 export type VaultDeleteTurnFacts = HeldAnswerOwnerContext & {
@@ -61,10 +64,28 @@ export type VaultDeleteDependencies = {
 };
 
 const NOTHING_DELETED = "Nothing was deleted.";
+const NOT_YOURS =
+  "An agent deletes only a Vault item it made itself, or one the operator names in their own chat, on their own turn. Ask the operator.";
 const MAX_LISTED = 20;
 
 function refusal(reason: string, message: string) {
   return errorResult("access_denied", { reason, message: `${message} ${NOTHING_DELETED}` });
+}
+
+/**
+ * Did this agent really make the item (D-1216 (b))? It is the recorded creator, and the item came in by an agent's
+ * own write (`saveAgentImportedVaultCredential`: `oc_vault` generate, a value its command created, a phone line's
+ * minted secret), the one writer of `agent-import`. A migrated or backfilled item also records Main as its creator,
+ * and an operator-supplied or imported one records the operator or another source, so neither counts: those go
+ * through the operator's own turn.
+ */
+function madeByThisAgent(item: VaultStoredItem, own: VaultAuthorizationContext): boolean {
+  return (
+    item.creator.principalType === "agent" &&
+    Boolean(own.agentId) &&
+    item.creator.principalId === own.agentId &&
+    item.metadata.provenance?.sourceType === AGENT_IMPORT_SOURCE_TYPE
+  );
 }
 
 /** A missing item reads as undefined; every other failure stands. */
@@ -130,7 +151,7 @@ export async function deleteVaultItem(
     telephonyTurn: context.telephonyTurn,
   });
 
-  // The agent's own right first: a `delete` grant (the creator's, or owner access). Only when it has none does the
+  // The agent's own right first: an item it really made and still holds `delete` on. Only when it has none does the
   // operator's own turn count, and then only for an item in this chat's own project.
   let authority: "own" | "operator" = "own";
   let authorization: VaultAuthorizationContext = own;
@@ -143,7 +164,7 @@ export async function deleteVaultItem(
       return refusal("not_found", "No Vault item has that ref.");
     }
     const ownGrants = await service.listItemGrants(asOperator, found.id);
-    if (!authorizeVaultAction(ownGrants, "delete", own)) {
+    if (!(madeByThisAgent(found, own) && authorizeVaultAction(ownGrants, "delete", own))) {
       if (!own.projectId || found.projectId !== own.projectId) {
         return refusal(
           "other_project",
@@ -152,6 +173,19 @@ export async function deleteVaultItem(
       }
       authority = "operator";
       authorization = asOperator;
+    }
+  } else {
+    const found = await service.getManagedItem(own, ref.id).catch((error: unknown) => {
+      if (error instanceof VaultAccessDeniedError && error.reason !== "not_visible") {
+        return null;
+      }
+      return notVisible(error);
+    });
+    if (found === undefined) {
+      return refusal("not_found", "No Vault item has that ref.");
+    }
+    if (found === null || !madeByThisAgent(found, own)) {
+      return refusal("not_yours", NOT_YOURS);
     }
   }
   let references: VaultItemReference[];
@@ -164,10 +198,7 @@ export async function deleteVaultItem(
     if (error.reason === "not_visible") {
       return refusal("not_found", "No Vault item has that ref.");
     }
-    return refusal(
-      "not_yours",
-      "An agent deletes only a Vault item it made (or holds delete on), or one the operator names in their own chat, on their own turn. Ask the operator.",
-    );
+    return refusal("not_yours", NOT_YOURS);
   }
   const item = await service.getManagedItem(authorization, ref.id);
   const grants = await service.listItemGrants(authorization, ref.id).catch((error: unknown) => {

@@ -242,6 +242,20 @@ describe("oc_vault delete", () => {
     expect(detail).not.toMatch(/\p{Cc}/u);
   });
 
+  it("bounds a reason given to the Vault's delete directly, not only through the confirm", async () => {
+    const ref = await make("worker-a", "Temp probe key");
+    const service = await getVaultService();
+    await service.deleteItem(
+      createVaultOperatorContext({ senderIsOwner: true, operatorUi: true }, { consumer: "test", purpose: "delete" }),
+      ref.id,
+      { reason: `one\r\ntwo\u2028three\u202efour\u0000five ${"z".repeat(400)}` },
+    );
+    const detail = (await deleteAudit(ref.id))[0]?.detailCode ?? "";
+    expect(detail.startsWith("one two three four five z")).toBe(true);
+    expect(detail.length).toBeLessThanOrEqual(300);
+    expect(detail).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+  });
+
   it("asks again when the item's access changed after the confirm", async () => {
     const ref = await make("worker-a", "Temp probe key");
     const asker = tool("worker-a");
@@ -318,6 +332,65 @@ describe("oc_vault delete", () => {
     const first = payload(await tool("worker-a", { operatorsOwn: true }).execute("del-1", { action: "delete", ref }));
     expect(first).toMatchObject({ ok: false, error: "confirm_required" });
     expect(first.message).not.toContain("operator's own request");
+  });
+
+  // A migrated legacy item: the store records Main as its creator and gives Main the creator's grant, delete included
+  // (the pre-ACL backfill), but no agent made it (D-1216 (b)).
+  async function migratedLegacyItem(title: string) {
+    const service = await getVaultService();
+    const item = await service.createItem(
+      createVaultOperatorContext(
+        { senderIsOwner: true, operatorUi: true, projectId: "project-a" },
+        { consumer: "migration", purpose: "migrate" },
+      ),
+      {
+        metadata: {
+          kind: "api-key",
+          title,
+          tags: [],
+          aliases: ["EXAMPLE_PROVIDER_API_KEY"],
+          provenance: { sourceType: "process-env", sourceId: "EXAMPLE_PROVIDER_API_KEY" },
+        },
+        material: Buffer.from("example-provider-key-value"),
+        creator: { principalType: "agent", principalId: "main", projectId: "project-a" },
+      },
+    );
+    return { source: "vault" as const, provider: "player-one" as const, id: item.id };
+  }
+
+  it("refuses Main a migrated item it is only the recorded creator of, off the operator's own turn", async () => {
+    const ref = await migratedLegacyItem("Provider key (migrated)");
+    const result = payload(await tool("main").execute("del-1", { action: "delete", ref }));
+    expect(result).toMatchObject({ ok: false, error: "access_denied", reason: "not_yours" });
+    expect(await exists(ref.id)).toBe(true);
+  });
+
+  it("deletes a migrated item on the operator's own turn, as the operator's request", async () => {
+    const ref = await migratedLegacyItem("Provider key (migrated)");
+    const asker = tool("main", { operatorsOwn: true });
+    const first = payload(await asker.execute("del-1", { action: "delete", ref }));
+    expect(first.message).toContain(
+      `the Vault item “Provider key (migrated)” (${ref.id}), as the operator's own request in this chat`,
+    );
+    const done = payload(
+      await asker.execute("del-2", { action: "delete", ref, confirm: tokenOf(first.message), reason: "retired key" }),
+    );
+    expect(done).toMatchObject({ ok: true, status: "deleted" });
+    expect(await exists(ref.id)).toBe(false);
+  });
+
+  it("refuses an agent given owner access to another agent's item, off the operator's own turn", async () => {
+    const ref = await make("worker-a", "Temp probe key");
+    const service = await getVaultService();
+    await service.grantItem(createVaultAgentContext(context("worker-a"), { consumer: "oc_vault", purpose: "share" }), {
+      itemId: ref.id,
+      principalType: "agent",
+      principalId: "worker-b",
+      actions: ["discover", "use", "manage", "share", "delete"],
+    });
+    const result = payload(await tool("worker-b").execute("del-1", { action: "delete", ref }));
+    expect(result).toMatchObject({ ok: false, error: "access_denied", reason: "not_yours" });
+    expect(await exists(ref.id)).toBe(true);
   });
 
   it("refuses another project's item even on the operator's own turn", async () => {
