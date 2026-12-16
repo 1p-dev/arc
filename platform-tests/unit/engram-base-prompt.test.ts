@@ -280,7 +280,7 @@ describe("Engram base prompt contract", () => {
     expect(prompt).toContain("omit `memory_space` so it searches the current Space");
     expect(prompt).toContain("Cover every distinct subject; related notes may share a search");
     expect(prompt).toContain("Read only relevant Fold results");
-    expect(prompt).toContain("`workspace_search` only for an exact string or filename");
+    expect(prompt).toContain("use `workspace_search` only for an exact string or filename");
     expect(prompt).toContain(
       "Update relevant nodes, or create one focused node when no result fits",
     );
@@ -379,9 +379,6 @@ describe("Engram base prompt contract", () => {
     );
     expect(prompt).toContain(
       "Everything you read stays in context and is paid for again on every later turn.",
-    );
-    expect(prompt).toContain(
-      "Use `workspace_search` only for an exact string or filename you need and cannot already see.",
     );
   });
 
