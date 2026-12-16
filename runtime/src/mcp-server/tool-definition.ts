@@ -49,8 +49,19 @@ export type McpToolContext = {
   call<T = unknown>(method: string, params: Record<string, unknown>): Promise<T>;
 };
 
-/** `text` is what the model reads; `structured` is the same result as data. */
-export type McpToolResult = { text: string; structured?: Record<string, unknown> };
+/** One MCP content block a tool may return beside or instead of its primary text. */
+export type McpToolContentBlock = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+/**
+ * `text` is what the model reads; `structured` is the same result as data;
+ * `content`, when set, carries the full ordered MCP content blocks (such as
+ * text + image blocks from `workspace_read_file`).
+ */
+export type McpToolResult = {
+  text: string;
+  structured?: Record<string, unknown>;
+  content?: McpToolContentBlock[];
+};
 
 export type McpToolErrorCode = "missing_scope" | "not_found" | "invalid_argument" | "unavailable";
 

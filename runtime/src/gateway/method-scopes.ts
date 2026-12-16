@@ -11,6 +11,41 @@ export type OperatorScope =
   | typeof APPROVALS_SCOPE
   | typeof PAIRING_SCOPE;
 
+export type PluginGatewayMethodScope = typeof READ_SCOPE | typeof WRITE_SCOPE | typeof ADMIN_SCOPE;
+
+const VALID_PLUGIN_GATEWAY_METHOD_SCOPES = new Set<string>([READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE]);
+
+const PLUGIN_GATEWAY_METHOD_SCOPES_KEY = Symbol.for("player-one.pluginGatewayMethodScopes");
+
+function getPluginGatewayMethodScopesMap(): Map<string, PluginGatewayMethodScope> {
+  const globalState = globalThis as typeof globalThis & {
+    [PLUGIN_GATEWAY_METHOD_SCOPES_KEY]?: Map<string, PluginGatewayMethodScope>;
+  };
+  if (!globalState[PLUGIN_GATEWAY_METHOD_SCOPES_KEY]) {
+    globalState[PLUGIN_GATEWAY_METHOD_SCOPES_KEY] = new Map();
+  }
+  return globalState[PLUGIN_GATEWAY_METHOD_SCOPES_KEY];
+}
+
+export function setPluginGatewayMethodScopes(
+  scopes: Readonly<Record<string, PluginGatewayMethodScope>> | undefined,
+): void {
+  const map = getPluginGatewayMethodScopesMap();
+  map.clear();
+  if (!scopes) {
+    return;
+  }
+  for (const [method, scope] of Object.entries(scopes)) {
+    if (VALID_PLUGIN_GATEWAY_METHOD_SCOPES.has(scope)) {
+      map.set(method, scope);
+    }
+  }
+}
+
+export function getPluginGatewayMethodScopes(): ReadonlyMap<string, PluginGatewayMethodScope> {
+  return getPluginGatewayMethodScopesMap();
+}
+
 export const CLI_DEFAULT_OPERATOR_SCOPES: OperatorScope[] = [
   ADMIN_SCOPE,
   READ_SCOPE,
@@ -248,6 +283,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "chat.activity",
     "chat.deliveryStatus",
     "chat.history",
+    "chat.queue.list",
     // Paged history is a READ, same as chat.history. Without this entry the
     // method falls through to the WRITE_SCOPE default
     // (resolveRequiredOperatorScopeForMethod ?? WRITE_SCOPE) -- which blocks
@@ -386,6 +422,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "workspace.files.move",
     "workspace.files.rename",
     "workspace.files.search",
+    "workspace.files.signUrl",
+    "workspace.files.signUrlAll",
     "workspace.files.upload",
     "workspace.get",
     "workspace.getDefault",
@@ -442,6 +480,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // already listed as a READ above, and stays there.
     "chat.appendMessage",
     "chat.deliveryCancel",
+    "chat.queue.enqueue",
+    "chat.queue.edit",
+    "chat.queue.remove",
+    "chat.queue.clear",
+    "chat.queue.pause",
+    "chat.queue.resume",
+    "chat.queue.reorder",
     "sessions.create",
     "sessions.send",
     "sessions.steer",
@@ -700,6 +745,15 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `operator.read` is a separate decision with its own evidence.
     "operator.ask",
     "operator.respondToRequest",
+    // Follow-up conversation turn on an inbox entry (never steers; never settles).
+    "operator.replyToRequest",
+    // Operator-only dismissal (with Undo) and unified inbox reads (per-project, all-projects, and entry thread).
+    "operator.dismissRequest",
+    "operator.undoDismiss",
+    "operator.inboxList",
+    "operator.inboxListAll",
+    "operator.inboxThread",
+    "operator.inboxThreadAll",
     // "Explain more" on a question: not an answer, but a press on the same
     // card, so the same scope as answering it.
     "operator.explainRequest",
@@ -1088,6 +1142,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The operator brings an existing chat into a division (sessions/arc-move-rpc.ts): operator-only in the
     // handler as well, like `arc.approve`.
     "arc.move",
+    // The install's spoken phone PIN (voice/telephony/admin-methods.ts): operator-only UI sign-in, never agent-accessible.
+    "phoneLines.pin.status",
+    "phoneLines.pin.set",
+    "phoneLines.pin.clear",
     // Which services this instance signs requests to (signed-requests/). The
     // operator's alone: person-only in the handler as well.
     "signedRequests.destination.set",
@@ -1304,6 +1362,30 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "connections.disconnect",
     "connections.vaultClients",
     "connections.bindCustomOAuthClient",
+    // Extension admin RPCs: explicitly classified so least-privilege
+    // loopback callers (e.g. channel_inbound test_filters -> channels.email.filters.test)
+    // request operator.admin and succeed instead of getting empty scopes.
+    "matrix.verify.recoveryKey",
+    "matrix.verify.bootstrap",
+    "matrix.verify.status",
+    "voicecall.initiate",
+    "voicecall.continue",
+    "voicecall.speak",
+    "voicecall.end",
+    "voicecall.status",
+    "voicecall.start",
+    "channels.email.filters.test",
+    // Owner-only telephony admin methods (handlers also enforce ADMIN_SCOPE).
+    "phoneLine.end",
+    "phoneLine.list",
+    "phoneLine.calls",
+    "phoneLine.update",
+    "phoneLine.test",
+    "phoneLine.remove",
+    // Dev-only fake operator channel methods (gated on dev fake provider outside k8s).
+    "devFakeChannel.inbound",
+    "devFakeChannel.outbox",
+    "devFakeChannel.reset",
   ],
 };
 
@@ -1324,7 +1406,7 @@ export function listClassifiedGatewayMethods(): string[] {
   return [...METHOD_SCOPE_BY_NAME.keys()];
 }
 
-function resolveScopedMethod(method: string): OperatorScope | undefined {
+function resolveStaticScopedMethod(method: string): OperatorScope | undefined {
   const explicitScope = METHOD_SCOPE_BY_NAME.get(method);
   if (explicitScope) {
     return explicitScope;
@@ -1333,6 +1415,12 @@ function resolveScopedMethod(method: string): OperatorScope | undefined {
     return ADMIN_SCOPE;
   }
   return undefined;
+}
+
+function resolveScopedMethod(method: string): OperatorScope | undefined {
+  // Static table and prefix classifications always win so a plugin can never
+  // lower or override a core or pre-classified method's scope.
+  return resolveStaticScopedMethod(method) ?? getPluginGatewayMethodScopesMap().get(method);
 }
 
 export function isApprovalMethod(method: string): boolean {
@@ -1395,15 +1483,22 @@ export function authorizeOperatorScopesForMethod(
   method: string,
   scopes: readonly string[],
 ): { allowed: true } | { allowed: false; missingScope: OperatorScope } {
-  // Plugin-registered methods are not in METHOD_SCOPE_GROUPS, so they resolve
-  // to undefined.  Default to WRITE_SCOPE rather than ADMIN_SCOPE so that any
-  // authenticated operator connection (device-paired UI, CLI) can call them.
-  // Explicitly classified admin methods are unaffected -- they are in the map.
-  const requiredScope = resolveRequiredOperatorScopeForMethod(method) ?? WRITE_SCOPE;
+  // Unclassified methods with no plugin-declared scope fail closed to
+  // ADMIN_SCOPE so write-only devices or clients cannot invoke privileged
+  // plugin actions. Plugins that intend write or read callers to invoke a
+  // method can declare `scope` at registration; core/table entries still win.
+  const requiredScope = resolveRequiredOperatorScopeForMethod(method) ?? ADMIN_SCOPE;
   if (operatorScopesSatisfy(scopes, requiredScope)) {
     return { allowed: true };
   }
   return { allowed: false, missingScope: requiredScope };
+}
+
+export function formatMissingScopeError(method: string, missingScope: OperatorScope): string {
+  if (resolveRequiredOperatorScopeForMethod(method) === undefined && missingScope === ADMIN_SCOPE) {
+    return `plugin method ${method} has no declared scope, so it needs ${ADMIN_SCOPE}; the plugin can declare scope: "operator.write" at registration`;
+  }
+  return `missing scope: ${missingScope}`;
 }
 
 export function isGatewayMethodClassified(method: string): boolean {

@@ -43,6 +43,7 @@ export {
   loadAuthProfileStore,
   saveAuthProfileStore,
 } from "./auth-profiles/store.js";
+export type { AuthStoreLoadError } from "./auth-profiles/store.js";
 export type {
   AuthProfileCredential,
   ApiKeyCredential,

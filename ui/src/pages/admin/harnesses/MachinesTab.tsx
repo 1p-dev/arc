@@ -49,6 +49,7 @@ import {
   shortQuotaGroupName,
   signInHasWarning,
   signInIsolationLabel,
+  signInPlaceLabel,
 } from "./machines-model";
 import { CODERS_TAB_PATH, plural } from "./model";
 import { SeatLimitDialog } from "./SeatLimitDialog";
@@ -121,15 +122,17 @@ export function MachinesTab({
         machine: signIn.machine,
         storeId: signIn.storeId,
       });
-      toast.success(
-        res.message ??
-          (res.status === "already_running"
-            ? `Sign-in is already open on ${signIn.machine}.`
-            : `Sign-in started on ${signIn.machine}. Complete it in the browser there.`),
-      );
+      // A sign-in home's row names its home, as the row does: the runtime's own message names only the computer and
+      // the store id. The account's own home reads as before.
+      const place = signInPlaceLabel(signIn);
+      const own =
+        res.status === "already_running"
+          ? `Sign-in is already open on ${place}.`
+          : `Sign-in started on ${place}. Complete it in the browser there.`;
+      toast.success(place === signIn.machine ? (res.message ?? own) : own);
       await reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Could not start sign-in on ${signIn.machine}.`);
+      toast.error(err instanceof Error ? err.message : `Could not start sign-in on ${signInPlaceLabel(signIn)}.`);
     } finally {
       setReauthingId(null);
     }
@@ -142,7 +145,7 @@ export function MachinesTab({
     try {
       await setHarnessDefaultMachine(gw, "antigravity", nodeId);
       await reload();
-      const chosen = agyMachines.find((m) => m.nodeId === nodeId)?.displayName ?? "machine";
+      const chosen = agyMachines.find((m) => m.nodeId === nodeId && !m.home)?.displayName ?? "machine";
       toast.success(`New Antigravity CLI sessions will start on ${chosen}.`);
     } catch (err) {
       toast.error(`Couldn't change default machine: ${err instanceof Error ? err.message : String(err)}`);
@@ -221,7 +224,8 @@ export function MachinesTab({
     (m) => m.kind === "sidekick" && machineConnectionKind(m) === "online",
   ).length;
   const totalRunning = data.machines.reduce((sum, m) => sum + (m.runningCount || 0), 0);
-  const agyMachines = data.antigravityPoolView?.machines ?? [];
+  // One choice per machine: the rows of sign-in homes on a machine are that same machine.
+  const agyMachines = (data.antigravityPoolView?.machines ?? []).filter((machine) => !machine.home);
 
   return (
     <div

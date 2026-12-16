@@ -14,6 +14,8 @@ import type { DeliverSessionInputParams } from "../session-input/types.js";
 
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
+const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
+const { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } = await import("../tools/policy/outside-turn-gate.js");
 
 let tempDir = "";
 
@@ -27,6 +29,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetRunTurnOriginsForTest();
   closeTeamChatThreadStore();
   setTeamChatDbPathForTests(null);
   __testing.setAgentProjectScopeResolver();
@@ -43,7 +46,10 @@ type Applied =
   | { ok: true; warning?: string; toolsNotLoaded?: Array<{ name: string; reason: string }> }
   | { ok: false; message: string };
 
-function harness(applied: Applied = { ok: true }) {
+function harness(
+  applied: Applied = { ok: true },
+  runtimeOverrides: Partial<Parameters<typeof createAgentChatRuntime>[0]> = {},
+) {
   const operations: string[] = [];
   const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
     operations.push(`gateway:${request.method}`);
@@ -58,7 +64,7 @@ function harness(applied: Applied = { ok: true }) {
     return applied;
   });
   const execute = createAgentChatRuntime(
-    { agentSessionKey: "agent:main:main", config, callGateway: gateway as never },
+    { agentSessionKey: "agent:main:main", config, callGateway: gateway as never, ...runtimeOverrides },
     {
       deliverSessionInput,
       applySessionHandOver: applySessionHandOver as never,
@@ -191,5 +197,89 @@ describe("teammate action=start hands over pinned files, texts, skills and tools
     const result = await execute({ action: "pin", pinnedFiles: ["arc/DIRECTIVE.md"] });
 
     expect(result.details).toMatchObject({ status: "error", error: "Unsupported action: pin" });
+  });
+
+  describe("outside-turn starts cannot carry hand-over pins, skills or tools", () => {
+    it.each([
+      ["pinnedFiles", { pinnedFiles: ["arc/DIRECTIVE.md"] }],
+      ["pinnedText", { pinnedText: ["Keep notes here."] }],
+      ["skills", { skills: ["delegate"] }],
+      ["tools", { tools: ["arc"] }],
+      ["preCompactionPins", { preCompactionPins: ["arc/PRE.md"] }],
+      ["postCompactionPins", { postCompactionPins: ["arc/POST.md"] }],
+    ])("refuses %s on a contact-origin outside turn before creating a session", async (_field, extra) => {
+      const runId = "run-outside-contact";
+      holdRunTurnOrigin(runId, { origin: "direct", passedOn: false });
+      const { execute, applySessionHandOver, deliverSessionInput, operations } = harness(
+        { ok: true },
+        { agentSessionKey: "agent:main:telegram:default:direct:77", runId },
+      );
+
+      const result = await execute(start(extra));
+
+      expect(result.details).toMatchObject({
+        status: "forbidden",
+        code: OUTSIDE_TURN_ERROR_CODE,
+        error: OUTSIDE_TURN_REFUSAL_MESSAGE,
+      });
+      expect(operations).not.toContain("gateway:sessions.create");
+      expect(applySessionHandOver).not.toHaveBeenCalled();
+      expect(deliverSessionInput).not.toHaveBeenCalled();
+    });
+
+    it("refuses hand-over when the run has no recorded origin or sessionRefused is set", async () => {
+      const unownedRunId = "run-outside-unowned";
+      const unowned = harness({ ok: true }, { runId: unownedRunId });
+      const unownedResult = await unowned.execute(start({ pinnedFiles: ["arc/DIRECTIVE.md"] }));
+      expect(unownedResult.details).toMatchObject({
+        status: "forbidden",
+        code: OUTSIDE_TURN_ERROR_CODE,
+        error: OUTSIDE_TURN_REFUSAL_MESSAGE,
+      });
+      expect(unowned.applySessionHandOver).not.toHaveBeenCalled();
+
+      const refusedRunId = "run-outside-session-refused";
+      holdRunTurnOrigin(refusedRunId, { origin: "operator", passedOn: false, sessionRefused: true });
+      const refused = harness({ ok: true }, { runId: refusedRunId });
+      const refusedResult = await refused.execute(start({ pinnedText: ["secret"] }));
+      expect(refusedResult.details).toMatchObject({
+        status: "forbidden",
+        code: OUTSIDE_TURN_ERROR_CODE,
+        error: OUTSIDE_TURN_REFUSAL_MESSAGE,
+      });
+      expect(refused.applySessionHandOver).not.toHaveBeenCalled();
+    });
+
+    it("still allows an outside turn to start a plain child session without hand-over fields", async () => {
+      const runId = "run-outside-plain-start";
+      holdRunTurnOrigin(runId, { origin: "direct", passedOn: false });
+      const { execute, applySessionHandOver } = harness(
+        { ok: true },
+        { agentSessionKey: "agent:main:telegram:default:direct:77", runId },
+      );
+
+      const result = await execute(start({}));
+
+      expect(result.details).toMatchObject({ status: "accepted" });
+      expect(applySessionHandOver).not.toHaveBeenCalled();
+    });
+
+    it("keeps inside operator-origin turns able to hand over pins, skills and tools", async () => {
+      const runId = "run-inside-operator";
+      holdRunTurnOrigin(runId, { origin: "operator", passedOn: false });
+      const { execute, applySessionHandOver } = harness({ ok: true }, { runId });
+
+      const result = await execute(
+        start({
+          pinnedFiles: ["arc/DIRECTIVE.md"],
+          pinnedText: ["Keep notes."],
+          skills: ["delegate"],
+          tools: ["arc"],
+        }),
+      );
+
+      expect(result.details).toMatchObject({ status: "accepted" });
+      expect(applySessionHandOver).toHaveBeenCalledOnce();
+    });
   });
 });

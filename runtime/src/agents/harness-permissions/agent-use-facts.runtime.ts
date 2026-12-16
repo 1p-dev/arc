@@ -1,7 +1,7 @@
 /**
  * What the agent-use rule (`agent-use.ts`) reads of a harness agent's account, loaded on demand so the rules' entry
  * stays light for the doors that only ask the switches: the agent's row, its harness's sign-in hook, the account on
- * its computer, and its harness's pool on Arc's endpoint.
+ * its computer (in its sign-in home there, when it has one), and its harness's pool on Arc's endpoint.
  */
 
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
@@ -25,13 +25,19 @@ export async function readHarnessAgentUseFacts(agentId: string): Promise<Harness
     if (!signIn.agentUseSwitch) {
       return { kind: "untouched" };
     }
-    const fixed = { kind: "fixed" as const, accountWords: signIn.accountWords, computer: row.machine ?? agentId };
+    const home = row.signInHome || undefined;
+    const fixed = {
+      kind: "fixed" as const,
+      accountWords: signIn.accountWords,
+      computer: row.machine ?? agentId,
+      ...(home ? { home } : {}),
+    };
     try {
       const machine = row.machine ? readMachine(row.machine) : undefined;
       const nodeId = machine?.kind === "sidekick" ? machine.nodeId : undefined;
       // Not found reads as off (`agent-use.ts` says why).
       const state = nodeId
-        ? accountAgentUse(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider))
+        ? accountAgentUse(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider, home))
         : undefined;
       return { ...fixed, computer: machine?.name ?? fixed.computer, allowed: state?.allowed ?? false };
     } catch {

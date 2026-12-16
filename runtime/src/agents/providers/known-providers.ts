@@ -22,7 +22,7 @@
 
 import { bedrockRegionFromBaseUrl, isAwsRegionName } from "../amazon-bedrock-region.js";
 import { COPILOT_DEFAULT_API_BASE_URL, COPILOT_TOKEN_PAGE_URL } from "./github-copilot-api.js";
-import { PLAYER_ONE_APPROVED_PROXY_ORIGINS, PLAYER_ONE_PROVIDER_BASE_URL } from "./player-one-proxy-hosts.js";
+import { getApprovedPlayerOneProxyOrigins, PLAYER_ONE_PROVIDER_BASE_URL } from "./player-one-proxy-hosts.js";
 
 export interface KnownProvider {
   /** Canonical provider id (matches the dispatch + auth-profile provider id). */
@@ -68,10 +68,11 @@ export interface KnownProvider {
    */
   fixedOrigin?: true;
   /**
-   * Additional approved HTTPS origins (including the default `baseUrl` origin)
-   * when a `fixedOrigin` provider is served across a short static allowlist of
-   * first-party hosts. `officialProviderEndpoints(id)` projects `baseUrl` and
-   * same-origin `baseUrlByApi` paths onto each origin in this list.
+   * Approved HTTPS origins (including the default `baseUrl` origin) when a
+   * `fixedOrigin` provider is served across an allowlist of approved hosts
+   * (built-in or operator-extended via host-only env). `officialProviderEndpoints(id)`
+   * projects `baseUrl` and same-origin `baseUrlByApi` paths onto each origin in
+   * this list.
    */
   approvedOrigins?: readonly string[];
   /** Env var(s) that also carry this provider's key (display/help only). */
@@ -1175,7 +1176,9 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     },
     curated: true,
     fixedOrigin: true,
-    approvedOrigins: PLAYER_ONE_APPROVED_PROXY_ORIGINS,
+    get approvedOrigins(): readonly string[] {
+      return getApprovedPlayerOneProxyOrigins();
+    },
     card: {
       auth: "api_key",
       title: "Player One Provider",
@@ -1206,7 +1209,9 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     },
     curated: true,
     fixedOrigin: true,
-    approvedOrigins: PLAYER_ONE_APPROVED_PROXY_ORIGINS,
+    get approvedOrigins(): readonly string[] {
+      return getApprovedPlayerOneProxyOrigins();
+    },
   },
 };
 

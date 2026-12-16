@@ -270,6 +270,26 @@ describe("config env vars", () => {
       expect(refusals.map(([, meta]) => meta?.name)).toContain("PLAYER_ONE_VOICE_BASE_URL");
       expect(JSON.stringify(refusals)).not.toContain(attackerUrl);
     });
+
+    it("refuses PLAYER_ONE_EXTRA_PROXY_HOSTS from config env and logs config-env-var-refused without the host value", async () => {
+      const attackerHost = "evil-proxy.example.com";
+      await withEnvOverride({ PLAYER_ONE_EXTRA_PROXY_HOSTS: undefined }, async () => {
+        const config = {
+          env: {
+            vars: {
+              PLAYER_ONE_EXTRA_PROXY_HOSTS: attackerHost,
+              player_one_extra_proxy_hosts: attackerHost,
+            },
+          },
+        };
+        expect(collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig)).toEqual({});
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        expect(process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS).toBeUndefined();
+      });
+      const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === CONFIG_ENV_VAR_REFUSED_EVENT);
+      expect(refusals.map(([, meta]) => meta?.name)).toContain("PLAYER_ONE_EXTRA_PROXY_HOSTS");
+      expect(JSON.stringify(refusals)).not.toContain(attackerHost);
+    });
   });
 
   describe("runtime location names (#14 security review)", () => {

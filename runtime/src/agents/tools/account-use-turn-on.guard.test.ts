@@ -44,6 +44,8 @@ const MAP_WRITERS: Record<string, string> = {
   "src/agents/auth-profiles/migrate-virtual-accounts.ts":
     "store plumbing: carries an account's own values to its new id",
   "src/agents/auth-profiles/store.ts": "store plumbing: load, merge and save carry the maps as they are",
+  "src/agents/harnesses/machine-sign-in-account.ts":
+    "the machine sign-in writer: a sign-in home's new account starts with the computer's own agents setting as the operator left it, copied once when the account is made, never a new value",
   "src/agents/providers/player-one-trial-move.ts":
     "store plumbing: the trial move renames an account and carries its own values to the new id, never new ones",
 };

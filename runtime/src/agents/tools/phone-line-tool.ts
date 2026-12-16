@@ -74,7 +74,7 @@ const PhoneLineToolSchema = Type.Object({
   operatorNumbers: Type.Optional(
     Type.Array(Type.String(), {
       description:
-        "register, update: numbers that belong to the operator. A call from one of them joins this agent's main chat and runs with the operator's authority, owner-only tools included, trusted by caller ID alone, so list them with care; any other caller gets a chat of their own and stays non-owner.",
+        "register, update: numbers that belong to the operator. An inbound call from one of them waits in a holding chat with no view of the main chat and runs as non-owner until the caller confirms the install's phone PIN (set on the Phone lines page); once confirmed, it joins this agent's main chat with owner authority for the rest of that call.",
     }),
   ),
   control: Type.Optional(
@@ -369,8 +369,11 @@ export function createPhoneLineTool(
               direction: "outbound",
               ...(line.numbers[0] ? { from: line.numbers[0] } : {}),
               provider: line.provider,
-              // A call prepared from the owner's chat keeps that chat's authority when it connects.
-              ...(options.senderIsOwner === true ? { ownerAuthority: true } : {}),
+              // Outbound calls never start with owner authority (D-1213): whoever
+              // answers gets no owner tools until the operator's phone PIN is said.
+              // Preparing from an owner chat marks the call PIN-eligible so the
+              // operator can verify if they answer.
+              ...(options.senderIsOwner === true ? { ownerNumber: true } : {}),
             },
           });
           dependencies.armVoiceSessionPreparationLease(session, PHONE_CALL_IDLE_LEASE_MS);

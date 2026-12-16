@@ -67,6 +67,7 @@ import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { askForAccess } from "../tools/permission-request-tool.js";
+import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "../tools/policy/outside-turn-gate.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from "../tools/policy/take-on-card.js";
 import {
   diskHoldFields,
@@ -465,6 +466,28 @@ export function createAgentChatRuntime(
         if (refusal) {
           return jsonResult({ status: "forbidden", error: refusal.message });
         }
+      }
+      // Outside turns cannot attach hand-over pins, skills or tools to a newly
+      // started teammate session; inside turns keep full hand-over support.
+      const hasRawHandOverArg = [
+        args.pinnedFiles,
+        args.pinnedText,
+        args.skills,
+        args.tools,
+        args.preCompactionPins,
+        args.postCompactionPins,
+      ].some((value) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null));
+      if (
+        hasRawHandOverArg &&
+        (context.outsideTurn ||
+          context.senderOrigin.sessionRefused === true ||
+          context.senderOrigin.unreadable === true)
+      ) {
+        return jsonResult({
+          status: "forbidden",
+          code: OUTSIDE_TURN_ERROR_CODE,
+          error: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
       }
       // What the new session is handed, refused here by shape before anything
       // is created; the files and tools themselves are checked once its row

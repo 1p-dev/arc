@@ -37,7 +37,7 @@ beforeAll(async () => {
   });
   // The plugin graph evaluates first, so the slot below is populated by the
   // loader's copy rather than by this file's own import.
-  pluginGraph = (await jiti.import("player-one/plugin-sdk/projects")) as PluginSdkProjects;
+  pluginGraph = await jiti.import<PluginSdkProjects>("player-one/plugin-sdk/projects");
 }, 180_000);
 
 describe("the project setup guards are one pair across the plugin loader's second graph", () => {

@@ -6,8 +6,12 @@
 
 /** What an app is told about the page it is in: the same context Arc's own pages have. */
 export interface ContextSnapshot {
-  /** The project the person works in. It follows their project picker, and every request is held to it by the page. */
+  /** The project the person works in (or last selected concrete project when `allProjects` is true). */
   projectId: string;
+  /** True when the shell's project picker is on All projects (host-set only; never set by an app). */
+  allProjects: boolean;
+  /** Display name of `projectId`, or null when `allProjects` is true or unknown. */
+  projectName: string | null;
   /** The agent the page is on, or null. */
   agentId: string | null;
   /** The chat the page is on, as its session key, or null. */
@@ -32,6 +36,20 @@ export interface AppResponse<T = unknown> {
 /** A place in Arc, `link` (outside https page in a new tab), or `workspace` (`workspace://` file/folder in a tab). */
 export type OpenKind = "chat" | "session" | "agent" | "job" | "link" | "workspace";
 
+/** Uploaded voice-note attachment returned by host-delegated `captureVoice`. */
+export interface VoiceAttachmentRef {
+  workspaceId: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  origin?: "voice-recorder";
+}
+
+export interface NavigateTarget {
+  entryId: string;
+}
+
 export interface AppGateway {
   readonly instanceId: string;
   readonly status: AppStatus;
@@ -55,6 +73,13 @@ export interface AppGateway {
   setView(query: string): void;
   /** From a side panel tab, move this app to a window of its own. */
   popout(): void;
+  /**
+   * Ask the host page to record a voice note or dictate on its own origin (the frame never gets the microphone).
+   * Resolves to a workspace attachment ref, dictated text string, or null when cancelled.
+   */
+  captureVoice(options?: { mode?: "record" | "dictate" }): Promise<VoiceAttachmentRef | string | null>;
+  /** Hear host-pushed entry navigation targets (`?entry=<id>` while the frame is already open). Returns an unsubscribe. */
+  onNavigate(fn: (target: NavigateTarget) => void): () => void;
 }
 
 export interface PlayerOneSdk {

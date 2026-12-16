@@ -39,8 +39,12 @@ import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/typ
 import { isGatewayDraining } from "../../process/command-queue.js";
 import { oneLimitWidth } from "../../process/turn-budget.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
+import {
+  appendAttachmentManifestToText,
+  extractAttachmentManifestFromText,
+} from "../../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
-import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
+import { isToolsLoadContinuationInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../../sessions/session-lineage.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
@@ -70,8 +74,13 @@ import { systemInputProvenance } from "./system-input-provenance.js";
 import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callback-lateness.js";
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
+  type ComposerQueuePauseReason,
+  type ComposerRowEditor,
+  type QueueSnapshot,
   type SessionInputRouting,
+  type SessionInputSteerMode,
   hasTrustedOwnerTurnAuthorization,
+  hasTrustedSteerProvenance,
   resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
@@ -106,6 +115,8 @@ type RunSessionInputTurnFromStoredAuthority = (
   ownerTurnAuthorized?: true,
   /** When the row was queued (`AcpRunTurnInput.queuedAt`): its harness turn never cuts a newer one. */
   queuedAt?: number,
+  /** Queued UI card press payload (`uiResponse`), gateway-internal (not a plugin SDK field). */
+  uiResponse?: unknown,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -478,15 +489,32 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   return true;
 }
 
+/**
+ * What the sender's bubble shows for a row steered into a running turn. A row's idle turn writes its text, whose
+ * `<chat-attachments>` manifest is what the chat draws the files from; the composer sends the caption alone as its
+ * display text, so a steer showing only that would drop the files. The manifest its text carries goes with it.
+ */
+function steeredDisplayText(text: string, displayText: string | undefined, deliveredText: string): string {
+  if (displayText === undefined) {
+    return deliveredText;
+  }
+  if (extractAttachmentManifestFromText(displayText).attachments.length > 0) {
+    return displayText;
+  }
+  return appendAttachmentManifestToText(displayText, extractAttachmentManifestFromText(text).attachments);
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   sessionKey: string;
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
   onSteerRejected?: (reason: string) => void;
+  now?: () => number;
   nowMs?: number;
   processStartedAtMs?: number;
   supersededByAtMs?: number;
+  isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
   logger?: Logger;
 }): boolean {
   const { sessionId, item, callbacks } = params;
@@ -517,6 +545,14 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       ...(params.supersededByAtMs !== undefined ? { supersededByAtMs: params.supersededByAtMs } : {}),
     });
     const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
+    // The provenance this steer carries: the input's own, else the one `chat.queue.enqueue` stamped from the
+    // operator's connection for a composer row, which is what `chat.send` gives the same message steered live
+    // (`steerProvenance`). Only the steer reads it; the row's own turn runs on `input` as before.
+    const steerProvenance =
+      input.inputProvenance ??
+      (item.composerItem === true && hasTrustedSteerProvenance(item.payload)
+        ? item.payload.steerProvenance
+        : undefined);
     // A user_prompt answer it cannot verify is noted after it, warn-only (private-repo/1p/plans/ui-cards/, DECISIONS 37).
     const userPromptNote = checkQueuedSteerUserPromptAnswer({
       input,
@@ -540,8 +576,8 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       sessionKey: params.sessionKey,
       steerId: item.deliveryId,
       clientMessageId: item.idempotencyKey,
-      displayText: deliveredText,
-      ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      displayText: steeredDisplayText(input.text, input.displayText, deliveredText),
+      ...(steerProvenance ? { inputProvenance: steerProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
       // A peer's message joining a running turn carries its speaker's tag in
       // its own text, so who they are in the directory is read here, once.
@@ -573,12 +609,31 @@ function steerQueuedSessionInputIntoActiveRun(params: {
   }
   // A timer callback that reaches its chat late says so (T-aadc9215833d).
   const timed = applyTimerCallbackLateness(input, params.nowMs ?? Date.now());
+  const grantClaimId = lockGrantClaimId(input);
+  const checkLockClaimHeld = params.isLockClaimHeld ?? isLockClaimHeld;
+  const currentNow = params.now ?? Date.now;
   const steered = steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(timed.input, item.idempotencyKey), {
     steerId: item.deliveryId,
     sessionKey: params.sessionKey,
     ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,
+    ...(grantClaimId && callbacks.onDropped ? { onDropped: () => callbacks.onDropped?.("stale-lock-grant") } : {}),
+    ...(grantClaimId ? { exemptFromCap: true } : {}),
+    ...(grantClaimId
+      ? {
+          shouldDropBeforePush: () => {
+            try {
+              return checkLockClaimHeld(grantClaimId, currentNow()) ? "keep" : "drop";
+            } catch (error) {
+              params.logger?.warn?.(
+                `session input armed lock-grant check failed, deferring: deliveryId=${item.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+              );
+              return "defer";
+            }
+          },
+        }
+      : {}),
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
     ...(onRejected ? { onRejected } : {}),
     ...(nextRun ? { nextRun } : {}),
@@ -624,6 +679,17 @@ export function createGatewaySessionInputDeliveryService(params: {
   prepareAttachments?: typeof prepareWorkspaceAttachmentInput;
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
+  /** Synchronous busy check before marking a composer `session-settings` barrier `"applying"`. */
+  isComposerSessionBusy?: (sessionKey: string) => boolean;
+  /** Gateway-owned atomic turn-boundary applier for composer `session-settings` barriers. */
+  applyComposerSessionSettings?: (
+    item: QueuedSessionInput,
+    signal: AbortSignal,
+  ) => Promise<"applied" | "busy" | { failed: string }>;
+  /** Gateway-owned command dispatcher for queued composer `/commands` (`CommandAuthorized: true`). */
+  runComposerCommand?: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
+  /** Optional listener override for live `"chat.queue"` snapshot pushes. */
+  onComposerQueueSnapshot?: (snapshot: QueueSnapshot) => void;
   /** Test seam for checking whether a queued `lock` `granted` notice's claim is still held. */
   isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
 }) {
@@ -647,6 +713,15 @@ export function createGatewaySessionInputDeliveryService(params: {
       "cancel",
       "latestDeliveredFromSender",
       "countQueued",
+      "enqueueComposerMessage",
+      "upsertComposerSessionSettings",
+      "editComposerItem",
+      "removeComposerItem",
+      "clearComposerQueue",
+      "setComposerQueuePaused",
+      "revertComposerRowsToPaused",
+      "reorderComposerQueue",
+      "updateComposerItemFields",
     ]);
   const readSupersededByAt = (item: QueuedSessionInput): number | undefined => {
     const senderKey = queuedMessageSenderKey(item.payload.input);
@@ -672,6 +747,63 @@ export function createGatewaySessionInputDeliveryService(params: {
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
+    ...(params.isComposerSessionBusy ? { isComposerSessionBusy: params.isComposerSessionBusy } : {}),
+    ...(params.applyComposerSessionSettings
+      ? { applyComposerSessionSettings: params.applyComposerSessionSettings }
+      : {}),
+    ...(params.onComposerQueueSnapshot ? { onComposerQueueSnapshot: params.onComposerQueueSnapshot } : {}),
+    preprocessComposerAudio: async (item, signal) => {
+      if (item.payload.input.kind !== "user") {
+        return undefined;
+      }
+      const audioRefs = (item.payload.input.attachments ?? []).filter((att) => att.mimeType.startsWith("audio/"));
+      if (audioRefs.length === 0) {
+        return undefined;
+      }
+      const loaded = loadSessionEntry(item.sessionKey);
+      const prepared = await runInTurnUseScope(
+        readTurnUseContextOfRun({
+          sessionKey: item.sessionKey,
+          ...(item.payload.input.inputProvenance ? { inputProvenance: item.payload.input.inputProvenance } : {}),
+          senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
+          ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
+          trigger: "user",
+        }),
+        () =>
+          (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
+            deliveryId: item.deliveryId,
+            sessionKey: item.sessionKey,
+            message: item.payload.input.text,
+            attachments: audioRefs,
+            cfg: loaded.cfg,
+            signal,
+          }),
+      );
+      await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
+        deliveryId: item.deliveryId,
+      }).catch((error) => {
+        params.logger.warn(
+          `composer audio preprocessing cleanup failed: deliveryId=${item.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+      const existingNonAudio = (item.attachmentsJson ?? []).filter((att) => {
+        if (!att || typeof att !== "object") {
+          return true;
+        }
+        const mimeType = (att as { mimeType?: unknown }).mimeType;
+        return typeof mimeType !== "string" || !mimeType.startsWith("audio/");
+      });
+      const preparedInline = prepared.attachments.map(({ mimeType, fileName, content }) => ({
+        mimeType,
+        fileName,
+        content,
+      }));
+      return {
+        text: prepared.message,
+        displayText: prepared.message,
+        attachments: [...existingNonAudio, ...preparedInline],
+      };
+    },
     shouldDropBeforeDelivery: (item) => {
       const claimId = lockGrantClaimId(item.payload.input);
       if (!claimId) {
@@ -691,6 +823,14 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     trySteer: (item, callbacks) => {
       if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
+        return false;
+      }
+      if (
+        item.payload.input.kind === "user" &&
+        item.payload.input.composerAttachments?.some((att) =>
+          Boolean(att && typeof att === "object" && typeof (att as { content?: unknown }).content === "string"),
+        )
+      ) {
         return false;
       }
       // An owner nudge carrying explicit channel delivery (`sandbox_nudge`) must run
@@ -776,9 +916,11 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: loaded.canonicalKey,
         item,
         callbacks: guardedCallbacks,
+        now,
         nowMs,
         processStartedAtMs: processStartedAt,
         ...(supersededByAtMs !== undefined ? { supersededByAtMs } : {}),
+        ...(params.isLockClaimHeld ? { isLockClaimHeld: params.isLockClaimHeld } : {}),
         logger: params.logger,
         // An Engram health check that cannot reach its run is the whole of
         // old tracker #627, and it used to leave no trace above debug level.
@@ -808,10 +950,15 @@ export function createGatewaySessionInputDeliveryService(params: {
     releaseArmedSteer: (item) => {
       cancelArmedSteer(item.deliveryId);
     },
-    // A person's own words only (#20): typed system input steered into a turn
-    // stays where its producer put it.
-    withdrawSteer: (deliveryId) =>
-      store.get(deliveryId)?.payload.input.kind === "user" ? withdrawMidTurnSteer(deliveryId) : "unknown",
+    // A person's own words (#20), or a `lock` `granted` notice cancelled when
+    // its claim ends (T-1210): every other typed system input steered into a
+    // turn stays where its producer put it.
+    withdrawSteer: (deliveryId) => {
+      const input = store.get(deliveryId)?.payload.input;
+      return input && (input.kind === "user" || lockGrantClaimId(input) !== undefined)
+        ? withdrawMidTurnSteer(deliveryId)
+        : "unknown";
+    },
     runTurn: async (item, signal, onDispatchStart) => {
       const loaded = loadSessionEntry(item.sessionKey);
       const targetAgentId = assertSessionInputAgentAvailable({
@@ -862,6 +1009,10 @@ export function createGatewaySessionInputDeliveryService(params: {
       const input = queued.input;
       const delivery = item.payload.delivery;
       engramAdmissions.delete(item.deliveryId);
+      if (item.composerItem && input.kind === "user" && input.isSlashCommand === true && params.runComposerCommand) {
+        await params.runComposerCommand(item, signal, onDispatchStart);
+        return;
+      }
       const finishRunRegistration = params.beforeRunTurn?.(item);
       let releasePendingTurn: (() => void) | undefined;
       try {
@@ -908,18 +1059,37 @@ export function createGatewaySessionInputDeliveryService(params: {
               idempotencyKey: item.idempotencyKey,
             }
           : undefined;
+        const inlineComposerAttachments =
+          input.kind === "user" && Array.isArray(input.composerAttachments)
+            ? input.composerAttachments.flatMap((entry) => {
+                if (!entry || typeof entry !== "object") {
+                  return [];
+                }
+                const rec = entry as { mimeType?: unknown; fileName?: unknown; content?: unknown };
+                if (typeof rec.mimeType !== "string" || typeof rec.content !== "string") {
+                  return [];
+                }
+                return [
+                  {
+                    mimeType: rec.mimeType,
+                    ...(typeof rec.fileName === "string" ? { fileName: rec.fileName } : {}),
+                    content: rec.content,
+                  },
+                ];
+              })
+            : [];
+        const mergedAttachments = [
+          ...(prepared?.attachments.map(({ mimeType, fileName, content }) => ({
+            mimeType,
+            fileName,
+            content,
+          })) ?? []),
+          ...inlineComposerAttachments,
+        ];
         const runParams: Parameters<RunSessionInputTurn>[0] = {
           sessionKey: item.sessionKey,
           message: prepared?.message ?? input.text,
-          ...(prepared?.attachments.length
-            ? {
-                attachments: prepared.attachments.map(({ mimeType, fileName, content }) => ({
-                  mimeType,
-                  fileName,
-                  content,
-                })),
-              }
-            : {}),
+          ...(mergedAttachments.length > 0 ? { attachments: mergedAttachments } : {}),
           deliver: delivery?.deliver ?? false,
           ...(delivery?.channel ? { channel: delivery.channel } : {}),
           ...(delivery?.accountId ? { accountId: delivery.accountId } : {}),
@@ -971,6 +1141,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           item.payload.modelOverrideAuthorized,
           item.payload.ownerTurnAuthorized,
           item.createdAt,
+          input.kind === "user" ? input.uiResponse : undefined,
         );
         const started = await abortable(startedPromise, signal);
         if (prepared) {
@@ -1155,6 +1326,108 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     deliverWithOwnerTurnAuthorization(delivery: DeliverSessionInputParams, modelOverrideAuthorized?: true) {
       return deliver(delivery, undefined, modelOverrideAuthorized, true);
+    },
+    /** Gateway-internal lookup of the store-generated agent run dispatch id for a queued delivery. */
+    readRunDispatchIdForGateway(deliveryId: string): string | undefined {
+      const row = store.get(deliveryId);
+      return row ? resolveSessionInputRunDispatchId(row) : undefined;
+    },
+    getComposerQueueSnapshot(sessionKey: string) {
+      const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
+      return service.getComposerQueueSnapshot(canonicalKey);
+    },
+    enqueueComposerMessage(enqueueParams: {
+      delivery: DeliverSessionInputParams;
+      displayText?: string;
+      attachments?: unknown[];
+      steerMode: SessionInputSteerMode;
+      modelOverrideAuthorized?: true;
+      ownerTurnAuthorized?: true;
+      steerProvenance?: InputProvenance;
+    }) {
+      const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
+      return service.enqueueComposerMessage({
+        ...enqueueParams,
+        delivery: {
+          ...enqueueParams.delivery,
+          sessionKey: canonicalKey,
+        },
+      });
+    },
+    upsertComposerSessionSettings(upsertParams: {
+      sessionKey: string;
+      idempotencyKey: string;
+      patch: Record<string, unknown>;
+      unsetFields?: readonly string[];
+    }) {
+      const canonicalKey = loadSessionEntry(upsertParams.sessionKey).canonicalKey;
+      return service.upsertComposerSessionSettings({
+        ...upsertParams,
+        sessionKey: canonicalKey,
+      });
+    },
+    editComposerItem(editParams: {
+      sessionKey: string;
+      idempotencyKey: string;
+      text: string;
+      displayText?: string;
+      steerProvenance?: InputProvenance;
+      editor: ComposerRowEditor;
+    }) {
+      const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;
+      return service.editComposerItem({
+        ...editParams,
+        sessionKey: canonicalKey,
+      });
+    },
+    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string }) {
+      const canonicalKey = loadSessionEntry(removeParams.sessionKey).canonicalKey;
+      const existing = store.findComposerItemByKey(canonicalKey, removeParams.idempotencyKey);
+      const result = service.removeComposerItem({
+        sessionKey: canonicalKey,
+        idempotencyKey: removeParams.idempotencyKey,
+      });
+      if (result.cancelled && existing?.payload.input.kind === "user" && existing.payload.input.attachments?.length) {
+        await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
+          deliveryId: result.deliveryId,
+        }).catch((error) => {
+          params.logger.warn(
+            `composer attachment cleanup failed after removal: deliveryId=${result.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      }
+      return result;
+    },
+    clearComposerQueue(clearParams: { sessionKey: string }) {
+      const canonicalKey = loadSessionEntry(clearParams.sessionKey).canonicalKey;
+      return service.clearComposerQueue({ sessionKey: canonicalKey });
+    },
+    pauseComposerQueue(pauseParams: {
+      sessionKey: string;
+      pauseReason?: ComposerQueuePauseReason;
+      revertUnread?: boolean;
+    }) {
+      const canonicalKey = loadSessionEntry(pauseParams.sessionKey).canonicalKey;
+      return service.pauseComposerQueue({
+        sessionKey: canonicalKey,
+        ...(pauseParams.pauseReason ? { pauseReason: pauseParams.pauseReason } : {}),
+        ...(pauseParams.revertUnread !== undefined ? { revertUnread: pauseParams.revertUnread } : {}),
+      });
+    },
+    resumeComposerQueue(resumeParams: { sessionKey: string }) {
+      const canonicalKey = loadSessionEntry(resumeParams.sessionKey).canonicalKey;
+      return service.resumeComposerQueue({ sessionKey: canonicalKey });
+    },
+    reorderComposerQueue(reorderParams: { sessionKey: string; orderedIds: readonly string[] }) {
+      const canonicalKey = loadSessionEntry(reorderParams.sessionKey).canonicalKey;
+      return service.reorderComposerQueue({
+        sessionKey: canonicalKey,
+        orderedIds: reorderParams.orderedIds,
+      });
+    },
+    notifySessionTurnEnded(sessionKey: string) {
+      const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
+      service.notifySessionTurnEnded(canonicalKey);
     },
   };
 
