@@ -248,6 +248,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "vault/access.ts",
   "vault/user-prompt-vault.ts",
   "workspaces/access.ts",
+  "workspaces/tools/memory-space-target.ts",
   "workspaces/tools/shared.ts",
 ] as const;
 
