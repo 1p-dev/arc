@@ -10,15 +10,14 @@ import { InboxControls, InboxList, InboxPlainList, InboxTopBar } from "./InboxPa
 import { useInboxSources } from "./inbox-sources-context";
 import type { InboxEntryForm, InboxEntryViewProps } from "./inbox-entry-seam";
 import { entryAction, vaultRequestIdOf, type InboxListItem } from "./inbox-items";
-import { LiveArcEntryFallback } from "./LiveArcEntryFallback";
+import { InboxEntryView } from "./InboxEntryView";
 import { VaultRequestDetail } from "./VaultRequestDetail";
 
 /**
- * Where an open entry is drawn. Until the entry view lands, an entry opens where it works today (Live arc's entry
- * view) and the panel closes; the entry view replaces this one line.
+ * Where an open entry is drawn: the entry view, under the Inbox's top bar.
  */
 function renderEntry(props: InboxEntryViewProps): ReactNode {
-  return <LiveArcEntryFallback {...props} />;
+  return <InboxEntryView {...props} />;
 }
 
 /** An item opened in place that is not an entry: the bell's own controls for it, under the Inbox's top bar. */
