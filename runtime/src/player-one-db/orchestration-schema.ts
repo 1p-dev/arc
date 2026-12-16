@@ -780,7 +780,13 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       dismissedVia  TEXT,
       dismissedFrom TEXT,
       closedAt      TEXT,
-      outcome       TEXT
+      outcome       TEXT,
+      revision      INTEGER,
+      revisions     TEXT,
+      updatedAt     TEXT,
+      updatedMark   INTEGER,
+      pendingDismissAt TEXT,
+      pendingDismissMeta TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1944,9 +1950,29 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumnChecked(db, "operator_requests", "dismissedFrom", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "closedAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "outcome", "TEXT");
+  // Unified inbox revision history and dismiss-undo fields:
+  migrateAddColumnChecked(db, "operator_requests", "revision", "INTEGER");
+  migrateAddColumnChecked(db, "operator_requests", "revisions", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "updatedAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "updatedMark", "INTEGER");
+  migrateAddColumnChecked(db, "operator_requests", "pendingDismissAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "pendingDismissMeta", "TEXT");
+  // Backfill updatedAt from createdAt once for legacy rows so status+updatedAt indexes
+  // keep untouched rows in createdAt order while revised/settled rows bubble to the top.
+  if (db.prepare("SELECT 1 FROM operator_requests WHERE updatedAt IS NULL LIMIT 1").get()) {
+    db.prepare("UPDATE operator_requests SET updatedAt = createdAt WHERE updatedAt IS NULL").run();
+  }
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_operator_requests_recipient_status_created
       ON operator_requests(recipientContactId, status, createdAt DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_recipient_status_updated
+      ON operator_requests(recipientContactId, status, updatedAt DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_status_updatedAt
+      ON operator_requests(status, updatedAt DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_updatedAt
+      ON operator_requests(updatedAt DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_pending_dismiss
+      ON operator_requests(pendingDismissAt) WHERE pendingDismissAt IS NOT NULL;
   `);
   backfillOperatorRequestRecipients(db);
 

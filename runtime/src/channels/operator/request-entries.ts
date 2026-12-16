@@ -542,7 +542,9 @@ export async function requestOperatorExplanation(params: {
   const text = [
     `The operator pressed "Explain more" on your question (operator request ${request.id}) ${where}.`,
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
-    '"Explain more" is not an answer. Explain the question in plain words in this chat, and leave the question open; update or replace it if that makes it clearer.',
+    '"Explain more" is not an answer and settles nothing: leave the entry open.',
+    "Give the fuller picture by rewriting the entry with the full information through `update`, using proper markdown in the body (headings, lists, links).",
+    "Answer in a line or two in this chat as well, since what you write here shows in the entry's conversation.",
   ].join("\n");
   const crossSession = !sameChat(chat, operatorRequestSourceChat(request.source));
   return await guarded(bridge, `explain request for ${request.id}`, () =>
@@ -933,6 +935,39 @@ export function settleOperatorRequestMessages(params: {
   for (const delivery of params.deliveries) {
     const text = `${params.textFor(delivery.channel)}\n\n${mark}`;
     void guarded(bridge, `edit of ${delivery.channel} message ${delivery.messageId}`, () =>
+      edit({
+        channel: delivery.channel,
+        ...(delivery.accountId ? { accountId: delivery.accountId } : {}),
+        conversationId: delivery.conversationId,
+        messageId: delivery.messageId,
+        text,
+      }),
+    );
+  }
+}
+
+/**
+ * Edit previously delivered channel messages after an in-place entry update or
+ * replace. Fire-and-forget: an edit failure is logged and never fails the update.
+ */
+export function editOperatorRequestMessages(params: {
+  request: OperatorRequest;
+  deliveries: Array<{
+    channel: string;
+    accountId?: string;
+    conversationId: string;
+    messageId: string;
+  }>;
+  textFor: (channel: string) => string;
+}): void {
+  const bridge = bridgeSlot.current;
+  const edit = bridge?.editMessage;
+  if (!bridge || !edit) {
+    return;
+  }
+  for (const delivery of params.deliveries) {
+    const text = params.textFor(delivery.channel);
+    void guarded(bridge, `update edit of ${delivery.channel} message ${delivery.messageId}`, () =>
       edit({
         channel: delivery.channel,
         ...(delivery.accountId ? { accountId: delivery.accountId } : {}),
