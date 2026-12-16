@@ -385,7 +385,7 @@ describe("the onboarding opening line (operator ruling, 2026-10-16)", () => {
   });
 
   it("skips asking for the operator's name in BOOTSTRAP.md step 3 when the card already has one", () => {
-    const bootstrap = readFileSync(join(__dirname, "../../ops/deploy/templates/BOOTSTRAP.md"), "utf-8");
+    const bootstrap = readFileSync(join(__dirname, "../../deploy/templates/BOOTSTRAP.md"), "utf-8");
     const step3 = bootstrap.split("3. **Their name.**")[1]?.split("4. **Their time zone.**")[0] ?? "";
     expect(step3).toContain("Skip this if their card already has one");
   });
