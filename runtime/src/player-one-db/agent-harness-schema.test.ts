@@ -72,6 +72,29 @@ describe("the agent_harness schema", () => {
     }
   });
 
+  // The sign-in home came after routing_profile: a 1p.db upgraded from before it opens with the column, rows kept as none.
+  it("adds the sign_in_home column to a database made before it, keeping its rows", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(`CREATE TABLE agent_harness (
+        agent_id TEXT PRIMARY KEY, harness TEXT NOT NULL, machine TEXT,
+        account TEXT NOT NULL CHECK (account IN ('arc', 'own')), reach TEXT NOT NULL CHECK (reach IN ('folder', 'computer')),
+        read_only INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)), model TEXT,
+        models_json TEXT NOT NULL DEFAULT '[]', mcp_servers_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, effort TEXT, model_set_by TEXT, routing_profile TEXT)`);
+      db.prepare(
+        `INSERT INTO agent_harness (agent_id, harness, account, reach, created_at, updated_at)
+         VALUES ('robin', 'antigravity', 'own', 'computer', 'now', 'now')`,
+      ).run();
+      migratePlayerOneDb(db);
+      expect(db.prepare("SELECT agent_id, sign_in_home FROM agent_harness").all()).toEqual([
+        { agent_id: "robin", sign_in_home: null },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("can run again over a table that already has rows, and keeps them", () => {
     const db = new DatabaseSync(":memory:");
     try {
