@@ -350,15 +350,106 @@ function pieceStarts(text: string, pieces: readonly (readonly string[])[]): numb
 }
 
 /** The inner code string of a quoted argument (`'...'`, `"..."`, `--command='...'`, `-c'...'`), or null. */
-function quotedCodeBody(word: string): string | null {
-  if (/^\$?['"]/u.test(word)) {
-    return /\s/u.test(word) ? word.replace(/^\$?['"]|['"]$/gu, "") : null;
+function quotedCodeBody(word: string): { body: string; doubleQuoted: boolean } | null {
+  let quoted = word;
+  if (!/^\$?['"]/u.test(word)) {
+    const attached = /^(?:--[a-z-]+=|-[a-zA-Z]*c)(\$?['"][\s\S]*['"])$/u.exec(word);
+    if (!attached) {
+      return null;
+    }
+    quoted = attached[1] ?? "";
   }
-  const attached = /^(?:--[a-z-]+=|-[a-zA-Z]*c)(\$?['"][\s\S]*['"])$/u.exec(word);
-  if (attached && /\s/u.test(attached[1] ?? "")) {
-    return (attached[1] ?? "").replace(/^\$?['"]|['"]$/gu, "");
+  if (!/\s/u.test(quoted)) {
+    return null;
   }
-  return null;
+  return {
+    body: quoted.replace(/^\$?['"]|['"]$/gu, ""),
+    doubleQuoted: /^\$?"/u.test(quoted),
+  };
+}
+
+/**
+ * Unescape the four characters bash unescapes inside `"..."` (`\$`, `` \` ``,
+ * `\"`, `\\`), so code handed to an inner shell (`bash -c "rm -f ~/\$X zz"`,
+ * `echo "rm -f /tmp/\$X zz" | bash`, `ssh h "rm -f ~/\$X zz"`) is also scanned
+ * as the inner shell receives it.
+ */
+function unescapeDoubleQuoted(body: string): string {
+  return body.replace(/\\([$`"\\])/gu, "$1");
+}
+
+/**
+ * Extract unescaped bodies of unquoted heredocs (`<<EOF`, `<<-EOF`) feeding a
+ * shell or code runner. In bash, an unquoted heredoc unescapes `\$`, `` \` ``,
+ * and `\\` before passing the body to the command (unlike `<<'EOF'`, `<<"EOF"`,
+ * or `<<\EOF`). Only bodies whose unescaping actually changes the text are
+ * returned, since the raw body is already scanned at the top level.
+ */
+function unescapedUnquotedHeredocBodies(text: string): string[] {
+  if (!text.includes("<<")) {
+    return [];
+  }
+  const lines = text.split(/\r?\n/u);
+  const found: string[] = [];
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex] ?? "";
+    if (!line.includes("<<")) {
+      continue;
+    }
+    const linePieces = lexShellPieces(line);
+    const pending: Array<{ delimiter: string; strip: boolean; unquoted: boolean; runsAsCode: boolean }> = [];
+    for (const [pieceIndex, piece] of linePieces.entries()) {
+      const runsAsCode =
+        pieceRunsCodeOrShell(piece.words, programPlaces(piece.words)) || pipedToCodeRunner(linePieces, pieceIndex);
+      for (let wordIndex = 0; wordIndex < piece.words.length; wordIndex += 1) {
+        const word = piece.words[wordIndex] ?? "";
+        // Skip here-strings (`<<<`).
+        const match = /^(?:\d*)<<(-?)(.*)$/u.exec(word);
+        if (!match || (match[1] === "" && (match[2] ?? "").startsWith("<"))) {
+          continue;
+        }
+        const strip = match[1] === "-";
+        let rawDelim = match[2] ?? "";
+        if (!rawDelim) {
+          wordIndex += 1;
+          rawDelim = piece.words[wordIndex] ?? "";
+        }
+        // Strip any trailing unquoted redirection glued to the delimiter (e.g. `<<EOF>out.txt`).
+        const redirAt = rawDelim.search(/[<>]/u);
+        if (redirAt >= 0) {
+          rawDelim = rawDelim.slice(0, redirAt);
+        }
+        if (!rawDelim) {
+          continue;
+        }
+        const unquoted = !/['"\\$]/u.test(rawDelim);
+        const delimiter = bare(rawDelim);
+        if (delimiter) {
+          pending.push({ delimiter, strip, unquoted, runsAsCode });
+        }
+      }
+    }
+    for (const heredoc of pending) {
+      const bodyLines: string[] = [];
+      lineIndex += 1;
+      while (lineIndex < lines.length) {
+        const bodyLine = lines[lineIndex] ?? "";
+        if ((heredoc.strip ? bodyLine.replace(/^\t+/u, "") : bodyLine) === heredoc.delimiter) {
+          break;
+        }
+        bodyLines.push(bodyLine);
+        lineIndex += 1;
+      }
+      if (heredoc.unquoted && heredoc.runsAsCode && bodyLines.length > 0) {
+        const body = bodyLines.join("\n");
+        const unescaped = body.replace(/\\([$`\\])/gu, "$1");
+        if (unescaped !== body) {
+          found.push(unescaped);
+        }
+      }
+    }
+  }
+  return found;
 }
 
 function scan(text: string, outer: Values, depth: number, outputRunsAsCode = false): boolean {
@@ -400,9 +491,24 @@ function scan(text: string, outer: Values, depth: number, outputRunsAsCode = fal
         if (substitutions(word).some((inner) => scan(inner, known, depth + 1, subOutputRunsAsCode))) {
           return true;
         }
-        if (scanWordAsCode && scan(quotedBody, known, depth + 1, false)) {
-          return true;
+        if (scanWordAsCode) {
+          if (scan(quotedBody.body, known, depth + 1, false)) {
+            return true;
+          }
+          if (quotedBody.doubleQuoted) {
+            const unescaped = unescapeDoubleQuoted(quotedBody.body);
+            if (unescaped !== quotedBody.body && scan(unescaped, known, depth + 1, false)) {
+              return true;
+            }
+          }
         }
+      }
+    }
+  }
+  if (depth < MAX_DEPTH) {
+    for (const body of unescapedUnquotedHeredocBodies(joined)) {
+      if (scan(body, known, depth + 1, false)) {
+        return true;
       }
     }
   }

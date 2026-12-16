@@ -148,6 +148,12 @@ const MUST_NOT_FLAG = [
   'rm -f ~/"my file.txt"',
   "id=check; rm -f ~/run-logs/hold-$id.marker",
   "rm -f ~/run-logs/hold-check.marker /tmp/.sk-*.md",
+  // Escaped `\$` inside single quotes, quoted heredocs, or triple-escaped in double quotes stays literal in bash (T-1215-delete-guard-loose-scan-escaped-dollar).
+  "bash -c 'rm -f /tmp/\\$X zz'",
+  "bash <<'EOF'\nrm -f /tmp/\\$X zz\nEOF",
+  'bash -c "rm -f /tmp/\\\\\\$X zz"',
+  'echo "rm -f /tmp/safe.txt" | bash',
+  'echo "rm -f ~/safe.txt" | bash',
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -283,6 +289,22 @@ const MUST_FLAG = [
   "rm -f ~/*",
   "rm -f ~/run-logs/*.marker",
   "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f ~/run-logs/hold-check.marker",
+  // Escaped `\$` / `\$(...)` / `\`` inside double-quoted shell code strings and unquoted heredocs expand in the inner shell (T-1215-delete-guard-loose-scan-escaped-dollar).
+  "X='a -r' bash -c \"rm -f ~/\\$X zz\"",
+  "X='a -r' bash -c \"rm -f /tmp/\\$X zz\"",
+  'bash -c "rm -f ~/\\$(echo a -r) zz"',
+  'bash -c "rm -f /tmp/\\$(echo a -r) zz"',
+  "bash <<EOF\nrm -f ~/\\$X zz\nEOF",
+  "bash <<EOF\nrm -f /tmp/\\$X zz\nEOF",
+  'echo "rm -f ~/\\$X zz" | bash',
+  'echo "rm -f /tmp/\\$X zz" | bash',
+  'bash -c "rm -f /tmp/\\`echo a -r\\` zz"',
+  "bash <<EOF\nrm -f /tmp/\\$(echo a -r) zz\nEOF",
+  "bash <<-EOF\n\trm -f /tmp/\\$X zz\nEOF",
+  "cat <<EOF | bash\nrm -f /tmp/\\$X zz\nEOF",
+  'ssh h "rm -f ~/\\$X zz"',
+  'ssh h "rm -f /tmp/\\$X zz"',
+  'bash -c "rm -f /tmp/\\\\$X zz"',
 ];
 
 /**
