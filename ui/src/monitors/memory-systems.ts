@@ -26,6 +26,13 @@ export interface AccessJson {
   agents: Record<string, AccessAgentEntry>;
 }
 
+export interface HeldBackMemoryNote {
+  name: string;
+  path: string;
+  reason: string;
+  heldAt: string;
+}
+
 export interface MemorySystemRow {
   slug: string;
   /** The space's registry id: the id its project links, every-project link and search settings name it by. */
@@ -66,6 +73,13 @@ export interface MemorySystemRow {
   sleep_run_id?: string | null;
   sleep_fault_at?: string | null;
   sleep_fault_reason?: string | null;
+  sleep_fault_scope?: "memory_space" | "system" | null;
+  sleep_fault_permanence?: "permanent" | "transient" | "unknown" | null;
+  sleep_fault_category?: string | null;
+  sleep_fault_code?: string | null;
+  sleep_cooldown_until?: number | null;
+  sleep_held_back_notes?: HeldBackMemoryNote[] | null;
+  sleep_disabled_by_fault?: boolean;
 }
 
 export type ZonePolicy = "curated" | "organize-once" | "sharded" | "untouched";

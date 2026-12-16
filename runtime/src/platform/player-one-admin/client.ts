@@ -42,6 +42,20 @@ export interface BindingResponse {
   changes?: BindingChange[];
 }
 
+/**
+ * What the person who set this instance up told the platform's welcome while
+ * it came up (1p-platform `GET /api/sidecar/sign-up-welcome`). Interests and
+ * team size are the welcome's fixed ids; `teamName` is the organization's name
+ * when it is a team's own, else null.
+ */
+export interface SignUpWelcomeResponse {
+  callMe: string | null;
+  interests: string[];
+  teamSize: string | null;
+  teamName: string | null;
+  answeredAt: string;
+}
+
 export interface MoveSiteResponse {
   port: number;
   bindings: BindingResponse[];
@@ -260,6 +274,18 @@ export class PlayerOneAdminClient {
 
   deleteBinding(bindingId: string): Promise<void> {
     return this.requestVoid("delete binding", "DELETE", `/api/sidecar/bindings/${encodeURIComponent(bindingId)}`);
+  }
+
+  /**
+   * The welcome's answers, or null while there are none (a `204`: not given
+   * yet, or skipped). A platform from before the welcome answers `404`, which
+   * surfaces as `PlayerOneAdminApiError`.
+   */
+  async getSignUpWelcome(options: { timeoutMs?: number } = {}): Promise<SignUpWelcomeResponse | null> {
+    const text = await this.request("get sign-up welcome", "GET", "/api/sidecar/sign-up-welcome", undefined, {
+      timeoutMs: options.timeoutMs ?? BINDINGS_READ_TIMEOUT_MS,
+    });
+    return text ? (JSON.parse(text) as SignUpWelcomeResponse) : null;
   }
 
   getUpgradeStatus(): Promise<SidecarUpgradeStatus> {

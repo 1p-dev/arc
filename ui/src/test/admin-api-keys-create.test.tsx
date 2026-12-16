@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -31,15 +31,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * The anchor test at the bottom of this file fails if that moves.
  */
 const GATEWAY_HANDLER = "runtime/src/gateway/server-methods/api-keys.ts";
+const POOLS_HANDLER = "runtime/src/gateway/server-methods/pools.ts";
 const GATEWAY_CREATE_RESPOND =
   "respond(true, { record, token, ...(record.contactId ? { contactId: record.contactId } : {}) }, undefined);";
+const GATEWAY_UPDATE_RESPOND = "respond(true, { record: updated.record }, undefined);";
 
 const TOKEN = "ek_live_abc123def456ghi789";
 
 const state = vi.hoisted(() => ({
   keys: [] as Array<Record<string, unknown>>,
+  pools: [] as Array<Record<string, unknown>>,
+  models: [] as Array<{ id: string; provider: string; name: string }>,
   createResponse: null as { ok: boolean; payload?: unknown; error?: { message: string } } | null,
   createParams: null as Record<string, unknown> | null,
+  updateCalls: [] as Array<Record<string, unknown>>,
+  updateError: null as string | null,
+  ownerCalls: [] as Array<Record<string, unknown>>,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -48,20 +55,73 @@ const mocks = vi.hoisted(() => ({
   writeText: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({
+vi.mock("@/hooks/use-mobile", () => ({
+  useIsMobile: () => false,
+}));
+
+vi.mock("@/components/ProviderLogo", () => ({
+  ProviderLogo: () => null,
+}));
+
+vi.mock("@/gateway/hooks", () => {
+  const client = {
     request: vi.fn(async (method: string, params: Record<string, unknown>) => {
       if (method === "apikeys.list") return { ok: true, payload: { keys: state.keys } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            pools:
+              state.pools.length > 0
+                ? state.pools
+                : [{ id: "default", name: "Default Pool", isDefault: true, accountOrder: [], accountCount: 1, readyCount: 1 }],
+            defaultPoolId: "default",
+            agentPools: {},
+          },
+        };
+      }
+      if (method === "models.list") return { ok: true, payload: { models: state.models } };
       if (method === "apikeys.create") {
         state.createParams = params;
         return state.createResponse;
       }
+      if (method === "apikeys.update") {
+        state.updateCalls.push(params);
+        if (state.updateError) {
+          return { ok: false, error: { message: state.updateError } };
+        }
+        const id = String(params.id ?? "");
+        state.keys = state.keys.map((k) =>
+          k.id === id
+            ? {
+                ...k,
+                ...(params.poolId !== undefined ? { poolId: params.poolId } : {}),
+                ...(params.allowedModels !== undefined ? { allowedModels: params.allowedModels } : {}),
+              }
+            : k,
+        );
+        const updated = state.keys.find((k) => k.id === id);
+        return { ok: true, payload: { record: updated } };
+      }
+      if (method === "apikeys.setOwner") {
+        state.ownerCalls.push(params);
+        const id = String(params.id ?? "");
+        const owner = params.owner === true;
+        state.keys = state.keys.map((k) =>
+          k.id === id ? { ...k, scopes: owner ? ["completions", "completions.owner"] : ["completions"] } : k,
+        );
+        const updated = state.keys.find((k) => k.id === id);
+        return { ok: true, payload: { record: updated } };
+      }
       return { ok: true, payload: {} };
     }),
     on: () => () => undefined,
-  }),
-  useGatewayStatus: () => ({ status: "connected" }),
-}));
+  };
+  return {
+    useGateway: () => client,
+    useGatewayStatus: () => ({ status: "connected" }),
+  };
+});
 
 vi.mock("@/gateway/jobsApi", () => ({
   useApiKeyUsage: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),
@@ -114,7 +174,12 @@ async function createKey(name = "Partner app") {
 
 beforeEach(() => {
   state.keys = [];
+  state.pools = [];
+  state.models = [];
   state.createParams = null;
+  state.updateCalls = [];
+  state.updateError = null;
+  state.ownerCalls = [];
   // The shape the runtime actually sends.
   state.createResponse = { ok: true, payload: { record: record(), token: TOKEN } };
   mocks.toastError.mockClear();
@@ -204,5 +269,177 @@ describe("the mocked payload is the runtime's, not a guess", () => {
     expect(handler.length).toBeGreaterThan(0);
     expect(handler).toContain('"apikeys.create"');
     expect(handler).toContain(GATEWAY_CREATE_RESPOND);
+    expect(handler).toContain('"apikeys.update"');
+    expect(handler).toContain(GATEWAY_UPDATE_RESPOND);
+
+    const poolsPath = resolve(process.cwd(), "..", POOLS_HANDLER);
+    expect(existsSync(poolsPath)).toBe(true);
+    const poolsHandler = readFileSync(poolsPath, "utf8");
+    expect(poolsHandler).toContain("apiKeyCount: number");
+  });
+});
+
+describe("Admin > API keys: pool binding and allowed models", () => {
+  const MULTI_POOLS = [
+    { id: "default", name: "Default Pool", isDefault: true, accountOrder: ["a1"], accountCount: 1, readyCount: 1, apiKeyCount: 0 },
+    { id: "pool-1p", name: "1p", isDefault: false, accountOrder: ["a2", "a3"], accountCount: 2, readyCount: 2, apiKeyCount: 1 },
+    { id: "pool-g1", name: "G1", isDefault: false, accountOrder: ["a4"], accountCount: 1, readyCount: 1, apiKeyCount: 0 },
+    {
+      id: "pool-legacy",
+      name: "Legacy batch",
+      isDefault: false,
+      accountOrder: ["a5"],
+      disabledKinds: { chat: true },
+      accountCount: 1,
+      readyCount: 1,
+      apiKeyCount: 1,
+    },
+  ];
+
+  const MODELS = [
+    { id: "claude-sonnet-4-5", provider: "anthropic", name: "Claude Sonnet 4.5" },
+    { id: "claude-haiku-4-5", provider: "anthropic", name: "Claude Haiku 4.5" },
+    { id: "gpt-5-mini", provider: "openai", name: "GPT-5 mini" },
+  ];
+
+  it("creates a key bound to a chosen pool and allowed models", async () => {
+    state.pools = MULTI_POOLS;
+    state.models = MODELS;
+
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /new api key/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.change(within(dialog).getByPlaceholderText(/my cli tool/i), {
+      target: { value: "1p-only backend" },
+    });
+
+    // Pick pool "1p"
+    fireEvent.click(within(dialog).getByRole("button", { name: /account pool for this key/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /1p/i }));
+
+    // Pick two allowed models
+    fireEvent.click(within(dialog).getByRole("button", { name: /allowed models/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /claude sonnet 4\.5/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /claude haiku 4\.5/i }));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /^create key$/i }));
+
+    await screen.findByDisplayValue(TOKEN);
+    expect(state.createParams).toEqual({
+      name: "1p-only backend",
+      poolId: "pool-1p",
+      allowedModels: ["anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-4-5"],
+    });
+  });
+
+  it("hides pool and model clutter on single-pool installs when keys are unbound", async () => {
+    state.pools = [{ id: "default", name: "Default Pool", isDefault: true, accountOrder: ["a1"], accountCount: 1, readyCount: 1 }];
+    state.keys = [record({ id: "ak_plain", name: "Local CLI helper", poolId: null, allowedModels: null })];
+
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByText("Local CLI helper")).closest("article") as HTMLElement;
+    expect(row.querySelector("[data-key-scope]")).toBeNull();
+  });
+
+  it("updates pool, allowed models and Owner together with Save changes, and keeps edits on save error", async () => {
+    state.pools = MULTI_POOLS;
+    state.models = MODELS;
+    state.keys = [
+      record({
+        id: "ak_1p",
+        name: "1p-only backend",
+        poolId: "pool-1p",
+        allowedModels: ["anthropic/claude-sonnet-4-5"],
+      }),
+    ];
+
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByText("1p-only backend")).closest("article") as HTMLElement;
+    expect(within(row).getByText("1p")).toBeTruthy();
+    expect(within(row).getByText("anthropic/claude-sonnet-4-5")).toBeTruthy();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Settings for 1p-only backend" }));
+    const dialog = await screen.findByRole("dialog");
+
+    // Change pool to G1 and add openai/gpt-5-mini
+    fireEvent.click(within(dialog).getByRole("button", { name: /account pool for this key/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /G1/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /allowed models/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /gpt-5 mini/i }));
+
+    // First try fails: error shows inline, dialog stays open and keeps edits
+    state.updateError = "Could not save changes to the runtime.";
+    fireEvent.click(within(dialog).getByRole("button", { name: /^save changes$/i }));
+    expect(await within(dialog).findByText("Could not save changes to the runtime.")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: /account pool for this key: G1/i })).toBeTruthy();
+    expect(within(dialog).getByText("openai/gpt-5-mini")).toBeTruthy();
+
+    // Retry succeeds: updates row and closes dialog
+    state.updateError = null;
+    fireEvent.click(within(dialog).getByRole("button", { name: /^save changes$/i }));
+
+    await waitFor(() => {
+      expect(state.updateCalls).toContainEqual({
+        id: "ak_1p",
+        poolId: "pool-g1",
+        allowedModels: ["anthropic/claude-sonnet-4-5", "openai/gpt-5-mini"],
+      });
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(row).getByText("G1")).toBeTruthy();
+    expect(within(row).getByText("openai/gpt-5-mini")).toBeTruthy();
+  });
+
+  it("shows blocked badge for a deleted pool and amber warning for a pool with Chat switched off", async () => {
+    state.pools = MULTI_POOLS;
+    state.keys = [
+      record({
+        id: "ak_deleted",
+        name: "Client demo runner",
+        poolId: "pool-retired",
+        allowedModels: ["anthropic/claude-sonnet-4-5"],
+      }),
+      record({
+        id: "ak_chatoff",
+        name: "Nightly summariser",
+        poolId: "pool-legacy",
+        allowedModels: null,
+      }),
+    ];
+
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+
+    const deletedRow = (await screen.findByText("Client demo runner")).closest("article") as HTMLElement;
+    expect(within(deletedRow).getByText("Blocked: pool deleted")).toBeTruthy();
+    expect(within(deletedRow).getByText(/open settings to choose another pool or revoke/i)).toBeTruthy();
+
+    const chatOffRow = (await screen.findByText("Nightly summariser")).closest("article") as HTMLElement;
+    expect(within(chatOffRow).getByText("Chat off in pool")).toBeTruthy();
+    expect(within(chatOffRow).getByText("Legacy batch")).toBeTruthy();
+
+    // Opening settings for the deleted-pool key shows the deleted-pool warning notice
+    fireEvent.click(within(deletedRow).getByRole("button", { name: "Settings for Client demo runner" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/the pool this key was bound to was deleted/i)).toBeTruthy();
   });
 });

@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeAccountPool } from "../../agents/routing/pools-store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { findChannelContactRef, getContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
@@ -129,9 +131,12 @@ beforeEach(() => {
   // 1p.db, so it goes first and 1p.db is set after it.
   setOrchestrationDbPathForTests(join(root, "orchestration.db"));
   setPlayerOneDbPathForTests(join(root, "1p.db"));
+  setRoutingDbPathForTests(join(root, "routing.db"));
 });
 
 afterEach(() => {
+  closeRoutingStore();
+  setRoutingDbPathForTests(null);
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   closePlayerOneDb();
@@ -315,6 +320,8 @@ describe("apikeys.list", () => {
     expect(Number(keys[1]["createdAt"])).toBeGreaterThanOrEqual(Number(keys[2]["createdAt"]));
     for (const key of keys) {
       expect(Object.keys(key).toSorted()).toEqual([
+        // Optional model allowlist for completions keys, null when unrestricted.
+        "allowedModels",
         // The contact a harness key speaks as, null on every other key.
         "contactId",
         "createdAt",
@@ -323,6 +330,8 @@ describe("apikeys.list", () => {
         "keyPrefix",
         "lastUsedAt",
         "name",
+        // Optional account pool id for completions keys, null when unbound.
+        "poolId",
         "revokedAt",
         "scopes",
         // Whether the runtime keeps a preview of this key, NOT the preview
@@ -613,6 +622,169 @@ describe("apikeys.setOwner", () => {
       )
       .run(seat.record.id, now, now + 60_000);
     const seatAttempt = call("apikeys.setOwner", { id: seat.record.id, owner: true }, operatorClient());
+    await seatAttempt.run();
+    expect(ok(seatAttempt.respond)?.[0]).toBe(false);
+  });
+});
+
+describe("apikeys.create and apikeys.update poolId / allowedModels", () => {
+  function seedPool(id: string, name: string) {
+    writeAccountPool({
+      id,
+      name,
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
+  }
+
+  it("creates a pool-bound and model-restricted key from an operator connection and preserves bindings on reissue", async () => {
+    seedPool("1p-only", "1p Only");
+    const created = await createKey(
+      {
+        name: "Fold indexer",
+        poolId: "1p-only",
+        allowedModels: ["anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-6"],
+      },
+      operatorClient(),
+    );
+    expect(ok(created.respond)?.[0]).toBe(true);
+    const payload = ok(created.respond)![1] as {
+      record: { id: string; poolId: string | null; allowedModels: string[] | null };
+      token: string;
+    };
+    expect(payload.record.poolId).toBe("1p-only");
+    expect(payload.record.allowedModels).toEqual(["anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-6"]);
+    expect(created.broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
+
+    const reissued = call("apikeys.reissue", { id: payload.record.id }, operatorClient());
+    await reissued.run();
+    expect(ok(reissued.respond)?.[0]).toBe(true);
+    const next = ok(reissued.respond)![1] as {
+      record: { poolId: string | null; allowedModels: string[] | null };
+    };
+    expect(next.record.poolId).toBe("1p-only");
+    expect(next.record.allowedModels).toEqual(["anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-6"]);
+  });
+
+  it("refuses poolId / allowedModels on create from non-operator callers, for missing pools, or on MCP keys", async () => {
+    seedPool("1p-only", "1p Only");
+    for (const badClient of [null, loopbackAgentClient(), capabilityClient(), apiKeyCallerClient()]) {
+      const attempt = await createKey({ name: "nope", poolId: "1p-only" }, badClient);
+      expect(ok(attempt.respond)?.[0]).toBe(false);
+      expect(ok(attempt.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(attempt.broadcast).not.toHaveBeenCalled();
+    }
+
+    const missingPool = await createKey({ name: "missing", poolId: "no-such-pool" }, operatorClient());
+    expect(ok(missingPool.respond)?.[0]).toBe(false);
+    expect(ok(missingPool.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+
+    const mcpBound = await createKey(
+      { name: "mcp", scopes: ["mcp.read", "mcp.chat"], poolId: "1p-only" },
+      operatorClient(),
+    );
+    expect(ok(mcpBound.respond)?.[0]).toBe(false);
+    expect(ok(mcpBound.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+  });
+
+  it("updates and clears poolId and allowedModels via apikeys.update and broadcasts apikeys.changed", async () => {
+    seedPool("1p-only", "1p Only");
+    seedPool("g1", "G1");
+    const created = await createKey({ name: "script" });
+    const id = (ok(created.respond)![1] as { record: { id: string } }).record.id;
+
+    const bound = call(
+      "apikeys.update",
+      { id, poolId: "1p-only", allowedModels: ["anthropic/claude-haiku-4-5"] },
+      operatorClient(),
+    );
+    await bound.run();
+    expect(ok(bound.respond)?.[0]).toBe(true);
+    expect(ok(bound.respond)![1]).toEqual({
+      record: expect.objectContaining({
+        id,
+        poolId: "1p-only",
+        allowedModels: ["anthropic/claude-haiku-4-5"],
+      }),
+    });
+    expect(bound.broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
+
+    const moved = call("apikeys.update", { id, poolId: "default" }, operatorClient());
+    await moved.run();
+    expect(ok(moved.respond)?.[0]).toBe(true);
+    expect(ok(moved.respond)![1]).toEqual({
+      record: expect.objectContaining({
+        id,
+        poolId: "default",
+        allowedModels: ["anthropic/claude-haiku-4-5"],
+      }),
+    });
+
+    const cleared = call("apikeys.update", { id, poolId: null, allowedModels: null }, operatorClient());
+    await cleared.run();
+    expect(ok(cleared.respond)?.[0]).toBe(true);
+    expect(ok(cleared.respond)![1]).toEqual({
+      record: expect.objectContaining({ id, poolId: null, allowedModels: null }),
+    });
+  });
+
+  it("refuses apikeys.update for non-operator callers, bad params, unknown pool, revoked, MCP, service and seat keys", async () => {
+    seedPool("1p-only", "1p Only");
+    const plain = await createKey({ name: "plain" });
+    const plainId = (ok(plain.respond)![1] as { record: { id: string } }).record.id;
+
+    for (const badClient of [null, loopbackAgentClient(), capabilityClient(), apiKeyCallerClient()]) {
+      const attempt = call("apikeys.update", { id: plainId, poolId: "1p-only" }, badClient);
+      await attempt.run();
+      expect(ok(attempt.respond)?.[0]).toBe(false);
+      expect(ok(attempt.respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(attempt.broadcast).not.toHaveBeenCalled();
+    }
+
+    for (const badParams of [
+      {},
+      { id: plainId },
+      { id: "", poolId: "1p-only" },
+      { id: plainId, poolId: "1p-only", extra: true },
+      { id: plainId, poolId: "does-not-exist" },
+      { id: plainId, poolId: "not valid!" },
+      { id: plainId, allowedModels: [] },
+      { id: plainId, allowedModels: ["bare-model"] },
+      { id: "ak_missing", poolId: "1p-only" },
+    ]) {
+      const attempt = call("apikeys.update", badParams, operatorClient());
+      await attempt.run();
+      expect(ok(attempt.respond)?.[0], JSON.stringify(badParams)).toBe(false);
+      expect(ok(attempt.respond)?.[2]?.code, JSON.stringify(badParams)).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(attempt.broadcast).not.toHaveBeenCalled();
+    }
+
+    await call("apikeys.revoke", { id: plainId }).run();
+    const revokedAttempt = call("apikeys.update", { id: plainId, poolId: "1p-only" }, operatorClient());
+    await revokedAttempt.run();
+    expect(ok(revokedAttempt.respond)?.[0]).toBe(false);
+
+    const mcp = await createKey({ name: "harness", scopes: ["mcp.read", "mcp.chat"] });
+    const mcpId = (ok(mcp.respond)![1] as { record: { id: string } }).record.id;
+    const mcpAttempt = call("apikeys.update", { id: mcpId, poolId: "1p-only" }, operatorClient());
+    await mcpAttempt.run();
+    expect(ok(mcpAttempt.respond)?.[0]).toBe(false);
+
+    const history = createApiKey({ name: "reader", scopes: ["history.read"] });
+    const historyAttempt = call("apikeys.update", { id: history.record.id, poolId: "1p-only" }, operatorClient());
+    await historyAttempt.run();
+    expect(ok(historyAttempt.respond)?.[0]).toBe(false);
+
+    const seat = createApiKey({ name: "seat", scopes: ["completions"], hash: "seat" });
+    const now = Date.now();
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO seat_keys (key_id, claim_id, resource, session_key, agent_id, project_id, vault_item_id, created_at, expires_at)
+         VALUES (?, 'claim-upd', 'harness:claude', 'agent:claude:acp:upd', 'claude', 'proj-1', 'vault-1', ?, ?)`,
+      )
+      .run(seat.record.id, now, now + 60_000);
+    const seatAttempt = call("apikeys.update", { id: seat.record.id, poolId: "1p-only" }, operatorClient());
     await seatAttempt.run();
     expect(ok(seatAttempt.respond)?.[0]).toBe(false);
   });

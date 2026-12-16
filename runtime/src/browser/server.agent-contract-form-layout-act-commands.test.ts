@@ -379,6 +379,21 @@ describe("browser control server", () => {
     expect(typeof shot.path).toBe("string");
   });
 
+  it("shoots an element inside its frame, and refuses a frame with no element", async () => {
+    const base = await startServerAndBase();
+
+    const shot = await postJson<{ ok: boolean }>(`${base}/screenshot`, { element: "#total", frame: "iframe#pay" });
+    expect(shot.ok).toBe(true);
+    expect(pwMocks.takeScreenshotViaPlaywright).toHaveBeenLastCalledWith(
+      expect.objectContaining({ element: "#total", frame: "iframe#pay" }),
+    );
+
+    pwMocks.takeScreenshotViaPlaywright.mockClear();
+    const bare = await postJson<{ error?: string }>(`${base}/screenshot`, { frame: "iframe#pay" });
+    expect(bare.error).toBe("frame needs element: the element to shoot inside that frame");
+    expect(pwMocks.takeScreenshotViaPlaywright).not.toHaveBeenCalled();
+  });
+
   it("blocks file chooser traversal / absolute paths outside uploads dir", async () => {
     const base = await startServerAndBase();
 

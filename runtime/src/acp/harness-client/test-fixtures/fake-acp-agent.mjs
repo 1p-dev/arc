@@ -20,6 +20,11 @@ const echoNewError = process.argv.includes("--echo-new-error");
 const legacyModels = process.argv.includes("--legacy-models");
 // As Copilot CLI on a Copilot Free sign-in does: no model to choose at all, in either form.
 const noModels = process.argv.includes("--no-models");
+// Optional newline-delimited JSON arrays of `{ value, name }` model options: each `session/new` consumes the next line
+// (holding the last) so tests can simulate a transient partial list or a sign-in switch between fresh opens.
+const modelsQueuePath = process.argv.includes("--models-queue")
+  ? process.argv[process.argv.indexOf("--models-queue") + 1]
+  : undefined;
 // As agy acp 1.5.18 does: no `_meta.steering` on `initialize`, yet a second `session/prompt` mid-turn settles prompt 1
 // early (`stopReason: "end_turn"`, no `usage`), keeps streaming, and settles prompt 2 with the combined `usage`;
 // blocked on a permission wait it refuses with `-32603` and keeps prompt 1 alive.
@@ -63,14 +68,31 @@ function askClient(method, params) {
   send({ id, method, params });
   return new Promise((resolve) => pendingClient.set(id, resolve));
 }
-const configOptions = (model) => [
+function nextModelOptions() {
+  if (!modelsQueuePath || !fs.existsSync(modelsQueuePath)) {
+    return [
+      { value: "default", name: "Default" },
+      { value: "sonnet", name: "Sonnet" },
+    ];
+  }
+  const lines = fs.readFileSync(modelsQueuePath, "utf8").split("\n").filter(Boolean);
+  if (lines.length === 0) {
+    return [];
+  }
+  if (lines.length > 1) {
+    fs.writeFileSync(modelsQueuePath, `${lines.slice(1).join("\n")}\n`);
+  }
+  return JSON.parse(lines[0]);
+}
+
+const configOptions = (model, modelOptions) => [
   {
     id: "model",
     name: "Model",
     category: "model",
     type: "select",
     currentValue: model,
-    options: [
+    options: modelOptions ?? [
       { value: "default", name: "Default" },
       { value: "sonnet", name: "Sonnet" },
     ],
@@ -548,13 +570,17 @@ function handle(message) {
         return;
       }
       const sessionId = `s-${process.pid}-${nextSession++}`;
+      const modelOptions = nextModelOptions();
+      const initialModel = modelOptions[0]?.value ?? "default";
       openSession(sessionId, params);
+      sessions.get(sessionId).model = initialModel;
+      sessions.get(sessionId).modelOptions = modelOptions;
       send({
         id,
         result: noModels
           ? {
               sessionId,
-              configOptions: configOptions("default").filter((option) => option.id !== "model"),
+              configOptions: configOptions(initialModel, modelOptions).filter((option) => option.id !== "model"),
               modes: { currentModeId: "default", availableModes: [] },
             }
           : legacyModels
@@ -568,7 +594,7 @@ function handle(message) {
               }
             : {
                 sessionId,
-                configOptions: configOptions("default"),
+                configOptions: configOptions(initialModel, modelOptions),
                 modes: { currentModeId: "auto", availableModes: [] },
               },
       });
@@ -622,7 +648,7 @@ function handle(message) {
       if (session && params.configId === "model") {
         session.model = params.value;
       }
-      send({ id, result: { configOptions: configOptions(session?.model ?? "default") } });
+      send({ id, result: { configOptions: configOptions(session?.model ?? "default", session?.modelOptions) } });
       return;
     }
     case "session/prompt": {
