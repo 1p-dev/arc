@@ -177,7 +177,7 @@ describe("the Inbox entry view", () => {
     await waitFor(() => expect(sent("operator.dismissRequest")).toHaveLength(1));
     expect(props.onChanged).toHaveBeenCalled();
     expect(props.onBack).toHaveBeenCalled();
-    const [, options] = vi.mocked(toast).mock.calls[0] as [string, { action: { onClick: () => void } }];
+    const [, options] = vi.mocked(toast).mock.calls[0] as unknown as [string, { action: { onClick: () => void } }];
     await act(async () => {
       options.action.onClick();
     });
