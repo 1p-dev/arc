@@ -16,6 +16,7 @@ import {
   providerAccessStatus,
   type ProviderAccessStatus,
 } from "../agents/providers/provider-access.js";
+import { readAccountPool } from "../agents/routing/pools-store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type TurnUseContext, turnUseContext } from "../sessions/turn-use-context.js";
@@ -133,4 +134,60 @@ export function phoneLineVoiceRefusal(
   }
   log.info(`evt=phone_line_call_refused listening=${listening.length} speaking=${speaking.length}`);
   return { refused: true, listening, speaking, notice };
+}
+
+export type PhoneLinePoolDeps = {
+  /** Whether an account pool of this id is on this install. */
+  poolExists: (poolId: string) => boolean;
+  notify: (message: string) => Promise<unknown>;
+};
+
+const poolNoticesRung = new Set<string>();
+
+/** Test seam: forget the pool notices rung. */
+export function resetPhoneLinePoolNotices(): void {
+  poolNoticesRung.clear();
+}
+
+/**
+ * The account pool a self-hosted phone line's replies pay from: the pool its settings name when it is on this install.
+ *
+ * A line that names no pool, or one that is not here, still answers its call, on the Default Pool: a live call is never
+ * refused or dropped for this. The operator is told once per line and pool, naming the line and the fix, and a log
+ * line records each use of the fallback.
+ */
+export function resolvePhoneLinePool(
+  params: { line: string; poolId?: string },
+  deps: PhoneLinePoolDeps = {
+    poolExists: (poolId) => readAccountPool(poolId) !== undefined,
+    notify: async (message) =>
+      (await import("../channels/operator/registry.js")).notifyOperator({
+        message,
+        source: { kind: "agent", agentId: "system" },
+        urgency: "normal",
+      }),
+  },
+): string | undefined {
+  const poolId = params.poolId?.trim();
+  if (poolId && deps.poolExists(poolId)) {
+    return poolId;
+  }
+  const shown = poolId || "(unset)";
+  log.warn(`evt=voice-call.pool-unknown line=${params.line} pool=${shown} fallback=default`);
+  const key = `${params.line}\u0000${shown}`;
+  if (!poolNoticesRung.has(key)) {
+    poolNoticesRung.add(key);
+    deps
+      .notify(
+        poolId
+          ? `The phone line ${params.line} is set to pay from the account pool "${poolId}", which does not exist, so its calls are answered on the Default Pool. To fix it, set responsePoolId in the voice-call plugin's config to an existing pool.`
+          : `The phone line ${params.line} is not set to an account pool, so its calls are answered on the Default Pool. To pay from a project's pool, set responsePoolId in the voice-call plugin's config to an existing pool.`,
+      )
+      .catch((error: unknown) => {
+        // Rung again on the next call.
+        poolNoticesRung.delete(key);
+        log.warn(`evt=voice-call.pool-notice-failed error=${error instanceof Error ? error.message : String(error)}`);
+      });
+  }
+  return undefined;
 }

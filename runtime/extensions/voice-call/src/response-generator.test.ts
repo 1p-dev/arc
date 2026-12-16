@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+
+// A pool on this install is `g1`; the generator asks core which pool a line pays from (`resolvePhoneLinePool`).
+vi.mock("player-one/plugin-sdk/speech-runtime", () => ({
+  resolvePhoneLinePool: vi.fn((params: { poolId?: string }) => (params.poolId === "g1" ? "g1" : undefined)),
+}));
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { VoiceCallConfigSchema } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
@@ -103,7 +108,7 @@ describe("generateVoiceResponse", () => {
     );
   });
 
-  it("pays from the line's pool when one is configured, and from Default when none is", async () => {
+  it("pays from the line's pool when it exists, and from Default when it is unset or unknown", async () => {
     const withPool = createAgentRuntime([{ text: "Hello." }]);
     await runGenerateVoiceResponse([], { runtime: withPool.runtime, responsePoolId: "g1" });
     expect(withPool.runEmbeddedPiAgent).toHaveBeenCalledWith(expect.objectContaining({ poolId: "g1" }));
@@ -111,6 +116,12 @@ describe("generateVoiceResponse", () => {
     const noPool = createAgentRuntime([{ text: "Hello." }]);
     await runGenerateVoiceResponse([], { runtime: noPool.runtime });
     expect(noPool.runEmbeddedPiAgent.mock.calls[0]?.[0]).not.toHaveProperty("poolId");
+
+    // A pool that is not on this install: the call is still answered, on Default.
+    const unknown = createAgentRuntime([{ text: "Hello." }]);
+    const { result } = await runGenerateVoiceResponse([], { runtime: unknown.runtime, responsePoolId: "gone" });
+    expect(result.text).toBe("Hello.");
+    expect(unknown.runEmbeddedPiAgent.mock.calls[0]?.[0]).not.toHaveProperty("poolId");
   });
 
   it("never speaks a progress note to the caller", async () => {

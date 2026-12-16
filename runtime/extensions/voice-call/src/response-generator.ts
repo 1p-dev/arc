@@ -4,6 +4,7 @@
  */
 
 import crypto from "node:crypto";
+import { resolvePhoneLinePool } from "player-one/plugin-sdk/speech-runtime";
 import { stripProgressNoteLines } from "player-one/plugin-sdk/text-runtime";
 import type { SessionEntry } from "../api.js";
 import type { VoiceCallConfig } from "./config.js";
@@ -255,6 +256,11 @@ export async function generateVoiceResponse(params: VoiceResponseParams): Promis
   const timeoutMs = voiceConfig.responseTimeoutMs ?? agentRuntime.resolveAgentTimeoutMs({ cfg });
   const runId = `voice:${callId}:${Date.now()}`;
 
+  const linePoolId = resolvePhoneLinePool({
+    line: voiceConfig.fromNumber ?? "voice-call",
+    ...(voiceConfig.responsePoolId ? { poolId: voiceConfig.responsePoolId } : {}),
+  });
+
   try {
     const result = await agentRuntime.runEmbeddedPiAgent({
       sessionId,
@@ -273,8 +279,9 @@ export async function generateVoiceResponse(params: VoiceResponseParams): Promis
       lane: "voice",
       extraSystemPrompt,
       agentDir,
-      // The line's pool: a hard fence on the accounts the reply pays from. None: the Default Pool, as before.
-      ...(voiceConfig.responsePoolId ? { poolId: voiceConfig.responsePoolId } : {}),
+      // The line's pool: a hard fence on the accounts the reply pays from. A pool that is unset or not on this install
+      // answers on the Default Pool, and the operator is told once (`resolvePhoneLinePool`).
+      ...(linePoolId ? { poolId: linePoolId } : {}),
     });
 
     const text = extractSpokenTextFromPayloads((result.payloads ?? []) as VoiceResponsePayload[]);

@@ -36,6 +36,7 @@ import {
 } from "./line-store.js";
 import { installPhoneLineWebhooks, PHONE_CALL_IDLE_LEASE_MS } from "./lines.js";
 import { maybeSendMissingPinUpgradeNotice } from "./owner-pin.js";
+import { backfillPhoneLineProjects } from "./project-backfill.js";
 import { matchOperatorNumber } from "./request.js";
 
 const log = createSubsystemLogger("phone-lines");
@@ -184,6 +185,8 @@ export function installTelephonyAtBoot(api: PlayerOnePluginApi): void {
       `phone lines needing re-registration (secrets predate the vault): ${legacy.map((line) => line.lineId).join(", ")}`,
     );
   }
+  // Lines registered before they kept a project take it from their key's vault item, once (`project-backfill.ts`).
+  backfillPhoneLineProjects();
   installPhoneLineWebhooks();
   installTelephonyExits();
   registerPhoneLineGatewayMethods(api);

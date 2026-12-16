@@ -500,6 +500,33 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
   );
 }
 
+/** Give a line its project when it has none. False when the line has one already, or there is no such line. */
+export function setPhoneLineProjectIfUnset(lineId: string, projectId: string): boolean {
+  const s = requireStore();
+  const result = stmt(s, `UPDATE phone_lines SET project_id = ? WHERE line_id = ? AND project_id IS NULL`).run(
+    projectId,
+    lineId,
+  );
+  return Number(result.changes ?? 0) > 0;
+}
+
+const PROJECT_BACKFILL_KEY = "project_backfill_done";
+
+/** Whether the one-time fill of the lines registered before they kept a project has finished. */
+export function phoneLineProjectBackfillDone(): boolean {
+  const s = requireStore();
+  return Boolean(stmt(s, `SELECT 1 FROM phone_lines_settings WHERE key = ?`).get(PROJECT_BACKFILL_KEY));
+}
+
+export function markPhoneLineProjectBackfillDone(): void {
+  const s = requireStore();
+  stmt(
+    s,
+    `INSERT INTO phone_lines_settings (key, value_json) VALUES (?, 'true')
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+  ).run(PROJECT_BACKFILL_KEY);
+}
+
 /**
  * Rewrite a line's settings in place: name, mode, numbers, operator numbers,
  * control recipe, flush token, caller-chat policy, bindings, updated at. The key, the secrets, the agent

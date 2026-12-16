@@ -1454,6 +1454,15 @@ export class VaultStore {
     return true;
   }
 
+  /**
+   * The project an item belongs to, from its row alone: the column is plain, so no unlock is needed. Undefined when the
+   * item does not exist or belongs to no project.
+   */
+  itemProjectId(id: string): string | undefined {
+    const itemId = this.resolveItemId(id);
+    return itemId ? this.#getItemRow(itemId)?.project_id?.trim() || undefined : undefined;
+  }
+
   async getItem(id: string): Promise<VaultStoredItem | undefined> {
     const itemId = this.resolveItemId(id);
     if (!itemId) {
