@@ -318,6 +318,29 @@ function readOptionalTargetAndTimeout(params: Record<string, unknown>) {
   return { targetId, timeoutMs };
 }
 
+/**
+ * Which file input an upload sets. `selector` is the input's CSS selector, sent on as
+ * `element`: the flat schema accepts it on every action, and upload used to drop it,
+ * arming a chooser nothing opened and answering ok. Ambiguous pairs are refused
+ * rather than one side being dropped.
+ */
+function readUploadTarget(params: Record<string, unknown>) {
+  const ref = readStringParam(params, "ref");
+  const inputRef = readStringParam(params, "inputRef");
+  const element = readStringParam(params, "element");
+  const selector = readStringParam(params, "selector");
+  if (!selector) {
+    return { ref, inputRef, element };
+  }
+  if (ref || inputRef) {
+    throw new Error(`upload: selector names the file input, so it cannot be combined with ${ref ? "ref" : "inputRef"}`);
+  }
+  if (element && element !== selector) {
+    throw new Error("upload: selector and element name different file inputs; pass one");
+  }
+  return { ref, inputRef, element: selector };
+}
+
 function readTargetUrlParam(params: Record<string, unknown>) {
   return readStringParam(params, "targetUrl") ?? readStringParam(params, "url", { required: true, label: "targetUrl" });
 }
@@ -1880,9 +1903,7 @@ export function createBrowserTool(opts?: {
             throw new Error(uploadPathsResult.error);
           }
           const normalizedPaths = uploadPathsResult.paths;
-          const ref = readStringParam(params, "ref");
-          const inputRef = readStringParam(params, "inputRef");
-          const element = readStringParam(params, "element");
+          const { ref, inputRef, element } = readUploadTarget(params);
           const { targetId, timeoutMs } = readOptionalTargetAndTimeout(params);
           if (proxyRequest) {
             const result = await proxyRequest({
