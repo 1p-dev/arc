@@ -1,6 +1,6 @@
 ---
 name: communication
-description: "How the system reaches the operator: ask them a question and wait for the answer (operator_ask), send a notification or alert (operator_notify), nudge them into a fresh chat from the bell, and set how they are reached: their channels and modes on their contact card (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, email, the phone, the browser); also who gets an inbound channel message, and debugging a missed alert or a flow stuck waiting for the operator. For agents, flows, cron jobs and webhooks; a flow that answers inbound messages is flow-router."
+description: "How the system reaches the operator: ask them a question and wait for the answer (operator_ask), send a notification or alert (operator_notify), nudge them into a fresh chat from their inbox, and set how they are reached: their channels and modes on their contact card (Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE, email, the phone, the browser); also who gets an inbound channel message, and debugging a missed alert or a flow stuck waiting for the operator. For agents, flows, cron jobs and webhooks; a flow that answers inbound messages is flow-router."
 metadata:
   player-one:
     tools: [oc_message]
@@ -63,7 +63,7 @@ This skill is that way. It owns three things:
 2. **Configuring how the operator wants to be reached.** The operator's channels are rows on their contact card. Which rows are used for each level is the mode in force; switch or edit it with `notification_modes`. The operator can also do this themselves in the UI.
 3. **The UI at `/admin/connections`.** One card per registered messaging or email connection, with live status, secure assistant-led setup and repair, refresh and disconnect controls. Routing remains managed through `operator_channel_config`.
 
-Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel -- Telegram, Slack, email, or the in-app bell -- route back to the original asker and unblock them.
+Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel (Telegram, Slack, email) or in the inbox route back to the original asker and unblock them.
 
 **Read this skill when:**
 
@@ -103,7 +103,7 @@ Operator replies from any channel ────────► inbound_claim hook
 
 Five facts worth internalising:
 
-1. **The inbox always records.** Every question, notice and approval is an inbox item whatever the mode. The browser's alert (the bell lighting) is a channel like Telegram, used when the mode lists it.
+1. **The inbox always records.** Every question, notice and approval is an inbox item whatever the mode. The browser's alert (the Inbox icon lighting) is a channel like Telegram, used when the mode lists it.
 2. **External messages belong to their channel conversation.** The delivered message is added as an assistant turn in the same session that receives later replies, with a line naming the chat and request it came from. The reply observer may also resolve a pending request, but the channel agent still sees the human turn and continues the conversation with the full context.
 3. **An answer goes back to the chat that asked.** When a reply answers another chat's question, the answer is delivered to that chat, and the channel conversation gets a line saying so. If you are the channel conversation and see that line, the work happens in the asking chat: tell the operator in one short line where their reply went, and do not redo the work.
 4. **A native reply goes to where the message came from.** Replying to one of these messages with the channel's own Reply (Telegram's Reply, a Slack thread, an email reply, a WhatsApp quote) reaches the chat that sent it, even for a notice or a question already answered, for as long as the question is open or, for a notice, a day. A plain message stays in the channel's own conversation.
@@ -121,7 +121,7 @@ Returns:
 - `{ status: "answered", answer: "yes", answeredVia: "telegram" }` if the operator replied in time
 - `{ status: "pending", requestId }` if not. End your turn: when the operator answers, on any channel, in the app or much later, the answer is delivered to this chat as a system message with the question and the answer, and you carry on from there. Do not poll and do not ask again.
 
-Put your recommendation in `recommendation` and what happens if nobody answers in `context`: it shows under the question in the bell, in the organisation pop-up and on the live arc's **Needs you** card, which list the questions asked this way and nothing else. A journal entry that says `waiting` is work status, never a question to the operator; ask with `operator_ask`.
+Put your recommendation in `recommendation` and what happens if nobody answers in `context`; the inbox shows the recommendation as the first choice. A journal entry that says `waiting` is work status, never a question to the operator; ask with `operator_ask`.
 
 An ask with no `timeoutMs` expires after 24 hours. When it expires the chat is told nobody answered, so decide how to carry on without the answer.
 
@@ -146,7 +146,7 @@ Only in a channel conversation (Telegram, Slack and the like) that lists open qu
 
 ### `operator_notify(message, urgency?, reason?)`
 
-One-way. Fire-and-forget. Fans out the same way but does not wait. Returns `{ notified, channels }`. A notice that reaches in-app also shows in the bell, unread until the operator opens the bell.
+One-way. Fire-and-forget. Fans out the same way but does not wait. Returns `{ notified, channels }`. A notice is also an entry in the inbox, unread until the operator opens it.
 
 ```
 operator_notify({
@@ -159,11 +159,11 @@ operator_notify({
 
 ### `operator_open_chat(prompt, message?, agentId?, buttonLabel?)`
 
-One-way **in-app nudge**. Drops a one-click notification into the operator's bell that, when clicked, opens a **fresh chat** with `agentId` (defaults to the main agent) and auto-sends `prompt` as their first message. The row stays in the bell until they click it or dismiss it.
+One-way **in-app nudge**. Drops a one-click entry into the operator's inbox that, when clicked, opens a **fresh chat** with `agentId` (defaults to the main agent) and auto-sends `prompt` as their first message. It stays in their inbox until they open it.
 
 ```
 operator_open_chat({
-  message: "Learn about the new memory systems",                         // shown in the bell
+  message: "Learn about the new memory systems",                         // shown in the inbox
   prompt:  "Explain the new memory systems layout and how I can use it?", // sent into the chat
 })
 ```
@@ -174,7 +174,7 @@ Use this to *guide* the operator into a conversation rather than just telling th
 
 Moved from the base prompt (nano-misc) on 2026-11-07.
 
-- Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail above.
+- Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click entry in their inbox that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail above.
 
 ### `operator_channel_config({ action, ... })`
 
@@ -302,7 +302,7 @@ You do not write the reply-matching code. Every external prompt is recorded as a
 
 A question sent to a channel with a native Reply (Telegram, Slack, WhatsApp, Discord) ends with a ↩︎ mark on its own line, unless it carries choice buttons; a notice carries none. Native Reply is the reliable way to pick among concurrent asks. Messages carry no visible correlation marker.
 
-An answer typed in the bell settles the request directly.
+An answer given on the entry in the inbox settles the request directly.
 
 ---
 
