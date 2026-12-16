@@ -25,6 +25,7 @@ import { useInboxEntry } from "@/lib/inbox/useInboxEntry";
 import { runnableAction, useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
 import type { OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
 import { AnswerBar } from "./AnswerBar";
+import { HiddenCardActionsContext, collectHiddenCardActions } from "@/components/ui-cards/chat/lifted-actions";
 import type { InboxEntryViewProps } from "./inbox-entry-seam";
 
 /** An action prompt's button: its own label, else what it does. */
@@ -143,6 +144,20 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   // Waiting on others is read-only, and so is an entry with no one to reply to: neither has a sender.
   const readOnly = from === "others" || !offer.canReply;
   const messages = useMemo(() => entryThreadRows(thread), [thread]);
+  // A card action the entry lifted into its bar shows there only, never also in the body's card.
+  const optionDetails = request?.optionDetails;
+  const optionFromCard = request?.optionFromCard;
+  const hiddenCardActions = useMemo(
+    () =>
+      collectHiddenCardActions({
+        optionDetails: Array.isArray(optionDetails) ? (optionDetails as Parameters<typeof collectHiddenCardActions>[0]["optionDetails"]) : undefined,
+        optionFromCard:
+          optionFromCard && typeof optionFromCard === "object"
+            ? (optionFromCard as Parameters<typeof collectHiddenCardActions>[0]["optionFromCard"])
+            : undefined,
+      }),
+    [optionDetails, optionFromCard],
+  );
   const { noteReplyRun, refresh } = entry;
   const inboxEntry = useMemo(
     () => ({
@@ -278,6 +293,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     <div data-testid="inbox-entry-view" className="flex min-h-0 flex-1 flex-col">
       <ChatModelProvider agentId={agentId || undefined}>
         <AgentRuntimeProvider agentName={agentId} inboxEntry={inboxEntry} presenceSurface={null}>
+          <HiddenCardActionsContext.Provider value={hiddenCardActions}>
           <Thread
             compact={form === "phone"}
             agentName={agentId}
@@ -288,7 +304,9 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
             readOnlyNotice={offer.settled ? "This entry is settled." : from === "others" ? "Waiting on someone else. Nothing to answer here." : bar ? "This entry takes a choice, not a reply." : "This entry takes no reply."}
             hideModelControls
             hideVoiceCall
+            hideSpeakBack
           />
+          </HiddenCardActionsContext.Provider>
         </AgentRuntimeProvider>
       </ChatModelProvider>
       {readOnly ? bar : null}

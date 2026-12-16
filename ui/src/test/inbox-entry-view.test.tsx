@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   thread: null as null | Record<string, unknown>,
   inboxEntry: undefined as undefined | { requestId: string },
   threadProps: null as null | Record<string, unknown>,
+  hiddenCardActions: null as null | Record<string, readonly string[]>,
   runAction: vi.fn(async () => undefined),
   respond: { ok: true, payload: { ok: true } } as Record<string, unknown>,
 }));
@@ -39,17 +40,21 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     return children;
   },
 }));
-vi.mock("@/components/assistant-ui/thread", () => ({
-  default: (props: Record<string, unknown>) => {
+vi.mock("@/components/assistant-ui/thread", async () => {
+  const { useContext } = await import("react");
+  const { HiddenCardActionsContext } = await import("@/components/ui-cards/chat/lifted-actions");
+  function StubThread(props: Record<string, unknown>) {
     state.threadProps = props;
+    state.hiddenCardActions = useContext(HiddenCardActionsContext);
     return (
       <div data-testid="thread" data-read-only={String(Boolean(props.readOnly))}>
         {props.leading as ReactNode}
         {props.readOnly ? <p>{props.readOnlyNotice as ReactNode}</p> : (props.aboveComposer as ReactNode)}
       </div>
     );
-  },
-}));
+  }
+  return { default: StubThread };
+});
 vi.mock("@/hooks/useOperatorActionRunner", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useOperatorActionRunner")>()),
   useOperatorActionRunner: () => ({ runAction: state.runAction, openingRequestId: null, canRun: () => true }),
@@ -120,7 +125,7 @@ describe("the Inbox entry view", () => {
     const props = mount();
     await waitFor(() => expect(screen.getByTestId("inbox-answer-bar")).toBeTruthy());
     expect(state.inboxEntry?.requestId).toBe("req-1");
-    expect(state.threadProps).toMatchObject({ readOnly: false, hideModelControls: true, placeholder: "Write to Lumi..." });
+    expect(state.threadProps).toMatchObject({ readOnly: false, hideModelControls: true, hideSpeakBack: true, placeholder: "Write to Lumi..." });
     expect(props.onTitle).toHaveBeenCalledWith("Merge the composer queue fix into main?");
     expect(screen.getByText("Merge lands it in the next roll. Hold keeps it on its branch until you say.")).toBeTruthy();
     expect(screen.getByTestId("inbox-entry-header").textContent).toContain("Lumi");
@@ -216,5 +221,18 @@ describe("the Inbox entry view", () => {
     });
     expect(state.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "req-1", action: { kind: "open_path", path: "/settings", label: "Open settings" } }));
     await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
+  });
+
+  it("hides in the body's cards only the actions the entry lifted into its bar", async () => {
+    state.thread = threadOf({
+      ...OPEN,
+      optionDetails: [
+        { label: "Merge", fromCard: { uiId: "ui_review", action: "merge" } },
+        { label: "Hold", effect: "Hold keeps it on its branch" },
+      ],
+      optionFromCard: { Later: { uiId: "ui_plan", action: "later" } },
+    });
+    mount();
+    await waitFor(() => expect(state.hiddenCardActions).toEqual({ ui_review: ["merge"], ui_plan: ["later"] }));
   });
 });
