@@ -75,10 +75,7 @@ The artifact holds nothing in memory between invocations. Per-run state lives in
 
 ## Runtime verbs (the 12)
 
-Same shape via SDK / CLI / RPC. CLI binary is `flowdown`; resolve via `FLOWDOWN_CLI_PATH`, otherwise `PATH`. Default-host paths:
-
-- `<State dir>/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs`
-- `/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs`
+Same shape via SDK / CLI / RPC. CLI binary is `flowdown`; resolve via `FLOWDOWN_CLI_PATH`, otherwise `PATH`. Default-host path: `<package root>/assets/flowdown/runtime/cli/flowdown.mjs` (`/app/assets/flowdown/runtime/cli/flowdown.mjs` in the container image).
 
 CLI writes JSON to stdout on success; diagnostics + errors to stderr.
 

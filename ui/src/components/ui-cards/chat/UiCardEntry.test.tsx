@@ -735,8 +735,9 @@ describe("the chat mount", () => {
       screen.getByRole("button", { name: "Choose" }).click();
     });
     // The reopen's own turn may still be running, so the answer takes whichever door the chat uses now.
-    await waitFor(() => expect([...gateway.calls("agent"), ...gateway.calls("chat.send")]).toHaveLength(2));
-    const answer = [...gateway.calls("agent"), ...gateway.calls("chat.send")].at(-1)!;
+    const answerCalls = () => [...gateway.calls("agent"), ...gateway.calls("chat.send"), ...gateway.calls("chat.queue.enqueue")];
+    await waitFor(() => expect(answerCalls()).toHaveLength(2));
+    const answer = answerCalls().at(-1)!;
     expect(answer.uiResponse).toEqual({ uiId: UI_ID, round: 2, revision: 2, action: "choose", values: { selection: "opt-0" }, idempotencyKey: expect.any(String) });
   });
 

@@ -583,6 +583,38 @@ describe("useAudioRecorder durable media", () => {
     clearVoiceJobUploadInFlight("agent:another:chat", job.id);
   });
 
+  it("recovers a recording left in uploading state after a failed upload when no upload is in flight", async () => {
+    const durableIdentity = identity("abandoned-uploading");
+    installMediaHarness();
+    const seed = createVoiceMediaStore();
+    const job = await seed.createJob({
+      ownerId: durableIdentity.ownerId,
+      sessionKey: durableIdentity.sessionKey,
+      mimeType: "audio/webm",
+    });
+    await seed.finaliseJob(job.id, { sequence: 0, blob: new Blob(["interrupted upload"]) });
+    await seed.checkpointJob(job.id, {
+      status: "uploading",
+      durationMs: 2_400,
+      uploadCheckpoint: {
+        uploadId: "upload-interrupted",
+        workspaceId: "ws-main",
+        path: "attachments/2026/dec/16/recording.webm",
+        receivedBytes: 4,
+        totalBytes: 18,
+      },
+    });
+    seed.close();
+
+    const { result, unmount } = renderHook(() => useAudioRecorder(durableIdentity));
+    await waitFor(() => expect(result.current[0].phase).toBe("recovered"));
+    expect(result.current[0].jobId).toBe(job.id);
+    await act(async () => {
+      await result.current[1].cancel();
+    });
+    unmount();
+  });
+
   it("flushes and checkpoints an active recording as recovered on unmount", async () => {
     const durableIdentity = identity("unmount");
     installMediaHarness();
