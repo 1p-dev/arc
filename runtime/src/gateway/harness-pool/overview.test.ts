@@ -415,6 +415,7 @@ describe("harnesses.overview.get & harnesses.pool.effective", () => {
           } as SessionAcpMeta,
         },
       ],
+      hasLiveTurn: () => true,
       now: NOW,
       sessionNodeIdResolver: (key) => (key === "agent:agy-wsl:acp:s1" ? "node-wsl" : undefined),
     });

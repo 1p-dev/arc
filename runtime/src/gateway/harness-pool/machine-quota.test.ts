@@ -618,6 +618,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
       store: baseStore,
       nodes,
       sessions: [],
+      hasLiveTurn: () => false,
       now: NOW + 10 * 60_000,
     });
     expect(at10m[0]?.quota?.stale).toBe(true);
@@ -628,6 +629,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
       store: baseStore,
       nodes,
       sessions: [],
+      hasLiveTurn: () => false,
       now: NOW + MACHINE_QUOTA_HOLD_MAX_AGE_MS + 60_000,
     });
     expect(at16m[0]?.quotaState).toBe("ready");

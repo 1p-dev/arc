@@ -334,7 +334,8 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
           reason: "not_read_yet",
           groups: [],
         },
-        activeSessions: 1,
+        // Both are idle: the fresh one is no longer stale, but nothing runs it, so it is not active either.
+        activeSessions: 0,
         staleSessions: 1,
       },
     ]);

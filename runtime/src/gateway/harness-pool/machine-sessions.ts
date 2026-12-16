@@ -47,7 +47,9 @@ export type HarnessMachineSummary = {
   quotaState: MachineSignedInQuotaState;
   /** Per-group remaining quota and reset times read on the machine (`agy usage --json`, 1.5.30+). */
   quota?: MachineQuotaSnapshot;
+  /** Sessions on this sign-in with a turn running in this gateway now (the page's "Working"). */
   activeSessions: number;
+  /** Sessions started before the sign-in's last renewal after an outage, which hold its old quota state. */
   staleSessions: number;
 };
 
@@ -315,6 +317,11 @@ export function buildHarnessMachinesSummary(params: {
   store: AuthProfileStore | undefined;
   nodes: readonly NodeListNode[];
   sessions: ReadonlyArray<{ sessionKey: string; entry: SessionEntry; acp: SessionAcpMeta }>;
+  /**
+   * A turn is running for this session in this gateway now. Only these count as active: a stored row whose last state
+   * says `running` with no live turn is one a restart cut off, and an idle row is one nothing is running.
+   */
+  hasLiveTurn: (sessionKey: string) => boolean;
   now: number;
   /** Hold threshold (%) for evaluating `quota.startHold` and `"low"` badge state. */
   quotaHoldPercent?: number;
@@ -386,6 +393,11 @@ export function buildHarnessMachinesSummary(params: {
     }
     const key = machineSignInTargetKey(target);
     const counts = sessionCounts.get(key) ?? { active: 0, stale: 0 };
+    if (params.hasLiveTurn(sessionKey)) {
+      counts.active += 1;
+      sessionCounts.set(key, counts);
+      continue;
+    }
     const stale = isSessionStaleOnMachine({
       provider,
       nodeId: target.nodeId,
@@ -394,10 +406,8 @@ export function buildHarnessMachinesSummary(params: {
     });
     if (stale) {
       counts.stale += 1;
-    } else {
-      counts.active += 1;
+      sessionCounts.set(key, counts);
     }
-    sessionCounts.set(key, counts);
   }
 
   const thresholdPercent = params.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;

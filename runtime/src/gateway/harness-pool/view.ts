@@ -363,6 +363,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       store,
       nodes,
       sessions: rows,
+      hasLiveTurn: deps.hasLiveTurn,
       now: deps.now,
       quotaHoldPercent: thresholdPercent,
       sessionNodeIdResolver: deps.sessionNodeIdOf,
