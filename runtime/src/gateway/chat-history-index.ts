@@ -5242,7 +5242,8 @@ function readPageFromClientMessage(
     ...meta,
     resolution: {
       state: "gone",
-      reason: candidates.length >= CLIENT_MESSAGE_CANDIDATE_ROWS ? "client_message_window_full" : "client_message_not_found",
+      reason:
+        candidates.length >= CLIENT_MESSAGE_CANDIDATE_ROWS ? "client_message_window_full" : "client_message_not_found",
     },
   };
 }

@@ -49,14 +49,13 @@ import {
   readPointedInboxTurnShared,
   type PointedTurnPageSource,
 } from "./inbox-thread-turn-read.js";
+import { readChatHistoryPageAsync } from "./server-methods/chat-history-page.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "./session-generation-identity.js";
 import {
   loadSessionEntry,
-  resolveExistingSessionTranscriptPath,
   resolveGatewaySessionStoreTarget,
   resolveSessionTranscriptCandidates,
 } from "./session-utils.js";
-import { readChatHistoryPageAsync } from "./server-methods/chat-history-page.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
 
 export type InboxReplyBridgeDeps = {
