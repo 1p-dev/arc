@@ -652,6 +652,7 @@ async function tryBridgeInboundToFlowDispatcher(
       payload,
       dedupeKey: messageId ?? null,
       occurredAt: new Date().toISOString(),
+      cfg: api.config,
     });
 
     const matched = Array.isArray(emitted?.matchedFlowNames) && emitted.matchedFlowNames.length > 0;

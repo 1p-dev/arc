@@ -26,6 +26,10 @@ import {
   isDeletedFlow,
   listFlowBuilds,
 } from "../../flowdown/builds/registry.js";
+import {
+  clearProvisionalFlowChannelOutboundText,
+  recordFlowChannelOutbound,
+} from "../../flowdown/ingress/channel-trigger-guards.js";
 import { type FlowRun } from "../../flowdown/lib/types.js";
 import {
   configureFlowConnectionRuntime,
@@ -746,18 +750,33 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     if (tool.name === "channel_send") {
       const run = requireRun(params);
       const input = isPlainObject(params.input) ? params.input : {};
+      const channel = requiredString(input.channel, "input.channel");
+      const to = requiredString(input.to, "input.to");
+      const text = requiredString(input.text, "input.text");
+      const accountId = typeof input.accountId === "string" ? input.accountId : undefined;
+      recordFlowChannelOutbound({ channel, accountId, chatId: to, text });
       const result = await sendRuntimeChannelMessage(api, {
-        channel: requiredString(input.channel, "input.channel"),
-        to: requiredString(input.to, "input.to"),
-        text: requiredString(input.text, "input.text"),
-        accountId: typeof input.accountId === "string" ? input.accountId : undefined,
+        channel,
+        to,
+        text,
+        accountId,
         idempotencyKey:
           typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
             ? input.idempotencyKey.trim()
             : `flow_probe_${run.id}_${randomUUID()}`,
       });
       if (!result.ok) {
+        clearProvisionalFlowChannelOutboundText({ channel, accountId, chatId: to, text });
         throw new Error(result.error);
+      }
+      if (result.messageId) {
+        clearProvisionalFlowChannelOutboundText({ channel, accountId, chatId: to, text });
+        recordFlowChannelOutbound({
+          channel: result.channel,
+          accountId: result.accountId,
+          chatId: result.conversationId,
+          messageId: result.messageId,
+        });
       }
       return {
         ok: true,
@@ -908,18 +927,30 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           text,
         };
       }
+      const accountId = typeof input.accountId === "string" ? input.accountId : undefined;
+      recordFlowChannelOutbound({ channel, accountId, chatId: to, text });
       const result = await sendRuntimeChannelMessage(api, {
         channel,
         to,
         text,
-        accountId: typeof input.accountId === "string" ? input.accountId : undefined,
+        accountId,
         idempotencyKey:
           typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
             ? input.idempotencyKey.trim()
             : `flow_${run.id}_channel_send_${randomUUID()}`,
       });
       if (!result.ok) {
+        clearProvisionalFlowChannelOutboundText({ channel, accountId, chatId: to, text });
         throw new Error(result.error);
+      }
+      if (result.messageId) {
+        clearProvisionalFlowChannelOutboundText({ channel, accountId, chatId: to, text });
+        recordFlowChannelOutbound({
+          channel: result.channel,
+          accountId: result.accountId,
+          chatId: result.conversationId,
+          messageId: result.messageId,
+        });
       }
       // Lock + bind only when the artifact opts in via opts.awaitReply
       // (or opts.lock). Most channel_send calls — hash-echo replies,
