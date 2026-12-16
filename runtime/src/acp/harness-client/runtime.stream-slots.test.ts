@@ -56,6 +56,8 @@ function standInSidekick(cap: number) {
   const killed = new Set<string>();
   const written = new Map<string, number>();
   const streamKeyFiles = new Map<string, string[]>();
+  let keyPutCount = 0;
+  const openKeyEnvs: string[][] = [];
   const deps: NodeProcessStreamDeps = {
     connected: () => true,
     renewMs: 60_000,
@@ -75,9 +77,24 @@ function standInSidekick(cap: number) {
             },
           };
         }
+        const openKeys = (p.keys as Array<{ name: string; env: string; data: string }> | undefined) ?? [];
+        const preSpawnEnv: Record<string, string> = {};
+        const keyPaths: Record<string, string> = {};
+        const createdFiles: string[] = [];
+        for (const entry of openKeys) {
+          const file = path.join(dir, `openkey-${id.slice(0, 8)}-${entry.name}`);
+          fs.writeFileSync(file, Buffer.from(entry.data, "base64"), { mode: 0o600 });
+          createdFiles.push(file);
+          preSpawnEnv[entry.env] = file;
+          keyPaths[entry.name] = file;
+        }
+        if (openKeys.length > 0) {
+          openKeyEnvs.push(openKeys.map((entry) => entry.env));
+          streamKeyFiles.set(id, createdFiles);
+        }
         const started = spawn(p.command as string, p.args as string[], {
           cwd: dir,
-          env: { ...process.env, ...(p.env as Record<string, string>) },
+          env: { ...process.env, ...(p.env as Record<string, string>), ...preSpawnEnv },
           stdio: ["pipe", "pipe", "pipe"],
         });
         live.set(id, started);
@@ -111,6 +128,7 @@ function standInSidekick(cap: number) {
             streamId: id,
             pid: started.pid,
             ...(p.relay ? { relayPath: path.join(dir, `sidekick-relay-${id.slice(0, 8)}`, "s") } : {}),
+            ...(openKeys.length > 0 ? { keyPaths } : {}),
           },
         };
       }
@@ -137,6 +155,7 @@ function standInSidekick(cap: number) {
         return { ok: true, payload: { streamId: id, ended: true } };
       }
       if (command === "process.stream.key.put") {
+        keyPutCount += 1;
         const file = path.join(dir, `key-${id.slice(0, 8)}-${p.name as string}`);
         fs.writeFileSync(file, Buffer.from(p.data as string, "base64"), { mode: 0o600 });
         const list = streamKeyFiles.get(id) ?? [];
@@ -147,7 +166,7 @@ function standInSidekick(cap: number) {
       return { ok: true, payload: { streamId: id, removed: true } };
     },
   };
-  return { deps, live };
+  return { deps, live, keyPutCount: () => keyPutCount, openKeyEnvs };
 }
 
 /** The computer's transport, as `SidekickTransport` opens it once its checks passed. */
@@ -163,6 +182,7 @@ function streamTransport(): AcpTransport {
         stderrTail: stream.stderrTail,
         keyFiles: { putKey: stream.putKey, removeKey: stream.removeKey },
         ...(stream.relayPath ? { relayPath: stream.relayPath } : {}),
+        ...(stream.openKeyPaths ? { openKeyPaths: stream.openKeyPaths } : {}),
       };
     },
   };
@@ -206,7 +226,14 @@ async function turn(handle: AcpRuntimeHandle, text = "hello"): Promise<AcpRuntim
   return events.at(-1);
 }
 
-function start(cap: number): void {
+function start(
+  cap: number,
+  options: {
+    openKeys?: boolean;
+    connection?: () => string | undefined;
+    ensureKeyFiles?: (input: { sessionKey: string; harness: string; workdir: string }) => Promise<unknown>;
+  } = {},
+): void {
   sidekick = standInSidekick(cap);
   const home = path.join(dir, "pc-home", ".player-one", "agents", "robin");
   fs.mkdirSync(home, { recursive: true });
@@ -214,9 +241,17 @@ function start(cap: number): void {
     definitionOf: (agent) => (agent === "codex" ? fake(CODEX_HARNESS) : undefined),
     transport: streamTransport(),
     sharedProcessCwd: () => dir,
+    ...(options.ensureKeyFiles ? { ensureKeyFiles: options.ensureKeyFiles } : {}),
     computer: {
       transport: () => streamTransport(),
-      facts: () => ({ connected: true, platform: "linux", displayName: "the PC", relay: true }),
+      facts: () => ({
+        connected: true,
+        platform: "linux",
+        displayName: "the PC",
+        relay: true,
+        ...(options.openKeys ? { openKeys: true } : {}),
+        ...(options.connection ? { connection: options.connection() } : {}),
+      }),
       publicEndpoints: () => ({
         anthropic: "https://arc.example.com/proxy/anthropic",
         openai: "https://arc.example.com/proxy/openai/v1",
@@ -521,5 +556,61 @@ describe("a paired computer's process streams, held by harness sessions", () => 
 
     expect(nodeProcessStreamCountForNode(NODE)).toBe(0);
     expect(sidekick.live.size).toBe(0);
+  });
+
+  it("stages keys at process.stream.open when open-keys is advertised, with zero key.put, and restages fresh keys after cap reclaim", async () => {
+    const key: HarnessKeyRef = { itemId: "item-gh", env: "P1_KEY_FILE_GH", label: "GitHub" };
+    const ensureKeysFor = async (sessionKey: string) =>
+      await ensureRemoteHarnessKeyFiles({
+        sessionKey,
+        keys: [key],
+        context: {} as never,
+        service: {
+          harnessHoldsUse: async () => true,
+          resolveForRemoteHarnessKeyFile: async () => Buffer.from("gh-open-keys-secret"),
+        } as never,
+      });
+    start(2, {
+      openKeys: true,
+      connection: () => "conn-1",
+      ensureKeyFiles: ({ sessionKey }) => ensureKeysFor(sessionKey),
+    });
+
+    const olderKey = "agent:codex:acp:open-keys-older";
+    const older = await onPc(olderKey);
+    const turn1Keys = await ensureKeysFor(olderKey);
+    const path1 = turn1Keys.environment.P1_KEY_FILE_GH;
+    expect(path1).toBeDefined();
+    expect(fs.existsSync(path1)).toBe(true);
+    expect(sidekick.keyPutCount()).toBe(0);
+    expect(sidekick.openKeyEnvs).toEqual([["P1_KEY_FILE_GH"]]);
+
+    expect(await turn(older, "first")).toEqual({ type: "done", stopReason: "end_turn" });
+    const prompt1 = JSON.stringify(logged("session/prompt").at(-1)?.params.prompt);
+    expect(prompt1).not.toContain("Arc: your key files on this computer");
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const newer = await onPc("agent:codex:acp:open-keys-newer");
+    expect(await turn(newer)).toEqual({ type: "done", stopReason: "end_turn" });
+
+    // Third session hits cap=2 and reclaims `older`; Sidekick removes stream 1's pre-spawn key file on exit.
+    const third = await onPc("agent:codex:acp:open-keys-third");
+    expect(await turn(third)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(fs.existsSync(path1)).toBe(false);
+
+    // Next turn on `older`: fresh key file staged at process.stream.open with zero key.put and no prompt header.
+    const turn2Keys = await ensureKeysFor(olderKey);
+    const path2 = turn2Keys.environment.P1_KEY_FILE_GH;
+    expect(path2).toBeDefined();
+    expect(path2).not.toBe(path1);
+    expect(fs.existsSync(path2)).toBe(true);
+    expect(fs.readFileSync(path2, "utf8")).toBe("gh-open-keys-secret");
+    expect(sidekick.keyPutCount()).toBe(0);
+    expect(sidekick.openKeyEnvs).toEqual([["P1_KEY_FILE_GH"], ["P1_KEY_FILE_GH"]]);
+
+    expect(await turn(older, "second")).toEqual({ type: "done", stopReason: "end_turn" });
+    const prompt2 = JSON.stringify(logged("session/prompt").at(-1)?.params.prompt);
+    expect(prompt2).not.toContain("Arc: your key files on this computer");
+    expect(resumes()).toHaveLength(1);
   });
 });

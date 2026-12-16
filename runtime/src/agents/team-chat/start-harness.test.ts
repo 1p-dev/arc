@@ -200,6 +200,33 @@ describe("teammate start of a harness agent: keys", () => {
       expect(String(answer.keysNote)).toContain("reclaimed");
     }
 
+    // When the paired computer advertises sidekick.process:open-keys, own-process harnesses report { item, env }
+    // with no keysNote, matching the environment-variable contract.
+    const { deps: openKeysDeps } = setup({
+      harnessKeys: { resolve, write: async () => true, record: async () => {} },
+      agentUse: allowAgentUse,
+      computerSupportsOpenKeys: (nodeId) => nodeId === "node-7",
+    });
+    for (const agentId of ["agy-win", "robin"] as const) {
+      const answer = await startHarnessTeammate(
+        {
+          action: "start",
+          agentId,
+          title: "Keyed paired open-keys",
+          message: "Use the key.",
+          keys: ["vault:{item-1}"],
+        },
+        TURN,
+        openKeysDeps,
+      );
+      expect(answer).toMatchObject({
+        status: "accepted",
+        machine: "runner-host",
+        keys: [{ item: "vault:{item-1}", env: "P1_KEY_FILE_DEPLOY_TOKEN" }],
+      });
+      expect(answer).not.toHaveProperty("keysNote");
+    }
+
     // Multiple keys use plural wording and still omit P1_KEY_FILE_* env claims.
     const resolveTwo = vi.fn(async () => ({ ok: true as const, keys: [KEY, KEY2] }));
     const { deps: depsTwo } = setup({

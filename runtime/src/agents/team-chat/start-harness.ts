@@ -1,3 +1,4 @@
+import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import {
   harnessDefinitionOf,
   harnessKeyFileDelivery,
@@ -117,7 +118,13 @@ export type StartHarnessDeps = {
   pairWith?: { resolve?: ResolvePairWithDeps; write?: typeof writePairedWith };
   /** What the agent-use switch rule reads of a harness agent's account; the store's when left out. */
   agentUse?: HarnessAgentUseDeps;
+  /** Whether a paired computer advertises `sidekick.process:open-keys`; the live ACP backend's lookup when left out. */
+  computerSupportsOpenKeys?: (nodeId: string) => boolean;
 };
+
+function defaultComputerSupportsOpenKeys(nodeId: string): boolean {
+  return getAcpRuntimeBackend("arc")?.runtime.computerSupportsOpenKeys?.(nodeId) === true;
+}
 
 const DEFAULT_DEPS: StartHarnessDeps = {
   spawn: spawnAcpDirect,
@@ -147,6 +154,7 @@ type HarnessStartSubject = {
   home: string;
   start: string;
   machine: string | null;
+  machineNodeId: string | null;
   /** Its agent's default effort, which a start that names none starts on where its model takes it. */
   defaultEffort: string | null;
   /** Its agent's default model was the operator's own choice, which stands as his yes for starts on it. */
@@ -177,6 +185,7 @@ function readSubject(
       home,
       start: cwd,
       machine: machine?.name ?? null,
+      machineNodeId: machine?.nodeId ?? null,
       defaultEffort: row.effort,
       defaultModelByOperator: row.model !== null && row.modelSetBy === "operator",
       allowedModels: row.models,
@@ -386,7 +395,11 @@ export async function startHarnessTeammate(
         })
         .catch(() => undefined);
     }
-    const keyFileDelivery = harnessKeyFileDelivery({ harness, onComputer: subject.machine !== null });
+    const openKeys =
+      subject.machineNodeId !== null
+        ? (deps.computerSupportsOpenKeys ?? defaultComputerSupportsOpenKeys)(subject.machineNodeId)
+        : false;
+    const keyFileDelivery = harnessKeyFileDelivery({ harness, onComputer: subject.machine !== null, openKeys });
     return {
       status: "accepted",
       sessionKey: spawned.childSessionKey,

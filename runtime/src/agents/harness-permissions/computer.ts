@@ -24,6 +24,8 @@ export type HarnessComputerFacts = {
   sidekickVersion?: string;
   /** Its Sidekick carries a relay endpoint beside a process stream (`sidekick.process:relay`), which Arc's bridge needs. */
   relay?: boolean;
+  /** Its Sidekick accepts pre-spawn key files on `process.stream.open` (`sidekick.process:open-keys`). */
+  openKeys?: boolean;
   /** Which connection of its Sidekick this is: what a place keeps what it learnt there for (`acp/harness-client/place/`). */
   connection?: string;
 };

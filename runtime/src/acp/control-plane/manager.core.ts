@@ -16,7 +16,10 @@ import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-ke
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { everyLiveHarnessKeyFile, liveHarnessKeyFiles } from "../../vault/harness-key-file-registry.js";
-import { hasHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
+import {
+  hasHarnessKeyFileSink,
+  remoteHarnessKeyFileSinkSupportsOpenKeys,
+} from "../../vault/harness-key-files-remote.js";
 import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
 import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { harnessResumeStillDue, type HarnessResumeOf } from "../harness-heartbeat.js";
@@ -1457,6 +1460,7 @@ export class AcpSessionManager {
                     keyFileDelivery: harnessKeyFileDelivery({
                       harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
                       onComputer: hasHarnessKeyFileSink(sessionKey),
+                      openKeys: remoteHarnessKeyFileSinkSupportsOpenKeys(sessionKey),
                     }),
                     ...arcSkill,
                     ...(this.harnessPairedPartnerOf(input.cfg, sessionKey)

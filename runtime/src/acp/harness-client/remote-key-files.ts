@@ -13,18 +13,37 @@
  * Every harness of that account can read them all, as on this installation (plan "Known limits").
  */
 
+import { createHash } from "node:crypto";
 import { registerHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
-import type { AcpChannelKeyFiles } from "./transport.js";
+import type { AcpChannelKeyFiles, AcpLaunchKey } from "./transport.js";
 
-/** At most 64 characters, as a stream's key name is. */
+const HARNESS_KEY_ENV_PATTERN = /^P1_KEY_FILE_[A-Z0-9_]+$/u;
+const MAX_REMOTE_KEY_NAME_CHARS = 64;
+const TRUNCATED_KEY_HASH_CHARS = 8;
+
+/**
+ * At most 64 characters, as a stream's key name is. Long env names that would otherwise truncate to the same 64-char
+ * prefix keep a deterministic 8-hex SHA-256 suffix of the full env name so two distinct keys (or `_2` dedupe suffixes)
+ * never collide in `process.stream.open` or overwrite each other in `key.put`.
+ */
 function remoteKeyName(tag: string, env: string): string {
-  return `${tag.slice(0, 12)}.${env.toLowerCase().replace(/[^a-z0-9_-]/gu, "_")}`.slice(0, 64);
+  const prefix = tag.slice(0, 12);
+  const body = env.toLowerCase().replace(/[^a-z0-9_-]/gu, "_");
+  const plain = `${prefix}.${body}`;
+  if (plain.length <= MAX_REMOTE_KEY_NAME_CHARS) {
+    return plain;
+  }
+  const hash = createHash("sha256").update(env).digest("hex").slice(0, TRUNCATED_KEY_HASH_CHARS);
+  const maxBody = MAX_REMOTE_KEY_NAME_CHARS - prefix.length - 1 - 1 - hash.length;
+  return `${prefix}.${body.slice(0, maxBody)}_${hash}`;
 }
 
 export type RemoteKeyFileSink = {
   /** The variable each key file is named by, and its path on the computer. */
   environment(): Record<string, string>;
-  /** Whether a `putKey` write is currently in flight through this sink. */
+  /** Whether the current stream received its key files in its launch environment via `sidekick.process:open-keys`. */
+  deliveredInEnv(): boolean;
+  /** Whether a `putKey` or `openWithKeys` write is currently in flight through this sink. */
   writing(): boolean;
   /** The stream to write through now: the session's adapter's (`null` once it has gone). */
   use(keyFiles: AcpChannelKeyFiles | null): void;
@@ -47,12 +66,15 @@ export function registerRemoteKeyFileSink(params: {
   recipient: string;
   tag: string;
   open: () => Promise<AcpChannelKeyFiles | null>;
+  openWithKeys?: (keys: readonly AcpLaunchKey[]) => Promise<{ openKeyPaths?: Readonly<Record<string, string>> } | null>;
+  supportsOpenKeys?: () => boolean;
 }): RemoteKeyFileSink {
   let current: AcpChannelKeyFiles | null = null;
   /** The last stream it wrote through, so a stream that replaced it, after a gap or not, is told apart. */
   let last: AcpChannelKeyFiles | null = null;
   let released = false;
   let writesInFlight = 0;
+  let openedWithKeyEnv = false;
   const paths = new Map<string, string>();
   const channel = async (): Promise<AcpChannelKeyFiles> => {
     const keyFiles = current ?? (await params.open());
@@ -67,11 +89,52 @@ export function registerRemoteKeyFileSink(params: {
       try {
         const path = await (await channel()).putKey(remoteKeyName(params.tag, name), data);
         paths.set(name, path);
+        openedWithKeyEnv = false;
         return path;
       } finally {
         writesInFlight = Math.max(0, writesInFlight - 1);
       }
     },
+    ...(params.openWithKeys
+      ? {
+          openWithKeys: async (
+            keys: readonly { env: string; data: Uint8Array }[],
+          ): Promise<Record<string, string> | null> => {
+            if (current !== null || keys.length === 0 || params.supportsOpenKeys?.() === false) {
+              return null;
+            }
+            const named: AcpLaunchKey[] = keys.map((key) => {
+              if (!HARNESS_KEY_ENV_PATTERN.test(key.env)) {
+                throw new Error("harness key file variable must match P1_KEY_FILE_<NAME>");
+              }
+              return { name: remoteKeyName(params.tag, key.env), env: key.env, data: key.data };
+            });
+            writesInFlight += 1;
+            try {
+              const opened = await params.openWithKeys!(named);
+              if (!opened) {
+                return null;
+              }
+              const byEnv: Record<string, string> = {};
+              for (const item of named) {
+                const filePath = opened.openKeyPaths?.[item.name];
+                if (typeof filePath !== "string" || filePath.length === 0) {
+                  throw new Error(`the computer answered no path for ${item.env}`);
+                }
+                byEnv[item.env] = filePath;
+              }
+              for (const [env, filePath] of Object.entries(byEnv)) {
+                paths.set(env, filePath);
+              }
+              openedWithKeyEnv = true;
+              return byEnv;
+            } finally {
+              writesInFlight = Math.max(0, writesInFlight - 1);
+            }
+          },
+        }
+      : {}),
+    ...(params.supportsOpenKeys ? { supportsOpenKeys: params.supportsOpenKeys } : {}),
     // Through the stream the key was written to, even after the session left it: on a shared adapter that stream
     // lives on for its other sessions, and a key left there outlived a stop, a close and a withdrawn grant (security
     // review of `arc/ha-int` 60122f12a3, M7). A stream that has ended took its keys with it.
@@ -84,6 +147,7 @@ export function registerRemoteKeyFileSink(params: {
   let unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
   const resetForNewStream = () => {
     paths.clear();
+    openedWithKeyEnv = false;
     unregister();
     if (!released) {
       unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
@@ -91,6 +155,7 @@ export function registerRemoteKeyFileSink(params: {
   };
   return {
     environment: () => Object.fromEntries(paths),
+    deliveredInEnv: () => openedWithKeyEnv,
     writing: () => writesInFlight > 0,
     use: (keyFiles) => {
       if (keyFiles && last && keyFiles !== last) {
@@ -123,6 +188,7 @@ export function registerRemoteKeyFileSink(params: {
     release: () => {
       released = true;
       paths.clear();
+      openedWithKeyEnv = false;
       current = null;
       last = null;
       unregister();

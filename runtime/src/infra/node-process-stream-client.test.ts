@@ -13,6 +13,7 @@ import { isSidekickStreamLimitError, NodeProcessStreamError } from "./node-proce
 import {
   openNodeProcessStream,
   processStreamLogTag,
+  readOpenKeyPaths,
   readRelayPath,
   type NodeProcessStreamDeps,
 } from "./node-process-stream-client.js";
@@ -25,6 +26,7 @@ import {
 import {
   SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
   SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
+  SIDEKICK_STREAM_KEY_FAILED,
   SIDEKICK_STREAM_LIMIT,
   SIDEKICK_STREAM_SPAWN_FAILED,
   SIDEKICK_STREAM_UNKNOWN,
@@ -819,6 +821,170 @@ describe("openNodeProcessStream", () => {
     expect(endLog).toContain("reason=stream-unknown");
     expect(endLog).toContain(`code=${SIDEKICK_STREAM_UNKNOWN}`);
     expect(endLog).not.toContain("reason=refused");
+  });
+
+  it("sends pre-spawn base64 keys on open, returns openKeyPaths, never logs secrets, and zeroes source buffers", async () => {
+    const sentOpenKeys: Array<Array<{ name: string; env: string; data: string }>> = [];
+    const computer = fakeComputer();
+    const baseInvoke = computer.deps.invoke;
+    computer.deps.invoke = async (call) => {
+      if (call.command === "process.stream.open") {
+        const p = call.params as { streamId: string; keys?: Array<{ name: string; env: string; data: string }> };
+        // Snapshot before openNodeProcessStream's finally clears openParams.keys.
+        sentOpenKeys.push((p.keys ?? []).map((k) => ({ ...k })));
+        return {
+          ok: true,
+          payload: {
+            streamId: p.streamId,
+            pid: 9001,
+            keyPaths: Object.fromEntries((p.keys ?? []).map((k) => [k.name, `/var/lib/sidekick/keys/tok/${k.name}`])),
+          },
+        };
+      }
+      return baseInvoke(call);
+    };
+    const secretA = "pre-spawn-secret-alpha-012345"; // secret-scan-ok: test fixture
+    const secretB = "pre-spawn-secret-beta-678901"; // secret-scan-ok: test fixture
+    const bufA = Buffer.from(secretA, "utf8");
+    const bufB = Buffer.from(secretB, "utf8");
+    const stream = await openNodeProcessStream(computer.deps, NODE, {
+      ...launch,
+      keys: [
+        { name: "aaaa1111bbbb.p1_key_file_a", env: "P1_KEY_FILE_A", data: bufA },
+        { name: "aaaa1111bbbb.p1_key_file_b", env: "P1_KEY_FILE_B", data: bufB },
+      ],
+    });
+    expect(sentOpenKeys).toEqual([
+      [
+        { name: "aaaa1111bbbb.p1_key_file_a", env: "P1_KEY_FILE_A", data: Buffer.from(secretA).toString("base64") },
+        { name: "aaaa1111bbbb.p1_key_file_b", env: "P1_KEY_FILE_B", data: Buffer.from(secretB).toString("base64") },
+      ],
+    ]);
+    expect(stream.openKeyPaths).toEqual({
+      "aaaa1111bbbb.p1_key_file_a": "/var/lib/sidekick/keys/tok/aaaa1111bbbb.p1_key_file_a",
+      "aaaa1111bbbb.p1_key_file_b": "/var/lib/sidekick/keys/tok/aaaa1111bbbb.p1_key_file_b",
+    });
+    // Source buffers zeroed in finally, and openParams.keys cleared after open.
+    expect(bufA.every((byte) => byte === 0)).toBe(true);
+    expect(bufB.every((byte) => byte === 0)).toBe(true);
+    expect(computer.calls[0]?.params.keys).toBeUndefined();
+    const allLogs = logged.lines.join("\n");
+    expect(allLogs).not.toContain(secretA);
+    expect(allLogs).not.toContain(secretB);
+    await stream.stop();
+  });
+
+  it("keeps pre-spawn keys intact across SIDEKICK_STREAM_LIMIT retries and zeroes buffers in finally", async () => {
+    const attempts: Array<Array<{ name: string; env: string; data: string }>> = [];
+    const computer = fakeComputer();
+    const baseInvoke = computer.deps.invoke;
+    let first = true;
+    computer.deps.invoke = async (call) => {
+      if (call.command === "process.stream.open") {
+        const p = call.params as { streamId: string; keys?: Array<{ name: string; env: string; data: string }> };
+        attempts.push((p.keys ?? []).map((k) => ({ ...k })));
+        if (first) {
+          first = false;
+          return { ok: false, error: { code: SIDEKICK_STREAM_LIMIT, message: "cap reached" } };
+        }
+        return {
+          ok: true,
+          payload: {
+            streamId: p.streamId,
+            pid: 9002,
+            keyPaths: { "aaaa1111bbbb.p1_key_file_retry": "/keys/tok/aaaa1111bbbb.p1_key_file_retry" },
+          },
+        };
+      }
+      return baseInvoke(call);
+    };
+    const secret = "retry-secret-value-998877"; // secret-scan-ok: test fixture
+    const buf = Buffer.from(secret, "utf8");
+    const stream = await openNodeProcessStream(
+      { ...computer.deps, streamLimitWaitMs: 500, streamLimitPollMs: 10 },
+      NODE,
+      {
+        ...launch,
+        keys: [{ name: "aaaa1111bbbb.p1_key_file_retry", env: "P1_KEY_FILE_RETRY", data: buf }],
+      },
+    );
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]?.[0]?.data).toBe(Buffer.from(secret).toString("base64"));
+    expect(attempts[1]?.[0]?.data).toBe(Buffer.from(secret).toString("base64"));
+    expect(stream.openKeyPaths).toEqual({
+      "aaaa1111bbbb.p1_key_file_retry": "/keys/tok/aaaa1111bbbb.p1_key_file_retry",
+    });
+    expect(buf.every((byte) => byte === 0)).toBe(true);
+    await stream.stop();
+  });
+
+  it("zeroes source buffers on open refusal and on local validation refusals without leaking values", async () => {
+    const computer = fakeComputer();
+    const baseInvoke = computer.deps.invoke;
+    computer.deps.invoke = async (call) => {
+      if (call.command === "process.stream.open") {
+        return { ok: false, error: { code: SIDEKICK_STREAM_KEY_FAILED, message: "no key root" } };
+      }
+      return baseInvoke(call);
+    };
+    const secret = "refused-secret-value-554433"; // secret-scan-ok: test fixture
+    const refusedBuf = Buffer.from(secret, "utf8");
+    await expect(
+      openNodeProcessStream(computer.deps, NODE, {
+        ...launch,
+        keys: [{ name: "aaaa1111bbbb.p1_key_file_tok", env: "P1_KEY_FILE_TOK", data: refusedBuf }],
+      }),
+    ).rejects.toMatchObject({ code: SIDEKICK_STREAM_KEY_FAILED });
+    expect(refusedBuf.every((byte) => byte === 0)).toBe(true);
+
+    // Local validation refusals: env collision (case-insensitive) with launch.env, duplicate env, bad name.
+    const collideBuf = Buffer.from(secret, "utf8");
+    const collideErr = await openNodeProcessStream(computer.deps, NODE, {
+      ...launch,
+      keys: [{ name: "aaaa1111bbbb.k1", env: "anthropic_api_key", data: collideBuf }],
+    }).catch((error: unknown) => error);
+    expect(collideErr).toMatchObject({ code: "SIDEKICK_INVALID_PARAMS" });
+    expect(String(collideErr)).not.toContain(secret);
+    expect(String(collideErr)).not.toContain("anthropic_api_key");
+    expect(collideBuf.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it("fails closed and kills the stream when keyPaths is missing a requested key or contains NUL/newline", async () => {
+    for (const badKeyPaths of [
+      undefined,
+      {},
+      { "aaaa1111bbbb.k1": "" },
+      { "aaaa1111bbbb.k1": "/keys/tok/k1\n/etc/passwd" },
+      { "aaaa1111bbbb.k1": "/keys/tok/k1\u0000" },
+    ]) {
+      const computer = fakeComputer();
+      const baseInvoke = computer.deps.invoke;
+      computer.deps.invoke = async (call) => {
+        if (call.command === "process.stream.open") {
+          const p = call.params as { streamId: string };
+          return {
+            ok: true,
+            payload: {
+              streamId: p.streamId,
+              pid: 9003,
+              ...(badKeyPaths !== undefined ? { keyPaths: badKeyPaths } : {}),
+            },
+          };
+        }
+        return baseInvoke(call);
+      };
+      const buf = Buffer.from("secret-kill-check", "utf8");
+      await expect(
+        openNodeProcessStream(computer.deps, NODE, {
+          ...launch,
+          keys: [{ name: "aaaa1111bbbb.k1", env: "P1_KEY_FILE_K1", data: buf }],
+        }),
+      ).rejects.toMatchObject({ code: SIDEKICK_STREAM_KEY_FAILED });
+      expect(buf.every((byte) => byte === 0)).toBe(true);
+      await vi.waitFor(() => expect(computer.calls.some((c) => c.command === "process.stream.kill")).toBe(true));
+    }
+    expect(readOpenKeyPaths({ a: "/k/a" }, ["a"])).toEqual({ a: "/k/a" });
+    expect(readOpenKeyPaths({ a: "/k/a" }, ["a", "b"])).toBeUndefined();
   });
 });
 
