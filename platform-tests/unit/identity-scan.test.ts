@@ -461,13 +461,21 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
     }
   });
 
-  it("allows the generated SDK baseline's lock-path record only in that file and only for that rule and text", () => {
+  it("allows the generated SDK baseline's bare lock-path record through the generic Engram pattern alone", () => {
     const baselineRel = "runtime/.generated/plugin-sdk-api-baseline.jsonl";
     const lockPath = ["engram", "inbox"].join("/");
     const record = (name: string, value: string) =>
       JSON.stringify({ declaration: `export const ${name}: readonly ["${value}"];`, sourceLine: 71 }) + "\n";
 
-    // The shipped config allows the record's exact finding with no other help.
+    // The shipped config has no fingerprint or file entry for the baseline, so the generic Engram
+    // layout pattern is the only thing that can allow the bare record.
+    const shipped = JSON.parse(fs.readFileSync(path.join(repo, ".identity-scan.json"), "utf8")) as {
+      allowlist: { files: unknown[]; fingerprints: Array<{ reason: string }> };
+    };
+    expect(JSON.stringify(shipped.allowlist.files)).not.toContain("plugin-sdk-api-baseline");
+    expect(shipped.allowlist.fingerprints.map((f) => f.reason).join("\n")).not.toContain("SDK baseline");
+
+    // (a) The bare record passes.
     writeRel(repo, baselineRel, record("MEMORY_SPACE_BASELINE_LOCK_PATHS", lockPath));
     git(repo, ["add", baselineRel]);
     const allowed = runScan(repo, ["--staged", "--public-only"]);
@@ -484,25 +492,29 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
       return parsed.findings.map((f) => [f.rel, f.ruleId, f.value]);
     };
 
-    // A concrete note path in any other file is still flagged. Bare layout prefixes such as the lock
-    // path are allowed everywhere by the generic Engram pattern, so they cannot show this. The finding's
-    // value is the rule's match (the folder prefix); the whole token is what the pattern refuses.
+    // (b) In the baseline file, a dated inbox note, a concrete concept note and another rule are still
+    // flagged beside the allowed bare record. The finding's value is the rule's match (the folder
+    // prefix); the whole token is what the pattern refuses.
     const concreteNote = ["engram", "inbox", "2026-12-15-some-note.md"].join("/");
-    for (const rel of ["runtime/.generated/other-api-baseline.jsonl", "runtime/src/memory-spaces/baseline.ts"]) {
-      expect(findingsFor(rel, record("LOCK_PATHS", concreteNote))).toEqual([[rel, "stale-engram-path", lockPath]]);
-    }
-
-    // In the baseline file, another value of the same rule and another rule are still flagged.
     const otherEngram = ["engram", "concepts"].join("/");
     const otherEngramNote = [otherEngram, "some-topic.md"].join("/");
     const homePath = ["/home", "jdoe", "work"].join("/");
     expect(
-      findingsFor(baselineRel, record("A", lockPath) + record("B", otherEngramNote) + record("C", homePath)),
+      findingsFor(
+        baselineRel,
+        record("A", lockPath) + record("B", concreteNote) + record("C", otherEngramNote) + record("D", homePath),
+      ),
     ).toEqual([
+      [baselineRel, "stale-engram-path", lockPath],
       [baselineRel, "stale-engram-path", otherEngram],
       // Home-path values are masked in output.
       [baselineRel, "linux-home-path", expect.any(String)],
     ]);
+
+    // (c) A concrete note path in any other file is still flagged.
+    for (const rel of ["runtime/.generated/other-api-baseline.jsonl", "runtime/src/memory-spaces/baseline.ts"]) {
+      expect(findingsFor(rel, record("LOCK_PATHS", concreteNote))).toEqual([[rel, "stale-engram-path", lockPath]]);
+    }
   });
 });
 

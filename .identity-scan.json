@@ -409,10 +409,6 @@
       {
         "fingerprint": "d2811427eec2",
         "reason": "Backup archive path instance/files/home/canvas/index.js in runtime/src/backup/census.test.ts is not a Linux user home."
-      },
-      {
-        "fingerprint": "7cd80658ceaa",
-        "reason": "Generated SDK baseline: line moves of an unchanged record (MEMORY_SPACE_BASELINE_LOCK_PATHS) trip stale-engram-path; narrow allow until the scanner matches content."
       }
     ]
   }
