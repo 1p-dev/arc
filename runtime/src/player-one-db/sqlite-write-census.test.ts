@@ -554,7 +554,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/machines-schema.ts": {
     store: "1p.db",
     route: "sync",
-    note: "schema step for machines: creates machines and its node index (IF NOT EXISTS), and rebuilds once, in one BEGIN IMMEDIATE, a table made before paired computers, from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+    note: "schema step for machines: creates machines and its node index (IF NOT EXISTS), and rebuilds once, in one BEGIN IMMEDIATE, a table made before paired computers or before a user could begin with a digit, from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
   "machines/store.ts": {
     store: "1p.db",
@@ -792,6 +792,8 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "backup/registry.ts": { store: "orchestration.db", route: "sync" },
   "backup/restore-reconcile.ts": { store: "orchestration.db", route: "sync" },
   "channels/flow-conversation-locks.ts": { store: "orchestration.db", route: "sync" },
+  "channels/operator/card-lifting.ts": { store: "orchestration.db", route: "sync" },
+  "channels/operator/conversation-state.ts": { store: "orchestration.db", route: "sync" },
   "channels/operator/registry.ts": { store: "orchestration.db", route: "sync" },
   "channels/operator/store.ts": { store: "orchestration.db", route: "sync" },
   "context-sources/service.ts": { store: "orchestration.db", route: "sync" },
@@ -906,7 +908,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "journal/open-waits.ts": {
     store: "journal.db",
     route: "sync",
-    note: "the open-wait check's marks (journal_wait_checks: told and escalated times) and stale-wait flags (journal_stale_wait_flags), called only from gateway/open-wait-check.ts and gateway/stale-wait-sweep.ts, which run each inside inWriteTransaction through runJournalDbWrite.",
+    note: "the open-wait check's marks (journal_wait_checks: told and escalated times) and stale-wait flags (journal_stale_wait_flags), called only from gateway/open-wait-check.ts, gateway/stale-wait-sweep.ts, and agents/session-input/gateway.ts, which run each inside inWriteTransaction through runJournalDbWrite.",
   },
   "journal/project-backfill.ts": {
     store: "journal.db",

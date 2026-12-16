@@ -869,30 +869,6 @@ export async function spawnSubagentDirect(
     // decision model can answer; a refusal unwinds the half-made child below.
     ...(startOnAuto ? { autoModel: true } : {}),
   };
-  if (resolvedModel) {
-    initialChildSessionPatch.model = resolvedModel;
-    // Say WHO chose, because the one pin writer decides how strict to be from
-    // exactly this. `gateway/sessions-patch.ts` refuses a model the catalogue
-    // does not carry only for an agent's pin: an operator keeps the latitude to
-    // pin ahead of a stale catalogue, and narrowing that is not this work. A
-    // model that came from the SPAWN CALL was named by the spawning agent, so
-    // it is an agent's pin and is checked as one; `role-default` came from
-    // `subagents.model` in the operator's own config and is not.
-    //
-    // Without this the strictness was unreachable from here. A job worker
-    // spawned on an invented model was written unchecked, the refusal never
-    // raised, the claim never rolled back, and the run fell down the chain onto
-    // whatever model the router had next -- on a staging host that was a paid model at
-    // $1.36 for one aborted worker (probe int-11, 2026-09-09). The teammate and
-    // session-status paths passed this from the start; the spawn did not, and
-    // `sessions_spawn` shares this function.
-    if (spawnChoice.source === "spawn") {
-      initialChildSessionPatch.initiatedBy = "agent";
-    }
-  }
-  if (thinkingOverride !== undefined) {
-    initialChildSessionPatch.thinkingLevel = thinkingOverride === "off" ? null : thinkingOverride;
-  }
 
   const initialPatchError = await patchChildSession(initialChildSessionPatch);
   if (initialPatchError) {
@@ -912,27 +888,11 @@ export async function spawnSubagentDirect(
       childSessionKey,
     };
   }
-  if (resolvedModel) {
-    const runtimeModelPersistError = await persistInitialChildSessionRuntimeModel({
-      cfg,
-      childSessionKey,
-      resolvedModel,
-    });
-    if (runtimeModelPersistError) {
-      await deleteHalfMadeChildSession(childSessionKey);
-      return {
-        status: "error",
-        error: runtimeModelPersistError,
-        childSessionKey,
-      };
-    }
-    modelApplied = true;
-  }
+
   // Its compaction settings, by the one writer and as the agent's
-  // (session-compaction-strategies, task 5.3). A patch of its own, since
-  // `initiatedBy` on the first one would make an operator's configured
-  // `subagents.model` an agent's pin. Before the run, so the child's first turn
-  // already reads them; refused, the half-made child goes.
+  // (session-compaction-strategies, task 5.3). Patched before lineage so an
+  // explicit opt-out is already on the row when `spawnedBy` evaluates the arc
+  // idle-compaction default; refused, the half-made child goes.
   if (params.compaction) {
     const compactionPatchError = await patchChildSession({ compaction: params.compaction, initiatedBy: "agent" });
     if (compactionPatchError) {
@@ -943,6 +903,128 @@ export async function spawnSubagentDirect(
         childSessionKey,
       };
     }
+  }
+
+  const toolSpawnMetadata = mapToolContextToSpawnedRunMetadata({
+    agentGroupId: ctx.agentGroupId,
+    agentGroupChannel: ctx.agentGroupChannel,
+    agentGroupSpace: ctx.agentGroupSpace,
+    workspaceDir: ctx.workspaceDir,
+  });
+  const spawnedMetadata = normalizeSpawnedRunMetadata({
+    spawnedBy: spawnedByKey,
+    ...toolSpawnMetadata,
+    workspaceDir: resolveSpawnedWorkspaceInheritance({
+      config: cfg,
+      targetAgentId,
+      // For cross-agent spawns, ignore the caller's inherited workspace;
+      // let targetAgentId resolve the correct workspace instead.
+      explicitWorkspaceDir: targetAgentId !== requesterAgentId ? undefined : toolSpawnMetadata.workspaceDir,
+    }),
+  });
+  // A child conversation is born in its requester's authoritative Project.
+  // Persist that before the lineage + inherited-pool patch and before the
+  // model pin so the gateway pool guard, the cooldown availability check, and
+  // the child's first tool call all see the child's real Project and inherited
+  // pool (#186). Rolled back below if spawn setup fails.
+  let projectInherited = false;
+  try {
+    inheritSessionProjectId(requesterInternalKey, childSessionKey);
+    projectInherited = true;
+  } catch (err) {
+    await cleanupFailedSpawnBeforeAgentStart({
+      childSessionKey,
+      deleteTranscript: true,
+    });
+    return {
+      status: "error",
+      error: `Failed to inherit Project scope: ${summarizeError(err)}`,
+      childSessionKey,
+    };
+  }
+
+  const spawnLineagePatchError = await patchChildSession({
+    spawnedBy: spawnedByKey,
+    ...(inheritedPoolId
+      ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const, initiatedBy: "agent" as const }
+      : {}),
+    // Where the turn that starts it came from, for good: every later turn of
+    // the helper is judged by it when it is outside.
+    messageOrigin: originToRecord(spawningTurnOrigin),
+    // And the scheduled jobs it descends from, for good: every later turn of the helper carries them (G1).
+    ...scheduledJobsStamp(spawningTurnOrigin),
+    // Its root is left to the patch's one derivation (`stampEntryLineage`), from the spawner's own stored root: a
+    // preset from `resolveRootSessionKey` took a spawner whose key is no helper's (a harness chat in an arc) as its
+    // own root (A-1125-13, 25 Nov 2026).
+    ...(spawnedMetadata.workspaceDir ? { spawnedWorkspaceDir: spawnedMetadata.workspaceDir } : {}),
+  });
+  if (spawnLineagePatchError) {
+    await cleanupFailedSpawnBeforeAgentStart({
+      childSessionKey,
+      deleteTranscript: true,
+      cleanupProject: projectInherited,
+    });
+    return {
+      status: "error",
+      error: spawnLineagePatchError.error,
+      childSessionKey,
+    };
+  }
+
+  if (resolvedModel || thinkingOverride !== undefined) {
+    const modelPatch: Record<string, unknown> = {};
+    if (resolvedModel) {
+      modelPatch.model = resolvedModel;
+      // Say WHO chose, because the one pin writer decides how strict to be from
+      // exactly this. `gateway/sessions-patch.ts` refuses a model the catalogue
+      // does not carry only for an agent's pin: an operator keeps the latitude to
+      // pin ahead of a stale catalogue, and narrowing that is not this work. A
+      // model that came from the SPAWN CALL was named by the spawning agent, so
+      // it is an agent's pin and is checked as one; `role-default` came from
+      // `subagents.model` in the operator's own config and is not.
+      //
+      // Patched AFTER lineage + inherited pool so pool-scoped availability and
+      // cooldown checks evaluate against the pool this child will actually run in.
+      if (spawnChoice.source === "spawn") {
+        modelPatch.initiatedBy = "agent";
+      }
+    }
+    if (thinkingOverride !== undefined) {
+      modelPatch.thinkingLevel = thinkingOverride === "off" ? null : thinkingOverride;
+    }
+    const modelPatchError = await patchChildSession(modelPatch);
+    if (modelPatchError) {
+      await cleanupFailedSpawnBeforeAgentStart({
+        childSessionKey,
+        deleteTranscript: true,
+        cleanupProject: projectInherited,
+      });
+      return {
+        status: "error",
+        error: modelPatchError.error,
+        childSessionKey,
+      };
+    }
+  }
+  if (resolvedModel) {
+    const runtimeModelPersistError = await persistInitialChildSessionRuntimeModel({
+      cfg,
+      childSessionKey,
+      resolvedModel,
+    });
+    if (runtimeModelPersistError) {
+      await cleanupFailedSpawnBeforeAgentStart({
+        childSessionKey,
+        deleteTranscript: true,
+        cleanupProject: projectInherited,
+      });
+      return {
+        status: "error",
+        error: runtimeModelPersistError,
+        childSessionKey,
+      };
+    }
+    modelApplied = true;
   }
   if (requestThreadBinding) {
     const bindResult = await ensureThreadBindingForSubagentSpawn({
@@ -960,19 +1042,12 @@ export async function spawnSubagentDirect(
       },
     });
     if (bindResult.status === "error") {
-      try {
-        await callGateway({
-          method: "sessions.delete",
-          params: {
-            key: childSessionKey,
-            internalDeleteKind: "ephemeral",
-            emitLifecycleHooks: false,
-          },
-          timeoutMs: 10_000,
-        });
-      } catch {
-        // Best-effort cleanup only.
-      }
+      await cleanupFailedSpawnBeforeAgentStart({
+        childSessionKey,
+        emitLifecycleHooks: false,
+        deleteTranscript: false,
+        cleanupProject: projectInherited,
+      });
       return {
         status: "error",
         error: bindResult.error,
@@ -1013,9 +1088,11 @@ export async function spawnSubagentDirect(
     mountPathHint,
   });
   if (materializedAttachments && materializedAttachments.status !== "ok") {
-    await cleanupProvisionalSession(childSessionKey, {
+    await cleanupFailedSpawnBeforeAgentStart({
+      childSessionKey,
       emitLifecycleHooks: threadBindingReady,
       deleteTranscript: true,
+      cleanupProject: projectInherited,
     });
     return {
       status: materializedAttachments.status,
@@ -1041,75 +1118,6 @@ export async function spawnSubagentDirect(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n\n");
-
-  const toolSpawnMetadata = mapToolContextToSpawnedRunMetadata({
-    agentGroupId: ctx.agentGroupId,
-    agentGroupChannel: ctx.agentGroupChannel,
-    agentGroupSpace: ctx.agentGroupSpace,
-    workspaceDir: ctx.workspaceDir,
-  });
-  const spawnedMetadata = normalizeSpawnedRunMetadata({
-    spawnedBy: spawnedByKey,
-    ...toolSpawnMetadata,
-    workspaceDir: resolveSpawnedWorkspaceInheritance({
-      config: cfg,
-      targetAgentId,
-      // For cross-agent spawns, ignore the caller's inherited workspace;
-      // let targetAgentId resolve the correct workspace instead.
-      explicitWorkspaceDir: targetAgentId !== requesterAgentId ? undefined : toolSpawnMetadata.workspaceDir,
-    }),
-  });
-  // A child conversation is born in its requester's authoritative Project.
-  // Persist that before the lineage + inherited-pool patch (and before starting
-  // the agent) so both the gateway pool guard and the child's first tool call
-  // see the right Project scope (#186). Rolled back below if spawn setup fails.
-  let projectInherited = false;
-  try {
-    inheritSessionProjectId(requesterInternalKey, childSessionKey);
-    projectInherited = true;
-  } catch (err) {
-    await cleanupFailedSpawnBeforeAgentStart({
-      childSessionKey,
-      attachmentAbsDir,
-      emitLifecycleHooks: threadBindingReady,
-      deleteTranscript: true,
-    });
-    return {
-      status: "error",
-      error: `Failed to inherit Project scope: ${summarizeError(err)}`,
-      childSessionKey,
-    };
-  }
-
-  const spawnLineagePatchError = await patchChildSession({
-    spawnedBy: spawnedByKey,
-    ...(inheritedPoolId
-      ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const, initiatedBy: "agent" as const }
-      : {}),
-    // Where the turn that starts it came from, for good: every later turn of
-    // the helper is judged by it when it is outside.
-    messageOrigin: originToRecord(spawningTurnOrigin),
-    // And the scheduled jobs it descends from, for good: every later turn of the helper carries them (G1).
-    ...scheduledJobsStamp(spawningTurnOrigin),
-    // Its root is left to the patch's one derivation (`stampEntryLineage`), from the spawner's own stored root: a
-    // preset from `resolveRootSessionKey` took a spawner whose key is no helper's (a harness chat in an arc) as its
-    // own root (A-1125-13, 25 Nov 2026).
-    ...(spawnedMetadata.workspaceDir ? { spawnedWorkspaceDir: spawnedMetadata.workspaceDir } : {}),
-  });
-  if (spawnLineagePatchError) {
-    await cleanupFailedSpawnBeforeAgentStart({
-      childSessionKey,
-      attachmentAbsDir,
-      emitLifecycleHooks: threadBindingReady,
-      deleteTranscript: true,
-      cleanupProject: projectInherited,
-    });
-    return {
-      status: "error",
-      error: spawnLineagePatchError.error,
-      childSessionKey,
-    };
-  }
 
   // The chat's name, written once the row exists (the title authority answers
   // "session not found" before that) and best effort: a chat whose title did

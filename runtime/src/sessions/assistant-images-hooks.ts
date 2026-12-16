@@ -263,7 +263,7 @@ export function installAssistantImagesHook(api: PlayerOnePluginApi): void {
             const nfTool = toolName?.trim() || matchedTool;
             const agentId = (typeof ctx.agentId === "string" && ctx.agentId) || "main";
             try {
-              const classified = classifyNotFound({ agentId, toolName: nfTool });
+              const classified = classifyNotFound({ agentId, toolName: nfTool, sessionKey });
               notFoundCase = classified.notFoundCase;
             } catch {
               /* best-effort: fall back to the case-agnostic STOP wording */

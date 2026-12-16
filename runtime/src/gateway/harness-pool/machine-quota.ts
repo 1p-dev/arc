@@ -13,6 +13,7 @@
 
 import type { HarnessComputerDeps } from "../../acp/harness-client/computer-session.js";
 import { sidekickPlace } from "../../acp/harness-client/place/sidekick-place.js";
+import { signInHomeEnv } from "../../acp/harness-client/place/sign-in-home-env.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
@@ -27,7 +28,9 @@ import {
 import {
   isMachineSignInProvider,
   MACHINE_SIGN_IN_METADATA,
-  nodeIdOfMachineSignInProfile,
+  type MachineSignInTarget,
+  machineSignInTargetKey,
+  machineSignInTargetOfProfile,
 } from "../../canon/machine-sign-in.js";
 import { readSidekickModeFromCaps } from "../../infra/sidekick-mode.js";
 import { sidekickNodeServesProcessStreams } from "../../infra/sidekick-process-stream.js";
@@ -65,7 +68,7 @@ export type MachineQuotaRunnerDeps = {
   listConnectedNodes: () => Array<
     Pick<NodeSession, "nodeId" | "connId" | "displayName" | "label" | "platform" | "caps" | "commands">
   >;
-  agents?: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine">>;
+  agents?: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine" | "signInHome">>;
   machines?: () => MachineRecord[];
   store?: () => AuthProfileStore;
   definitionOf?: (harness: string) => HarnessDefinition | undefined;
@@ -83,8 +86,18 @@ type GatewayMonitorState = {
 let monitorState: GatewayMonitorState | undefined;
 const inFlight = new Map<string, Promise<MachineQuotaCacheEntry>>();
 
-function flightKey(harness: string, nodeId: string): string {
-  return `${harness.trim().toLowerCase()}:${nodeId.trim()}`;
+/** Single-flight per sign-in: computer and home, the account's own home keeping its per-computer key. */
+function flightKey(harness: string, target: MachineSignInTarget): string {
+  return `${harness.trim().toLowerCase()}:${machineSignInTargetKey(target)}`;
+}
+
+function targetOf(nodeId: string, home: string | undefined): MachineSignInTarget {
+  return { nodeId, ...(home ? { home } : {}) };
+}
+
+/** How a log line names a sign-in's home: nothing for the account's own. */
+function homeLog(home: string | undefined): string {
+  return home ? ` home=${home}` : "";
 }
 
 function isNodeEligibleForStream(node: Pick<NodeSession, "caps" | "commands"> | undefined): boolean {
@@ -120,12 +133,14 @@ function classifySpawnOrFindFailure(error: unknown): MachineQuotaNotReportedReas
 function recordFailureEntry(params: {
   harness: string;
   nodeId: string;
+  home?: string;
   reason: MachineQuotaNotReportedReason;
   now: number;
   connectionId?: string;
 }): MachineQuotaCacheEntry {
   const { harness, nodeId, reason, now, connectionId } = params;
-  const prev = getCachedMachineQuotaEntry(harness, nodeId);
+  const target = targetOf(nodeId, params.home);
+  const prev = getCachedMachineQuotaEntry(harness, target);
   const backoff =
     reason === "not_installed" || reason === "unsupported_version"
       ? MACHINE_QUOTA_UNSUPPORTED_BACKOFF_MS
@@ -153,25 +168,27 @@ function recordFailureEntry(params: {
         ...(connectionId ? { connectionId } : {}),
         groups: [],
       };
-  setCachedMachineQuotaEntry(harness, nodeId, entry);
+  setCachedMachineQuotaEntry(harness, target, entry);
   return entry;
 }
 
 /**
- * Lists paired Sidekick nodeIds that have an agent on `harness` OR a stored machine sign-in account for `harness`.
+ * Lists the sign-ins on paired Sidekick computers to read for `harness`: each computer and home that an agent on
+ * `harness` uses, OR a computer whose account's own home holds a stored machine sign-in account for it. A home of its
+ * own that no agent uses is never read, whatever account was kept for it.
  */
 export function listEligibleQuotaTargets(
   harness: string,
   deps: Pick<MachineQuotaRunnerDeps, "agents" | "machines" | "store" | "definitionOf" | "getNode"> = {
     getNode: () => undefined,
   },
-): Array<{ nodeId: string; computerName: string }> {
+): Array<{ nodeId: string; home?: string; computerName: string }> {
   const targetHarness = harness.trim().toLowerCase();
   const definition = (deps.definitionOf ?? harnessDefinitionOf)(targetHarness);
   if (!definition?.usage) {
     return [];
   }
-  const byNode = new Map<string, string>();
+  const byTarget = new Map<string, { nodeId: string; home?: string; computerName: string }>();
   const allMachines = (deps.machines ?? listMachines)();
   const machineByName = new Map(allMachines.map((m) => [m.name, m]));
 
@@ -181,7 +198,8 @@ export function listEligibleQuotaTargets(
     }
     const machine = machineByName.get(row.machine);
     if (machine?.kind === "sidekick" && machine.nodeId) {
-      byNode.set(machine.nodeId, machine.name);
+      const target = targetOf(machine.nodeId, row.signInHome || undefined);
+      byTarget.set(machineSignInTargetKey(target), { ...target, computerName: machine.name });
     }
   }
 
@@ -190,32 +208,35 @@ export function listEligibleQuotaTargets(
     try {
       const store = (deps.store ?? (() => loadAuthProfileStore()))();
       for (const profileId of Object.keys(store.profiles)) {
-        const nodeId = nodeIdOfMachineSignInProfile(profileId);
-        if (!nodeId || byNode.has(nodeId)) {
+        const target = machineSignInTargetOfProfile(profileId);
+        // A home's account alone is not read: only a home an agent uses is.
+        if (!target || target.home || byTarget.has(machineSignInTargetKey(target))) {
           continue;
         }
-        const account = machineSignInAccountOf(store, nodeId, provider);
+        const account = machineSignInAccountOf(store, target, provider);
         if (!account) {
           continue;
         }
-        const live = deps.getNode(nodeId);
+        const live = deps.getNode(target.nodeId);
         const computerName =
           (live ? resolveShownDeviceName(live)?.trim() : undefined) ||
           account.metadata?.[MACHINE_SIGN_IN_METADATA.computerName]?.trim() ||
-          nodeId;
-        byNode.set(nodeId, computerName);
+          target.nodeId;
+        byTarget.set(machineSignInTargetKey(target), { ...target, computerName });
       }
     } catch {
       // Unreadable auth store must never break quota target discovery.
     }
   }
 
-  return [...byNode.entries()].map(([nodeId, computerName]) => ({ nodeId, computerName }));
+  return [...byTarget.values()];
 }
 
 export async function refreshMachineQuota(params: {
   harness: string;
   nodeId: string;
+  /** The sign-in's own home on the computer: its read runs with that home's environment. */
+  home?: string;
   storeId?: string;
   computerName?: string;
   force?: boolean;
@@ -227,6 +248,8 @@ export async function refreshMachineQuota(params: {
   const now = (deps?.now ?? Date.now)();
   const harness = params.harness.trim().toLowerCase();
   const nodeId = params.nodeId.trim();
+  const home = params.home || undefined;
+  const target = targetOf(nodeId, home);
 
   // Safety boundary (D-1215): never read the operator's shared desktop sign-in store.
   if (params.storeId?.trim().toLowerCase() === "desktop") {
@@ -244,7 +267,7 @@ export async function refreshMachineQuota(params: {
   }
 
   if (!deps) {
-    const entry = recordFailureEntry({ harness, nodeId, reason: "offline", now });
+    const entry = recordFailureEntry({ harness, nodeId, home, reason: "offline", now });
     return { refreshed: false, throttled: false, entry };
   }
 
@@ -252,7 +275,7 @@ export async function refreshMachineQuota(params: {
   const node = deps.getNode(nodeId);
 
   if (!definition?.usage) {
-    const entry = recordFailureEntry({ harness, nodeId, reason: "unsupported_version", now });
+    const entry = recordFailureEntry({ harness, nodeId, home, reason: "unsupported_version", now });
     return { refreshed: false, throttled: false, entry };
   }
 
@@ -261,15 +284,15 @@ export async function refreshMachineQuota(params: {
     params.computerName?.trim() || (node ? resolveShownDeviceName(node)?.trim() : undefined) || nodeId;
 
   if (!node || !isNodeEligibleForStream(node)) {
-    const entry = recordFailureEntry({ harness, nodeId, reason: "offline", now });
+    const entry = recordFailureEntry({ harness, nodeId, home, reason: "offline", now });
     return { refreshed: false, throttled: false, entry };
   }
 
-  const cached = getCachedMachineQuotaEntry(harness, nodeId);
+  const cached = getCachedMachineQuotaEntry(harness, target);
   const connectionChanged = Boolean(connectionId && cached?.connectionId && cached.connectionId !== connectionId);
 
   if (cached) {
-    // Always enforce the 60-second floor per `(harness, nodeId)` — including on forced refresh and reconnect
+    // Always enforce the 60-second floor per `(harness, nodeId, home)` — including on forced refresh and reconnect
     // storms — so no caller or flapping Sidekick link can spam `agy usage --json`.
     const floorUntil = cached.observedAt + MACHINE_QUOTA_ON_DEMAND_FLOOR_MS;
     if (params.force || params.onConnect) {
@@ -281,7 +304,7 @@ export async function refreshMachineQuota(params: {
     }
   }
 
-  const key = flightKey(harness, nodeId);
+  const key = flightKey(harness, target);
   const existingFlight = inFlight.get(key);
   if (existingFlight) {
     const entry = await existingFlight;
@@ -296,40 +319,60 @@ export async function refreshMachineQuota(params: {
       cliPath = await place.findCli(definition);
     } catch (error) {
       const reason = classifySpawnOrFindFailure(error);
-      log.debug(`evt=machine-quota-find-failed harness=${harness} node=${nodeId} reason=${reason}`);
-      return recordFailureEntry({ harness, nodeId, reason, now: startedNow, connectionId });
+      log.debug(`evt=machine-quota-find-failed harness=${harness} node=${nodeId}${homeLog(home)} reason=${reason}`);
+      return recordFailureEntry({ harness, nodeId, home, reason, now: startedNow, connectionId });
     }
     if (!cliPath) {
-      log.debug(`evt=machine-quota-not-installed harness=${harness} node=${nodeId}`);
-      return recordFailureEntry({ harness, nodeId, reason: "not_installed", now: startedNow, connectionId });
+      log.debug(`evt=machine-quota-not-installed harness=${harness} node=${nodeId}${homeLog(home)}`);
+      return recordFailureEntry({ harness, nodeId, home, reason: "not_installed", now: startedNow, connectionId });
     }
 
-    // On Windows always pass the dedicated file-store env (never touch the shared desktop app store, D-1215).
-    const env = place.facts.os === "windows" ? definition.usage!.windowsEnv : undefined;
+    // On Windows always pass the dedicated file-store env (never touch the shared desktop app store, D-1215). A home of
+    // its own is POSIX only: on Windows it is never read, so no read can land in the account's own store.
+    if (home && place.facts.os === "windows") {
+      log.debug(`evt=machine-quota-home-on-windows harness=${harness} node=${nodeId}${homeLog(home)}`);
+      return recordFailureEntry({ harness, nodeId, home, reason: "command_failed", now: startedNow, connectionId });
+    }
+    // The harness's flags for every start (`spawnEnv`, agy's auto-update off) first, then this read's own.
+    let env: Readonly<Record<string, string>>;
+    try {
+      env = {
+        ...definition.spawnEnv,
+        ...(home
+          ? signInHomeEnv({ accountHome: await place.home(), home }, place.paths)
+          : place.facts.os === "windows"
+            ? definition.usage!.windowsEnv
+            : undefined),
+      };
+    } catch {
+      // Without the account's home the read would run in the wrong one: it is not run.
+      return recordFailureEntry({ harness, nodeId, home, reason: "command_failed", now: startedNow, connectionId });
+    }
     try {
       const result = await place.run(
         { argv: [cliPath, ...definition.usage!.args] },
         {
           maxAnswerBytes: COMMAND_MAX_ANSWER_BYTES,
           timeoutMs: deps.timeoutMs ?? COMMAND_TIMEOUT_MS,
-          ...(env ? { env } : {}),
+          ...(Object.keys(env).length > 0 ? { env } : {}),
         },
       );
       const finishedNow = (deps.now ?? Date.now)();
       if (result.code !== 0) {
         const reason = classifyCommandFailure(result.code, result.answer, result.stderr);
         log.debug(
-          `evt=machine-quota-cmd-failed harness=${harness} node=${nodeId} exit=${result.code ?? "null"} reason=${reason}`,
+          `evt=machine-quota-cmd-failed harness=${harness} node=${nodeId}${homeLog(home)} exit=${result.code ?? "null"} reason=${reason}`,
         );
-        return recordFailureEntry({ harness, nodeId, reason, now: finishedNow, connectionId });
+        return recordFailureEntry({ harness, nodeId, home, reason, now: finishedNow, connectionId });
       }
       const parseOutput = deps.parseOutput ?? ((h, stdout) => harnessSignIn(h)?.parseUsageOutput?.(stdout));
       const groups = parseOutput(harness, result.answer);
       if (!groups || groups.length === 0) {
-        log.debug(`evt=machine-quota-parse-empty harness=${harness} node=${nodeId}`);
+        log.debug(`evt=machine-quota-parse-empty harness=${harness} node=${nodeId}${homeLog(home)}`);
         return recordFailureEntry({
           harness,
           nodeId,
+          home,
           reason: "unsupported_version",
           now: finishedNow,
           connectionId,
@@ -343,14 +386,14 @@ export async function refreshMachineQuota(params: {
         ...(connectionId ? { connectionId } : {}),
         groups,
       };
-      setCachedMachineQuotaEntry(harness, nodeId, entry);
-      log.info(`evt=machine-quota-read harness=${harness} node=${nodeId} groups=${groups.length}`);
+      setCachedMachineQuotaEntry(harness, target, entry);
+      log.info(`evt=machine-quota-read harness=${harness} node=${nodeId}${homeLog(home)} groups=${groups.length}`);
       return entry;
     } catch (error) {
       const finishedNow = (deps.now ?? Date.now)();
       const reason = classifySpawnOrFindFailure(error);
-      log.debug(`evt=machine-quota-run-error harness=${harness} node=${nodeId} reason=${reason}`);
-      return recordFailureEntry({ harness, nodeId, reason, now: finishedNow, connectionId });
+      log.debug(`evt=machine-quota-run-error harness=${harness} node=${nodeId}${homeLog(home)} reason=${reason}`);
+      return recordFailureEntry({ harness, nodeId, home, reason, now: finishedNow, connectionId });
     }
   })();
 
@@ -390,6 +433,7 @@ export async function refreshHarnessMachineQuotas(params: {
       const outcome = await refreshMachineQuota({
         harness,
         nodeId: target.nodeId,
+        ...(target.home ? { home: target.home } : {}),
         ...(params.storeId ? { storeId: params.storeId } : {}),
         computerName: target.computerName,
         force: params.force,
@@ -471,18 +515,17 @@ export function notifyMachineQuotaNodeConnected(nodeId: string): void {
     if (!definitionOf(harness)?.usage) {
       continue;
     }
-    const targets = listEligibleQuotaTargets(harness, deps);
-    const match = targets.find((t) => t.nodeId === nodeId);
-    if (!match) {
-      continue;
+    // Every sign-in on that computer: its account's own home and each home of its own there.
+    for (const match of listEligibleQuotaTargets(harness, deps).filter((t) => t.nodeId === nodeId)) {
+      void refreshMachineQuota({
+        harness,
+        nodeId,
+        ...(match.home ? { home: match.home } : {}),
+        computerName: match.computerName,
+        onConnect: true,
+        deps,
+      }).catch(() => undefined);
     }
-    void refreshMachineQuota({
-      harness,
-      nodeId,
-      computerName: match.computerName,
-      onConnect: true,
-      deps,
-    }).catch(() => undefined);
   }
 }
 
@@ -494,6 +537,8 @@ export function notifyMachineQuotaNodeConnected(nodeId: string): void {
 export function notifyMachineQuotaLimitError(params: {
   provider: string;
   nodeId: string;
+  /** The sign-in's own home on the computer; none for the account's own home. */
+  home?: string;
   deps?: MachineQuotaRunnerDeps;
 }): void {
   const deps = params.deps ?? monitorState?.deps;
@@ -514,6 +559,7 @@ export function notifyMachineQuotaLimitError(params: {
     void refreshMachineQuota({
       harness,
       nodeId,
+      ...(params.home ? { home: params.home } : {}),
       force: true,
       deps,
     }).catch(() => undefined);
@@ -545,8 +591,8 @@ export function startMachineQuotaMonitor(params: {
     void refreshAllOwnSignInMachineQuotas({ force: false, deps }).catch(() => undefined);
   }, pollMs);
   timer.unref?.();
-  const unsubscribeLimitListener = registerMachineQuotaExhaustedListener(({ provider, nodeId }) => {
-    notifyMachineQuotaLimitError({ provider, nodeId, deps });
+  const unsubscribeLimitListener = registerMachineQuotaExhaustedListener(({ provider, nodeId, home }) => {
+    notifyMachineQuotaLimitError({ provider, nodeId, ...(home ? { home } : {}), deps });
   });
   monitorState = { deps, timer, unsubscribeLimitListener };
   // Kick off one non-blocking sweep for already-connected nodes at startup.

@@ -208,7 +208,7 @@ type Page = {
 };
 
 const PAGE_SCRIPTS = ["dom.js", "model.js", "reads.js", "records-model.js", "records-read.js", "activity-model.js", "activity-rows.js", "activity.js"];
-const MORE_GLOBALS = ["ArcLiveActivity", "ArcLiveActivityModel", "ArcLiveActivityRows", "ArcLiveRecordsModel", "ArcLiveRecordsRead", "ArcLiveRecordsRows", "ArcLiveTabs", "ArcLiveOrg", "ArcLiveTasks", "ArcLiveDecisions", "ArcLiveChats", "PlayerOneUI"];
+const MORE_GLOBALS = ["ArcLiveActivity", "ArcLiveActivityModel", "ArcLiveActivityRows", "ArcLiveRecordsModel", "ArcLiveRecordsRead", "ArcLiveRecordsRows", "ArcLiveTabs", "ArcLiveOrg", "ArcLiveTasks", "ArcLiveDecisions", "PlayerOneUI"];
 
 function mount(sdk: Sdk = fakeSdk(), opts: { chat?: string | null; personName?: string; needs?: unknown[] } = {}) {
   runArcLiveScripts(PAGE_SCRIPTS);

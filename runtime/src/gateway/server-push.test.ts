@@ -173,6 +173,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mappedQuestion).toEqual({
       requestId: "op_42",
       itemId: "op_42",
+      webPath: "/apps/arc/arc-live?entry=op_42",
       kind: "question",
       level: "urgent",
       reason: "Deploy stalled",
@@ -200,6 +201,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mappedApproval).toEqual({
       requestId: "op_44",
       itemId: "op_44",
+      webPath: "/apps/arc/arc-live?entry=op_44",
       kind: "approval",
       level: "normal",
       title: "Ready",
@@ -207,6 +209,57 @@ describe("mapping a notification delivery to a phone push request", () => {
       previewSource: "Run production migration?",
       request: { kind: "text" },
     });
+  });
+
+  it("carries requestId, itemId, and webPath for info and notice entries, and omits webPath for replies", () => {
+    for (const kind of ["info", "notice"] as const) {
+      const mapped = buildPhoneOperatorPushRequest(
+        {
+          itemId: `op_${kind}`,
+          kind,
+          level: "low",
+          tags: ["source:agent", `kind:${kind}`, "recipient:operator"],
+          senderName: "Ready",
+          senderAgentId: "ready",
+          text: "Backup finished with 0 warnings",
+          chatId: CHAT,
+          expectReply: false,
+        },
+        resolveName,
+      );
+      expect(mapped).toEqual({
+        requestId: `op_${kind}`,
+        itemId: `op_${kind}`,
+        webPath: `/apps/arc/arc-live?entry=op_${kind}`,
+        kind,
+        level: "low",
+        title: "Ready",
+        chatId: CHAT,
+        previewSource: "Backup finished with 0 warnings",
+      });
+      const apns = buildApnsPushMessage(
+        mapped,
+        { preview: false, refKey: REF_KEY },
+        { allowPreviews: false, nowMs: 1 },
+      );
+      expect(apns.payload).toMatchObject({
+        requestId: `op_${kind}`,
+        itemId: `op_${kind}`,
+        webPath: `/apps/arc/arc-live?entry=op_${kind}`,
+        kind,
+      });
+      const fcm = buildFcmPushMessage(
+        mapped,
+        { preview: false, token: "fcm-tok", refKey: REF_KEY },
+        { allowPreviews: false, nowMs: 1 },
+      );
+      expect(fcm.message.data).toMatchObject({
+        requestId: `op_${kind}`,
+        itemId: `op_${kind}`,
+        webPath: `/apps/arc/arc-live?entry=op_${kind}`,
+        kind,
+      });
+    }
   });
 
   it("maps routed reply alerts (N-10) to wire kind 'reply', category 'reply', interruption-level 'active', and messages channel", () => {
@@ -240,6 +293,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     });
     expect(apns.payload).not.toHaveProperty("requestId");
     expect(apns.payload).not.toHaveProperty("itemId");
+    expect(apns.payload).not.toHaveProperty("webPath");
 
     const fcm = buildFcmPushMessage(
       mapped,
@@ -270,6 +324,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mapped).toEqual({
       requestId: "op_43",
       itemId: "op_43",
+      webPath: "/apps/arc/arc-live?entry=op_43",
       kind: "notice",
       level: "urgent",
       title: PRODUCT_NAME,
@@ -308,6 +363,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(apns.payload.aps).not.toHaveProperty("category");
     expect(apns.payload).not.toHaveProperty("requestId");
     expect(apns.payload).not.toHaveProperty("itemId");
+    expect(apns.payload).not.toHaveProperty("webPath");
 
     const fcm = buildFcmPushMessage(
       mapped,

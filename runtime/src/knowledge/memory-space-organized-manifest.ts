@@ -129,16 +129,24 @@ function parseOrganizedManifest(raw: string, zone: string, unreadableCode: strin
 export async function readOrganizedManifestWithStamp(
   systemRoot: string,
   target: ZoneTarget,
-  options?: { allowCache?: boolean },
+  options?: { allowCache?: boolean; anchorRoot?: string | null },
 ): Promise<{ strings: ReadonlySet<string>; stamp: string }> {
   const unsafeCode = `engram_pending_manifest_unsafe:${target.zone}`;
   const unreadableCode = `engram_pending_manifest_unreadable:${target.zone}`;
   const manifestPath = join(target.lexicalRoot, ".organized.json");
   const allowCache = options?.allowCache !== false && descriptorWalkAvailable();
+  const anchorRoot = options?.anchorRoot;
 
   if (!allowCache) {
     memorySpacePendingCacheCounters.manifestReads += 1;
-    const raw = await readSafeExistingFileAsync(systemRoot, manifestPath, unsafeCode, unreadableCode);
+    const raw = await readSafeExistingFileAsync(
+      systemRoot,
+      manifestPath,
+      unsafeCode,
+      unreadableCode,
+      undefined,
+      anchorRoot,
+    );
     if (raw === null) {
       return { strings: new Set(), stamp: "absent" };
     }
@@ -166,6 +174,7 @@ export async function readOrganizedManifestWithStamp(
         const stored = setCachedOrganizedManifest(cacheKey, opened.stats, Date.now(), strings);
         return { strings: stored.strings, stamp: stored.stamp };
       },
+      anchorRoot,
     );
     if (loaded === null) {
       deleteCachedOrganizedManifest(cacheKey);
@@ -178,7 +187,11 @@ export async function readOrganizedManifestWithStamp(
   }
 }
 
-export async function readOrganizedManifest(systemRoot: string, target: ZoneTarget): Promise<Set<string>> {
-  const { strings } = await readOrganizedManifestWithStamp(systemRoot, target);
+export async function readOrganizedManifest(
+  systemRoot: string,
+  target: ZoneTarget,
+  anchorRoot?: string | null,
+): Promise<Set<string>> {
+  const { strings } = await readOrganizedManifestWithStamp(systemRoot, target, { anchorRoot });
   return new Set(strings);
 }

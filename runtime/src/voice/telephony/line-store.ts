@@ -25,7 +25,8 @@ const log = createSubsystemLogger("phone-lines-store");
 // 2 adds the vault item ids; `webhook_secret` stays only so a pre-vault row can be recognised and refused.
 // 3 adds the flush token. 4 adds the caller-chat policy and the number bindings. 5 adds the provider's end reason on a call.
 // 6 adds `held_at`: a line a full restore brought, paused until Go live.
-const SCHEMA_VERSION = 6;
+// 7 adds `pin_attempts`: outcomes of spoken/keypad PIN checks for per-call and hourly lockouts (never digits).
+const SCHEMA_VERSION = 7;
 const readPhoneLinesSchema = readSettingsSchema("phone_lines_settings", "value_json");
 
 export const PHONE_LINE_MODES = ["brain", "consult"] as const;
@@ -198,6 +199,16 @@ function migrate(db: DatabaseSync): void {
       key        TEXT PRIMARY KEY,
       value_json TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS pin_attempts (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      attempted_at  INTEGER NOT NULL,
+      line_id       TEXT NOT NULL,
+      caller_number TEXT,
+      call_id       TEXT NOT NULL,
+      outcome       TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pin_attempts_time ON pin_attempts(attempted_at);
+    CREATE INDEX IF NOT EXISTS idx_pin_attempts_call ON pin_attempts(call_id);
   `);
   const row = db.prepare(`SELECT value_json FROM phone_lines_settings WHERE key = 'schema_version'`).get() as
     | { value_json: string }
@@ -833,5 +844,149 @@ export function endCallRecord(
   } catch (err) {
     log.warn(`call end record failed: ${err instanceof Error ? err.message : String(err)}`);
     return false;
+  }
+}
+
+/** Move an open call row to a new chat (when an unconfirmed holding-chat call joins main after PIN confirmation). */
+export function updateCallSessionKey(providerCallId: string, sessionKey: string): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  try {
+    const result = stmt(s, `UPDATE calls SET session_key = ? WHERE provider_call_id = ? AND ended_at IS NULL`).run(
+      sessionKey,
+      providerCallId,
+    );
+    return Number(result.changes) > 0;
+  } catch (err) {
+    log.warn(`call session_key update failed: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Store settings (`phone_lines_settings`) and PIN attempt audit (`pin_attempts`).
+// Neither ever stores a PIN value or any digit the caller spoke.
+
+/** Read one JSON setting from `phone_lines_settings`; throws when the store cannot be read (fail-closed callers). */
+export function getPhoneLinesSettingStrict(key: string): unknown {
+  const s = requireStore();
+  const row = stmt(s, `SELECT value_json FROM phone_lines_settings WHERE key = ?`).get(key) as
+    | { value_json: string }
+    | undefined;
+  if (!row) {
+    return undefined;
+  }
+  return JSON.parse(row.value_json) as unknown;
+}
+
+/** Read one JSON setting from `phone_lines_settings`; undefined when absent or store unavailable. */
+export function getPhoneLinesSetting(key: string): unknown {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  try {
+    const row = stmt(s, `SELECT value_json FROM phone_lines_settings WHERE key = ?`).get(key) as
+      | { value_json: string }
+      | undefined;
+    if (!row) {
+      return undefined;
+    }
+    return JSON.parse(row.value_json) as unknown;
+  } catch (err) {
+    log.warn(`phone lines setting "${key}" read failed: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+/** Write one JSON setting in `phone_lines_settings`. Throws when the store is unavailable. */
+export function setPhoneLinesSetting(key: string, value: unknown): void {
+  const s = requireStore();
+  stmt(
+    s,
+    `INSERT INTO phone_lines_settings (key, value_json) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+  ).run(key, JSON.stringify(value));
+}
+
+/** Remove one setting from `phone_lines_settings`. */
+export function deletePhoneLinesSetting(key: string): void {
+  const s = requireStore();
+  stmt(s, `DELETE FROM phone_lines_settings WHERE key = ?`).run(key);
+}
+
+export type PinAttemptOutcome = "confirmed" | "wrong" | "closed" | "locked" | "unset";
+
+export type PinAttemptRecord = {
+  id: number;
+  attemptedAt: number;
+  lineId: string;
+  callerNumber?: string;
+  callId: string;
+  outcome: PinAttemptOutcome;
+};
+
+type PinAttemptRow = {
+  id: number;
+  attempted_at: number;
+  line_id: string;
+  caller_number: string | null;
+  call_id: string;
+  outcome: string;
+};
+
+/** Record one PIN check outcome. Never holds digits. Throws when the store cannot write (fail-closed). */
+export function insertPinAttempt(record: Omit<PinAttemptRecord, "id">): void {
+  const s = requireStore();
+  stmt(
+    s,
+    `INSERT INTO pin_attempts (attempted_at, line_id, caller_number, call_id, outcome)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(record.attemptedAt, record.lineId, record.callerNumber ?? null, record.callId, record.outcome);
+}
+
+/** Wrong PIN tries recorded on one call. Throws when the store cannot be read (fail-closed). */
+export function countWrongPinAttemptsForCall(callId: string): number {
+  const s = requireStore();
+  const row = stmt(s, `SELECT COUNT(*) AS count FROM pin_attempts WHERE call_id = ? AND outcome = 'wrong'`).get(
+    callId,
+  ) as { count: number } | undefined;
+  return Number(row?.count ?? 0);
+}
+
+/** Wrong PIN tries recorded across the whole install at or after `sinceMs`. Throws when the store cannot be read (fail-closed). */
+export function countWrongPinAttemptsSince(sinceMs: number): number {
+  const s = requireStore();
+  const row = stmt(s, `SELECT COUNT(*) AS count FROM pin_attempts WHERE attempted_at >= ? AND outcome = 'wrong'`).get(
+    sinceMs,
+  ) as { count: number } | undefined;
+  return Number(row?.count ?? 0);
+}
+
+/** Audit rows for one call, oldest first (never contains digits). */
+export function listPinAttemptsForCall(callId: string): PinAttemptRecord[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  try {
+    const rows = stmt(
+      s,
+      `SELECT id, attempted_at, line_id, caller_number, call_id, outcome
+       FROM pin_attempts WHERE call_id = ? ORDER BY attempted_at ASC, id ASC`,
+    ).all(callId) as PinAttemptRow[];
+    return rows.map((row) => ({
+      id: row.id,
+      attemptedAt: row.attempted_at,
+      lineId: row.line_id,
+      ...(row.caller_number ? { callerNumber: row.caller_number } : {}),
+      callId: row.call_id,
+      outcome: row.outcome as PinAttemptOutcome,
+    }));
+  } catch (err) {
+    log.warn(`pin attempt list failed: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
   }
 }

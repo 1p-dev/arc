@@ -1,3 +1,6 @@
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
 /**
  * #919: which named agents a compiled flow may call is decided by the build,
  * from the sealed FLOW.md, and never by the compiler.
@@ -13,9 +16,6 @@
  * staging, sealing, promotion and the build registry are real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as nodeFs from "node:fs";
-import * as nodeOs from "node:os";
-import * as nodePath from "node:path";
 
 const mocks = vi.hoisted(() => ({
   startArtifactRun: vi.fn(),
@@ -65,19 +65,23 @@ vi.mock("../../runtime/src/flowdown/runtime/run-waits.js", () => ({ listOpenWait
 vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", () => ({ listAsks: vi.fn(() => []) }));
 
 import { DEFAULT_PROJECT_ID } from "player-one/plugin-sdk/projects";
+import {
+  removeFlowBuildArtifactDirectory,
+  setFlowBuildArtifactRootForTests,
+} from "../../runtime/src/flowdown/builds/artifacts.js";
+import { computeFlowSourceHash, getFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
+import { resolveSealedRuntimeAgents } from "../../runtime/src/flowdown/runtime/build-run.js";
+import {
+  createFlowdownCompilerBuildAdmission,
+  runFlowBuild,
+  runFlowPatchConfig,
+} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { removeFlowBuildArtifactDirectory, setFlowBuildArtifactRootForTests } from "../../runtime/src/flowdown/builds/artifacts.js";
-import { computeFlowSourceHash, getFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
-import { resolveSealedRuntimeAgents } from "../../runtime/src/flowdown/runtime/build-run.js";
-import {
-  createFlowdownCompilerBuildAdmission,
-  runFlowBuild,
-} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 
 const REGISTERED = new Set(["zz-919-reviewer", "main", "passthrough"]);
 
@@ -134,7 +138,9 @@ beforeEach(() => {
   setOrchestrationDbPathForTests(nodePath.join(root, "orchestration.db"));
   mocks.startArtifactRun.mockReset().mockResolvedValue({ id: "validation-run" });
   mocks.getRun.mockReset().mockReturnValue({ id: "validation-run", status: "completed", terminalReason: null });
-  mocks.listEvents.mockReset().mockReturnValue([{ kind: "result_saved", payload: { result: { ok: true, code: "reviewed" } } }]);
+  mocks.listEvents
+    .mockReset()
+    .mockReturnValue([{ kind: "result_saved", payload: { result: { ok: true, code: "reviewed" } } }]);
   mocks.getAgentProfile
     .mockReset()
     .mockImplementation((id: string) => (REGISTERED.has(id.toLowerCase()) ? { agentId: id.toLowerCase() } : undefined));
@@ -232,5 +238,105 @@ describe("runFlowBuild: runtimeAgents come from the sealed FLOW.md (#919)", () =
     );
 
     expect(getFlowBuild(failed.build.id)?.artifact).not.toHaveProperty("runtimeAgents");
+  });
+
+  it("threads makerOrigin into acceptance smoke grants for both runFlowBuild and runFlowPatchConfig", async () => {
+    writeFlow([]);
+
+    await runFlowBuild(
+      {
+        workspaceId: "workspace",
+        flowName: "zz-named-agent",
+        flowPath,
+        executionProjectId: DEFAULT_PROJECT_ID,
+        shape: "llm-stepped",
+        artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: flowDir },
+        smokeRuns: [{ name: "owner", input: {}, tape: [] }],
+      },
+      createFlowdownCompilerBuildAdmission({ origin: "operator", passedOn: false }),
+    );
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        starterOrigin: "operator",
+        runtimeGrant: { enforceAskAgentGrant: false },
+      }),
+    );
+
+    await runFlowBuild(
+      {
+        workspaceId: "workspace",
+        flowName: "zz-named-agent",
+        flowPath,
+        executionProjectId: DEFAULT_PROJECT_ID,
+        shape: "llm-stepped",
+        artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: flowDir },
+        smokeRuns: [{ name: "outside", input: {}, tape: [] }],
+      },
+      createFlowdownCompilerBuildAdmission({ origin: "contact", passedOn: true }),
+    );
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        starterOrigin: null,
+        runtimeGrant: { enforceAskAgentGrant: true },
+      }),
+    );
+
+    // Seed an accepted operator state-machine build with bindings.json and verify runFlowPatchConfig
+    // passes the patched maker origin into smoke.
+    nodeFs.writeFileSync(nodePath.join(flowDir, "bindings.json"), JSON.stringify({ label: "v1" }, null, 2));
+    const { commitAcceptedFlowBuild } = await import("../../runtime/src/flowdown/builds/commit.js");
+    const { stageFlowBuildArtifact } = await import("../../runtime/src/flowdown/builds/artifacts.js");
+    const staged = await stageFlowBuildArtifact(
+      { command: process.execPath, args: ["artifact.mjs"], cwd: flowDir, runtimeAgents: [] },
+      flowDir,
+    );
+    const copy = staged.createAcceptanceCopy();
+    copy.discard();
+    const promoted = staged.promote();
+    commitAcceptedFlowBuild({
+      build: {
+        workspaceId: "workspace",
+        flowName: "zz-named-agent",
+        flowPath,
+        executionProjectId: DEFAULT_PROJECT_ID,
+        shape: "state-machine",
+        expectedSourceHash: computeFlowSourceHash(flowPath) ?? undefined,
+        artifact: promoted,
+        compileReport: {
+          smokeRuns: [{ name: "patch", input: {}, tape: [], expectedResult: { code: "reviewed" } }],
+        },
+        entryPointInputSchema: { type: "object" },
+        status: "built",
+        makerOrigin: "operator",
+      },
+      triggers: { workspaceId: "workspace", flowName: "zz-named-agent", flowPath },
+    });
+    staged.retain();
+
+    await runFlowPatchConfig({
+      workspaceId: "workspace",
+      flowName: "zz-named-agent",
+      set: { label: "v2" },
+      patchingTurn: { origin: "operator", passedOn: false },
+    });
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        starterOrigin: "operator",
+        runtimeGrant: { enforceAskAgentGrant: false },
+      }),
+    );
+
+    await runFlowPatchConfig({
+      workspaceId: "workspace",
+      flowName: "zz-named-agent",
+      set: { label: "v3" },
+      patchingTurn: { origin: "contact", passedOn: true },
+    });
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        starterOrigin: null,
+        runtimeGrant: { enforceAskAgentGrant: true },
+      }),
+    );
   });
 });

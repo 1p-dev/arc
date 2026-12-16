@@ -4,17 +4,22 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AssistantRuntimeProvider, ComposerPrimitive, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComposerTextInput } from "@/components/assistant-ui/thread/composer-input";
 import { AgentSlider } from "@/components/chat/AgentSlider";
 import OperatorInbox from "@/components/OperatorInbox";
+import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
+import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
+import { preloadOrgPopup } from "@/components/org-popup/org-preload";
+import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { GatewayContext } from "@/gateway/store";
 import type { OperatorRequest } from "@/gateway/jobsApi";
-import type { OrgNeedItem, OrgSession } from "@/components/org-popup/org-types";
+import type { OrgSession } from "@/components/org-popup/org-types";
 import type { SessionTeam } from "@/hooks/useSessionTeam";
 import { isModalOpen } from "@/lib/modal-open";
-import { ARCM, MAI, NOW, SESSIONS, UIM, need } from "./org-popup-fixtures";
+import { DIVISIONS, ENTRIES, LUMI, MAI, NOW, SESSIONS, WREN } from "./org-popup-fixtures";
+import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
 
 const mocks = vi.hoisted(() => {
   const emptyList: OperatorRequest[] = [];
@@ -39,7 +44,7 @@ const mocks = vi.hoisted(() => {
       resolvingId: null,
       resolve: vi.fn(async () => ({ ok: true })),
     },
-    activeContactMode: { active: null },
+    activeContactMode: { active: null, modes: [], refresh: vi.fn(async () => undefined) },
     siteAssist: { openWithPrompt: vi.fn() },
     project: {
       enabled: false,
@@ -109,6 +114,14 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => mocks.project,
 }));
+// The Inbox's own list and action runner: the list a test sets, and a runner that runs nothing.
+vi.mock("@/lib/inbox/useInboxList", async () => ({
+  useInboxList: (await import("./helpers/inbox-fake-list")).useFakeInboxList,
+}));
+vi.mock("@/hooks/useOperatorActionRunner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useOperatorActionRunner")>()),
+  useOperatorActionRunner: () => ({ runAction: vi.fn(), openingRequestId: null }),
+}));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
   useOrchestrationEvents: () => {},
 }));
@@ -164,7 +177,7 @@ const TEAM: SessionTeam = {
     {
       key: MAI,
       agentId: "main",
-      childKeys: [ARCM],
+      childKeys: [LUMI],
       role: "root",
       depth: 0,
       rootKey: MAI,
@@ -173,10 +186,10 @@ const TEAM: SessionTeam = {
       status: "idle",
     },
     {
-      key: ARCM,
+      key: LUMI,
       parentKey: MAI,
       agentId: "main",
-      childKeys: [UIM],
+      childKeys: [WREN],
       role: "child",
       depth: 1,
       rootKey: MAI,
@@ -186,8 +199,8 @@ const TEAM: SessionTeam = {
     },
   ],
   current: {
-    key: UIM,
-    parentKey: ARCM,
+    key: WREN,
+    parentKey: LUMI,
     agentId: "coder",
     childKeys: [],
     role: "child",
@@ -209,7 +222,7 @@ function createBellRequest(id: string, question: string): OperatorRequest {
     id,
     token: `tok-${id}`,
     question,
-    source: { kind: "agent", agentId: "main", sessionKey: ARCM },
+    source: { kind: "agent", agentId: "main", sessionKey: LUMI },
     urgency: "normal",
     channels: ["in-app"],
     status: "pending",
@@ -218,8 +231,7 @@ function createBellRequest(id: string, question: string): OperatorRequest {
   };
 }
 
-function createFakeGateway(initialNeeds: OrgNeedItem[], initialSessions: OrgSession[] = SESSIONS) {
-  let needs = initialNeeds;
+function createFakeGateway(initialSessions: OrgSession[] = SESSIONS) {
   let sessions = initialSessions;
   let failTeam = false;
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -238,13 +250,10 @@ function createFakeGateway(initialNeeds: OrgNeedItem[], initialSessions: OrgSess
         return { ok: true, payload: { team: TEAM } };
       }
       if (method === "arc.tree") {
-        return { ok: true, payload: { ok: true, rootKey: MAI, sessions, divisions: [{ id: "ui", name: "Arc UI" }], truncated: false } };
+        return { ok: true, payload: { ok: true, rootKey: MAI, sessions, divisions: DIVISIONS, truncated: false } };
       }
-      if (method === "arc.waiting") {
-        return { ok: true, payload: { ok: true, items: [], truncated: false } };
-      }
-      if (method === "arc.needs") {
-        return { ok: true, payload: { ok: true, rootKey: MAI, items: needs, truncated: false } };
+      if (method === "journal.query") {
+        return { ok: true, payload: { ok: true, entries: ENTRIES, nextCursor: null } };
       }
       return { ok: true, payload: {} };
     }),
@@ -262,14 +271,10 @@ function createFakeGateway(initialNeeds: OrgNeedItem[], initialSessions: OrgSess
   return {
     gw,
     emit,
-    setNeeds: (next: OrgNeedItem[]) => {
-      needs = next;
-      emit("arc.changed", { what: "session", sessionKey: ARCM, reason: "question" });
-    },
     setSessions: (next: OrgSession[]) => {
       sessions = next;
-      emit("arc.changed", { what: "journal", rootKey: MAI, sessionKey: ARCM });
-      emit("sessions.changed", { sessionKey: UIM, parentSessionKey: ARCM, reason: "subagent-status" });
+      emit("arc.changed", { what: "journal", rootKey: MAI, sessionKey: LUMI });
+      emit("sessions.changed", { sessionKey: WREN, parentSessionKey: LUMI, reason: "subagent-status" });
     },
     setFailTeam: (fail: boolean) => {
       failTeam = fail;
@@ -311,8 +316,11 @@ function ChatHarness({
                 Outside
               </button>
             </div>
-            <OperatorInbox />
-            <AgentSlider sessionKey={UIM} />
+            <InboxSourcesProvider>
+              <OperatorInbox />
+              <InboxPanelHost />
+              <AgentSlider sessionKey={WREN} />
+            </InboxSourcesProvider>
             <ComposerPrimitive.Root>
               <ComposerTextInput placeholder="Write to Mia" autoFocus />
             </ComposerPrimitive.Root>
@@ -324,9 +332,18 @@ function ChatHarness({
   );
 }
 
+// The pop-up's lazy chunk, fetched once up front as a hover would: its first fetch can outlast findBy's second on a
+// busy machine.
+beforeAll(async () => {
+  await preloadOrgPopup();
+});
+
 beforeEach(() => {
   mocks.bellListeners.clear();
   mocks.bellRequests = [createBellRequest("bell-req-1", "Approve the release?")];
+  resetInboxPanelForTests();
+  resetFakeInboxList();
+  setInboxEntries([createBellRequest("bell-req-1", "Approve the release?")]);
 });
 
 afterEach(() => {
@@ -335,10 +352,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("map pop-up and notifications bell stay open while typing across inbox and chat events", () => {
-  it("keeps the map pop-up open with focus in its input on inbox changes, thread.runStart, stream deltas, tool calls, team-chat cards, and session updates", async () => {
+describe("map pop-up and the Inbox panel stay open across chat and session events", () => {
+  it("keeps the map pop-up open with focus on its control on thread.runStart, stream deltas, tool calls, team-chat cards, and session updates", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const fake = createFakeGateway([need({ id: "req-1", question: "Merge #178 into main?" })]);
+    const fake = createFakeGateway(SESSIONS);
     const onCancel = vi.fn();
     let messages: ThreadMessageLike[] = [];
 
@@ -347,42 +364,20 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     const mapButton = await screen.findByTestId("show-helpers-button");
     fireEvent.click(mapButton);
 
-    const popup = await screen.findByTestId("org-popup");
-    const answerInput = (await screen.findByLabelText(/Your answer to/)) as HTMLInputElement;
-    act(() => answerInput.focus());
-    fireEvent.change(answerInput, { target: { value: "Keep typing draft" } });
-    expect(document.activeElement).toBe(answerInput);
-    expect(answerInput.value).toBe("Keep typing draft");
+    // The first open mounts the pop-up's lazy body; on a busy machine that outlasts findBy's one second.
+    const popup = await screen.findByTestId("org-popup", {}, { timeout: 5_000 });
+    const openLiveArc = (await screen.findByTestId("open-live-arc-button")) as HTMLButtonElement;
+    act(() => openLiveArc.focus());
+    expect(document.activeElement).toBe(openLiveArc);
 
-    // 1) Inbox updates first: a 2nd question is asked, then answered/withdrawn.
-    act(() => {
-      fake.setNeeds([
-        need({ id: "req-1", question: "Merge #178 into main?" }),
-        need({ id: "req-2", question: "Deploy staging too?" }),
-      ]);
-    });
-    act(() => {
-      fake.setNeeds([need({ id: "req-1", question: "Merge #178 into main?" })]);
-    });
-    act(() => {
-      fake.setNeeds([]);
-    });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.getByTestId("org-popup")).toBe(popup);
-    expect(document.activeElement).toBe(answerInput);
-    expect(answerInput.value).toBe("Keep typing draft");
-
-    // 2) Real thread.runStart (isRunning: false -> true), streaming deltas, tool call, team-chat card, and new message.
+    // 1) Real thread.runStart (isRunning: false -> true), streaming deltas, tool call, team-chat card, and new message.
     messages = [{ id: "m-1", role: "assistant", content: [{ type: "text", text: "Starting..." }] }];
     view.rerender(<ChatHarness gw={fake.gw} queryClient={queryClient} running messages={messages} onCancel={onCancel} />);
 
-    // Give thread.runStart microtask/effect every chance to steal focus.
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(screen.getByTestId("org-popup")).toBe(popup);
-    expect(document.activeElement).toBe(answerInput);
-    expect(answerInput.value).toBe("Keep typing draft");
+    expect(document.activeElement).toBe(openLiveArc);
 
-    // Streaming delta + tool-call part + team-chat card text + completion.
     messages = [
       {
         id: "m-1",
@@ -400,15 +395,14 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     fake.setFailTeam(true);
     act(() => {
       fake.setSessions([...SESSIONS]);
-      void queryClient.invalidateQueries({ queryKey: ["session-team", UIM] });
+      void queryClient.invalidateQueries({ queryKey: ["session-team", WREN] });
     });
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(screen.getByTestId("org-popup")).toBe(popup);
-    expect(document.activeElement).toBe(answerInput);
-    expect(answerInput.value).toBe("Keep typing draft");
+    expect(document.activeElement).toBe(openLiveArc);
 
     // Pressing Escape while a run is active closes the pop-up and does NOT cancel the running chat.
-    fireEvent.keyDown(answerInput, { key: "Escape" });
+    fireEvent.keyDown(openLiveArc, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("org-popup")).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onCancel).not.toHaveBeenCalled();
@@ -416,7 +410,7 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     // Once closed, a subsequent run start returns focus to the composer the way it does today.
     fake.setFailTeam(false);
     act(() => {
-      void queryClient.invalidateQueries({ queryKey: ["session-team", UIM] });
+      void queryClient.invalidateQueries({ queryKey: ["session-team", WREN] });
     });
     view.rerender(<ChatHarness gw={fake.gw} queryClient={queryClient} running={false} messages={messages} onCancel={onCancel} />);
     act(() => screen.getByTestId("outside-button").focus());
@@ -435,39 +429,41 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     expect(isModalOpen()).toBe(false);
   });
 
-  it("keeps the notifications bell pop-up open with focus in its reply input on inbox updates and real thread.runStart", async () => {
+  it("keeps the Inbox panel open with focus inside it on inbox updates and real thread.runStart", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const fake = createFakeGateway([]);
+    const fake = createFakeGateway();
     const onCancel = vi.fn();
     let messages: ThreadMessageLike[] = [];
 
     const view = render(<ChatHarness gw={fake.gw} queryClient={queryClient} running={false} messages={messages} onCancel={onCancel} />);
 
-    const bellButton = screen.getByRole("button", { name: /Needs attention/i });
-    fireEvent.click(bellButton);
+    const tray = screen.getByRole("button", { name: "Inbox, 1 needs you" });
+    fireEvent.click(tray);
 
-    const replyInput = (await screen.findByPlaceholderText("Type your reply...")) as HTMLInputElement;
-    act(() => replyInput.focus());
-    fireEvent.change(replyInput, { target: { value: "Bell draft text" } });
-    expect(document.activeElement).toBe(replyInput);
-    expect(replyInput.value).toBe("Bell draft text");
+    const panel = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-inbox-panel]");
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    const sound = screen.getByRole("switch", { name: "Sound" });
+    act(() => sound.focus());
+    expect(document.activeElement).toBe(sound);
 
-    // 1) Inbox updates: second question asked, then withdrawn.
+    // 1) Inbox updates: a second question asked, then withdrawn.
     act(() => {
-      mocks.setBellRequests([
+      setInboxEntries([
         createBellRequest("bell-req-1", "Approve the release?"),
-        createBellRequest("bell-req-2", "Second question while typing"),
+        createBellRequest("bell-req-2", "Second question while reading"),
       ]);
     });
     act(() => {
-      mocks.setBellRequests([createBellRequest("bell-req-1", "Approve the release?")]);
+      setInboxEntries([createBellRequest("bell-req-1", "Approve the release?")]);
     });
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.getByPlaceholderText("Type your reply...")).toBe(replyInput);
-    expect(document.activeElement).toBe(replyInput);
-    expect(replyInput.value).toBe("Bell draft text");
+    expect(document.querySelector("[data-inbox-panel]")).toBe(panel);
+    expect(document.activeElement).toBe(sound);
 
-    // 2) Real thread.runStart + stream delta + tool call while typing in the bell.
+    // 2) Real thread.runStart + stream delta + tool call while the panel is open.
     messages = [
       {
         id: "m-2",
@@ -481,13 +477,12 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     view.rerender(<ChatHarness gw={fake.gw} queryClient={queryClient} running messages={messages} onCancel={onCancel} />);
     await new Promise((resolve) => setTimeout(resolve, 40));
 
-    expect(screen.getByPlaceholderText("Type your reply...")).toBe(replyInput);
-    expect(document.activeElement).toBe(replyInput);
-    expect(replyInput.value).toBe("Bell draft text");
+    expect(document.querySelector("[data-inbox-panel]")).toBe(panel);
+    expect(document.activeElement).toBe(sound);
 
-    // Escape closes the bell and never stops the active run.
-    fireEvent.keyDown(replyInput, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByPlaceholderText("Type your reply...")).toBeNull());
+    // Escape closes the panel and never stops the active run.
+    fireEvent.keyDown(sound, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector("[data-inbox-panel]")).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onCancel).not.toHaveBeenCalled();
 
@@ -496,15 +491,6 @@ describe("map pop-up and notifications bell stay open while typing across inbox 
     act(() => screen.getByTestId("outside-button").focus());
     view.rerender(<ChatHarness gw={fake.gw} queryClient={queryClient} running messages={messages} onCancel={onCancel} />);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByPlaceholderText("Write to Mia")));
-
-    // Re-open and confirm a real outside click on the composer closes the bell and focuses the composer.
-    fireEvent.click(bellButton);
-    await screen.findByPlaceholderText("Type your reply...");
-    const composer = screen.getByPlaceholderText("Write to Mia");
-    fireEvent.pointerDown(composer);
-    act(() => composer.focus());
-    await waitFor(() => expect(screen.queryByPlaceholderText("Type your reply...")).toBeNull());
-    expect(document.activeElement).toBe(composer);
     expect(isModalOpen()).toBe(false);
   });
 

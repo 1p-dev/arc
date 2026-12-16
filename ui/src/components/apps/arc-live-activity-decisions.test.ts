@@ -264,7 +264,7 @@ describe("a decision line on the whole app", () => {
       connect: () => Promise.resolve(gw),
       context: () => ({ projectId: "proj-1", sessionKey: ROOT, person: { id: "c1", name: "Alex Morgan" } }),
     };
-    runArcLiveScripts(arcLiveScripts().filter((name) => !name.startsWith("__ui/") && !["org.js", "chats.js"].includes(name)));
+    runArcLiveScripts(arcLiveScripts().filter((name) => !name.startsWith("__ui/") && name !== "org.js"));
     return gw;
   }
 

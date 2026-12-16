@@ -37,7 +37,9 @@ describe("a Google Antigravity account, told signed in, then a turn failing on t
       now: NOW,
       change: { kind: "told", status: "signed-in", email: "sam@example.com" },
     });
-    expect(machineSignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(
+      machineSignInAccountOf(loadAuthProfileStore(), { nodeId: COMPUTER.nodeId }, GOOGLE_ANTIGRAVITY_PROVIDER),
+    ).toMatchObject({
       status: "signed-in",
       email: "sam@example.com",
     });
@@ -75,14 +77,18 @@ describe("a Google Antigravity account, told signed in, then a turn failing on t
 
     await vi.waitFor(() =>
       expect(
-        machineSignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER),
+        machineSignInAccountOf(loadAuthProfileStore(), { nodeId: COMPUTER.nodeId }, GOOGLE_ANTIGRAVITY_PROVIDER),
       ).toMatchObject({
         status: "expired",
         statusAt: NOW + 1000,
         email: "sam@example.com",
       }),
     );
-    const account = machineSignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
+    const account = machineSignInAccountOf(
+      loadAuthProfileStore(),
+      { nodeId: COMPUTER.nodeId },
+      GOOGLE_ANTIGRAVITY_PROVIDER,
+    );
     expect(
       ownSignInAccountRefusal({
         harness: "Antigravity CLI",

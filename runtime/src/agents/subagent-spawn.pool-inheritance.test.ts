@@ -16,11 +16,22 @@ import {
   setSessionProjectId,
   setSystemAgentIds,
 } from "../projects/store.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { writeAccountPool } from "./routing/pools-store.js";
 import { setRoutingDbPathForTests } from "./routing/store.js";
 import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 import { spawnSubagentDirect } from "./subagent-spawn.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
+
+const authStoreMock = vi.hoisted(() => ({ store: null as AuthProfileStore | null }));
+vi.mock("./auth-profiles/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./auth-profiles/store.js")>();
+  return {
+    ...actual,
+    ensureAuthProfileStore: (...args: Parameters<typeof actual.ensureAuthProfileStore>) =>
+      authStoreMock.store ?? actual.ensureAuthProfileStore(...args),
+  };
+});
 
 const callGatewayMock = vi.fn();
 const store: Record<string, SessionEntry> = {};
@@ -170,6 +181,7 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
   });
 
   afterEach(() => {
+    authStoreMock.store = null;
     setRoutingDbPathForTests(null);
     setSystemAgentIds([]);
     clearProjectEntityPresenceChecks();
@@ -222,5 +234,89 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
     const childKey = result.childSessionKey!;
     expect(store[childKey]).toBeUndefined();
     expect(hasSessionProjectAssignment(childKey)).toBe(false);
+  });
+
+  it("evaluates agent-named model cooldown against the inherited parent pool, not Default Pool", async () => {
+    const resetAt = Date.now() + 90 * 60_000;
+    const resetIso = new Date(resetAt).toISOString();
+
+    // Parent is in client-b with a healthy account, while Default Pool holds only a cooling account:
+    // spawn must succeed instead of falsely refusing against Default Pool.
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:def-cool"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "client-b",
+      name: "Client B",
+      isDefault: false,
+      accountOrder: ["anthropic:clientb-ok"],
+      strategy: { kind: "inherit" },
+    });
+    authStoreMock.store = {
+      version: 1,
+      profiles: {
+        "anthropic:def-cool": { type: "api_key", provider: "anthropic", key: "k-def" },
+        "anthropic:clientb-ok": { type: "api_key", provider: "anthropic", key: "k-clientb" },
+      },
+      usageStats: {
+        "anthropic:def-cool": { usageCooldownUntil: resetAt, usageCooldownReason: "rate_limit" },
+      },
+    };
+    store[REQUESTER] = {
+      sessionId: "s-main",
+      updatedAt: 1,
+      poolId: "client-b",
+      poolAssignedBy: "operator",
+      poolCoversChildren: true,
+    } as SessionEntry;
+
+    const accepted = await spawnSubagentDirect(
+      { task: "Healthy inherited pool", model: "anthropic/claude-sonnet-4-5" },
+      { agentSessionKey: REQUESTER },
+    );
+    expect(accepted.status).toBe("accepted");
+    expect(store[accepted.childSessionKey!]?.poolId).toBe("client-b");
+
+    // Reverse: Default Pool is healthy, while inherited client-b is cooling -> refuse up front
+    // and roll back both the child session row and its inherited project row.
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:def-ok"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "client-b",
+      name: "Client B",
+      isDefault: false,
+      accountOrder: ["anthropic:clientb-cool"],
+      strategy: { kind: "inherit" },
+    });
+    authStoreMock.store = {
+      version: 1,
+      profiles: {
+        "anthropic:def-ok": { type: "api_key", provider: "anthropic", key: "k-def" },
+        "anthropic:clientb-cool": { type: "api_key", provider: "anthropic", key: "k-clientb" },
+      },
+      usageStats: {
+        "anthropic:clientb-cool": { usageCooldownUntil: resetAt, usageCooldownReason: "rate_limit" },
+      },
+    };
+
+    const refused = await spawnSubagentDirect(
+      { task: "Cooling inherited pool", model: "anthropic/claude-sonnet-4-5" },
+      { agentSessionKey: REQUESTER },
+    );
+    expect(refused.status).toBe("error");
+    expect(refused.error).toContain("anthropic/claude-sonnet-4-5");
+    expect(refused.error?.toLowerCase()).toContain("cooling");
+    expect(refused.error).toContain(resetIso);
+    expect(store[refused.childSessionKey!]).toBeUndefined();
+    expect(hasSessionProjectAssignment(refused.childSessionKey!)).toBe(false);
   });
 });

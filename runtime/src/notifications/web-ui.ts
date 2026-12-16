@@ -12,15 +12,16 @@
 
 import { appConnectionOf, type AppMarkedClient } from "../apps/permissions/index.js";
 import { GATEWAY_CLIENT_NAMES, isWebchatClient, normalizeGatewayClientName } from "../utils/message-channel.js";
-import type {
-  NotificationAction,
-  NotificationChannel,
-  NotificationChannelCapabilities,
-  NotificationDeliveryInput,
-  NotificationDeliveryResult,
-  NotificationKind,
-  NotificationLevel,
-  NotificationUpdateInput,
+import {
+  isInboxEntryNotificationKind,
+  type NotificationAction,
+  type NotificationChannel,
+  type NotificationChannelCapabilities,
+  type NotificationDeliveryInput,
+  type NotificationDeliveryResult,
+  type NotificationKind,
+  type NotificationLevel,
+  type NotificationUpdateInput,
 } from "./contract.js";
 
 export const WEB_UI_NOTIFICATION_CHANNEL_ID = "in-app";
@@ -43,6 +44,7 @@ export type WebUiAlertPayload = {
   readonly senderAgentId?: string;
   readonly expectReply?: boolean;
   readonly actionKind?: NotificationAction["kind"];
+  readonly navigation?: { readonly openItem?: boolean };
   readonly outcome?: NotificationUpdateInput["outcome"];
   readonly ts: number;
 };
@@ -161,9 +163,11 @@ export function createWebUiNotificationChannel(deps: WebUiNotificationChannelDep
         }
         return { ok: true };
       }
+      const itemId = input.itemId?.trim() || undefined;
+      const openItem = Boolean(itemId && isInboxEntryNotificationKind(input.kind));
       deps.emitAlert({
         type: "deliver",
-        ...(input.itemId ? { itemId: input.itemId } : {}),
+        ...(itemId ? { itemId } : {}),
         kind: input.kind,
         level: input.level,
         tags: input.tags,
@@ -171,6 +175,7 @@ export function createWebUiNotificationChannel(deps: WebUiNotificationChannelDep
         ...(input.senderAgentId ? { senderAgentId: input.senderAgentId } : {}),
         expectReply: input.expectReply,
         ...(input.action ? { actionKind: input.action.kind } : {}),
+        ...(openItem ? { navigation: { openItem: true } } : {}),
         ts: now(),
       });
       return { ok: true };

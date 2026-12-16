@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
-import type { CdpRelayEndpoint } from "../../browser/cdp-relay/endpoint.js";
+import { CDP_RELAY_DETACH_TIMEOUT_MS, type CdpRelayEndpoint } from "../../browser/cdp-relay/endpoint.js";
 import { runWithReattach } from "../../browser/cdp-relay/reattach.js";
 import {
   ensureCdpRelayEndpointForNode,
@@ -85,7 +85,7 @@ import {
 import { executeGoalAct, isGoalRequest } from "./browser-tool.goal.js";
 import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation } from "./browser-tool.locate.js";
 import { runOnBrowserNode } from "./browser-tool.node-queue.js";
-import { executeRead, readQuestion } from "./browser-tool.read.js";
+import { executeRead, readQuestion, readScope } from "./browser-tool.read.js";
 import {
   clearRelaySnapshotRefs,
   hasLiveRelaySnapshotRefs,
@@ -94,7 +94,13 @@ import {
   requestUsesSnapshotRefs,
 } from "./browser-tool.relay-refs.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
-import { browserScreenshotBody, browserScreenshotNote } from "./browser-tool.screenshot.js";
+import {
+  browserScreenshotBody,
+  browserScreenshotNote,
+  readScreenshotTarget,
+  refusePdfTargets,
+  SCREENSHOT_FRAME_ON_EXTENSION_REFUSAL,
+} from "./browser-tool.screenshot.js";
 import { createSecretProbe } from "./browser-tool.secrets.js";
 import {
   BROWSER_ACTIONS_ON_MANAGED_PROFILES_ONLY,
@@ -104,7 +110,7 @@ import {
   callNamesItsBrowser,
   describeUnnamedBrowserCall,
 } from "./browser-tool.targets.js";
-import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
+import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
 import { listNodes, resolveNodeIdFromList, type NodeListNode } from "./nodes-utils.js";
 import { deviceTakeOverRefusal } from "./policy/device-take-over.js";
@@ -316,6 +322,29 @@ function readOptionalTargetAndTimeout(params: Record<string, unknown>) {
   const timeoutMs =
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) ? params.timeoutMs : undefined;
   return { targetId, timeoutMs };
+}
+
+/**
+ * Which file input an upload sets. `selector` is the input's CSS selector, sent on as
+ * `element`: the flat schema accepts it on every action, and upload used to drop it,
+ * arming a chooser nothing opened and answering ok. Ambiguous pairs are refused
+ * rather than one side being dropped.
+ */
+function readUploadTarget(params: Record<string, unknown>) {
+  const ref = readStringParam(params, "ref");
+  const inputRef = readStringParam(params, "inputRef");
+  const element = readStringParam(params, "element");
+  const selector = readStringParam(params, "selector");
+  if (!selector) {
+    return { ref, inputRef, element };
+  }
+  if (ref || inputRef) {
+    throw new Error(`upload: selector names the file input, so it cannot be combined with ${ref ? "ref" : "inputRef"}`);
+  }
+  if (element && element !== selector) {
+    throw new Error("upload: selector and element name different file inputs; pass one");
+  }
+  return { ref, inputRef, element: selector };
 }
 
 function readTargetUrlParam(params: Record<string, unknown>) {
@@ -541,6 +570,10 @@ async function callBrowserProxy(params: {
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
       ? Math.max(1, Math.floor(params.timeoutMs))
       : DEFAULT_BROWSER_PROXY_TIMEOUT_MS;
+  // Give the gateway's node.invoke registry a matching budget above proxyTimeoutMs
+  // so it does not fall back to its 30s default and cut off slower routes (navigate,
+  // screenshot, heavy snapshots) before the extension can return its own answer.
+  const nodeInvokeTimeoutMs = proxyTimeoutMs + Math.floor(BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS / 2);
   const gatewayTimeoutMs = proxyTimeoutMs + BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS;
   const invoke = () =>
     browserToolDeps.callGatewayTool<{ payloadJSON?: string; payload?: string }>(
@@ -558,6 +591,7 @@ async function callBrowserProxy(params: {
           profile: params.profile,
           ...(params.chat ? { chat: params.chat } : {}),
         },
+        timeoutMs: nodeInvokeTimeoutMs,
         idempotencyKey: crypto.randomUUID(),
       },
     );
@@ -1345,11 +1379,31 @@ export function createBrowserTool(opts?: {
 
       // Letting go is not stopping: a person's browser keeps running, and what
       // ends is our attachment to it, banner and all. Whoever asks for a stop
-      // on that node means this whether or not they passed relay.
-      if (nodeTarget && action === "stop" && getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+      // on that node means this whether or not they passed relay, and even
+      // when only browser.proxy has been used (so POST /stop is never sent to
+      // the extension and cannot escalate into opening a new CDP relay).
+      if (nodeTarget && action === "stop" && (getCdpRelayEndpointForNode(nodeTarget.nodeId) || nodeTarget.personal)) {
         clearRelaySnapshotRefs(nodeTarget.nodeId);
-        await stopCdpRelayEndpointForNode(nodeTarget.nodeId, "the chat finished with this browser");
-        return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
+        if (getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+          await stopCdpRelayEndpointForNode(nodeTarget.nodeId, "the chat finished with this browser");
+          return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
+        }
+        const invoke = createBrowserNodeInvoke(nodeTarget.nodeId);
+        const detached = await invoke({
+          command: NODE_BROWSER_CDP_COMMAND,
+          params: { action: "detach" },
+          timeoutMs: CDP_RELAY_DETACH_TIMEOUT_MS,
+          idempotencyKey: crypto.randomUUID(),
+        });
+        if (detached.ok) {
+          return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
+        }
+        return jsonResult({
+          ok: true,
+          nodeId: nodeTarget.nodeId,
+          detached: false,
+          ...(detached.error?.message ? { note: detached.error.message } : {}),
+        });
       }
 
       const namedTabId = sidekickTabIdOf(typeof params.targetId === "string" ? params.targetId.trim() : undefined);
@@ -1611,6 +1665,7 @@ export function createBrowserTool(opts?: {
               method: "POST",
               path: "/stop",
               profile,
+              holdToProxy: true,
             });
             return jsonResult(
               await proxyRequest({
@@ -1751,6 +1806,7 @@ export function createBrowserTool(opts?: {
             return await executeRead({
               question,
               targetId: readStringParam(params, "targetId"),
+              ...readScope(params),
               baseUrl,
               profile,
               proxyRequest,
@@ -1769,8 +1825,10 @@ export function createBrowserTool(opts?: {
         case "screenshot": {
           const targetId = readStringParam(params, "targetId");
           const fullPage = Boolean(params.fullPage);
-          const ref = readStringParam(params, "ref");
-          const element = readStringParam(params, "element");
+          const { ref, element, frame, note: targetNote } = readScreenshotTarget(params);
+          if (frame && nodeTarget && (await isExtensionNode())) {
+            throw new ToolInputError(SCREENSHOT_FRAME_ON_EXTENSION_REFUSAL);
+          }
           const screenshotUsesRelayRefs = Boolean(
             ref &&
             nodeTarget &&
@@ -1784,7 +1842,7 @@ export function createBrowserTool(opts?: {
           );
           const shaped = browserScreenshotBody(
             params,
-            { targetId, fullPage, ref, element },
+            { targetId, fullPage, ref, element, ...(frame ? { frame } : {}) },
             {
               shapes:
                 proxyRequest !== null &&
@@ -1807,10 +1865,11 @@ export function createBrowserTool(opts?: {
                 fullPage,
                 ref,
                 element,
+                frame,
                 type,
                 profile,
               });
-          const extraText = [browserScreenshotNote(result), shaped.unshaped].filter(Boolean).join("\n\n");
+          const extraText = [browserScreenshotNote(result), shaped.unshaped, targetNote].filter(Boolean).join("\n\n");
           return await browserToolDeps.imageResultFromFile({
             label: "browser:screenshot",
             path: result.path,
@@ -1853,6 +1912,7 @@ export function createBrowserTool(opts?: {
             proxyRequest,
           });
         case "pdf": {
+          refusePdfTargets(params);
           const targetId = typeof params.targetId === "string" ? params.targetId.trim() : undefined;
           const result = proxyRequest
             ? ((await proxyRequest({
@@ -1881,9 +1941,7 @@ export function createBrowserTool(opts?: {
             throw new Error(uploadPathsResult.error);
           }
           const normalizedPaths = uploadPathsResult.paths;
-          const ref = readStringParam(params, "ref");
-          const inputRef = readStringParam(params, "inputRef");
-          const element = readStringParam(params, "element");
+          const { ref, inputRef, element } = readUploadTarget(params);
           const { targetId, timeoutMs } = readOptionalTargetAndTimeout(params);
           if (proxyRequest) {
             const result = await proxyRequest({

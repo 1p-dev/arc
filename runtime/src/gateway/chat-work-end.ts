@@ -23,6 +23,7 @@
  */
 
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { releaseHeldOperatorRequestsForSession } from "../channels/operator/registry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { cancelSessionRunNotices } from "../run-notice/cancel.js";
@@ -54,6 +55,11 @@ export async function endWorkOfGoneChats(sessionKeys: readonly string[], why: Ch
     // Pending run-notice URLs end with the chat too so neither a live POST nor
     // a later lapse wakes a trashed or removed-agent session (T-1212).
     cancelSessionRunNotices(sessionKey, "run_terminated");
+    // Held live questions in a trashed or removed-agent chat can no longer be
+    // answered there; release them into the inbox immediately.
+    await releaseHeldOperatorRequestsForSession(sessionKey, undefined, { onlyIfStoreOpen: true }).catch((error) => {
+      log.warn(`evt=chat-work-end-held-release-failed session=${sessionKey} why=${why} error=${String(error)}`);
+    });
   }
 }
 

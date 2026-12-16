@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
+import { liveArcHrefForDashboardSearch } from "@/components/dashboard/dashboard-links";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -51,6 +53,10 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
 
 export default function DashboardPage() {
   useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
+  const { search } = useLocation();
+  // Live arc's links that used to land here (its Inbox, an inbox entry) go on to Live arc's own page.
+  const liveArc = liveArcHrefForDashboardSearch(search);
+  if (liveArc) return <Navigate to={liveArc} replace />;
   return (
     <div className="page-backdrop h-full overflow-auto bg-background" style={backdropStyle}>
       {/* From md up the full corner floats over the top right (10px down, 32px tall), so the cards start one page

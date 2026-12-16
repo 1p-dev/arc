@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes } from "react-router-dom";
+import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseFrame } from "@/gateway/types";
 
@@ -21,6 +21,15 @@ const gw = vi.hoisted(() => ({
   socketUrl: "wss://arc.example.com/ws",
 }));
 const sockets = vi.hoisted(() => ({ opened: [] as Array<{ url: string; credential: string }>, close: vi.fn() }));
+const projectState = vi.hoisted(() => ({
+  value: {
+    ready: true,
+    scopeProjectId: "proj-a" as string | undefined,
+    lastProjectId: "proj-a",
+    allProjects: false,
+    projects: [{ id: "proj-a", name: "Home" }, { id: "proj-b", name: "Player One" }],
+  },
+}));
 
 vi.mock("@/gateway/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/hooks")>()),
@@ -29,7 +38,7 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
 }));
 vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
-  useProject: () => ({ ready: true, scopeProjectId: "proj-a", lastProjectId: "proj-a" }),
+  useProject: () => projectState.value,
 }));
 vi.mock("@/site-assist/SiteAssistContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/site-assist/SiteAssistContext")>()),
@@ -43,7 +52,11 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
   },
 }));
 
+// The Dashboard's own page reads a dozen live sources; here only where `/dashboard` goes matters.
+vi.mock("@/components/dashboard/DashboardHome", () => ({ DashboardHome: () => <div data-testid="dashboard-home" /> }));
+
 import AppPage from "@/pages/AppPage";
+import DashboardPage from "@/pages/Dashboard";
 
 const res = (payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok: true, payload });
 const manifest = (places: string[]) => res({ ok: true, app: { ok: true, manifest: { title: "Live arc", description: "An arc as it runs.", places } } });
@@ -59,6 +72,13 @@ function openAt(path: string) {
 }
 
 beforeEach(() => {
+  projectState.value = {
+    ready: true,
+    scopeProjectId: "proj-a",
+    lastProjectId: "proj-a",
+    allProjects: false,
+    projects: [{ id: "proj-a", name: "Home" }, { id: "proj-b", name: "Player One" }],
+  };
   sockets.opened.length = 0;
   sockets.close.mockClear();
   gw.answers = {
@@ -140,18 +160,93 @@ describe("Live arc opened bare, from the menu", () => {
     });
   }
 
-  it("opens as if from the chat of the arc the runtime names, in that arc's project, not the selected one", async () => {
+  it("stays in the selected concrete project instead of jumping to another project's arc in no-arc mode", async () => {
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, { [ARC_ROOT]: "proj-b" });
+    openAt("/apps/arc/arc-live");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/`);
+    expect(gw.request.mock.calls).toEqual([
+      ["arc.target", { projectId: "proj-a" }],
+      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
+    ]);
+  });
+
+  it("in All projects mode, opens with the runtime's non-pretend arc chat so arc tabs show alongside cross-project lists", async () => {
+    projectState.value = {
+      ready: true,
+      scopeProjectId: undefined,
+      lastProjectId: "proj-a",
+      allProjects: true,
+      projects: [{ id: "proj-a", name: "Home" }, { id: "proj-b", name: "Player One" }],
+    };
     answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, { [ARC_ROOT]: "proj-b" });
     openAt("/apps/arc/arc-live");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?chat=agent%3Aarc-lead%3Amain`);
+    // On All projects it asks for the Default Project's arc: the last project selected may be a pretend one.
     expect(gw.request.mock.calls).toEqual([
-      // Asked on the page's own connection, which reads every project: the app's own read is held to one. The runtime,
-      // not the page, finds the arc, and leaves out a pretend project's.
-      ["arc.target", { projectId: "proj-a" }],
+      ["arc.target", { projectId: "00000000-0000-0000-0000-000000000000" }],
       ["session_index.get", { sessionKey: ARC_ROOT }],
       ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
       ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-b" }],
+    ]);
+  });
+
+  function openDashboardAt(path: string) {
+    let at = "";
+    function Where() {
+      at = `${useLocation().pathname}${useLocation().search}`;
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Where />
+        <Routes>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/apps/arc/:name" element={<AppPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    return () => at;
+  }
+
+  it("Dashboard (/dashboard) is the Dashboard's own page again, not Live arc", () => {
+    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+    const at = openDashboardAt("/dashboard");
+    expect(screen.getByTestId("dashboard-home")).toBeInTheDocument();
+    expect(screen.queryByTitle("Live arc")).toBeNull();
+    expect(at()).toBe("/dashboard");
+    expect(gw.request).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Dashboard's own filters (?status=, ?kind=) on the Dashboard", () => {
+    const at = openDashboardAt("/dashboard?status=failed&kind=job");
+    expect(screen.getByTestId("dashboard-home")).toBeInTheDocument();
+    expect(at()).toBe("/dashboard?status=failed&kind=job");
+  });
+
+  it("sends Live arc's Inbox link (/dashboard?tab=inbox) on to Live arc's own page", async () => {
+    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+    const at = openDashboardAt("/dashboard?tab=inbox");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(at()).toBe("/apps/arc/arc-live?tab=inbox");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=inbox`);
+    expect(screen.queryByTestId("dashboard-home")).toBeNull();
+  });
+
+  it("sends an inbox entry's old link (/dashboard?entry=<id>) on to Live arc's entry without widening project scope", async () => {
+    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+    const at = openDashboardAt("/dashboard?entry=op_42");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(at()).toBe("/apps/arc/arc-live?entry=op_42");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?entry=op_42`);
+    // The entry is looked up first, to move the shell to its project; this one is not there, so nothing moves.
+    expect(gw.request.mock.calls).toEqual([
+      ["operator.getRequest", { requestId: "op_42" }],
+      ["arc.target", { projectId: "proj-a" }],
+      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
     ]);
   });
 

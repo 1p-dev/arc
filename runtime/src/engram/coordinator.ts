@@ -41,6 +41,7 @@ import {
   unclassifiedEngramFailureReason,
 } from "./failure-classification.js";
 import { flushEngramFoldNotifications } from "./fold-notify.js";
+import { ENGRAM_HELD_BACK_DIR } from "./mutation-policy.js";
 import { inspectPendingWithinDeadline, PendingScanDeferrals, type PendingScanResult } from "./pending-scan.js";
 import {
   ENGRAM_MINIMUM_START_INTERVAL_MINUTES,
@@ -98,6 +99,7 @@ import {
   recoverExpiredEngramLeases,
   reenableEngramCircuit,
   requeueActiveEngramsForShutdown,
+  setEngramMemoryHeldBackNotes,
   syncEngramMemoryInventory,
   updateEngramCoordinatorSettings,
   updateEngramMemorySettings,
@@ -111,6 +113,7 @@ import type {
   EngramCallerContext,
   EngramDispatchPause,
   EngramFailureClassification,
+  EngramHeldBackNote,
   EngramLegacyMemorySpace,
   EngramMemoryCoordinatorState,
   EngramMemorySettings,
@@ -194,6 +197,43 @@ function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+function parseEngramHeldBackNotes(value: unknown, heldAt: string): EngramHeldBackNote[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const byPath = new Map<string, EngramHeldBackNote>();
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    const rawPath =
+      typeof record.path === "string" ? record.path.trim().replaceAll("\\", "/").replace(/^\.\//, "") : "";
+    const reason = typeof record.reason === "string" ? record.reason.trim().slice(0, 1_000) : "";
+    if (!rawPath || !reason || rawPath.includes("\0")) {
+      continue;
+    }
+    const segments = rawPath.split("/");
+    if (
+      segments.length !== 2 ||
+      segments[0] !== ENGRAM_HELD_BACK_DIR ||
+      !segments[1] ||
+      segments[1] === "." ||
+      segments[1] === ".." ||
+      /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(segments[1])
+    ) {
+      continue;
+    }
+    byPath.set(rawPath, {
+      name: segments[1],
+      path: rawPath,
+      reason,
+      heldAt,
+    });
+  }
+  return [...byPath.values()];
+}
+
 type ScanWaiter = { resolve: () => void; reject: (error: unknown) => void };
 
 type EngramCompletionOutcome = {
@@ -202,6 +242,7 @@ type EngramCompletionOutcome = {
   pendingSnapshotAfter: string[] | null;
   summary?: Record<string, unknown>;
   cleanupCompleted?: boolean;
+  heldBackNotes?: EngramHeldBackNote[];
   message: string;
   failure?: EngramFailureClassification;
 };
@@ -773,6 +814,9 @@ export class EngramCoordinator {
       }
       if (activeSlugs.has(memory.slug)) {
         continue;
+      }
+      if (memory.heldBackNotes.length > 0 && adapter.existingHeldBackPaths) {
+        await this.pruneHeldBackNotes(adapter, memory);
       }
       const space = spacesBySlug.get(memory.slug);
       const baselineDue =
@@ -1654,6 +1698,7 @@ export class EngramCoordinator {
     const watcher = withoutPluginRuntimeGatewayRequestScope(() =>
       (async () => {
         let watchedAgentRunId = agentRunId;
+        let completionNudged = false;
         while (this.started) {
           const beforeWait = getActiveEngramBySession(sessionKey, this.db);
           if (!beforeWait || beforeWait.id !== queueId || !beforeWait.agentRunId) {
@@ -1686,14 +1731,59 @@ export class EngramCoordinator {
             continue;
           }
           if (result.status !== "ok" || completion?.agentRunId !== watchedAgentRunId || !completion.outcome) {
-            this.clearRunGuards(queueId);
             if (result.status === "ok") {
-              // The session ended cleanly and simply never made the call: the
-              // space's own problem (#710). A command that errored stays on
-              // the global path below; that is a different failure.
+              if (
+                !completionNudged &&
+                !this.stopping &&
+                adapter.nudgeCompletion &&
+                this.isLiveOwnedRun(active) &&
+                active.leaseExpiresAt !== null
+              ) {
+                completionNudged = true;
+                try {
+                  const idempotencyKey = `engram-completion-nudge:${active.id}`;
+                  const admission = createEngramLaunchAdmission(
+                    {
+                      queueId: active.id,
+                      sessionKey,
+                      leaseOwner: this.ownerId,
+                      expiresAt: active.leaseExpiresAt,
+                      now: this.now,
+                    },
+                    this.db,
+                  );
+                  const nudged = await adapter.nudgeCompletion({
+                    slug: active.slug,
+                    sessionKey,
+                    idempotencyKey,
+                    admission,
+                  });
+                  adoptEngramContinuationRun(
+                    {
+                      queueId: active.id,
+                      sessionKey,
+                      previousAgentRunId: watchedAgentRunId,
+                      agentRunId: nudged.agentRunId,
+                      leaseOwner: this.ownerId,
+                      now: this.now(),
+                    },
+                    this.db,
+                  );
+                  watchedAgentRunId = nudged.agentRunId;
+                  this.emitUpdate();
+                  continue;
+                } catch (nudgeError) {
+                  log.warn(`Engram completion nudge failed for ${JSON.stringify(active.slug)}: ${asError(nudgeError)}`);
+                }
+              }
+              this.clearRunGuards(queueId);
+              // The session ended cleanly and never made the completion call,
+              // even after the one-shot nudge when available (#710, T-1213).
+              // A command that errored stays on the global path below.
               await this.failUnverifiedCompletion(active, "Engram session ended without verified completion");
               return;
             }
+            this.clearRunGuards(queueId);
             const detail = result.error ? `: ${result.error}` : "";
             // The command itself errored (a provider transport failure, say):
             // classified so the operator reads a recoverable state and the
@@ -1761,6 +1851,7 @@ export class EngramCoordinator {
                 pendingSnapshotAfter: outcome.pendingSnapshotAfter,
                 cleanupCompleted: outcome.cleanupCompleted,
                 summary: outcome.summary,
+                heldBackNotes: outcome.heldBackNotes,
               },
               this.db,
             );
@@ -1771,6 +1862,9 @@ export class EngramCoordinator {
               "failed",
             );
             return;
+          }
+          if (outcome.heldBackNotes && outcome.heldBackNotes.length > 0) {
+            await this.notifyHeldBackNotes(active.slug, outcome.heldBackNotes);
           }
           const initialCleanupIncomplete =
             active.pendingSnapshot.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY) &&
@@ -2136,7 +2230,175 @@ export class EngramCoordinator {
     }
   }
 
+  private async pruneHeldBackNotes(adapter: EngramRuntimeAdapter, memory: EngramMemorySettings): Promise<void> {
+    if (memory.heldBackNotes.length === 0 || !adapter.existingHeldBackPaths) {
+      return;
+    }
+    try {
+      const existing = new Set(
+        await adapter.existingHeldBackPaths(
+          memory.slug,
+          memory.heldBackNotes.map((note) => note.path),
+        ),
+      );
+      const remaining = memory.heldBackNotes.filter((note) => existing.has(note.path));
+      if (remaining.length !== memory.heldBackNotes.length) {
+        setEngramMemoryHeldBackNotes(memory.slug, remaining, this.now(), this.db);
+      }
+    } catch {
+      // Conservative: keep recorded held-back notes when the check fails.
+    }
+  }
+
+  private async notifyHeldBackNotes(slug: string, notes: readonly EngramHeldBackNote[]): Promise<void> {
+    if (notes.length === 0) {
+      return;
+    }
+    const label = notes.length === 1 ? "1 note was" : `${notes.length} notes were`;
+    const listing = notes.map((note) => `${note.name} (${note.path}): ${note.reason}`).join("; ");
+    try {
+      await this.notifyOperator({
+        kind: "memory_advisory",
+        slug,
+        code: "intake_safety_held_back",
+        reason:
+          `${label} held back because ${notes.length === 1 ? "it looks" : "they look"} unsafe to index: ${listing}. ` +
+          "Rewrite without the unsafe details and move back to the inbox, or move out of the index. Sleep continues for other notes.",
+      });
+    } catch (error) {
+      log.warn(`Engram held-back advisory notification failed: ${asError(error)}`);
+    }
+  }
+
+  private async settleIntakeSafetySetAside(
+    trigger: EngramQueueItem,
+    outcome: EngramCompletionOutcome,
+    failure: EngramFailureClassification,
+  ): Promise<boolean> {
+    const adapter = this.runtimeAdapter();
+    let currentBinding: EngramTargetBinding;
+    try {
+      currentBinding = await adapter.resolveTargetBinding(trigger.slug);
+    } catch {
+      return false;
+    }
+    const current = trigger.sessionKey ? getActiveEngramBySession(trigger.sessionKey, this.db) : null;
+    if (!this.isLiveOwnedRun(current) || current.id !== trigger.id) {
+      return false;
+    }
+    if (
+      !sameTargetBinding(trigger.targetBinding, current.targetBinding) ||
+      !sameTargetBinding(trigger.targetBinding, currentBinding) ||
+      !trigger.targetBinding ||
+      trigger.targetBinding.indexedRoot === "." ||
+      trigger.targetBinding.indexedRoot === ENGRAM_HELD_BACK_DIR
+    ) {
+      return false;
+    }
+    let pending: Awaited<ReturnType<EngramRuntimeAdapter["inspectPending"]>>;
+    try {
+      pending = await adapter.inspectPending(trigger.slug, trigger.targetBinding, {
+        admittedPendingKeys: trigger.pendingSnapshot,
+      });
+    } catch {
+      return false;
+    }
+    const heldAt = new Date(this.now()).toISOString();
+    const heldBackNotes: EngramHeldBackNote[] = [...(outcome.heldBackNotes ?? [])];
+    const admittedInbox = new Set(trigger.pendingSnapshot.filter((key) => key.startsWith("inbox:")));
+    const remainingAdmittedInbox = pending.pendingKeys.filter((key) => admittedInbox.has(key));
+    let remainingKeys = [...pending.pendingKeys];
+
+    if (heldBackNotes.length === 0 && remainingAdmittedInbox.length === 1 && adapter.setAsideInboxItem) {
+      const inboxKey = remainingAdmittedInbox[0];
+      const inboxFileName = inboxKey.slice("inbox:".length);
+      try {
+        const moved = await adapter.setAsideInboxItem({
+          slug: trigger.slug,
+          targetBinding: trigger.targetBinding,
+          inboxFileName,
+        });
+        heldBackNotes.push({
+          name: moved.name,
+          path: moved.path,
+          reason: failure.reason,
+          heldAt,
+        });
+        remainingKeys = remainingKeys.filter((key) => key !== inboxKey);
+      } catch (error) {
+        log.warn(
+          `Engram could not set aside safety-refused note ${JSON.stringify(inboxFileName)} in ${JSON.stringify(trigger.slug)}: ${asError(error)}`,
+        );
+        return false;
+      }
+    }
+
+    if (heldBackNotes.length === 0) {
+      return false;
+    }
+
+    const cleanupRequired = trigger.pendingSnapshot.some(
+      (key) => key === MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY || key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
+    );
+    const cleanupCompleted = cleanupRequired ? (outcome.cleanupCompleted ?? false) : undefined;
+    const status = remainingKeys.length > 0 ? "partial" : "completed";
+    try {
+      this.clearRunGuards(trigger.id);
+      finishEngramRun(
+        {
+          runId: trigger.id,
+          status,
+          pendingAfter: remainingKeys.length,
+          pendingSnapshotAfter: remainingKeys,
+          ...(cleanupCompleted !== undefined ? { cleanupCompleted } : {}),
+          summary: outcome.summary,
+          heldBackNotes,
+          now: this.now(),
+        },
+        this.db,
+      );
+    } catch (error) {
+      log.warn(`Engram could not settle safety set-aside for ${JSON.stringify(trigger.slug)}: ${asError(error)}`);
+      return false;
+    }
+
+    if (trigger.sessionKey) {
+      try {
+        await this.abortSessionsBounded(
+          failure.reason,
+          new Set([trigger.sessionKey]),
+          "Engram safety set-aside session abort",
+        );
+      } catch (error) {
+        log.warn(`Engram safety set-aside session abort failed: ${asError(error)}`);
+      }
+    }
+    await this.notifyHeldBackNotes(trigger.slug, heldBackNotes);
+    this.emitUpdate();
+    this.kick();
+    return true;
+  }
+
   private async applyAcceptedFault(trigger: EngramQueueItem, outcome: EngramCompletionOutcome): Promise<void> {
+    if (outcome.failure?.scope === "memory_space" && outcome.failure.category === "intake_safety") {
+      // A note refused for safety is set aside (kept unindexed, flagged and
+      // reported) so sleep continues for the rest of the Space instead of
+      // permanently switching sleep off (T-1213).
+      const settled = await this.settleIntakeSafetySetAside(trigger, outcome, outcome.failure);
+      if (settled) {
+        return;
+      }
+      // If multiple inbox items remained and the model did not isolate which
+      // one was unsafe, park only this Space rather than disabling sleep.
+      this.clearRunGuards(trigger.id);
+      await this.parkMemorySpace(
+        { slug: trigger.slug, trigger },
+        outcome.message,
+        { ...outcome.failure, permanence: "unknown" },
+        outcome.pendingSnapshotAfter ?? null,
+      );
+      return;
+    }
     if (isParkableMemorySpaceFailure(outcome.failure)) {
       // Confined to this Space but not certainly permanent: park this Space
       // alone, and let the systemic counter decide whether enough Spaces have
@@ -3028,10 +3290,12 @@ export class EngramCoordinator {
         pendingAfter: outcome.pendingAfter,
         message: outcome.message,
         ...(cleanupCompleted !== undefined ? { cleanupCompleted } : {}),
+        ...(outcome.heldBackNotes?.length ? { heldBackNotes: outcome.heldBackNotes } : {}),
         ...(outcome.failure ? { failure: outcome.failure } : {}),
       };
     };
 
+    const heldBackNotes = parseEngramHeldBackNotes(input.heldBack, new Date(this.now()).toISOString());
     const errorSupplied = typeof input.error === "string" && input.error.trim().length > 0;
     const failureSupplied = input.failure !== undefined;
     if (errorSupplied || failureSupplied) {
@@ -3042,6 +3306,7 @@ export class EngramCoordinator {
         pendingAfter: null,
         pendingSnapshotAfter: null,
         summary: input.summary,
+        ...(heldBackNotes.length > 0 ? { heldBackNotes } : {}),
         message: reason,
         ...(failure ? { failure } : {}),
       });
@@ -3173,6 +3438,7 @@ export class EngramCoordinator {
       pendingAfter: pendingSnapshotAfter.length,
       pendingSnapshotAfter,
       summary: input.summary,
+      ...(heldBackNotes.length > 0 ? { heldBackNotes } : {}),
       message:
         status === "completed"
           ? "Completion accepted with pending work cleared; the run will finish after this command settles."
@@ -3224,8 +3490,22 @@ export class EngramCoordinator {
     if (!memory) {
       throw new Error("engram_memory_space_not_found");
     }
+    if (memory.heldBackNotes.length > 0 && adapter.existingHeldBackPaths) {
+      await this.pruneHeldBackNotes(adapter, memory);
+      memory = getEngramMemorySettings(normalized, this.db)!;
+    }
+    let reenabled = false;
     if (!memory.sleepEnabled) {
-      throw new Error("engram_memory_space_sleep_disabled");
+      // A permanent fault switched sleep off automatically; once the cause is
+      // fixed, a manual trigger turns sleep back on and queues the run in one
+      // step instead of refusing with engram_memory_space_sleep_disabled (T-1213).
+      // Any operator sleep toggle clears sleepDisabledByFault so an explicit
+      // operator disable is never overridden by stale fault history.
+      if (!memory.sleepDisabledByFault) {
+        throw new Error("engram_memory_space_sleep_disabled");
+      }
+      memory = updateEngramMemorySettings(normalized, { sleepEnabled: true }, this.db);
+      reenabled = true;
     }
     if (memory.cooldownUntil !== null && memory.cooldownUntil > this.now()) {
       throw new Error("engram_memory_space_cooldown");
@@ -3259,6 +3539,9 @@ export class EngramCoordinator {
     }
     const pending = withRequiredInitialCleanup(memory, inspected.pending);
     if (!pending.hasWork) {
+      if (reenabled) {
+        this.emitUpdate();
+      }
       throw new Error("engram_memory_space_has_no_pending_work");
     }
     const settings = getEngramCoordinatorSettings(this.db);
@@ -3286,6 +3569,7 @@ export class EngramCoordinator {
       status: item.status,
       queuedAt: item.queuedAt,
       sessionKey: item.sessionKey,
+      ...(reenabled ? { reenabled: true } : {}),
     };
   }
 
@@ -3527,6 +3811,8 @@ export class EngramCoordinator {
       successfulRunsSinceCleanup: memory.successfulRunsSinceCleanup,
       lastCleanupAttemptAt: memory.lastCleanupAttemptAt,
       lastCleanupCompletedAt: memory.lastCleanupCompletedAt,
+      heldBackNotes: memory.heldBackNotes,
+      sleepDisabledByFault: memory.sleepDisabledByFault,
       queueStatus: queueBySlug.get(memory.slug) ?? null,
     }));
     const activeCount = countActiveEngrams(this.db);

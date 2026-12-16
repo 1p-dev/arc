@@ -589,7 +589,15 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   // A cooling end the row did not record as a wait (a session with no lead) is the failure it was before T-1210.
   const lifecycleEnd: typeof endOf =
     endOf?.outcome === "waiting" && !persistedPatch?.waiting && persistedPatch?.status !== "killed"
-      ? { outcome: "died", died: "run-failed" }
+      ? (() => {
+          const untilIso = Number.isFinite(endOf.waitingUntil) ? new Date(endOf.waitingUntil).toISOString() : undefined;
+          return {
+            outcome: "died" as const,
+            died: "run-failed" as const,
+            ...(untilIso ? { detail: `every eligible account is cooling until ${untilIso}` } : {}),
+            ...(Number.isFinite(endOf.waitingUntil) ? { cooldownUntil: endOf.waitingUntil } : {}),
+          };
+        })()
       : endOf;
   const ended = teammate || isHarnessSession(sessionEntry.canonicalKey, sessionEntry.entry) ? lifecycleEnd : null;
   if (ended && !(ended.outcome === "waiting" && persistedPatch?.status === "killed")) {

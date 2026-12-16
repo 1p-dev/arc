@@ -70,10 +70,9 @@ const GUIDE_LINE =
 export const PUBLIC_NOTE =
   "_**Public audience**: this system is readable by external users (customer-facing bots, support endpoints, etc.). Do not save credentials, internal hostnames, customer PII, unreleased product details, security info, or anything embarrassing if leaked. If unsure, pick an `internal` system instead._";
 
-function renderWorkspaceTarget(target: MemoryWorkspaceTarget): string[] {
+function renderWorkspaceTarget(slug: string, target: MemoryWorkspaceTarget): string[] {
   const parameters = {
-    workspaceId: target.workspaceId,
-    ...(target.basePath ? { basePath: target.basePath } : {}),
+    memorySpace: slug,
     path: target.pathTemplate,
   };
   return [
@@ -81,9 +80,7 @@ function renderWorkspaceTarget(target: MemoryWorkspaceTarget): string[] {
     "```json",
     JSON.stringify(parameters, null, 2),
     "```",
-    target.basePath
-      ? `  Use this exact \`workspaceId\` and \`basePath\`. Replace the dated filename for an ordinary inbox note.${target.libraryPath ? ` Use \`${target.libraryPath}/\` only for an intact source or reference file.` : " This Space has no established library route; admit an intact source through the inbox and do not create a library folder."}`
-      : `  This Memory root is the Workspace root, so omit \`basePath\`. Replace the dated filename for an ordinary inbox note.${target.libraryPath ? ` Use \`${target.libraryPath}/\` only for an intact source or reference file.` : " This Space has no established library route; admit an intact source through the inbox and do not create a library folder."}`,
+    `  Use this \`memorySpace\` slug (no \`workspaceId\` or \`basePath\` needed). Replace the dated filename for an ordinary inbox note.${target.libraryPath ? ` Use \`${target.libraryPath}/\` only for an intact source or reference file.` : " This Space has no established library route; admit an intact source through the inbox and do not create a library folder."}`,
   ];
 }
 
@@ -143,7 +140,7 @@ function renderSingleSystemGuide(
   lines.push("");
   lines.push(`- **Writable through**: ${writeScopeLabel}`);
   lines.push(`- **Root**: \`${row.system_root}\``);
-  lines.push(...renderWorkspaceTarget(target));
+  lines.push(...renderWorkspaceTarget(row.slug, target));
   lines.push(`- **Audience**: ${row.audience}`);
   lines.push(searchLine(row, space));
   if (row.audience === "public") {

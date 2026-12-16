@@ -70,6 +70,12 @@ export interface ToolVisibilityTurnInputs {
    * `CONNECTION_CHAT_ONLY_TOOLS` stay on the jailed kernel only then.
    */
   connectionChat?: boolean;
+  /**
+   * Subagent sessions only: the resolved subagent tool policy
+   * (`resolveSubagentToolPolicyForSession`) serialized as plain arrays so
+   * visibility and the deferred tool plan exclude tools construction strips.
+   */
+  subagentToolPolicy?: { allow?: string[]; deny?: string[] };
 }
 
 /**
@@ -204,6 +210,7 @@ function decideTurn(
     modeForcedTools: inputs.modeForcedTools,
     supportsDeferredToolUniverse: options?.supportsDeferredToolUniverse,
     senderIsOwner: options?.senderIsOwner,
+    subagentToolPolicy: inputs.subagentToolPolicy,
   });
   const forceLoadedNames = visibility.forceLoaded.map((tool) => tool.name);
   const sandboxFloor = inputs.isSandbox ? inputs.sandboxFloor : undefined;
@@ -275,12 +282,19 @@ function runToolPlanFingerprint(
   kernel: readonly string[],
 ): string {
   const part = (label: string, values: readonly string[]) => `${label}:${values.length}:${values.join(",")}`;
+  const subagentParts = inputs.subagentToolPolicy
+    ? [
+        part("subagentAllow", inputs.subagentToolPolicy.allow?.toSorted() ?? []),
+        part("subagentDeny", inputs.subagentToolPolicy.deny?.toSorted() ?? []),
+      ]
+    : [];
   return [
     `agent:${inputs.agentId}`,
     `owner:${options?.senderIsOwner === true}`,
     part("allow", inputs.allowlist === null ? ["*"] : inputs.allowlist.toSorted()),
     part("registry", inputs.registryToolNames.toSorted()),
     part("kernel", kernel),
+    ...subagentParts,
   ].join("|");
 }
 

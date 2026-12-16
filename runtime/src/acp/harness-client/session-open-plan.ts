@@ -123,7 +123,12 @@ export async function prepareHarnessOpen(params: {
   // per: the adapter reads that home itself (Claude Code's settings and session list, a load's transcript), not only
   // the CLI it starts for each session. A path, never a secret.
   const home = homeEnv ? read.facts.env[homeEnv] : undefined;
-  const processEnv = ownProcess ? first.processEnv : homeEnv && home ? { [homeEnv]: home } : undefined;
+  // A harness on its own sign-in whose agent has a sign-in home of its own there runs its CLI in that home,
+  // with git's and the XDG settings kept the account's own (`place/sign-in-home-env.ts`). In the launch, so it is in
+  // the signature: a session opened in another home reopens in this one.
+  const signInHome = place && ownProcess ? await computerSide?.signInHomeEnv() : undefined;
+  const sessionProcessEnv = signInHome ? { ...first.processEnv, ...signInHome } : first.processEnv;
+  const processEnv = ownProcess ? sessionProcessEnv : homeEnv && home ? { [homeEnv]: home } : undefined;
   // On a paired computer, the place supplies the adapter's command (and resolves any CLI path it finds there)
   // and any computer-side launch environment (such as PATH with ~/.local/bin on a POSIX computer).
   const adapter = place ? await computerSide?.adapterCommand() : undefined;
@@ -142,6 +147,11 @@ export async function prepareHarnessOpen(params: {
     ? [...(arc.launchArgs ?? []), ...harnessOptOutArgs(plan.definition, reporting.reporting)]
     : [];
   const launched = launchArgs.length > 0 ? { ...launch, args: [...launch.args, ...launchArgs] } : launch;
+  const openKeysEnv =
+    computerSide && ownProcess && computerSide.supportsOpenKeys()
+      ? Object.keys(computerSide.keyFileEnvironment()).toSorted()
+      : undefined;
+  const computerConnId = openKeysEnv && openKeysEnv.length > 0 ? computerSide?.connectionId() : undefined;
   return {
     // The relay is the session's because the process is (a `stdio-bridge` harness runs one per session).
     launch: ownProcess && arc.relay ? { ...launched, relay: arc.relay } : launched,
@@ -153,7 +163,13 @@ export async function prepareHarnessOpen(params: {
     routed: read.routed,
     ...(place?.reach === "folder" ? { folders: [place.cwd] } : {}),
     // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
-    signature: hash({ launch: ownProcess ? launched : undefined, poolKey, params: first.params }),
+    signature: hash({
+      launch: ownProcess ? launched : undefined,
+      poolKey,
+      params: first.params,
+      ...(openKeysEnv !== undefined ? { openKeysEnv } : {}),
+      ...(computerConnId !== undefined ? { computerConnId } : {}),
+    }),
   };
 }
 

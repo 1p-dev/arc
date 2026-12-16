@@ -5,7 +5,19 @@ import tailwindScrollbarHide from "tailwind-scrollbar-hide";
 
 export default {
   darkMode: ["class"],
-  content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
+  content: [
+    "./pages/**/*.{ts,tsx}",
+    "./components/**/*.{ts,tsx}",
+    "./app/**/*.{ts,tsx}",
+    "./src/**/*.{ts,tsx}",
+    // Test files are never shipped; scanning them pulls regex literals and test
+    // fixtures into the production stylesheet (cards.test.ts's
+    // `/uc-track[^{]*:focus(?!-visible|-within)/` emitted a selectorless
+    // `{ visibility: visible !important }` rule that triggered esbuild's
+    // css-syntax-error warning).
+    "!./src/**/*.{test,spec}.{ts,tsx}",
+    "!./src/test/**/*.{ts,tsx}",
+  ],
   prefix: "",
   theme: {
     container: {

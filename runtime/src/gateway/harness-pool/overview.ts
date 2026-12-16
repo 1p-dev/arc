@@ -31,6 +31,7 @@ import {
   type EffectiveHarnessPoolResult,
   type EffectiveHarnessPoolSource,
 } from "./effective-pool.js";
+import { signInHomeStore } from "./sign-in-home-store.js";
 
 /** Maximum running sessions returned per coder so `harnesses.overview.get` stays strictly bounded. */
 export const MAX_RUNNING_SESSIONS_PER_CODER = 25;
@@ -413,8 +414,12 @@ export async function readHarnessOverview(
       const provider = ownSignInProviderOf(row.harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
       if (nodeId) {
         const isWindows = platformOf(node?.platform) === "windows";
-        const storeId = isWindows ? "file" : "default";
-        const account = store ? machineSignInAccountOf(store, nodeId, provider) : undefined;
+        // A coder in a sign-in home of its own (POSIX only) is on that home's store and account.
+        const home = !isWindows && row.signInHome ? row.signInHome : undefined;
+        const storeId = isWindows ? "file" : home ? signInHomeStore(home).storeId : "default";
+        const account = store
+          ? machineSignInAccountOf(store, { nodeId, ...(home ? { home } : {}) }, provider)
+          : undefined;
         const plan = account?.metadata?.[MACHINE_SIGN_IN_METADATA.plan]?.trim() || undefined;
         machineSignIn = {
           storeId,

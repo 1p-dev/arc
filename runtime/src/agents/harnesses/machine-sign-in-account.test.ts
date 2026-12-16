@@ -69,7 +69,7 @@ describe("the account from a session's turns", () => {
           change: { kind: "turn-ok" },
         }),
       ).toBe(true);
-      expect(machineSignInAccountOf(store, NODE, customProvider)).toEqual({
+      expect(machineSignInAccountOf(store, { nodeId: NODE }, customProvider)).toEqual({
         type: "machine",
         provider: customProvider,
         nodeId: NODE,
@@ -146,7 +146,7 @@ describe("the account from a session's turns", () => {
         change: { kind: "turn-ok" },
       }),
     ).toBe(true);
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       statusAt: NOW,
       metadata: { computerName: "Studio Mac" },
     });
@@ -178,7 +178,7 @@ describe("statuses from failures", () => {
       now: NOW,
       change: { kind: "failed", status: "expired" },
     });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       status: "expired",
       statusAt: NOW,
     });
@@ -188,7 +188,7 @@ describe("statuses from failures", () => {
       now: NOW + 5,
       change: { kind: "turn-ok" },
     });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       status: "signed-in",
       statusAt: NOW + 5,
     });
@@ -202,14 +202,16 @@ describe("statuses from failures", () => {
       now: NOW,
       change: { kind: "failed", status: "needs-verifying" },
     });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe("needs-verifying");
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe(
+      "needs-verifying",
+    );
     applyMachineSignIn(store, {
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: NODE,
       now: NOW + 2,
       change: { kind: "turn-ok" },
     });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe("signed-in");
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe("signed-in");
   });
 });
 
@@ -228,7 +230,7 @@ describe("what the person told", () => {
       now: NOW + 1,
       change: { kind: "told", email: "sam@example.com", status: "needs-verifying" },
     });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       email: "sam@example.com",
       status: "needs-verifying",
       metadata: { emailTold: "1" },
@@ -239,7 +241,7 @@ describe("what the person told", () => {
       now: NOW + 2,
       change: { kind: "turn-ok" },
     });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.email).toBe("sam@example.com");
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)?.email).toBe("sam@example.com");
   });
 
   it("an email told with no status updates an account, and creates none", () => {
@@ -289,7 +291,7 @@ describe("whole-account resting, from a turn's provider limit", () => {
       { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change: { kind: "resting", rest } },
       deps,
     );
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe("signed-in");
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe("signed-in");
     expect(deps.markCooldown).toHaveBeenCalledWith(expect.objectContaining({ profileId: ID, ...rest }));
     expect(store.usageStats?.[ID]?.usageCooldownUntil).toBe(rest.until);
   });
@@ -337,7 +339,7 @@ describe("through the real store", () => {
       change: { kind: "resting", rest: { until, reason: "5h-limit" } },
     });
     const stored = loadAuthProfileStore();
-    expect(machineSignInAccountOf(stored, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(stored, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       status: "signed-in",
       nodeId: NODE,
     });

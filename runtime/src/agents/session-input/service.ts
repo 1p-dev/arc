@@ -5,12 +5,13 @@ import { isSidekickStreamLimitError } from "../../infra/node-process-stream-call
 import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { withoutPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
-import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
+import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { MidTurnSteerLostReason, MidTurnSteerWithdrawal } from "../steering-pending.js";
 import { withoutTurnUseScope } from "../turn-use-scope.js";
+import { emitComposerQueueChanged } from "./composer-queue-events.js";
 import {
   DEFAULT_OUTAGE_RETRY_POLICY,
   isModelOutageFailure,
@@ -20,9 +21,11 @@ import {
 } from "./outage-retry.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
+  composerRowTouchableBy,
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
+  hasTrustedSteerProvenance,
   isSessionInputOnceRetryKey,
   requestsSessionModelOverride,
   sessionInputLockRetryKey,
@@ -31,9 +34,16 @@ import {
 import type {
   CancelSessionInputParams,
   CancelSessionInputResult,
+  ComposerQueueItemKind,
+  ComposerQueueLiveState,
+  ComposerQueuePauseReason,
+  ComposerRowAuthor,
+  ComposerRowEditor,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
+  QueueSnapshot,
+  ServerComposerQueueItem,
   SessionInput,
   SessionInputDeliveryStatusParams,
   SessionInputDeliveryStatusResult,
@@ -97,6 +107,8 @@ export type SessionInputSteerCallbacks = {
   onQueued?: () => void;
   /** The armed steer was never collected: the queued-turn fallback applies. */
   onExpired?: () => void;
+  /** Dropped before reaching the model because it became stale while armed or on pi's queue. */
+  onDropped?: (reason: string) => void;
   /** Why an immediate steer attempt was refused, when known (`runs.ts`). */
   onRefused?: (reason: string) => void;
 };
@@ -142,6 +154,40 @@ export type SessionInputDeliveryDeps = {
   withdrawSteer?: (deliveryId: string) => MidTurnSteerWithdrawal;
   /** Idle/busy fallback. This must wait for the queued agent run to finish. */
   runTurn: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
+  /**
+   * Optional audio preprocessing for composer items with workspace-backed audio
+   * attachments, run inside delivery BEFORE steer or turn dispatch so Stop / X
+   * cancels cleanly during transcription (T-1214).
+   */
+  preprocessComposerAudio?: (
+    item: QueuedSessionInput,
+    signal: AbortSignal,
+  ) => Promise<
+    | {
+        text: string;
+        displayText?: string;
+        attachments?: unknown[];
+      }
+    | undefined
+  >;
+  /**
+   * Synchronous busy check consulted before marking a composer `session-settings`
+   * barrier `"applying"`. When true, the barrier defers quietly without bumping
+   * the revision or broadcasting until `notifySessionTurnEnded` pulls it forward.
+   */
+  isComposerSessionBusy?: (sessionKey: string) => boolean;
+  /**
+   * Atomic turn-boundary application of a composer `session-settings` barrier
+   * (`sessions.patch`). Returning `"busy"` releases the claim without spending
+   * an attempt until the active run finishes; `{ failed }` pauses the composer
+   * queue with `pauseReason: "error"`.
+   */
+  applyComposerSessionSettings?: (
+    item: QueuedSessionInput,
+    signal: AbortSignal,
+  ) => Promise<"applied" | "busy" | { failed: string }>;
+  /** Optional listener override for composer queue snapshot broadcasts (defaults to `emitComposerQueueChanged`). */
+  onComposerQueueSnapshot?: (snapshot: QueueSnapshot) => void;
   /** Best-effort visible warning before a terminal item is discarded. */
   appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
   /**
@@ -162,6 +208,13 @@ export type SessionInputDeliveryDeps = {
    * steers an active turn nor starts a new one.
    */
   shouldDropBeforeDelivery?: (item: QueuedSessionInput) => string | null;
+  /**
+   * Optional best-effort follow-up invoked after `shouldDropBeforeDelivery`
+   * finishes dropping a row (for example, clearing undelivered journal wait
+   * marks and re-checking current open waits once the dropped row is no longer
+   * pending in the queue). Errors are logged and never undo the drop.
+   */
+  onDroppedBeforeDelivery?: (item: QueuedSessionInput, reason: string) => Promise<void> | void;
   /**
    * Whether the gateway is draining for a stop or a restart. From then on the
    * service claims nothing, and a turn that fails before its input reaches the
@@ -214,12 +267,18 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-function assertInput(input: unknown): asserts input is SessionInput {
+function assertInput(input: unknown, options: { allowEmptyUserText?: boolean } = {}): asserts input is SessionInput {
   if (!isPlainObject(input)) {
     throw new Error("session input must be an object");
   }
   if (input.kind === "user") {
-    cleanRequiredString(input.text, "session input text");
+    if (options.allowEmptyUserText) {
+      if (typeof input.text !== "string") {
+        throw new Error("session input text must be a string");
+      }
+    } else {
+      cleanRequiredString(input.text, "session input text");
+    }
     if (input.sessionOverrides !== undefined && !validateSessionOverrides(input.sessionOverrides)) {
       throw new Error(
         `session input sessionOverrides are invalid: ${formatValidationErrors(validateSessionOverrides.errors)}`,
@@ -483,17 +542,39 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
   return normalized;
 }
 
-function validateStoredPayload(payload: unknown): payload is StoredSessionInputPayload {
+function isInterruptEligibleItem(item: Pick<QueuedSessionInput, "composerItem" | "itemKind" | "payload">): boolean {
+  if (item.composerItem === true) {
+    return item.itemKind !== "session-settings" && item.payload.input.kind === "user";
+  }
+  return isInterruptEligibleInput(item.payload.input);
+}
+
+function validateStoredPayload(
+  payload: unknown,
+  options: { composerItem?: boolean; itemKind?: ComposerQueueItemKind; hasComposerAttachments?: boolean } = {},
+): payload is StoredSessionInputPayload {
   if (!isPlainObject(payload) || payload.version !== 1) {
     return false;
   }
+  const allowEmptyUserText =
+    options.composerItem === true &&
+    (options.itemKind === "session-settings" ||
+      options.hasComposerAttachments === true ||
+      (isPlainObject(payload.input) &&
+        payload.input.kind === "user" &&
+        ((Array.isArray(payload.input.attachments) && payload.input.attachments.length > 0) ||
+          (Array.isArray(payload.input.composerAttachments) && payload.input.composerAttachments.length > 0))));
   try {
-    assertInput(payload.input);
+    assertInput(payload.input, { allowEmptyUserText });
     assertOrigin(payload.origin);
     assertDelivery(payload.delivery);
   } catch {
     return false;
   }
+  const interruptEligible =
+    options.composerItem === true
+      ? options.itemKind !== "session-settings" && payload.input.kind === "user"
+      : isInterruptEligibleInput(payload.input);
   return (
     (payload.runDispatchId === undefined ||
       (typeof payload.runDispatchId === "string" && payload.runDispatchId.trim().length > 0)) &&
@@ -502,11 +583,11 @@ function validateStoredPayload(payload: unknown): payload is StoredSessionInputP
       payload.steerMode === "defer" ||
       payload.steerMode === "interrupt") &&
     (payload.consumeOnClaim === undefined || payload.consumeOnClaim === true) &&
-    (payload.steerMode !== "interrupt" ||
-      (isInterruptEligibleInput(payload.input) && payload.consumeOnClaim === undefined)) &&
+    (payload.steerMode !== "interrupt" || (interruptEligible && payload.consumeOnClaim === undefined)) &&
     (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload)) &&
     (payload.modelOverrideAuthorized === undefined || hasTrustedModelOverrideAuthorization(payload)) &&
-    (payload.ownerTurnAuthorized === undefined || hasTrustedOwnerTurnAuthorization(payload))
+    (payload.ownerTurnAuthorized === undefined || hasTrustedOwnerTurnAuthorization(payload)) &&
+    (payload.steerProvenance === undefined || (options.composerItem === true && hasTrustedSteerProvenance(payload)))
   );
 }
 
@@ -610,7 +691,129 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
   const dispatchedDeliveries = new Set<string>();
+  const armedDeliveries = new Map<string, QueuedSessionInput>();
   const inFlightSessions = new Set<string>();
+  const liveComposerStates = new Map<string, ComposerQueueLiveState>();
+
+  const publishComposerSnapshot = (sessionKey: string): QueueSnapshot => {
+    const snapshot = deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
+    (deps.onComposerQueueSnapshot ?? emitComposerQueueChanged)(snapshot);
+    return snapshot;
+  };
+
+  const setLiveComposerState = (
+    item: Pick<QueuedSessionInput, "deliveryId" | "sessionKey" | "composerItem">,
+    live: ComposerQueueLiveState | undefined,
+    options: { bumpRevision?: boolean; publish?: boolean } = {},
+  ): void => {
+    if (!item.composerItem) {
+      return;
+    }
+    const prev = liveComposerStates.get(item.deliveryId);
+    const unchanged =
+      prev?.state === live?.state &&
+      prev?.processingKind === live?.processingKind &&
+      prev?.agentRead === live?.agentRead;
+    if (live) {
+      liveComposerStates.set(item.deliveryId, live);
+    } else {
+      liveComposerStates.delete(item.deliveryId);
+    }
+    if (unchanged) {
+      return;
+    }
+    if (options.bumpRevision !== false) {
+      deps.store.bumpComposerRevision(item.sessionKey, now());
+    }
+    if (options.publish !== false) {
+      publishComposerSnapshot(item.sessionKey);
+    }
+  };
+
+  const itemNeedsAudioPreprocessing = (item: QueuedSessionInput): boolean =>
+    item.composerItem === true &&
+    item.itemKind !== "session-settings" &&
+    item.payload.input.kind === "user" &&
+    Boolean(deps.preprocessComposerAudio) &&
+    Boolean(item.payload.input.attachments?.some((att) => att.mimeType.startsWith("audio/")));
+
+  const runComposerAudioPreprocessing = async (
+    item: QueuedSessionInput,
+    signal: AbortSignal,
+  ): Promise<{ ok: true; item: QueuedSessionInput } | { ok: false; aborted: boolean }> => {
+    if (!itemNeedsAudioPreprocessing(item) || !deps.preprocessComposerAudio) {
+      return { ok: true, item };
+    }
+    setLiveComposerState(item, { state: "preprocessing", processingKind: "audio" });
+    try {
+      const preprocessed = await deps.preprocessComposerAudio(item, signal);
+      if (stopped || signal.aborted) {
+        liveComposerStates.delete(item.deliveryId);
+        return { ok: false, aborted: true };
+      }
+      if (!preprocessed || item.payload.input.kind !== "user") {
+        return { ok: true, item };
+      }
+      const remainingWorkspaceAttachments = (item.payload.input.attachments ?? []).filter(
+        (att) => !att.mimeType.startsWith("audio/"),
+      );
+      const nextInput = {
+        ...item.payload.input,
+        text: preprocessed.text,
+        ...(preprocessed.displayText !== undefined ? { displayText: preprocessed.displayText } : {}),
+        ...(remainingWorkspaceAttachments.length > 0
+          ? { attachments: remainingWorkspaceAttachments }
+          : { attachments: undefined }),
+        ...(preprocessed.attachments !== undefined ? { composerAttachments: preprocessed.attachments } : {}),
+      };
+      const nextPayload: StoredSessionInputPayload = {
+        ...item.payload,
+        input: nextInput,
+      };
+      const nextDisplayText = preprocessed.displayText ?? preprocessed.text;
+      deps.store.updateComposerItemFields({
+        deliveryId: item.deliveryId,
+        sessionKey: item.sessionKey,
+        owner,
+        payload: nextPayload,
+        displayText: nextDisplayText,
+        ...(preprocessed.attachments !== undefined ? { attachments: preprocessed.attachments } : {}),
+        bumpRevision: true,
+        now: now(),
+      });
+      const updatedItem: QueuedSessionInput = {
+        ...item,
+        payload: nextPayload,
+        displayText: nextDisplayText,
+        ...(preprocessed.attachments !== undefined ? { attachmentsJson: preprocessed.attachments } : {}),
+      };
+      publishComposerSnapshot(item.sessionKey);
+      return { ok: true, item: updatedItem };
+    } catch (error) {
+      liveComposerStates.delete(item.deliveryId);
+      if (stopped || signal.aborted) {
+        return { ok: false, aborted: true };
+      }
+      const message = errorText(error);
+      deps.store.updateComposerItemFields({
+        deliveryId: item.deliveryId,
+        sessionKey: item.sessionKey,
+        owner,
+        deliveryIssue: message,
+        bumpRevision: false,
+        now: now(),
+      });
+      deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+      deps.store.setComposerQueuePaused({
+        sessionKey: item.sessionKey,
+        paused: true,
+        pauseReason: "error",
+        now: now(),
+      });
+      publishComposerSnapshot(item.sessionKey);
+      return { ok: false, aborted: false };
+    }
+  };
   // The global concurrency slots, held only from claim until the turn is
   // DISPATCHED -- not for the whole run. This is the fix for old tracker #595:
   // one entry used to occupy a slot for its entire run, so two 15-minute turns
@@ -908,6 +1111,26 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       );
     }
     if (terminal) {
+      if (item.composerItem) {
+        liveComposerStates.delete(item.deliveryId);
+        deps.store.updateComposerItemFields({
+          deliveryId: item.deliveryId,
+          sessionKey: item.sessionKey,
+          owner,
+          deliveryIssue: failure,
+          bumpRevision: false,
+          now: now(),
+        });
+        deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+        deps.store.setComposerQueuePaused({
+          sessionKey: item.sessionKey,
+          paused: true,
+          pauseReason: "error",
+          now: now(),
+        });
+        publishComposerSnapshot(item.sessionKey);
+        return;
+      }
       deps.logger.warn(
         `session input dropped after ${recordedAttempts} attempts: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} error=${failure}`,
       );
@@ -1028,7 +1251,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    * claim is no longer held). Drops with a receipt on a non-empty reason and
    * fails closed on an unexpected check error.
    */
-  const checkDropBeforeDelivery = (item: QueuedSessionInput): "keep" | "dropped" | { error: unknown } => {
+  const checkDropBeforeDelivery = async (
+    item: QueuedSessionInput,
+  ): Promise<"keep" | "dropped" | { error: unknown }> => {
     const check = deps.shouldDropBeforeDelivery;
     if (!check || item.consumedOnClaim) {
       return "keep";
@@ -1049,6 +1274,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     deps.logger.info?.(
       `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${reason}`,
     );
+    if (deps.onDroppedBeforeDelivery) {
+      try {
+        await deps.onDroppedBeforeDelivery(item, reason);
+      } catch (error) {
+        deps.logger.warn(
+          `session input post-drop follow-up failed: deliveryId=${item.deliveryId} reason=${reason} ${errorText(error)}`,
+        );
+      }
+    }
     return "dropped";
   };
 
@@ -1059,8 +1293,18 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (await heldAfterHalt(item)) {
       return;
     }
-    if (!validateStoredPayload(item.payload)) {
+    if (
+      !validateStoredPayload(item.payload, {
+        composerItem: item.composerItem,
+        itemKind: item.itemKind,
+        hasComposerAttachments: Boolean(item.attachmentsJson && item.attachmentsJson.length > 0),
+      })
+    ) {
       await fail(item, new Error("stored session input payload is invalid"));
+      return;
+    }
+    if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
+      deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
       return;
     }
     if (item.attempts >= claimAttemptLimit) {
@@ -1095,9 +1339,87 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
 
     try {
+      if (item.composerItem && item.itemKind === "session-settings") {
+        if (deps.isComposerSessionBusy?.(item.sessionKey)) {
+          const at = now();
+          deps.store.deferComposerSettingsBarrier({
+            deliveryId: item.deliveryId,
+            owner,
+            availableAt: at + Math.max(pollMs * 5, 5_000),
+            now: at,
+          });
+          return;
+        }
+        setLiveComposerState(item, { state: "applying" });
+        const appliedPatchJson = JSON.stringify(item.patch ?? {});
+        const outcome = await (deps.applyComposerSessionSettings?.(item, controller.signal) ??
+          Promise.resolve("applied" as const));
+        if (stopped || controller.signal.aborted) {
+          liveComposerStates.delete(item.deliveryId);
+          return;
+        }
+        if (outcome === "busy") {
+          liveComposerStates.delete(item.deliveryId);
+          const at = now();
+          deps.store.deferComposerSettingsBarrier({
+            deliveryId: item.deliveryId,
+            owner,
+            availableAt: at + Math.max(pollMs * 5, 5_000),
+            now: at,
+          });
+          publishComposerSnapshot(item.sessionKey);
+          return;
+        }
+        if (typeof outcome === "object" && "failed" in outcome) {
+          liveComposerStates.delete(item.deliveryId);
+          deps.store.updateComposerItemFields({
+            deliveryId: item.deliveryId,
+            sessionKey: item.sessionKey,
+            owner,
+            deliveryIssue: outcome.failed,
+            bumpRevision: false,
+            now: now(),
+          });
+          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+          deps.store.setComposerQueuePaused({
+            sessionKey: item.sessionKey,
+            paused: true,
+            pauseReason: "error",
+            now: now(),
+          });
+          publishComposerSnapshot(item.sessionKey);
+          return;
+        }
+        const latest = deps.store.get(item.deliveryId);
+        if (latest && JSON.stringify(latest.patch ?? {}) !== appliedPatchJson) {
+          liveComposerStates.delete(item.deliveryId);
+          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+          deps.store.bumpComposerRevision(item.sessionKey, now());
+          publishComposerSnapshot(item.sessionKey);
+          kick();
+          return;
+        }
+        liveComposerStates.delete(item.deliveryId);
+        finish(item, "processed");
+        publishComposerSnapshot(item.sessionKey);
+        return;
+      }
+
+      if (item.composerItem) {
+        const audio = await runComposerAudioPreprocessing(item, controller.signal);
+        if (!audio.ok) {
+          return;
+        }
+        item = audio.item;
+      }
+
       try {
         if (await deps.hasPersisted(item)) {
+          liveComposerStates.delete(item.deliveryId);
           finish(item, "processed");
+          if (item.composerItem) {
+            publishComposerSnapshot(item.sessionKey);
+          }
           return;
         }
       } catch (error) {
@@ -1110,7 +1432,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         );
       }
 
-      const beforeSteer = checkDropBeforeDelivery(item);
+      const beforeSteer = await checkDropBeforeDelivery(item);
       if (beforeSteer === "dropped") {
         return;
       }
@@ -1122,12 +1444,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // True while the steering handler holds this input for the next run on
       // the session rather than for a run that is streaming now.
       let armed = false;
+      let composerSteerRefusal: string | undefined;
+      let droppedReason: string | undefined;
+      const composerBlockedByEarlier =
+        item.composerItem === true && deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId);
       const steerOutcome =
-        item.payload.steerMode === "defer"
+        item.payload.steerMode === "defer" || composerBlockedByEarlier
           ? "not-active"
-          : await new Promise<"not-active" | "drained" | MidTurnSteerLostReason | "stopped">((resolve) => {
+          : await new Promise<"not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped">((resolve) => {
               let settled = false;
-              const settle = (value: "not-active" | "drained" | MidTurnSteerLostReason | "stopped") => {
+              const settle = (value: "not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped") => {
                 if (settled) {
                   return;
                 }
@@ -1139,17 +1465,38 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               });
               try {
                 let refusalReason: string | undefined;
+                if (item.composerItem) {
+                  setLiveComposerState(item, { state: "delivering" });
+                }
                 const accepted = deps.trySteer(item, {
-                  onDrained: () => settle("drained"),
+                  onDrained: () => {
+                    if (item.composerItem) {
+                      setLiveComposerState(item, { state: "read", agentRead: true });
+                    }
+                    settle("drained");
+                  },
                   onLost: (reason) => settle(reason),
+                  onQueued: () => {
+                    armedDeliveries.delete(item.deliveryId);
+                    dispatchedDeliveries.add(item.deliveryId);
+                    if (item.composerItem) {
+                      setLiveComposerState(item, { state: "steered" });
+                    }
+                  },
                   onArmed: () => {
                     armed = true;
+                    armedDeliveries.set(item.deliveryId, item);
+                  },
+                  onDropped: (reason) => {
+                    droppedReason = reason;
+                    settle("dropped");
                   },
                   // No run collected the armed steer, so this delivery starts
                   // the turn it would have started had the handler refused.
                   onExpired: () => settle("not-active"),
                   onRefused: (reason) => {
                     refusalReason = reason;
+                    composerSteerRefusal = reason;
                   },
                 });
                 trace(
@@ -1164,6 +1511,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                   // is waiting on another session's run, not holding one.
                   if (!armed) {
                     dispatchedDeliveries.add(item.deliveryId);
+                    if (item.composerItem) {
+                      setLiveComposerState(item, { state: "steered" });
+                    }
                   }
                   releaseCapacity(item.deliveryId);
                 } else {
@@ -1177,23 +1527,64 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               }
             });
       if (armed) {
+        armedDeliveries.delete(item.deliveryId);
         // Whatever happens next -- the steer drained, it expired into a turn,
         // the delivery was cancelled -- nothing may collect it a second time.
         deps.releaseArmedSteer?.(item);
       }
 
       if (stopped || steerOutcome === "stopped") {
+        liveComposerStates.delete(item.deliveryId);
+        return;
+      }
+      if (steerOutcome === "dropped") {
+        finish(item, "dropped");
+        deps.logger.info?.(
+          `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${droppedReason ?? "stale"}`,
+        );
         return;
       }
       if (steerOutcome === "drained") {
+        if (item.composerItem) {
+          // Ensure synchronous `session.message` broadcast from transcript write
+          // precedes the retiring `"chat.queue"` snapshot.
+          await Promise.resolve();
+          liveComposerStates.delete(item.deliveryId);
+        }
         finish(item, "processed");
+        if (item.composerItem) {
+          publishComposerSnapshot(item.sessionKey);
+        }
         return;
       }
       if (steerOutcome === "ended" || steerOutcome === "aborted" || steerOutcome === "timed_out") {
+        if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
+          liveComposerStates.delete(item.deliveryId);
+          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+          publishComposerSnapshot(item.sessionKey);
+          return;
+        }
         if (holdForNextProcess(item, `steer-${steerOutcome}`)) {
+          liveComposerStates.delete(item.deliveryId);
           return;
         }
         await fail(item, new Error(`active steer was lost (${steerOutcome})`));
+        return;
+      }
+      if (item.composerItem && composerSteerRefusal) {
+        deps.store.updateComposerItemFields({
+          deliveryId: item.deliveryId,
+          sessionKey: item.sessionKey,
+          owner,
+          steerRejectReason: composerSteerRefusal,
+          bumpRevision: false,
+          now: now(),
+        });
+      }
+      if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
+        liveComposerStates.delete(item.deliveryId);
+        deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+        publishComposerSnapshot(item.sessionKey);
         return;
       }
       // A stop began cutting this session's turn after the row was claimed (the
@@ -1201,15 +1592,18 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // until the halt is done and the row is dropped, not run by the session
       // that was stopped.
       if (isHeldByHalt(item)) {
+        liveComposerStates.delete(item.deliveryId);
         deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
         return;
       }
       // Claimed before the drain began: dispatching now only earns a refusal.
       if (holdForNextProcess(item, "before-dispatch")) {
+        liveComposerStates.delete(item.deliveryId);
         return;
       }
-      const beforeDispatch = checkDropBeforeDelivery(item);
+      const beforeDispatch = await checkDropBeforeDelivery(item);
       if (beforeDispatch === "dropped") {
+        liveComposerStates.delete(item.deliveryId);
         return;
       }
       if (beforeDispatch !== "keep") {
@@ -1217,20 +1611,34 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         return;
       }
 
+      if (item.composerItem) {
+        setLiveComposerState(item, { state: "delivering" });
+      }
       trace("dispatch", item, "fifo");
       try {
         await deps.runTurn(item, controller.signal, () => {
           dispatchedDeliveries.add(item.deliveryId);
           releaseCapacity(item.deliveryId);
         });
+        if (item.composerItem) {
+          await Promise.resolve();
+          liveComposerStates.delete(item.deliveryId);
+        }
         finish(item, "processed");
+        if (item.composerItem) {
+          publishComposerSnapshot(item.sessionKey);
+        }
       } catch (error) {
         let confirmedUnpersisted = false;
         try {
           if (await deps.hasPersisted(item)) {
             // The turn entered transcript history, so it was consumed even if
             // the provider later failed. Retrying would duplicate user input.
+            liveComposerStates.delete(item.deliveryId);
             finish(item, "processed");
+            if (item.composerItem) {
+              publishComposerSnapshot(item.sessionKey);
+            }
             return;
           }
           confirmedUnpersisted = true;
@@ -1241,7 +1649,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           }
           // Without durable proof, use the bounded retry path below.
         }
+        if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
+          liveComposerStates.delete(item.deliveryId);
+          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+          publishComposerSnapshot(item.sessionKey);
+          return;
+        }
         if (holdForNextProcess(item, "turn-failed-during-drain")) {
+          liveComposerStates.delete(item.deliveryId);
           return;
         }
         await fail(item, error, { confirmedUnpersisted });
@@ -1252,7 +1667,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
+      armedDeliveries.delete(item.deliveryId);
       dispatchedDeliveries.delete(item.deliveryId);
+      liveComposerStates.delete(item.deliveryId);
     }
   };
 
@@ -1280,16 +1697,28 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!started || stopped || isGatewayDraining()) {
       return;
     }
-    const item = deps.store.claimForInterrupt({
+    const claimed = deps.store.claimForInterrupt({
       deliveryId,
       owner,
       now: now(),
       leaseMs,
     });
-    if (!item) {
+    if (!claimed) {
       return;
     }
+    let item: QueuedSessionInput = claimed;
     trace("claim", item, "interrupt", `attempts=${item.attempts}`);
+    if (item.composerItem) {
+      if (deps.store.getComposerQueueState(item.sessionKey).paused) {
+        releaseInterrupt(item);
+        return;
+      }
+      if (deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId)) {
+        releaseInterrupt(item);
+        kick();
+        return;
+      }
+    }
     // A stop is cutting this session's turn: the halt sweeps what waits. The
     // row goes back, held rather than steered into a turn that is going.
     if (isHeldByHalt(item)) {
@@ -1303,9 +1732,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return;
     }
     if (
-      !validateStoredPayload(item.payload) ||
+      !validateStoredPayload(item.payload, {
+        composerItem: item.composerItem,
+        itemKind: item.itemKind,
+        hasComposerAttachments: Boolean(item.attachmentsJson && item.attachmentsJson.length > 0),
+      }) ||
       item.payload.steerMode !== "interrupt" ||
-      !isInterruptEligibleInput(item.payload.input) ||
+      !isInterruptEligibleItem(item) ||
       item.consumedOnClaim
     ) {
       releaseInterrupt(item);
@@ -1338,11 +1771,18 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     // True while the steering handler holds this input for the next run on the
     // session rather than for a run that is streaming now.
     let armed = false;
-    const attemptSteer = (): Promise<"not-active" | "rejected" | "drained" | MidTurnSteerLostReason | "stopped"> =>
+    let lastSteerRefusalReason: string | undefined;
+    let droppedReason: string | undefined;
+    const attemptSteer = (): Promise<
+      "not-active" | "rejected" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped"
+    > =>
       new Promise((resolve) => {
         armed = false;
+        droppedReason = undefined;
         let settled = false;
-        const settle = (value: "not-active" | "rejected" | "drained" | MidTurnSteerLostReason | "stopped"): void => {
+        const settle = (
+          value: "not-active" | "rejected" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped",
+        ): void => {
           if (settled) {
             return;
           }
@@ -1354,14 +1794,31 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         });
         try {
           let refusalReason: string | undefined;
+          if (item.composerItem) {
+            setLiveComposerState(item, { state: "delivering" });
+          }
           const accepted = deps.trySteer(item, {
-            onDrained: () => settle("drained"),
+            onDrained: () => {
+              if (item.composerItem) {
+                setLiveComposerState(item, { state: "read", agentRead: true });
+              }
+              settle("drained");
+            },
             onLost: (reason) => settle(reason),
             // On pi's queue for a live run: this batch's place in that run is
             // fixed, so the next interrupt worker for the session may push
             // behind it. Waiting for the model to READ it instead costs a whole
             // reply cycle per message (the 0.3.198 shakedown's A3).
-            onQueued: () => onSteerPushed?.(),
+            // Also record `dispatchedDeliveries` so an armed steer promoted onto
+            // pi's queue stays withdrawable via `cancel()` until drained.
+            onQueued: () => {
+              armedDeliveries.delete(item.deliveryId);
+              dispatchedDeliveries.add(item.deliveryId);
+              if (item.composerItem) {
+                setLiveComposerState(item, { state: "steered" });
+              }
+              onSteerPushed?.();
+            },
             // Between two back-to-back turns there is no steerable run for a
             // second or two, and the retry budget used to be the only way
             // across that gap. Arming crosses it exactly: the handler holds
@@ -1369,12 +1826,18 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // whatever the depth of the turn queue behind it.
             onArmed: () => {
               armed = true;
+              armedDeliveries.set(item.deliveryId, item);
+            },
+            onDropped: (reason) => {
+              droppedReason = reason;
+              settle("dropped");
             },
             // Nothing collected it and the lane went quiet: this attempt
             // refused, so the retry budget and the FIFO fallback run as before.
             onExpired: () => settle("not-active"),
             onRefused: (reason) => {
               refusalReason = reason;
+              lastSteerRefusalReason = reason;
             },
           });
           trace(
@@ -1388,9 +1851,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // cancellable, exactly as on the FIFO path.
             if (!armed) {
               dispatchedDeliveries.add(item.deliveryId);
+              if (item.composerItem) {
+                setLiveComposerState(item, { state: "steered" });
+              }
             }
           } else {
-            settle("not-active");
+            // An origin_mismatch refusal (such as refuseOwnerTurn on a live owner turn)
+            // will not clear while that run is active; hand off immediately to the FIFO
+            // drain so it queues on the session lane right behind the active turn.
+            settle(refusalReason === "origin_mismatch" ? "rejected" : "not-active");
           }
         } catch (error) {
           deps.logger.debug?.(
@@ -1401,6 +1870,24 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       });
 
     try {
+      if (item.composerItem) {
+        const audio = await runComposerAudioPreprocessing(item, controller.signal);
+        if (!audio.ok) {
+          return;
+        }
+        item = audio.item;
+        if (deps.store.getComposerQueueState(item.sessionKey).paused) {
+          releaseInterrupt(item);
+          publishComposerSnapshot(item.sessionKey);
+          return;
+        }
+        if (deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId)) {
+          releaseInterrupt(item);
+          kick();
+          return;
+        }
+      }
+
       // The claim and its heartbeat are held across every attempt, so a retry
       // never releases the row back into the FIFO drain mid-loop. Exhausting
       // the budget lands on exactly the fallback this path always had.
@@ -1408,7 +1895,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       for (;;) {
         try {
           if (await deps.hasPersisted(item)) {
+            liveComposerStates.delete(item.deliveryId);
             finish(item, "processed");
+            if (item.composerItem) {
+              publishComposerSnapshot(item.sessionKey);
+            }
             return;
           }
         } catch (error) {
@@ -1417,7 +1908,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           );
         }
 
-        const beforeSteer = checkDropBeforeDelivery(item);
+        const beforeSteer = await checkDropBeforeDelivery(item);
         if (beforeSteer === "dropped") {
           return;
         }
@@ -1427,16 +1918,38 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
         const outcome = await attemptSteer();
         if (armed) {
+          armedDeliveries.delete(item.deliveryId);
           // Whatever happened next -- drained, expired, cancelled -- nothing
           // may collect this batch a second time.
           deps.releaseArmedSteer?.(item);
         }
 
         if (stopped || outcome === "stopped") {
+          liveComposerStates.delete(item.deliveryId);
+          return;
+        }
+        if (outcome === "dropped") {
+          finish(item, "dropped");
+          deps.logger.info?.(
+            `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${droppedReason ?? "stale"}`,
+          );
           return;
         }
         if (outcome === "drained") {
+          if (item.composerItem) {
+            await Promise.resolve();
+            liveComposerStates.delete(item.deliveryId);
+          }
           finish(item, "processed");
+          if (item.composerItem) {
+            publishComposerSnapshot(item.sessionKey);
+          }
+          return;
+        }
+        if (item.composerItem && outcome === "aborted" && deps.store.getComposerQueueState(item.sessionKey).paused) {
+          liveComposerStates.delete(item.deliveryId);
+          releaseInterrupt(item);
+          publishComposerSnapshot(item.sessionKey);
           return;
         }
         // Only a plain refusal ("not streaming right now") is worth another
@@ -1456,6 +1969,25 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           return;
         }
       }
+      if (item.composerItem) {
+        liveComposerStates.delete(item.deliveryId);
+        if (lastSteerRefusalReason) {
+          deps.store.updateComposerItemFields({
+            deliveryId: item.deliveryId,
+            sessionKey: item.sessionKey,
+            owner,
+            steerRejectReason: lastSteerRefusalReason,
+            bumpRevision: true,
+            now: now(),
+          });
+        }
+        releaseInterrupt(item);
+        publishComposerSnapshot(item.sessionKey);
+        if (!deps.store.getComposerQueueState(item.sessionKey).paused) {
+          kick();
+        }
+        return;
+      }
       releaseInterrupt(item);
       kick();
     } finally {
@@ -1463,7 +1995,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       clearInterval(heartbeat);
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
+      armedDeliveries.delete(item.deliveryId);
       dispatchedDeliveries.delete(item.deliveryId);
+      liveComposerStates.delete(item.deliveryId);
     }
   };
 
@@ -1794,6 +2328,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             reason: steer === "read" || steer === "stopping" ? steer : "started",
           };
         }
+      } else {
+        const armedItem = armedDeliveries.get(status.deliveryId);
+        if (armedItem) {
+          armedDeliveries.delete(status.deliveryId);
+          // Disarm synchronously so no sweep in the same tick can promote it
+          // onto pi's queue before the abort continuation runs.
+          deps.releaseArmedSteer?.(armedItem);
+        }
       }
       deliveryControllers.get(status.deliveryId)?.abort(new Error("session input delivery cancelled"));
       return deps.store.cancel(normalized, { now: now() });
@@ -1903,6 +2445,395 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     /** Deterministic test/diagnostic seam; ordinary callers only use deliver(). */
     async drainNow(): Promise<void> {
       await withoutCallerScopes(() => drainNow());
+    },
+
+    notifySessionTurnEnded(sessionKey: string): void {
+      deps.store.pullForwardComposerSettings(sessionKey, now());
+      kick();
+    },
+
+    getComposerQueueSnapshot(sessionKey: string): QueueSnapshot {
+      return deps.store.readComposerSnapshot(cleanRequiredString(sessionKey, "sessionKey"), liveComposerStates);
+    },
+
+    enqueueComposerMessage(params: {
+      delivery: DeliverSessionInputParams;
+      displayText?: string;
+      attachments?: unknown[];
+      steerMode: SessionInputSteerMode;
+      modelOverrideAuthorized?: true;
+      ownerTurnAuthorized?: true;
+      steerProvenance?: InputProvenance;
+    }): {
+      status: "queued" | "duplicate" | "processed" | "dropped";
+      deliveryId: string;
+      item?: ServerComposerQueueItem;
+      queue: QueueSnapshot;
+    } {
+      const sessionKey = cleanRequiredString(params.delivery.sessionKey, "sessionKey");
+      const idempotencyKey = cleanRequiredString(params.delivery.idempotencyKey, "idempotencyKey");
+      const effectiveSteerMode: SessionInputSteerMode = params.modelOverrideAuthorized ? "defer" : params.steerMode;
+      const result = deps.store.enqueueComposerMessage({
+        delivery: {
+          ...params.delivery,
+          sessionKey,
+          idempotencyKey,
+        },
+        displayText: params.displayText,
+        attachments: params.attachments,
+        steerMode: effectiveSteerMode,
+        ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
+        ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
+        ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        now: now(),
+      });
+      const queue =
+        result.status === "queued"
+          ? publishComposerSnapshot(sessionKey)
+          : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
+      if (result.status === "queued") {
+        queueEnqueued(SESSION_INPUT_QUEUE_SERIES);
+        if (
+          effectiveSteerMode === "interrupt" &&
+          !deps.store.hasEarlierComposerSteerBlocker(sessionKey, result.deliveryId)
+        ) {
+          kickInterrupt(result.deliveryId, sessionKey);
+        }
+        kick();
+      }
+      const item = queue.items.find((entry) => entry.deliveryId === result.deliveryId);
+      return {
+        status: result.status,
+        deliveryId: result.deliveryId,
+        ...(item ? { item } : {}),
+        queue,
+      };
+    },
+
+    upsertComposerSessionSettings(params: {
+      sessionKey: string;
+      idempotencyKey: string;
+      patch: Record<string, unknown>;
+      unsetFields?: readonly string[];
+      author: ComposerRowAuthor;
+    }): {
+      status: "queued" | "merged" | "removed" | "noop" | "duplicate" | "processed" | "dropped";
+      deliveryId?: string;
+      item?: ServerComposerQueueItem;
+      queue: QueueSnapshot;
+    } {
+      const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+      const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
+      const applyingIds = new Set<string>();
+      for (const [deliveryId, live] of liveComposerStates) {
+        if (live.state === "applying") {
+          applyingIds.add(deliveryId);
+        }
+      }
+      const result = deps.store.upsertComposerSessionSettings({
+        sessionKey,
+        idempotencyKey,
+        patch: params.patch,
+        unsetFields: params.unsetFields,
+        author: params.author,
+        nonMergeableDeliveryIds: applyingIds,
+        now: now(),
+      });
+      const mutated = result.status === "queued" || result.status === "merged" || result.status === "removed";
+      const queue = mutated
+        ? publishComposerSnapshot(sessionKey)
+        : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
+      if (mutated) {
+        kick();
+      }
+      const item = result.deliveryId ? queue.items.find((entry) => entry.deliveryId === result.deliveryId) : undefined;
+      return {
+        status: result.status,
+        ...(result.deliveryId ? { deliveryId: result.deliveryId } : {}),
+        ...(item ? { item } : {}),
+        queue,
+      };
+    },
+
+    editComposerItem(params: {
+      sessionKey: string;
+      idempotencyKey: string;
+      text: string;
+      displayText?: string;
+      steerProvenance?: InputProvenance;
+      editor: ComposerRowEditor;
+    }):
+      | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
+      | {
+          ok: false;
+          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+          queue: QueueSnapshot;
+        } {
+      const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+      const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
+      const existing = deps.store.findComposerItemByKey(sessionKey, idempotencyKey);
+      if (existing) {
+        const live = liveComposerStates.get(existing.deliveryId);
+        if (live?.agentRead || live?.state === "read") {
+          return {
+            ok: false,
+            reason: "read",
+            queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+          };
+        }
+        if (live || dispatchedDeliveries.has(existing.deliveryId)) {
+          return {
+            ok: false,
+            reason: "started",
+            queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+          };
+        }
+      }
+      const nonEditableIds = new Set<string>([
+        ...liveComposerStates.keys(),
+        ...dispatchedDeliveries,
+        ...inFlight.keys(),
+        ...inFlightInterrupts.keys(),
+      ]);
+      const result = deps.store.editComposerItem({
+        sessionKey,
+        idempotencyKey,
+        text: params.text,
+        displayText: params.displayText,
+        ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        editor: params.editor,
+        nonEditableDeliveryIds: nonEditableIds,
+        now: now(),
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          reason: result.reason,
+          queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+        };
+      }
+      const queue = publishComposerSnapshot(sessionKey);
+      const item = queue.items.find((entry) => entry.deliveryId === result.item.deliveryId)!;
+      return { ok: true, item, queue };
+    },
+
+    removeComposerItem(params: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }):
+      | {
+          cancelled: true;
+          deliveryId: string;
+          removedKind: ComposerQueueItemKind;
+          removedPatch?: Record<string, unknown>;
+          queue: QueueSnapshot;
+        }
+      | {
+          cancelled: false;
+          deliveryId?: string;
+          reason: "read" | "stopping" | "started" | "processed" | "dropped" | "missing" | "not_author";
+          queue: QueueSnapshot;
+        } {
+      const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+      const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
+      const existing = deps.store.findComposerItemByKey(sessionKey, idempotencyKey);
+      // Before any withdrawal or abort below: someone else's row is left exactly as it is, steer and run included.
+      if (
+        existing &&
+        !composerRowTouchableBy({ itemKind: existing.itemKind ?? "message", payload: existing.payload }, params.editor)
+      ) {
+        return {
+          cancelled: false,
+          deliveryId: existing.deliveryId,
+          reason: "not_author",
+          queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+        };
+      }
+      if (existing) {
+        const live = liveComposerStates.get(existing.deliveryId);
+        if (existing.itemKind === "session-settings" && live?.state === "applying") {
+          return {
+            cancelled: false,
+            deliveryId: existing.deliveryId,
+            reason: "started",
+            queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+          };
+        }
+        if (live?.agentRead || live?.state === "read") {
+          return {
+            cancelled: false,
+            deliveryId: existing.deliveryId,
+            reason: "read",
+            queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+          };
+        }
+        if (dispatchedDeliveries.has(existing.deliveryId)) {
+          const steer = deps.withdrawSteer?.(existing.deliveryId) ?? "unknown";
+          if (steer !== "withdrawn") {
+            if (steer === "read") {
+              setLiveComposerState(existing, { state: "read", agentRead: true });
+            }
+            return {
+              cancelled: false,
+              deliveryId: existing.deliveryId,
+              reason: steer === "read" || steer === "stopping" ? steer : "started",
+              queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+            };
+          }
+        }
+        if (armedDeliveries.has(existing.deliveryId)) {
+          deps.releaseArmedSteer?.(existing);
+          armedDeliveries.delete(existing.deliveryId);
+        }
+        liveComposerStates.delete(existing.deliveryId);
+        deliveryControllers.get(existing.deliveryId)?.abort(new Error("composer queue item removed"));
+      }
+      const removed = deps.store.removeComposerItem({ sessionKey, idempotencyKey, editor: params.editor, now: now() });
+      if (!removed.cancelled) {
+        return {
+          cancelled: false,
+          ...(removed.deliveryId ? { deliveryId: removed.deliveryId } : {}),
+          reason: removed.reason,
+          queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+        };
+      }
+      const queue = publishComposerSnapshot(sessionKey);
+      kick();
+      return {
+        cancelled: true,
+        deliveryId: removed.deliveryId,
+        removedKind: removed.removedKind,
+        ...(removed.removedPatch ? { removedPatch: removed.removedPatch } : {}),
+        queue,
+      };
+    },
+
+    clearComposerQueue(params: { sessionKey: string; editor: ComposerRowEditor }): {
+      removedCount: number;
+      keptNotAuthorCount: number;
+      queue: QueueSnapshot;
+    } {
+      const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+      const excludeDeliveryIds = new Set<string>([
+        ...liveComposerStates.keys(),
+        ...dispatchedDeliveries,
+        ...inFlight.keys(),
+        ...inFlightInterrupts.keys(),
+      ]);
+      const result = deps.store.clearComposerQueue({
+        sessionKey,
+        editor: params.editor,
+        excludeDeliveryIds,
+        now: now(),
+      });
+      const queue =
+        result.removedCount > 0
+          ? publishComposerSnapshot(sessionKey)
+          : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
+      return { removedCount: result.removedCount, keptNotAuthorCount: result.keptNotAuthorCount, queue };
+    },
+
+    pauseComposerQueue(params: {
+      sessionKey: string;
+      pauseReason?: ComposerQueuePauseReason;
+      revertUnread?: boolean;
+    }): { ok: true; queue: QueueSnapshot } {
+      const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+      const pauseReason = params.pauseReason ?? "user";
+      if (params.revertUnread) {
+        const items = deps.store.listComposerItems(sessionKey);
+        const revertedIds: string[] = [];
+        for (const item of items) {
+          const live = liveComposerStates.get(item.deliveryId);
+          const isArmed = armedDeliveries.has(item.deliveryId);
+          const isDispatched = dispatchedDeliveries.has(item.deliveryId);
+          if (!live && !isArmed && !isDispatched) {
+            continue;
+          }
+          if (live?.agentRead || live?.state === "read") {
+            continue;
+          }
+          if (item.itemKind === "session-settings" && live?.state === "applying") {
+            continue;
+          }
+          if (isDispatched) {
+            const steer = deps.withdrawSteer?.(item.deliveryId) ?? "unknown";
+            if (steer === "withdrawn") {
+              liveComposerStates.delete(item.deliveryId);
+              deliveryControllers.get(item.deliveryId)?.abort(new Error("composer queue paused on abort"));
+              revertedIds.push(item.deliveryId);
+            } else if (steer === "read") {
+              liveComposerStates.set(item.deliveryId, { state: "read", agentRead: true });
+            }
+            continue;
+          }
+          if (isArmed) {
+            deps.releaseArmedSteer?.(item);
+            armedDeliveries.delete(item.deliveryId);
+          }
+          liveComposerStates.delete(item.deliveryId);
+          deliveryControllers.get(item.deliveryId)?.abort(new Error("composer queue paused on abort"));
+          revertedIds.push(item.deliveryId);
+        }
+        deps.store.revertComposerRowsToPaused({
+          sessionKey,
+          deliveryIds: revertedIds,
+          pauseReason,
+          now: now(),
+        });
+      } else {
+        deps.store.setComposerQueuePaused({
+          sessionKey,
+          paused: true,
+          pauseReason,
+          now: now(),
+        });
+      }
+      const queue = publishComposerSnapshot(sessionKey);
+      return { ok: true, queue };
+    },
+
+    resumeComposerQueue(params: { sessionKey: string }): { ok: true; queue: QueueSnapshot } {
+      const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+      deps.store.setComposerQueuePaused({
+        sessionKey,
+        paused: false,
+        pauseReason: null,
+        now: now(),
+      });
+      const queue = publishComposerSnapshot(sessionKey);
+      const items = deps.store.listComposerItems(sessionKey);
+      const head = items[0];
+      if (
+        head &&
+        head.itemKind !== "session-settings" &&
+        head.payload.steerMode === "interrupt" &&
+        !head.steerRejectReason &&
+        !deps.store.hasEarlierComposerSteerBlocker(sessionKey, head.deliveryId)
+      ) {
+        kickInterrupt(head.deliveryId, sessionKey);
+      }
+      kick();
+      return { ok: true, queue };
+    },
+
+    reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[]; editor: ComposerRowEditor }): {
+      ok: true;
+      queue: QueueSnapshot;
+    } {
+      const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+      const nonEditableDeliveryIds = new Set<string>([
+        ...liveComposerStates.keys(),
+        ...dispatchedDeliveries,
+        ...inFlight.keys(),
+        ...inFlightInterrupts.keys(),
+      ]);
+      deps.store.reorderComposerQueue({
+        sessionKey,
+        orderedIds: params.orderedIds,
+        editor: params.editor,
+        nonEditableDeliveryIds,
+        now: now(),
+      });
+      const queue = publishComposerSnapshot(sessionKey);
+      return { ok: true, queue };
     },
 
     async waitForIdle(): Promise<void> {

@@ -82,4 +82,27 @@ describe("tool media manifest types", () => {
     const [entry] = manifestFor("agent:main:binary", ["1p-fs-read-b1.bin"]);
     expect(entry.mimeType).toBe("application/octet-stream");
   });
+
+  it("does not copy or attach a nodes screen_capture result without details.media", () => {
+    const capturePath = path.join(staging, "1p-screen-capture-1.jpg");
+    fs.writeFileSync(capturePath, "jpeg-bytes");
+    const ctx = { sessionKey: "agent:main:nodes-capture", agentId: "main" };
+
+    writeHook(
+      {
+        message: {
+          role: "toolResult",
+          toolName: "nodes",
+          content: [{ type: "text", text: `MEDIA:${capturePath}` }],
+          details: { path: capturePath },
+        },
+      },
+      ctx,
+    );
+    const out = writeHook({ message: { role: "assistant", content: [{ type: "text", text: "Checked it." }] } }, ctx);
+
+    expect(out).toBeUndefined();
+    expect(fs.existsSync(capturePath)).toBe(true);
+    expect(fs.existsSync(path.join(dest.dir, "1p-screen-capture-1.jpg"))).toBe(false);
+  });
 });

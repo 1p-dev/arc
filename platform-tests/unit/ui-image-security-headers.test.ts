@@ -624,6 +624,15 @@ describe("the image is wired to use it", () => {
     const firstLocationAt = CONF.slice(serverAt).search(/^\s*location\s/mu) + serverAt;
     expect(CONF.slice(serverAt, firstLocationAt)).toContain(HEADERS_INCLUDE);
   });
+
+  it("registers .webmanifest as application/manifest+json at http level without replacing mime.types", () => {
+    const serverAt = CONF.indexOf("server {");
+    expect(serverAt).toBeGreaterThan(-1);
+    const httpLevel = directives(CONF.slice(0, serverAt));
+    const serverLevel = directives(CONF.slice(serverAt));
+    expect(httpLevel).toMatch(/types\s*\{[^}]*application\/manifest\+json\s+webmanifest;/u);
+    expect(serverLevel).not.toMatch(/\btypes\s*\{/u);
+  });
 });
 
 describe("a running nginx is the gate before publishing", () => {
@@ -661,6 +670,8 @@ describe("a running nginx is the gate before publishing", () => {
     expect(SMOKE).toContain("/chat/../admin?presentation=compact");
     // The locations that set their own Cache-Control lose the policy first.
     expect(SMOKE).toContain("/manifest.json");
+    expect(SMOKE).toContain("/manifest.webmanifest");
+    expect(SMOKE).toContain("application/manifest+json");
     expect(SMOKE).toContain("/assets/deliberately-missing.js");
     // The UI still loads: the served document's hashes are the pinned ones,
     // across the pre-compressed copies brotli_static/gzip_static hand out.

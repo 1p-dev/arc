@@ -252,7 +252,11 @@ export type HarnessOwnModel = { value: string; name: string; catalogue?: string;
 export type HarnessComputerOs = "linux" | "macos" | "windows";
 
 /** Canonical identifier of one machine-held sign-in store on a paired computer. */
-export type HarnessMachineSignInStoreId = "default" | "file" | "desktop";
+/**
+ * A sign-in store's id on a computer: the account's own (`default` on POSIX, `file` on Windows), the desktop app's
+ * (never touched), or a home of an agent's own under the account's home (`home:<name>`; POSIX only).
+ */
+export type HarnessMachineSignInStoreId = "default" | "file" | "desktop" | `home:${string}`;
 
 /** Isolation classification of a machine-held sign-in store. */
 export type HarnessMachineSignInStoreKind = "default-posix" | "isolated-file" | "desktop-shared";
@@ -330,6 +334,14 @@ export type HarnessDefinition = {
      * and that names none is never installed by Arc, since an unpinned install takes whatever the registry serves.
      */
     version?: string;
+    /**
+     * The oldest version of its CLI that works with what Arc gives it, where one already installed may be older than
+     * that. `harness_setup` reads the found CLI's version from its own package's `package.json` (never by running it)
+     * and says not ready below it (`agents/harnesses/setup-readiness.ts`); a version it cannot read passes with a note.
+     */
+    minVersion?: string;
+    /** The oldest Node the pinned `version` runs on (its package's `engines.node`), named in that not-ready answer. */
+    node?: string;
     /**
      * For a harness set up by hand on the computer it runs on: its maker's pinned build for each platform, as its
      * maker's release manifest lists it (`manifest`, with `<platform>` in it), for the setup skill and the person to
@@ -447,6 +459,16 @@ export type HarnessDefinition = {
       limitRecord?: { metaKey: string; failureDataKey?: string };
       failureKind?: { field: string; kinds: Readonly<Partial<Record<string, HarnessNoticeKind>>> };
     };
+    /**
+     * Patterns matching a terminal assistant text chunk that this adapter emits instead of a JSON-RPC error when the
+     * upstream provider fails mid-turn (T-1213). Tested only against the trimmed final `text_delta` chunk of a
+     * resolved `session/prompt` turn (`acp/harness-client/turn.ts`), ending the turn via `finishWithError` instead of
+     * `done`. Absent for adapters that report provider errors as ACP JSON-RPC errors.
+     */
+    terminalErrorChunks?: {
+      patterns: readonly RegExp[];
+      seen: string;
+    };
     /** Capabilities declared for central orchestration, such as the memory nudges (`acp/harness-nudge/`, T-f557a90b9645). */
     capabilities?: HarnessCapabilities;
     /** The adapter and harness versions these facts were seen with. */
@@ -465,7 +487,8 @@ export type HarnessDefinition = {
     credentialFile?: string;
     /**
      * For a harness on its own sign-in (`own-sign-in-on-machine`): the provider of the account Arc keeps for that
-     * sign-in, one per computer (`google-antigravity:<nodeId>`, canon `machine-sign-in.ts`). It holds no secret and
+     * sign-in, one per computer and home there (`google-antigravity:<nodeId>`, `~<home>` after it for an agent's sign-in
+     * home, canon `machine-sign-in.ts`). It holds no secret and
      * never routes. Kept here, not in `provider` below, since that one feeds endpoint routing.
      */
     provider?: MachineSignInProvider;

@@ -1,4 +1,12 @@
+import { resolveOwnAgentName } from "../../agents/agent-name.js";
 import { appAnswerer } from "../../apps/permissions/index.js";
+import { isPretendProject } from "../../arc-live/pretend.js";
+import { computeOperatorConversationState } from "../../channels/operator/conversation-state.js";
+import {
+  normalizeStoredInboxHoldSettings,
+  validateInboxHoldSettingsUpdate,
+} from "../../channels/operator/held-questions.js";
+import type { InboxConversationState, InboxEntryOption } from "../../channels/operator/inbox-conversation-contract.js";
 import {
   classifyInboxItem,
   isInboxListPresetId,
@@ -12,8 +20,10 @@ import {
   askOperator,
   cancelOperatorRequest,
   claimOperatorRequestAction,
+  dismissOperatorRequest,
   explainOperatorRequest,
   finaliseOperatorRequestAction,
+  getOperatorInboxThread,
   getOperatorRequest,
   listOperatorRequests,
   markOperatorNoticesRead,
@@ -22,7 +32,10 @@ import {
   notifyOperator,
   operatorRequestExplainable,
   releaseOperatorRequestAction,
+  replyToOperatorRequest,
   respondToOperatorRequest,
+  undoDismissOperatorRequest,
+  validateReplyAttachments,
   type OperatorAnswerSender,
   type OperatorRequest,
   type OperatorRequestAction,
@@ -30,11 +43,13 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
+import { operatorRequestSourceChat } from "../../channels/operator/request-entries.js";
 import {
   listUnverifiedOperatorChannelRows,
   readOperatorChannelConfig,
   writeOperatorChannelConfig,
 } from "../../channels/operator/store.js";
+import { loadConfig } from "../../config/config.js";
 import { agentVerifier, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import {
   getNotificationChannel,
@@ -47,6 +62,7 @@ import {
   validateUrgentReason,
 } from "../../notifications/index.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import { DEFAULT_PROJECT_ID, getProject, getProjectLink } from "../../projects/store.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 /**
  * `operator.*` -- the operator inbox's whole API surface: the bell, the reply
@@ -82,25 +98,382 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  * restates the rule.
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { getUiCardById, getUiCardsRuntime, type CardRecord } from "../../ui-cards/index.js";
+import { resolveCardsForReader } from "../../ui-cards/media.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
-import { operatorAnswerOrigin } from "./operator-answer-origin.js";
+import {
+  assertReplyAttachmentsAllowedForClient,
+  resolveReaderDeviceIdForClient,
+  resolveScopedProjectIdForClient,
+} from "../workspace-sign-url.js";
+import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 const EXPLAIN_REQUEST_PARAMS: ReadonlySet<string> = new Set(["requestId"]);
+const MAX_DISMISS_VIA_CHARS = 64;
+const MAX_DISMISS_FROM_FIELD_CHARS = 200;
+const INBOX_LIST_VIEWS = new Set(["waiting", "history"]);
+
+function safeIsPretendProject(projectId: string): boolean {
+  try {
+    return isPretendProject(projectId);
+  } catch {
+    return false;
+  }
+}
+
+function safeProjectName(projectId: string | undefined, cache?: Map<string, string | undefined>): string | undefined {
+  if (!projectId) {
+    return undefined;
+  }
+  if (cache?.has(projectId)) {
+    return cache.get(projectId);
+  }
+  let name: string | undefined;
+  try {
+    const found = getProject(projectId)?.name?.trim();
+    if (found) {
+      name = found;
+    }
+  } catch {
+    name = undefined;
+  }
+  cache?.set(projectId, name);
+  return name;
+}
+
+async function handleInboxList(params: {
+  raw: unknown;
+  respond: GatewayRequestHandlerOptions["respond"];
+  client: GatewayRequestHandlerOptions["client"];
+  scope: "project" | "all";
+}): Promise<void> {
+  const { raw, respond, client, scope } = params;
+  if (!isOperatorDismissCaller(client)) {
+    return respond(false, {
+      error: "operator_only",
+      message: "Only the operator or an owner-minted Arc app may read the inbox.",
+    });
+  }
+  const input = readParams(raw);
+  const projectId =
+    scope === "project" ? (typeof input?.projectId === "string" ? input.projectId.trim() : "") : undefined;
+  if (scope === "project" && !projectId) {
+    return respond(false, { error: "missing_param", message: "projectId is required" });
+  }
+  const rawView = input?.view === undefined ? "waiting" : input.view;
+  if (typeof rawView !== "string" || !INBOX_LIST_VIEWS.has(rawView)) {
+    return respond(false, {
+      error: "invalid_view",
+      message: "view must be 'waiting' or 'history'.",
+    });
+  }
+  const before = readRequestCursor(input?.before);
+  if (before === null) {
+    return respond(false, {
+      error: "invalid_before",
+      message: "before must be { createdAt, id } or { updatedAt, id } from a request this method returned.",
+    });
+  }
+  if (input?.preset !== undefined && !isInboxListPresetId(input.preset)) {
+    return respond(false, {
+      error: "invalid_preset",
+      message: "preset must be one of 'all', 'questions', 'notices', 'flows', or 'agents'.",
+    });
+  }
+  const parsedTagFilter = normalizeNotificationTagFilter(input?.tags ?? input?.tag);
+  if (!parsedTagFilter.ok) {
+    return respond(false, {
+      error: "invalid_tags",
+      message: "tags must be a tag string or { all?, any?, exclude? }.",
+    });
+  }
+  const parsedRecipient = normalizeOperatorRequestRecipientFilter(input?.recipient);
+  if (!parsedRecipient.ok) {
+    return respond(false, {
+      error: "invalid_recipient",
+      message: "recipient must be 'mine', 'others', 'all', or a contact id.",
+    });
+  }
+  try {
+    const result = queryInboxView({
+      view: rawView as "waiting" | "history",
+      ...(projectId ? { projectId } : {}),
+      preset: input.preset,
+      ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
+      recipient: parsedRecipient.recipient,
+      limit: typeof input?.limit === "number" ? input.limit : undefined,
+      ...(before ? { before } : {}),
+      includePretend: scope === "project" && projectId ? safeIsPretendProject(projectId) : false,
+      includeCounts: input?.includeCounts === true,
+    });
+    const nameCache = new Map<string, string | undefined>();
+    // Owner callers only (gated above, as `handleInboxThread`), so a row names no more than its entry's header does.
+    const agentNames = new Map<string, string>();
+    const requests = result.requests.map((req) => {
+      const decorated = forTheInbox(req, agentNames);
+      const taggedProjectId = req.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
+      const rowProjectId =
+        decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
+          ? decorated.projectId
+          : (taggedProjectId ?? decorated.projectId);
+      const projectName = safeProjectName(rowProjectId, nameCache);
+      return {
+        ...decorated,
+        ...(rowProjectId ? { projectId: rowProjectId } : {}),
+        ...(projectName ? { projectName } : {}),
+      };
+    });
+    respond(true, {
+      requests,
+      hasMore: result.hasMore,
+      nextCursor: result.nextCursor,
+      ...(result.counts ? { counts: result.counts } : {}),
+    });
+  } catch (e: unknown) {
+    respond(false, {
+      error: "inbox_list_failed",
+      message: e instanceof Error ? e.message : String(e),
+    });
+  }
+}
+
+/**
+ * Collect `ui_show` card ids referenced in an entry thread's validated `body.uiIds` or `ui_show` tool_result
+ * outputs (never model-written toolCall arguments) and resolve only cards belonging to the entry's own chats.
+ */
+async function resolveThreadCardsForClient(
+  thread: {
+    body: { uiIds?: string[] } | null;
+    messages: ReadonlyArray<{ parts: ReadonlyArray<Record<string, unknown>> }>;
+  },
+  request: Pick<OperatorRequest, "source" | "replyTo">,
+  client: GatewayRequestHandlerOptions["client"],
+): Promise<Record<string, Record<string, unknown>> | undefined> {
+  const allowedSessions = new Set<string>();
+  const askingChat = operatorRequestSourceChat(request.source)?.trim();
+  if (askingChat) {
+    allowedSessions.add(askingChat);
+  }
+  const replyChat = request.replyTo?.trim();
+  if (replyChat) {
+    allowedSessions.add(replyChat);
+  }
+  if (allowedSessions.size === 0) {
+    return undefined;
+  }
+
+  const ids = new Set<string>();
+  if (Array.isArray(thread.body?.uiIds)) {
+    for (const id of thread.body.uiIds) {
+      if (typeof id === "string" && id.trim()) {
+        ids.add(id.trim());
+      }
+    }
+  }
+  const uiShowCallIds = new Set<string>();
+  for (const msg of thread.messages) {
+    for (const part of msg.parts) {
+      if (part.type === "toolCall" && part.name === "ui_show" && typeof part.id === "string" && part.id.trim()) {
+        uiShowCallIds.add(part.id.trim());
+      }
+    }
+  }
+  for (const msg of thread.messages) {
+    for (const part of msg.parts) {
+      if (part.type !== "tool_result" || typeof part.content !== "string") {
+        continue;
+      }
+      const partName =
+        typeof part.name === "string" ? part.name : typeof part.toolName === "string" ? part.toolName : "";
+      const callId =
+        typeof part.tool_use_id === "string"
+          ? part.tool_use_id.trim()
+          : typeof part.toolCallId === "string"
+            ? part.toolCallId.trim()
+            : "";
+      const isUiShowResult =
+        partName === "ui_show" || (callId !== "" && uiShowCallIds.has(callId)) || (partName === "" && callId === "");
+      if (!isUiShowResult) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(part.content) as { uiId?: unknown };
+        if (typeof parsed?.uiId === "string" && parsed.uiId.trim()) {
+          ids.add(parsed.uiId.trim());
+        }
+      } catch {
+        /* ignore non-JSON tool result */
+      }
+    }
+  }
+  if (ids.size === 0) {
+    return undefined;
+  }
+  const found: CardRecord[] = [];
+  for (const id of ids) {
+    const card = getUiCardById(id);
+    if (card && allowedSessions.has(card.sessionKey)) {
+      found.push(card);
+    }
+  }
+  if (found.length === 0) {
+    return undefined;
+  }
+  const deviceId = resolveReaderDeviceIdForClient(client);
+  const resolved = await resolveCardsForReader(found, { deviceId });
+  const uiRuntime = getUiCardsRuntime();
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const card of resolved) {
+    let filesWorkspaceId: string | null = null;
+    if (uiRuntime?.filesWorkspace) {
+      try {
+        filesWorkspaceId = (await uiRuntime.filesWorkspace(card)) ?? null;
+      } catch {
+        filesWorkspaceId = null;
+      }
+    }
+    out[card.uiId] = {
+      ...card,
+      ...(filesWorkspaceId ? { filesWorkspaceId } : {}),
+    };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+async function handleInboxThread(params: {
+  raw: unknown;
+  respond: GatewayRequestHandlerOptions["respond"];
+  client: GatewayRequestHandlerOptions["client"];
+  scope: "project" | "all";
+}): Promise<void> {
+  const { raw, respond, client, scope } = params;
+  if (!isOperatorDismissCaller(client)) {
+    return respond(false, {
+      error: "operator_only",
+      message: "Only the operator or an owner-minted Arc app may read an inbox thread.",
+    });
+  }
+  const input = readParams(raw);
+  const id =
+    typeof input?.id === "string" && input.id.trim()
+      ? input.id.trim()
+      : typeof input?.requestId === "string" && input.requestId.trim()
+        ? input.requestId.trim()
+        : "";
+  if (!id) {
+    return respond(false, { error: "missing_param", message: "id is required" });
+  }
+  let projectId: string | undefined;
+  if (scope === "project") {
+    const scoped = resolveScopedProjectIdForClient(
+      client,
+      typeof input?.projectId === "string" ? input.projectId : undefined,
+    );
+    projectId = scoped.projectId;
+    if (scoped.isApp && !projectId) {
+      return respond(false, { error: "missing_param", message: "projectId is required" });
+    }
+  }
+  try {
+    const result = await getOperatorInboxThread(id);
+    if (!result.ok) {
+      return respond(false, { error: result.error });
+    }
+    if (result.request.heldUntil) {
+      return respond(false, { error: "not_found" });
+    }
+    const decorated = forTheInbox(result.request, new Map());
+    const taggedProjectId = result.request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
+    const entryProjectId =
+      decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
+        ? decorated.projectId
+        : (taggedProjectId ?? decorated.projectId ?? DEFAULT_PROJECT_ID);
+    const entryIsPretend = result.request.pretend === true;
+
+    if (scope === "all") {
+      // All-projects read never returns pretend rows.
+      if (entryIsPretend) {
+        return respond(false, { error: "not_found" });
+      }
+    } else if (projectId) {
+      const callerIsPretend = safeIsPretendProject(projectId);
+      if (entryProjectId !== projectId || callerIsPretend !== entryIsPretend) {
+        return respond(false, { error: "not_found" });
+      }
+    }
+    const projectName = safeProjectName(entryProjectId);
+    const cardsById = await resolveThreadCardsForClient(result.thread, result.request, client);
+    respond(true, {
+      ...result.thread,
+      request: {
+        ...decorated,
+        ...(entryProjectId ? { projectId: entryProjectId } : {}),
+        ...(projectName ? { projectName } : {}),
+      },
+      ...(cardsById ? { cardsById } : {}),
+    });
+  } catch (e: unknown) {
+    respond(false, {
+      error: "inbox_thread_failed",
+      message: e instanceof Error ? e.message : String(e),
+    });
+  }
+}
+
+function sanitizeDismissFrom(raw: unknown): OperatorAnswerSender | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const senderId =
+    typeof obj.senderId === "string" && obj.senderId.trim()
+      ? obj.senderId.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  const displayName =
+    typeof obj.displayName === "string" && obj.displayName.trim()
+      ? obj.displayName.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  const conversationId =
+    typeof obj.conversationId === "string" && obj.conversationId.trim()
+      ? obj.conversationId.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  if (!senderId && !displayName && !conversationId) {
+    return undefined;
+  }
+  return {
+    ...(senderId ? { senderId } : {}),
+    ...(displayName ? { displayName } : {}),
+    ...(conversationId ? { conversationId } : {}),
+  };
+}
 
 /** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
-function readRequestCursor(value: unknown): OperatorRequestCursor | undefined | null {
+function readRequestCursor(value: unknown): (OperatorRequestCursor & { updatedAt?: string }) | undefined | null {
   if (value === undefined) {
     return undefined;
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return null;
   }
-  const { createdAt, id } = value as Record<string, unknown>;
-  return typeof createdAt === "string" && createdAt && typeof id === "string" && id ? { createdAt, id } : null;
+  const { createdAt, updatedAt, id } = value as Record<string, unknown>;
+  const ts =
+    typeof updatedAt === "string" && updatedAt
+      ? updatedAt
+      : typeof createdAt === "string" && createdAt
+        ? createdAt
+        : "";
+  if (!ts || typeof id !== "string" || !id) {
+    return null;
+  }
+  return {
+    createdAt: typeof createdAt === "string" && createdAt ? createdAt : ts,
+    ...(typeof updatedAt === "string" && updatedAt ? { updatedAt } : {}),
+    id,
+  };
 }
 
 function withProjectId<
@@ -116,18 +489,98 @@ function withProjectId<
   };
 }
 
+function buildOptionDetails(request: OperatorRequest): InboxEntryOption[] | undefined {
+  if (!request.options || request.options.length === 0) {
+    return undefined;
+  }
+  if (!request.optionEffects && !request.optionFromCard && !request.optionMeta) {
+    return undefined;
+  }
+  return request.options.map((label) => {
+    const meta = request.optionMeta?.[label];
+    return {
+      label,
+      ...(request.optionEffects?.[label] ? { effect: request.optionEffects[label] } : {}),
+      ...(meta?.icon ? { icon: meta.icon } : {}),
+      ...(meta?.colour ? { colour: meta.colour } : {}),
+      ...(request.optionFromCard?.[label] ? { fromCard: request.optionFromCard[label] } : {}),
+    };
+  });
+}
+
+function workspaceBelongsToProject(workspaceId: string, projectId: string): boolean {
+  try {
+    const project = getProject(projectId);
+    if (!project) {
+      return false;
+    }
+    if (project.defaultWorkspaceId === workspaceId) {
+      return true;
+    }
+    return getProjectLink(projectId, "workspace", workspaceId) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * A request as the inbox reads it: its canonical `inboxKind`, its project, and
+ * A request as the inbox reads it: its canonical `inboxKind`, its project,
  * `explainable: true` when "Explain more" can reach a chat (`operatorRequestExplainable`),
- * worked out here on every read and never stored.
+ * `conversationState` when an operator reply turn has been sent, and structured
+ * `optionDetails` when options carry effects or lifted card origins.
  */
+/**
+ * The asking agent's own name, as the entry's header names it (`inspectReplyTarget` in `inbox-reply-bridge.ts`), so a
+ * list row and its entry agree; the id when the agent has no name or the read fails. A list reads each agent once.
+ */
+function inboxAgentName(agentId: string, names: Map<string, string>): string {
+  const cached = names.get(agentId);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let name = agentId;
+  try {
+    name = resolveOwnAgentName(loadConfig(), agentId) ?? agentId;
+  } catch {
+    name = agentId;
+  }
+  names.set(agentId, name);
+  return name;
+}
+
+/**
+ * An agent's request carries its agent's name on `source.agentName`, so the Inbox list names the agent, not the chat.
+ * Only for the callers the entry's header answers (`isOperatorDismissCaller`, as `operator.inboxThread`): they pass a
+ * name map, and every other caller passes none and gets the row as stored.
+ */
+function withAgentName<T extends { source: OperatorRequestSource }>(request: T, names?: Map<string, string>): T {
+  const { source } = request;
+  if (!names || source.kind !== "agent" || typeof source.agentId !== "string" || !source.agentId.trim()) {
+    return request;
+  }
+  return { ...request, source: { ...source, agentName: inboxAgentName(source.agentId.trim(), names) } };
+}
+
 function forTheInbox(
   request: OperatorRequest,
-): OperatorRequest & { inboxKind: InboxItemKind; projectId?: string; explainable?: true } {
+  names?: Map<string, string>,
+): OperatorRequest & {
+  inboxKind: InboxItemKind;
+  unread: boolean;
+  projectId?: string;
+  explainable?: true;
+  conversationState?: InboxConversationState;
+  optionDetails?: InboxEntryOption[];
+} {
+  const conversationState = computeOperatorConversationState(request);
+  const optionDetails = buildOptionDetails(request);
   return {
-    ...withProjectId(request),
+    ...withAgentName(withProjectId(request), names),
+    unread: request.unread === true,
     inboxKind: classifyInboxItem(request),
     ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
+    ...(conversationState ? { conversationState } : {}),
+    ...(optionDetails ? { optionDetails } : {}),
   };
 }
 
@@ -249,16 +702,32 @@ export const operatorHandlers: GatewayRequestHandlers = {
 
   "operator.respondToRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
+    let revision: number | undefined;
+    if (params?.revision !== undefined) {
+      if (typeof params.revision !== "number" || !Number.isInteger(params.revision) || params.revision < 1) {
+        return respond(false, {
+          ok: false,
+          sourceHandled: false,
+          error: "invalid_revision",
+          message: "revision must be a positive integer.",
+        });
+      }
+      revision = params.revision;
+    }
     try {
       const result = await respondToOperatorRequest({
         requestId: params?.requestId,
         token: params?.token,
         answer: String(params?.answer ?? ""),
+        ...(revision !== undefined ? { revision } : {}),
         ...resolveAnswerer(client, params),
         // The operator's own answer carries the operator's origin into the asking chat; read from the connection only.
         ...operatorAnswerOrigin(client),
       });
-      respond(result.ok, result);
+      respond(result.ok, {
+        ...result,
+        ...(result.request ? { request: forTheInbox(result.request) } : {}),
+      });
     } catch (e: any) {
       respond(false, { error: "respond_failed", message: e?.message ?? String(e) });
     }
@@ -291,6 +760,153 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
+  "operator.dismissRequest": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may dismiss an inbox entry.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    if (params?.undoWindowMs !== undefined && typeof params.undoWindowMs !== "number") {
+      return respond(false, {
+        error: "invalid_undo_window",
+        message: "undoWindowMs must be a number between 0 and 30000.",
+      });
+    }
+    const reason = typeof params?.reason === "string" ? params.reason.trim().slice(0, 500) : undefined;
+    const sanitizedVia =
+      typeof params?.via === "string" && params.via.trim()
+        ? params.via.trim().slice(0, MAX_DISMISS_VIA_CHARS)
+        : "in-app";
+    const sanitizedFrom = sanitizeDismissFrom(params?.from);
+    try {
+      const result = await dismissOperatorRequest({
+        requestId,
+        ...resolveAnswerer(client, { via: sanitizedVia, from: sanitizedFrom }),
+        ...operatorDismissOrigin(client),
+        ...(reason ? { reason } : {}),
+        ...(typeof params?.undoWindowMs === "number" ? { undoWindowMs: params.undoWindowMs } : {}),
+      });
+      respond(result.ok, result.ok && result.request ? { ok: true, request: forTheInbox(result.request) } : result);
+    } catch (e: unknown) {
+      respond(false, {
+        error: "dismiss_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
+  "operator.undoDismiss": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may undo a dismissal.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    try {
+      const result = await undoDismissOperatorRequest({ requestId });
+      respond(
+        result.ok,
+        result.ok && result.request
+          ? { ok: true, request: forTheInbox(result.request) }
+          : {
+              ...result,
+              ...(result.request ? { request: forTheInbox(result.request) } : {}),
+            },
+      );
+    } catch (e: unknown) {
+      respond(false, {
+        error: "undo_dismiss_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
+  // In-entry conversational reply: queues a follow-up turn (never a steer) to
+  // the entry's same-agent reply target without settling the entry. Operator
+  // and this installation's owner-minted Arc apps only (`isOperatorDismissCaller`).
+  "operator.replyToRequest": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may reply to an inbox entry.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    const message = typeof params?.message === "string" ? params.message : "";
+    const attachmentsCheck = validateReplyAttachments(params?.attachments);
+    if (!attachmentsCheck.ok) {
+      return respond(false, { error: attachmentsCheck.error, message: attachmentsCheck.message });
+    }
+    const attachments = attachmentsCheck.attachments;
+    if (!message.trim() && (!attachments || attachments.length === 0)) {
+      return respond(false, { error: "missing_param", message: "message or attachments is required" });
+    }
+    const attachmentScope = assertReplyAttachmentsAllowedForClient(client, attachments, workspaceBelongsToProject);
+    if (!attachmentScope.ok) {
+      return respond(false, {
+        error: attachmentScope.error,
+        message: attachmentScope.message,
+      });
+    }
+    const sanitizedVia =
+      typeof params?.via === "string" && params.via.trim()
+        ? params.via.trim().slice(0, MAX_DISMISS_VIA_CHARS)
+        : "in-app";
+    const sanitizedFrom = sanitizeDismissFrom(params?.from);
+    const idempotencyKey =
+      typeof params?.idempotencyKey === "string" && params.idempotencyKey.trim()
+        ? params.idempotencyKey.trim().slice(0, 128)
+        : undefined;
+    const origin = operatorDismissOrigin(client);
+    try {
+      const result = await replyToOperatorRequest({
+        requestId,
+        message,
+        ...(attachments ? { attachments } : {}),
+        ...resolveAnswerer(client, { via: sanitizedVia, from: sanitizedFrom }),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(origin.dismissedAsOperator ? { repliedAsOperator: true as const } : {}),
+      });
+      respond(
+        result.ok,
+        result.ok && result.request
+          ? {
+              ok: true,
+              requestId: result.requestId,
+              runId: result.runId,
+              userMessageId: result.userMessageId,
+              sessionKey: result.sessionKey,
+              replyTurnAt: result.replyTurnAt,
+              request: forTheInbox(result.request),
+            }
+          : {
+              ...result,
+              ...(result.request ? { request: forTheInbox(result.request) } : {}),
+            },
+      );
+    } catch (e: unknown) {
+      respond(false, {
+        error: "reply_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
   "operator.cancelRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     // An app's cancel is the operator's from that app, its reason the gateway's own, never what the app sent.
@@ -301,6 +917,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         reason: cancelledInApp
           ? `cancelled by the operator from the ${cancelledInApp.from.displayName} app`
           : (params?.reason ?? "cancelled_by_operator"),
+        ...resolveAnswerer(client, {}),
       });
       respond(result.ok, result);
     } catch (e: any) {
@@ -367,7 +984,8 @@ export const operatorHandlers: GatewayRequestHandlers = {
     if (params?.view !== undefined && !isInboxView(params.view)) {
       return respond(false, {
         error: "invalid_view",
-        message: "view must be one of 'bell', 'needs-you', 'org-popup', 'alerts-waiting', or 'alerts-history'.",
+        message:
+          "view must be one of 'bell', 'needs-you', 'org-popup', 'alerts-waiting', 'alerts-history', 'waiting', or 'history'.",
       });
     }
     if (params?.preset !== undefined && !isInboxListPresetId(params.preset)) {
@@ -376,6 +994,8 @@ export const operatorHandlers: GatewayRequestHandlers = {
         message: "preset must be one of 'all', 'questions', 'notices', 'flows', or 'agents'.",
       });
     }
+    const projectId =
+      typeof params?.projectId === "string" && params.projectId.trim() ? params.projectId.trim() : undefined;
     const parsedTagFilter = normalizeNotificationTagFilter(params?.tags ?? params?.tag);
     if (!parsedTagFilter.ok) {
       return respond(false, {
@@ -395,6 +1015,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         const result = queryInboxView({
           view: params.view,
           preset: params.preset,
+          ...(projectId ? { projectId } : {}),
           ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
           recipient: parsedRecipient.recipient,
           limit: typeof params?.limit === "number" ? params.limit : undefined,
@@ -402,7 +1023,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
           includeCounts: params?.includeCounts === true,
         });
         return respond(true, {
-          requests: result.requests.map(forTheInbox),
+          requests: result.requests.map((request) => forTheInbox(request)),
           hasMore: result.hasMore,
           nextCursor: result.nextCursor,
           ...(result.counts ? { counts: result.counts } : {}),
@@ -421,25 +1042,68 @@ export const operatorHandlers: GatewayRequestHandlers = {
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.
         ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
-      }).map(forTheInbox);
+      }).map((request) => forTheInbox(request));
       respond(true, { requests });
     } catch (e: any) {
       respond(false, { error: "list_failed", message: e?.message ?? String(e) });
     }
   },
 
-  // The operator read or dismissed notices in the bell (#880). They leave the
-  // bell and stay in the Alerts history.
-  "operator.markNoticesRead": async ({ params: raw, respond }) => {
+  // Project-scoped inbox list for Live arc and the operator UI: waiting or
+  // history, filtered strictly to one project via indexed `project:<id>` tag.
+  // Pretend rows appear only when querying a pretend project, never in a real
+  // project's list. Downloaded apps are refused at the app method fence.
+  "operator.inboxList": async ({ params: raw, respond, client }) => {
+    await handleInboxList({ raw, respond, client, scope: "project" });
+  },
+
+  // Instance-wide all-projects inbox list for the operator UI and this
+  // installation's own apps (outside pretend projects). Returns every project's
+  // rows with `projectId` and `projectName`, and never returns pretend rows.
+  // Downloaded apps and pretend-project apps are refused by the existing fences.
+  "operator.inboxListAll": async ({ params: raw, respond, client }) => {
+    await handleInboxList({ raw, respond, client, scope: "all" });
+  },
+
+  // Project-scoped thread read for an inbox entry: returns only this entry's
+  // opening body, pointed operator replies, and each pointed run's filtered
+  // assistant output (text, cards, images, files; no tool steps). Read-only:
+  // never creates a session.
+  "operator.inboxThread": async ({ params: raw, respond, client }) => {
+    await handleInboxThread({ raw, respond, client, scope: "project" });
+  },
+
+  // Instance-wide all-projects thread read for Arc's own apps when the host says
+  // `allProjects: true`. Refused to downloaded apps and pretend-project apps by
+  // the existing fences; never returns pretend rows.
+  "operator.inboxThreadAll": async ({ params: raw, respond, client }) => {
+    await handleInboxThread({ raw, respond, client, scope: "all" });
+  },
+
+  // The operator read notices in the bell (#880), opened a revised inbox entry
+  // (clearing `updatedMark`), or marked a waiting entry unread (`unread: true`).
+  // Operator-only caller gate (same as dismiss).
+  "operator.markNoticesRead": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may mark inbox entries read.",
+      });
+    }
     const params = readParams(raw);
+    if (params?.unread !== undefined && typeof params.unread !== "boolean") {
+      return respond(false, { error: "invalid_params", message: "unread must be a boolean" });
+    }
     const requestIds = Array.isArray(params?.requestIds)
-      ? params.requestIds.filter((id: unknown): id is string => typeof id === "string")
-      : [];
+      ? params.requestIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+      : typeof params?.requestId === "string" && params.requestId.trim()
+        ? [params.requestId.trim()]
+        : [];
     if (requestIds.length === 0) {
       return respond(false, { error: "missing_param", message: "requestIds is required" });
     }
     try {
-      respond(true, markOperatorNoticesRead(requestIds));
+      respond(true, markOperatorNoticesRead(requestIds, params?.unread === true ? { unread: true } : undefined));
     } catch (e: any) {
       respond(false, { error: "mark_read_failed", message: e?.message ?? String(e) });
     }
@@ -464,10 +1128,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
   "operator.getConfig": async ({ respond }) => {
     try {
       const parsed = readOperatorChannelConfig();
+      const hold = normalizeStoredInboxHoldSettings(parsed);
       const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {
         channels: normaliseChannelTargets(parsed.channels),
         routing: parsed.routing ?? {},
+        inboxHoldMinutes: hold.inboxHoldMinutes,
+        inboxHoldMaxMinutes: hold.inboxHoldMaxMinutes,
         ...(unverifiedChannels.length > 0 ? { unverifiedChannels } : {}),
       });
     } catch (e: any) {
@@ -480,10 +1147,23 @@ export const operatorHandlers: GatewayRequestHandlers = {
   //   - a single target object (legacy shortcut; wrapped to a one-element array)
   //   - `null` to disable the channel entirely
   // Routing is merged per urgency tier.
+  // Hold timings (`inboxHoldMinutes`, `inboxHoldMaxMinutes`) are validated and
+  // merged against existing values when omitted.
   "operator.setConfig": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     try {
       const existing = readOperatorChannelConfig();
+      const existingHold = normalizeStoredInboxHoldSettings(existing);
+      const holdCheck = validateInboxHoldSettingsUpdate(
+        {
+          inboxHoldMinutes: params?.inboxHoldMinutes,
+          inboxHoldMaxMinutes: params?.inboxHoldMaxMinutes,
+        },
+        existingHold,
+      );
+      if (!holdCheck.ok) {
+        return respond(false, { error: holdCheck.error, message: holdCheck.message });
+      }
       const mergedChannels = normaliseChannelTargets(existing.channels);
 
       if (params?.channels && typeof params.channels === "object") {
@@ -508,7 +1188,12 @@ export const operatorHandlers: GatewayRequestHandlers = {
         params?.routing && typeof params.routing === "object" ? (params.routing as Record<string, unknown>) : undefined,
       );
 
-      const next = { channels: mergedChannels, routing: mergedRouting };
+      const next = {
+        channels: mergedChannels,
+        routing: mergedRouting,
+        inboxHoldMinutes: holdCheck.value.inboxHoldMinutes,
+        inboxHoldMaxMinutes: holdCheck.value.inboxHoldMaxMinutes,
+      };
       await writeOperatorChannelConfig(next, undefined, { verifiedBy: resolveConfigVerifier(client) });
       const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {

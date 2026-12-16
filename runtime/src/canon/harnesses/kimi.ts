@@ -42,6 +42,12 @@ export const KIMI_HARNESS = {
     binary: "kimi",
     binaryPaths: ["/usr/local/bin/kimi"],
     version: "2.7.2",
+    // Before 2.0.1 Kimi Code has no `api_key_env` in its provider table and drops it without a word, so Arc's provider
+    // has no key and `session/new` answers "Authentication required" before any request (0.36.1 and 2.0.0 refused,
+    // 2.0.1, 2.1.0 and 2.7.2 reached a stand-in endpoint with the key; local check, 16 Dec 2026). 2.10.0 and later
+    // need Node 24.15.
+    minVersion: "2.0.1",
+    node: "22.19.0",
   },
   acp: { command: "kimi acp", process: "per-session", verifiedWith: "Kimi Code 2.7.2" },
   home: ".kimi-code",

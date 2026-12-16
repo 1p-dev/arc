@@ -6,7 +6,6 @@
     <title>Live arc</title>
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="pulse.css" />
-    <link rel="stylesheet" href="lanes.css" />
     <!-- The org chart Arc ships to apps (the runtime serves __ui/ in any app folder), and each page's own look. -->
     <link rel="stylesheet" href="__ui/org-chart.css" />
     <link rel="stylesheet" href="pages.css" />
@@ -29,15 +28,16 @@
     <!-- After the SDK the runtime puts in the head: deferred scripts run in document order, once parsing ends. -->
     <script src="dom.js" defer></script>
     <script src="model.js" defer></script>
-    <script src="timeline.js" defer></script>
     <script src="reads.js" defer></script>
-    <script src="popover.js" defer></script>
     <!-- A question's words and its buttons, read by the shipped readers on PlayerOneUI (__ui/org-chart.js) when they load. -->
     <script src="question.js" defer></script>
     <script src="needs.js" defer></script>
     <script src="lanes.js" defer></script>
     <script src="lists.js" defer></script>
-    <script src="layout.js" defer></script>
+    <!-- Inbox tab (tab 0, project-scoped over operator.inboxList / inboxListAll, plus full entry view). -->
+    <script src="inbox-model.js" defer></script>
+    <script src="inbox.js" defer></script>
+    <script src="inbox-entry.js" defer></script>
     <!-- Each page beside Now sets its global (app.js, PAGES); one that is not loaded has no tab. -->
     <script src="__ui/org-chart.js" defer></script>
     <script src="org-tree.js" defer></script>
@@ -45,8 +45,6 @@
     <script src="activity-model.js" defer></script>
     <script src="activity-rows.js" defer></script>
     <script src="activity.js" defer></script>
-    <script src="chats-model.js" defer></script>
-    <script src="chats.js" defer></script>
     <!-- Tasks and Decisions: the pure model first, then the read, the rows they share, and each page. -->
     <script src="records-model.js" defer></script>
     <script src="records-read.js" defer></script>

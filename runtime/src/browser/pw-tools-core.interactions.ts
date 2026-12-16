@@ -13,12 +13,8 @@ import {
 import { friendlyError } from "./pw-tools-core.friendly-error.js";
 import { normalizeTimeoutMs, requireRef, requireRefOrSelector, toAIFriendlyError } from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
-import {
-  ensureStickySecretFieldTrackerOnPage,
-  markSecretFieldIfApplicableInPage,
-  scrubTypedText,
-  SECRET_AUTOCOMPLETE_TOKENS,
-} from "./secret-fields.js";
+import { ensureStickySecretFieldTracker, evaluateLocatorInIsolatedWorld } from "./secret-fields.isolated.js";
+import { markSecretFieldIfApplicableInPage, scrubTypedText, SECRET_AUTOCOMPLETE_TOKENS } from "./secret-fields.js";
 import { DEFAULT_BROWSER_ACTION_TIMEOUT_MS, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
 type TargetOpts = {
@@ -88,7 +84,7 @@ export async function clickViaPlaywright(opts: {
 }): Promise<void> {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
   const page = await getRestoredPageForTarget(opts);
-  await ensureStickySecretFieldTrackerOnPage(page);
+  await ensureStickySecretFieldTracker(page);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
@@ -223,23 +219,31 @@ export async function typeViaPlaywright(opts: {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
   const text = opts.text ?? "";
   const page = await getRestoredPageForTarget(opts);
-  await ensureStickySecretFieldTrackerOnPage(page);
+  await ensureStickySecretFieldTracker(page);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
   const markTokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
   const tryMarkSecretField = async (pin: boolean): Promise<boolean | null> => {
+    const markTimeout = Math.min(timeout, 500);
+    const markArg = pin ? { tokens: markTokens, pin: true } : markTokens;
+    const isolated = await evaluateLocatorInIsolatedWorld({
+      page,
+      locator,
+      fn: markSecretFieldIfApplicableInPage,
+      arg: markArg,
+      timeoutMs: markTimeout,
+    });
+    if (isolated.usedIsolatedWorld) {
+      return isolated.ok ? isolated.value : null;
+    }
     if (typeof locator.evaluate !== "function") {
       return false;
     }
     try {
-      return await locator.evaluate(
-        markSecretFieldIfApplicableInPage,
-        pin ? { tokens: markTokens, pin: true } : markTokens,
-        {
-          timeout: Math.min(timeout, 500),
-        },
-      );
+      return await locator.evaluate(markSecretFieldIfApplicableInPage, markArg, {
+        timeout: markTimeout,
+      });
     } catch {
       return null;
     }
@@ -274,7 +278,7 @@ export async function fillFormViaPlaywright(opts: {
   timeoutMs?: number;
 }): Promise<void> {
   const page = await getRestoredPageForTarget(opts);
-  await ensureStickySecretFieldTrackerOnPage(page);
+  await ensureStickySecretFieldTracker(page);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
   const markTokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
   for (const field of opts.fields) {
@@ -301,17 +305,25 @@ export async function fillFormViaPlaywright(opts: {
       continue;
     }
     const tryMarkSecretField = async (pin: boolean): Promise<boolean | null> => {
+      const markTimeout = Math.min(timeout, 500);
+      const markArg = pin ? { tokens: markTokens, pin: true } : markTokens;
+      const isolated = await evaluateLocatorInIsolatedWorld({
+        page,
+        locator,
+        fn: markSecretFieldIfApplicableInPage,
+        arg: markArg,
+        timeoutMs: markTimeout,
+      });
+      if (isolated.usedIsolatedWorld) {
+        return isolated.ok ? isolated.value : null;
+      }
       if (typeof locator.evaluate !== "function") {
         return false;
       }
       try {
-        return await locator.evaluate(
-          markSecretFieldIfApplicableInPage,
-          pin ? { tokens: markTokens, pin: true } : markTokens,
-          {
-            timeout: Math.min(timeout, 500),
-          },
-        );
+        return await locator.evaluate(markSecretFieldIfApplicableInPage, markArg, {
+          timeout: markTimeout,
+        });
       } catch {
         return null;
       }
@@ -550,6 +562,8 @@ export async function takeScreenshotViaPlaywright(opts: {
   targetId?: string;
   ref?: string;
   element?: string;
+  /** The iframe (CSS selector) to look for `element` in; a ref already carries its frame. */
+  frame?: string;
   fullPage?: boolean;
   type?: "png" | "jpeg";
 }): Promise<{ buffer: Buffer }> {
@@ -578,7 +592,8 @@ export async function takeScreenshotViaPlaywright(opts: {
     if (opts.fullPage) {
       throw new Error("fullPage is not supported for element screenshots");
     }
-    const locator = page.locator(opts.element).first();
+    const scope = opts.frame ? page.frameLocator(opts.frame) : page;
+    const locator = scope.locator(opts.element).first();
     const buffer = await withRendererDiagnosis({
       page,
       step: "screenshot",
@@ -762,21 +777,12 @@ export async function setInputFilesViaPlaywright(opts: {
   }
   const resolvedPaths = uploadPathsResult.paths;
 
+  // setInputFiles fires the input's `input` and `change` itself. Firing them again
+  // made a page that keeps `value` add the files twice.
   try {
     await locator.setInputFiles(resolvedPaths);
   } catch (err) {
     throw toAIFriendlyError(err, inputRef || element);
-  }
-  try {
-    const handle = await locator.elementHandle();
-    if (handle) {
-      await handle.evaluate((el) => {
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    }
-  } catch {
-    // Best-effort for sites that don't react to setInputFiles alone.
   }
 }
 

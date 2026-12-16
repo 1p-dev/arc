@@ -368,6 +368,11 @@
     "files": [],
     "strings": [],
     "patterns": [],
-    "fingerprints": []
+    "fingerprints": [
+      {
+        "fingerprint": "7cd80658ceaa",
+        "reason": "Generated SDK baseline: line moves of an unchanged record (MEMORY_SPACE_BASELINE_LOCK_PATHS) trip stale-engram-path; narrow allow until the scanner matches content."
+      }
+    ]
   }
 }

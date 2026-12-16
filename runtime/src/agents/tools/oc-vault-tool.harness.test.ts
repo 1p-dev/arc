@@ -86,18 +86,24 @@ describe("the Vault a harness holds", () => {
     }
   });
 
-  it.each(["generate", "share", "access_request", "grant_revoke", "read", "release", "access_request_status"])(
-    "refuses %s, and asks the Vault nothing",
-    async (action) => {
-      const tool = createOcVaultTool(harnessContext);
-      const result = await tool?.execute("call-1", {
-        action,
-        ref: { source: "vault", provider: "player-one", id: "item-1" },
-      });
-      expect(textOf(result)).toContain("not_for_a_harness");
-      expect(vault.calls).toEqual([]);
-    },
-  );
+  it.each([
+    "generate",
+    "share",
+    "access_request",
+    "grant_revoke",
+    "read",
+    "release",
+    "access_request_status",
+    "delete",
+  ])("refuses %s, and asks the Vault nothing", async (action) => {
+    const tool = createOcVaultTool(harnessContext);
+    const result = await tool?.execute("call-1", {
+      action,
+      ref: { source: "vault", provider: "player-one", id: "item-1" },
+    });
+    expect(textOf(result)).toContain("not_for_a_harness");
+    expect(vault.calls).toEqual([]);
+  });
 
   it("searches as the harness", async () => {
     const tool = createOcVaultTool(harnessContext);

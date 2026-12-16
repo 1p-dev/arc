@@ -49,12 +49,55 @@ function computer(looks: Step[], agy: (launch: AcpLaunch) => Step) {
   return { transport, launches };
 }
 
-function runtimeOn(transport: AcpTransport) {
+/** Sidekick on Windows: where node is, the agent's folder, and agy.exe where Google's installer puts it; agy stops. */
+function windowsComputer() {
+  const launches: AcpLaunch[] = [];
+  const answerTo = (launch: AcpLaunch) =>
+    launch.command.endsWith("where.exe")
+      ? "C:\\Program Files\\nodejs\\node.exe\r\n"
+      : launch.args.some((arg) => arg.includes("%LOCALAPPDATA%"))
+        ? "C:\\Users\\sam\\AppData\\Local\\agy\\bin\\agy.exe"
+        : launch.command.endsWith("node.exe")
+          ? "C:\\Users\\sam\\.player-one\\agents\\agy"
+          : undefined;
+  const transport: AcpTransport = {
+    open: async (launch) => {
+      launches.push(launch);
+      const answer = answerTo(launch);
+      if (answer === undefined) {
+        throw new Error("stop here");
+      }
+      return {
+        stdin: new WritableStream<Uint8Array>(),
+        stdout: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(answer));
+            controller.close();
+          },
+        }),
+        stop: async () => {},
+        exited: Promise.resolve(0),
+      };
+    },
+  };
+  return { transport, launches };
+}
+
+function runtimeOn(transport: AcpTransport, reporting = false, platform = "linux") {
   return new ArcHarnessRuntime({
     definitionOf: (agent) => (agent === "antigravity" ? ANTIGRAVITY_HARNESS : undefined),
+    // The harness's Reporting setting, off unless the operator turned it on (`gateway/harness-pool/reporting.ts`).
+    reporting: () => ({ reporting, connectors: false }),
     computer: {
       transport: () => transport,
-      facts: () => ({ connected: true, platform: "linux", displayName: COMPUTER.name, relay: true }),
+      facts: () => ({
+        connected: true,
+        platform,
+        displayName: COMPUTER.name,
+        relay: true,
+        // A Windows computer's bridged harness needs a recent relay build.
+        ...(platform === "windows" ? { sidekickVersion: "9.9.9" } : {}),
+      }),
       publicEndpoints: () => undefined,
     },
   });
@@ -86,6 +129,79 @@ describe("Antigravity CLI started on the computer by the path Arc found", () => 
       ["/home/sam/.local/bin/agy", "acp", "--disable-telemetry"],
     ]);
     expect(launches.filter((launch) => launch.command === COMPUTER_CLI_SHELL)).toHaveLength(1);
+  });
+
+  it("turns its reports to Google off with its own flag unless the operator turned Reporting on", async () => {
+    const started = async (reporting: boolean) => {
+      const { transport, launches } = computer([{ answer: "/home/sam/.local/bin/agy" }], () => new Error("stop here"));
+      const runtime = runtimeOn(transport, reporting);
+      const handle = await runtime.ensureSession({
+        sessionKey: `agent:agy:acp:${reporting}`,
+        agent: "antigravity",
+        mode: "persistent",
+        computer: COMPUTER,
+      });
+      await expect(runtime.open(handle)).rejects.toThrow(/stop here/u);
+      resetComputerCliForTests();
+      return launches
+        .filter((launch) => launch.command !== "node" && launch.command !== COMPUTER_CLI_SHELL)
+        .map((launch) => [launch.command, ...launch.args]);
+    };
+    expect(await started(false)).toEqual([["/home/sam/.local/bin/agy", "acp", "--disable-telemetry"]]);
+    expect(await started(true)).toEqual([["/home/sam/.local/bin/agy", "acp"]]);
+  });
+
+  it("does the same on a Windows computer, after agy.exe's own arguments", async () => {
+    const started = async (reporting: boolean) => {
+      const { transport, launches } = windowsComputer();
+      const runtime = runtimeOn(transport, reporting, "windows");
+      const handle = await runtime.ensureSession({
+        sessionKey: `agent:agy:acp:win-${reporting}`,
+        agent: "antigravity",
+        mode: "persistent",
+        computer: COMPUTER,
+      });
+      await expect(runtime.open(handle)).rejects.toThrow(/stop here/u);
+      resetComputerCliForTests();
+      return launches.filter((launch) => launch.command.endsWith("agy.exe")).map((launch) => launch.args);
+    };
+    expect(await started(false)).toEqual([["acp", "--disable-telemetry"]]);
+    expect(await started(true)).toEqual([["acp"]]);
+  });
+
+  it("starts agy acp with its own updater off, on a Windows computer and on Linux", async () => {
+    // agy's updater moves it off the pinned version and, on Windows, opened a console window of its own (16 Dec 2026).
+    const win = windowsComputer();
+    const onWindows = runtimeOn(win.transport, false, "windows");
+    await expect(
+      onWindows.open(
+        await onWindows.ensureSession({
+          sessionKey: "agent:agy:acp:w",
+          agent: "antigravity",
+          mode: "persistent",
+          computer: COMPUTER,
+        }),
+      ),
+    ).rejects.toThrow(/stop here/u);
+    resetComputerCliForTests();
+    const linux = computer([{ answer: "/home/sam/.local/bin/agy" }], () => new Error("stop here"));
+    const onLinux = runtimeOn(linux.transport);
+    await expect(
+      onLinux.open(
+        await onLinux.ensureSession({
+          sessionKey: "agent:agy:acp:l",
+          agent: "antigravity",
+          mode: "persistent",
+          computer: COMPUTER,
+        }),
+      ),
+    ).rejects.toThrow(/stop here/u);
+    const agyWin = win.launches.filter((launch) => launch.command.endsWith("agy.exe"));
+    const agyLinux = linux.launches.filter((launch) => launch.command === "/home/sam/.local/bin/agy");
+    expect(agyWin).toHaveLength(1);
+    expect(agyLinux).toHaveLength(1);
+    expect(agyWin[0]?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("1");
+    expect(agyLinux[0]?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("1");
   });
 
   it("looks again once when the path no longer starts, and starts it by the new path", async () => {

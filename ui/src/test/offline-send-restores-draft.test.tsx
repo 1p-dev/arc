@@ -40,7 +40,7 @@ vi.mock("@/hooks/useChatSync", () => ({ useChatSync: () => ({
   hasMoreOlder: false, loadOlder: vi.fn().mockResolvedValue(false), sendMessage: state.sendMessage,
   enqueueSessionSettingsChange: vi.fn(), removeQueuedMessage: vi.fn(), updateQueuedMessage: vi.fn(),
   moveQueuedMessage: vi.fn(), clearQueuedMessages: vi.fn(), editingQueuedId: null,
-  startEditingQueued: vi.fn(), stopEditingQueued: vi.fn(), sendNowFromQueue: vi.fn(),
+  startEditingQueued: vi.fn(), stopEditingQueued: vi.fn(),
   pauseQueue: vi.fn(), resumeQueue: vi.fn(), cancelRun: vi.fn(),
 }) }));
 vi.mock("@/lib/message-converter", () => ({ convertToThreadMessages: () => [] }));
@@ -68,6 +68,7 @@ vi.mock("@/monitors/projects", () => ({ DEFAULT_PROJECT_ID: "default", stampSess
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => state.agents }));
 
 import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { SendPreAcceptError } from "@/lib/server-composer-queue";
 
 beforeEach(() => { vi.clearAllMocks(); state.runtimeOptions = null; state.setTextCalls = [];
   state.addAttachmentCalls = []; state.toastErrors = []; state.chatStartedRef = { current: false };
@@ -110,6 +111,38 @@ describe("a send that fails offline keeps the message", () => {
     expect(state.toastErrors[0]).not.toBe("Failed to fetch");
     expect(state.toastErrors[0]).toMatch(/connection dropped/i);
     expect(state.toastErrors[0]).toMatch(/draft/i);
+  });
+
+  it("restores text and attachments without a duplicate upload toast when sendMessage rejects with SendPreAcceptError", async () => {
+    const store = await import("@/lib/chat-attachment-store");
+    vi.mocked(store.uploadChatAttachment).mockResolvedValueOnce({
+      workspaceId: "ws-main",
+      path: "attachments/2026/dec/14/report.pdf",
+      fileName: "report.pdf",
+      mimeType: "application/pdf",
+      size: 4,
+    } as never);
+    state.sendMessage.mockRejectedValueOnce(new SendPreAcceptError("Not connected."));
+
+    render(<AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:pre-accept"><div /></AgentRuntimeProvider>);
+    await waitFor(() => expect(state.runtimeOptions?.onNew).toBeTypeOf("function"));
+    const pdf = new File(["%PDF"], "report.pdf", { type: "application/pdf" });
+    let threw: unknown = null;
+    await act(async () => {
+      try {
+        await state.runtimeOptions?.onNew?.({
+          content: [{ type: "text", text: "send when connected" }],
+          attachments: [{ file: pdf, name: "report.pdf", contentType: "application/pdf" }],
+        });
+      } catch (e) { threw = e; }
+    });
+
+    expect(threw).toBeInstanceOf(SendPreAcceptError);
+    expect(state.setTextCalls).toContain("send when connected");
+    expect(state.addAttachmentCalls).toHaveLength(1);
+    expect((state.addAttachmentCalls[0] as File).name).toBe("report.pdf");
+    // useChatSync already toasted the pre-accept failure; AgentRuntimeProvider must not show a second upload toast.
+    expect(state.toastErrors).toEqual([]);
   });
 });
 

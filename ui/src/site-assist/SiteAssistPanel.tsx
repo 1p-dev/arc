@@ -30,7 +30,7 @@ import { loadSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { assignInitialSessionProject } from "@/monitors/projects";
 import { ensureSidebarChatInDefaultProject } from "./sidebarChatProject";
 import type { ToolEventInfo } from "@/hooks/useChatSync";
-import { isSafeUiPath } from "@/lib/safe-ui-path";
+import { safeAppPath } from "@/lib/safe-app-path";
 import { useAgentList } from "@/monitors/hooks";
 import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
@@ -215,15 +215,16 @@ export default function SiteAssistPanel() {
 
   // page.navigate (via the panel_command tool) moves the page the panel sits
   // beside. Consent is enforced agent-side -- the tool description only
-  // permits it on an explicit operator ask; the path check mirrors the
-  // plugin-side validator. Other panel commands need the right-panel
+  // permits it on an explicit operator ask; the path must be one of this
+  // app's own as the browser resolves it (safeAppPath). Other panel commands need the right-panel
   // workspace, which does not exist in this squeezed context.
   const handleToolComplete = useCallback(
     (info: ToolEventInfo) => {
       if (info.isError || info.toolName !== "panel_command") return;
       if (info.args?.command !== "page.navigate") return;
       const path = info.args?.path;
-      if (isSafeUiPath(path)) navigate(path);
+      const target = safeAppPath(path);
+      if (target) navigate(target);
     },
     [navigate],
   );

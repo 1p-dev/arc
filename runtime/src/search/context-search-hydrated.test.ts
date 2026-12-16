@@ -488,6 +488,24 @@ describe("when a group's judge fails", () => {
     expect(classifyContextSearchCall({ ...PARAMS, raw: true })).toEqual({ mode: "raw" });
   });
 
+  it("when every group fails on credits, returns nothing returned with plain-words cause (D-594d31b8a648)", async () => {
+    const h = harness();
+    h.deps.judgeGroup = async () => ({
+      ok: false,
+      reason: "the decision model's account is out of credits",
+      latencyMs: 200,
+    });
+    const out = await search(h);
+    expect(out).toBe(
+      [
+        "context_search: judging failed (skills: the decision model's account is out of credits; tools: the decision model's account is out of credits; memory: the decision model's account is out of credits; text: the decision model's account is out of credits). Nothing returned.",
+        RAW_RETRY_AFTER_FAILURE_LINE,
+      ].join("\n"),
+    );
+    expect(out).not.toContain(SKILL_BODY);
+    expect(h.state.attached).toEqual([]);
+  });
+
   it("when no ranker is available, returns nothing and offers raw: true for a searchable request", async () => {
     const h = harness();
     h.deps.chooseRanker = () => null;

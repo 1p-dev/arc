@@ -1,7 +1,28 @@
-import { normaliseOperatorOptions, recommendationTooLong, resolveOperatorChoiceAnswer } from "./choices.js";
+import { extractNotificationKindFromTags, parseFreeFormNotificationTags } from "../../notifications/index.js";
+import { getPrimaryOperatorLastAt } from "../../sidebar/operator-participation.js";
+import {
+  mergeLiftedCardChoicesIntoOptions,
+  resolveAndLiftBodyCards,
+  type InboxBodyCardSnapshot,
+} from "./card-lifting.js";
+import {
+  normaliseOperatorOptionsWithEffects,
+  recommendationTooLong,
+  resolveOperatorChoiceAnswer,
+  type OperatorOptionInput,
+  type OperatorOptionMeta,
+} from "./choices.js";
+import {
+  validateInboxEntryFields,
+  type InboxEntryBody,
+  type InboxEntryPriority,
+  type InboxOptionFromCard,
+} from "./entry-fields.js";
+import { currentTurnCarriesOperatorAuthority, type HeldAnswerOwnerContext } from "./operator-turn-authority.js";
 import { asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   cancelOperatorRequest,
+  closeOperatorRequest,
   getOperatorRequest,
   listOperatorRequestDeliveries,
   listOperatorRequests,
@@ -11,7 +32,12 @@ import {
   updateOperatorQuestionText,
   type OperatorRequest,
 } from "./registry.js";
-import { operatorRequestSourceChat } from "./request-entries.js";
+import {
+  getInboxBodyCard,
+  isAllowedInboxReplyTo,
+  isSameAgentSessionKey,
+  operatorRequestSourceChat,
+} from "./request-entries.js";
 
 /**
  * A chat manages the questions it asked the operator: list them, change one,
@@ -47,15 +73,39 @@ export type OwnQuestionFailure = {
   message?: string;
   answer?: string;
   answeredVia?: string;
+  outcome?: string;
 };
 
 export type OwnQuestionResult<T extends object = object> = ({ ok: true } & T) | OwnQuestionFailure;
+
+/** True when `caller` is either the chat that created the entry or its `replyTo` target (exact trimmed match). */
+export function ownsInboxEntry(request: Pick<OperatorRequest, "source" | "replyTo">, sessionKey: string): boolean {
+  const caller = sessionKey.trim();
+  if (!caller) {
+    return false;
+  }
+  return operatorRequestSourceChat(request.source) === caller || request.replyTo?.trim() === caller;
+}
+
+function isInfoEntry(request: Pick<OperatorRequest, "tags">): boolean {
+  return extractNotificationKindFromTags(request.tags) === "info";
+}
 
 /** This chat's question with this id, whatever its status; nothing for any other request. */
 export function getOwnQuestion(requestId: string, sessionKey: string): OperatorRequest | undefined {
   const caller = sessionKey.trim();
   const request = requestId.trim() ? getOperatorRequest(requestId.trim()) : null;
-  if (!caller || !request || !asksForAnswer(request) || operatorRequestSourceChat(request.source) !== caller) {
+  if (!caller || !request || !asksForAnswer(request) || !ownsInboxEntry(request, caller)) {
+    return undefined;
+  }
+  return request;
+}
+
+/** This chat's question or `kind:info` entry with this id; nothing for any other request. */
+export function getOwnEntry(requestId: string, sessionKey: string): OperatorRequest | undefined {
+  const caller = sessionKey.trim();
+  const request = requestId.trim() ? getOperatorRequest(requestId.trim()) : null;
+  if (!caller || !request || !(asksForAnswer(request) || isInfoEntry(request)) || !ownsInboxEntry(request, caller)) {
     return undefined;
   }
   return request;
@@ -70,19 +120,20 @@ export function closedFailure(request: OperatorRequest): OwnQuestionFailure | un
     ok: false,
     error: `already_${request.status}`,
     ...(request.status === "answered" ? { answer: request.answer, answeredVia: request.answeredVia } : {}),
+    ...(request.status === "closed" && request.outcome ? { outcome: request.outcome } : {}),
   };
 }
 
 export const NOT_FOUND: OwnQuestionFailure = { ok: false, error: "not_found" };
 
-/** The questions this chat asked that still wait for the operator, newest first. */
+/** The questions this chat owns (asked by it or routed to it via `replyTo`) that still wait for the operator, newest first. */
 export function listOwnQuestions(sessionKey: string): OperatorRequest[] {
   const caller = sessionKey.trim();
   if (!caller) {
     return [];
   }
-  return listOperatorRequests({ status: "pending", limit: 500, includePretend: true }).filter(
-    (request) => asksForAnswer(request) && operatorRequestSourceChat(request.source) === caller,
+  return listOperatorRequests({ status: "pending", limit: 500, includePretend: true, includeHeld: true }).filter(
+    (request) => asksForAnswer(request) && ownsInboxEntry(request, caller),
   );
 }
 
@@ -113,7 +164,13 @@ export async function withdrawOwnQuestion(params: {
   if (closed) {
     return closed;
   }
-  const result = await cancelOperatorRequest({ requestId: request.id, reason: REASON_TEXT[params.reason] });
+  const result = await cancelOperatorRequest({
+    requestId: request.id,
+    reason: REASON_TEXT[params.reason],
+    via: "chat",
+    from: { sessionKey: params.sessionKey.trim() },
+    withdrawnBySessionKey: params.sessionKey.trim(),
+  });
   if (!result.ok) {
     return { ok: false, error: result.error ?? "not_withdrawn" };
   }
@@ -122,17 +179,66 @@ export async function withdrawOwnQuestion(params: {
 }
 
 /**
+ * Close an entry owned by this chat (a pending question or an unread info entry)
+ * with an outcome line. Delivers a `closed` turn to `replyTo` when `replyTo` is
+ * a different session; skips self-echo when closing from `replyTo` itself.
+ */
+export async function closeOwnEntry(params: {
+  requestId: string;
+  sessionKey: string;
+  outcome: string;
+}): Promise<OwnQuestionResult<{ outcome: string }>> {
+  const request = getOwnEntry(params.requestId, params.sessionKey);
+  if (!request) {
+    return NOT_FOUND;
+  }
+  if (request.status !== "pending" && !request.unread) {
+    return closedFailure(request) ?? { ok: false, error: `already_${request.status}` };
+  }
+  const outcome = params.outcome.trim();
+  if (!outcome) {
+    return { ok: false, error: "missing_outcome" };
+  }
+  const result = await closeOperatorRequest({
+    requestId: request.id,
+    outcome,
+    via: "chat",
+    from: { sessionKey: params.sessionKey.trim() },
+    closedBySessionKey: params.sessionKey.trim(),
+  });
+  if (!result.ok) {
+    const settled = result.request && result.request.status !== "pending" ? closedFailure(result.request) : undefined;
+    return settled ?? { ok: false, error: result.error ?? "not_closed" };
+  }
+  return { ok: true, outcome };
+}
+
+export type { HeldAnswerOwnerContext };
+
+const HELD_OWNER_ONLY_MESSAGE = "Only the operator's own reply in this chat can settle a held question.";
+
+/**
  * Record an answer the operator gave in the asking chat, so the question's
  * card comes off Now. The answer is the chat's report of what they said: it is
  * stored as answered on "chat", by the asking chat, so it never reads as the
  * operator's own tap or as an answer from one of their channels, and it goes
  * to no one (the asker has it). A question that was answered somewhere else
  * first stays as that answer; the failure says what it was.
+ *
+ * For a held live question (`heldUntil` set), enforces server-side that:
+ * 1. The current turn carries verified owner authority (rejecting non-owner
+ *    participants in shared chats, outside contacts, email, and unstamped turns).
+ * 2. Real operator participation is recorded for this chat in
+ *    `session_operator_last` at or after the question's `createdAt` (blocking
+ *    cron/timer turns and same-turn self-settlement).
  */
 export async function answerOwnQuestionHere(params: {
   requestId: string;
   sessionKey: string;
   answer: string;
+  ownerContext?: HeldAnswerOwnerContext;
+  /** Test seam for reading recorded operator participation in `sessionKey`. */
+  readOperatorLastAt?: (sessionKey: string) => string | null;
 }): Promise<OwnQuestionResult<{ answer: string }>> {
   const request = getOwnQuestion(params.requestId, params.sessionKey);
   if (!request) {
@@ -141,6 +247,20 @@ export async function answerOwnQuestionHere(params: {
   const closed = closedFailure(request);
   if (closed) {
     return closed;
+  }
+  if (request.heldUntil) {
+    if (!currentTurnCarriesOperatorAuthority(params.ownerContext)) {
+      return { ok: false, error: "owner_only", message: HELD_OWNER_ONLY_MESSAGE };
+    }
+    let lastAt: string | null = null;
+    try {
+      lastAt = (params.readOperatorLastAt ?? getPrimaryOperatorLastAt)(params.sessionKey);
+    } catch {
+      lastAt = null;
+    }
+    if (!lastAt || lastAt < request.createdAt) {
+      return { ok: false, error: "owner_only", message: HELD_OWNER_ONLY_MESSAGE };
+    }
   }
   const text = params.answer.trim();
   if (!text) {
@@ -164,18 +284,31 @@ export async function answerOwnQuestionHere(params: {
 }
 
 /**
- * Change what a question says, before it has reached a channel: a copy that is
- * already out cannot be edited here, so that question is replaced instead.
+ * Revise an open question in place, keeping its entry id and recording the
+ * previous wording, options, tagline and body in `revisions`. Allowed even
+ * after copies have reached channels: delivered copies are edited in place
+ * where the channel supports `canUpdate` and left as-is elsewhere.
  */
 export function updateOwnQuestion(params: {
   requestId: string;
   sessionKey: string;
   question?: string;
   context?: string;
-  options?: string[];
+  options?: OperatorOptionInput[];
   /** An empty one takes the recommendation away. */
   recommendation?: string;
-}): OwnQuestionResult {
+  tagline?: string;
+  body?: InboxEntryBody;
+  priority?: InboxEntryPriority;
+  replyTo?: string;
+  people?: string[];
+  optionEffects?: Record<string, string>;
+  tags?: readonly string[];
+  /** Test seam for `replyTo` session-tree authority checks. */
+  canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
+  /** Test seam for looking up `ui_show` body cards for choice lifting. */
+  getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
+}): OwnQuestionResult<{ revision?: number; warnings?: string[] }> {
   const request = getOwnQuestion(params.requestId, params.sessionKey);
   if (!request) {
     return NOT_FOUND;
@@ -184,9 +317,6 @@ export function updateOwnQuestion(params: {
   if (closed) {
     return closed;
   }
-  if (questionReachedAChannel(request)) {
-    return { ok: false, error: "already_sent_to_channels" };
-  }
   const question = params.question?.trim();
   if (params.question !== undefined && !question) {
     return { ok: false, error: "missing_question" };
@@ -194,15 +324,113 @@ export function updateOwnQuestion(params: {
   if (recommendationTooLong(params.recommendation)) {
     return { ok: false, error: "recommendation_too_long" };
   }
-  const options = params.options === undefined ? undefined : (normaliseOperatorOptions(params.options) ?? []);
+  let options: string[] | undefined;
+  let parsedOptionEffects: Record<string, string> | undefined;
+  let parsedOptionMeta: Record<string, OperatorOptionMeta> | undefined;
+  let optionWarnings: string[] | undefined;
+  if (params.options !== undefined) {
+    const parsed = normaliseOperatorOptionsWithEffects(params.options);
+    if (!parsed.ok) {
+      return { ok: false, error: parsed.error, message: parsed.message };
+    }
+    options = parsed.options ?? [];
+    parsedOptionEffects = parsed.optionEffects;
+    parsedOptionMeta = parsed.optionMeta;
+    optionWarnings = parsed.optionWarnings;
+  }
+  const mergedOptionEffects =
+    params.optionEffects !== undefined || parsedOptionEffects !== undefined
+      ? { ...parsedOptionEffects, ...params.optionEffects }
+      : undefined;
+  const entryCheck = validateInboxEntryFields({
+    tagline: params.tagline,
+    body: params.body,
+    priority: params.priority,
+    replyTo: params.replyTo,
+    people: params.people,
+    optionEffects: mergedOptionEffects,
+  });
+  if (!entryCheck.ok) {
+    return { ok: false, error: entryCheck.error, message: entryCheck.message };
+  }
+  let validatedTags: string[] | undefined;
+  if (params.tags !== undefined) {
+    const parsedTags = parseFreeFormNotificationTags(params.tags);
+    if (!parsedTags.ok) {
+      return { ok: false, error: "invalid_tags", message: `Invalid tags: ${parsedTags.error}` };
+    }
+    validatedTags = parsedTags.tags;
+  }
+  const fields = entryCheck.value;
+  if (fields.replyTo !== undefined) {
+    const creatingChat = operatorRequestSourceChat(request.source) ?? params.sessionKey.trim();
+    const callerChat = params.sessionKey.trim();
+    const allowedForCreator = isAllowedInboxReplyTo(creatingChat, fields.replyTo, params.canReplyToSession);
+    const allowedForCaller =
+      creatingChat === callerChat || isAllowedInboxReplyTo(callerChat, fields.replyTo, params.canReplyToSession);
+    if (!allowedForCreator || !allowedForCaller) {
+      return {
+        ok: false,
+        error: "invalid_reply_to",
+        message: "replyTo must be a session of this same agent in this chat's tree.",
+      };
+    }
+  }
+  const effectiveBody = params.body !== undefined ? fields.body : request.body;
+  let nextOptions = options;
+  let nextOptionFromCard: Record<string, InboxOptionFromCard> | null | undefined =
+    params.body !== undefined || options !== undefined ? null : undefined;
+  let nextOptionMeta: Record<string, OperatorOptionMeta> | null | undefined =
+    options !== undefined ? (parsedOptionMeta ?? null) : undefined;
+  if (params.body !== undefined || options !== undefined) {
+    const legacyReplyToAllowed =
+      request.replyTo && isSameAgentSessionKey(params.sessionKey.trim(), request.replyTo) ? [request.replyTo] : [];
+    const lifted = resolveAndLiftBodyCards({
+      body: effectiveBody,
+      allowedSessionKeys: [
+        params.sessionKey.trim(),
+        ...(operatorRequestSourceChat(request.source) ? [operatorRequestSourceChat(request.source)!] : []),
+        ...(fields.replyTo ? [fields.replyTo] : legacyReplyToAllowed),
+      ],
+      getCard: params.getBodyCard ?? getInboxBodyCard,
+    });
+    if (!lifted.ok) {
+      return { ok: false, error: lifted.error, message: lifted.message };
+    }
+    if (lifted.liftedChoices.length > 0 || options !== undefined) {
+      const merged = mergeLiftedCardChoicesIntoOptions({
+        explicitOptions: options !== undefined ? options : request.options,
+        explicitOptionMeta: options !== undefined ? parsedOptionMeta : request.optionMeta,
+        liftedChoices: lifted.liftedChoices,
+      });
+      nextOptions = merged.options ?? [];
+      nextOptionFromCard = merged.optionFromCard ?? null;
+      nextOptionMeta = merged.optionMeta ?? null;
+    }
+  }
   const result = updateOperatorQuestionText({
     requestId: request.id,
     ...(question ? { question } : {}),
     ...(params.context !== undefined ? { context: params.context.trim() || null } : {}),
-    ...(options !== undefined ? { options } : {}),
+    ...(nextOptions !== undefined ? { options: nextOptions } : {}),
     ...(params.recommendation !== undefined ? { recommendation: params.recommendation.trim() || null } : {}),
+    ...(params.tagline !== undefined ? { tagline: fields.tagline ?? null } : {}),
+    ...(params.body !== undefined ? { body: fields.body ?? null } : {}),
+    ...(params.priority !== undefined ? { priority: fields.priority ?? null } : {}),
+    ...(params.replyTo !== undefined ? { replyTo: fields.replyTo ?? null } : {}),
+    ...(params.people !== undefined ? { people: fields.people ?? null } : {}),
+    ...(mergedOptionEffects !== undefined ? { optionEffects: fields.optionEffects ?? null } : {}),
+    ...(nextOptionMeta !== undefined ? { optionMeta: nextOptionMeta } : {}),
+    ...(nextOptionFromCard !== undefined ? { optionFromCard: nextOptionFromCard } : {}),
+    ...(validatedTags !== undefined ? { tags: validatedTags } : {}),
   });
-  return result.ok ? { ok: true } : { ok: false, error: result.error ?? "not_updated" };
+  return result.ok
+    ? {
+        ok: true,
+        ...(result.revision !== undefined ? { revision: result.revision } : {}),
+        ...(optionWarnings?.length ? { warnings: optionWarnings } : {}),
+      }
+    : { ok: false, error: result.error ?? "not_updated", ...(result.message ? { message: result.message } : {}) };
 }
 
 /**

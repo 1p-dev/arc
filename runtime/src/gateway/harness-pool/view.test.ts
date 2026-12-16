@@ -3,6 +3,7 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
+import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
 import {
   recordMachineQuotaExhausted,
   recordMachineQuotaRenewed,
@@ -320,10 +321,11 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
 
     expect(view.transportMode).toBe("machine-signed-in");
     expect(view.defaultMachineId).toBe("node-pc");
-    expect(view.quotaHold).toEqual({ thresholdPercent: 10 });
+    expect(view.quotaHold).toEqual({ thresholdPercent: 3, defaultPercent: 3 });
     expect(view.machines).toEqual([
       {
         nodeId: "node-pc",
+        name: "Workstation",
         displayName: "Workstation",
         online: true,
         signedIn: true,
@@ -333,10 +335,26 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
           reason: "not_read_yet",
           groups: [],
         },
-        activeSessions: 1,
+        // Both are idle: the fresh one is no longer stale, but nothing runs it, so it is not active either.
+        activeSessions: 0,
         staleSessions: 1,
       },
     ]);
+  });
+
+  it("says when the operator chose the quota hold, beside the default the page offers to go back to", async () => {
+    const hold = async (record: HarnessPoolRecord) =>
+      (await readHarnessPoolView("antigravity", deps({ sessions: async () => [], readRecord: () => record })))
+        .quotaHold;
+    expect(await hold({ accounts: [], quotaHoldPercent: 0 })).toEqual({
+      thresholdPercent: 0,
+      defaultPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+      chosen: true,
+    });
+    expect(await hold({ accounts: [] })).toEqual({
+      thresholdPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+      defaultPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+    });
   });
 
   it("never marks a router copy served in a harness on a computer's own sign-in (Use in Arc 03 row 12)", async () => {

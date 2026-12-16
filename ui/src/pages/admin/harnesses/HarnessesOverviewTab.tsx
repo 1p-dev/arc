@@ -178,7 +178,8 @@ export function HarnessesOverviewTab({
   }
 
   const agyView = views.antigravity;
-  const agyOnlineMachines = (agyView?.machines ?? []).filter((m) => m.online).length;
+  // Machines, not sign-ins: a machine with sign-in homes has a row per home.
+  const agyOnlineMachines = new Set((agyView?.machines ?? []).filter((m) => m.online).map((m) => m.nodeId)).size;
   const agyRunningCount = (agyView?.sessions ?? []).filter(
     (s) => s.liveTurn || (s.state === "running" && !s.halted),
   ).length;
@@ -187,7 +188,7 @@ export function HarnessesOverviewTab({
   const otherIds: string[] = [];
   for (const id of endpointIds) {
     const v = views[id];
-    const hasActivity = (v?.sessions.length ?? 0) > 0 || Boolean(v?.rule);
+    const hasActivity = (v?.sessions.length ?? 0) > 0 || (v?.olderSessions?.total ?? 0) > 0 || Boolean(v?.rule);
     if (PRIMARY_ENDPOINT_IDS.has(id) || hasActivity) {
       primaryIds.push(id);
     } else {
@@ -311,7 +312,7 @@ export function HarnessesOverviewTab({
           const { reporting, connectors } = reportingSummary(view);
           const onLimit: HarnessOnLimit = view?.onLimit ?? "fallover";
           const canToggleLimit = Boolean(view?.profile && view?.rule);
-          const sessionsCount = view?.sessions.length ?? 0;
+          const sessionsCount = (view?.sessions.length ?? 0) + (view?.olderSessions?.total ?? 0);
 
           return (
             <li key={id} data-harness-overview-row={id} className="space-y-2.5 px-4 py-3.5">

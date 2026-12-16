@@ -560,7 +560,9 @@ async function screenCaptureResult(params: {
   if (payload.tookMs !== undefined) {
     recordCaptureTransfer(nodeId, { roundTripMs, tookMs: payload.tookMs, wireBytes: payload.base64.length });
   }
-  // The file keeps what the computer sent, for the person; the model sees it held to its own limits.
+  // The file keeps what the computer sent (so the agent can share it on purpose);
+  // the model sees it held to its own limits. No `details.media` is attached so
+  // working screenshots never self-attach to the person's chat.
   const filePath = screenCaptureTempPath({ ext: jpeg ? "jpg" : "png" });
   await writeScreenCapturePayloadToFile(filePath, payload.base64);
   let shown = { width: payload.width, height: payload.height };
@@ -626,7 +628,6 @@ async function screenCaptureResult(params: {
       ...(payload.targetSize ? { targetSize: payload.targetSize } : {}),
       ...(payload.pixelScale ? { pixelScale: payload.pixelScale } : {}),
       ...(payload.tookMs === undefined ? {} : { tookMs: payload.tookMs }),
-      media: { mediaUrls: [filePath] },
     },
   };
   return await sanitizeToolResultImages(result, "nodes:screen_capture", params.imageSanitization);
@@ -1460,7 +1461,7 @@ export function createNodesTool(options?: {
       'A refusal that starts "update Sidekick" means that computer\'s Sidekick is too old for the param it names: tell the user. ' +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "fs_read reads a whole file by itself up to 8 MiB (it is a page of one when given offset or maxBytes); a longer file comes back cut, saying the size and the offset to read on from. " +
-      "devices lists the paired computers and forget removes one pairing. rename names a paired computer or browser (node, name) and answers with the name it now has, which is the name its standing line and node use; a name another device already shows is refused, and an empty name gives it its own name back.",
+      "devices lists the paired computers and forget removes one pairing (deviceId as devices lists it, or node). rename names a paired computer or browser (deviceId or node, name) and answers with the name it now has, which is the name its standing line and node use; a name another device already shows is refused, and an empty name gives it its own name back.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args, signal) => {
       const params = args as Record<string, unknown>;
@@ -1629,10 +1630,11 @@ export function createNodesTool(options?: {
                 expectedHost: resolvedNode.remoteIp,
                 invalidPayloadMessage: "invalid camera.snap payload",
               });
-              // Always report the capture as text: without it a no-vision model
-              // gets an empty tool result and has no idea where the photo went.
-              // MEDIA:<path> is the platform's parseable media-marker convention
-              // (media/parse.ts), so the path also survives into delivery.
+              // Always report the capture path as text: without it a no-vision model
+              // gets an empty tool result and has no idea where the photo went. The
+              // capture stays for the agent (`details.media` is omitted and `nodes`
+              // does not self-attach); the agent includes `MEDIA:<path>` in its own
+              // reply or calls `message` when the person should see it.
               content.push({ type: "text", text: `MEDIA:${filePath}` });
               if (options?.modelHasVision && payload.base64) {
                 content.push({
@@ -1653,11 +1655,6 @@ export function createNodesTool(options?: {
               content,
               details: {
                 snaps: details,
-                media: {
-                  mediaUrls: details
-                    .map((entry) => entry.path)
-                    .filter((path): path is string => typeof path === "string"),
-                },
               },
             };
             return await sanitizeToolResultImages(result, "nodes:camera_snap", imageSanitization);

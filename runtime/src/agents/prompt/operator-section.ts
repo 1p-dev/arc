@@ -31,31 +31,135 @@
 
 import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
-import { readOperatorCardFacts, type OperatorActiveModeFact } from "../../infra/operator-card-facts.js";
+import { channelCanAnswerAsOperator } from "../../channels/operator/inbound-authority.js";
+import {
+  isOperatorChannelDirectChat,
+  readOperatorCardFacts,
+  type OperatorActiveModeFact,
+} from "../../infra/operator-card-facts.js";
 import { resolveOperatorLanguage } from "../../infra/operator-language.js";
 import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
 import { speechLanguageName } from "../../infra/speech-language.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { externalDirectChatOf } from "../../sessions/external-direct-chat.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { readSessionSharedChat } from "../../sessions/session-origin.js";
+import { getVoiceSession } from "../../voice/sessions.js";
+import { isUnconfirmedPinHoldingMetadata, readTelephonyCallMetadata } from "../../voice/telephony/entries.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { isContactsChat, isSharedChatKey } from "../tools/policy/inside-session.js";
 import { renderPromptFileBlock } from "./file-blocks.js";
 
+export type WithholdsOperatorFactsParams = {
+  agentId?: string;
+  sessionKey?: string;
+  /** Whether the turn is on a telephony phone call (`telephonyTurn`). */
+  telephonyTurn?: boolean;
+  /** Whether the turn's sender is authenticated as the operator (`senderIsOwner`). */
+  senderIsOwner?: boolean;
+};
+
+function isTelephonyCallerSessionKey(sessionKey: string): boolean {
+  const rest = parseAgentSessionKey(sessionKey.trim().toLowerCase())?.rest;
+  return Boolean(rest && (rest === "telephony" || rest.startsWith("telephony:")));
+}
+
+function isNonOperatorInboundChannelKey(sessionKey: string): boolean {
+  const rest = parseAgentSessionKey(sessionKey.trim().toLowerCase())?.rest;
+  if (!rest) {
+    return false;
+  }
+  const channelToken = rest.split(":")[0];
+  return Boolean(channelToken && !channelCanAnswerAsOperator(channelToken));
+}
+
+function isContactOrNonOperatorChannelChat(sessionKey: string): boolean {
+  if (isNonOperatorInboundChannelKey(sessionKey)) {
+    return true;
+  }
+  const chat = externalDirectChatOf(sessionKey);
+  if (!chat) {
+    return false;
+  }
+  if (!channelCanAnswerAsOperator(chat.channel)) {
+    return true;
+  }
+  if (!isContactsChat(sessionKey)) {
+    return false;
+  }
+  return !isOperatorChannelDirectChat(chat);
+}
+
+function isSharedChatForOperatorFacts(sessionKey: string): boolean {
+  if (isSharedChatKey(sessionKey)) {
+    return true;
+  }
+  try {
+    return readSessionSharedChat(sessionKey);
+  } catch {
+    return true;
+  }
+}
+
 /**
- * Does this turn get the operator's name only? True for a sandboxed agent and
- * for a chat somebody on another instance started (`resolveA2aHostedTurn`,
- * which answers "hosted" when its store will not read). The agent is the one
- * given, else the session key's.
+ * Whether `sessionKey` currently holds an unconfirmed inbound phone-PIN holding
+ * chat (`ownerNumber: true`, `ownerAuthority !== true`, `holdingTargetSessionKey`
+ * set). While true, the prompt leaves out the operator section and `MEMORY.md`.
  */
-export function withholdsOperatorFacts(params: { agentId?: string; sessionKey?: string }): boolean {
+export function isUnconfirmedPinHoldingSession(sessionKey: string | undefined): boolean {
+  const trimmed = sessionKey?.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const live = getVoiceSession({ sessionKey: trimmed });
+  return isUnconfirmedPinHoldingMetadata(live ? readTelephonyCallMetadata(live) : undefined);
+}
+
+/**
+ * Does this turn withhold operator card notes and time zone? True for a
+ * sandboxed agent, a chat somebody on another instance started
+ * (`resolveA2aHostedTurn`, which answers "hosted" when its store will not
+ * read), an unconfirmed telephony PIN holding chat, any group or channel chat
+ * (shared chat), any external channel contact DM (whose peer is not the
+ * operator), and any non-owner phone caller (telephony turn or per-caller
+ * telephony chat without owner authentication). The agent is the one given,
+ * else the session key's.
+ */
+export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): boolean {
   const sessionKey = params.sessionKey?.trim() || undefined;
   const agentId = params.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
-  return Boolean((agentId && isAgentJailed(agentId)) || (sessionKey && resolveA2aHostedTurn(sessionKey)));
+  if (agentId && isAgentJailed(agentId)) {
+    return true;
+  }
+  if (params.telephonyTurn === true && params.senderIsOwner !== true) {
+    return true;
+  }
+  if (!sessionKey) {
+    return false;
+  }
+  if (resolveA2aHostedTurn(sessionKey)) {
+    return true;
+  }
+  if (isUnconfirmedPinHoldingSession(sessionKey)) {
+    return true;
+  }
+  if (isSharedChatForOperatorFacts(sessionKey)) {
+    return true;
+  }
+  if (isContactOrNonOperatorChannelChat(sessionKey)) {
+    return true;
+  }
+  if (isTelephonyCallerSessionKey(sessionKey) && params.senderIsOwner !== true) {
+    return true;
+  }
+  return false;
 }
 
 /**
  * The zone a turn's per-turn time line is printed in: the operator's for a
  * turn that may know it, else undefined, which prints UTC.
  */
-export function operatorTimeZoneForTurn(params: { agentId?: string; sessionKey?: string }): string | undefined {
+export function operatorTimeZoneForTurn(params: WithholdsOperatorFactsParams): string | undefined {
   return withholdsOperatorFacts(params) ? undefined : resolveOperatorTimeZone()?.timeZone;
 }
 
@@ -64,7 +168,7 @@ export function operatorTimeZoneForTurn(params: { agentId?: string; sessionKey?:
  * where the operator is the one speaking; else undefined, which leaves the
  * transcriber to detect it. The one resolver every voice-note route reads.
  */
-export function operatorLanguageForTurn(params: { agentId?: string; sessionKey?: string }): string | undefined {
+export function operatorLanguageForTurn(params: WithholdsOperatorFactsParams): string | undefined {
   // The card's, else the browser's language as a hint (operator, 2026-09-26),
   // so a card with no language no longer leaves a short clip to detection.
   return withholdsOperatorFacts(params) ? undefined : resolveOperatorLanguage()?.language;

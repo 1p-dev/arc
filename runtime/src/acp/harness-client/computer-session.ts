@@ -19,12 +19,13 @@ import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
 import type { HarnessConnection } from "./connection.js";
 import { type SidekickPlace, sidekickPlace } from "./place/sidekick-place.js";
+import { signInHomeEnv, signInHomeWindowsRefusal } from "./place/sign-in-home-env.js";
 import type { PlaceVerdict } from "./place/types.js";
 import { REMOTE_HARNESSES_FOLDER, type writeRemoteHarnessFolder } from "./remote-folder.js";
 import { type ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
 import type { RemoteKeyFileSink } from "./remote-key-files.js";
 import { harnessSessionTag, REMOTE_ENDPOINT_FOLDER } from "./session-facts.js";
-import type { AcpChannelKeyFiles, AcpTransport } from "./transport.js";
+import type { AcpChannelKeyFiles, AcpLaunchKey, AcpTransport } from "./transport.js";
 
 export type HarnessComputerDeps = {
   /** The Sidekick transport to a computer, by its node id (`transport-sidekick.ts`). */
@@ -60,9 +61,13 @@ export class HarnessComputerSide {
   constructor(
     readonly computer: AcpRuntimeComputer,
     private readonly plan: SessionView,
-    deps: HarnessComputerDeps,
+    private readonly deps: HarnessComputerDeps,
     /** Opens the session's connection for a key written before the session opened, and answers its key verbs. */
     openForKeys: () => Promise<AcpChannelKeyFiles | null>,
+    /** Opens the session's connection with pre-spawn keys when the computer advertises `sidekick.process:open-keys`. */
+    openWithKeys?: (
+      keys: readonly AcpLaunchKey[],
+    ) => Promise<{ openKeyPaths?: Readonly<Record<string, string>> } | null>,
   ) {
     this.where = sidekickPlace({ name: computer.name, nodeId: computer.nodeId }, deps);
     this.keySink = this.where.keyFileSink({
@@ -70,7 +75,24 @@ export class HarnessComputerSide {
       recipient: resolveAgentIdFromSessionKey(plan.sessionKey),
       tag: harnessSessionTag(plan.sessionKey),
       open: openForKeys,
+      ...(openWithKeys ? { openWithKeys } : {}),
+      supportsOpenKeys: () => this.supportsOpenKeys(),
     });
+  }
+
+  /** Whether this computer's Sidekick advertises `sidekick.process:open-keys` right now. */
+  supportsOpenKeys(): boolean {
+    return this.deps.facts(this.computer.nodeId).openKeys === true;
+  }
+
+  /** The computer's current Sidekick connection id, used to detect transient reconnects that swept key files. */
+  connectionId(): string | undefined {
+    return this.deps.facts(this.computer.nodeId).connection;
+  }
+
+  /** Whether the current stream received its key files in its launch environment via `sidekick.process:open-keys`. */
+  keysDeliveredInEnv(): boolean {
+    return this.keySink.deliveredInEnv();
   }
 
   get transport(): AcpTransport {
@@ -127,6 +149,28 @@ export class HarnessComputerSide {
   /** Computer-side environment variables to merge into the adapter launch (e.g. PATH with ~/.local/bin on POSIX). */
   async launchEnv(): Promise<Readonly<Record<string, string>>> {
     return await this.where.launchEnv();
+  }
+
+  /**
+   * The environment of the agent's sign-in home there (`AcpRuntimeComputer.home`), or none when it runs in the
+   * account's own home. Refused on Windows, before anything starts.
+   */
+  async signInHomeEnv(): Promise<Record<string, string> | undefined> {
+    const home = this.computer.home;
+    if (!home) {
+      return undefined;
+    }
+    if (this.where.facts.os === "windows") {
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        signInHomeWindowsRefusal({
+          displayName: this.plan.definition.displayName,
+          computerName: this.computer.name,
+          home,
+        }),
+      );
+    }
+    return signInHomeEnv({ accountHome: await this.where.home(), home }, this.where.paths);
   }
 
   /**

@@ -263,6 +263,7 @@ describe("harness chat start model pin", () => {
 
     const row = readRow(sessionKey);
     expect(row?.acp?.runtimeOptions?.model).toBe("anthropic/claude-opus-5-5");
+    expect(row?.acp?.modelPinned).toBeUndefined();
     expect(row?.providerOverride).toBeUndefined();
     expect(row?.modelOverride).toBeUndefined();
     expect(row?.modelInitiatedBy).toBeUndefined();
@@ -296,6 +297,7 @@ describe("harness chat start model pin", () => {
 
     const row = readRow(sessionKey);
     expect(row?.acp?.runtimeOptions?.model).toBe("gemini-4-neon");
+    expect(row?.acp?.modelPinned).toBe(true);
     expect(row?.providerOverride).toBeUndefined();
     expect(row?.modelOverride).toBeUndefined();
   });
@@ -315,6 +317,7 @@ describe("harness chat start model pin", () => {
 
     const row = readRow(sessionKey);
     expect(row?.acp?.runtimeOptions?.model).toBe("anthropic/claude-opus-5-5");
+    expect(row?.acp?.modelPinned).toBe(true);
     expect(row?.acp?.runtimeOptions?.backendExtras?.thought_level).toBe("high");
     expect(row?.acp?.effortFromAgentDefault).toBe(true);
     expect(row?.providerOverride).toBe("anthropic");
@@ -405,6 +408,7 @@ describe("harness chat start model pin", () => {
 
     const afterModel = readRow(sessionKey);
     expect(afterModel?.acp?.runtimeOptions?.model).toBe("antigravity/gemini-4-pro");
+    expect(afterModel?.acp?.modelPinned).toBe(true);
     expect(afterModel?.providerOverride).toBe("antigravity");
     expect(afterModel?.modelOverride).toBe("gemini-4-pro");
     expect(afterModel?.modelInitiatedBy).toBeUndefined();
@@ -455,6 +459,7 @@ describe("harness chat start model pin", () => {
 
     const resetRow = readRow(sessionKey);
     expect(resetRow?.acp?.runtimeOptions).toBeUndefined();
+    expect(resetRow?.acp?.modelPinned).toBeUndefined();
     expect(resetRow?.providerOverride).toBeUndefined();
     expect(resetRow?.modelOverride).toBeUndefined();
     expect(resetRow?.modelInitiatedBy).toBeUndefined();

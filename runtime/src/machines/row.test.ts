@@ -40,6 +40,10 @@ describe("a row that passes", () => {
     });
   });
 
+  it("keeps a user that begins with a digit, as a Linux login may", () => {
+    expect(fromRow(row({ user: "1p" }))).toMatchObject({ kind: "ssh", address: { user: "1p" } });
+  });
+
   it("keeps an IPv6 address, a punycode name and the local row", () => {
     expect(fromRow(row({ host: "2001:db8::1" }))).toMatchObject({ kind: "ssh", address: { host: "2001:db8::1" } });
     expect(fromRow(row({ host: "xn--mnchen-3ya.example" }))).toMatchObject({ kind: "ssh" });
@@ -63,7 +67,8 @@ describe("a row that never passed the boundary is a damaged record, with no addr
     ["a user that closes the quote", { user: "x';touch /tmp/p;'" }],
     ["a user with an @", { user: "a@b" }],
     ["a user with a leading dash", { user: "-oProxyCommand=x" }],
-    ["a user that begins with a digit", { user: "1abc" }],
+    ["a user that is all digits", { user: "0" }],
+    ["a user that begins with a dot", { user: ".abc" }],
     ["a key reference that closes a brace and a quote", { key_ref: "vault:a}' ;evil;'" }],
     ["a key reference with no id", { key_ref: "vault:" }],
     ["a pasted key where the reference goes", { key_ref: PEM_BEGIN }],

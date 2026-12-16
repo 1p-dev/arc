@@ -28,6 +28,7 @@ import {
   readAgentToolLoadCeiling,
 } from "../../agents/tools/policy/mcp-tools.js";
 import { loadTools } from "../../agents/tools/policy/session-loaded-tools.js";
+import { resolveSubagentToolDenial } from "../../agents/tools/policy/subagent-policy.js";
 import { spareTeammateToolOfToolsets } from "../../agents/tools/policy/teammate-tools.js";
 import { gateToolLoad, resolveToolNames, toolLoadRefusals } from "../../agents/tools/policy/tools-load-gate.js";
 import { toolSummaryLine } from "../../agents/tools/policy/tools-load.js";
@@ -88,15 +89,20 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
     ceiling,
   );
   const fromToolsetsTaken = spareTeammate ? fromToolsets.filter((name) => name !== spareTeammate) : fromToolsets;
+  const subagentDenial = resolveSubagentToolDenial(sessionKey);
   const gate = gateToolLoad({
     names: Array.from(new Set([...resolved.accepted, ...fromToolsetsTaken])),
     agentId,
     allowlist: ceiling,
     isOwner: ctx.senderIsOwner === true,
     isOwnerOnly: agentToolIsOwnerOnly(agentId),
+    isSubagentDenied: subagentDenial?.isDenied,
   });
 
-  const refusals = toolLoadRefusals(unknown, gate, { forAnotherSession: ctx.forAnotherSession });
+  const refusals = toolLoadRefusals(unknown, gate, {
+    forAnotherSession: ctx.forAnotherSession,
+    subagentDenialReason: subagentDenial ? (name) => subagentDenial.reasonFor([name]) : undefined,
+  });
   // A toolset's member the agent may not have is left out, as tools_load
   // leaves it out; a name asked for on its own is not.
   const asked = new Set(resolved.accepted);

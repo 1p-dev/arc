@@ -16,6 +16,8 @@ import Sidebar from "./sidebar/Sidebar";
 import AdminSidebar from "./sidebar/AdminSidebar";
 import { isAdminPath } from "@/lib/admin-routes";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
+import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
+import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
 import { ADMIN_SIDEBAR_RAIL_WIDTH, useAdminSidebar } from "@/contexts/AdminSidebarContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePresentation } from "@/contexts/PresentationContext";
@@ -41,6 +43,7 @@ import { adminSections } from "@/components/nav/admin-sections";
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
   "/activity": { title: "Messages", subtitle: "Operator inbox and history" },
+  "/inbox": { title: "Inbox", subtitle: "What needs you, and what happened" },
   "/admin/usage": { title: "Usage" },
   "/admin/usage/calls": { title: "API calls", subtitle: "Individual calls through the LLM endpoints" },
   "/admin": { title: "Admin", subtitle: "Installation configuration and supervision" },
@@ -376,6 +379,7 @@ function AppShellLayout() {
   if (isMobile) {
     return (
       <SidebarCollapseProvider previewExpected={previewExpected}>
+        <InboxSourcesProvider>
         <PhoneShell
           corner={isAdminSurface || offlineReadingMode ? null : (
             <ShellCorner activeJobs={stats.runsActive} scheduledTasks={stats.scheduledTasksEnabled} />
@@ -390,13 +394,16 @@ function AppShellLayout() {
           {searchStrip}
           {main}
         </PhoneShell>
+        </InboxSourcesProvider>
       </SidebarCollapseProvider>
     );
   }
 
   return (
     <SidebarCollapseProvider previewExpected={previewExpected}>
+    <InboxSourcesProvider>
     <SiteAssistSidebarFloat />
+    <InboxPanelHost />
     <div
       // The desktop's shell takes the home indicator's room at its foot on a
       // tablet's installed app (index.css, [data-desktop-shell]); none
@@ -501,6 +508,7 @@ function AppShellLayout() {
           </div>
         </div>
       </div>
+    </InboxSourcesProvider>
     </SidebarCollapseProvider>
   );
 }

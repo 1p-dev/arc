@@ -234,6 +234,7 @@ import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool as createBrowserToolUnstated } from "./browser-tool.js";
+import { __testing as browserToolReadTesting } from "./browser-tool.read.js";
 
 /**
  * The tool as the tool set builds it for the operator's own turn: a paired browser asks the inside rule
@@ -1122,8 +1123,41 @@ describe("browser tool snapshot maxChars", () => {
       "node.invoke",
       { timeoutMs: 70_000 },
       expect.objectContaining({
+        timeoutMs: 67_500,
         params: expect.objectContaining({
           timeoutMs: 65_000,
+        }),
+      }),
+    );
+  });
+
+  it("forwards a matching timeoutMs on node.invoke so navigate is not cut off at the 30s registry default", async () => {
+    mockSingleBrowserProxyNode();
+    gatewayMocks.callGatewayTool.mockResolvedValueOnce({
+      ok: true,
+      payload: {
+        result: { ok: true, running: true },
+      },
+    });
+    const tool = createBrowserTool();
+    await tool.execute?.("call-1", {
+      action: "navigate",
+      node: "Browser Node",
+      targetUrl: "https://example.test/settings",
+      timeoutMs: 90_000,
+    });
+
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      { timeoutMs: 100_000 },
+      expect.objectContaining({
+        nodeId: "node-1",
+        command: "browser.proxy",
+        timeoutMs: 97_500,
+        params: expect.objectContaining({
+          method: "POST",
+          path: "/navigate",
+          timeoutMs: 95_000,
         }),
       }),
     );
@@ -1331,6 +1365,34 @@ describe("browser tool snapshot labels", () => {
     expect(result?.content).toHaveLength(2);
     expect(result?.content?.[0]).toMatchObject({ type: "text", text: "label text" });
     expect(result?.content?.[1]).toMatchObject({ type: "image" });
+  });
+});
+
+describe("browser tool screenshot selector", () => {
+  registerBrowserToolAfterEachReset();
+
+  it("shoots the element a selector names instead of the whole view", async () => {
+    const tool = createBrowserTool();
+    await tool.execute?.("call-1", {
+      action: "screenshot",
+      profile: "player-one",
+      selector: '[data-testid="org-popup"]',
+    });
+    expect(browserActionsMocks.browserScreenshotAction).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ element: '[data-testid="org-popup"]', ref: undefined, profile: "player-one" }),
+    );
+  });
+
+  it("refuses a selector beside a ref or a different element, and shoots nothing", async () => {
+    const tool = createBrowserTool();
+    await expect(
+      tool.execute?.("call-1", { action: "screenshot", profile: "player-one", selector: "#a", ref: "e12" }),
+    ).rejects.toThrow("screenshot takes ref or selector, not both");
+    await expect(
+      tool.execute?.("call-2", { action: "screenshot", profile: "player-one", selector: "#a", element: "#b" }),
+    ).rejects.toThrow("screenshot got a selector and a different element");
+    expect(browserActionsMocks.browserScreenshotAction).not.toHaveBeenCalled();
   });
 });
 
@@ -1933,6 +1995,155 @@ describe("a call that names no browser", () => {
   });
 });
 
+describe("browser tool parameters one action would drop", () => {
+  registerBrowserToolAfterEachReset();
+
+  it("shoots an element inside the frame it names, and notes an element beside a ref", async () => {
+    const tool = createBrowserTool();
+    await tool.execute?.("call-1", {
+      action: "screenshot",
+      profile: "player-one",
+      selector: "#total",
+      frame: "iframe#checkout",
+    });
+    expect(browserActionsMocks.browserScreenshotAction).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ element: "#total", frame: "iframe#checkout", ref: undefined }),
+    );
+
+    await tool.execute?.("call-2", { action: "screenshot", profile: "player-one", ref: "e12", element: "the total" });
+    expect(browserActionsMocks.browserScreenshotAction).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ ref: "e12", element: "the total" }),
+    );
+    expect(toolCommonMocks.imageResultFromFile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ extraText: expect.stringContaining("ref used; element ignored.") }),
+    );
+  });
+
+  it("refuses frame on the person's own browser, and sends it to a node-hosted one", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE, HEADLESS_NODE]);
+    const tool = createBrowserTool();
+    await expect(
+      tool.execute?.("call-1", { action: "screenshot", node: "Brave on Windows", element: "#a", frame: "iframe" }),
+    ).rejects.toThrow("frame is not supported for screenshots of your own browser");
+    const calls = gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][];
+    expect(calls.some((call) => JSON.stringify(call).includes("/screenshot"))).toBe(false);
+
+    toolCommonMocks.imageResultFromFile.mockResolvedValueOnce({ content: [], details: {} } as never);
+    await tool.execute?.("call-2", { action: "screenshot", node: "Headless Host", element: "#a", frame: "iframe" });
+    expect(calls.some((call) => JSON.stringify(call).includes('"frame":"iframe"'))).toBe(true);
+  });
+
+  it("refuses a pdf of part of the page, and prints nothing", async () => {
+    const tool = createBrowserTool();
+    await expect(
+      tool.execute?.("call-1", { action: "pdf", profile: "player-one", selector: "#a", frame: "iframe" }),
+    ).rejects.toThrow("pdf prints the whole page: drop selector, frame.");
+    expect(browserActionsMocks.browserPdfSave).not.toHaveBeenCalled();
+  });
+
+  it("scopes a read to its selector and frame, and says which format options had no effect", async () => {
+    const places: unknown[] = [];
+    browserToolReadTesting.setDepsForTest({
+      takeSnapshot: vi.fn(async (place: unknown) => {
+        places.push(place);
+        return { snapshot: "- main [ref=e1]", url: "https://example.com", targetId: "t1" };
+      }),
+      readPage: vi.fn(async () => ({ found: { kind: "nothing" }, route: "none", passages: 1, calls: 0 }) as never),
+    });
+    try {
+      const result = await createBrowserTool().execute?.("call-1", {
+        action: "snapshot",
+        profile: "player-one",
+        read: "the total",
+        selector: "#cart",
+        frame: "iframe#checkout",
+        snapshotFormat: "ai",
+        refs: "aria",
+        maxChars: 2000,
+      });
+      expect(places).toEqual([expect.objectContaining({ selector: "#cart", frame: "iframe#checkout" })]);
+      const text = result?.content?.map((part) => ("text" in part ? part.text : "")).join("\n") ?? "";
+      expect(text).toContain("read answers from the whole page in its own format; maxChars had no effect.");
+    } finally {
+      browserToolReadTesting.setDepsForTest(null);
+    }
+  });
+});
+
 function withNodeBrowsersOff() {
   configMocks.loadConfig.mockReturnValue({ browser: {}, gateway: { nodes: { browser: { mode: "off" } } } } as never);
 }
+
+describe("browser tool upload reads which file input to set", () => {
+  registerBrowserToolAfterEachReset();
+
+  const upload = (extra: Record<string, unknown>) =>
+    createBrowserTool().execute?.("call-1", {
+      action: "upload",
+      profile: "player-one",
+      targetId: "tab-1",
+      paths: ["/tmp/player-one/uploads/r140-audio.webm"],
+      ...extra,
+    });
+
+  async function refused(extra: Record<string, unknown>): Promise<string> {
+    const error = await Promise.resolve(upload(extra)).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(browserActionsMocks.browserArmFileChooser).not.toHaveBeenCalled();
+    return error instanceof Error ? error.message : "";
+  }
+
+  it("sends selector as the file input (element), not as a bare arm", async () => {
+    await upload({ selector: 'input[data-composer-input="files"]' });
+
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenCalledTimes(1);
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({
+        element: 'input[data-composer-input="files"]',
+        ref: undefined,
+        inputRef: undefined,
+        targetId: "tab-1",
+        profile: "player-one",
+      }),
+    );
+  });
+
+  it("takes selector and element together when they name the same input", async () => {
+    await upload({ selector: "#f", element: "#f" });
+
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ element: "#f" }),
+    );
+  });
+
+  it("refuses selector beside ref, inputRef or a different element rather than dropping one", async () => {
+    expect(await refused({ selector: "#f", ref: "e7" })).toBe(
+      "upload: selector names the file input, so it cannot be combined with ref",
+    );
+    expect(await refused({ selector: "#f", inputRef: "e9" })).toBe(
+      "upload: selector names the file input, so it cannot be combined with inputRef",
+    );
+    expect(await refused({ selector: "#f", element: "#g" })).toBe(
+      "upload: selector and element name different file inputs; pass one",
+    );
+  });
+
+  it("passes the route's armed answer through to the agent", async () => {
+    browserActionsMocks.browserArmFileChooser.mockResolvedValueOnce({
+      ok: true,
+      armed: true,
+      note: "Armed only: no file is attached until a click opens the file chooser.",
+    } as never);
+    const result = await upload({});
+    const text = result?.content?.[0]?.type === "text" ? result.content[0].text : "";
+
+    expect(text).toContain('"armed": true');
+    expect(text).toContain("no file is attached until a click opens the file chooser");
+  });
+});
