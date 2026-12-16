@@ -312,7 +312,7 @@ export function HarnessesOverviewTab({
           const { reporting, connectors } = reportingSummary(view);
           const onLimit: HarnessOnLimit = view?.onLimit ?? "fallover";
           const canToggleLimit = Boolean(view?.profile && view?.rule);
-          const sessionsCount = view?.sessions.length ?? 0;
+          const sessionsCount = (view?.sessions.length ?? 0) + (view?.olderSessions?.total ?? 0);
 
           return (
             <li key={id} data-harness-overview-row={id} className="space-y-2.5 px-4 py-3.5">
