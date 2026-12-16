@@ -138,7 +138,7 @@ Choose the level by how much it matters, never by where you want it to go. **Urg
 
 ### `questions(action, ...)`
 
-Asks the operator questions and manages your open ones: `ask` (`urgency` `normal` or `urgent`). There is no quiet: whether a Normal question waits in the browser first or goes to their phone is their mode's choice. Also `list`, `update`, `replace`, `withdraw`, `answered_here` and `remind`. It returns at once, and the answer arrives in this chat. It acts only on questions this chat asked. `operator_ask` still works, and the old level words (`critical`, `fyi`, `quiet`) stay accepted for two releases.
+Writes entries in the operator's inbox and manages your own: `ask` (a question, `urgency` `normal`, `urgent` or `low`) and `inform` (information only). There is no quiet: whether a Normal entry waits in the browser first or goes to their phone is their mode's choice. Also `list`, `update`, `replace`, `close`, `withdraw`, `answered_here` and `remind`. It returns at once, and every outcome (answered, dismissed, closed, expired, withdrawn) arrives in the entry's reply target, this chat unless you name another. It acts only on entries this chat wrote or is the reply target of. Before it writes, it checks that you have loaded the `inbox-writing` skill since your last compaction, and asks you to if not: that skill says when to write an entry and how. `operator_ask` still works, and the old level words (`critical`, `fyi`, `quiet`) stay accepted for two releases.
 
 ### `operator_answer(requestId, answer)`
 
@@ -200,18 +200,7 @@ operator_channel_config({
 
 ## Writing the message -- format for the widget, not for JSON
 
-**A good question card.** The question is one line. Your recommendation goes in `recommendation`, which the card shows as its own button, not in the context. The context is one to three short lines, each on its own line: what it is about, and what happens with no answer. A link goes on a line of its own. A card about something the person must read or open (a plan, a file, a page, a chat) links straight to it, so they can act from the card on any device. No internal ids, branch names or file paths.
-
-```
-question: Ship tonight's beta with the new Apps page?
-recommendation: Yes, ship it
-context:
-The Apps page now opens apps your agents make, not only Arc's own.
-With no answer by 22:00, it waits for tomorrow's release.
-https://example.com/changes/42
-```
-
-**"Explain more" is not an answer.** When the person presses it, explain the question in plain words in the chat that asked, and leave the question open on their Now page.
+**An inbox entry** is written as the `inbox-writing` skill says: when to write one, each field, and what to do when they ask about one. What follows holds for every string the operator sees.
 
 Every operator-facing string you pass (`question`, `context`, `operator_notify`'s
 `message`, and any option labels/descriptions on a prompt) is rendered **verbatim**
