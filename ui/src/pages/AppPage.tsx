@@ -50,10 +50,11 @@ type AppPageProject = { appProjectId?: string | null; pretend?: boolean; allowAl
 function AppPageBody({
   name,
   search,
+  navigateKey,
   appProjectId,
   pretend = false,
   allowAllProjects = false,
-}: { name: string; search: string } & AppPageProject) {
+}: { name: string; search: string; navigateKey?: string } & AppPageProject) {
   const navigate = useNavigate();
   // One of Arc's own opens in the chat's project, else the selected one; a project's app in its own project.
   const chatProject = useAppProject(appProjectId === undefined ? new URLSearchParams(search).get("chat") : null);
@@ -83,6 +84,7 @@ function AppPageBody({
               allowAllProjects={allowAllProjects}
               initialQuery={search}
               navigateEntryId={name === ARC_LIVE_APP_NAME ? parseEntryIdParam(search) : null}
+              navigateKey={name === ARC_LIVE_APP_NAME ? navigateKey : undefined}
               onOpen={(ask) => openInThisWindow(ask, navigate)}
               onState={onState}
               menuInCorner
@@ -111,7 +113,7 @@ function withChat(search: string, chat: string): string {
  * - concrete non-pretend project: stays in the selected project with no cross-project `?chat=` so a project with no
  *   arc opens cleanly in no-arc mode rather than jumping to another project's arc.
  */
-function BareLiveArc({ name, search }: { name: string; search: string }) {
+function BareLiveArc({ name, search, navigateKey }: { name: string; search: string; navigateKey?: string }) {
   const { allProjects } = useProject();
   const target = useArcTarget();
   if (!target.settled) return null;
@@ -131,31 +133,58 @@ function BareLiveArc({ name, search }: { name: string; search: string }) {
     );
   }
   if (target.pretend) {
-    return <AppPageBody name={name} search={target.chat ? withChat(search, target.chat) : search} pretend />;
+    return (
+      <AppPageBody
+        name={name}
+        search={target.chat ? withChat(search, target.chat) : search}
+        navigateKey={navigateKey}
+        pretend
+      />
+    );
   }
   const inAllProjects = allProjects === true;
   const nextSearch = inAllProjects && target.chat ? withChat(search, target.chat) : search;
-  return <AppPageBody name={name} search={nextSearch} allowAllProjects />;
+  return <AppPageBody name={name} search={nextSearch} navigateKey={navigateKey} allowAllProjects />;
 }
 
 /** The page at one address: Live arc opened bare first finds its arc, then the app opens. */
-function AppPageAt({ name, search, appProjectId }: { name: string; search: string } & AppPageProject) {
+function AppPageAt({
+  name,
+  search,
+  navigateKey,
+  appProjectId,
+}: { name: string; search: string; navigateKey?: string } & AppPageProject) {
   const bare = appProjectId === undefined && name === ARC_LIVE_APP_NAME && !new URLSearchParams(search).has("chat");
-  if (bare) return <BareLiveArc name={name} search={search} />;
-  return <AppPageBody name={name} search={search} appProjectId={appProjectId} />;
+  if (bare) return <BareLiveArc name={name} search={search} navigateKey={navigateKey} />;
+  return <AppPageBody name={name} search={search} navigateKey={navigateKey} appProjectId={appProjectId} />;
 }
 
 /** Live arc mounted directly at `/dashboard`: identical to `/apps/arc/arc-live`, keeping the Dashboard nav active. */
 export function LiveArcPage() {
-  const { search } = useLocation();
-  return <AppPageAt key={appPageMountKey(undefined, ARC_LIVE_APP_NAME, search)} name={ARC_LIVE_APP_NAME} search={search} />;
+  const { search, key } = useLocation();
+  return (
+    <AppPageAt
+      key={appPageMountKey(undefined, ARC_LIVE_APP_NAME, search)}
+      name={ARC_LIVE_APP_NAME}
+      search={search}
+      navigateKey={key}
+    />
+  );
 }
 
 export default function AppPage() {
   useAssistDefinition(APP_PAGE_ASSIST_DEF, "page");
   const { name = "", projectId } = useParams<{ name: string; projectId?: string }>();
-  const { search } = useLocation();
+  const { search, key } = useLocation();
   // `/apps/project/<projectId>/<name>`: a project's app; the id must be one the project store could hold.
   const appProjectId = projectId === undefined ? undefined : isAppProjectId(projectId) ? projectId : null;
-  return <AppPageAt key={appPageMountKey(projectId, name, search)} name={name} search={search} appProjectId={appProjectId} />;
+  return (
+    <AppPageAt
+      key={appPageMountKey(projectId, name, search)}
+      name={name}
+      search={search}
+      navigateKey={key}
+      appProjectId={appProjectId}
+    />
+  );
 }

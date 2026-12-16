@@ -5368,7 +5368,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
           ...(existing.reason ? { reason: existing.reason } : {}),
           senderName,
           ...(existing.source.kind === "agent" ? { senderAgentId: existing.source.agentId } : {}),
-          text: existing.question,
+          text: existing.tagline ?? existing.question,
           ...(existing.context ? { context: existing.context } : {}),
           ...(sourceChat ? { chatId: sourceChat } : {}),
           expectReply: true,
