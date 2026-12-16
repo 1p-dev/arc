@@ -1,0 +1,233 @@
+/**
+ * Side calls follow the chat's account pool: the provider access seam reads the pool the turn pays from
+ * (`TurnUseContext.poolId`) and hands its selector that pool's list, so a call inside a chat on one pool never takes an
+ * account the pool does not hold. When the pool holds none of the provider's accounts the answer is `not-in-pool`
+ * (never `not-connected`), naming the account and the pool; the call never reaches into another pool. Every case runs
+ * for a named pool (`g1`) and for Default Pool, the lesson of the 15 Dec fence.
+ */
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import * as poolFenceSeen from "../routing/pool-fence-seen.js";
+import * as poolsStore from "../routing/pools-store.js";
+import { setRoutingDbPathForTests } from "../routing/store.js";
+import { OUTSIDE_ANY_TURN, runInTurnUseScope } from "../turn-use-scope.js";
+import {
+  productionProviderAccessDeps,
+  type ProviderAccessDeps,
+  providerAccessDepsForStore,
+  providerAccessStatus,
+  resolveProviderAccess,
+} from "./provider-access.js";
+
+const DEFAULT_KEY = "fixture-default-key"; // secret-scan-ok: inert fixture
+const G1_KEY = "fixture-g1-key"; // secret-scan-ok: inert fixture
+const INSIDE = { outside: false, unattended: false };
+const OUTSIDER = { outside: true, unattended: false };
+
+function writePool(id: string, name: string, accountOrder: string[], disabledKinds?: { [kind: string]: true }) {
+  poolsStore.writeAccountPool({
+    id,
+    name,
+    isDefault: id === poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+    accountOrder,
+    strategy: { kind: "inherit" },
+    ...(disabledKinds ? { disabledKinds } : {}),
+  } as Parameters<typeof poolsStore.writeAccountPool>[0]);
+}
+
+/** Brave has a Default-only account and a G1 one; Typesafe has a Default-only account and nothing in G1. */
+function store(extra?: Partial<AuthProfileStore>): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      "brave:default": { type: "api_key", provider: "brave", key: DEFAULT_KEY },
+      "brave:g1": { type: "api_key", provider: "brave", key: G1_KEY },
+      "typesafe:default": { type: "api_key", provider: "typesafe", key: DEFAULT_KEY },
+    },
+    ...extra,
+  } as AuthProfileStore;
+}
+
+function seedPools(opts?: { g1Kinds?: { [kind: string]: true } }) {
+  writePool("default", "Default Pool", ["brave:default", "typesafe:default"]);
+  writePool("g1", "G1", ["brave:g1"], opts?.g1Kinds);
+}
+
+function deps(held: AuthProfileStore): ProviderAccessDeps {
+  return {
+    ...productionProviderAccessDeps,
+    authStore: () => held,
+    providerRow: () => undefined,
+    resolveKey: async ({ profileId }) => (profileId === "brave:g1" ? G1_KEY : DEFAULT_KEY),
+  };
+}
+
+describe("the provider access seam follows the turn's account pool", () => {
+  let dir = "";
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "p1-seam-pool-"));
+    closePlayerOneDb();
+    poolFenceSeen.resetRoutingDbDegradedWarnForTests();
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  });
+
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    closePlayerOneDb();
+    poolFenceSeen.resetRoutingDbDegradedWarnForTests();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("takes the account the chat's pool holds: G1's own, and Default's for a Default chat", () => {
+    seedPools();
+    expect(
+      providerAccessStatus(
+        { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "g1" } },
+        deps(store()),
+      ),
+    ).toMatchObject({ ok: true, profileId: "brave:g1" });
+    expect(
+      providerAccessStatus(
+        { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "default" } },
+        deps(store()),
+      ),
+    ).toMatchObject({ ok: true, profileId: "brave:default" });
+  });
+
+  it("answers not-in-pool, naming the account and the pool, when G1 holds none of the provider's accounts", () => {
+    seedPools();
+    const answer = providerAccessStatus(
+      { provider: "typesafe", kind: "judgement", turnContext: { ...INSIDE, poolId: "g1" } },
+      deps(store()),
+    );
+    expect(answer).toMatchObject({ ok: false, reason: "not-in-pool", profileId: "typesafe:default" });
+    const message = (answer as { message?: string }).message ?? "";
+    expect(message).toContain("TypeSafe (default)");
+    expect(message).toContain("G1");
+    expect(message).not.toMatch(/not connected/i);
+    // A provider with no account at all is still not-connected, never not-in-pool.
+    expect(
+      providerAccessStatus(
+        { provider: "tavily", kind: "web-search", turnContext: { ...INSIDE, poolId: "g1" } },
+        deps(store()),
+      ),
+    ).toMatchObject({ ok: false, reason: "not-connected" });
+  });
+
+  it("answers not-in-pool in a Default chat for an account only G1 holds, never taking G1's", () => {
+    seedPools();
+    const held = store({ profiles: { "xai:g1": { type: "api_key", provider: "xai", key: G1_KEY } } as never });
+    writePool("g1", "G1", ["brave:g1", "xai:g1"]);
+    const answer = providerAccessStatus(
+      { provider: "xai", kind: "image-generation", turnContext: { ...INSIDE, poolId: "default" } },
+      deps({ ...store(), profiles: { ...store().profiles, ...held.profiles } }),
+    );
+    expect(answer).toMatchObject({ ok: false, reason: "not-in-pool", profileId: "xai:g1" });
+    expect((answer as { message?: string }).message).toContain("Default Pool");
+  });
+
+  it("is the reason only for an outsider's turn: no account, no pool", () => {
+    seedPools();
+    for (const poolId of ["g1", "default"]) {
+      const answer = providerAccessStatus(
+        { provider: "typesafe", kind: "judgement", turnContext: { ...OUTSIDER, poolId } },
+        deps(store()),
+      );
+      if (poolId === "g1") {
+        expect(answer).toMatchObject({ ok: false, reason: "not-in-pool" });
+        expect((answer as { message?: string }).message).toBe("This isn't in this chat's account pool.");
+      }
+    }
+  });
+
+  it("keeps Default when no pool is known: no pool in the context, no turn, a call outside any turn", () => {
+    seedPools();
+    for (const turnContext of [INSIDE, OUTSIDE_ANY_TURN]) {
+      expect(providerAccessStatus({ provider: "brave", kind: "web-search", turnContext }, deps(store()))).toMatchObject(
+        {
+          ok: true,
+          profileId: "brave:default",
+        },
+      );
+    }
+  });
+
+  it("reads the pool of the run's scope for a call that passes nothing, and the scope's pool is not widened by what a call passes", () => {
+    seedPools();
+    const inScope = (poolId: string, passed?: { poolId: string }) =>
+      runInTurnUseScope({ ...INSIDE, poolId }, () =>
+        providerAccessStatus(
+          { provider: "brave", kind: "web-search", ...(passed ? { turnContext: { ...INSIDE, ...passed } } : {}) },
+          deps(store()),
+        ),
+      );
+    expect(inScope("g1")).toMatchObject({ ok: true, profileId: "brave:g1" });
+    expect(inScope("default")).toMatchObject({ ok: true, profileId: "brave:default" });
+    // A call inside a G1 run that passes Default's pool stays in G1: the run's pool is the first known.
+    expect(inScope("g1", { poolId: "default" })).toMatchObject({ ok: true, profileId: "brave:g1" });
+    expect(inScope("default", { poolId: "g1" })).toMatchObject({ ok: true, profileId: "brave:default" });
+  });
+
+  it("never moves a payer into another pool: an account switched off in G1 is not replaced by Default's", () => {
+    seedPools();
+    const held = store({
+      operatorDisabled: { "brave:g1": { by: "operator", at: "2026-12-16T10:00:00.000Z", until: undefined } },
+    } as never);
+    const answer = providerAccessStatus(
+      { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "g1" } },
+      deps(held),
+    );
+    expect(answer.ok).toBe(false);
+    expect((answer as { profileId?: string }).profileId).not.toBe("brave:default");
+  });
+
+  it("never takes Default's account when the pool cannot be read or does not exist", () => {
+    seedPools();
+    const ask = (poolId: string) =>
+      providerAccessStatus(
+        { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId } },
+        deps(store()),
+      );
+    // Unreadable: refused as unavailable, a temporary absence that moves nobody into another pool.
+    expect(ask(poolsStore.UNREADABLE_ACCOUNT_POOL_ID)).toMatchObject({ ok: false, reason: "unavailable" });
+    // A pool that does not exist holds nothing: refused, and the account named is the one that is NOT in it.
+    expect(ask("no-such-pool")).toMatchObject({ ok: false, reason: "not-in-pool" });
+  });
+
+  it("is not-in-pool for a kind the pool has switched off, though it holds the provider's account", () => {
+    seedPools({ g1Kinds: { "web-search": true } });
+    expect(
+      providerAccessStatus(
+        { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "g1" } },
+        deps(store()),
+      ),
+    ).toMatchObject({ ok: false, reason: "not-in-pool" });
+    expect(
+      providerAccessStatus(
+        { provider: "brave", kind: "image-generation", turnContext: { ...INSIDE, poolId: "g1" } },
+        deps(store()),
+      ),
+    ).toMatchObject({ ok: true, profileId: "brave:g1" });
+  });
+
+  it("resolves the key of the pool's own account through the real key door, with the turn's pool and no other", async () => {
+    seedPools();
+    const held = store();
+    const realDeps = providerAccessDepsForStore(held);
+    const g1 = await resolveProviderAccess(
+      { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "g1" } },
+      { ...realDeps, providerRow: () => undefined },
+    );
+    expect(g1).toMatchObject({ ok: true, profileId: "brave:g1", apiKey: G1_KEY });
+    const def = await resolveProviderAccess(
+      { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "default" } },
+      { ...realDeps, providerRow: () => undefined },
+    );
+    expect(def).toMatchObject({ ok: true, profileId: "brave:default", apiKey: DEFAULT_KEY });
+  });
+});

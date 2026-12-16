@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { migrateUsageDb } from "./schema.js";
 import { listUsageEvents, recordUsageEvent } from "./store.js";
@@ -136,3 +137,38 @@ describe("usage.db router trace columns", () => {
     });
   });
 });
+
+// Side calls follow the chat's pool: each event row records the pool that paid (nullable, additive), so a roll can be
+// checked from the records.
+describe("usage.db pool_id", () => {
+  it("adds a nullable pool_id to an older store, keeps its rows, and is a no-op the second time", () => {
+    writeStoreBeforeB5c();
+    setUsageDbPathForTests(file);
+    expect(columns().get("pool_id")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    migrateUsageDb(getUsageDb());
+    expect([...columns().keys()].filter((name) => name === "pool_id")).toHaveLength(1);
+    expect(getUsageDb().prepare("SELECT event_key, pool_id FROM usage_events").all()).toEqual([
+      { event_key: "turn:old", pool_id: null },
+    ]);
+  });
+
+  for (const poolId of ["g1", "default"]) {
+    it(`records ${poolId} from the call, and from the turn's scope when the call names none`, () => {
+      setUsageDbPathForTests(file);
+      const base = { source: "session-turn" as const, subjectId: "main", model: "m", tokens: TOKENS };
+      expect(recordUsageEvent({ ...base, eventKey: "turn:given", poolId: poolId.toUpperCase() })).toBe(true);
+      runInTurnUseScope({ unattended: false, outside: false, poolId }, () => {
+        expect(recordUsageEvent({ ...base, eventKey: "turn:scoped" })).toBe(true);
+      });
+      expect(recordUsageEvent({ ...base, eventKey: "turn:none" })).toBe(true);
+      const rows = getUsageDb().prepare("SELECT event_key, pool_id FROM usage_events ORDER BY id").all();
+      expect(rows).toEqual([
+        { event_key: "turn:given", pool_id: poolId },
+        { event_key: "turn:scoped", pool_id: poolId },
+        { event_key: "turn:none", pool_id: null },
+      ]);
+    });
+  }
+});
+
+const TOKENS = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 0.1 };
