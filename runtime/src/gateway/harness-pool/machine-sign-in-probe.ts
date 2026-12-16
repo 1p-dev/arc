@@ -1,0 +1,713 @@
+import { sidekickPlace } from "../../acp/harness-client/place/sidekick-place.js";
+import { signInHomeEnv } from "../../acp/harness-client/place/sign-in-home-env.js";
+import type { HarnessPlace } from "../../acp/harness-client/place/types.js";
+import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { machineSignInAccountOf } from "../../agents/harnesses/machine-sign-in-account.js";
+import {
+  harnessDefinitionOf,
+  ownSignInProviderOf,
+  type HarnessDefinition,
+  type HarnessMachineSignInStoreId,
+  type HarnessMachineSignInStoreKind,
+  type HarnessMachineSignInStoreSpec,
+} from "../../canon/harnesses/index.js";
+import { GOOGLE_ANTIGRAVITY_PROVIDER, MACHINE_SIGN_IN_METADATA } from "../../canon/machine-sign-in.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { platformOf } from "../../machines/platform.js";
+import { listMachines } from "../../machines/store.js";
+import type { MachineRecord } from "../../machines/types.js";
+import type { NodeListNode } from "../../shared/node-list-types.js";
+import { harnessComputerDeps } from "../harness-computer-deps.js";
+import type { NodeRegistry } from "../node-registry.js";
+import { getMachineLimitHits } from "./machine-sessions.js";
+import { signInHomeStore } from "./sign-in-home-store.js";
+
+const log = createSubsystemLogger("gateway/harness-sign-ins");
+
+/** Freshness window for cached `agy login --status` probes (never per turn). */
+export const SIGN_IN_PROBE_TTL_MS = 5 * 60_000;
+/** Minimum interval between explicit on-demand probes per `(harness, nodeId, storeId)`. */
+export const SIGN_IN_REFRESH_FLOOR_MS = 60_000;
+const SIGN_IN_PROBE_TIMEOUT_MS = 15_000;
+const SIGN_IN_PROBE_MAX_BYTES = 16 * 1024;
+const EMAIL_PATTERN = /\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/u;
+const PLAN_LINE_PATTERN = /^\s*(?:plan|tier|subscription)\s*[:=-]\s*(.+?)\s*$/im;
+
+export type MachineSignInProbeStatus = "ok" | "offline" | "not_installed" | "error" | "not_checked";
+
+export type HarnessMachineSignInEntry = {
+  id: string;
+  storeId: HarnessMachineSignInStoreId;
+  harness: string;
+  machine: string;
+  nodeId: string;
+  /** The home of its own on the computer this store is; absent for the account's own stores. */
+  home?: string;
+  storeKind: HarnessMachineSignInStoreKind;
+  isolated: boolean;
+  reauthAllowed: boolean;
+  label: string;
+  signedIn: boolean;
+  email: string | null;
+  plan?: string;
+  checkedAt?: number;
+  probeStatus: MachineSignInProbeStatus;
+  probeError?: string;
+  reauthInProgress?: boolean;
+  agentIds: string[];
+  limitHitsToday: number;
+  lastLimitHitAt?: number;
+};
+
+export type HarnessSignInsListResult = {
+  now: number;
+  harness: string;
+  signIns: HarnessMachineSignInEntry[];
+};
+
+export type ParsedLoginStatus = {
+  signedIn: boolean;
+  email: string | null;
+  plan?: string;
+  probeStatus: MachineSignInProbeStatus;
+  probeError?: string;
+};
+
+type CachedSignInProbe = {
+  signedIn: boolean;
+  email: string | null;
+  plan?: string;
+  checkedAt: number;
+  nextRefreshAt: number;
+  probeStatus: MachineSignInProbeStatus;
+  probeError?: string;
+  connectionId?: string;
+};
+
+const probeCache = new Map<string, CachedSignInProbe>();
+const inflightProbes = new Map<string, Promise<CachedSignInProbe>>();
+
+function cacheKey(harness: string, nodeId: string, storeId: string): string {
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${storeId.trim().toLowerCase()}`;
+}
+
+export function clearSignInProbeCache(harness?: string, nodeId?: string, storeId?: string): void {
+  if (!harness && !nodeId && !storeId) {
+    probeCache.clear();
+    inflightProbes.clear();
+    return;
+  }
+  if (harness && nodeId && storeId) {
+    probeCache.delete(cacheKey(harness, nodeId, storeId));
+    return;
+  }
+  const prefix = `${(harness ?? "").trim().toLowerCase()}:${(nodeId ?? "").trim()}`;
+  for (const key of probeCache.keys()) {
+    if (key.startsWith(prefix)) {
+      probeCache.delete(key);
+    }
+  }
+}
+
+function sanitizeShortText(raw: unknown, maxChars: number): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const single = raw.replace(/[\r\n\t]+/gu, " ").trim();
+  if (!single) {
+    return undefined;
+  }
+  return single.length > maxChars ? single.slice(0, maxChars).trim() : single;
+}
+
+function sanitizeEmail(raw: unknown): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length > 254) {
+    return null;
+  }
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Pure parser for `agy login --status` output (JSON or plain text).
+ * Never extracts, logs, or returns tokens or credentials — only signed-in state,
+ * email address, and optional plan label.
+ */
+export function parseAgyLoginStatus(result: {
+  code: number | null;
+  answer: string;
+  stderr?: string;
+}): ParsedLoginStatus {
+  const combined = `${result.answer}\n${result.stderr ?? ""}`.trim();
+
+  // Attempt structured JSON parse first if stdout looks like JSON.
+  const trimmedAnswer = result.answer.trim();
+  if (trimmedAnswer.startsWith("{") && trimmedAnswer.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(trimmedAnswer) as Record<string, unknown>;
+      const data =
+        typeof parsed.data === "object" && parsed.data !== null ? (parsed.data as Record<string, unknown>) : parsed;
+      const user =
+        typeof data.user === "object" && data.user !== null ? (data.user as Record<string, unknown>) : undefined;
+      const email =
+        sanitizeEmail(data.email) ??
+        sanitizeEmail(data.account) ??
+        sanitizeEmail(user?.email) ??
+        sanitizeEmail(parsed.email);
+      const plan = sanitizeShortText(data.plan ?? data.planName ?? data.tier ?? parsed.plan, 80) ?? undefined;
+      const explicitSignedIn =
+        typeof data.signedIn === "boolean"
+          ? data.signedIn
+          : typeof data.authenticated === "boolean"
+            ? data.authenticated
+            : typeof data.loggedIn === "boolean"
+              ? data.loggedIn
+              : undefined;
+      const signedIn = explicitSignedIn ?? result.code === 0;
+      return {
+        signedIn,
+        email: signedIn ? email : null,
+        ...(plan ? { plan } : {}),
+        probeStatus: "ok",
+      };
+    } catch {
+      // Fall through to plain-text parsing.
+    }
+  }
+
+  const lower = combined.toLowerCase();
+  const explicitlySignedOut =
+    /\b(?:not\s+(?:signed|logged)\s+in|signed\s+out|logged\s+out|unauthenticated|no\s+active\s+(?:account|sign-in|login))\b/u.test(
+      lower,
+    );
+
+  if (result.code === 0 && !explicitlySignedOut) {
+    const emailMatch = EMAIL_PATTERN.exec(result.answer) ?? EMAIL_PATTERN.exec(combined);
+    const email = emailMatch ? sanitizeEmail(emailMatch[1]) : null;
+    const planMatch = PLAN_LINE_PATTERN.exec(result.answer);
+    const plan = planMatch ? sanitizeShortText(planMatch[1], 80) : undefined;
+    return {
+      signedIn: true,
+      email,
+      ...(plan ? { plan } : {}),
+      probeStatus: "ok",
+    };
+  }
+
+  // `agy login --status` exits 1 when signed out (per `agy login --help`).
+  if (result.code === 1 || explicitlySignedOut) {
+    return {
+      signedIn: false,
+      email: null,
+      probeStatus: "ok",
+    };
+  }
+
+  return {
+    signedIn: false,
+    email: null,
+    probeStatus: "error",
+    probeError: result.code !== null ? `status probe exited with code ${result.code}` : "status probe failed",
+  };
+}
+
+/** Resolve the canonical sign-in store specs for a harness on a computer platform. */
+export function signInStoresForPlatform(
+  definition: HarnessDefinition,
+  platform: string | undefined,
+): readonly HarnessMachineSignInStoreSpec[] {
+  const probe = definition.signInProbe;
+  if (!probe) {
+    return [];
+  }
+  return platformOf(platform) === "windows" ? probe.stores.windows : probe.stores.posix;
+}
+
+export type MachineSignInProbeDeps = {
+  now?: () => number;
+  listMachines?: () => MachineRecord[];
+  listHarnesses?: () => AgentHarnessRow[];
+  listNodes?: () => Promise<NodeListNode[]> | NodeListNode[];
+  store?: () => AuthProfileStore | undefined;
+  nodeRegistry?: Pick<NodeRegistry, "invoke" | "get">;
+  placeFor?: (computer: {
+    name: string;
+    nodeId: string;
+  }) => Pick<HarnessPlace, "findCli" | "run" | "facts"> & Partial<Pick<HarnessPlace, "home" | "paths">>;
+  isReauthInProgress?: (harness: string, nodeId: string, storeId: string) => boolean;
+};
+
+async function runStoreProbe(params: {
+  harness: string;
+  definition: HarnessDefinition;
+  machineName: string;
+  nodeId: string;
+  /** The home of its own this store is; its probe runs with that home's environment. */
+  home?: string;
+  store: HarnessMachineSignInStoreSpec;
+  connectionId?: string;
+  now: number;
+  deps: MachineSignInProbeDeps;
+}): Promise<CachedSignInProbe> {
+  const { harness, definition, machineName, nodeId, home, store, connectionId, now, deps } = params;
+  const key = cacheKey(harness, nodeId, store.storeId);
+  const existing = inflightProbes.get(key);
+  if (existing) {
+    return await existing;
+  }
+
+  const work = (async (): Promise<CachedSignInProbe> => {
+    const probeSpec = definition.signInProbe;
+    if (!probeSpec) {
+      return {
+        signedIn: false,
+        email: null,
+        checkedAt: now,
+        nextRefreshAt: now + SIGN_IN_PROBE_TTL_MS,
+        probeStatus: "error",
+        probeError: "harness defines no sign-in probe",
+        connectionId,
+      };
+    }
+
+    const place = deps.placeFor
+      ? deps.placeFor({ name: machineName, nodeId })
+      : deps.nodeRegistry
+        ? sidekickPlace({ name: machineName, nodeId }, harnessComputerDeps(deps.nodeRegistry))
+        : undefined;
+
+    if (!place) {
+      return {
+        signedIn: false,
+        email: null,
+        checkedAt: now,
+        nextRefreshAt: now + SIGN_IN_REFRESH_FLOOR_MS,
+        probeStatus: "offline",
+        connectionId,
+      };
+    }
+
+    let cliPath: string | undefined;
+    try {
+      cliPath = await place.findCli(definition);
+    } catch (err) {
+      log.warn(
+        `evt=sign-in-probe-find-cli-failed harness=${harness} machine=${machineName} store=${store.storeId} err=${String(err)}`,
+      );
+      const entry: CachedSignInProbe = {
+        signedIn: false,
+        email: null,
+        checkedAt: now,
+        nextRefreshAt: now + SIGN_IN_PROBE_TTL_MS,
+        probeStatus: "error",
+        probeError: "failed to locate CLI on computer",
+        connectionId,
+      };
+      probeCache.set(key, entry);
+      return entry;
+    }
+
+    if (!cliPath) {
+      const entry: CachedSignInProbe = {
+        signedIn: false,
+        email: null,
+        checkedAt: now,
+        nextRefreshAt: now + SIGN_IN_PROBE_TTL_MS,
+        probeStatus: "not_installed",
+        connectionId,
+      };
+      probeCache.set(key, entry);
+      return entry;
+    }
+
+    let env: Readonly<Record<string, string>> = store.env;
+    if (home) {
+      // Never in the account's own store by mistake: without that account's home, nothing runs.
+      if (place.facts.os === "windows" || !place.home || !place.paths) {
+        const entry: CachedSignInProbe = {
+          signedIn: false,
+          email: null,
+          checkedAt: now,
+          nextRefreshAt: now + SIGN_IN_PROBE_TTL_MS,
+          probeStatus: "error",
+          probeError: "sign-in homes are not supported on this computer",
+          connectionId,
+        };
+        probeCache.set(key, entry);
+        return entry;
+      }
+      try {
+        env = { ...store.env, ...signInHomeEnv({ accountHome: await place.home(), home }, place.paths) };
+      } catch (err) {
+        log.warn(
+          `evt=sign-in-probe-home-unread harness=${harness} machine=${machineName} store=${store.storeId} err=${String(err)}`,
+        );
+        const entry: CachedSignInProbe = {
+          signedIn: false,
+          email: null,
+          checkedAt: now,
+          nextRefreshAt: now + SIGN_IN_REFRESH_FLOOR_MS,
+          probeStatus: "error",
+          probeError: "the account's home on the computer could not be read",
+          connectionId,
+        };
+        probeCache.set(key, entry);
+        return entry;
+      }
+    }
+
+    try {
+      const res = await place.run(
+        { argv: [cliPath, ...probeSpec.statusArgs] },
+        {
+          env,
+          maxAnswerBytes: SIGN_IN_PROBE_MAX_BYTES,
+          timeoutMs: SIGN_IN_PROBE_TIMEOUT_MS,
+        },
+      );
+      const parsed = parseAgyLoginStatus(res);
+      const entry: CachedSignInProbe = {
+        ...parsed,
+        checkedAt: now,
+        nextRefreshAt: now + SIGN_IN_REFRESH_FLOOR_MS,
+        connectionId,
+      };
+      probeCache.set(key, entry);
+      return entry;
+    } catch (err) {
+      log.warn(
+        `evt=sign-in-probe-failed harness=${harness} machine=${machineName} store=${store.storeId} err=${String(err)}`,
+      );
+      const entry: CachedSignInProbe = {
+        signedIn: false,
+        email: null,
+        checkedAt: now,
+        nextRefreshAt: now + SIGN_IN_REFRESH_FLOOR_MS,
+        probeStatus: "error",
+        probeError: "sign-in status probe timed out or failed",
+        connectionId,
+      };
+      probeCache.set(key, entry);
+      return entry;
+    }
+  })();
+
+  inflightProbes.set(key, work);
+  try {
+    return await work;
+  } finally {
+    inflightProbes.delete(key);
+  }
+}
+
+type TargetStore = {
+  machineName: string;
+  nodeId: string;
+  /** The home of its own on the computer this store is; absent for the account's own stores. */
+  home?: string;
+  online: boolean;
+  connectionId?: string;
+  store: HarnessMachineSignInStoreSpec;
+  agentIds: string[];
+};
+
+async function resolveTargetStores(
+  params: { harness: string; machine?: string },
+  deps: MachineSignInProbeDeps,
+): Promise<{
+  definition: HarnessDefinition | undefined;
+  provider: string;
+  store: AuthProfileStore | undefined;
+  targets: TargetStore[];
+}> {
+  const harness = params.harness.trim().toLowerCase();
+  const definition = harnessDefinitionOf(harness);
+  const provider = ownSignInProviderOf(harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
+  const machineFilter = params.machine?.trim().toLowerCase() || undefined;
+
+  let authStore: AuthProfileStore | undefined;
+  try {
+    authStore = deps.store ? deps.store() : ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+  } catch {
+    authStore = undefined;
+  }
+
+  if (!definition?.signInProbe) {
+    return { definition, provider, store: authStore, targets: [] };
+  }
+
+  let machines: MachineRecord[] = [];
+  try {
+    machines = (deps.listMachines ?? listMachines)();
+  } catch {
+    machines = [];
+  }
+
+  let harnesses: AgentHarnessRow[] = [];
+  try {
+    harnesses = (deps.listHarnesses ?? listAgentHarnesses)();
+  } catch {
+    harnesses = [];
+  }
+
+  // The agents in the account's own home, and those in each home of their own, by computer.
+  const agentsByMachine = new Map<string, string[]>();
+  const homesByMachine = new Map<string, Map<string, string[]>>();
+  for (const row of harnesses) {
+    if (row.harness !== harness || !row.machine) {
+      continue;
+    }
+    const key = row.machine.trim().toLowerCase();
+    if (row.signInHome) {
+      const homes = homesByMachine.get(key) ?? new Map<string, string[]>();
+      homes.set(row.signInHome, [...(homes.get(row.signInHome) ?? []), row.agentId]);
+      homesByMachine.set(key, homes);
+      continue;
+    }
+    const list = agentsByMachine.get(key) ?? [];
+    list.push(row.agentId);
+    agentsByMachine.set(key, list);
+  }
+
+  const nodes = deps.listNodes ? await Promise.resolve(deps.listNodes()).catch((): NodeListNode[] => []) : [];
+  const nodesById = new Map(nodes.map((node) => [node.nodeId, node]));
+
+  const targets: TargetStore[] = [];
+  for (const machine of machines) {
+    if (machine.kind !== "sidekick") {
+      continue;
+    }
+    const machineKey = machine.name.trim().toLowerCase();
+    if (machineFilter && machineKey !== machineFilter) {
+      continue;
+    }
+    const assignedAgents = agentsByMachine.get(machineKey) ?? [];
+    const homes = homesByMachine.get(machineKey) ?? new Map<string, string[]>();
+    const storedAccount = authStore
+      ? machineSignInAccountOf(authStore, { nodeId: machine.nodeId }, provider)
+      : undefined;
+    const node = nodesById.get(machine.nodeId);
+    const liveNode = deps.nodeRegistry?.get?.(machine.nodeId);
+    const online = node?.connected === true || Boolean(liveNode);
+    const platform = liveNode?.platform ?? node?.platform;
+    const connectionId = liveNode?.connId;
+    // The account's own stores: only on paired computers relevant to this harness (agents in that home, or an
+    // existing sign-in record of it).
+    if (machineFilter || assignedAgents.length > 0 || storedAccount) {
+      const storeSpecs = signInStoresForPlatform(definition, platform);
+      const primaryCoderStoreId = storeSpecs.find((spec) => spec.reauthAllowed)?.storeId;
+      for (const storeSpec of storeSpecs) {
+        targets.push({
+          machineName: machine.name,
+          nodeId: machine.nodeId,
+          online,
+          connectionId,
+          store: storeSpec,
+          agentIds: storeSpec.storeId === primaryCoderStoreId ? assignedAgents : [],
+        });
+      }
+    }
+    // Each home of its own an agent uses there, with only that home's agents. A home no agent uses is never read.
+    for (const [home, agentIds] of homes) {
+      targets.push({
+        machineName: machine.name,
+        nodeId: machine.nodeId,
+        home,
+        online,
+        connectionId,
+        store: signInHomeStore(home),
+        agentIds,
+      });
+    }
+  }
+
+  return { definition, provider, store: authStore, targets };
+}
+
+function buildEntry(params: {
+  harness: string;
+  provider: string;
+  target: TargetStore;
+  cached: CachedSignInProbe | undefined;
+  authStore: AuthProfileStore | undefined;
+  now: number;
+  reauthInProgress: boolean;
+}): HarnessMachineSignInEntry {
+  const { harness, provider, target, cached, authStore, now, reauthInProgress } = params;
+  const { machineName, nodeId, home, online, store, agentIds } = target;
+  const storedAccount =
+    store.reauthAllowed && authStore
+      ? machineSignInAccountOf(authStore, { nodeId, ...(home ? { home } : {}) }, provider)
+      : undefined;
+  const storedPlan = storedAccount?.metadata?.[MACHINE_SIGN_IN_METADATA.plan]?.trim() || undefined;
+  const limitHits = getMachineLimitHits(provider, nodeId, store.storeId, now, home);
+
+  if (!online && !cached) {
+    return {
+      id: `${machineName}:${store.storeId}`,
+      storeId: store.storeId,
+      harness,
+      machine: machineName,
+      nodeId,
+      ...(home ? { home } : {}),
+      storeKind: store.storeKind,
+      isolated: store.isolated,
+      reauthAllowed: store.reauthAllowed,
+      label: store.label,
+      signedIn: storedAccount?.status === "signed-in",
+      email: storedAccount?.email?.trim() || null,
+      ...(storedPlan ? { plan: storedPlan } : {}),
+      probeStatus: "offline",
+      ...(reauthInProgress ? { reauthInProgress: true } : {}),
+      agentIds,
+      limitHitsToday: limitHits.limitHitsToday,
+      ...(limitHits.lastLimitHitAt !== undefined ? { lastLimitHitAt: limitHits.lastLimitHitAt } : {}),
+    };
+  }
+
+  const probeStatus: MachineSignInProbeStatus = cached
+    ? !online && cached.probeStatus === "ok"
+      ? "offline"
+      : cached.probeStatus
+    : "not_checked";
+  const signedIn = cached ? cached.signedIn : storedAccount?.status === "signed-in";
+  const email = cached ? cached.email : storedAccount?.email?.trim() || null;
+  const plan = cached?.plan ?? storedPlan;
+
+  return {
+    id: `${machineName}:${store.storeId}`,
+    storeId: store.storeId,
+    harness,
+    machine: machineName,
+    nodeId,
+    ...(home ? { home } : {}),
+    storeKind: store.storeKind,
+    isolated: store.isolated,
+    reauthAllowed: store.reauthAllowed,
+    label: store.label,
+    signedIn,
+    email,
+    ...(plan ? { plan } : {}),
+    ...(cached?.checkedAt !== undefined ? { checkedAt: cached.checkedAt } : {}),
+    probeStatus,
+    ...(cached?.probeError ? { probeError: cached.probeError } : {}),
+    ...(reauthInProgress ? { reauthInProgress: true } : {}),
+    agentIds,
+    limitHitsToday: limitHits.limitHitsToday,
+    ...(limitHits.lastLimitHitAt !== undefined ? { lastLimitHitAt: limitHits.lastLimitHitAt } : {}),
+  };
+}
+
+/**
+ * Fast cached read for `harnesses.signIns.list` (never awaits Sidekick).
+ * Kicks off a non-blocking background probe when an online store is cold or stale.
+ */
+export async function listHarnessMachineSignIns(
+  params: { harness?: string; machine?: string } = {},
+  deps: MachineSignInProbeDeps = {},
+): Promise<HarnessSignInsListResult> {
+  const now = (deps.now ?? Date.now)();
+  const harness = params.harness?.trim().toLowerCase() || "antigravity";
+  const {
+    definition,
+    provider,
+    store: authStore,
+    targets,
+  } = await resolveTargetStores({ harness, machine: params.machine }, deps);
+
+  const signIns: HarnessMachineSignInEntry[] = [];
+  for (const target of targets) {
+    const key = cacheKey(harness, target.nodeId, target.store.storeId);
+    let cached = probeCache.get(key);
+    if (cached && target.connectionId && cached.connectionId && cached.connectionId !== target.connectionId) {
+      probeCache.delete(key);
+      cached = undefined;
+    }
+    const stale = !cached || now - cached.checkedAt >= SIGN_IN_PROBE_TTL_MS;
+    if (target.online && stale && definition) {
+      void runStoreProbe({
+        harness,
+        definition,
+        machineName: target.machineName,
+        nodeId: target.nodeId,
+        ...(target.home ? { home: target.home } : {}),
+        store: target.store,
+        connectionId: target.connectionId,
+        now,
+        deps,
+      }).catch(() => undefined);
+    }
+    signIns.push(
+      buildEntry({
+        harness,
+        provider,
+        target,
+        cached,
+        authStore,
+        now,
+        reauthInProgress: deps.isReauthInProgress?.(harness, target.nodeId, target.store.storeId) ?? false,
+      }),
+    );
+  }
+
+  return { now, harness, signIns };
+}
+
+/**
+ * Bounded on-demand probe for `harnesses.signIns.refresh`, respecting the 60 s per-store floor.
+ */
+export async function refreshHarnessMachineSignIns(
+  params: { harness?: string; machine?: string; bypassFloor?: boolean } = {},
+  deps: MachineSignInProbeDeps = {},
+): Promise<HarnessSignInsListResult> {
+  const now = (deps.now ?? Date.now)();
+  const harness = params.harness?.trim().toLowerCase() || "antigravity";
+  const {
+    definition,
+    provider,
+    store: authStore,
+    targets,
+  } = await resolveTargetStores({ harness, machine: params.machine }, deps);
+
+  const signIns = await Promise.all(
+    targets.map(async (target) => {
+      const key = cacheKey(harness, target.nodeId, target.store.storeId);
+      let cached = probeCache.get(key);
+      if (cached && target.connectionId && cached.connectionId && cached.connectionId !== target.connectionId) {
+        probeCache.delete(key);
+        cached = undefined;
+      }
+      const insideFloor = Boolean(cached && !params.bypassFloor && now < cached.nextRefreshAt);
+      if (target.online && definition && !insideFloor) {
+        cached = await runStoreProbe({
+          harness,
+          definition,
+          machineName: target.machineName,
+          nodeId: target.nodeId,
+          ...(target.home ? { home: target.home } : {}),
+          store: target.store,
+          connectionId: target.connectionId,
+          now,
+          deps,
+        });
+      }
+      return buildEntry({
+        harness,
+        provider,
+        target,
+        cached,
+        authStore,
+        now,
+        reauthInProgress: deps.isReauthInProgress?.(harness, target.nodeId, target.store.storeId) ?? false,
+      });
+    }),
+  );
+
+  return { now, harness, signIns };
+}

@@ -9,9 +9,9 @@ import {
   useAudioRecorder,
 } from "@/hooks/useAudioRecorder";
 import {
-  CHAT_QUEUE_ITEM_RETENTION_MS,
-  chatQueueStorageKey,
-} from "@/lib/chat-queue-storage";
+  clearVoiceJobUploadInFlight,
+  markVoiceJobUploadInFlight,
+} from "@/lib/server-composer-queue";
 import { createVoiceMediaStore } from "@/lib/voice-media-store";
 import * as voiceMediaStoreModule from "@/lib/voice-media-store";
 
@@ -534,7 +534,7 @@ describe("useAudioRecorder durable media", () => {
     cleanup.close();
   });
 
-  it("does not recover a ready recording already claimed by the durable chat queue", async () => {
+  it("does not recover a ready recording while its upload to the server queue is in flight", async () => {
     const durableIdentity = identity("queued");
     installMediaHarness();
     const seed = createVoiceMediaStore();
@@ -546,19 +546,7 @@ describe("useAudioRecorder durable media", () => {
     await seed.appendChunk(job.id, { sequence: 0, blob: new Blob(["queued voice"]) });
     await seed.checkpointJob(job.id, { status: "ready", durationMs: 2_200 });
     seed.close();
-    const queueKey = chatQueueStorageKey(durableIdentity.sessionKey);
-    localStorage.setItem(queueKey, JSON.stringify({
-      version: 1,
-      paused: false,
-      pending: [{
-        kind: "message",
-        id: "queued-message",
-        createdAt: Date.now(),
-        sessionKey: durableIdentity.sessionKey,
-        text: "",
-        attachments: [{ localVoiceJobId: job.id }],
-      }],
-    }));
+    markVoiceJobUploadInFlight(durableIdentity.sessionKey, job.id);
 
     const { result, unmount } = renderHook(() => useAudioRecorder(durableIdentity));
     await waitForRecoveryCheck(result);
@@ -566,87 +554,65 @@ describe("useAudioRecorder durable media", () => {
     expect(result.current[0]).toMatchObject({ phase: "idle", durability: "none" });
     expect(result.current[0].playbackUrl).toBeUndefined();
     unmount();
-    localStorage.removeItem(queueKey);
+    clearVoiceJobUploadInFlight(durableIdentity.sessionKey, job.id);
     const cleanup = createVoiceMediaStore();
     await cleanup.deleteJob(job.id);
     cleanup.close();
   });
 
-  it("recovers recordings hidden behind invalid or expired queue claims", async () => {
-    const cases = [
-      {
-        label: "wrong-version",
-        buildQueue: (sessionKey: string, jobId: string) => ({
-          version: 999,
-          paused: false,
-          pending: [{
-            kind: "message",
-            id: "invalid-version-row",
-            createdAt: Date.now(),
-            sessionKey,
-            text: "",
-            attachments: [{ localVoiceJobId: jobId }],
-          }],
-        }),
-      },
-      {
-        label: "expired",
-        buildQueue: (sessionKey: string, jobId: string) => ({
-          version: 1,
-          paused: false,
-          pending: [{
-            kind: "message",
-            id: "expired-row",
-            createdAt: Date.now() - CHAT_QUEUE_ITEM_RETENTION_MS,
-            sessionKey,
-            text: "",
-            attachments: [{ localVoiceJobId: jobId }],
-          }],
-        }),
-      },
-      {
-        label: "wrong-session",
-        buildQueue: (_sessionKey: string, jobId: string) => ({
-          version: 1,
-          paused: false,
-          pending: [{
-            kind: "message",
-            id: "wrong-session-row",
-            createdAt: Date.now(),
-            sessionKey: "agent:another:chat",
-            text: "",
-            attachments: [{ localVoiceJobId: jobId }],
-          }],
-        }),
-      },
-    ];
+  it("recovers recordings when no in-flight upload owns that session's job", async () => {
+    const durableIdentity = identity("unclaimed-other-session");
+    installMediaHarness();
+    const seed = createVoiceMediaStore();
+    const job = await seed.createJob({
+      ownerId: durableIdentity.ownerId,
+      sessionKey: durableIdentity.sessionKey,
+      mimeType: "audio/webm",
+    });
+    await seed.finaliseJob(job.id, { sequence: 0, blob: new Blob(["wrong-session"]) });
+    seed.close();
+    markVoiceJobUploadInFlight("agent:another:chat", job.id);
 
-    for (const testCase of cases) {
-      const durableIdentity = identity(`invalid-claim-${testCase.label}`);
-      installMediaHarness();
-      const seed = createVoiceMediaStore();
-      const job = await seed.createJob({
-        ownerId: durableIdentity.ownerId,
-        sessionKey: durableIdentity.sessionKey,
-        mimeType: "audio/webm",
-      });
-      await seed.finaliseJob(job.id, { sequence: 0, blob: new Blob([testCase.label]) });
-      seed.close();
-      const queueKey = chatQueueStorageKey(durableIdentity.sessionKey);
-      localStorage.setItem(
-        queueKey,
-        JSON.stringify(testCase.buildQueue(durableIdentity.sessionKey, job.id)),
-      );
+    const { result, unmount } = renderHook(() => useAudioRecorder(durableIdentity));
+    await waitFor(() => expect(result.current[0].phase).toBe("recovered"));
+    expect(result.current[0].jobId).toBe(job.id);
+    await act(async () => {
+      await result.current[1].cancel();
+    });
+    unmount();
+    clearVoiceJobUploadInFlight("agent:another:chat", job.id);
+  });
 
-      const { result, unmount } = renderHook(() => useAudioRecorder(durableIdentity));
-      await waitFor(() => expect(result.current[0].phase).toBe("recovered"));
-      expect(result.current[0].jobId).toBe(job.id);
-      await act(async () => {
-        await result.current[1].cancel();
-      });
-      unmount();
-      localStorage.removeItem(queueKey);
-    }
+  it("recovers a recording left in uploading state after a failed upload when no upload is in flight", async () => {
+    const durableIdentity = identity("abandoned-uploading");
+    installMediaHarness();
+    const seed = createVoiceMediaStore();
+    const job = await seed.createJob({
+      ownerId: durableIdentity.ownerId,
+      sessionKey: durableIdentity.sessionKey,
+      mimeType: "audio/webm",
+    });
+    await seed.finaliseJob(job.id, { sequence: 0, blob: new Blob(["interrupted upload"]) });
+    await seed.checkpointJob(job.id, {
+      status: "uploading",
+      durationMs: 2_400,
+      uploadCheckpoint: {
+        uploadId: "upload-interrupted",
+        workspaceId: "ws-main",
+        path: "attachments/2026/dec/16/recording.webm",
+        receivedBytes: 4,
+        totalBytes: 18,
+      },
+    });
+    seed.close();
+
+    const { result, unmount } = renderHook(() => useAudioRecorder(durableIdentity));
+    await waitFor(() => expect(result.current[0].phase).toBe("recovered"));
+    expect(result.current[0].jobId).toBe(job.id);
+    await act(async () => {
+      await result.current[1].cancel();
+    });
+    unmount();
   });
 
   it("flushes and checkpoints an active recording as recovered on unmount", async () => {

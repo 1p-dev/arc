@@ -42,7 +42,7 @@ let seq = 0;
 const nextKey = () => `agent:main:aa:nav-${(seq += 1)}`;
 
 const SIDEKICK_QUERY =
-  "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com";
+  "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=WORKSTATION-1";
 
 /** The chat page as a Sidekick window sees it: it reports the window's surface
  *  through surface presence (AgentRuntimeProvider's rule -- a compact window's
@@ -113,7 +113,7 @@ const SIDEKICK_PRESENTATION = {
   sidebar: false,
   viewer: false,
   surface: "sidekick-desktop",
-  env: { os: "Windows", osVersion: "11", device: "host.example.com" },
+  env: { os: "Windows", osVersion: "11", device: "WORKSTATION-1" },
 };
 
 describe("a compact window's own URL rewrites", () => {
@@ -127,7 +127,7 @@ describe("a compact window's own URL rewrites", () => {
 
     expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(SIDEKICK_PRESENTATION);
     expect(getByTestId("url").textContent).toBe(
-      "/chat?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
+      "/chat?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=WORKSTATION-1",
     );
   });
 
@@ -141,7 +141,7 @@ describe("a compact window's own URL rewrites", () => {
     expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual(SIDEKICK_PRESENTATION);
     expect(getByTestId("url").textContent).toBe(
       `/chat/${sessionKey.replaceAll(":", "/")}` +
-        "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
+        "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=WORKSTATION-1",
     );
   });
 
@@ -175,7 +175,7 @@ describe("a compact window's own URL rewrites", () => {
         surface: "sidekick-desktop",
         instanceId: expect.any(String),
         event: "attach",
-        env: { os: "Windows", osVersion: "11", device: "host.example.com" },
+        env: { os: "Windows", osVersion: "11", device: "WORKSTATION-1" },
       },
     ]);
 

@@ -121,7 +121,12 @@ export function sidekickLinesWithheld(turn: SidekickTurn): boolean {
   const agentId = turn.agentId?.trim() || resolveAgentIdFromSessionKey(turn.sessionKey) || "";
   return (
     deviceDenied(turn, agentId) ||
-    withholdsOperatorFacts({ agentId, sessionKey: turn.sessionKey }) ||
+    withholdsOperatorFacts({
+      agentId,
+      sessionKey: turn.sessionKey,
+      telephonyTurn: turn.telephonyTurn,
+      senderIsOwner: turn.senderIsOwner,
+    }) ||
     isSidekickVoiceTurn({ ...turn, agentId, sessionKey: turn.sessionKey })
   );
 }
@@ -138,7 +143,15 @@ export function sidekickLinesWithheld(turn: SidekickTurn): boolean {
  */
 export function sidekickEntriesHiddenFrom(turn: SidekickTurn): boolean {
   const agentId = turn.agentId?.trim() || resolveAgentIdFromSessionKey(turn.sessionKey) || "";
-  if (deviceDenied(turn, agentId) || withholdsOperatorFacts({ agentId, sessionKey: turn.sessionKey })) {
+  if (
+    deviceDenied(turn, agentId) ||
+    withholdsOperatorFacts({
+      agentId,
+      sessionKey: turn.sessionKey,
+      telephonyTurn: turn.telephonyTurn,
+      senderIsOwner: turn.senderIsOwner,
+    })
+  ) {
     return true;
   }
   return turn.senderIsOwner !== true && isSidekickVoiceTurn({ ...turn, agentId, sessionKey: turn.sessionKey });

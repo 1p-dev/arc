@@ -409,7 +409,17 @@ function namedOnlySourceIds(input: ResolveEffectiveContextSourcesInput, allowed:
       out.push(binding.sourceId);
     }
   }
-  return uniqueInOrder(out).filter((sourceId) => !searched.has(sourceId));
+  const candidates = uniqueInOrder(out).filter((sourceId) => !searched.has(sourceId));
+  if (candidates.length === 0) {
+    return [];
+  }
+  // Every advertised named-only source must pass explicit selection too, so
+  // deleted, non-fold or resource-shadowed rows are never listed as searchable
+  // and then refused when passed in `sources`.
+  return resolveEffectiveContextSources({
+    ...input,
+    selection: { kind: "explicit", sourceIds: candidates },
+  }).allowedSourceIds;
 }
 
 function projectSourceBinding(

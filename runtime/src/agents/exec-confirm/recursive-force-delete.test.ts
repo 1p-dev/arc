@@ -571,9 +571,8 @@ const DATA_THAT_RUNS = [
 ];
 
 /**
- * The two shapes the operator decided on 2026-10-30 stay asked about
- * (engram/inbox/2026-10-30-exec-confirm-rm-f-pinned-variable.md): a value from
- * outside the line, and one from a command substitution. Ops' plain
+ * The two shapes the operator decided on 2026-10-30 stay asked about: a value
+ * from outside the line, and one from a command substitution. Plain
  * `rm -f "$f"` on a temp file (20 Nov) is held for the same reason when the
  * line does not pin `$f`.
  */

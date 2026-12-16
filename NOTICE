@@ -15,4 +15,9 @@ Pi
   MIT licence. https://github.com/earendil-works/pi
   The runtime embeds a reduced and modified build of the Pi packages (@earendil-works/pi-ai, pi-agent-core, pi-coding-agent and pi-tui) as the runner every agent turn executes on, pinned to a fixed version and carried with source patches recorded in runtime/patches/.
 
+SheetJS (xlsx)
+  Copyright (C) 2012-present SheetJS LLC
+  Apache License, Version 2.0. https://sheetjs.com/
+  The web UI uses SheetJS Community Edition (xlsx 0.20.3) for spreadsheet viewing, vendored at vendor/sheetjs/xlsx-0.20.3.tgz (sha512-oLDq3jw7AcLqKWH2AhCpVTZl8mf6X2YReP+Neh0SJUzV/BdZYjth94tG5toiMB1PPrYtxOCfaoUCkvtuH+3AJA==).
+
 Further third-party components and the licences they declare are recorded in docs/technical/licensing.md.

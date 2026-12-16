@@ -63,9 +63,38 @@ vi.mock("../../vault/oauth-credentials.js", () => ({
   storeOAuthCredential: vaultMocks.store, // secret-scan-ok: mock binding
 }));
 
-const pollState = vi.hoisted(() => ({
-  callbacks: [] as Array<() => void>,
-}));
+const pollState = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const state = {
+    callbacks: [] as Array<() => void>,
+    /** Every device sign-in that ended, in order: the sign-in's own completion signal. */
+    ended: [] as Array<{ status: string }>,
+    /** Resolves once `ready()` holds: checked now and again after each poll is scheduled or a sign-in ends. */
+    until(ready: () => boolean): Promise<void> {
+      return new Promise((resolve) => {
+        const check = () => {
+          if (ready()) {
+            listeners.delete(check);
+            resolve();
+          }
+        };
+        listeners.add(check);
+        check();
+      });
+    },
+    changed(): void {
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+    reset(): void {
+      state.callbacks.length = 0;
+      state.ended.length = 0;
+      listeners.clear();
+    },
+  };
+  return state;
+});
 
 vi.mock("../../agents/auth-profiles/device-sign-in.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../agents/auth-profiles/device-sign-in.js")>();
@@ -73,12 +102,24 @@ vi.mock("../../agents/auth-profiles/device-sign-in.js", async (importOriginal) =
     ...actual,
     liveDeviceSignInDeps: (
       ...args: Parameters<typeof actual.liveDeviceSignInDeps>
-    ): ReturnType<typeof actual.liveDeviceSignInDeps> => ({
-      ...actual.liveDeviceSignInDeps(...args),
-      schedule: (run) => {
-        pollState.callbacks.push(run);
-      },
-    }),
+    ): ReturnType<typeof actual.liveDeviceSignInDeps> => {
+      const live = actual.liveDeviceSignInDeps(...args);
+      return {
+        ...live,
+        schedule: (run) => {
+          pollState.callbacks.push(run);
+          pollState.changed();
+        },
+        onEnd: (view, starter) => {
+          try {
+            live.onEnd?.(view, starter);
+          } finally {
+            pollState.ended.push(view);
+            pollState.changed();
+          }
+        },
+      };
+    },
   };
 });
 
@@ -150,7 +191,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     fs.writeFileSync(path.join(vaultState.paths.stateDir, "1p.json"), "{}\n");
     process.env.PLAYER_ONE_STATE_DIR = vaultState.paths.stateDir;
     vaultState.stored.clear();
-    pollState.callbacks.length = 0;
+    pollState.reset();
     pendingOAuthSessions.clear();
     clearDeviceSignInsForTests();
     accountBackfillAttempts().clear();
@@ -160,7 +201,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    pollState.callbacks.length = 0;
+    pollState.reset();
     pendingOAuthSessions.clear();
     clearDeviceSignInsForTests();
     accountBackfillAttempts().clear();
@@ -514,7 +555,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     // First poll: still pending.
     expect(pollState.callbacks).toHaveLength(1);
     pollState.callbacks.shift()?.();
-    await vi.waitFor(() => expect(pollState.callbacks).toHaveLength(1));
+    await pollState.until(() => pollState.callbacks.length === 1);
 
     const pendingStatus = vi.fn();
     await onboardHandlers["onboard.oauth.status"]({
@@ -527,7 +568,9 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
 
     // Second poll: approved -> validated -> stored.
     pollState.callbacks.shift()?.();
-    await vi.waitFor(() => expect(broadcast).toHaveBeenCalledOnce());
+    // Wait for the sign-in to end, not for a clock: it ends after the broadcast and every write.
+    await pollState.until(() => pollState.ended.length === 1);
+    expect(broadcast).toHaveBeenCalledOnce();
 
     const doneStatus = vi.fn();
     await onboardHandlers["onboard.oauth.status"]({

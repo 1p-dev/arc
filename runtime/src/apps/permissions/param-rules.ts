@@ -52,7 +52,7 @@ export const APP_STAMPED_PARAMS: Readonly<Record<string, AppParamRule>> = {
     answer: CHAT_APPEND_ANSWER,
   },
   agent: {
-    refused: { inputProvenance: "any" },
+    refused: { inputProvenance: "any", teamChat: "any" },
     answer: { in: "error", message: "an app's message carries the provenance the runtime stamps, never its own" },
   },
   // The ACP bridge's provenance and receipt: an app is never the bridge, whatever its connect frame says.

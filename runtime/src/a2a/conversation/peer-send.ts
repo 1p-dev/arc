@@ -4,7 +4,7 @@
  *
  * A SHARED CHAT IS A TEAM CHAT (operator, 2026-09-21). Since 2026-07-24 the
  * gateway never treats an agent's prose as transport
- * (`engram/concepts/projects/team-chat.md`): a reply is an explicit `teammate`
+ * (`docs/technical/subsystems/teams.md`): a reply is an explicit `teammate`
  * send. The sharing side built the opposite, and every defect of the first
  * live try-out came from it. So the agent's ordinary words stay in the chat,
  * with its operator, and what reaches the other instance is a send.

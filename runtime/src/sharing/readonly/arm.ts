@@ -39,7 +39,12 @@ import {
   type ReadonlyCopyPatch,
   type ReadonlyCopyRecord,
 } from "./store.js";
-import { readonlySecretValues, takeReadonlySnapshot, type TakeReadonlyDeps } from "./take.js";
+import {
+  readonlySecretValues,
+  takeReadonlySnapshot,
+  type CarriedReadonlyFileId,
+  type TakeReadonlyDeps,
+} from "./take.js";
 import { READONLY_EXCLUDED_MAX, type ReadonlyOperatorLabel } from "./types.js";
 
 export type ReadonlyResult<T> = ({ ok: true } & T) | ShareRefusal;
@@ -243,6 +248,54 @@ function mergedExcluded(
   return excludedList([...asked, ...copy.excluded.filter((id) => !seen.has(id))]);
 }
 
+/**
+ * When a retake canonicalises a file reference (for example from a workspace
+ * slug to its canonical workspace id), carry any saved "Don't share" choice
+ * from the as-given id onto the canonical id so the file stays excluded.
+ * Returns the updated list only when it changes.
+ */
+function carryExcludedIds(excluded: readonly string[], carried: readonly CarriedReadonlyFileId[]): string[] | null {
+  if (excluded.length === 0 || carried.length === 0) {
+    return null;
+  }
+  const byFrom = new Map<string, CarriedReadonlyFileId[]>();
+  for (const entry of carried) {
+    if (entry.from === entry.to) {
+      continue;
+    }
+    const list = byFrom.get(entry.from) ?? [];
+    list.push(entry);
+    byFrom.set(entry.from, list);
+  }
+  if (byFrom.size === 0) {
+    return null;
+  }
+  let changed = false;
+  const next: string[] = [];
+  for (const id of excluded) {
+    const entries = byFrom.get(id);
+    if (!entries) {
+      next.push(id);
+      continue;
+    }
+    changed = true;
+    for (const entry of entries) {
+      next.push(entry.to);
+    }
+    if (entries.some((entry) => entry.keepFrom)) {
+      next.push(id);
+    }
+  }
+  if (!changed) {
+    return null;
+  }
+  const normalized = excludedList(next);
+  if (normalized.length === excluded.length && normalized.every((id, index) => id === excluded[index])) {
+    return null;
+  }
+  return normalized;
+}
+
 /** Update copy is the change that names no setting at all. */
 function namesNoSetting(input: ReadonlyUpdateInput): boolean {
   return (
@@ -291,12 +344,14 @@ async function updateLocked(
   };
   const retaking = retakesOnUpdate(copy, settings, namesNoSetting(input));
   let snapshot: Pick<ReadonlyCopyPatch, "taken" | "snapshotAt" | "snapshotMessages" | "offered"> | null = null;
+  let carriedFileIds: readonly CarriedReadonlyFileId[] = [];
   let wrote = retaking;
   if (retaking) {
     const taken = await retake(copy, settings, now, deps);
     if (!taken.ok) {
       return taken;
     }
+    carriedFileIds = taken.taken.carriedFileIds;
     snapshot = {
       taken: readonlyContentOf(settings),
       snapshotAt: taken.taken.takenAt,
@@ -317,12 +372,17 @@ async function updateLocked(
       snapshot = { taken };
     }
   }
+  const baseExcluded = input.excluded !== undefined ? mergedExcluded(copy, input.excluded, snapshot?.offered) : null;
+  const nextExcluded =
+    baseExcluded !== null
+      ? (carryExcludedIds(baseExcluded, carriedFileIds) ?? baseExcluded)
+      : carryExcludedIds(copy.excluded, carriedFileIds);
   const updated = await updateReadonlyCopy(
     copy.localId,
     {
       ...settings,
       ...snapshot,
-      ...(input.excluded !== undefined ? { excluded: mergedExcluded(copy, input.excluded, snapshot?.offered) } : {}),
+      ...(nextExcluded !== null ? { excluded: nextExcluded } : {}),
       ...(input.expiresInDays !== undefined ? { expiresAt: expiryFromDays(input.expiresInDays, now) } : {}),
     },
     now,
@@ -379,6 +439,7 @@ async function refreshLocked(localId: string, now: number, deps?: TakeReadonlyDe
   if (!taken.ok) {
     return;
   }
+  const carried = carryExcludedIds(copy.excluded, taken.taken.carriedFileIds);
   const updated = await updateReadonlyCopy(
     copy.localId,
     {
@@ -386,6 +447,7 @@ async function refreshLocked(localId: string, now: number, deps?: TakeReadonlyDe
       snapshotAt: taken.taken.takenAt,
       snapshotMessages: taken.taken.messages,
       offered: taken.taken.offered,
+      ...(carried !== null ? { excluded: carried } : {}),
     },
     now,
   );

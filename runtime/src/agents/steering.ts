@@ -41,6 +41,7 @@ import {
   withdrawEmbeddedPiSteer,
 } from "./pi-embedded-runner/runs.js";
 import {
+  type ArmedSteerDropCheck,
   armSteerForNextRun,
   cancelArmedSteer,
   countArmedSteersForSession,
@@ -246,6 +247,10 @@ type SteerPushParams = {
   onDrained?: () => void | Promise<void>;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   onWithdrawn?: () => void | Promise<void>;
+  /** Dropped before entering the model's context (stale while armed or at pi's drain seam). */
+  onStaleDropped?: () => void | Promise<void>;
+  /** Pre-push staleness check evaluated on armed re-offers before pushing into a run. */
+  shouldDropBeforePush?: () => ArmedSteerDropCheck;
   nextRun?: SteerNextRunOptions;
   queuePolicy?: SteerQueuePolicy;
 };
@@ -470,6 +475,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         onLost: params.onLost,
         ...(params.onWithdrawn ? { onWithdrawn: params.onWithdrawn } : {}),
         ...(onEvictedCallback ? { onDropped: onEvictedCallback } : {}),
+        ...(params.onStaleDropped ? { onStaleDropped: params.onStaleDropped } : {}),
       });
     }
     // Reached from both routes: this synchronous attempt and the armed
@@ -552,11 +558,27 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
       armedWithdrawHooks.delete(armedId);
       nextRun.onExpired?.(lastRefusal);
     },
+    ...(params.shouldDropBeforePush ? { shouldDrop: params.shouldDropBeforePush } : {}),
     ...(queuePolicy?.summaryLine ? { summaryLine: queuePolicy.summaryLine } : {}),
     ...(armedOverflow ? { overflowSummary: armedOverflow } : {}),
     ...(exemptFromCap ? { exemptFromCap: true } : {}),
     ...(requeueOnEvict ? { requeueOnEvict: true } : {}),
-    ...(onEvictedCallback ? { onDropped: onEvictedCallback } : {}),
+    ...(onEvictedCallback
+      ? {
+          onDropped: () => {
+            armedWithdrawHooks.delete(armedId);
+            return onEvictedCallback();
+          },
+        }
+      : {}),
+    ...(params.onStaleDropped
+      ? {
+          onStaleDropped: () => {
+            armedWithdrawHooks.delete(armedId);
+            return params.onStaleDropped?.();
+          },
+        }
+      : {}),
     armedAt: Date.now(),
   });
   nextRun.onArmed?.();
@@ -664,11 +686,12 @@ export function steerIntoActiveRun(
     origin: opts?.origin,
     sessionKey: opts?.sessionKey,
     onRejected: opts?.onRejected,
-    // A harness session's report or an outside user message (for example,
-    // another member in a group chat), steered into the owner's running turn,
-    // would be read by a model holding the owner's tools: it takes a turn of
-    // its own.
-    ...((source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId)) ||
+    // A teammate message (`inter_session`), a harness session's report, or an
+    // outside user message (for example, another member in a group chat),
+    // steered into the owner's running turn, would be read by a model holding
+    // the owner's tools: it takes a turn of its own right after the owner turn.
+    ...(source === "inter_session" ||
+    (source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId)) ||
     (source === "user" && steerInputIsOutside(source, opts?.inputProvenance))
       ? { refuseOwnerTurn: true }
       : {}),
@@ -791,6 +814,12 @@ export function steerSystemEntryIntoActiveRun(
     onQueued?: () => void;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
+    /** Dropped before entering the model's context (stale while armed or at pi's drain seam). */
+    onDropped?: () => void | Promise<void>;
+    /** Pre-push staleness check evaluated on armed re-offers before pushing into a run. */
+    shouldDropBeforePush?: () => ArmedSteerDropCheck;
+    /** Exempt from queue-cap eviction by other incoming steers (e.g. held lock grants). */
+    exemptFromCap?: boolean;
     origin?: EmbeddedRunOrigin;
     /** Canonical session key from an already-authorized session-scoped ingress. */
     sessionKey?: string;
@@ -824,6 +853,9 @@ export function steerSystemEntryIntoActiveRun(
     ...(opts.onQueued ? { onQueued: opts.onQueued } : {}),
     ...(opts.onDrained ? { onDrained: opts.onDrained } : {}),
     ...(opts.onLost ? { onLost: opts.onLost } : {}),
+    ...(opts.onDropped ? { onStaleDropped: opts.onDropped } : {}),
+    ...(opts.shouldDropBeforePush ? { shouldDropBeforePush: opts.shouldDropBeforePush } : {}),
+    ...(opts.exemptFromCap ? { queuePolicy: { exemptFromCap: true } } : {}),
     ...(opts.nextRun ? { nextRun: opts.nextRun } : {}),
   });
 }

@@ -28,7 +28,57 @@
  * Pure functions: the registry and the inbound hook share them.
  */
 
-import type { InteractiveReply } from "../../interactive/payload.js";
+import {
+  isAllowedChoiceIcon,
+  normaliseChoiceColour,
+  normaliseChoiceIcon,
+  type ChoiceColour,
+} from "../../canon/lucide-icons.js";
+import type { InteractiveButtonStyle, InteractiveReply, InteractiveReplyButton } from "../../interactive/payload.js";
+import { MAX_INBOX_OPTION_EFFECT_LENGTH } from "./entry-fields.js";
+
+/** Optional per-option presentation metadata stored inside the `options` JSON column. */
+export type OperatorOptionMeta = {
+  icon?: string;
+  colour?: ChoiceColour;
+};
+
+/** One choice as a caller may pass it: a plain label string or an object with optional effect, icon, and colour. */
+export type OperatorOptionInput =
+  | string
+  | {
+      label: string;
+      effect?: string;
+      icon?: string;
+      colour?: string;
+    };
+
+/** Small Telegram emoji map for common Lucide choice icons. */
+export const TELEGRAM_ICON_EMOJI: Readonly<Record<string, string>> = Object.freeze({
+  check: "✅",
+  x: "❌",
+  rocket: "🚀",
+  "trash-2": "🗑",
+  "eye-off": "🙈",
+  pause: "⏸",
+  play: "▶",
+});
+
+/**
+ * Map Arc choice tones onto Telegram's natively supported inline button styles.
+ * Telegram supports `primary`, `success`, and `danger`; other tones use no style.
+ */
+export function choiceColourToTelegramButtonStyle(
+  colour: ChoiceColour | undefined,
+): InteractiveButtonStyle | undefined {
+  if (colour === "brand") {
+    return "primary";
+  }
+  if (colour === "success" || colour === "danger") {
+    return colour;
+  }
+  return undefined;
+}
 
 /** The button value prefix. Short: Telegram caps a button's data at 64 bytes. */
 export const OPERATOR_CHOICE_PREFIX = "opr";
@@ -57,19 +107,97 @@ const MAX_BUTTON_LABEL = 80;
 
 /** Trimmed, de-duplicated, at most ten, each short enough to be a button. Undefined for fewer than two. */
 export function normaliseOperatorOptions(options: readonly unknown[] | undefined): string[] | undefined {
+  const parsed = normaliseOperatorOptionsWithEffects(options);
+  return parsed.ok ? parsed.options : undefined;
+}
+
+export type NormalisedOperatorOptionsResult =
+  | {
+      ok: true;
+      options?: string[];
+      optionEffects?: Record<string, string>;
+      optionMeta?: Record<string, OperatorOptionMeta>;
+      optionWarnings?: string[];
+    }
+  | { ok: false; error: string; message: string };
+
+/**
+ * Normalise choices supplied as plain strings or `{ label, effect?, icon?, colour? }`
+ * objects. Returns the deduplicated plain label array (preserving existing channel/UI
+ * contracts) plus any per-option `effect`, validated `icon`/`colour` metadata, and
+ * non-fatal warnings for unknown/reserved icons or unsupported colours.
+ */
+export function normaliseOperatorOptionsWithEffects(
+  options: readonly unknown[] | undefined,
+): NormalisedOperatorOptionsResult {
   if (!Array.isArray(options)) {
-    return undefined;
+    return { ok: true };
   }
   const seen = new Set<string>();
   const out: string[] = [];
+  const effects: Record<string, string> = {};
+  const meta: Record<string, OperatorOptionMeta> = {};
+  const warnings: string[] = [];
   for (const option of options) {
-    if (typeof option !== "string") {
+    let rawLabel: unknown;
+    let rawEffect: unknown;
+    let rawIcon: unknown;
+    let rawColour: unknown;
+    if (typeof option === "string") {
+      rawLabel = option;
+    } else if (option && typeof option === "object" && !Array.isArray(option)) {
+      const record = option as Record<string, unknown>;
+      rawLabel = record.label;
+      rawEffect = record.effect;
+      rawIcon = record.icon;
+      rawColour = record.colour !== undefined ? record.colour : record.color;
+    } else {
       continue;
     }
-    const trimmed = option.trim().slice(0, MAX_OPTION_LENGTH);
+    if (typeof rawLabel !== "string") {
+      continue;
+    }
+    const trimmed = rawLabel.trim().slice(0, MAX_OPTION_LENGTH);
     const key = trimmed.toLowerCase();
     if (!trimmed || seen.has(key)) {
       continue;
+    }
+    if (rawEffect !== undefined) {
+      if (typeof rawEffect !== "string") {
+        return {
+          ok: false,
+          error: "invalid_option_effect",
+          message: `effect for option "${trimmed}" must be a string.`,
+        };
+      }
+      const effect = rawEffect
+        .replace(/\\r\\n|\\n|\\r|\\t/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (effect.length > MAX_INBOX_OPTION_EFFECT_LENGTH) {
+        return {
+          ok: false,
+          error: "option_effect_too_long",
+          message: `option effect must be at most ${MAX_INBOX_OPTION_EFFECT_LENGTH} characters.`,
+        };
+      }
+      if (effect) {
+        effects[trimmed] = effect;
+      }
+    }
+    const iconCheck = normaliseChoiceIcon(rawIcon);
+    if (iconCheck.warning) {
+      warnings.push(iconCheck.warning);
+    }
+    const colourCheck = normaliseChoiceColour(rawColour);
+    if (colourCheck.warning) {
+      warnings.push(colourCheck.warning);
+    }
+    if (iconCheck.icon || colourCheck.colour) {
+      meta[trimmed] = {
+        ...(iconCheck.icon ? { icon: iconCheck.icon } : {}),
+        ...(colourCheck.colour ? { colour: colourCheck.colour } : {}),
+      };
     }
     seen.add(key);
     out.push(trimmed);
@@ -77,7 +205,106 @@ export function normaliseOperatorOptions(options: readonly unknown[] | undefined
       break;
     }
   }
-  return out.length >= 2 ? out : undefined;
+  if (out.length < 2) {
+    return {
+      ok: true,
+      ...(warnings.length > 0 ? { optionWarnings: warnings } : {}),
+    };
+  }
+  return {
+    ok: true,
+    options: out,
+    ...(Object.keys(effects).length > 0 ? { optionEffects: effects } : {}),
+    ...(Object.keys(meta).length > 0 ? { optionMeta: meta } : {}),
+    ...(warnings.length > 0 ? { optionWarnings: warnings } : {}),
+  };
+}
+
+/**
+ * Serialize options + optional icon/colour metadata into the existing
+ * `operator_requests.options` JSON column without a schema migration.
+ * Plain options stay plain strings so existing rows and readers stay identical;
+ * options with an icon or colour are stored as `{ label, icon?, colour? }`.
+ */
+export function serializeStoredOperatorOptions(
+  options: readonly string[] | undefined,
+  optionMeta?: Readonly<Record<string, OperatorOptionMeta>>,
+): string | null {
+  if (!options || options.length === 0) {
+    return null;
+  }
+  if (!optionMeta || Object.keys(optionMeta).length === 0) {
+    return JSON.stringify(options);
+  }
+  const encoded = options.map((label) => {
+    const meta = optionMeta[label];
+    if (!meta || (!meta.icon && !meta.colour)) {
+      return label;
+    }
+    return {
+      label,
+      ...(meta.icon ? { icon: meta.icon } : {}),
+      ...(meta.colour ? { colour: meta.colour } : {}),
+    };
+  });
+  return JSON.stringify(encoded);
+}
+
+/**
+ * Hydrate the `operator_requests.options` JSON column (either legacy `string[]`
+ * or mixed `(string | { label, icon?, colour? })[]`) into plain label strings
+ * plus optional `optionMeta` keyed by label.
+ */
+export function parseStoredOperatorOptions(raw: string | null | undefined): {
+  options?: string[];
+  optionMeta?: Record<string, OperatorOptionMeta>;
+} {
+  if (typeof raw !== "string" || !raw) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return {};
+    }
+    const labels: string[] = [];
+    const meta: Record<string, OperatorOptionMeta> = {};
+    for (const item of parsed) {
+      if (typeof item === "string") {
+        if (item) {
+          labels.push(item);
+        }
+        continue;
+      }
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        const record = item as Record<string, unknown>;
+        const label = typeof record.label === "string" ? record.label : "";
+        if (!label) {
+          continue;
+        }
+        labels.push(label);
+        const iconRaw = typeof record.icon === "string" ? record.icon.trim().toLowerCase() : undefined;
+        const icon = iconRaw && isAllowedChoiceIcon(iconRaw) ? iconRaw : undefined;
+        const colourCheck = record.colour !== undefined ? normaliseChoiceColour(record.colour) : {};
+        const colour = colourCheck.warning ? undefined : colourCheck.colour;
+        if (icon || colour) {
+          meta[label] = {
+            ...(icon ? { icon } : {}),
+            ...(colour ? { colour } : {}),
+          };
+        }
+      }
+    }
+    if (labels.length === 0) {
+      return {};
+    }
+    return {
+      options: labels,
+      ...(Object.keys(meta).length > 0 ? { optionMeta: meta } : {}),
+    };
+  } catch {
+    return {};
+  }
 }
 
 /** Is this recommendation longer than an asker may give? Measured trimmed. */
@@ -154,17 +381,42 @@ export function numberedOperatorOptions(options: readonly string[] | undefined, 
  * A question's buttons: its choices, the recommended one first, then "Explain
  * more" last when `explain` says a press can reach a chat
  * (`operatorRequestExplainable`), with or without choices.
+ *
+ * When `channel === "telegram"` and `optionMeta` carries an icon or colour,
+ * buttons get a small emoji prefix for common icons and a native Telegram
+ * button style where supported (`brand` -> `primary`, `success`, `danger`).
+ * Other channels are left unchanged.
  */
 export function operatorOptionButtons(
   requestId: string,
   options: readonly string[] | undefined,
   recommendation?: string,
-  opts: { explain?: boolean } = {},
+  opts: {
+    explain?: boolean;
+    optionMeta?: Readonly<Record<string, OperatorOptionMeta>>;
+    channel?: string;
+  } = {},
 ): InteractiveReply {
-  const buttons = orderedOperatorChoices(options, recommendation).map((choice) => ({
-    label: buttonLabel(choice.label),
-    value: `${OPERATOR_CHOICE_PREFIX}:${requestId}:${choice.index}`,
-  }));
+  const isTelegram = opts.channel?.trim().toLowerCase() === "telegram";
+  const buttons: InteractiveReplyButton[] = orderedOperatorChoices(options, recommendation).map((choice) => {
+    let displayLabel = choice.label;
+    let style: InteractiveButtonStyle | undefined;
+    if (isTelegram && opts.optionMeta) {
+      const meta = opts.optionMeta[choice.answer];
+      const emoji = meta?.icon ? TELEGRAM_ICON_EMOJI[meta.icon] : undefined;
+      if (emoji) {
+        displayLabel = choice.label.startsWith(RECOMMENDED_CHOICE_MARK)
+          ? `${RECOMMENDED_CHOICE_MARK}${emoji} ${choice.answer}`
+          : `${emoji} ${choice.label}`;
+      }
+      style = choiceColourToTelegramButtonStyle(meta?.colour);
+    }
+    return {
+      label: buttonLabel(displayLabel),
+      value: `${OPERATOR_CHOICE_PREFIX}:${requestId}:${choice.index}`,
+      ...(style ? { style } : {}),
+    };
+  });
   if (opts.explain) {
     buttons.push({ label: OPERATOR_EXPLAIN_LABEL, value: `${OPERATOR_EXPLAIN_PREFIX}:${requestId}` });
   }

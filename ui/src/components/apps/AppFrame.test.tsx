@@ -3,7 +3,7 @@ import { ThemeProvider } from "next-themes";
 import { describe, expect, it, vi } from "vitest";
 import { chatEmbedSandbox } from "@/lib/chat-embed-sandbox";
 import { APP_READY } from "./app-frame-protocol";
-import { AppFrame, APP_FRAME_SANDBOX } from "./AppFrame";
+import { AppFrame, APP_FRAME_ALLOW, APP_FRAME_SANDBOX } from "./AppFrame";
 
 const handOver = vi.hoisted(() => vi.fn(() => ({ close: () => {} }) as unknown as MessagePort));
 vi.mock("./app-bridge-handshake", async (importOriginal) => ({
@@ -29,6 +29,8 @@ describe("the frame an Arc app runs in", () => {
     const { iframe } = frame();
     expect(iframe.getAttribute("sandbox")).toBe("allow-scripts allow-downloads");
     expect(APP_FRAME_SANDBOX).toBe("allow-scripts allow-downloads");
+    expect(iframe.getAttribute("allow")).toBe("clipboard-write");
+    expect(APP_FRAME_ALLOW).toBe("clipboard-write");
     expect(iframe.getAttribute("sandbox")).not.toContain("allow-same-origin");
     expect(iframe.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(iframe.getAttribute("title")).toBe("Live arc");

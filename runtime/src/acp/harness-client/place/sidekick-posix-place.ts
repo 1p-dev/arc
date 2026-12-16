@@ -16,12 +16,12 @@ import {
   isComputerSpawnFailure,
 } from "../computer-cli.js";
 import type { HarnessComputerDeps } from "../computer-session.js";
-import { HarnessRequestError } from "../connection.js";
 import { harnessAdapterCommand } from "../launch.js";
 import { removeRemoteHarnessAgentHomes } from "../remote-agent-homes.js";
 import { writeRemoteHarnessFolder } from "../remote-folder.js";
 import { ensureRemoteAgentHome } from "../remote-home.js";
 import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "../remote-key-files.js";
+import { HarnessRequestError } from "../request-error.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "../transport.js";
 import { POSIX_DEFAULT_CWD, POSIX_NODE, POSIX_PATHS } from "./posix.js";
 import { runOverTransport } from "./run.js";

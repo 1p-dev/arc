@@ -31,7 +31,7 @@ describe("the migration entry-point registry across plugin loader module graphs"
       ...buildPluginLoaderJitiOptions(buildPluginLoaderAliasMap(modulePath)),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(fileURLToPath(new URL("./registry.ts", import.meta.url)))) as Registry;
+    pluginGraph = await jiti.import<Registry>(fileURLToPath(new URL("./registry.ts", import.meta.url)));
   });
 
   afterEach(() => {

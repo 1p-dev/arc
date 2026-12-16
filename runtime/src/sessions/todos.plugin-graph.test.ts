@@ -66,15 +66,13 @@ beforeAll(async () => {
   });
   // The seam died with its last plugin consumer; the second copy is compiled
   // by path in the loader's jiti, exactly as sessions-db is below.
-  pluginGraph = (await jiti.import(path.join(HERE, "todos.ts"))) as PluginSdkTodos;
+  pluginGraph = await jiti.import<PluginSdkTodos>(path.join(HERE, "todos.ts"));
 
   // Under vitest the sessions store defaults to `:memory:`, one per module
   // graph, so the two graphs would never see each other's rows and every case
   // below would fail for a reason that has nothing to do with the split. Point
   // both graphs at one file, the way one runtime process has one sessions.db.
-  pluginSessionsDb = (await jiti.import(
-    path.join(HERE, "..", "config", "sessions", "sessions-db.ts"),
-  )) as SessionsDbModule;
+  pluginSessionsDb = await jiti.import<SessionsDbModule>(path.join(HERE, "..", "config", "sessions", "sessions-db.ts"));
   const sessionsDbPath = path.join(root, "sessions.db");
   setSessionsDbPathForTests(sessionsDbPath);
   pluginSessionsDb.setSessionsDbPathForTests(sessionsDbPath);

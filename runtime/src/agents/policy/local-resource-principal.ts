@@ -35,6 +35,7 @@ import { resolveAgentExecutionKind, type AgentExecutionKind } from "../../canon/
 import {
   LOCAL_RESOURCE_PRINCIPAL_DENIAL,
   resolveAgentLocalResourcePrincipalFromEntry,
+  resolveEffectiveSandboxBlock,
   type AgentLocalResourcePrincipal,
 } from "../../canon/agent-local-resource-principal.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
@@ -77,9 +78,9 @@ function principals(): AgentEntryCache<PrincipalProjection> {
         rows.set(entry.id, {
           principal: resolveAgentLocalResourcePrincipalFromEntry({
             ...shaped,
-            // The entry's own block wins; the default only fills an absence, the
-            // same precedence the tool gate applies.
-            sandbox: shaped.sandbox ?? defaultSandbox,
+            // Same mode precedence as `resolveSandboxConfigForAgent` and the
+            // call-time tool gate: `agent.sandbox?.mode ?? defaults.sandbox?.mode`.
+            sandbox: resolveEffectiveSandboxBlock(shaped.sandbox, defaultSandbox),
           }),
           ownPrincipal: resolveAgentLocalResourcePrincipalFromEntry(shaped),
           kind: resolveAgentExecutionKind(shaped.runtime),

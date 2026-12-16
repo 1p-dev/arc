@@ -128,6 +128,12 @@ export function createPlayerOneTools(
     senderIsOwner?: boolean;
     /** Which arm of the owner-authority resolver made this an owner turn. */
     ownerAuthoritySource?: SessionOwnerAuthoritySource;
+    /** True strictly when this exact turn was started by the primary operator's own user message. */
+    primaryOperatorTurn?: boolean;
+    /** Inbound provenance kind for this turn (`external_user`, `internal_system`, `inter_session`, `remote_peer`). */
+    inputProvenanceKind?: string;
+    /** True when this turn belongs to a telephony phone call. */
+    telephonyTurn?: boolean;
     /** Ephemeral session UUID, regenerated when the chat is reset. */
     sessionId?: string;
     /** The run this tool set serves (one turn), for tools that keep per-turn state. */
@@ -609,6 +615,9 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
       requesterSenderId: options?.requesterSenderId ?? undefined,
       senderIsOwner: options?.senderIsOwner ?? undefined,
       ownerAuthoritySource: options?.ownerAuthoritySource,
+      primaryOperatorTurn: options?.primaryOperatorTurn,
+      inputProvenanceKind: options?.inputProvenanceKind,
+      telephonyTurn: options?.telephonyTurn,
       operatorDeviceTurn,
       sandboxed: options?.sandboxed,
     },

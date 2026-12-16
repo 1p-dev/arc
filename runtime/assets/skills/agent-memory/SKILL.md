@@ -112,7 +112,7 @@ Don't assume `engram`: that's main's slug; other agents have their own.
 When `save_memory` returns a guide, or a route whose `Save:` line you follow:
 
 1. Use `READ.md` to confirm that the knowledge belongs in the Space. Use `WRITE.md` for the permitted intake path and note requirements. Neither authorises a third destination for new files.
-2. Use the exact `workspaceId` and `basePath` the guide or the `Save:` line gives.
+2. Use the exact `memorySpace` slug the guide or the `Save:` line gives (no `workspaceId` or `basePath` is needed).
 3. For a new ordinary note, replace only the dated filename in the returned inbox path. For an intact source or reference file, use the corresponding library path.
 4. Use `workspace_write_file` to create the file. Use `workspace_edit_file` only for a small, clear update to an existing durable memory file.
 5. Do not move or delete files, create other routes, edit the contracts or reshape the Space. Leave that work to Engram.

@@ -8,6 +8,7 @@ import { extractOriginalFilename, isSavedMediaId } from "../media/store.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../sessions/generated-media-destination.js";
 import { readInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
+import { stripTelephonyPinTag } from "../voice/telephony/spoken-stream.js";
 
 export { stripEnvelope };
 
@@ -42,6 +43,7 @@ function extractMessageSenderLabel(entry: Record<string, unknown>): string | nul
 function stripEnvelopeFromContentWithRole(
   content: unknown[],
   stripUserEnvelope: boolean,
+  stripPinTag: boolean,
 ): { content: unknown[]; changed: boolean } {
   let changed = false;
   const next = content.map((item) => {
@@ -53,7 +55,11 @@ function stripEnvelopeFromContentWithRole(
       return item;
     }
     const inboundStripped = stripInboundMetadata(entry.text);
-    const stripped = stripUserEnvelope ? stripMessageIdHints(stripEnvelope(inboundStripped)) : inboundStripped;
+    const stripped = stripUserEnvelope
+      ? stripMessageIdHints(stripEnvelope(inboundStripped))
+      : stripPinTag
+        ? stripTelephonyPinTag(inboundStripped)
+        : inboundStripped;
     if (stripped === entry.text) {
       return item;
     }
@@ -399,6 +405,7 @@ export function stripEnvelopeFromMessage(message: unknown): unknown {
   const entry = projected ?? (message as Record<string, unknown>);
   const role = typeof entry.role === "string" ? entry.role.toLowerCase() : "";
   const stripUserEnvelope = role === "user";
+  const stripPinTag = role === "assistant";
 
   let changed = false;
   const next: Record<string, unknown> = { ...entry };
@@ -410,20 +417,28 @@ export function stripEnvelopeFromMessage(message: unknown): unknown {
 
   if (typeof entry.content === "string") {
     const inboundStripped = stripInboundMetadata(entry.content);
-    const stripped = stripUserEnvelope ? stripMessageIdHints(stripEnvelope(inboundStripped)) : inboundStripped;
+    const stripped = stripUserEnvelope
+      ? stripMessageIdHints(stripEnvelope(inboundStripped))
+      : stripPinTag
+        ? stripTelephonyPinTag(inboundStripped)
+        : inboundStripped;
     if (stripped !== entry.content) {
       next.content = stripped;
       changed = true;
     }
   } else if (Array.isArray(entry.content)) {
-    const updated = stripEnvelopeFromContentWithRole(entry.content, stripUserEnvelope);
+    const updated = stripEnvelopeFromContentWithRole(entry.content, stripUserEnvelope, stripPinTag);
     if (updated.changed) {
       next.content = updated.content;
       changed = true;
     }
   } else if (typeof entry.text === "string") {
     const inboundStripped = stripInboundMetadata(entry.text);
-    const stripped = stripUserEnvelope ? stripMessageIdHints(stripEnvelope(inboundStripped)) : inboundStripped;
+    const stripped = stripUserEnvelope
+      ? stripMessageIdHints(stripEnvelope(inboundStripped))
+      : stripPinTag
+        ? stripTelephonyPinTag(inboundStripped)
+        : inboundStripped;
     if (stripped !== entry.text) {
       next.text = stripped;
       changed = true;

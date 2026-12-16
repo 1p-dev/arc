@@ -90,9 +90,9 @@ describe("the component-versions cache across plugin loader module graphs", () =
       /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, { ...buildPluginLoaderJitiOptions(aliasMap), tryNative: false });
-    pluginGraph = (await jiti.import(
+    pluginGraph = await jiti.import<PluginSdkVersions>(
       join(dirname(fileURLToPath(import.meta.url)), "component-versions.ts"),
-    )) as PluginSdkVersions;
+    );
   }, 120_000);
 
   afterEach(() => {
