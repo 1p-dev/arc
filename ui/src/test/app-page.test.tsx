@@ -181,8 +181,9 @@ describe("Live arc opened bare, from the menu", () => {
     openAt("/apps/arc/arc-live");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?chat=agent%3Aarc-lead%3Amain`);
+    // On All projects it asks for the Default Project's arc: the last project selected may be a pretend one.
     expect(gw.request.mock.calls).toEqual([
-      ["arc.target", { projectId: "proj-a" }],
+      ["arc.target", { projectId: "00000000-0000-0000-0000-000000000000" }],
       ["session_index.get", { sessionKey: ARC_ROOT }],
       ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
       ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-b" }],
@@ -214,7 +215,9 @@ describe("Live arc opened bare, from the menu", () => {
     );
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?entry=op_42`);
+    // The entry is looked up first, to move the shell to its project; this one is not there, so nothing moves.
     expect(gw.request.mock.calls).toEqual([
+      ["operator.getRequest", { requestId: "op_42" }],
       ["arc.target", { projectId: "proj-a" }],
       ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
       ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],

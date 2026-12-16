@@ -144,7 +144,8 @@ vi.mock("./chat.js", () => ({
   chatHandlers: { "chat.send": (...args: unknown[]) => (mocks.chatSend as (...a: unknown[]) => unknown)(...args) },
 }));
 
-vi.mock("../../agents/subagent-registry.js", () => ({
+vi.mock("../../agents/subagent-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/subagent-registry.js")>()),
   getSubagentRunByChildSessionKey: mocks.getSubagentRunByChildSessionKey,
   replaceSubagentRunAfterSteer: mocks.replaceSubagentRunAfterSteer,
 }));

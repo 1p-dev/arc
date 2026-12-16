@@ -486,11 +486,58 @@ describe("nodes forget", () => {
     });
   });
 
-  it("refuses to guess which computer to forget", async () => {
+  it("accepts the deviceId the devices listing gives", async () => {
+    respondTo({
+      "node.list": { nodes: [offlineNode(), offlineNode({ nodeId: "sidekick-2", displayName: "LAPTOP2" })] },
+      "device.pair.forget": { deviceId: "sidekick-2", revoked: false },
+    });
+
+    const result = await runNodesDeviceAction("forget", {
+      gatewayOpts: GATEWAY_OPTS,
+      params: { deviceId: "sidekick-2" },
+    });
+
+    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.forget", GATEWAY_OPTS, {
+      deviceId: "sidekick-2",
+    });
+    expect(payloadOf(result)).toMatchObject({ forgot: "sidekick-2", name: "LAPTOP2" });
+  });
+
+  it("forgets when deviceId and node name the same computer", async () => {
+    respondTo({
+      "node.list": { nodes: [offlineNode(), offlineNode({ nodeId: "sidekick-2", displayName: "LAPTOP2" })] },
+      "device.pair.forget": { deviceId: "sidekick-2", revoked: false },
+    });
+
+    await runNodesDeviceAction("forget", {
+      gatewayOpts: GATEWAY_OPTS,
+      params: { deviceId: "sidekick-2", node: "LAPTOP2" },
+    });
+
+    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.forget", GATEWAY_OPTS, {
+      deviceId: "sidekick-2",
+    });
+  });
+
+  it("refuses when deviceId and node name different computers", async () => {
+    respondTo({
+      "node.list": { nodes: [offlineNode(), offlineNode({ nodeId: "sidekick-2", displayName: "LAPTOP2" })] },
+    });
+
+    await expect(
+      runNodesDeviceAction("forget", {
+        gatewayOpts: GATEWAY_OPTS,
+        params: { deviceId: "sidekick-1", node: "LAPTOP2" },
+      }),
+    ).rejects.toThrow('deviceId "sidekick-1" and node "LAPTOP2" name different devices; give one of them');
+    expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.forget", expect.anything(), expect.anything());
+  });
+
+  it("refuses to guess which computer to forget, naming both fields it takes", async () => {
     respondTo({ "node.list": { nodes: [] } });
 
     await expect(runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: {} })).rejects.toThrow(
-      /device \(the computer to forget\) required/,
+      /^deviceId or node required: the device to forget/,
     );
   });
 });
@@ -584,6 +631,35 @@ describe("nodes rename", () => {
       params: { node: "Work Brave", name: "" },
     });
     expect(payloadOf(cleared)).toEqual({ renamed: "browser-2", name: "Brave on Windows", labelCleared: true });
+  });
+
+  it("accepts the deviceId the devices listing gives", async () => {
+    respondTo({
+      "node.list": { nodes: [browser] },
+      "device.pair.rename": { deviceId: "browser-2", label: "Work Brave" },
+    });
+
+    await runNodesDeviceAction("rename", {
+      gatewayOpts: GATEWAY_OPTS,
+      params: { deviceId: "browser-2", name: "Work Brave" },
+    });
+
+    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.rename", GATEWAY_OPTS, {
+      deviceId: "browser-2",
+      label: "Work Brave",
+    });
+  });
+
+  it("refuses when deviceId and node name different devices", async () => {
+    respondTo({ "node.list": { nodes: [browser, { nodeId: "browser-3", displayName: "Edge on Windows" }] } });
+
+    await expect(
+      runNodesDeviceAction("rename", {
+        gatewayOpts: GATEWAY_OPTS,
+        params: { deviceId: "browser-3", node: "browser-2", name: "Work Brave" },
+      }),
+    ).rejects.toThrow(/name different devices/);
+    expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.rename", expect.anything(), expect.anything());
   });
 
   it("asks for a name rather than reading a missing one as a clear", async () => {

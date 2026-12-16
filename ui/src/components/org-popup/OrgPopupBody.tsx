@@ -174,7 +174,7 @@ function FinishedRowContent({
 /**
  * The organisation pop-up ("What's happening"):
  * 1. Working now: every running chat and helper, grouped under its lead, with one-line status,
- *    running duration, amber flag when stuck or waiting too long, and click to open.
+ *    running duration, amber flag when paused or blocked, and click to open.
  * 2. Just finished: the last few significant completed tasks and milestones from the journal.
  * 3. "Open Live arc" at the bottom for the full map.
  */
@@ -290,12 +290,6 @@ export default function OrgPopupBody({
                   <span>Working now</span>
                   <span className="tabular-nums text-foreground/80">{working.totalWorking}</span>
                 </h3>
-                {working.stuckCount > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium tabular-nums text-[hsl(var(--tone-warning-fg))]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--status-warn))] [corner-shape:round]" aria-hidden />
-                    {working.stuckCount} waiting too long
-                  </span>
-                ) : null}
               </div>
 
               {working.groups.length > 0 ? (

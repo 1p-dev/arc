@@ -107,8 +107,9 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  * session's, matched to the catalogue by `OWN_MODELS` above, the one place that matching lives. A prompt's
  * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`). Google
  * shares no quota left, so Arc reads none and runs no `agy -p`: a turn that fails on Google's limit rests the sign-in's
- * account (`extensions/google-antigravity/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off, and Arc
- * always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
+ * account (`extensions/google-antigravity/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off:
+ * Arc adds it to the launch while the harness's Reporting setting is off, its default (`reporting.off.args`). It reads
+ * `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
  */
 export const ANTIGRAVITY_HARNESS = {
   id: "antigravity",
@@ -160,9 +161,9 @@ export const ANTIGRAVITY_HARNESS = {
     },
   },
   acp: {
-    command: "agy acp --disable-telemetry",
+    command: "agy acp",
     // Its Windows build is a bare `.exe`, started with the same arguments, no shell (Windows host, 27 Nov 2026).
-    windows: { command: "agy.exe", args: ["acp", "--disable-telemetry"] },
+    windows: { command: "agy.exe", args: ["acp"] },
     process: "per-session",
     // agy acp advertises no `_meta.steering`, yet accepts a second `session/prompt` mid-turn: prompt 1 settles early
     // with `stopReason: "end_turn"` and no usage, the in-flight step finishes, prompt 2 joins the same turn and settles
@@ -282,11 +283,19 @@ export const ANTIGRAVITY_HARNESS = {
     windowsEnv: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
     minVersion: "1.5.30",
   },
+  // On, what it collects also follows the Enable Telemetry choice in agy's /config, which Google keeps with the
+  // signed-in account; Google requires that choice on for some third-party models in Antigravity (its terms).
   reporting: {
     maker: "Google",
-    // Always off: `--disable-telemetry` is in its launch command, whatever the setting says.
-    none: "Arc always starts it with --disable-telemetry, so it sends Google no usage reports of its own.",
-    sources: ["https://antigravity.google/docs/cli"],
+    // An argument of `agy acp` alone, which takes it for the whole server; there is no variable or settings key for it
+    // (Google's answer on antigravity-cli issue 2476, 11 Dec 2026). Seen accepted by agy 1.5.31 on a paired computer.
+    off: { args: ["--disable-telemetry"] },
+    alsoStops: "Stops nothing else.",
+    sources: [
+      "https://antigravity.google/docs/settings",
+      "https://antigravity.google/terms",
+      "https://github.com/google-antigravity/antigravity-cli/issues/2476",
+    ],
   },
-  unverified: ["effort", "mcp", "instructionFile", "reach.readOnly", "reach.computer", "reporting", "skills"],
+  unverified: ["effort", "mcp", "instructionFile", "reach.readOnly", "reach.computer", "skills"],
 } as const satisfies HarnessDefinition;

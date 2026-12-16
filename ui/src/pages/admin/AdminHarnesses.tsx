@@ -511,6 +511,7 @@ function HarnessDetailView({ harness }: { harness: string }) {
           </Notice>
         ) : null}
         <HarnessMachinesSection key={harness} view={view} reload={reload} />
+        <HarnessReportingSection view={view} onChange={saveSetting} />
         <HarnessSessionsSection view={view} now={now} />
       </>
     );

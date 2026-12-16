@@ -169,6 +169,20 @@ async function setupMultiAccountStateDir(): Promise<{ dir: string; agentDir: str
   return { dir, agentDir };
 }
 
+// Text only one fixture group's candidates carry, so a judge request names the
+// group it was built for (the request's question keys are per part, not per group).
+const GROUP_MARKERS = [
+  "handles domain workflow",
+  "performs runtime operation",
+  "architectural notes",
+  "earlier discussion",
+] as const;
+
+function groupOfRequest(bodyText: string): string {
+  const found = GROUP_MARKERS.filter((marker) => bodyText.includes(marker));
+  return found.length === 1 ? found[0] : `unknown(${found.length})`;
+}
+
 function build250kCandidates(): Candidate[] {
   const out: Candidate[] = [];
   for (let i = 0; i < 240; i += 1) {
@@ -226,6 +240,7 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
     let expectedParts = 0;
     let turnId = 0;
     const fetchesPerTurn = new Map<number, number>();
+    const fetchesPerGroupTurn = new Map<string, number>();
     let gateOpened = false;
     let releaseGate: (() => void) | null = null;
     let gatePromise: Promise<void> = Promise.resolve();
@@ -242,6 +257,8 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
           maxInFlight = inFlight;
         }
         fetchesPerTurn.set(turnId, (fetchesPerTurn.get(turnId) ?? 0) + 1);
+        const groupTurn = `${groupOfRequest(bodyText)}@${turnId}`;
+        fetchesPerGroupTurn.set(groupTurn, (fetchesPerGroupTurn.get(groupTurn) ?? 0) + 1);
 
         if (!gateOpened) {
           if (inFlight >= expectedParts) {
@@ -310,6 +327,7 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
       maxInFlight = 0;
       turnId = 0;
       fetchesPerTurn.clear();
+      fetchesPerGroupTurn.clear();
       gateOpened = false;
       gatePromise = new Promise<void>((resolve) => {
         releaseGate = resolve;
@@ -341,6 +359,8 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
       const totalInTok = judgements.reduce((sum, j) => sum + (j.run.ok ? (j.run.inputTokens ?? 0) : 0), 0);
       const totalScored = judgements.reduce((sum, j) => sum + (j.run.ok ? j.run.scores.size : 0), 0);
       const maxFetchesInSingleTurn = Math.max(0, ...fetchesPerTurn.values());
+      const maxGroupFetchesInSingleTurn = Math.max(0, ...fetchesPerGroupTurn.values());
+      const requestGroups = new Set([...fetchesPerGroupTurn.keys()].map((key) => key.slice(0, key.lastIndexOf("@"))));
       const expectedMinYields = expectedParts - nonEmptyGroups;
 
       expect(fetchCalls).toBe(expectedParts);
@@ -367,6 +387,11 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
         maxFetchesInSingleTurn,
         `maxFetchesInSingleTurn=${maxFetchesInSingleTurn} nonEmptyGroups=${nonEmptyGroups}`,
       ).toBeLessThanOrEqual(nonEmptyGroups);
+      //    Per group too: the bound above can't see one group sending all its
+      //    parts in a single turn when that group has no more parts than there
+      //    are groups (this fixture: 4/2/2/1 parts across 4 groups).
+      expect([...requestGroups].toSorted()).toEqual([...GROUP_MARKERS].toSorted());
+      expect(maxGroupFetchesInSingleTurn, `fetchesPerGroupTurn=${JSON.stringify([...fetchesPerGroupTurn])}`).toBe(1);
       // 3. Target and auth preparation run once per call, not once per part.
       expect(authStoreStats, `authStoreStats=${authStoreStats} fetchCalls=${fetchCalls}`).toBeGreaterThan(0);
       expect(authStoreStats, `authStoreStats=${authStoreStats} fetchCalls=${fetchCalls}`).toBeLessThan(fetchCalls);

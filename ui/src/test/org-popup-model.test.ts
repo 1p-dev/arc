@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fallbackHeadline, rowHeadline } from "@/components/org-popup/org-headline";
 import {
-  SILENT_STUCK_MS,
-  WAITING_STUCK_MS,
   divisionNamesOf,
   isAtWork,
   justFinishedOf,
@@ -39,7 +37,8 @@ describe("working now grouping, durations, and stuck detection", () => {
   it("groups running chats under their lead with status lines, elapsed durations, and stuck flags", () => {
     const view = workingGroupsOf(snapshot(), NOW);
     expect(view.totalWorking).toBe(2);
-    expect(view.stuckCount).toBe(1);
+    // The runtime chat's wait passed long ago, but a wait is never flagged: its status line shows plainly.
+    expect(view.stuckCount).toBe(0);
     expect(view.groups.map((g) => g.leadName)).toEqual(["Arc UI lead", "Arc Runtime lead"]);
 
     const uiItem = view.groups[0].items[0];
@@ -58,8 +57,8 @@ describe("working now grouping, durations, and stuck detection", () => {
       name: "Session compaction checks",
       statusLine: "Waiting on test runner lock",
       elapsedMs: 42 * MIN,
-      stuck: true,
-      stuckLabel: "Waiting",
+      stuck: false,
+      stuckLabel: null,
     });
   });
 
@@ -89,50 +88,33 @@ describe("working now grouping, durations, and stuck detection", () => {
     expect(isAtWork(finishedHarness, restartedStarts)).toBe(true);
   });
 
-  it("flags paused, blocked, waiting too long, and long-silent chats as stuck", () => {
-    expect(stuckStateOf(session("a", { state: "paused", pauseReason: "disk" }), NOW)).toEqual({ stuck: true, label: "Paused" });
+  it("flags only paused and blocked chats, never a long wait or a long quiet spell", () => {
+    expect(stuckStateOf(session("a", { state: "paused", pauseReason: "disk" }))).toEqual({ stuck: true, label: "Paused" });
     expect(
       stuckStateOf(
         session("a", {
           state: "running",
           latestEntry: { id: 1, at: NOW - 2 * MIN, kind: "status", status: "blocked", taskId: "x", note: "Blocked" },
         }),
-        NOW,
       ),
     ).toEqual({ stuck: true, label: "Blocked" });
     expect(
       stuckStateOf(
         session("a", {
           state: "running",
-          latestEntry: { id: 1, at: NOW - WAITING_STUCK_MS, kind: "status", status: "waiting", taskId: "x", note: "Waiting" },
+          latestEntry: { id: 1, at: NOW - 3 * 60 * MIN, kind: "status", status: "waiting", taskId: "x", note: "Waiting" },
+          lastActiveAt: new Date(NOW - 3 * 60 * MIN).toISOString(),
         }),
-        NOW,
-      ),
-    ).toEqual({ stuck: true, label: "Waiting" });
-    expect(
-      stuckStateOf(
-        session("a", {
-          state: "running",
-          latestEntry: { id: 1, at: NOW - (WAITING_STUCK_MS - MIN), kind: "status", status: "waiting", taskId: "x", note: "Brief wait" },
-          lastActiveAt: new Date(NOW - 2 * MIN).toISOString(),
-        }),
-        NOW,
       ),
     ).toEqual({ stuck: false, label: null });
     expect(
-      stuckStateOf(
-        session("a", {
-          state: "running",
-          lastActiveAt: new Date(NOW - SILENT_STUCK_MS).toISOString(),
-        }),
-        NOW,
-      ),
-    ).toEqual({ stuck: true, label: "Stuck" });
+      stuckStateOf(session("a", { state: "running", lastActiveAt: new Date(NOW - 3 * 60 * MIN).toISOString() })),
+    ).toEqual({ stuck: false, label: null });
   });
 
   it("computes trigger summary counts", () => {
     expect(workingSummaryOf(null, NOW)).toEqual({ working: 0, stuck: 0 });
-    expect(workingSummaryOf(snapshot(), NOW)).toEqual({ working: 2, stuck: 1 });
+    expect(workingSummaryOf(snapshot(), NOW)).toEqual({ working: 2, stuck: 0 });
     expect(stateOf(session("a", { state: "running" }))).toBe("running");
   });
 });
