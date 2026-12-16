@@ -117,10 +117,12 @@ export function extractToolResultText(result: unknown): string | undefined {
 
 // Core tool names that are allowed to emit local MEDIA: paths.
 // Plugin/MCP tools are intentionally excluded to prevent untrusted file reads.
+// `nodes` and `browser` are also excluded: their captures (`nodes` screen_capture,
+// camera_snap, screen_record; `browser` screenshots) are working views for the
+// agent, not media made to self-attach to the reply.
 const TRUSTED_TOOL_RESULT_MEDIA = new Set([
   "agents_list",
   "apply_patch",
-  "browser",
   "canvas",
   "cron",
   "edit",
@@ -129,7 +131,6 @@ const TRUSTED_TOOL_RESULT_MEDIA = new Set([
   "image",
   "image_generate",
   "message",
-  "nodes",
   "process",
   "read",
   "session_reports",
@@ -173,11 +174,11 @@ export function isToolResultMediaTrusted(toolName?: string, result?: unknown): b
 }
 
 /**
- * Whether a local file a tool result names may ride the next reply by itself: only a picture, a sound or a video, by
- * its name. A screenshot, a camera photo, spoken audio and a generated image are made for the person to see or hear; any
- * other file a tool wrote is for the agent's own use, and reaches the person only when the agent sends it (the message
- * tool, or MEDIA: in its own reply). A 3.2 MB binary that `nodes` fs_read fetched went to the operator's chat this way
- * (mai, 25 Nov 2026, A-1125-50).
+ * Whether a local file a trusted tool result names may ride the next reply by itself: only a picture, a sound or a
+ * video, by its name. Tools whose job is to make media for the person (generated images, spoken audio) stay in
+ * `TRUSTED_TOOL_RESULT_MEDIA`; working captures (`nodes` screen captures, camera snaps, screen recordings, and
+ * `browser` screenshots) and any non-media file a tool wrote are for the agent's own use, and reach the person only
+ * when the agent puts them in its reply (an image link or `MEDIA:`) or sends them explicitly.
  */
 export function isSelfAttachingToolMedia(filePath: string): boolean {
   const kind = mediaKindFromMime(mimeFromFilePath(filePath));
