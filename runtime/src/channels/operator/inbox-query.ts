@@ -148,6 +148,7 @@ export function mergeNotificationTagFilters(
 
 export type InboxFacetCounts = {
   total: number;
+  unread: number;
   presets: Record<InboxListPresetId, number>;
   tags: Record<string, number>;
 };
@@ -441,7 +442,49 @@ function buildInboxTotalCountQuery(params: {
 }
 
 /**
- * Return indexed total + preset + tag facet counts for an inbox view.
+ * Build the indexed SQL query for counting unread entries (`noticeUnread = 1`)
+ * in an inbox view. Uses the partial index `idx_operator_requests_unread_notices`
+ * (and `operator_request_tags` when project-scoped) with zero full-table scans.
+ * Exported so EXPLAIN QUERY PLAN tests verify index usage.
+ */
+export function buildInboxUnreadCountQuery(params: {
+  view: InboxView;
+  projectId?: string;
+  recipient?: OperatorRequestRecipientFilter;
+  includePretend?: boolean;
+  nowIso?: string;
+}): { sql: string; params: unknown[] } {
+  if (params.view === "history" || params.view === "alerts-history") {
+    return { sql: "SELECT 0 AS cnt", params: [] };
+  }
+  const nowIso = params.nowIso ?? new Date().toISOString();
+  const includePretend = params.includePretend === true;
+  const hasProject = Boolean(params.projectId?.trim());
+  const projectFilter = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "operator_requests");
+  const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
+    tableAlias: "operator_requests",
+    // Suppress the broad recipient index so SQLite drives from the selective partial
+    // `idx_operator_requests_unread_notices` index (`WHERE noticeUnread = 1`).
+    hasLeadingTagIn: true,
+  });
+  const own = includePretend ? "" : " AND operator_requests.pretend IS NULL";
+  if (params.view === "bell" || params.view === "waiting") {
+    return {
+      sql: `SELECT COUNT(*) AS cnt FROM operator_requests
+        WHERE operator_requests.noticeUnread = 1${own}${recipientFilter.clause}${projectFilter.clause}`,
+      params: [...recipientFilter.params, ...projectFilter.params],
+    };
+  }
+  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso, hasProject);
+  return {
+    sql: `SELECT COUNT(*) AS cnt FROM operator_requests
+      WHERE operator_requests.noticeUnread = 1 AND ${scope.sql}${recipientFilter.clause}${projectFilter.clause}`,
+    params: [...scope.params, ...recipientFilter.params, ...projectFilter.params],
+  };
+}
+
+/**
+ * Return indexed total + unread + preset + tag facet counts for an inbox view.
  * Never loads inbox rows into JS.
  */
 export function countInboxFacets(params: {
@@ -464,6 +507,18 @@ export function countInboxFacets(params: {
   });
   const totalRow = db.prepare(totalQuery.sql).get(...sqlParams(...totalQuery.params)) as { cnt?: number } | undefined;
   const total = Number(totalRow?.cnt ?? 0);
+
+  const unreadQuery = buildInboxUnreadCountQuery({
+    view: params.view,
+    projectId: params.projectId,
+    recipient: params.recipient,
+    includePretend: params.includePretend,
+    nowIso,
+  });
+  const unreadRow = db.prepare(unreadQuery.sql).get(...sqlParams(...unreadQuery.params)) as
+    | { cnt?: number }
+    | undefined;
+  const unread = Number(unreadRow?.cnt ?? 0);
 
   const presetFacetTags = INBOX_LIST_PRESETS.map((p) => p.facetTag).filter((t): t is string => Boolean(t));
   const allFacetTags = [...new Set([...presetFacetTags, ...(params.extraFacetTags ?? [])])];
@@ -497,7 +552,7 @@ export function countInboxFacets(params: {
     agents: tags["source:agent"] ?? 0,
   };
 
-  return { total, presets, tags };
+  return { total, unread, presets, tags };
 }
 
 /**

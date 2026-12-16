@@ -11,14 +11,16 @@
  * share it without cycles.
  */
 
+import { isAllowedChoiceIcon, normaliseChoiceColour } from "../../canon/lucide-icons.js";
 import type {
   InboxConversationState,
   InboxEntryChatBody,
+  InboxOptionColour,
   InboxOptionFromCard,
   InboxThreadPointer,
 } from "./inbox-conversation-contract.js";
 
-export type { InboxConversationState, InboxEntryChatBody, InboxOptionFromCard, InboxThreadPointer };
+export type { InboxConversationState, InboxEntryChatBody, InboxOptionColour, InboxOptionFromCard, InboxThreadPointer };
 
 export const INBOX_ENTRY_PRIORITIES = ["high", "normal", "low"] as const;
 export type InboxEntryPriority = (typeof INBOX_ENTRY_PRIORITIES)[number];
@@ -106,6 +108,7 @@ export type InboxEntryRevision = {
   context?: string;
   options?: string[];
   optionEffects?: Record<string, string>;
+  optionMeta?: Record<string, { icon?: string; colour?: InboxOptionColour }>;
   optionFromCard?: Record<string, InboxOptionFromCard>;
   recommendation?: string;
   body?: InboxEntryBody;
@@ -231,6 +234,27 @@ export function parseInboxEntryRevisions(raw: string | null | undefined): InboxE
         }
         if (Object.keys(effects).length > 0) {
           entry.optionEffects = effects;
+        }
+      }
+      if (isPlainObject(item.optionMeta)) {
+        const meta: Record<string, { icon?: string; colour?: InboxOptionColour }> = {};
+        for (const [k, v] of Object.entries(item.optionMeta)) {
+          if (!isPlainObject(v)) {
+            continue;
+          }
+          const iconRaw = typeof v.icon === "string" ? v.icon.trim().toLowerCase() : undefined;
+          const icon = iconRaw && isAllowedChoiceIcon(iconRaw) ? iconRaw : undefined;
+          const colourCheck = v.colour !== undefined ? normaliseChoiceColour(v.colour) : {};
+          const colour = colourCheck.warning ? undefined : colourCheck.colour;
+          if (icon || colour) {
+            meta[k] = {
+              ...(icon ? { icon } : {}),
+              ...(colour ? { colour } : {}),
+            };
+          }
+        }
+        if (Object.keys(meta).length > 0) {
+          entry.optionMeta = meta;
         }
       }
       const fromCard = parseInboxOptionFromCardObject(item.optionFromCard);

@@ -24,10 +24,15 @@ export type InboxOptionFromCard = {
   cardRevision?: number;
 };
 
-/** Structured option shape with optional effect line and card origin. */
+/** Arc tone vocabulary allowed on choice buttons (`TONES` in `a2ui-chat-catalogue.mjs`). */
+export type InboxOptionColour = "neutral" | "brand" | "success" | "warning" | "danger" | "info";
+
+/** Structured option shape with optional effect line, icon, colour, and card origin. */
 export type InboxEntryOption = {
   label: string;
   effect?: string;
+  icon?: string;
+  colour?: InboxOptionColour;
   fromCard?: InboxOptionFromCard;
 };
 
@@ -130,6 +135,7 @@ export type OperatorInboxThreadParams = {
 export type OperatorInboxThreadResult = {
   id: string;
   revision: number;
+  unread: boolean;
   body: InboxEntryChatBody | null;
   messages: InboxThreadMessage[];
   conversationState?: InboxConversationState;
