@@ -13,10 +13,11 @@ import type {
   ProviderHarnessQuotaReading,
 } from "../../plugins/types.js";
 
-/** Default hold threshold (% remaining on either 5h or weekly bucket of the start's model group). */
-export const DEFAULT_MACHINE_QUOTA_HOLD_PERCENT = 10;
-/** Upper bound on operator-configured hold percentage (0 disables the hold). */
-export const MAX_MACHINE_QUOTA_HOLD_PERCENT = 50;
+export {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  MAX_MACHINE_QUOTA_HOLD_PERCENT,
+  normalizeQuotaHoldPercent,
+} from "../../canon/harnesses/quota-hold.js";
 /** Background poll cadence for eligible online paired computers (never per turn). */
 export const MACHINE_QUOTA_POLL_INTERVAL_MS = 5 * 60_000;
 /** Lead subtracted from poll interval for `nextRefreshAt` so each 5-min timer tick runs instead of skipping. */
@@ -110,16 +111,6 @@ const cache = new Map<string, MachineQuotaCacheEntry>();
  */
 function cacheKey(harness: string, nodeId: string): string {
   return `${harness.trim().toLowerCase()}:${nodeId.trim()}`;
-}
-
-export function normalizeQuotaHoldPercent(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isInteger(value)) {
-    return undefined;
-  }
-  if (value < 0 || value > MAX_MACHINE_QUOTA_HOLD_PERCENT) {
-    return undefined;
-  }
-  return value;
 }
 
 export function getCachedMachineQuotaEntry(harness: string, nodeId: string): MachineQuotaCacheEntry | undefined {
