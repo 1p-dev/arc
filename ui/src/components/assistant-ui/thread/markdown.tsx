@@ -38,6 +38,7 @@ import {
 } from "@/lib/workspace-link";
 import { workspaceLinkIcon, workspaceLinkRoute } from "@/lib/workspace-link-kind";
 import { isHostedSitePath, sitePathOf, workspaceFileTargetOf } from "@/lib/site-link";
+import { safeAppPath } from "@/lib/safe-app-path";
 import { chatEmbedSandbox } from "@/lib/chat-embed-sandbox";
 import { useMarkdownImageUrl } from "@/lib/markdown-image-url";
 import { useSignedWorkspaceFile } from "@/lib/workspace-file-url";
@@ -100,7 +101,7 @@ const InlineCode = ({ children }: { children: ReactNode }) => {
             handleCopy();
           }
         }}
-        className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring text-[hsl(var(--brand-icon))] bg-[hsl(var(--brand-icon)/0.08)] border border-[hsl(var(--brand-icon)/0.18)] rounded px-1 py-0.5 font-mono text-[0.92em]"
+        className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring text-[hsl(var(--brand-icon))] bg-[hsl(var(--brand-icon)/0.08)] border border-[hsl(var(--brand-icon)/0.18)] rounded px-1 py-0.5 font-mono text-[0.92em] before:content-none after:content-none"
       >
         {children}
       </code>
@@ -1071,12 +1072,19 @@ const MarkdownTextInner = ({
           // webchat lives inside the Player One UI, so internal links must stay
           // in-app — never `target="_blank"` and never a full page reload.
           // `//foo` is a protocol-relative external URL; explicitly excluded.
-          if (href.startsWith("/") && !href.startsWith("//") && !linksLeaveTheWebView) {
-            return (
-              <Link {...props} to={href} className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
-                <LinkOwnsClick>{children}</LinkOwnsClick>
-              </Link>
-            );
+          // A path that looks in-app but the browser resolves to another site
+          // (`/\host`, a tab, `/x/..//host`) is neither: its words stay, as
+          // plain text, with no link.
+          if (href.startsWith("/") && !href.startsWith("//")) {
+            const appPath = safeAppPath(href);
+            if (!appPath) return <span className="text-foreground">{children}</span>;
+            if (!linksLeaveTheWebView) {
+              return (
+                <Link {...props} to={appPath} className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
+                  <LinkOwnsClick>{children}</LinkOwnsClick>
+                </Link>
+              );
+            }
           }
 
           return (

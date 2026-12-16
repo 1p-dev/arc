@@ -1,0 +1,267 @@
+import { renderHook } from "@testing-library/react";
+import { type ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
+
+/**
+ * Live arc without an arc, and shell project and All-projects scope propagation. Live arc has no Chats page: it reads
+ * no chat lists in any scope.
+ */
+
+const projectMock = vi.hoisted(() => ({
+  value: {
+    ready: true,
+    scopeProjectId: "proj-home" as string | undefined,
+    lastProjectId: "proj-home",
+    allProjects: false,
+    projects: [
+      { id: "proj-home", name: "Home" },
+      { id: "proj-p1", name: "Player One" },
+    ],
+  },
+}));
+
+vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
+  useProject: () => projectMock.value,
+}));
+vi.mock("@/contexts/OperatorIdentityContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/OperatorIdentityContext")>()),
+  useOperatorIdentity: () => ({ contactId: "contact-1", displayName: "Frank" }),
+}));
+vi.mock("next-themes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-themes")>()),
+  useTheme: () => ({ resolvedTheme: "light" }),
+}));
+
+import { useAppContext } from "./useAppContext";
+
+const flush = async () => {
+  for (let i = 0; i < 12; i += 1) await Promise.resolve();
+};
+
+const bodyHtml = () => {
+  const html = arcLiveFile("index.html");
+  const match = /<body>([\s\S]*)<\/body>/i.exec(html);
+  if (!match) throw new Error("arc-live index.html has no body");
+  return match[1].replace(/<script[\s\S]*?<\/script>/gi, "");
+};
+
+type ContextSnapshot = {
+  projectId: string;
+  allProjects: boolean;
+  projectName: string | null;
+  agentId: string | null;
+  sessionKey: string | null;
+  person: { id: string; name: string } | null;
+  theme: "light" | "dark";
+  locale: string;
+};
+
+type FakeHandler = (method: string, params: Record<string, unknown>) => Promise<{ ok: boolean; payload?: unknown; error?: { message: string } }>;
+
+function mountLiveArc(initialContext: ContextSnapshot, handler: FakeHandler) {
+  document.body.innerHTML = bodyHtml();
+  let ctx = initialContext;
+  const ctxListeners: Array<(c: ContextSnapshot) => void> = [];
+  const statusListeners: Array<(s: string) => void> = [];
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const opened: Array<{ kind: string; ref: string }> = [];
+
+  const gw = {
+    status: "connected",
+    request: vi.fn((method: string, params: Record<string, unknown> = {}) => {
+      calls.push({ method, params });
+      return handler(method, params);
+    }),
+    on: vi.fn(() => () => {}),
+    onStatus: vi.fn((fn: (s: string) => void) => {
+      statusListeners.push(fn);
+      return () => {};
+    }),
+    open: vi.fn((kind: string, ref: string) => opened.push({ kind, ref })),
+    openChat: vi.fn((ref: string) => opened.push({ kind: "chat", ref })),
+    setView: vi.fn(),
+  };
+
+  (window as unknown as Record<string, unknown>).PlayerOne = {
+    connect: () => Promise.resolve(gw),
+    context: () => ctx,
+    onContextChange: (fn: (c: ContextSnapshot) => void) => {
+      ctxListeners.push(fn);
+      return () => {};
+    },
+  };
+
+  runArcLiveScripts();
+
+  const emitContext = (next: ContextSnapshot) => {
+    ctx = next;
+    for (const fn of ctxListeners.slice()) fn(next);
+  };
+
+  return { gw, calls, opened, emitContext };
+}
+
+const BASE_CTX: ContextSnapshot = {
+  projectId: "proj-home",
+  allProjects: false,
+  projectName: "Home",
+  agentId: null,
+  sessionKey: null,
+  person: { id: "contact-1", name: "Frank" },
+  theme: "light",
+  locale: "en-GB",
+};
+
+describe("Live arc without an arc and shell project scope", () => {
+  beforeEach(() => {
+    clearArcLiveGlobals();
+    window.history.replaceState(null, "", "/");
+  });
+
+  afterEach(() => {
+    clearArcLiveGlobals();
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  it("hides Organization, Tasks, Decisions and Now's arc-only controls when a project has no arc, and reads no chat list", async () => {
+    const { calls } = mountLiveArc(BASE_CTX, async (method) => {
+      if (method === "journal.query") return { ok: true, payload: { entries: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    await flush();
+
+    // Header shows the project name cleanly with no "No arc has written..." error banner and chooser hidden.
+    expect(document.getElementById("arc-title")?.textContent).toBe("Home");
+    expect(document.getElementById("notice")?.textContent).toBe("");
+    expect((document.getElementById("choose") as HTMLElement).hidden).toBe(true);
+
+    // Inbox, Now and Activity are visible; Organization, Tasks and Decisions are hidden; there is no Chats tab.
+    expect((document.getElementById("tab-inbox") as HTMLElement).hidden).toBe(false);
+    expect((document.getElementById("tab-now") as HTMLElement).hidden).toBe(false);
+    expect((document.getElementById("tab-activity") as HTMLElement).hidden).toBe(false);
+    expect(document.getElementById("tab-chats")).toBeNull();
+    expect((document.getElementById("tab-organization") as HTMLElement).hidden).toBe(true);
+    expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
+    expect((document.getElementById("tab-decisions") as HTMLElement).hidden).toBe(true);
+
+    // Now's arc-only controls (timeline and arc write box) are hidden in no-arc mode.
+    expect((document.querySelector(".a-lanes") as HTMLElement).hidden).toBe(true);
+    expect((document.querySelector(".a-message") as HTMLElement).hidden).toBe(true);
+
+    // ArrowRight from Now skips hidden Organization and lands on Activity.
+    const tabNow = document.getElementById("tab-now") as HTMLButtonElement;
+    tabNow.focus();
+    tabNow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(document.getElementById("tab-activity")?.getAttribute("aria-selected")).toBe("true");
+
+    expect(calls.map((c) => c.method).filter((m) => m === "session_index.list" || m === "sessions.list")).toEqual([]);
+  });
+
+  it("shows arc tabs when switching to a project with an arc, and falls back from Tasks to tab 0 when switching back to a no-arc project", async () => {
+    let activeProject = "proj-p1";
+    const { emitContext } = mountLiveArc(
+      { ...BASE_CTX, projectId: "proj-p1", projectName: "Player One" },
+      async (method) => {
+        if (method === "journal.query") {
+          return {
+            ok: true,
+            payload: { entries: activeProject === "proj-p1" ? [{ id: "e1", arc: "agent:main:aa:arc1", at: Date.now() }] : [] },
+          };
+        }
+        if (method === "arc.tree") {
+          return {
+            ok: true,
+            payload: {
+              rootKey: "agent:main:aa:arc1",
+              sessions: [{ key: "agent:main:aa:arc1", title: "ARC", state: "running" }],
+              divisions: [],
+            },
+          };
+        }
+        if (method === "arc.waiting") return { ok: true, payload: { items: [] } };
+        if (method === "arc.needs") return { ok: true, payload: { items: [] } };
+        return { ok: true, payload: {} };
+      },
+    );
+
+    await flush();
+    expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(false);
+    expect(document.getElementById("arc-title")?.textContent).toBe("ARC");
+
+    // Open Tasks tab, then switch shell project to Home (no arc).
+    (document.getElementById("tab-tasks") as HTMLButtonElement).click();
+    expect(document.getElementById("tab-tasks")?.getAttribute("aria-selected")).toBe("true");
+
+    activeProject = "proj-home";
+    emitContext({ ...BASE_CTX, projectId: "proj-home", projectName: "Home" });
+    await flush();
+
+    // Arc tabs hide and active tab falls back to tab 0 (Inbox).
+    expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
+    expect(document.getElementById("tab-inbox")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.getElementById("arc-title")?.textContent).toBe("Home");
+
+    // Switch back to Player One: arc tabs return.
+    activeProject = "proj-p1";
+    emitContext({ ...BASE_CTX, projectId: "proj-p1", projectName: "Player One" });
+    await flush();
+    expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector(".a-lanes") as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector(".a-message") as HTMLElement).hidden).toBe(false);
+  });
+
+  it("in All projects mode, shows the 'All projects' header and reads no chat list", async () => {
+    const { calls } = mountLiveArc({ ...BASE_CTX, allProjects: true, projectName: null }, async (method) => {
+      if (method === "journal.query") return { ok: true, payload: { entries: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    await flush();
+    expect(document.getElementById("arc-title")?.textContent).toBe("All projects");
+    expect(document.getElementById("tab-chats")).toBeNull();
+    expect(calls.map((c) => c.method).filter((m) => m === "session_index.list" || m === "sessions.list")).toEqual([]);
+  });
+});
+
+describe("useAppContext follows shell project and All projects switches", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={["/dashboard"]}>{children}</MemoryRouter>;
+
+  it("updates allProjects and projectName on shell switch, while pinned and pretend apps never enter All projects", () => {
+    projectMock.value = {
+      ready: true,
+      scopeProjectId: "proj-home",
+      lastProjectId: "proj-home",
+      allProjects: false,
+      projects: [
+        { id: "proj-home", name: "Home" },
+        { id: "proj-p1", name: "Player One" },
+      ],
+    };
+
+    const unpinned = renderHook(() => useAppContext({ projectId: "proj-home", chat: null, allowAllProjects: true }), { wrapper });
+    const pinned = renderHook(() => useAppContext({ projectId: "proj-home", chat: null, pinned: true }), { wrapper });
+    const pretend = renderHook(() => useAppContext({ projectId: "proj-home", chat: null, pretend: true }), { wrapper });
+
+    expect(unpinned.result.current).toMatchObject({ projectId: "proj-home", allProjects: false, projectName: "Home" });
+
+    // Switch to All projects: unpinned follows, pinned and pretend stay on their concrete project.
+    projectMock.value = { ...projectMock.value, scopeProjectId: undefined, allProjects: true };
+    unpinned.rerender();
+    pinned.rerender();
+    pretend.rerender();
+
+    expect(unpinned.result.current).toMatchObject({ projectId: "proj-home", allProjects: true, projectName: null });
+    expect(pinned.result.current).toMatchObject({ projectId: "proj-home", allProjects: false, projectName: "Home" });
+    expect(pretend.result.current).toMatchObject({ projectId: "proj-home", allProjects: false, projectName: "Home" });
+
+    // Switch from All projects to Player One: unpinned moves cleanly to Player One (never resetting back to Home).
+    projectMock.value = { ...projectMock.value, scopeProjectId: "proj-p1", lastProjectId: "proj-p1", allProjects: false };
+    unpinned.rerender();
+    expect(unpinned.result.current).toMatchObject({ projectId: "proj-p1", allProjects: false, projectName: "Player One" });
+  });
+});

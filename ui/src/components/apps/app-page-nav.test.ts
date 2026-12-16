@@ -7,7 +7,7 @@ import { appPageNavNodes } from "./useAppPageNavNodes";
 const placed = (rows: unknown[]) => ({ placements: { page: rows, panel: [], tile: [], window: [] } });
 
 describe("the menu rows for apps placed as pages", () => {
-  it("gives each of Arc's own placed pages a row with its title, in the placed order", () => {
+  it("gives each of Arc's own placed pages a row with its title, Live arc included, in the placed order", () => {
     const pages = readPlacedAppPages(
       placed([
         { ref: { source: "arc", name: "arc-live" }, key: "arc/arc-live", title: "Live arc", missing: false },

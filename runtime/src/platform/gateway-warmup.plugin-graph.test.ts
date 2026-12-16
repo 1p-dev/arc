@@ -75,9 +75,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkWarmup>(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "gateway-warmup.ts"),
-  )) as PluginSdkWarmup;
+  );
 });
 
 afterEach(() => {

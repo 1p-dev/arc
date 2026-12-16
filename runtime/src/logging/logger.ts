@@ -9,7 +9,7 @@ import type { ConsoleStyle } from "./console.js";
 import { resolveEnvLogLevelOverride } from "./env-log-level.js";
 import { type LogLevel, levelToMinLevel, levelToTslogMinLevel, normalizeLogLevel } from "./levels.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
-import { loggingState } from "./state.js";
+import { loggingState, type RollingLogState } from "./state.js";
 import { formatLocalIsoWithOffset } from "./timestamps.js";
 
 type ProcessWithBuiltinModule = NodeJS.Process & {
@@ -61,9 +61,18 @@ type ResolvedSettings = {
   file: string;
   maxFileBytes: number;
 };
+type InternalResolvedSettings = ResolvedSettings & {
+  isDefaultRolling: boolean;
+};
 export type LoggerResolvedSettings = ResolvedSettings;
 export type LogTransportRecord = Record<string, unknown>;
 export type LogTransport = (logObj: LogTransportRecord) => void;
+
+type LogWriteTarget = {
+  file: string;
+  currentFileBytes: number;
+  warnedAboutSizeCap: boolean;
+};
 
 const externalTransports = new Set<LogTransport>();
 
@@ -94,12 +103,13 @@ function canUseSilentVitestFileLogFastPath(envLevel: LogLevel | undefined): bool
   );
 }
 
-function resolveSettings(): ResolvedSettings {
+function resolveInternalSettings(): InternalResolvedSettings {
   if (!canUseNodeFs()) {
     return {
       level: "silent",
       file: DEFAULT_LOG_FILE,
       maxFileBytes: DEFAULT_MAX_LOG_FILE_BYTES,
+      isDefaultRolling: false,
     };
   }
 
@@ -111,6 +121,7 @@ function resolveSettings(): ResolvedSettings {
       level: "silent",
       file: defaultRollingPathForToday(),
       maxFileBytes: DEFAULT_MAX_LOG_FILE_BYTES,
+      isDefaultRolling: true,
     };
   }
 
@@ -140,21 +151,28 @@ function resolveSettings(): ResolvedSettings {
     process.env.VITEST === "true" && process.env.PLAYER_ONE_TEST_FILE_LOG !== "1" ? "silent" : "info";
   const fromConfig = normalizeLogLevel(cfg?.level, defaultLevel);
   const level = envLevel ?? fromConfig;
+  const isDefaultRolling = !cfg?.file;
   const file = cfg?.file ?? defaultRollingPathForToday();
   const maxFileBytes = resolveMaxLogFileBytes(cfg?.maxFileBytes);
-  return { level, file, maxFileBytes };
+  return { level, file, maxFileBytes, isDefaultRolling };
 }
 
-function settingsChanged(a: ResolvedSettings | null, b: ResolvedSettings) {
+function settingsChanged(a: InternalResolvedSettings | null, b: InternalResolvedSettings): boolean {
   if (!a) {
     return true;
   }
-  return a.level !== b.level || a.file !== b.file || a.maxFileBytes !== b.maxFileBytes;
+  if (a.level !== b.level || a.maxFileBytes !== b.maxFileBytes || a.isDefaultRolling !== b.isDefaultRolling) {
+    return true;
+  }
+  if (a.isDefaultRolling) {
+    return path.dirname(a.file) !== path.dirname(b.file);
+  }
+  return a.file !== b.file;
 }
 
 export function isFileLogLevelEnabled(level: LogLevel): boolean {
   const resolvingConfig = loggingState.resolvingConsoleSettings || loggingState.resolvingLoggerSettings;
-  const settings = (loggingState.cachedSettings as ResolvedSettings | null) ?? resolveSettings();
+  const settings = (loggingState.cachedSettings as InternalResolvedSettings | null) ?? resolveInternalSettings();
   if (!loggingState.cachedSettings && !resolvingConfig) {
     loggingState.cachedSettings = settings;
   }
@@ -164,7 +182,80 @@ export function isFileLogLevelEnabled(level: LogLevel): boolean {
   return levelToMinLevel(level) <= levelToMinLevel(settings.level);
 }
 
-function buildLogger(settings: ResolvedSettings): TsLogger<LogObj> {
+function resolveLogRecordDate(logObj: LogObj): Date {
+  if (logObj.date instanceof Date && Number.isFinite(logObj.date.getTime())) {
+    return logObj.date;
+  }
+  return new Date();
+}
+
+function resetRollingState(): void {
+  const state = loggingState.rollingState;
+  state.dir = "";
+  state.tz = "";
+  state.dayStartMs = Number.NaN;
+  state.nextDayStartMs = Number.NaN;
+  state.file = "";
+  state.currentFileBytes = 0;
+  state.warnedAboutSizeCap = false;
+}
+
+/**
+ * Resolve the active daily rolling log file, caching local midnight bounds so
+ * same-day writes pay only an in-memory timestamp range check (no fs syscalls).
+ */
+function ensureRollingTarget(dir: string, nowMs: number): RollingLogState {
+  const state = loggingState.rollingState;
+  const tz = process.env.TZ ?? "";
+  if (state.dir === dir && state.tz === tz && nowMs >= state.dayStartMs && nowMs < state.nextDayStartMs) {
+    return state;
+  }
+  const date = new Date(nowMs);
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const day = date.getDate();
+  const dayStartMs = new Date(year, month, day, 0, 0, 0, 0).getTime();
+  const nextDayStartMs = new Date(year, month, day + 1, 0, 0, 0, 0).getTime();
+  const file = path.join(dir, `${LOG_PREFIX}-${formatLocalDate(date)}${LOG_SUFFIX}`);
+
+  fs.mkdirSync(dir, { recursive: true });
+  pruneOldRollingLogs(dir, nowMs, file);
+
+  state.dir = dir;
+  state.tz = tz;
+  state.dayStartMs = dayStartMs;
+  state.nextDayStartMs = nextDayStartMs;
+  state.file = file;
+  state.currentFileBytes = getCurrentLogFileBytes(file);
+  state.warnedAboutSizeCap = false;
+  return state;
+}
+
+function writeToTarget(target: LogWriteTarget, payload: string, maxFileBytes: number, now: Date): void {
+  const payloadBytes = Buffer.byteLength(payload, "utf8");
+  const nextBytes = target.currentFileBytes + payloadBytes;
+  if (nextBytes > maxFileBytes) {
+    if (!target.warnedAboutSizeCap) {
+      target.warnedAboutSizeCap = true;
+      const warningLine = JSON.stringify({
+        time: formatLocalIsoWithOffset(now),
+        level: "warn",
+        subsystem: "logging",
+        message: `log file size cap reached; suppressing writes file=${target.file} maxFileBytes=${maxFileBytes}`,
+      });
+      appendLogLine(target.file, `${warningLine}\n`);
+      process.stderr.write(
+        `[player-one] log file size cap reached; suppressing writes file=${target.file} maxFileBytes=${maxFileBytes}\n`,
+      );
+    }
+    return;
+  }
+  if (appendLogLine(target.file, payload)) {
+    target.currentFileBytes = nextBytes;
+  }
+}
+
+function buildLogger(settings: InternalResolvedSettings): TsLogger<LogObj> {
   const logger = new TsLogger<LogObj>({
     name: "player-one",
     minLevel: levelToTslogMinLevel(settings.level),
@@ -189,40 +280,35 @@ function buildLogger(settings: ResolvedSettings): TsLogger<LogObj> {
     return logger;
   }
 
-  fs.mkdirSync(path.dirname(settings.file), { recursive: true });
-  // Clean up stale rolling logs when using a dated log filename.
-  if (isRollingPath(settings.file)) {
-    pruneOldRollingLogs(path.dirname(settings.file));
+  let resolveTarget: (nowMs: number) => LogWriteTarget;
+  if (settings.isDefaultRolling) {
+    const rollingDir = path.dirname(settings.file);
+    const rollingTarget = ensureRollingTarget(rollingDir, Date.now());
+    if (rollingTarget.currentFileBytes < settings.maxFileBytes) {
+      rollingTarget.warnedAboutSizeCap = false;
+    }
+    resolveTarget = (nowMs) => ensureRollingTarget(rollingDir, nowMs);
+  } else {
+    fs.mkdirSync(path.dirname(settings.file), { recursive: true });
+    // Clean up stale rolling logs when using a dated log filename.
+    if (isRollingPath(settings.file)) {
+      pruneOldRollingLogs(path.dirname(settings.file), Date.now(), settings.file);
+    }
+    const fixedTarget: LogWriteTarget = {
+      file: settings.file,
+      currentFileBytes: getCurrentLogFileBytes(settings.file),
+      warnedAboutSizeCap: false,
+    };
+    resolveTarget = () => fixedTarget;
   }
-  let currentFileBytes = getCurrentLogFileBytes(settings.file);
-  let warnedAboutSizeCap = false;
 
   logger.attachTransport((logObj: LogObj) => {
     try {
-      const time = formatLocalIsoWithOffset(logObj.date ?? new Date());
+      const now = resolveLogRecordDate(logObj);
+      const target = resolveTarget(now.getTime());
+      const time = formatLocalIsoWithOffset(now);
       const line = JSON.stringify({ ...logObj, time });
-      const payload = `${line}\n`;
-      const payloadBytes = Buffer.byteLength(payload, "utf8");
-      const nextBytes = currentFileBytes + payloadBytes;
-      if (nextBytes > settings.maxFileBytes) {
-        if (!warnedAboutSizeCap) {
-          warnedAboutSizeCap = true;
-          const warningLine = JSON.stringify({
-            time: formatLocalIsoWithOffset(new Date()),
-            level: "warn",
-            subsystem: "logging",
-            message: `log file size cap reached; suppressing writes file=${settings.file} maxFileBytes=${settings.maxFileBytes}`,
-          });
-          appendLogLine(settings.file, `${warningLine}\n`);
-          process.stderr.write(
-            `[player-one] log file size cap reached; suppressing writes file=${settings.file} maxFileBytes=${settings.maxFileBytes}\n`,
-          );
-        }
-        return;
-      }
-      if (appendLogLine(settings.file, payload)) {
-        currentFileBytes = nextBytes;
-      }
+      writeToTarget(target, `${line}\n`, settings.maxFileBytes, now);
     } catch {
       // never block on logging failures
     }
@@ -259,9 +345,9 @@ function appendLogLine(file: string, line: string): boolean {
 }
 
 export function getLogger(): TsLogger<LogObj> {
-  const settings = resolveSettings();
+  const settings = resolveInternalSettings();
   const cachedLogger = loggingState.cachedLogger as TsLogger<LogObj> | null;
-  const cachedSettings = loggingState.cachedSettings as ResolvedSettings | null;
+  const cachedSettings = loggingState.cachedSettings as InternalResolvedSettings | null;
   if (!cachedLogger || settingsChanged(cachedSettings, settings)) {
     loggingState.cachedLogger = buildLogger(settings);
     loggingState.cachedSettings = settings;
@@ -314,7 +400,8 @@ export type PinoLikeLogger = {
 };
 
 export function getResolvedLoggerSettings(): LoggerResolvedSettings {
-  return resolveSettings();
+  const { level, file, maxFileBytes } = resolveInternalSettings();
+  return { level, file, maxFileBytes };
 }
 
 // Test helpers
@@ -323,6 +410,7 @@ export function setLoggerOverride(settings: LoggerSettings | null) {
   loggingState.cachedLogger = null;
   loggingState.cachedSettings = null;
   loggingState.cachedConsoleSettings = null;
+  resetRollingState();
 }
 
 export function resetLogger() {
@@ -330,6 +418,7 @@ export function resetLogger() {
   loggingState.cachedSettings = null;
   loggingState.cachedConsoleSettings = null;
   loggingState.overrideSettings = null;
+  resetRollingState();
 }
 
 export function registerLogTransport(transport: LogTransport): () => void {
@@ -368,10 +457,11 @@ function isRollingPath(file: string): boolean {
   );
 }
 
-function pruneOldRollingLogs(dir: string): void {
+function pruneOldRollingLogs(dir: string, nowMs: number = Date.now(), activeFile?: string): void {
   try {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
-    const cutoff = Date.now() - MAX_LOG_AGE_MS;
+    const cutoff = nowMs - MAX_LOG_AGE_MS;
+    const normalizedActiveFile = activeFile ? path.normalize(activeFile) : undefined;
     for (const entry of entries) {
       if (!entry.isFile()) {
         continue;
@@ -380,6 +470,9 @@ function pruneOldRollingLogs(dir: string): void {
         continue;
       }
       const fullPath = path.join(dir, entry.name);
+      if (normalizedActiveFile && path.normalize(fullPath) === normalizedActiveFile) {
+        continue;
+      }
       try {
         const stat = fs.statSync(fullPath);
         if (stat.mtimeMs < cutoff) {

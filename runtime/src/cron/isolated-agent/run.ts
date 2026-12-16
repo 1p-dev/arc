@@ -797,6 +797,7 @@ export async function runCronIsolatedAgentTurn(params: {
         profileId: pinnedProfileId,
         provider,
         modelId: model,
+        ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         includeSameConnectionSiblings: true,
       });
     })();

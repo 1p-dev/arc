@@ -1,8 +1,10 @@
+import { closeSync, openSync, readSync } from "node:fs";
 import { open } from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
 import { isSyntheticUserMessage } from "../sessions/operator-engagement.js";
+import { type ParsedVoiceCallStarter, readVoiceCallStartedStarter } from "../voice/call-started-data.js";
 import { resolvePrimaryOwnerOperatorId } from "./operator-participation.js";
 
 const log = createSubsystemLogger("sidebar-backfill");
@@ -35,15 +37,58 @@ type OffsetRow = {
 };
 
 /**
- * Voice call transport facts extracted from a session's `call-started`
- * `mode-change` system entries so the backfill can distinguish browser
- * fast-voice calls from telephony calls sharing the `:voice:` key shape.
+ * Aggregated starter evidence for a `callId` (or across a whole session when a
+ * transcript line omits `callId`), combined fail-closed across multiple
+ * `call-started` entries:
+ * - `non-operator`: at least one matching `call-started` entry recorded a
+ *   non-operator or malformed `startedByOrigin` -> reject.
+ * - `ambiguous`: multiple matching `call-started` entries disagreed on
+ *   `startedByOperatorId` (or mixed attributed and legacy entries under one
+ *   `callId`) -> fail closed.
+ * - `operator`: every matching `call-started` entry agreed on
+ *   `startedByOrigin: "operator"` (and the same `operatorId`, if any).
+ * - `absent`: no matching `call-started` entry carried `startedByOrigin`
+ *   (legacy pre-T-1214 transcript -> fall back to default primary owner).
+ */
+export type VoiceCallStarterSummary =
+  | { kind: "absent" }
+  | { kind: "operator"; operatorId?: string }
+  | { kind: "non-operator" }
+  | { kind: "ambiguous" };
+
+/**
+ * Voice call transport and starter facts extracted from a session's
+ * `call-started` `mode-change` system entries so the backfill can distinguish
+ * browser fast-voice calls from telephony calls sharing the `:voice:` key
+ * shape, reject non-operator calls, and attribute operator calls to the
+ * authenticated starter (`startedByOperatorId`).
  */
 export type VoiceTranscriptCallContext = {
   telephonyCallIds: ReadonlySet<string>;
   nonTelephonyCallIds: ReadonlySet<string>;
   hasTelephonyCall: boolean;
   hasNonTelephonyCall: boolean;
+  callStartersById?: ReadonlyMap<string, VoiceCallStarterSummary>;
+  sessionStarter?: VoiceCallStarterSummary;
+};
+
+export type MutableVoiceTranscriptCallContext = {
+  telephonyCallIds: Set<string>;
+  nonTelephonyCallIds: Set<string>;
+  hasTelephonyCall: boolean;
+  hasNonTelephonyCall: boolean;
+  callStartersById?: Map<string, VoiceCallStarterSummary>;
+  sessionStarter?: VoiceCallStarterSummary;
+};
+
+export type OperatorTurnAttribution = {
+  lastAt: string;
+  /**
+   * Authenticated operator id recorded on the turn (for example from a voice
+   * `call-started` entry's `startedByOperatorId`). Absent for turns that carry
+   * no explicit operator id and therefore fall back to the primary owner.
+   */
+  operatorId?: string;
 };
 
 /**
@@ -130,35 +175,80 @@ function hasUntrustedSenderEnvelope(text: string, msg: Record<string, unknown>):
   return UNTRUSTED_SENDER_ENVELOPE_MARKERS.some((marker) => text.includes(marker));
 }
 
+function mergeVoiceCallStarterSummary(
+  prev: VoiceCallStarterSummary | undefined,
+  next: ParsedVoiceCallStarter,
+): VoiceCallStarterSummary {
+  if (prev?.kind === "non-operator" || next.kind === "non-operator") {
+    return { kind: "non-operator" };
+  }
+  if (prev?.kind === "ambiguous") {
+    return { kind: "ambiguous" };
+  }
+  if (!prev) {
+    if (next.kind === "absent") {
+      return { kind: "absent" };
+    }
+    return next.operatorId ? { kind: "operator", operatorId: next.operatorId } : { kind: "operator" };
+  }
+  if (prev.kind === "absent") {
+    if (next.kind === "absent") {
+      return { kind: "absent" };
+    }
+    return next.operatorId ? { kind: "ambiguous" } : { kind: "operator" };
+  }
+  // prev.kind === "operator"
+  if (next.kind === "absent") {
+    return prev.operatorId ? { kind: "ambiguous" } : { kind: "operator" };
+  }
+  if (prev.operatorId === next.operatorId) {
+    return prev;
+  }
+  return { kind: "ambiguous" };
+}
+
 /**
  * Inspect a parsed `mode-change` / system transcript entry for a voice
- * `call-started` record and record whether its transport is telephony or
- * non-telephony (browser/pipecat/livekit).
+ * `call-started` record and record its transport (telephony vs non-telephony)
+ * and authenticated starter metadata (`startedByOrigin`, `startedByOperatorId`).
+ *
+ * `appendSystemEntry` persists `mode-change` system entries as `role: "user"`
+ * rows carrying `provenance: { kind: "internal_system" }` and
+ * `playerOneSystem: { type: "mode-change", data: { event: "call-started", ... } }`.
+ * Legacy `role: "system"` entries carry top-level `data`. Non-system user turns
+ * are ignored so caller-supplied fields can never spoof a call-start marker.
  */
-export function recordVoiceCallStartEntry(
-  parsed: unknown,
-  acc: {
-    telephonyCallIds: Set<string>;
-    nonTelephonyCallIds: Set<string>;
-    hasTelephonyCall: boolean;
-    hasNonTelephonyCall: boolean;
-  },
-): void {
+export function recordVoiceCallStartEntry(parsed: unknown, acc: MutableVoiceTranscriptCallContext): void {
   if (!parsed || typeof parsed !== "object") {
     return;
   }
   const record = parsed as Record<string, unknown>;
   const nested = record.message;
   const container = (nested && typeof nested === "object" ? nested : record) as Record<string, unknown>;
+  const role = typeof container.role === "string" ? container.role : typeof record.role === "string" ? record.role : "";
+  const prov = (container.provenance ?? record.provenance) as Record<string, unknown> | undefined;
+  const isInternalSystem = Boolean(prov && typeof prov === "object" && prov.kind === "internal_system");
+  if ((role === "user" && !isInternalSystem) || role === "assistant" || role === "toolResult") {
+    return;
+  }
+  const p1s =
+    (container.playerOneSystem && typeof container.playerOneSystem === "object"
+      ? (container.playerOneSystem as Record<string, unknown>)
+      : undefined) ??
+    (record.playerOneSystem && typeof record.playerOneSystem === "object"
+      ? (record.playerOneSystem as Record<string, unknown>)
+      : undefined);
   const rawData =
+    (p1s?.data && typeof p1s.data === "object" ? p1s.data : undefined) ??
     (container.data && typeof container.data === "object" ? container.data : undefined) ??
     (record.data && typeof record.data === "object" ? record.data : undefined);
   if (!rawData || typeof rawData !== "object") {
     return;
   }
   const data = rawData as Record<string, unknown>;
+  const event = typeof data.event === "string" ? data.event.trim() : "";
   const isVoiceCallStart =
-    data.event === "call-started" || (data.surface === "voice" && typeof data.transport === "string");
+    event === "call-started" || (!event && data.surface === "voice" && typeof data.transport === "string");
   if (!isVoiceCallStart) {
     return;
   }
@@ -166,24 +256,39 @@ export function recordVoiceCallStartEntry(
   const callId = typeof data.callId === "string" ? data.callId.trim() : "";
   if (transport === "telephony") {
     acc.hasTelephonyCall = true;
+    acc.sessionStarter = { kind: "non-operator" };
     if (callId) {
       acc.telephonyCallIds.add(callId);
+      acc.callStartersById ??= new Map();
+      acc.callStartersById.set(callId, { kind: "non-operator" });
     }
     return;
   }
+  const starter = readVoiceCallStartedStarter(data);
   if (transport) {
     acc.hasNonTelephonyCall = true;
+    acc.sessionStarter = mergeVoiceCallStarterSummary(acc.sessionStarter, starter);
     if (callId) {
       acc.nonTelephonyCallIds.add(callId);
+      acc.callStartersById ??= new Map();
+      acc.callStartersById.set(callId, mergeVoiceCallStarterSummary(acc.callStartersById.get(callId), starter));
+    }
+  } else if (starter.kind === "non-operator") {
+    acc.sessionStarter = { kind: "non-operator" };
+    if (callId) {
+      acc.callStartersById ??= new Map();
+      acc.callStartersById.set(callId, { kind: "non-operator" });
     }
   }
 }
 
 /**
  * Decide whether one parsed transcript line (whose `chat_history_offsets.role`
- * is `'user'`) is a genuine human-operator turn, and return its ISO timestamp.
+ * is `'user'`) is a genuine human-operator turn, returning its ISO timestamp
+ * and, when recorded on the call's `call-started` entry, its authenticated
+ * `operatorId`.
  *
- * Fail-closed allowlist (D-1212):
+ * Fail-closed allowlist (D-1212 / T-1214):
  * 1. Explicit `provenance: { kind: "external_user", origin: "operator" }` is
  *    admitted on non-email chats (covering `:aa:`, `:main`, and owner channel DMs).
  * 2. Pre-origin `external_user` lines and pre-provenance lines are admitted
@@ -193,15 +298,16 @@ export function recordVoiceCallStartEntry(
  *    keys fail closed without explicit `origin: "operator"`.
  * 3. `remoteLiveVoice.speaker === "operator"` lines (which do not carry
  *    `provenance`) are admitted ONLY when confirmed non-telephony via the
- *    transcript's `call-started` records (never when telephony, and failing
- *    closed on `:voice:` keys without a confirmed non-telephony call record).
+ *    transcript's `call-started` records. When `call-started` carries
+ *    `startedByOrigin`, non-operator, malformed, or conflicting starters fail
+ *    closed (even on `:aa:`), and `startedByOperatorId` is returned when present.
  */
-export function extractOperatorTurnTimestamp(
+export function extractOperatorTurnAttribution(
   sessionKey: string,
   parsed: unknown,
   fallbackTimestampMs: number | null,
   voiceContext?: VoiceTranscriptCallContext,
-): string | null {
+): OperatorTurnAttribution | null {
   if (!parsed || typeof parsed !== "object") {
     return null;
   }
@@ -238,7 +344,7 @@ export function extractOperatorTurnTimestamp(
     }
     if (origin !== undefined) {
       if (kind === "external_user" && origin === "operator" && !isEmailSessionKey(sessionKey)) {
-        return iso;
+        return { lastAt: iso };
       }
       return null;
     }
@@ -250,14 +356,15 @@ export function extractOperatorTurnTimestamp(
       !hasUntrustedSenderEnvelope(text, msg) &&
       !isLegacyNonHumanText(text)
     ) {
-      return iso;
+      return { lastAt: iso };
     }
     return null;
   }
 
   // Fast-voice / remote live voice user lines carry `remoteLiveVoice.speaker === "operator"`,
   // including telephony calls (`voice/realtime-transcript.ts`). Gate on the call's
-  // `call-started` transport record so telephony callers never leak in.
+  // `call-started` transport and starter records so telephony, api-origin, and
+  // conflicting callers never leak in and co-admin calls credit their starter.
   const rlv = (msg.remoteLiveVoice ?? record.remoteLiveVoice) as Record<string, unknown> | undefined;
   if (rlv && typeof rlv === "object" && rlv.speaker === "operator") {
     const callId = typeof rlv.callId === "string" ? rlv.callId.trim() : "";
@@ -265,21 +372,31 @@ export function extractOperatorTurnTimestamp(
       if (callId && voiceContext.telephonyCallIds.has(callId)) {
         return null;
       }
-      if (!callId && voiceContext.hasTelephonyCall && !voiceContext.hasNonTelephonyCall) {
+      if (!callId && voiceContext.hasTelephonyCall) {
         return null;
       }
+    }
+    const starter = voiceContext
+      ? callId
+        ? voiceContext.callStartersById?.get(callId)
+        : voiceContext.sessionStarter
+      : undefined;
+    if (starter?.kind === "non-operator" || starter?.kind === "ambiguous") {
+      return null;
+    }
+    const confirmedNonTelephony = voiceContext
+      ? callId
+        ? voiceContext.nonTelephonyCallIds.has(callId)
+        : voiceContext.hasNonTelephonyCall && !voiceContext.hasTelephonyCall
+      : false;
+    if (starter?.kind === "operator" && confirmedNonTelephony) {
+      return starter.operatorId ? { lastAt: iso, operatorId: starter.operatorId } : { lastAt: iso };
     }
     if (isVoiceSessionKey(sessionKey)) {
-      if (!voiceContext) {
-        return null;
-      }
-      const confirmedNonTelephony = callId
-        ? voiceContext.nonTelephonyCallIds.has(callId)
-        : voiceContext.hasNonTelephonyCall && !voiceContext.hasTelephonyCall;
-      return confirmedNonTelephony ? iso : null;
+      return confirmedNonTelephony ? { lastAt: iso } : null;
     }
     if (isOperatorAaSessionKey(sessionKey)) {
-      return iso;
+      return { lastAt: iso };
     }
     return null;
   }
@@ -293,7 +410,20 @@ export function extractOperatorTurnTimestamp(
   if (hasUntrustedSenderEnvelope(text, msg) || isLegacyNonHumanText(text)) {
     return null;
   }
-  return iso;
+  return { lastAt: iso };
+}
+
+/**
+ * Decide whether one parsed transcript line (whose `chat_history_offsets.role`
+ * is `'user'`) is a genuine human-operator turn, and return its ISO timestamp.
+ */
+export function extractOperatorTurnTimestamp(
+  sessionKey: string,
+  parsed: unknown,
+  fallbackTimestampMs: number | null,
+  voiceContext?: VoiceTranscriptCallContext,
+): string | null {
+  return extractOperatorTurnAttribution(sessionKey, parsed, fallbackTimestampMs, voiceContext)?.lastAt ?? null;
 }
 
 /**
@@ -345,6 +475,140 @@ export function seedOperatorParticipationFromIndex(
   return Number(result.changes ?? 0);
 }
 
+function readParsedOffsetSync(fd: number, offset: OffsetRow): unknown {
+  if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
+    return undefined;
+  }
+  const buffer = Buffer.allocUnsafe(offset.byteLen);
+  const bytesRead = readSync(fd, buffer, 0, offset.byteLen, offset.byteStart);
+  if (bytesRead <= 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(buffer.toString("utf8", 0, bytesRead));
+  } catch {
+    return undefined;
+  }
+}
+
+function mergeDistinctOffsets(first: readonly OffsetRow[], second: readonly OffsetRow[]): OffsetRow[] {
+  const seen = new Set<number>();
+  const merged: OffsetRow[] = [];
+  for (const row of first) {
+    if (!seen.has(row.byteStart)) {
+      seen.add(row.byteStart);
+      merged.push(row);
+    }
+  }
+  for (const row of second) {
+    if (!seen.has(row.byteStart)) {
+      seen.add(row.byteStart);
+      merged.push(row);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Synchronous bounded lookup used by the boot-once `:voice:` backfill migration
+ * inside the migration runner's transaction. Returns the attribution (`lastAt`
+ * and optional authenticated `operatorId`) of the latest confirmed non-telephony
+ * `remoteLiveVoice.speaker === "operator"` turn in `transcriptPath`, or `null`
+ * when absent, telephony, or non-operator.
+ */
+export function findConfirmedNonTelephonyVoiceTurnSync(params: {
+  db: DatabaseSync;
+  sessionKey: string;
+  sessionId: string;
+  transcriptPath: string;
+  maxUserOffsets?: number;
+  maxCallStartOffsetsPerEdge?: number;
+}): OperatorTurnAttribution | null {
+  if (!isVoiceSessionKey(params.sessionKey) || !params.transcriptPath) {
+    return null;
+  }
+  const maxUserOffsets = Math.max(1, Math.min(params.maxUserOffsets ?? DEFAULT_MAX_USER_OFFSETS_PER_SESSION, 100));
+  const maxEdge = Math.max(
+    1,
+    Math.min(params.maxCallStartOffsetsPerEdge ?? DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION, 100),
+  );
+  const userOffsets = params.db
+    .prepare(
+      `SELECT byteStart, byteLen, timestampMs
+         FROM chat_history_offsets
+        WHERE sessionId = ?
+          AND role = 'user'
+     ORDER BY seq DESC
+        LIMIT ?`,
+    )
+    .all(params.sessionId, maxUserOffsets) as OffsetRow[];
+  if (userOffsets.length === 0) {
+    return null;
+  }
+
+  let fd: number;
+  try {
+    fd = openSync(params.transcriptPath, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const earliest = params.db
+      .prepare(
+        `SELECT byteStart, byteLen, timestampMs
+           FROM chat_history_offsets
+          WHERE sessionId = ?
+            AND role IN ('user', 'system')
+       ORDER BY seq ASC
+          LIMIT ?`,
+      )
+      .all(params.sessionId, maxEdge) as OffsetRow[];
+    const latest = params.db
+      .prepare(
+        `SELECT byteStart, byteLen, timestampMs
+           FROM chat_history_offsets
+          WHERE sessionId = ?
+            AND role IN ('user', 'system')
+       ORDER BY seq DESC
+          LIMIT ?`,
+      )
+      .all(params.sessionId, maxEdge) as OffsetRow[];
+    const voiceContext: MutableVoiceTranscriptCallContext = {
+      telephonyCallIds: new Set<string>(),
+      nonTelephonyCallIds: new Set<string>(),
+      hasTelephonyCall: false,
+      hasNonTelephonyCall: false,
+      callStartersById: new Map<string, VoiceCallStarterSummary>(),
+    };
+    for (const offset of mergeDistinctOffsets(earliest, latest)) {
+      const parsed = readParsedOffsetSync(fd, offset);
+      if (parsed !== undefined) {
+        recordVoiceCallStartEntry(parsed, voiceContext);
+      }
+    }
+    if (!voiceContext.hasNonTelephonyCall) {
+      return null;
+    }
+    for (const offset of userOffsets) {
+      const parsed = readParsedOffsetSync(fd, offset);
+      if (parsed === undefined || !hasRemoteLiveVoiceField(parsed)) {
+        continue;
+      }
+      const turn = extractOperatorTurnAttribution(params.sessionKey, parsed, offset.timestampMs, voiceContext);
+      if (turn) {
+        return turn;
+      }
+    }
+    return null;
+  } finally {
+    try {
+      closeSync(fd);
+    } catch {
+      // Ignore close error on read-only transcript fd.
+    }
+  }
+}
+
 async function readParsedOffset(handle: Awaited<ReturnType<typeof open>>, offset: OffsetRow): Promise<unknown> {
   if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
     return undefined;
@@ -365,11 +629,12 @@ async function loadVoiceCallContext(
   handle: Awaited<ReturnType<typeof open>>,
   systemOffsets: readonly OffsetRow[],
 ): Promise<VoiceTranscriptCallContext> {
-  const acc = {
+  const acc: MutableVoiceTranscriptCallContext = {
     telephonyCallIds: new Set<string>(),
     nonTelephonyCallIds: new Set<string>(),
     hasTelephonyCall: false,
     hasNonTelephonyCall: false,
+    callStartersById: new Map<string, VoiceCallStarterSummary>(),
   };
   for (const offset of systemOffsets) {
     const parsed = await readParsedOffset(handle, offset);
@@ -378,6 +643,22 @@ async function loadVoiceCallContext(
     }
   }
   return acc;
+}
+
+function hasMultipleAttributedOperators(voiceContext: VoiceTranscriptCallContext | undefined): boolean {
+  if (!voiceContext?.callStartersById || voiceContext.callStartersById.size < 2) {
+    return false;
+  }
+  const seen = new Set<string>();
+  for (const starter of voiceContext.callStartersById.values()) {
+    if (starter.kind === "operator" && starter.operatorId) {
+      seen.add(starter.operatorId);
+      if (seen.size > 1) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function hasRemoteLiveVoiceField(parsed: unknown): boolean {
@@ -391,19 +672,19 @@ function hasRemoteLiveVoiceField(parsed: unknown): boolean {
   return Boolean(rlv && typeof rlv === "object");
 }
 
-async function findLastOperatorTurnInTranscript(
+async function findOperatorTurnsInTranscript(
   candidate: SessionBackfillCandidate,
   userOffsets: readonly OffsetRow[],
   loadSystemOffsets: () => readonly OffsetRow[],
-): Promise<string | null> {
+): Promise<OperatorTurnAttribution[]> {
   if (userOffsets.length === 0 || !candidate.transcriptPath) {
-    return null;
+    return [];
   }
   let handle;
   try {
     handle = await open(candidate.transcriptPath, "r");
   } catch {
-    return null;
+    return [];
   }
   let voiceContext: VoiceTranscriptCallContext | undefined;
   const ensureVoiceContext = async (): Promise<VoiceTranscriptCallContext> => {
@@ -413,6 +694,8 @@ async function findLastOperatorTurnInTranscript(
     return voiceContext;
   };
   try {
+    const byOperator = new Map<string, OperatorTurnAttribution>();
+    let collectAllOperators = false;
     for (const offset of userOffsets) {
       const parsed = await readParsedOffset(handle, offset);
       if (parsed === undefined) {
@@ -420,12 +703,25 @@ async function findLastOperatorTurnInTranscript(
       }
       const needsVoiceCtx = isVoiceSessionKey(candidate.sessionKey) || hasRemoteLiveVoiceField(parsed);
       const ctx = needsVoiceCtx ? await ensureVoiceContext() : undefined;
-      const iso = extractOperatorTurnTimestamp(candidate.sessionKey, parsed, offset.timestampMs, ctx);
-      if (iso) {
-        return iso;
+      if (ctx && !collectAllOperators && hasMultipleAttributedOperators(ctx)) {
+        collectAllOperators = true;
+      }
+      const turn = extractOperatorTurnAttribution(candidate.sessionKey, parsed, offset.timestampMs, ctx);
+      if (!turn) {
+        continue;
+      }
+      const bucket = turn.operatorId ?? "";
+      if (!byOperator.has(bucket)) {
+        byOperator.set(bucket, turn);
+      }
+      if (turn.operatorId) {
+        collectAllOperators = true;
+      }
+      if (!collectAllOperators) {
+        break;
       }
     }
-    return null;
+    return [...byOperator.values()];
   } finally {
     await handle.close().catch(() => undefined);
   }
@@ -516,32 +812,58 @@ export async function runOperatorParticipationBackfillBatch(
    ORDER BY seq DESC
       LIMIT ?`,
   );
-  const readSystemOffsetsStmt = db.prepare(
+  // `appendSystemEntry` stores `mode-change` (`call-started`) entries as
+  // `role = 'user'` with `provenance.kind = 'internal_system'`, while legacy
+  // fixtures used `role = 'system'`. Scan both the start and end of the session
+  // so long voice transcripts still see their opening `call-started` record.
+  const readEarliestVoiceSystemOffsetsStmt = db.prepare(
     `SELECT byteStart, byteLen, timestampMs
        FROM chat_history_offsets
       WHERE sessionId = ?
-        AND role = 'system'
+        AND role IN ('user', 'system')
+   ORDER BY seq ASC
+      LIMIT ?`,
+  );
+  const readLatestVoiceSystemOffsetsStmt = db.prepare(
+    `SELECT byteStart, byteLen, timestampMs
+       FROM chat_history_offsets
+      WHERE sessionId = ?
+        AND role IN ('user', 'system')
    ORDER BY seq DESC
       LIMIT ?`,
   );
 
-  const hits: Array<{ sessionKey: string; agentId: string; projectId: string; lastAt: string }> = [];
+  const hits: Array<{
+    operatorId?: string;
+    sessionKey: string;
+    agentId: string;
+    projectId: string;
+    lastAt: string;
+  }> = [];
   for (const candidate of candidates) {
     if (isExcludedKeyForBackfill(candidate.sessionKey)) {
       continue;
     }
     const userOffsets = readUserOffsetsStmt.all(candidate.sessionId, maxOffsets) as OffsetRow[];
-    const lastAt = await findLastOperatorTurnInTranscript(
-      candidate,
-      userOffsets,
-      () => readSystemOffsetsStmt.all(candidate.sessionId, DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION) as OffsetRow[],
+    const turns = await findOperatorTurnsInTranscript(candidate, userOffsets, () =>
+      mergeDistinctOffsets(
+        readEarliestVoiceSystemOffsetsStmt.all(
+          candidate.sessionId,
+          DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION,
+        ) as OffsetRow[],
+        readLatestVoiceSystemOffsetsStmt.all(
+          candidate.sessionId,
+          DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION,
+        ) as OffsetRow[],
+      ),
     );
-    if (lastAt) {
+    for (const turn of turns) {
       hits.push({
+        ...(turn.operatorId ? { operatorId: turn.operatorId } : {}),
         sessionKey: candidate.sessionKey,
         agentId: candidate.agentId,
         projectId: candidate.projectId,
-        lastAt,
+        lastAt: turn.lastAt,
       });
     }
   }
@@ -550,7 +872,7 @@ export async function runOperatorParticipationBackfillBatch(
   const reachedEnd = candidates.length < batchSize;
 
   const commitBatch = () => {
-    const operatorId = params.operatorId?.trim() || resolvePrimaryOwnerOperatorId(db);
+    const defaultOperatorId = params.operatorId?.trim() || resolvePrimaryOwnerOperatorId(db);
     db.exec("BEGIN IMMEDIATE");
     try {
       const upsert = db.prepare(
@@ -565,7 +887,7 @@ export async function runOperatorParticipationBackfillBatch(
            agent_id = excluded.agent_id`,
       );
       for (const hit of hits) {
-        upsert.run(operatorId, hit.sessionKey, hit.lastAt, hit.projectId, hit.agentId);
+        upsert.run(hit.operatorId ?? defaultOperatorId, hit.sessionKey, hit.lastAt, hit.projectId, hit.agentId);
       }
       if (reachedEnd) {
         db.prepare(

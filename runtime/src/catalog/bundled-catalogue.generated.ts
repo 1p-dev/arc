@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 234,
+  "revision": 235,
   "news": null,
   "newsHistory": [
     {
@@ -263,8 +263,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google-antigravity",
-      "sha256": "1e9d476f4f7050830b35076a2498ed50dd2324e8276967d33974c1b302365ab3",
-      "url": "google-antigravity.1e9d476f4f705083.json"
+      "sha256": "9f8ac830debe620a59e720f3636f45c975465646194a8c5cdbff4bd9f6ab9a65",
+      "url": "google-antigravity.9f8ac830debe620a.json"
     }
   ],
   "rankingSources": [
@@ -16581,10 +16581,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "terms": "https://antigravity.google/terms"
   },
   "account": {
-    "termsNote": "Google's Antigravity terms cover interactive use of your Google account and AI plan in Antigravity itself; automated or third-party agent use may lead Google to suspend Antigravity access on this account.",
+    "termsNote": "Google's Antigravity terms (updated 30 Nov 2026) allow running Antigravity's own agent unmodified, including from another agent over ACP or headless. They forbid using Antigravity's sign-in inside other software, using it as a plain model proxy, and sharing one plan between several people. Breaking them can cost this account its Antigravity access, not the Google account.",
     "billingNote": "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
-    "agentUseDefault": "off",
-    "agentUseNote": "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.",
+    "agentUseDefault": "on",
+    "agentUseNote": "Your agents can hand Antigravity work: Arc runs Google's own unmodified Antigravity agent on your computer, which Google's terms (30 Nov 2026) allow. Keep it to your own plan and your own use: don't share one plan between several people.",
     "agentUseNoteLinks": {
       "label": "Google's answers",
       "urls": [

@@ -39,7 +39,7 @@ export default definePluginEntry({
 |---|---|
 | `registerTool(tool, opts)` | An agent tool, or a factory called per tool context. With `optional: true` the tool stays hidden until an agent's `tools.allow` names the tool, the extension id, or `group:plugins`. In an operator package (below), a factory is also called once at registration with the registry probe context (agent id `__registry_probe__`) and must return its definition then, or the tool is not granted. |
 | `on(name, handler)` and `registerHook(events, handler)` | Lifecycle hooks. Twenty-five typed names, from `before_model_resolve` and `before_prompt_build` through `before_tool_call`, `message_received`, `session_start` and `gateway_stop`. |
-| `registerGatewayMethod(method, handler)` | One RPC method on the runtime's method table. |
+| `registerGatewayMethod(method, handler, opts?)` | One RPC method on the runtime's method table. Undeclared plugin methods require `operator.admin`; pass `{ scope: "operator.read" }` or `{ scope: "operator.write" }` if apps or keys should call them. |
 | `registerHttpRoute({ path, handler, auth, match })` | An HTTP route. `auth` is `gateway` or `plugin`; `match` is `exact` or `prefix`. |
 | `registerService({ id, start, stop })` | A long-lived background service, started after registration with the configuration, workspace directory, state directory and a logger. |
 | `registerChannel` | A messaging channel. Channel entries use `defineChannelPluginEntry` from `player-one/plugin-sdk/core` so they inherit the channel wiring. |

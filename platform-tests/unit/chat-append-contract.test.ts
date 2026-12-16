@@ -46,6 +46,8 @@ const mocks = vi.hoisted(() => ({
   emitSessionIndexUpdated: vi.fn(),
   transcribeAudioAttachmentRefs: vi.fn(async () => [] as string[]),
   requireChatAttachmentRefsAccess: vi.fn(async () => undefined),
+  findDuplicateClientMessageId: vi.fn(async () => undefined),
+  recordAcceptedClientMessageIds: vi.fn(),
 }));
 
 vi.mock("../../runtime/src/sessions/transcript-append.js", () => ({
@@ -76,6 +78,12 @@ vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal
 vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
+}));
+
+vi.mock("../../runtime/src/gateway/server-methods/client-message-idempotency.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  findDuplicateClientMessageId: mocks.findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds: mocks.recordAcceptedClientMessageIds,
 }));
 
 import { chatAppendHandlers } from "../../runtime/src/gateway/server-methods/chat-append.js";
@@ -130,6 +138,7 @@ beforeEach(() => {
   mocks.deliver.mockResolvedValue({ deliveryId: "d-1", status: "queued" });
   mocks.appendSystemEntryInSessionLane.mockResolvedValue({ ok: true });
   mocks.transcribeAudioAttachmentRefs.mockResolvedValue([]);
+  mocks.findDuplicateClientMessageId.mockResolvedValue(undefined);
 });
 
 afterEach(() => {

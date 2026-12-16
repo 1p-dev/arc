@@ -38,7 +38,11 @@ function chat(effort?: string): SessionEntry {
       mode: "persistent",
       state: "idle",
       lastActivityAt: 1,
-      runtimeOptions: { model: A, cwd: "/home/robin", ...(effort ? { backendExtras: { thought_level: effort } } : {}) },
+      runtimeOptions: {
+        model: A,
+        cwd: "/home/robin",
+        ...(effort ? { backendExtras: { thought_level: effort } } : {}),
+      },
     },
   } as SessionEntry;
 }
@@ -54,7 +58,11 @@ describe("a harness chat's effort", () => {
       modelChanged: false,
       effortChanged: true,
     });
-    expect(next.acp?.runtimeOptions).toEqual({ model: A, cwd: "/home/robin", backendExtras: { thought_level: "max" } });
+    expect(next.acp?.runtimeOptions).toEqual({
+      model: A,
+      cwd: "/home/robin",
+      backendExtras: { thought_level: "max" },
+    });
     expect(next.thinkingLevel).toBeUndefined();
   });
 
@@ -72,7 +80,11 @@ describe("a harness chat's effort", () => {
   it("is checked against the model the chat is set to, not the one its session still runs", () => {
     const setToB = chat("low");
     setToB.acp = { ...setToB.acp!, runtimeOptions: { model: B } };
-    const outcome = writeHarnessChatModel({ next: setToB, models: { ...MODELS, running: A }, effort: "max" });
+    const outcome = writeHarnessChatModel({
+      next: setToB,
+      models: { ...MODELS, running: A },
+      effort: "max",
+    });
     expect(outcome).toMatchObject({ kind: "refused" });
     expect(outcome.kind === "refused" && outcome.message).toContain(`levels ${B} on Claude Code takes (low, high)`);
     expect(writeHarnessChatModel({ next: setToB, models: { ...MODELS, running: A }, effort: "high" })).toMatchObject({
@@ -89,7 +101,10 @@ describe("a harness chat's effort", () => {
       kind: "applied",
       ref: B,
     });
-    expect(next.acp?.runtimeOptions).toMatchObject({ model: B, backendExtras: { thought_level: "low" } });
+    expect(next.acp?.runtimeOptions).toMatchObject({
+      model: B,
+      backendExtras: { thought_level: "low" },
+    });
   });
 
   it("moves to the agent's default with a new model that names none, where the new model takes it", () => {
@@ -107,8 +122,17 @@ describe("a harness chat's effort", () => {
 
   it("stays when the change names the model the chat already runs", () => {
     const next = chat("low");
-    expect(writeHarnessChatModel({ next, models: MODELS, model: A })).toMatchObject({ effortChanged: false });
+    expect(writeHarnessChatModel({ next, models: MODELS, model: A })).toMatchObject({
+      modelChanged: true,
+      effortChanged: false,
+    });
+    expect(next.acp?.modelPinned).toBe(true);
     expect(effortOf(next)).toBe("low");
+    // Re-picking the same already-pinned model leaves modelChanged false.
+    expect(writeHarnessChatModel({ next, models: MODELS, model: A })).toMatchObject({
+      modelChanged: false,
+      effortChanged: false,
+    });
   });
 
   it("goes back to the agent's default when it is cleared, and clears the default flag on an explicit pick", () => {
@@ -128,9 +152,18 @@ describe("a harness chat's effort", () => {
 
   it("is untouched by a model change on a harness that takes no effort", () => {
     const next = chat("low");
-    const none = { ...MODELS, efforts: undefined, effortLevels: undefined, agentDefaultEffort: undefined };
+    const none = {
+      ...MODELS,
+      efforts: undefined,
+      effortLevels: undefined,
+      agentDefaultEffort: undefined,
+    };
     writeHarnessChatModel({ next, models: none, model: B });
     expect(effortOf(next)).toBe("low");
+    expect(next.acp?.modelPinned).toBe(true);
+    // Resetting back to agent default clears modelPinned.
+    writeHarnessChatModel({ next, models: none, model: null });
+    expect(next.acp?.modelPinned).toBeUndefined();
   });
 });
 

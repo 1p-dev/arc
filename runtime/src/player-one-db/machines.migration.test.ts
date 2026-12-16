@@ -155,6 +155,7 @@ describe("the machines table", () => {
         "updated_by",
         "updated_at",
         "node_id",
+        "seat_limit",
       ]);
     } finally {
       db.close();
@@ -309,7 +310,9 @@ describe("paired computers in the machines table", () => {
       const after = db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all() as Array<
         Record<string, unknown>
       >;
-      expect(after).toEqual(before.map((row) => ({ ...(row as Record<string, unknown>), node_id: null })));
+      expect(after).toEqual(
+        before.map((row) => ({ ...(row as Record<string, unknown>), node_id: null, seat_limit: null })),
+      );
       expect(tableNames(db)).not.toContain("machines_next");
       insertMachine(db, { name: "studio", ...paired, node_id: NODE });
 

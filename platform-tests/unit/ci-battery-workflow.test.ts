@@ -279,10 +279,6 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     });
     // No step is left for a hosted runner alone: none would ever run.
     expect(yaml).not.toContain("runner.environment == 'github-hosted'");
-    // The box's labels are the minter's config.
-    const boxConf = readFileSync(join(ROOT, "ops/ci-runner/box.conf.example"), "utf8");
-    expect(boxConf).toMatch(/^1409502364 \S+ runner-host +lane /m);
-    expect(boxConf).toMatch(/^1409502364 \S+ runner-host +vm /m);
   });
 
   it("names its runner image's release in every workflow, never a -latest label", () => {

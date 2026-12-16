@@ -176,5 +176,12 @@
     };
   }
 
-  window.ArcLiveReads = Object.freeze({ answer: answer, arc: arc, arcMap: arcMap, trees: trees, loadChoices: loadChoices, drawChoices: drawChoices });
+  window.ArcLiveReads = Object.freeze({
+    answer: answer,
+    arc: arc,
+    arcMap: arcMap,
+    trees: trees,
+    loadChoices: loadChoices,
+    drawChoices: drawChoices,
+  });
 })();

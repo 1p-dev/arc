@@ -121,6 +121,34 @@ describe("a picture in a chat reply, in the web chat", () => {
     expect(errors).not.toHaveBeenCalled();
   });
 
+  it("opens a very tall chat picture filled to width in the scroll stage, with Fit to screen as an option", async () => {
+    const savedW = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth");
+    const savedH = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalHeight");
+    const savedC = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "complete");
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { configurable: true, get: () => 1920 });
+    Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", { configurable: true, get: () => 5204 });
+    Object.defineProperty(HTMLImageElement.prototype, "complete", { configurable: true, get: () => true });
+    try {
+      render(<MarkdownText text={`![Long mockup](workspace://${WS}/media/generated/mockup.png)`} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open Long mockup" }, OPEN));
+
+      const dialog = await screen.findByRole("dialog", { name: "Long mockup" }, OPEN);
+      await waitFor(() => expect(dialog).toHaveAttribute("data-layout", "scroll"), OPEN);
+      const fig = dialog.querySelector<HTMLElement>(".uc-lightbox-figure");
+      expect(parseFloat(fig?.style.width ?? "0")).toBe(window.innerWidth);
+      expect(screen.getByRole("button", { name: "Fit to screen" })).toBeInTheDocument();
+    } finally {
+      for (const [k, d] of [
+        ["naturalWidth", savedW],
+        ["naturalHeight", savedH],
+        ["complete", savedC],
+      ] as const) {
+        if (d) Object.defineProperty(HTMLImageElement.prototype, k, d);
+        else delete (HTMLImageElement.prototype as unknown as Record<string, unknown>)[k];
+      }
+    }
+  });
+
   it("shows no viewer for a picture that failed to load", async () => {
     // A path of its own: the signed address of a picture signed before is kept, and would not fail again.
     gateway.signedUrl.mockRejectedValueOnce(new Error("no device token"));

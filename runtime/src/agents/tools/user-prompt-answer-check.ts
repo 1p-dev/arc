@@ -269,3 +269,28 @@ export function checkQueuedSteerUserPromptAnswer(params: {
     ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
   });
 }
+
+/**
+ * A direct non-turn user append (`gateway/server-methods/chat-append.ts`,
+ * `startTurn: false`): runs the same prompt-answer check as a normal turn so a
+ * spoofed marker appended without starting a turn is logged and paired with its
+ * `user-prompt-answer-unverified` system entry.
+ */
+export function checkChatAppendUserPromptAnswer(params: {
+  text: string;
+  provenance?: unknown;
+  senderIsOperator: boolean;
+  transcriptPath: () => string | undefined;
+  sessionKey?: string;
+}): InboundSystemEntry | undefined {
+  return checkUserPromptAnswer({
+    text: params.text,
+    source: {
+      path: "chat-append",
+      provenance: params.provenance,
+    },
+    senderIsOperator: params.senderIsOperator,
+    transcriptPath: params.transcriptPath,
+    ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+  });
+}

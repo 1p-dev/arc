@@ -261,7 +261,7 @@ describe("#700 a discovered source whose project vanished from the endpoint", ()
     // would repair the identity from the endpoint's own list first.
     getPlayerOneDb()
       .prepare("UPDATE fold_sources SET fold_project_id = ? WHERE id = ?")
-      .run("00000000-0000-4000-8000-000000000000", "fold:live-catalogue");
+      .run("00000000-0000-4000-8000-000000000001", "fold:live-catalogue");
     await reconcileFoldSourceAvailability();
     expect(getFoldSource("fold:live-catalogue")?.availability).toBe("ok");
   });

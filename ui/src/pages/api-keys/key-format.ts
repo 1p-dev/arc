@@ -1,4 +1,5 @@
 import { isMcpScope, mcpScopeLabel } from "@/lib/apiKeyScopes";
+import type { AccountPool } from "@/gateway/accountPools";
 import type { SeatKeyView } from "@/lib/seatKeys";
 
 /**
@@ -18,9 +19,46 @@ export type ApiKeyRecord = {
   useCount: number;
   /** The contact a harness key speaks as; null on every other key. */
   contactId?: string | null;
+  /** Account pool this key is bound to; null follows the installation's default behaviour. */
+  poolId?: string | null;
+  /** Canonical provider/model IDs this key may call; null allows all models in the pool. */
+  allowedModels?: string[] | null;
   /** Present on a seat key an agent had made: which machine, whose seat, why it ended. */
   seat?: SeatKeyView;
 };
+
+export type KeyPoolResolution =
+  | { kind: "unbound" }
+  | { kind: "bound"; pool: AccountPool; chatOff: boolean }
+  | { kind: "deleted"; poolId: string };
+
+/** Resolve a key's `poolId` against the current pools list. */
+export function resolveKeyPool(
+  k: Pick<ApiKeyRecord, "poolId">,
+  pools: readonly AccountPool[],
+): KeyPoolResolution {
+  const poolId = typeof k.poolId === "string" && k.poolId.trim() ? k.poolId.trim() : null;
+  if (!poolId) return { kind: "unbound" };
+  const pool = pools.find((entry) => entry.id === poolId);
+  if (!pool) return { kind: "deleted", poolId };
+  return { kind: "bound", pool, chatOff: pool.disabledKinds?.chat === true };
+}
+
+/** Build canonical `provider/model` ID without duplicating an existing prefix. */
+export function canonicalModelId(provider: string, modelId: string): string {
+  const cleanId = modelId.trim();
+  const cleanProvider = provider.trim();
+  if (!cleanProvider || cleanId.includes("/")) return cleanId;
+  return `${cleanProvider}/${cleanId}`;
+}
+
+/** Short summary of a key's allowed models for tables and lists. */
+export function summarizeAllowedModels(allowedModels: readonly string[] | null | undefined): string {
+  if (!allowedModels || allowedModels.length === 0) return "All models in pool";
+  if (allowedModels.length === 1) return allowedModels[0];
+  if (allowedModels.length === 2) return `${allowedModels[0]}, ${allowedModels[1]}`;
+  return `${allowedModels[0]} +${allowedModels.length - 1} more`;
+}
 
 export type KeyStatus = "active" | "revoked" | "expired";
 
@@ -107,12 +145,28 @@ export function keyScopeLabel(scope: string): string {
   return isMcpScope(scope) ? mcpScopeLabel(scope) : SERVICE_SCOPE_LABELS[scope] ?? scope;
 }
 
-/** What the header's filter matches a key on: its name, its prefix and what it may do. */
-export function keyMatches(k: Pick<ApiKeyRecord, "name" | "keyPrefix" | "scopes" | "seat">, query: string): boolean {
+/** What the header's filter matches a key on: its name, its prefix, pool, allowed models and what it may do. */
+export function keyMatches(
+  k: Pick<ApiKeyRecord, "name" | "keyPrefix" | "scopes" | "seat" | "poolId" | "allowedModels">,
+  query: string,
+  poolName?: string,
+): boolean {
   const q = query.trim().toLocaleLowerCase();
   if (!q) return true;
   const seat = k.seat ? [k.seat.machine, k.seat.agentId, k.seat.task ?? "", k.seat.division ?? ""] : [];
-  return [k.name, k.keyPrefix, ...k.scopes.map(keyScopeLabel), ...seat].join(" ").toLocaleLowerCase().includes(q);
+  const models = Array.isArray(k.allowedModels) ? k.allowedModels : [];
+  return [
+    k.name,
+    k.keyPrefix,
+    ...k.scopes.map(keyScopeLabel),
+    ...(poolName ? [poolName] : []),
+    ...(k.poolId ? [k.poolId] : []),
+    ...models,
+    ...seat,
+  ]
+    .join(" ")
+    .toLocaleLowerCase()
+    .includes(q);
 }
 
 /**

@@ -19,6 +19,7 @@ import { appIsTheOperator } from "../../apps/permissions/index.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isSamePath } from "../../canon/paths.js";
+import { releaseHeldOperatorRequestsForSession } from "../../channels/operator/registry.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
@@ -37,7 +38,7 @@ import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getQueueSize } from "../../process/command-queue.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
-import { getProject } from "../../projects/store.js";
+import { getProject, getSessionProjectIds, listProjects } from "../../projects/store.js";
 import {
   isAcpSessionKey,
   isValidAgentId,
@@ -149,6 +150,11 @@ import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { chatHandlers } from "./chat.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  resolveIdempotencyTranscriptPath,
+} from "./client-message-idempotency.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type {
   GatewayClient,
@@ -236,7 +242,7 @@ function resolveGatewaySessionTargetFromKey(key: string) {
   return { cfg, target, storePath: target.storePath };
 }
 
-function rejectUnregisteredAgentSession(params: {
+export function rejectUnregisteredAgentSession(params: {
   cfg: ReturnType<typeof loadConfig>;
   sessionKey: string;
   action: "create" | "patch" | "repoint" | "reset" | "send" | "steer";
@@ -374,7 +380,7 @@ function emitSessionsChanged(
   );
 }
 
-function rejectWebchatSessionMutation(params: {
+export function rejectWebchatSessionMutation(params: {
   action: "patch" | "delete";
   client: GatewayClient | null;
   isWebchatConnect: (params: GatewayClient["connect"] | null | undefined) => boolean;
@@ -550,7 +556,7 @@ async function handleSessionSend(params: {
   if (!key) {
     return;
   }
-  const { cfg, entry, canonicalKey } = loadSessionEntry(key);
+  const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(key);
   if (isPlatformCallerClient(params.client)) {
     const sessionAccess = checkPlatformCallerSessionAccess({
       cfg,
@@ -585,6 +591,31 @@ async function handleSessionSend(params: {
     return;
   }
 
+  const rawIdempotencyKey = (p as { idempotencyKey?: string }).idempotencyKey;
+  const providedIdempotencyKey =
+    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim() ? rawIdempotencyKey.trim() : undefined;
+  if (
+    providedIdempotencyKey &&
+    !params.context.dedupe?.get(`chat:${providedIdempotencyKey}`) &&
+    !params.context.chatAbortControllers?.get(providedIdempotencyKey)
+  ) {
+    const duplicate = await findDuplicateClientMessageId({
+      sessionKey: canonicalKey,
+      aliasSessionKeys: [key],
+      candidateIds: [providedIdempotencyKey],
+      transcriptPath: resolveIdempotencyTranscriptPath({
+        sessionId: entry.sessionId,
+        storePath,
+        sessionFile: entry.sessionFile,
+        agentId: resolveAgentIdFromSessionKey(canonicalKey),
+      }),
+    });
+    if (duplicate) {
+      params.respond(false, undefined, duplicateMessageIdErrorShape());
+      return;
+    }
+  }
+
   let interruptedActiveRun = false;
   if (params.interruptIfActive) {
     const interruptResult = await interruptSessionRunIfActive({
@@ -607,9 +638,7 @@ async function handleSessionSend(params: {
   let sendPayload: unknown;
   let sendCached = false;
   let startedRunId: string | undefined;
-  const rawIdempotencyKey = (p as { idempotencyKey?: string }).idempotencyKey;
-  const idempotencyKey =
-    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim() ? rawIdempotencyKey.trim() : randomUUID();
+  const idempotencyKey = providedIdempotencyKey ?? randomUUID();
   await chatHandlers["chat.send"]({
     req: params.req,
     params: {
@@ -1020,6 +1049,25 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // full page with stale usage fields never starves chat.history.page and
     // friends while it builds rows, which was the visible half of issue #372.
     const result = await listSessionsPageCooperatively({ cfg, opts: p });
+    if (result.sessions.length > 0) {
+      // Attach each row's project in one batched lookup (never one call per row) so All-projects views can show it.
+      try {
+        const projectIds = getSessionProjectIds(result.sessions.map((row) => row.key));
+        const projectNames = new Map(listProjects().map((project) => [project.id, project.name]));
+        for (const row of result.sessions) {
+          const projectId = projectIds.get(row.key);
+          if (projectId) {
+            row.projectId = projectId;
+            const projectName = projectNames.get(projectId);
+            if (projectName) {
+              row.projectName = projectName;
+            }
+          }
+        }
+      } catch {
+        // Isolated tests without an initialized player-one DB keep session rows without project fields.
+      }
+    }
     respond(true, result, undefined);
   },
   "sessions.title.set": async ({ params, respond, client, context }) => {
@@ -2819,6 +2867,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       await endSeatKeysOfSession(target.canonicalKey ?? key, "session-gone");
       for (const sessionKey of new Set([target.canonicalKey, key].filter((k): k is string => Boolean(k)))) {
         cancelSessionRunNotices(sessionKey, "run_terminated");
+        await releaseHeldOperatorRequestsForSession(sessionKey, undefined, { onlyIfStoreOpen: true }).catch((error) => {
+          sessionDeleteLog.warn(
+            `failed to release held operator requests for deleted session ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
       }
     }
     if (deleted && internalDeleteKind === "ephemeral") {

@@ -10,7 +10,7 @@
  * no write path can clear the lock without holding pre-loss accounts out.
  */
 
-import { listPoolMemberCandidates } from "../auth-profiles/pool-members.js";
+import { isPoolMembershipCandidate, listPoolMemberCandidates } from "../auth-profiles/pool-members.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { acknowledgeOperatorPoolsWrite, isRoutingStorePoolsLost } from "./pool-fence-seen.js";
@@ -25,7 +25,14 @@ function safeReadAuthStore(): AuthProfileStore | null {
 }
 
 function collectExistingAccountIds(store: AuthProfileStore | null): string[] {
-  const ids = new Set<string>(Object.keys(store?.profiles ?? {}));
+  const ids = new Set<string>();
+  if (store?.profiles) {
+    for (const id of Object.keys(store.profiles)) {
+      if (isPoolMembershipCandidate(store, id)) {
+        ids.add(id);
+      }
+    }
+  }
   try {
     for (const candidate of listPoolMemberCandidates({ store: store ?? undefined })) {
       ids.add(candidate.id);

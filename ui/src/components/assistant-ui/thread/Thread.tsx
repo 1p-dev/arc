@@ -330,6 +330,9 @@ interface ThreadProps {
    *  supplies the wording (and any action, e.g. a link back to the parent
    *  chat); absent, the Engram default keeps existing behaviour unchanged. */
   readOnlyNotice?: ReactNode;
+  /** Drawn in place of every empty-thread hint ("No messages yet", the read-only one) when set; `null` draws nothing.
+   *  A view that is not a chat session (an Inbox entry) has no use for a chat's empty state. Absent, nothing changes. */
+  emptyNotice?: ReactNode;
   /** Rendered in-flow directly above the composer (the agent avatar strip, AgentSlider). Its
    *  height changes (0 <-> N as cards appear/disappear) push the chat content
    *  up; the viewport is re-pinned to the bottom across the change when the
@@ -387,6 +390,11 @@ interface ThreadProps {
   hideVoiceMessage?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
+  /** Hide the composer's model picker, account pool chip and context gauge (an Inbox entry, whose reply runs in the
+   *  entry's own reply session, has none to set). */
+  hideModelControls?: boolean;
+  /** Drawn at the top of the transcript, above the first message, and scrolled with it (an Inbox entry's header). */
+  leading?: ReactNode;
 }
 
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms, or at
@@ -691,6 +699,7 @@ const Thread = ({
   scrollToBottomSignal,
   readOnly = false,
   readOnlyNotice,
+  emptyNotice,
   aboveComposer,
   onWorkspaceOpen,
   onPreviewUrlOpen,
@@ -716,6 +725,8 @@ const Thread = ({
   hideSpeakBack,
   hideVoiceMessage,
   hideVoiceCall,
+  hideModelControls,
+  leading,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -876,6 +887,14 @@ const Thread = ({
   // Less than a pixel of room above the first row, taking up the fraction of a move when older rows come in, so the
   // scroll that holds the reader's place is whole (prepend-anchor.tsx).
   const topRoomRef = useRef<HTMLDivElement>(null);
+  // A chat with older history keeps its rows at the bottom of the view, its newest message just above the composer,
+  // even while what is loaded does not fill the view (an opening page of mostly hidden or folded rows). Older rows
+  // then come in above with nothing on screen moving, and the prepend hold never needs room under the last message.
+  // Top-aligned, that room was the empty view under the rows and stayed there, so the chat opened with its end high
+  // and a gap above the composer. Set at render time and kept for the mount: once the last older page lands the rows
+  // stay where they are.
+  const [endAligned, setEndAligned] = useState(hasOlder);
+  if (hasOlder && !endAligned) setEndAligned(true);
 
   // The one detected case that waits: the opening page does not fill the view
   // and older history exists, so the chat stays hidden while the sentinel
@@ -1798,7 +1817,9 @@ const Thread = ({
               stays blank while its history is unconfirmed. Its overlay shows
               the Player One loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
-          {navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
+          {emptyNotice !== undefined ? (
+            emptyNotice
+          ) : navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
             missingSessionHint
           ) : !readOnly && voiceMode ? null : readOnly ? (
             emptyStatePending ? null : readOnlyEmptySessionHint
@@ -1820,10 +1841,12 @@ const Thread = ({
             />
           )}
         </ThreadPrimitive.Empty>
-        {/* Empty until older rows come in; then never a pixel (prepend-anchor.tsx). */}
-        <div ref={topRoomRef} data-thread-top-room aria-hidden className="shrink-0" />
+        {/* Empty until older rows come in; then never a pixel (prepend-anchor.tsx). Its auto top margin takes the
+            free space above the rows of a chat with older history (endAligned). */}
+        <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
+        {leading}
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
         {/* After the list, so the rows' own layout effects have run when the hold measures. */}
@@ -1947,7 +1970,7 @@ const Thread = ({
                 <VoiceSetupCard need={voiceSetupNeed} onDone={() => setVoiceSetupNeed(null)} />
               </div>
             )}
-            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
           </div>
         )}
         {/* The strip's place beside the input's right edge, laid over the composer's column (or the read-only note's,

@@ -473,11 +473,20 @@ export class ArcHarnessRuntime implements AcpRuntime {
         ...(keyFilesNotice ? [{ type: "text", text: keyFilesNotice }] : []),
         ...basePrompt,
       ];
-      // The manager stores the id the session opened on before the prompt goes, from this client's own answer at
-      // `session/new` or a resume (`acpSessionId`), and again when a reopen left it on another.
+      // The manager stores the id and current model the session opened on before the prompt goes, from this client's
+      // own answer at `session/new` or a resume (`acpSessionId` and `sessionState`), and again when a reopen left it
+      // on another.
       if (input.onSessionOpened && session.acpSessionId && session.acpSessionId !== reported) {
         reported = session.acpSessionId;
-        await input.onSessionOpened({ sessionId: reported });
+        const rawModel = sessionModels(session.sessionState).current;
+        const access = readHarnessSessionEndpointAccess(session.plan.sessionKey);
+        const currentModel = rawModel
+          ? harnessEndpointArcModelName(session.plan.definition.id, access, rawModel)
+          : undefined;
+        await input.onSessionOpened({
+          sessionId: reported,
+          ...(currentModel ? { currentModel } : {}),
+        });
       }
       // A mark left by an earlier attempt (a second try that failed as gone) is not this one's: it would read the next
       // failure of any kind as the session gone.
@@ -601,12 +610,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
     return CAPABILITIES;
   }
 
-  async getStatus(input: { handle: AcpRuntimeHandle }): Promise<AcpRuntimeStatus> {
-    const session = this.sessions.get(input.handle.sessionKey);
-    if (!session) {
-      // The manager reads this as a handle to start again, which resumes the stored session.
-      return { summary: "status=no-session", details: { status: "no-session" } };
-    }
+  private reportedModelsOf(session: HarnessLiveSession): {
+    availableModels: string[];
+    currentModel?: string;
+    modelNames?: Record<string, string>;
+  } {
     const { definition, sessionKey } = session.plan;
     const access = readHarnessSessionEndpointAccess(sessionKey);
     const arcName = (id: string) => harnessEndpointArcModelName(definition.id, access, id);
@@ -615,6 +623,46 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const modelNames = models.names
       ? Object.fromEntries(Object.entries(models.names).map(([id, name]) => [arcName(id), name]))
       : undefined;
+    return {
+      availableModels,
+      ...(models.current ? { currentModel: arcName(models.current) } : {}),
+      ...(modelNames ? { modelNames } : {}),
+    };
+  }
+
+  async readLiveModels(input: {
+    handle: AcpRuntimeHandle;
+    refresh?: boolean;
+  }): Promise<{ availableModels: string[]; currentModel?: string; modelNames?: Record<string, string> }> {
+    const session = await this.sessionFor(input.handle);
+    const endUse = session.beginUse();
+    try {
+      const signInWatch = this.signInWatch(session.plan);
+      try {
+        if (input.refresh && session.started && !session.wasPrompted) {
+          this.mcp.relays.get(session.plan.sessionKey)?.closeAll();
+          await session.reopenFresh("own-model-list-refresh");
+        } else {
+          await session.ensureCurrent();
+        }
+      } catch (error) {
+        signInWatch?.openFailed(error);
+        throw error;
+      }
+      return this.reportedModelsOf(session);
+    } finally {
+      endUse();
+    }
+  }
+
+  async getStatus(input: { handle: AcpRuntimeHandle }): Promise<AcpRuntimeStatus> {
+    const session = this.sessions.get(input.handle.sessionKey);
+    if (!session) {
+      // The manager reads this as a handle to start again, which resumes the stored session.
+      return { summary: "status=no-session", details: { status: "no-session" } };
+    }
+    const { sessionKey } = session.plan;
+    const { availableModels, currentModel, modelNames } = this.reportedModelsOf(session);
     const efforts = sessionEfforts(session.sessionState);
     const status = session.alive ? "alive" : "idle";
     // A session that has not opened yet (it opens at its first turn) has no id to report.
@@ -625,7 +673,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       summary: `status=${status}${session.acpSessionId ? ` sessionId=${session.acpSessionId}` : ""}`,
       ...ids,
       ...(availableModels.length > 0 ? { availableModels } : {}),
-      ...(models.current ? { currentModel: arcName(models.current) } : {}),
+      ...(currentModel ? { currentModel } : {}),
       ...(modelNames ? { modelNames } : {}),
       ...(efforts ? { availableEfforts: efforts.available } : {}),
       ...(efforts?.current ? { currentEffort: efforts.current } : {}),

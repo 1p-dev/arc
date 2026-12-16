@@ -77,9 +77,12 @@ function valueEnd(text: string, at: number): { end: number; complete: boolean } 
 
 /** The keys that apply to a request on `path`. */
 export function tokenFreeLinkKeys(rules: readonly TokenFreeLinkRule[], path: string): string[] {
+  const lowerPath = path.toLowerCase();
   return [
     ...new Set(
-      rules.filter((rule) => !rule.onPathsWith || path.includes(rule.onPathsWith)).flatMap((rule) => rule.keys),
+      rules
+        .filter((rule) => !rule.onPathsWith || lowerPath.includes(rule.onPathsWith.toLowerCase()))
+        .flatMap((rule) => rule.keys),
     ),
   ];
 }

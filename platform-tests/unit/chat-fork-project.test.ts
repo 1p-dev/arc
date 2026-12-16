@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   requireChatAttachmentRefsAccess: vi.fn(async () => undefined),
   transcribeAudioAttachmentRefs: vi.fn(async () => [] as string[]),
   appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
+  findDuplicateClientMessageId: vi.fn(async () => undefined),
+  recordAcceptedClientMessageIds: vi.fn(),
 }));
 
 // Chunk 09 series B re-aim: the three chat methods are core runtime handlers
@@ -64,6 +66,12 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
+vi.mock("../../runtime/src/gateway/server-methods/client-message-idempotency.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  findDuplicateClientMessageId: mocks.findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds: mocks.recordAcceptedClientMessageIds,
+}));
+
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { chatAppendHandlers } from "../../runtime/src/gateway/server-methods/chat-append.js";
 import {
@@ -102,6 +110,9 @@ beforeEach(() => {
   mocks.transcribeAudioAttachmentRefs.mockReset();
   mocks.transcribeAudioAttachmentRefs.mockResolvedValue([]);
   mocks.appendSystemEntryInSessionLane.mockClear();
+  mocks.findDuplicateClientMessageId.mockReset();
+  mocks.findDuplicateClientMessageId.mockResolvedValue(undefined);
+  mocks.recordAcceptedClientMessageIds.mockReset();
 });
 
 afterEach(() => {

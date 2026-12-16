@@ -22,9 +22,8 @@ import { clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
  *   `process log` to page, and for how long.
  *
  * Retention is memory this gateway holds for as long as the TTL, on an instance
- * where unbounded in-memory payloads have evicted the pod before
- * (`engram/concepts/decisions/exec-memory-governance.md`,
- * `engram/events/2026/08/11.md`). So every one of these has a ceiling, none is
+ * where unbounded in-memory payloads have OOM-evicted the pod before. Under our
+ * exec memory-governance rule, every one of these has a ceiling, none is
  * unbounded, and the ceilings are configuration rather than constants.
  */
 

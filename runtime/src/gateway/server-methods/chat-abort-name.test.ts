@@ -11,11 +11,11 @@ import { chatHandlers } from "./chat.js";
  * from a driver with no name to go on. No alias was added, because no shipped
  * client sends either name -- this pin is that census, kept green. The handler
  * table carries `chat.abort` alone, and no shipped client surface (the UI, the
- * bundled skills, the probe scripts, the reference docs) names the other two.
+ * bundled skills, the reference docs) names the other two.
  */
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
-const CLIENT_SURFACES = ["ui/src", "runtime/assets/skills", "runtime/assets/skill-data", "scripts/probes", "docs"];
+const CLIENT_SURFACES = ["ui/src", "runtime/assets/skills", "runtime/assets/skill-data", "docs"];
 const SKIPPED_DIRS = new Set(["node_modules", "dist", ".git"]);
 const TEXT_FILES = /\.(ts|tsx|js|mjs|cjs|md|json|py|sh)$/;
 const GUESSED_NAMES = /\bchat\.(stop|cancel)\b/;

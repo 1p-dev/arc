@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReadOutcome, ReadParams } from "../../browser/locate/read.runtime.js";
-import { __testing, executeRead, readQuestion } from "./browser-tool.read.js";
+import { __testing, executeRead, readQuestion, readScope } from "./browser-tool.read.js";
 
 const SNAPSHOT = [
   "- main [ref=e8]:",
@@ -95,5 +95,45 @@ describe("a snapshot that asks a question", () => {
 
   it("reads no question from a snapshot without one", () => {
     expect(readQuestion({ action: "snapshot" })).toBeUndefined();
+  });
+});
+
+describe("what a read is scoped to", () => {
+  it("takes selector and frame, and names the format options that had no effect", () => {
+    expect(readScope({ read: "q", selector: " #cart ", frame: "iframe#pay" })).toEqual({
+      selector: "#cart",
+      frame: "iframe#pay",
+    });
+    // The tool's description asks for snapshotFormat "ai" and refs "aria" on every snapshot: a read uses them anyway.
+    expect(readScope({ read: "q", snapshotFormat: "ai", refs: "aria" })).toEqual({});
+    expect(
+      readScope({ read: "q", snapshotFormat: "aria", refs: "role", mode: "efficient", maxChars: 10, labels: false }),
+    ).toEqual({
+      note: "read answers from the whole page in its own format; snapshotFormat, refs, mode, maxChars, labels had no effect.",
+    });
+  });
+
+  it("asks the page for that scope, and adds the note after the answer", async () => {
+    const places: unknown[] = [];
+    __testing.setDepsForTest({
+      takeSnapshot: vi.fn(async (place: unknown) => {
+        places.push(place);
+        return { snapshot: SNAPSHOT, url: "https://shop.example/checkout", targetId: "tab-1" };
+      }),
+      readPage: vi.fn(async () => ({ found: { kind: "nothing" }, route: "none", passages: 1, calls: 0 }) as never),
+    });
+    const result = await executeRead({
+      question: "the total",
+      proxyRequest: null,
+      locate: null,
+      selector: "#cart",
+      frame: "iframe#pay",
+      note: "read answers from the whole page in its own format; depth had no effect.",
+    });
+    expect(places).toEqual([expect.objectContaining({ selector: "#cart", frame: "iframe#pay" })]);
+    expect(result.content.at(-1)).toEqual({
+      type: "text",
+      text: "read answers from the whole page in its own format; depth had no effect.",
+    });
   });
 });

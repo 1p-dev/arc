@@ -60,6 +60,11 @@ export type GatewaySessionRow = {
   responseUsage?: "on" | "off" | "tokens" | "full";
   modelProvider?: string;
   model?: string;
+  /**
+   * The session's pinned or requested model (`provider/model`, or the raw model id when no provider was recorded),
+   * present only when it differs from the model the session's turns actually ran (`modelProvider`/`model`).
+   */
+  requestedModel?: string;
   contextTokens?: number;
   deliveryContext?: DeliveryContext;
   lastChannel?: SessionEntry["lastChannel"];
@@ -91,6 +96,12 @@ export type GatewaySessionRow = {
    * this session, in load order.
    */
   loadedSkills?: string[];
+  /**
+   * Project the session is filed under, populated in one batched lookup on `sessions.list` so cross-project lists
+   * (such as Live arc's All-projects Chats tab) show each row's project without per-row calls.
+   */
+  projectId?: string;
+  projectName?: string;
 };
 
 export type GatewayAgentRow = SharedGatewayAgentRow;

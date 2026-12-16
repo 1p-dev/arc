@@ -11,7 +11,7 @@
  *
  * REGISTRATION IS NOT DISPATCH ELIGIBILITY. An imported agent is rostered,
  * assignable and shown while it is revoked or offline
- * (`engram/concepts/decisions/agent-registration-authority.md`). The decision
+ * (`docs/technical/subsystems/agents.md`). The decision
  * here is capability, and every non-local answer carries a reason a person can
  * act on rather than the generic "unknown agent" the session-authority check
  * produces for the same id.

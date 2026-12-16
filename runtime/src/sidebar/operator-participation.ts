@@ -1,13 +1,18 @@
 import type { DatabaseSync } from "node:sqlite";
+import { extendHeldOperatorRequestsForSession } from "../channels/operator/registry.js";
 import { connectionUser } from "../gateway/connection-user.js";
 import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 import { peekProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
 import type { PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
+import { peekOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { isInternalMessageChannel } from "../utils/message-channel.js";
+
+const log = createSubsystemLogger("sidebar/operator-participation");
 
 /**
  * Fallback operator key used when no authenticated user is attached to a
@@ -263,6 +268,31 @@ export function resolveSidebarOperatorId(
   return resolveOperatorIdForClient(client, db);
 }
 
+/**
+ * True when `client` resolves to the instance's primary operator (not a
+ * co-admin, non-admin, software caller, or missing client). Used to bind
+ * live-question settlement strictly to the primary operator's own turn.
+ */
+export function isPrimaryOwnerClient(
+  client: GatewayClient | null | undefined,
+  db: DatabaseSync = getPlayerOneDb(),
+): boolean {
+  if (!client || client.internal?.platformCaller) {
+    return false;
+  }
+  const user = connectionUser(client);
+  if (user) {
+    if (user.role === "software") {
+      return false;
+    }
+    const userId = user.id.trim();
+    return Boolean(userId) && userId === resolvePrimaryOwnerOperatorId(db);
+  }
+  const connect = client.connect;
+  const scopes = connect?.scopes;
+  return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
 // ---------------------------------------------------------------------------
 // Writer gate predicates (one pure gate per ingress path)
 // ---------------------------------------------------------------------------
@@ -320,35 +350,80 @@ export function shouldRecordHostedChatAppendParticipation(input: {
   return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
 }
 
+const NON_OPERATOR_INBOUND_PARTICIPATION_CHANNELS = new Set([
+  "email",
+  "gmail",
+  // TODO(#1339): after D-1213 spoken-PIN verification lands, admit telephony calls
+  // only once that call carries the verified spoken-PIN owner flag.
+  "telephony",
+  "phone",
+  "cron-event",
+  "exec-event",
+  "heartbeat",
+  "cron",
+  "sentry",
+]);
+
+function isExcludedInboundParticipationChannel(raw?: string): boolean {
+  const normalized = raw?.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  return isInternalMessageChannel(normalized) || NON_OPERATOR_INBOUND_PARTICIPATION_CHANNELS.has(normalized);
+}
+
 /**
- * Gate for inbound external messaging channels in `get-reply-run.ts`
- * (Telegram, WhatsApp, etc.). Webchat is handled with per-person identity in
- * `chat.send`; email (D-1211) and telephony (unauthenticated caller ID) never
- * count as the operator; inter-session, internal-system and remote-peer turns
- * never count.
+ * Resolve the inbound ingress channel for operator-participation gating strictly
+ * from ingress fields (`Provider` / `Surface`), never from the outbound delivery
+ * route (`OriginatingChannel`).
+ */
+export function resolveInboundParticipationChannel(
+  ctx: { Provider?: string; Surface?: string },
+  sessionCtx?: { Provider?: string; Surface?: string },
+): string | undefined {
+  const raw = ctx.Provider ?? ctx.Surface ?? sessionCtx?.Provider ?? sessionCtx?.Surface;
+  const normalized = raw?.trim().toLowerCase();
+  return normalized || undefined;
+}
+
+/**
+ * Gate for inbound external messaging channels (`get-reply-run.ts`, `get-reply.ts`,
+ * `dispatch-acp.ts` — Telegram, WhatsApp, etc.). Webchat is handled with per-person
+ * identity in `chat.send`; email (D-1211), telephony (D-1213), cron/sentry/exec
+ * events, apps/software, and inter-session/internal-system/remote-peer turns never
+ * count as the operator.
  */
 export function shouldRecordInboundChannelParticipation(input: {
   sessionKey?: string;
   senderIsOwner?: boolean;
   ownerAuthoritySource?: string;
+  /** Inbound ingress channel (`Provider` / `Surface`), never `OriginatingChannel`. */
   channel?: string;
+  /** Secondary ingress surface (`Surface`) checked against excluded channels. */
+  surface?: string;
   provenanceKind?: string;
+  isSentry?: boolean;
+  trustedRunAuthority?: string;
+  senderIsApp?: boolean;
+  senderIsSoftware?: boolean;
 }): boolean {
   const sessionKey = input.sessionKey?.trim();
   const channel = input.channel?.trim().toLowerCase();
   if (!sessionKey || !channel) {
     return false;
   }
+  if (
+    input.isSentry === true ||
+    Boolean(input.trustedRunAuthority?.trim()) ||
+    input.senderIsApp === true ||
+    input.senderIsSoftware === true
+  ) {
+    return false;
+  }
   if (input.senderIsOwner !== true || input.ownerAuthoritySource !== "connection") {
     return false;
   }
-  if (
-    isInternalMessageChannel(channel) ||
-    channel === "email" ||
-    channel === "gmail" ||
-    channel === "telephony" ||
-    channel === "phone"
-  ) {
+  if (isExcludedInboundParticipationChannel(channel) || isExcludedInboundParticipationChannel(input.surface)) {
     return false;
   }
   if (
@@ -364,13 +439,46 @@ export function shouldRecordInboundChannelParticipation(input: {
 /**
  * Gate for fast-voice (remote live voice) transcript lines: only user lines on
  * a non-telephony call started by the operator.
+ * TODO(#1339): after D-1213 spoken-PIN verification lands, admit telephony calls
+ * only once that call carries the verified spoken-PIN owner flag.
  */
 export function shouldRecordFastVoiceParticipation(input: {
   role?: string;
   transport?: string;
   startedByOrigin?: string;
 }): boolean {
-  return input.role === "user" && input.transport !== "telephony" && input.startedByOrigin === "operator";
+  return (
+    input.role === "user" &&
+    input.transport?.trim().toLowerCase() !== "telephony" &&
+    input.startedByOrigin === "operator"
+  );
+}
+
+/**
+ * Gate for standard (non-fast-voice) voice turns arriving via the OpenAI-compatible
+ * HTTP ingress (`gateway/openai-http.ts`): only live non-telephony calls started by
+ * the operator, never telephony calls, software callers, proxy requests, or resumes.
+ * TODO(#1339): after D-1213 spoken-PIN verification lands, admit telephony calls
+ * only once that call carries the verified spoken-PIN owner flag.
+ */
+export function shouldRecordStandardVoiceParticipation(input: {
+  hasLiveVoiceCall?: boolean;
+  transport?: string;
+  startedByOrigin?: string;
+  isTelephony?: boolean;
+  isVoiceResume?: boolean;
+  isSoftwareCaller?: boolean;
+  proxyMode?: boolean;
+}): boolean {
+  return (
+    input.hasLiveVoiceCall === true &&
+    input.isTelephony !== true &&
+    input.isVoiceResume !== true &&
+    input.isSoftwareCaller !== true &&
+    input.proxyMode !== true &&
+    input.transport?.trim().toLowerCase() !== "telephony" &&
+    input.startedByOrigin === "operator"
+  );
 }
 
 export type RecordOperatorParticipationInput = {
@@ -404,7 +512,7 @@ export async function recordOperatorParticipation(
   }
   const lastAt = new Date(activityAtMs).toISOString();
 
-  const write = (): { operatorId: string; lastAt: string } | null => {
+  const write = (): { operatorId: string; lastAt: string; isPrimaryOwner: boolean } | null => {
     const db = input.db ?? getPlayerOneDb();
     if (input.client !== undefined) {
       const user = connectionUser(input.client);
@@ -412,12 +520,13 @@ export async function recordOperatorParticipation(
         claimAndAdoptPrimaryOwnerSync(db, user);
       }
     }
+    const primaryOwnerId = resolvePrimaryOwnerOperatorId(db);
     const explicit = input.operatorId?.trim();
     const operatorId = explicit
       ? explicit
       : input.client !== undefined
         ? resolveOperatorIdForClient(input.client, db)
-        : resolvePrimaryOwnerOperatorId(db);
+        : primaryOwnerId;
     if (!operatorId) {
       return null;
     }
@@ -444,7 +553,7 @@ export async function recordOperatorParticipation(
          ),
          agent_id = excluded.agent_id`,
     ).run(operatorId, sessionKey, lastAt, sessionKey, DEFAULT_PROJECT_ID, agentId);
-    return { operatorId, lastAt };
+    return { operatorId, lastAt, isPrimaryOwner: operatorId === primaryOwnerId };
   };
 
   const result = input.db ? write() : await runPlayerOneDbWrite(write);
@@ -455,7 +564,18 @@ export async function recordOperatorParticipation(
       operatorMessage: true,
     });
   }
-  return result;
+  if (result?.isPrimaryOwner && peekOrchestrationDb()) {
+    try {
+      extendHeldOperatorRequestsForSession(sessionKey, activityAtMs);
+    } catch (err) {
+      log.warn("failed to extend held operator requests on operator participation", {
+        evt: "operator-held-extend-failed",
+        sessionKey,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return result ? { operatorId: result.operatorId, lastAt: result.lastAt } : null;
 }
 
 /** O(1) primary-key lookup of when `operatorId` last wrote in `sessionKey`. */
@@ -473,4 +593,18 @@ export function getOperatorLastAt(
     .prepare("SELECT last_at FROM session_operator_last WHERE operator_id = ? AND session_key = ?")
     .get(cleanOp, cleanKey) as { last_at?: unknown } | undefined;
   return typeof row?.last_at === "string" && row.last_at.trim() ? row.last_at : null;
+}
+
+/**
+ * O(1) primary-key lookup of when the primary operator last wrote or spoke in
+ * `sessionKey` (`session_operator_last`). Used to verify that a real operator
+ * turn arrived in this chat before settling a held live question.
+ */
+export function getPrimaryOperatorLastAt(sessionKey: string, db: DatabaseSync = getPlayerOneDb()): string | null {
+  const cleanKey = sessionKey.trim();
+  if (!cleanKey) {
+    return null;
+  }
+  const primaryOwnerId = resolvePrimaryOwnerOperatorId(db);
+  return getOperatorLastAt(primaryOwnerId, cleanKey, db);
 }

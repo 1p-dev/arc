@@ -125,7 +125,39 @@ describe("runMcpTool", () => {
       args: { value: "hi" },
       dispatch: async (_method, params) => params,
     });
-    expect(result).toEqual({ content: [{ type: "text", text: "hi" }], structuredContent: { value: "hi" } });
+    expect(result).toEqual({
+      content: [{ type: "text", text: "hi" }],
+      structuredContent: { value: "hi" },
+    });
+  });
+
+  it("forwards MCP image content blocks in CallToolResult when a tool returns them", async () => {
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const imageTool = defineMcpTool({
+      ...echo,
+      name: "image_test",
+      async run() {
+        return {
+          text: '{"encoding":"image"}',
+          content: [
+            { type: "text", text: '{"encoding":"image"}' },
+            { type: "image", data: pngBase64, mimeType: "image/png" },
+          ],
+        };
+      },
+    });
+    const result = await runMcpTool({
+      tool: imageTool,
+      caller: CALLER,
+      args: {},
+      dispatch: async () => ({}),
+    });
+    const validated = CallToolResultSchema.parse(result);
+    expect(validated.content).toEqual([
+      { type: "text", text: '{"encoding":"image"}' },
+      { type: "image", data: pngBase64, mimeType: "image/png" },
+    ]);
   });
 
   it("answers a refusal as a result with isError and a structured code, never a throw", async () => {
@@ -222,6 +254,8 @@ describe("the caller a key calls as", () => {
     useCount: 0,
     storePreview: true,
     contactId: "contact_1",
+    poolId: null,
+    allowedModels: null,
   };
 
   it("may reach exactly the methods of the tools its scopes open", () => {

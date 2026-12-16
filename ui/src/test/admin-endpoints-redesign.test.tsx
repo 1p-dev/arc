@@ -50,8 +50,8 @@ const state = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({
+vi.mock("@/gateway/hooks", () => {
+  const gateway = {
     httpBaseUrl: "https://mai.example.test",
     request: async (method: string) => {
       if (method === "endpoints.list") return { ok: true, payload: { endpoints: state.endpoints } };
@@ -59,9 +59,12 @@ vi.mock("@/gateway/hooks", () => ({
       return { ok: true, payload: {} };
     },
     on: () => () => undefined,
-  }),
-  useGatewayStatus: () => ({ status: "connected" }),
-}));
+  };
+  return {
+    useGateway: () => gateway,
+    useGatewayStatus: () => ({ status: "connected" }),
+  };
+});
 
 vi.mock("@/gateway/jobsApi", () => ({
   useApiKeyUsage: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),
@@ -165,5 +168,26 @@ describe("API keys", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search API keys..." }), { target: { value: "codex" } });
     expect(screen.queryByText("Claude Code (laptop)")).toBeNull();
     expect(screen.getByText("No keys match “codex”")).toBeTruthy();
+  });
+
+  it("keeps the section create buttons compact and outline on both tabs", async () => {
+    const first = renderAt("/admin/api-keys", <ApiKeys />);
+    await screen.findByText("Partner app");
+    const llmHeader = screen.getByTestId("model-keys-header");
+    const llmButton = within(llmHeader).getByRole("button", { name: "New API key" });
+    expect(llmButton.className).toContain("h-8");
+    expect(llmButton.className).toContain("text-xs");
+    expect(llmButton.className).not.toContain("bg-primary");
+    expect(llmButton.className).not.toContain("sm:h-8");
+    first.unmount();
+
+    renderAt("/admin/api-keys/mcp", <ApiKeys />);
+    await screen.findByText("Claude Code (laptop)");
+    const mcpHeader = screen.getByTestId("harness-keys-header");
+    const mcpButton = within(mcpHeader).getByRole("button", { name: "New harness key" });
+    expect(mcpButton.className).toContain("h-8");
+    expect(mcpButton.className).toContain("text-xs");
+    expect(mcpButton.className).not.toContain("bg-primary");
+    expect(mcpButton.className).not.toContain("sm:h-8");
   });
 });

@@ -3,9 +3,11 @@ import path from "node:path";
 import { resolveSessionFilePath } from "../config/sessions.js";
 import { dbReadUpdatedAt } from "../config/sessions/sessions-db.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { keptInOrderHere } from "../memory-providers/sleep.js";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  MemorySpacePermanentFaultError,
   getMemorySpaceProvider,
   type MemorySpaceDescriptor,
   type MemorySpacePendingInputs,
@@ -14,6 +16,7 @@ import {
 } from "../memory-spaces/provider.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { readEngramCleanupPrompt } from "./base-prompt.js";
+import { ENGRAM_HELD_BACK_DIR } from "./mutation-policy.js";
 import {
   ENGRAM_HEALTH_STEER_ATTEMPTS,
   ENGRAM_HEALTH_STEER_DELAY_MS,
@@ -25,6 +28,12 @@ import {
   type EngramOwnerRole,
   type EngramOwnerRoleLoader,
 } from "./run-context.js";
+import {
+  describeEngramSleepPoolsDiffer,
+  resolveEngramSpaceRoutingProject,
+  type EngramSleepRoutingProject,
+  type EngramSleepSpace,
+} from "./sleep-routing-project.js";
 import { assertEngramTargetBinding, targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 import {
   ENGRAM_DEFAULT_THRESHOLD_FILES,
@@ -35,6 +44,7 @@ import {
 } from "./types.js";
 
 const ENGRAM_LANE = "engram";
+const log = createSubsystemLogger("engram");
 
 type EngramRuntimeTransport = {
   subagent: Pick<PluginRuntime["subagent"], "run" | "waitForRun">;
@@ -126,6 +136,26 @@ async function requireSnapshot(
   }
   assertMemorySpaceSnapshotContract(snapshot);
   return snapshot;
+}
+
+function buildCompletionNudgeMessage(): string {
+  return [
+    "Your turn ended without calling `memory_system_sleep_complete`.",
+    "",
+    "Call `memory_system_sleep_complete` now to verify and finish this sleep pass:",
+    "- If you finished or made partial progress on the admitted work, pass `summary` (and `cleanup_completed` if cleanup instructions were injected, plus `held_back` for any note set aside in `held-back/`).",
+    "- If work is blocked, pass `summary` and a complete structured `failure`.",
+    "A plain-text summary does not finish the run.",
+  ].join("\n");
+}
+
+function heldBackCandidateName(fileName: string, attempt: number): string {
+  if (attempt <= 1) {
+    return fileName;
+  }
+  const ext = path.posix.extname(fileName);
+  const stem = ext ? fileName.slice(0, -ext.length) : fileName;
+  return `${stem}-${attempt}${ext}`;
 }
 
 function buildHealthCheckMessage(message: string): string {
@@ -259,12 +289,15 @@ export function createGatewayEngramRuntimeAdapter(params: {
   now?: () => number;
   /** Test seam. Production reads the session store. */
   readSessionActivity?: (sessionKey: string) => number | null | Promise<number | null>;
+  /** Test seam. Production reads the space's projects and their pools. */
+  resolveSleepRoutingProject?: (space: EngramSleepSpace) => EngramSleepRoutingProject;
 }): EngramRuntimeAdapter {
   const provider = params.getProvider ?? getMemorySpaceProvider;
   const readSessionActivity = params.readSessionActivity ?? readSessionActivityFromStore;
   const ownerRole = params.loadOwnerRole ?? loadEngramOwnerRole;
   const cleanupPrompt = params.loadCleanupPrompt ?? readEngramCleanupPrompt;
   const now = params.now ?? Date.now;
+  const sleepRoutingProject = params.resolveSleepRoutingProject ?? ((space) => resolveEngramSpaceRoutingProject(space));
   return {
     async listMemorySpaces() {
       // Only the spaces this instance keeps in order: a space whose provider
@@ -338,6 +371,25 @@ export function createGatewayEngramRuntimeAdapter(params: {
         idempotencyKey: `engram:context:${request.sessionKey}`,
         requestTimestampMs: now(),
       });
+      // The sleep is paid from its space's project pool. Where that pool is
+      // ambiguous the run is refused, never paid from Default: Sleep goes off
+      // for this space with a notice saying how to fix it, and the inbox waits.
+      const routing = sleepRoutingProject({
+        slug: admittedLaunchSnapshot.slug,
+        kind: admittedLaunchSnapshot.kind,
+        ownerAgentId: admittedLaunchSnapshot.ownerAgentId,
+        projects: admittedLaunchSnapshot.projectAssociations,
+      });
+      if (routing.kind === "pools_differ") {
+        const refusal = describeEngramSleepPoolsDiffer(routing);
+        log.warn(refusal.logLine);
+        throw new MemorySpacePermanentFaultError({
+          category: "routing",
+          code: "project_pools_differ",
+          reason: refusal.reason,
+          remediation: refusal.remediation,
+        });
+      }
       const { runId } = await params.runtime.subagent.run({
         lane: ENGRAM_LANE,
         sessionKey: request.sessionKey,
@@ -350,6 +402,84 @@ export function createGatewayEngramRuntimeAdapter(params: {
         inputSystemEntry: contextEntry,
       });
       return { agentRunId: runId };
+    },
+
+    async nudgeCompletion(request) {
+      const { runId } = await params.runtime.subagent.run({
+        lane: ENGRAM_LANE,
+        sessionKey: request.sessionKey,
+        message: "Call memory_system_sleep_complete now.",
+        deliver: false,
+        idempotencyKey: request.idempotencyKey,
+        engramAdmission: request.admission,
+        inputSystemEntry: {
+          type: "system-notice",
+          text: buildCompletionNudgeMessage(),
+          severity: "info",
+          idempotencyKey: request.idempotencyKey,
+          data: { kind: "engram-completion-nudge" },
+        },
+      });
+      return { agentRunId: runId };
+    },
+
+    async setAsideInboxItem(request) {
+      const rawName: unknown = request.inboxFileName;
+      if (!isSafeDirectChildName(rawName)) {
+        throw new Error("engram_held_back_name_invalid");
+      }
+      if (request.targetBinding.indexedRoot === "." || request.targetBinding.indexedRoot === ENGRAM_HELD_BACK_DIR) {
+        throw new Error("engram_held_back_requires_unindexed_root");
+      }
+      const memorySpaces = provider();
+      const snapshot = await requireSnapshot(memorySpaces, request.slug, [`inbox:${rawName}`]);
+      assertEngramTargetBinding(snapshot, request.targetBinding);
+      const sourcePath = `${snapshot.pending.inboxPath}/${rawName}`;
+      for (let attempt = 1; attempt <= 20; attempt += 1) {
+        const candidateName = heldBackCandidateName(rawName, attempt);
+        const destinationPath = `${ENGRAM_HELD_BACK_DIR}/${candidateName}`;
+        try {
+          await memorySpaces.files.move({
+            selector: { id: snapshot.id },
+            path: sourcePath,
+            destinationPath,
+          });
+          return { name: candidateName, path: destinationPath };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (message.includes("workspace_file_exists") && attempt < 20) {
+            continue;
+          }
+          throw error;
+        }
+      }
+      throw new Error(`engram_held_back_destination_exhausted:${rawName}`);
+    },
+
+    async existingHeldBackPaths(slug, paths) {
+      if (paths.length === 0) {
+        return [];
+      }
+      const memorySpaces = provider();
+      try {
+        const listed = await memorySpaces.files.list({
+          selector: { slug },
+          path: ENGRAM_HELD_BACK_DIR,
+        });
+        const present = new Set(
+          listed.entries
+            .filter((entry) => entry.kind === "file")
+            .map((entry) => `${ENGRAM_HELD_BACK_DIR}/${entry.name}`),
+        );
+        return paths.filter((candidate) => present.has(candidate));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.includes("ENOENT") || message.includes("not_found") || message.includes("missing")) {
+          return [];
+        }
+        // Fail conservative: keep recorded notes if the directory could not be read.
+        return [...paths];
+      }
     },
 
     async injectHealthCheck(request) {

@@ -18,9 +18,10 @@ const APPROVED_SELECTED_PROJECT_ID_READERS = [
 ] as const;
 
 const PROJECT_SCOPE_READERS = [
-  "components/OperatorInbox.tsx",
   "components/agent-memory/AgentMemoryAccess.tsx",
   "components/dashboard/DashboardHome.tsx",
+  // The bell's project scope moved with its data into the Inbox's one provider.
+  "components/inbox-unified/InboxSources.tsx",
   "components/sessions/raw-sessions.tsx",
   "pages/Activity.tsx",
   "pages/AgentDetail.tsx",

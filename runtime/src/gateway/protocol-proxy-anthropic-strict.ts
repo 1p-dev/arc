@@ -15,6 +15,7 @@ import type { ProviderMessagesForward, ProviderMessagesForwardRoute } from "../p
 import { type HarnessEndpointModels, harnessSessionModelOfKey } from "../seat-keys/harness-session-registry.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
+import { apiKeyModelRefusal, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
@@ -236,8 +237,18 @@ export async function resolveStrictAnthropicModel(params: {
   harness?: { main?: { provider?: string; id: string }; session?: HarnessEndpointModels };
   /** The turn the request is for (`proxyRequestTurnUseContext`): the model it sends with is resolved for it (T-1207). */
   turnContext?: TurnContextInput;
+  /** Optional active account pool id for pool-bound API keys and harnesses. */
+  poolId?: string;
+  /** Optional canonical `provider/model` allowlist for a plain API key. */
+  allowedModels?: ReadonlySet<string>;
 }): Promise<StrictAnthropicTarget> {
   const qualified = parseProtocolProxyModel(params.requested);
+  if (qualified && params.allowedModels) {
+    const refused = apiKeyModelRefusal(params.allowedModels, `${qualified.provider}/${qualified.model}`);
+    if (refused) {
+      throw new ProtocolRequestError(403, refused);
+    }
+  }
   const main = params.harness?.main;
 
   // Resolve only the requested model id (and the harness fallback id, if any)
@@ -249,20 +260,22 @@ export async function resolveStrictAnthropicModel(params: {
       ? [params.requested, main.id]
       : [params.requested];
 
+  const listCaller = {
+    harness: false,
+    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+  };
+
   const models =
     qualified && providerNeedsDispatchSeam(qualified.provider)
       ? []
       : (
-          await listProtocolProxyModels(
-            params.cfg,
-            { harness: false, ...(params.turnContext ? { turnContext: params.turnContext } : {}) },
-            {
-              api: "anthropic-messages",
-              ...(qualified ? { provider: qualified.provider } : {}),
-              modelIds: wantedIds,
-              excludeProvider: providerNeedsDispatchSeam,
-            },
-          )
+          await listProtocolProxyModels(params.cfg, listCaller, {
+            api: "anthropic-messages",
+            ...(qualified ? { provider: qualified.provider } : {}),
+            modelIds: wantedIds,
+            excludeProvider: providerNeedsDispatchSeam,
+          })
         ).filter(isForwardableAnthropicWire);
 
   if (models.length === 0) {
@@ -270,15 +283,11 @@ export async function resolveStrictAnthropicModel(params: {
     // "this specific model is unavailable" by probing until the first connected
     // Anthropic-wire provider responds.
     const anyAnthropic = (
-      await listProtocolProxyModels(
-        params.cfg,
-        { harness: false, ...(params.turnContext ? { turnContext: params.turnContext } : {}) },
-        {
-          api: "anthropic-messages",
-          excludeProvider: providerNeedsDispatchSeam,
-          stopAtFirst: true,
-        },
-      )
+      await listProtocolProxyModels(params.cfg, listCaller, {
+        api: "anthropic-messages",
+        excludeProvider: providerNeedsDispatchSeam,
+        stopAtFirst: true,
+      })
     ).filter(isForwardableAnthropicWire);
     if (anyAnthropic.length === 0) {
       throw new ProtocolRequestError(
@@ -303,8 +312,8 @@ export async function resolveStrictAnthropicModel(params: {
     }
     return { resolved: match, upstreamId: match.model.id, rewritten: true, swapped: false };
   }
-  const candidates = models.filter((entry) => entry.model.id === params.requested);
-  if (candidates.length === 0 && main) {
+  const allCandidates = models.filter((entry) => entry.model.id === params.requested);
+  if (allCandidates.length === 0 && main) {
     // The provider the session's model was read from, so a harness never leaves its own pool.
     const own = models.find(
       (entry) => entry.model.id === main.id && entry.model.provider === (main.provider ?? CANONICAL_ANTHROPIC_PROVIDER),
@@ -313,11 +322,24 @@ export async function resolveStrictAnthropicModel(params: {
       return { resolved: own, upstreamId: own.model.id, rewritten: true, swapped: true };
     }
   }
-  if (candidates.length === 0) {
+  if (allCandidates.length === 0) {
     throw new ProtocolRequestError(
       404,
       `Requested model "${params.requested}" is unavailable on this endpoint. It serves Anthropic models only; use the translating endpoint for other families.`,
     );
+  }
+  let candidates = allCandidates;
+  if (params.allowedModels) {
+    const allowed = allCandidates.filter((entry) => params.allowedModels!.has(entry.id));
+    if (allowed.length === 0) {
+      const denied =
+        allCandidates.find((entry) => entry.model.provider === CANONICAL_ANTHROPIC_PROVIDER)?.id ?? allCandidates[0].id;
+      throw new ProtocolRequestError(
+        403,
+        apiKeyModelRefusal(params.allowedModels, denied) ?? `This API key is not allowed to use model "${denied}".`,
+      );
+    }
+    candidates = allowed;
   }
   // A harness session's bare id resolves to its own provider first (its main provider, then the served entry in its
   // routing profile via `sessionProviderOfBareId`), before falling back to the canonical `anthropic` default.
@@ -736,6 +758,7 @@ async function tryAnthropicAccounts(params: {
           route: params.route,
           forward: params.forward,
         }),
+        redirect: "error",
         signal: params.scope.signal,
       });
       params.scope.touch();
@@ -866,11 +889,33 @@ async function dispatchToUpstream(
   const topLevel = scan.needsFullParse ? getParsed() : scan.values;
   state.streaming = topLevel.stream === true;
   const requested = requiredString(topLevel.model, "model");
+  const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+  if (policy.unreadable) {
+    throw new ProtocolRequestError(
+      503,
+      policy.inferenceBlockReason ?? "Bound account pool is temporarily unavailable.",
+    );
+  }
+  const qualifiedRequested = parseProtocolProxyModel(requested);
+  if (qualifiedRequested && policy.allowedModels) {
+    const refused = apiKeyModelRefusal(
+      policy.allowedModels,
+      `${qualifiedRequested.provider}/${qualifiedRequested.model}`,
+    );
+    if (refused) {
+      throw new ProtocolRequestError(403, refused);
+    }
+  }
+  if (policy.inferenceBlockReason) {
+    throw new ProtocolRequestError(503, policy.inferenceBlockReason);
+  }
   const target = await resolveStrictAnthropicModel({
     requested,
     cfg: opts.cfg,
     ...harnessOf(opts.apiKey?.id),
-    turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, resolveHarnessCaller(opts.apiKey?.id)),
+    turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, policy.caller),
+    ...(policy.poolId ? { poolId: policy.poolId } : {}),
+    ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
   });
   state.target = target;
   // A session's key is held to its routing profile: the body is forwarded as it came, so a model outside it is

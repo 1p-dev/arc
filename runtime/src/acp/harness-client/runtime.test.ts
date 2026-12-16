@@ -920,7 +920,7 @@ describe("what the gateway keeps as it stops", () => {
 });
 
 describe("the id a turn's session opened on", () => {
-  type Told = { sessionId: string; promptsBefore: number };
+  type Told = { sessionId: string; currentModel?: string; promptsBefore: number };
 
   async function turnTelling(handle: AcpRuntimeHandle, text: string, told: Told[]): Promise<AcpRuntimeEvent[]> {
     return await collect(
@@ -929,8 +929,12 @@ describe("the id a turn's session opened on", () => {
         text,
         mode: "prompt",
         requestId: "r",
-        onSessionOpened: async ({ sessionId }) => {
-          told.push({ sessionId, promptsBefore: logged("session/prompt").length });
+        onSessionOpened: async ({ sessionId, currentModel }) => {
+          told.push({
+            sessionId,
+            ...(currentModel ? { currentModel } : {}),
+            promptsBefore: logged("session/prompt").length,
+          });
         },
       }),
     );
@@ -947,7 +951,7 @@ describe("the id a turn's session opened on", () => {
 
     const created = logged("session/new");
     expect(created).toHaveLength(1);
-    expect(told).toEqual([{ sessionId: `s-${created[0]?.pid}-1`, promptsBefore: 0 }]);
+    expect(told).toEqual([{ sessionId: `s-${created[0]?.pid}-1`, currentModel: "default", promptsBefore: 0 }]);
     expect((await runtime.getStatus({ handle })).backendSessionId).toBe(told[0]?.sessionId);
   });
 
@@ -967,7 +971,7 @@ describe("the id a turn's session opened on", () => {
 
     const [first] = logged("session/new");
     expect(logged("session/new")).toHaveLength(1);
-    expect(told).toEqual([{ sessionId: `s-${first?.pid}-1`, promptsBefore: 1 }]);
+    expect(told).toEqual([{ sessionId: `s-${first?.pid}-1`, currentModel: "default", promptsBefore: 1 }]);
   });
 
   it("is never an id the harness claims, in its own session's updates or on another's", async () => {
@@ -1581,5 +1585,59 @@ describe("a new session of a harness with default models of its own", () => {
     await ensureOpen({ sessionKey: "agent:sam:acp:arc", agent: "claude", mode: "persistent", cwd: dir });
     expect(logged("session/set_config_option")).toEqual([]);
     expect(lastOwnOfferedModels("sam")).toBeUndefined();
+  });
+
+  // T-1214: readLiveModels opens a lazy session early, re-reads once on a fresh unprompted process when refresh is
+  // requested (updating lastOwnOfferedModels), and never replaces a session that has already been prompted.
+  it("readLiveModels opens lazily, refreshes an unprompted session once, and keeps a prompted session intact", async () => {
+    const queueFile = path.join(dir, "models-queue.jsonl");
+    fs.writeFileSync(
+      queueFile,
+      [
+        JSON.stringify([
+          { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+          { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+        ]),
+        JSON.stringify([
+          { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+          { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        ]),
+      ].join("\n") + "\n",
+    );
+    const base = withFakeCommand(CLAUDE_HARNESS, `--models-queue ${queueFile}`);
+    const ownHarness: HarnessDefinition = {
+      ...base,
+      acp: { ...base.acp, process: "per-session" },
+      models: { ...CLAUDE_HARNESS.models, own: { known: [], defaults: ["gemini-4-neon"] } },
+    };
+    runtime = makeRuntime({ claude: ownHarness });
+    keyFor("agent:agy-local:acp:live-check", "claude");
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:agy-local:acp:live-check",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    // Still lazy after ensureSession: no session/new yet.
+    expect(logged("session/new")).toHaveLength(0);
+
+    const first = await runtime.readLiveModels({ handle });
+    expect(first.availableModels).toEqual(["gemini-4-neon", "gemini-4-carbon"]);
+    expect(lastOwnOfferedModels("agy-local")?.available).toEqual(["gemini-4-neon", "gemini-4-carbon"]);
+    expect(logged("session/new")).toHaveLength(1);
+
+    // Refresh on an unprompted session reopens a fresh process and picks up the updated list.
+    const refreshed = await runtime.readLiveModels({ handle, refresh: true });
+    expect(refreshed.availableModels).toEqual(["gemini-4-neon", "claude-opus-5-5"]);
+    expect(lastOwnOfferedModels("agy-local")?.available).toEqual(["gemini-4-neon", "claude-opus-5-5"]);
+    expect(logged("session/new")).toHaveLength(2);
+    const pids = logged("session/new").map((entry) => entry.pid);
+    expect(pids[1]).not.toBe(pids[0]);
+
+    // Once prompted, refresh must never replace the active conversation.
+    await collect(runtime.runTurn({ handle, text: "hello", mode: "prompt", requestId: "r-live-1" }));
+    const afterPrompt = await runtime.readLiveModels({ handle, refresh: true });
+    expect(afterPrompt.availableModels).toEqual(["gemini-4-neon", "claude-opus-5-5"]);
+    expect(logged("session/new")).toHaveLength(2);
   });
 });

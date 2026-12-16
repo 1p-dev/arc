@@ -2,9 +2,10 @@
  * Gateway RPC handlers for Unified Account Pools (`pools.*`).
  *
  * Wire contract (shared with Admin Accounts & Pools UI):
- * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId> }`;
- *   a row is `AccountPool & { readyCount?: number; accountCount: number; payerSummary: string }`, the payer in the
- *   words the cross-payer card uses (`describePoolPayer`)
+ * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId>, unpooledProfileIds: string[] }`;
+ *   a row is `AccountPool & { readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
+ *   the payer in the words the cross-payer card uses (`describePoolPayer`); `unpooledProfileIds` lists eligible
+ *   pool-member accounts not currently in any pool (e.g. newly synced router accounts awaiting placement on multi-pool installs)
  * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
  * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
@@ -69,6 +70,7 @@ import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { listProjects, updateProject } from "../../projects/store.js";
+import { countLiveApiKeysByPool } from "../api-keys-store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
@@ -96,9 +98,20 @@ function requireOwnerForPoolWrite(
 export type PoolListRow = AccountPool & {
   readyCount?: number;
   accountCount: number;
+  /** Number of live non-seat API keys bound to this pool. */
+  apiKeyCount: number;
   /** Who pays for the pool, from the one helper the cross-payer card uses (`describePoolPayer`). */
   payerSummary: string;
 };
+
+function safeCountLiveApiKeysByPool(now: number): Map<string, number> {
+  try {
+    return countLiveApiKeysByPool(now);
+  } catch (err) {
+    log.warn(`evt=pool-api-key-counts-unread error=${String(err)}`);
+    return new Map();
+  }
+}
 
 function safeReadAuthStore(): AuthProfileStore | null {
   try {
@@ -108,13 +121,36 @@ function safeReadAuthStore(): AuthProfileStore | null {
   }
 }
 
+function isMachineProfileId(store: AuthProfileStore | null, profileId: string): boolean {
+  return store?.profiles?.[profileId]?.type === "machine";
+}
+
+function filterOutMachineProfiles(accountOrder: readonly string[], store: AuthProfileStore | null): string[] {
+  if (!store?.profiles) {
+    return [...accountOrder];
+  }
+  return accountOrder.filter((id) => !isMachineProfileId(store, id));
+}
+
 function nonMachineProfileIds(store: AuthProfileStore | null): string[] {
   if (!store?.profiles) {
     return [];
   }
-  return Object.entries(store.profiles)
-    .filter(([, cred]) => cred.type !== "machine")
-    .map(([id]) => id);
+  return Object.keys(store.profiles).filter((id) => !isMachineProfileId(store, id));
+}
+
+function nonMachineAccountOrderByProvider(store: AuthProfileStore | null): Record<string, string[]> | undefined {
+  if (!store?.order) {
+    return undefined;
+  }
+  const out: Record<string, string[]> = {};
+  for (const [provider, ids] of Object.entries(store.order)) {
+    const filtered = filterOutMachineProfiles(ids, store);
+    if (filtered.length > 0) {
+      out[provider] = filtered;
+    }
+  }
+  return out;
 }
 
 export const POOL_REMOVE_LAST_POOL = "pool_remove_last_pool";
@@ -137,8 +173,12 @@ export function orphansOfPoolChange(next: ReadonlyMap<string, readonly string[] 
   }
   const before = new Set(pools.flatMap((pool) => pool.accountOrder));
   const stillPooled = new Set([...after.values()].flat());
+  const store = safeReadAuthStore();
   const orphans: PoolOrphan[] = [];
   for (const candidate of listPoolMemberCandidates()) {
+    if (isMachineProfileId(store, candidate.id)) {
+      continue;
+    }
     if (before.has(candidate.id) && !stillPooled.has(candidate.id)) {
       orphans.push({ id: candidate.id, ...(candidate.routerCopy ? { routerCopy: true as const } : {}) });
     }
@@ -167,7 +207,7 @@ function countReadyAccounts(accountOrder: readonly string[], store: AuthProfileS
   let ready = 0;
   for (const profileId of accountOrder) {
     const cred = store.profiles[profileId];
-    if (!cred || cred.type === "machine") {
+    if (!cred || isMachineProfileId(store, profileId)) {
       continue;
     }
     // The same installed check the availability verdict routes on: an account whose
@@ -199,12 +239,15 @@ function synthesizeDefaultPool(store: AuthProfileStore | null): AccountPool {
   } catch {
     providerOrder = [];
   }
-  const accountOrder = buildDefaultPoolAccountOrder({
-    providerOrder,
-    accountOrderByProvider: store?.order,
-    allProfileIds: nonMachineProfileIds(store),
-    resolveProvider: (id) => store?.profiles?.[id]?.provider,
-  });
+  const accountOrder = filterOutMachineProfiles(
+    buildDefaultPoolAccountOrder({
+      providerOrder,
+      accountOrderByProvider: nonMachineAccountOrderByProvider(store),
+      allProfileIds: nonMachineProfileIds(store),
+      resolveProvider: (id) => store?.profiles?.[id]?.provider,
+    }),
+    store,
+  );
   return {
     id: DEFAULT_ACCOUNT_POOL_ID,
     name: DEFAULT_ACCOUNT_POOL_NAME,
@@ -229,7 +272,7 @@ function ensureDefaultPoolSeeded(store: AuthProfileStore | null): AccountPool {
     });
   }
   const seeded = seedDefaultAccountPoolFromLegacy({
-    accountOrderByProvider: store?.order,
+    accountOrderByProvider: nonMachineAccountOrderByProvider(store),
     allProfileIds: nonMachineProfileIds(store),
     resolveProvider: (id) => store?.profiles?.[id]?.provider,
   });
@@ -272,6 +315,34 @@ function poolExists(poolId: string): boolean {
   return Boolean(readAccountPool(poolId));
 }
 
+function listUnpooledProfileIds(
+  pools: readonly Pick<AccountPool, "accountOrder">[],
+  store: AuthProfileStore | null,
+): string[] {
+  const pooled = new Set<string>();
+  for (const pool of pools) {
+    for (const id of pool.accountOrder) {
+      pooled.add(id);
+    }
+  }
+  let candidates: ReturnType<typeof listPoolMemberCandidates>;
+  try {
+    candidates = listPoolMemberCandidates(store ? { store } : undefined);
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    if (seen.has(candidate.id) || pooled.has(candidate.id) || isMachineProfileId(store, candidate.id)) {
+      continue;
+    }
+    seen.add(candidate.id);
+    out.push(candidate.id);
+  }
+  return out;
+}
+
 const listPools: GatewayRequestHandler = ({ respond }) => {
   try {
     const store = safeReadAuthStore();
@@ -280,14 +351,25 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
     const hasDefault = stored.some((pool) => pool.id === DEFAULT_ACCOUNT_POOL_ID);
     const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
     const pools = hasDefault ? stored : [defaultFallback, ...stored];
-    const rows: PoolListRow[] = pools.map((pool) => ({
-      ...pool,
-      accountCount: pool.accountOrder.length,
-      readyCount: countReadyAccounts(pool.accountOrder, store, now),
-      payerSummary: describePoolPayer(pool),
-    }));
+    const apiKeyCounts = safeCountLiveApiKeysByPool(now);
+    const rows: PoolListRow[] = pools.map((pool) => {
+      const accountOrder = filterOutMachineProfiles(pool.accountOrder, store);
+      const visiblePool = accountOrder.length === pool.accountOrder.length ? pool : { ...pool, accountOrder };
+      return {
+        ...visiblePool,
+        accountCount: accountOrder.length,
+        readyCount: countReadyAccounts(accountOrder, store, now),
+        apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
+        payerSummary: describePoolPayer(visiblePool),
+      };
+    });
+    const unpooledProfileIds = listUnpooledProfileIds(rows, store);
     // Every agent's own pool (bounded by agent count), so Agent settings read the binding without a request each.
-    respond(true, { pools: rows, defaultPoolId: DEFAULT_ACCOUNT_POOL_ID, agentPools: listAgentPools() }, undefined);
+    respond(
+      true,
+      { pools: rows, defaultPoolId: DEFAULT_ACCOUNT_POOL_ID, agentPools: listAgentPools(), unpooledProfileIds },
+      undefined,
+    );
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
@@ -319,7 +401,9 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
       );
       return;
     }
-    const accountOrder = Array.isArray(params.accountOrder) ? normalizeAccountPoolOrder(params.accountOrder) : [];
+    const accountOrder = Array.isArray(params.accountOrder)
+      ? filterOutMachineProfiles(normalizeAccountPoolOrder(params.accountOrder), store)
+      : [];
     const disabledKinds =
       params.disabledKinds !== undefined ? normalizeAccountPoolDisabledKinds(params.disabledKinds) : undefined;
 
@@ -406,7 +490,7 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
       name = trimmed;
     }
 
-    let accountOrder = existing.accountOrder;
+    let accountOrder = filterOutMachineProfiles(existing.accountOrder, store);
     if (params.accountOrder !== undefined) {
       if (!Array.isArray(params.accountOrder)) {
         respond(
@@ -416,7 +500,7 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
         );
         return;
       }
-      accountOrder = normalizeAccountPoolOrder(params.accountOrder);
+      accountOrder = filterOutMachineProfiles(normalizeAccountPoolOrder(params.accountOrder), store);
     }
 
     let disabledKinds = existing.disabledKinds;
@@ -533,7 +617,11 @@ const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
     } catch (cleanupErr) {
       log.warn(`evt=pool-delete-project-cleanup-failed id=${id} error=${String(cleanupErr)}`);
     }
-    log.info(`evt=pool-deleted id=${id}`);
+    // Deliberately leave `api_keys.pool_id` intact: clearing it on pool delete would silently
+    // turn a pool-bound key into an unbound key that falls through to Default Pool. Keeping
+    // the deleted pool id ensures bound keys fail closed until edited or revoked.
+    const boundApiKeys = safeCountLiveApiKeysByPool(Date.now()).get(id) ?? 0;
+    log.info(`evt=pool-deleted id=${id} boundApiKeys=${boundApiKeys}`);
     respond(true, { ok: true }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -695,10 +783,18 @@ const setAddTarget: GatewayRequestHandler = ({ params, respond, client }) => {
       return;
     }
     // Place any account already waiting in no pool first, so only the account this connect brings takes the target.
+    // Record any accounts that remain unpooled (e.g. unrouted router copies on multi-pool installs) in `excludeIds`
+    // so they cannot steal this target before the new connect lands (T-1215).
     reconcileAccountPoolMembership();
+    const alreadyUnpooledIds = listUnpooledProfileIds(listAccountPools(), safeReadAuthStore());
     const rawProviderId = typeof params.providerId === "string" ? params.providerId.trim() : "";
     const providerId = rawProviderId ? resolveAddTargetProviderId(rawProviderId) : undefined;
-    const target = writeAccountAddTarget(poolId, Date.now(), providerId);
+    const target = writeAccountAddTarget(
+      poolId,
+      Date.now(),
+      providerId,
+      alreadyUnpooledIds.length > 0 ? { excludeIds: alreadyUnpooledIds } : undefined,
+    );
     respond(true, { target: target ?? null }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
