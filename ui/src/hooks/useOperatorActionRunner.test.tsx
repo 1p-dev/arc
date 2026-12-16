@@ -176,8 +176,9 @@ describe("useOperatorActionRunner", () => {
       first = result.current.runAction(request(OPEN_CHAT));
     });
     expect(result.current.openingRequestId).toBe("request-1");
-    await act(async () => {
-      await result.current.runAction(request(OPEN_CHAT, { id: "request-2" }));
+    // Not awaited: with no guard the second press would hang on a claim that never answers.
+    act(() => {
+      void result.current.runAction(request(OPEN_CHAT, { id: "request-2" }));
     });
     expect(mocks.api.claimOperatorRequestAction).toHaveBeenCalledTimes(1);
     await act(async () => {
