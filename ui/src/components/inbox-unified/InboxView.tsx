@@ -158,7 +158,9 @@ export function InboxView({
 
   const othersCount = list.counts.others;
   const tabs = (
-    <ResponsiveTabHeader overflowLabel="More views" className="border-b-0">
+    // On the panel and the sheet the tabs sit flat in the top bar, with no strip of their own (no box in a box); on the
+    // page they are the page's own strip above its header.
+    <ResponsiveTabHeader overflowLabel="More views" className={form === "page" ? undefined : "border-b-0 bg-transparent pl-0 pr-0"}>
       <ResponsiveTab active={tab === "waiting"} onClick={() => onTab("waiting")}>
         Inbox
       </ResponsiveTab>

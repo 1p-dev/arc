@@ -6,6 +6,7 @@
  */
 import { useEffect, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
+import { useIsMobile } from "@/hooks/use-mobile";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Inbox as InboxIcon } from "lucide-react";
 import { Dialog, DialogDescription, DialogPortal, DialogTitle } from "@/components/ui/dialog";
@@ -36,6 +37,12 @@ function usePanelPlace() {
 
 /** The desktop panel, mounted once by the layout. */
 export function InboxPanelHost() {
+  // A phone opens the corner's sheet instead (InboxPhoneSheet).
+  const phone = useIsMobile();
+  return phone ? null : <InboxPanel />;
+}
+
+function InboxPanel() {
   const navigate = useNavigate();
   const { panel, tab, setTab, entry, setEntry, markedId } = usePanelPlace();
   const sidebar = useSidebarCollapse();
