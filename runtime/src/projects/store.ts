@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { seededHarnessAgentIdsHere } from "../agents/agent-harness/seeded-here.js";
+import { isSeededHarnessAgentId } from "../agents/agent-harness/seeded.js";
 import { observePoolFence } from "../agents/routing/pool-fence-seen.js";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -160,6 +161,22 @@ function isDerivedAgent(entityType: ProjectEntityType, entityId: string): boolea
 
 function isPrimaryAgent(entityType: ProjectEntityType, entityId: string): boolean {
   return entityType === "agent" && entityId === DEFAULT_AGENT_ID;
+}
+
+/**
+ * Whether an agent is in projects by rule rather than by anyone's choice: the
+ * primary agent (required everywhere), a System agent (derived), or an agent
+ * seeded into every project (General, the seeded harness agents). Its project list says nothing about which
+ * project its own work belongs to.
+ */
+export function isRuleMemberAgent(agentIdValue: string): boolean {
+  const agentId = agentIdValue.trim().toLowerCase();
+  return (
+    isDerivedAgent("agent", agentId) ||
+    isPrimaryAgent("agent", agentId) ||
+    (DEFAULT_PROJECT_AGENT_IDS as readonly string[]).includes(agentId) ||
+    (isSeededHarnessAgentId(agentId) && seededHarnessAgentIdsHere().includes(agentId))
+  );
 }
 
 function assertMutableEntity(entityType: ProjectEntityType, entityId: string): void {

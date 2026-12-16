@@ -283,6 +283,54 @@ export function hasTrustedSteerProvenance(payload: { input?: unknown; steerProve
   );
 }
 
+/**
+ * Who is editing a queued composer row, as the gateway judged the editing connection at `chat.queue.edit`. Never
+ * caller supplied: both fields come from the connection's server-side facts.
+ */
+export type ComposerRowEditor = {
+  /**
+   * The connection itself carries the owner's authority: the same arm that stamps a row's `steerProvenance`
+   * (`composerSteerProvenance`, `gateway/server-methods/chat-queue.ts`).
+   */
+  ownerAuthority: boolean;
+  /**
+   * The provenance a row this connection queued now would state on its input (a hosted chat's owner, an app, a
+   * software caller), or undefined where it would state none.
+   */
+  statedProvenance?: InputProvenance;
+};
+
+/** Order-independent comparison of two stated provenances, as stored (JSON) or built. */
+function sameStatedProvenance(a: unknown, b: unknown): boolean {
+  const canonical = (value: unknown): string =>
+    JSON.stringify(value, (_key, inner: unknown) =>
+      inner && typeof inner === "object" && !Array.isArray(inner)
+        ? Object.fromEntries(Object.entries(inner).toSorted(([x], [y]) => x.localeCompare(y)))
+        : inner,
+    ) ?? "undefined";
+  return canonical(a) === canonical(b);
+}
+
+/**
+ * May this editor change this queued row's text? Words carry the authority of whoever wrote them, and an edited row's
+ * own turn runs exactly as it was queued (for the operator's row, under the session's owner stamp). So only a
+ * connection carrying owner authority (the operator's own tabs and devices) edits any row; anyone else edits only a row
+ * of its own kind: one with no owner stamp, stating the same provenance a row it queued would state.
+ */
+export function composerRowEditableBy(
+  payload: { input?: unknown; steerProvenance?: unknown },
+  editor: ComposerRowEditor,
+): boolean {
+  if (editor.ownerAuthority) {
+    return true;
+  }
+  if (payload.steerProvenance !== undefined) {
+    return false;
+  }
+  const input = payload.input as { inputProvenance?: unknown } | null | undefined;
+  return sameStatedProvenance(input?.inputProvenance, editor.statedProvenance);
+}
+
 export type ComposerQueuePauseReason = "user" | "error";
 
 export type ComposerQueueItemKind = "message" | "session-settings";

@@ -100,7 +100,7 @@ const InlineCode = ({ children }: { children: ReactNode }) => {
             handleCopy();
           }
         }}
-        className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring text-[hsl(var(--brand-icon))] bg-[hsl(var(--brand-icon)/0.08)] border border-[hsl(var(--brand-icon)/0.18)] rounded px-1 py-0.5 font-mono text-[0.92em]"
+        className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring text-[hsl(var(--brand-icon))] bg-[hsl(var(--brand-icon)/0.08)] border border-[hsl(var(--brand-icon)/0.18)] rounded px-1 py-0.5 font-mono text-[0.92em] before:content-none after:content-none"
       >
         {children}
       </code>

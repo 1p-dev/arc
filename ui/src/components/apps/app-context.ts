@@ -13,6 +13,10 @@ import type { AppContext, AppThemeMode } from "./app-frame-protocol";
 
 export type AppContextInputs = {
   projectId: string;
+  /** Whether the shell's project picker is on All projects (host-set only; false for pinned or pretend apps). */
+  allProjects?: boolean;
+  /** Display name of `projectId` from the shell's project list, or null when All projects or unknown. */
+  projectName?: string | null;
   /** The chat the host names, or null to read the route's. */
   chat: string | null;
   pathname: string;
@@ -33,8 +37,13 @@ export function buildAppContext(inputs: AppContextInputs): AppContext {
   const sessionKey = inputs.chat?.trim() || (route.kind === "session" ? route.sessionKey : null);
   const agentId = agentIdOfSessionKey(sessionKey) ?? (route.kind === "newChat" ? route.agentId : null);
   const { contactId, displayName } = inputs.identity;
+  const allProjects = inputs.allProjects === true;
+  const projectName =
+    allProjects ? null : typeof inputs.projectName === "string" && inputs.projectName.trim() ? inputs.projectName.trim() : null;
   return {
     projectId: inputs.projectId,
+    allProjects,
+    projectName,
     agentId,
     sessionKey,
     person: contactId ? { id: contactId, name: displayName } : null,

@@ -203,12 +203,10 @@ describe("unified inbox step 1: schema migration & entry fields", () => {
   });
 
   it("writes an entry with every field through questions and reads it back on getRequest, listRequests and inbox-query", async () => {
-    const body = [
-      { kind: "cards", recipe: "summary", data: { heading: "Release 4.1", score: 98 } },
-      { kind: "html", workspacePath: "ws-docs/reports/release.html", title: "Release report" },
-      { kind: "url", href: "https://example.com/release", title: "Staging" },
-      { kind: "mockup", workspacePath: "workspace://ws-docs/mocks/inbox.html" },
-    ];
+    const body = {
+      markdown:
+        "## Release 4.1\n\nSee [Release report](workspace://ws-docs/reports/release.html) and [Staging](https://example.com/release).",
+    };
     const asked = await callQuestions({
       action: "ask",
       question: "Approve release 4.1?",
@@ -281,42 +279,34 @@ describe("unified inbox step 1: schema migration & entry fields", () => {
     expect("optionEffects" in legacyRow!).toBe(false);
   });
 
-  it("enforces body 64 KB cap, rejects inline HTML/traversal/bad URLs, rejects reserved tags, and checks workspace access", async () => {
+  it("enforces body 64 KB cap, rejects inline HTML/legacy kinds/bad card ids, rejects reserved tags, and checks workspace access", async () => {
     // 64 KB cap
-    const oversized = { kind: "cards", recipe: "big", data: { blob: "x".repeat(MAX_INBOX_ENTRY_BODY_BYTES + 100) } };
+    const oversized = { markdown: "x".repeat(MAX_INBOX_ENTRY_BODY_BYTES + 100) };
     expect(validateInboxBody(oversized)).toMatchObject({ ok: false, error: "body_too_large" });
 
     // Inline HTML property rejected
     const inlineProp = await callQuestions({
       action: "ask",
       question: "Review page?",
-      body: { kind: "html", html: "<h1>Hi</h1>", workspacePath: "ws/page.html" },
+      body: { html: "<h1>Hi</h1>" },
     });
     expect(inlineProp).toMatchObject({ ok: false, error: "inline_html_not_allowed" });
 
-    // Inline HTML smuggled in workspacePath rejected
-    const inlineInPath = await callQuestions({
+    // Legacy {kind} write rejected on new writes
+    const legacyWrite = await callQuestions({
       action: "ask",
       question: "Review mockup?",
-      body: { kind: "mockup", workspacePath: "<script>alert(1)</script>" },
+      body: { kind: "mockup", workspacePath: "ws/mock.html" },
     });
-    expect(inlineInPath).toMatchObject({ ok: false, error: "inline_html_not_allowed" });
+    expect(legacyWrite).toMatchObject({ ok: false, error: "invalid_body" });
 
-    // Path traversal rejected
-    const traversal = await callQuestions({
+    // Malformed uiIds rejected
+    const badCardId = await callQuestions({
       action: "ask",
-      question: "Review file?",
-      body: { kind: "html", workspacePath: "ws/../secrets.html" },
+      question: "Review card?",
+      body: { uiIds: ["not-a-card-id"] },
     });
-    expect(traversal).toMatchObject({ ok: false, error: "invalid_workspace_path" });
-
-    // Unsafe URL protocol rejected
-    const jsUrl = await callQuestions({
-      action: "ask",
-      question: "Check link?",
-      body: { kind: "url", href: "javascript:alert(1)" },
-    });
-    expect(jsUrl).toMatchObject({ ok: false, error: "invalid_body_url" });
+    expect(badCardId).toMatchObject({ ok: false, error: "invalid_body_card" });
 
     // Reserved fixed tag namespace rejected
     const reservedTag = await callQuestions({
@@ -326,12 +316,12 @@ describe("unified inbox step 1: schema migration & entry fields", () => {
     });
     expect(reservedTag).toMatchObject({ ok: false, error: "invalid_tags" });
 
-    // Workspace access check enforced on body.workspacePath
+    // Workspace access check enforced on workspace:// links in body.markdown
     const denied = await callQuestions(
       {
         action: "ask",
         question: "View secret report?",
-        body: { kind: "html", workspacePath: "other-ws/private.html" },
+        body: { markdown: "Open [Private](workspace://other-ws/private.html)" },
       },
       {
         checkWorkspaceLink: async (link) =>
@@ -366,7 +356,7 @@ describe("unified inbox step 1: schema migration & entry fields", () => {
       },
       { sessionKey: REPLY_TARGET_CHAT },
     );
-    expect(updated).toEqual({ ok: true, requestId });
+    expect(updated).toEqual({ ok: true, requestId, revision: 2 });
     expect(getOperatorRequest(requestId)).toMatchObject({
       tagline: "Updated by reply target",
       priority: "high",
@@ -390,7 +380,7 @@ describe("unified inbox step 1: inform, close, pretend & bell/history views", ()
       tagline: "All 3 workspaces backed up with 0 warnings",
       priority: "low",
       urgency: "low",
-      body: { kind: "url", href: "https://example.com/backup/42" },
+      body: { markdown: "Backup report: [Run 42](https://example.com/backup/42)" },
       people: ["contact-ops"],
       tags: ["backups"],
     });
@@ -413,7 +403,7 @@ describe("unified inbox step 1: inform, close, pretend & bell/history views", ()
     expect(bellBefore.requests.some((r) => r.id === requestId)).toBe(true);
 
     // Dismissing transitions to dismissed, removes from bell, places in alerts-history, and notifies replyTo
-    const dismissed = await dismissOperatorRequest({ requestId, via: "in-app" });
+    const dismissed = await dismissOperatorRequest({ requestId, via: "in-app", undoWindowMs: 0 });
     expect(dismissed.ok).toBe(true);
     expect(dismissed.request?.status).toBe("dismissed");
 
@@ -512,9 +502,14 @@ describe("unified inbox step 1: every outcome delivered to replyTo with where it
     const q1 = await callQuestions({ action: "ask", question: "Q1?", replyTo: REPLY_TARGET_CHAT });
     await respondToOperatorRequest({ requestId: String(q1.requestId), answer: "Go ahead", via: "telegram" });
 
-    // 2. Dismissed
+    // 2. Dismissed (immediate via undoWindowMs: 0; default 10 s Undo window is covered in step 2)
     const q2 = await callQuestions({ action: "ask", question: "Q2?", replyTo: REPLY_TARGET_CHAT });
-    await dismissOperatorRequest({ requestId: String(q2.requestId), via: "in-app", reason: "Not needed" });
+    await dismissOperatorRequest({
+      requestId: String(q2.requestId),
+      via: "in-app",
+      reason: "Not needed",
+      undoWindowMs: 0,
+    });
 
     // 3. Closed by creator (different from replyTo -> replyTo is notified)
     const q3 = await callQuestions({ action: "ask", question: "Q3?", replyTo: REPLY_TARGET_CHAT });

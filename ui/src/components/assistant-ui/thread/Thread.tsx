@@ -876,6 +876,14 @@ const Thread = ({
   // Less than a pixel of room above the first row, taking up the fraction of a move when older rows come in, so the
   // scroll that holds the reader's place is whole (prepend-anchor.tsx).
   const topRoomRef = useRef<HTMLDivElement>(null);
+  // A chat with older history keeps its rows at the bottom of the view, its newest message just above the composer,
+  // even while what is loaded does not fill the view (an opening page of mostly hidden or folded rows). Older rows
+  // then come in above with nothing on screen moving, and the prepend hold never needs room under the last message.
+  // Top-aligned, that room was the empty view under the rows and stayed there, so the chat opened with its end high
+  // and a gap above the composer. Set at render time and kept for the mount: once the last older page lands the rows
+  // stay where they are.
+  const [endAligned, setEndAligned] = useState(hasOlder);
+  if (hasOlder && !endAligned) setEndAligned(true);
 
   // The one detected case that waits: the opening page does not fill the view
   // and older history exists, so the chat stays hidden while the sentinel
@@ -1820,8 +1828,9 @@ const Thread = ({
             />
           )}
         </ThreadPrimitive.Empty>
-        {/* Empty until older rows come in; then never a pixel (prepend-anchor.tsx). */}
-        <div ref={topRoomRef} data-thread-top-room aria-hidden className="shrink-0" />
+        {/* Empty until older rows come in; then never a pixel (prepend-anchor.tsx). Its auto top margin takes the
+            free space above the rows of a chat with older history (endAligned). */}
+        <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />

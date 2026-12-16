@@ -68,6 +68,15 @@ export function machineConnectionKind(
   return "offline";
 }
 
+/**
+ * Where a sign-in lives, as the Machines tab names it: the computer, with `(~/<home>)` after it for a sign-in home of
+ * an agent's own (store `home:<name>`), so two sign-ins on one computer read apart.
+ */
+export function signInPlaceLabel(signIn: Pick<MachineSignInRecord, "machine" | "storeId">): string {
+  const home = signIn.storeId.startsWith("home:") ? signIn.storeId.slice("home:".length) : "";
+  return home ? `${signIn.machine} (~/${home})` : signIn.machine;
+}
+
 export function signInIsolationLabel(signIn: Pick<MachineSignInRecord, "label">): string {
   return signIn.label?.trim() || "Isolated store";
 }
