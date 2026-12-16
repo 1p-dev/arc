@@ -170,6 +170,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // `oc_vault` refusing to share with a flow's webhook, or to ask for it anything but `use`: the operator's approval of
   // an access_request is the only grant a webhook gets, and the sentence says so.
   "flow_webhook_request_only",
+  // `oc_vault` delete (`oc-vault-tool.delete.ts`): an item the agent neither made nor holds delete on, off the
+  // operator's own turn; and, on that turn, an item outside the chat's own project. The sentence names the way on.
+  "not_yours",
+  "other_project",
   "access_denied",
   "not_found",
   "unavailable_for_agent",

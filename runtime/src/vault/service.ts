@@ -438,6 +438,28 @@ function concreteAccessRequestActor(actor: VaultActorRef, role: "requester" | "t
   return { principalType: actor.principalType, principalId, projectId };
 }
 
+const MAX_AUDIT_REASON_CHARS = 300;
+
+/**
+ * A deleter's reason as one plain audit line: control and format characters and line breaks become spaces, runs of
+ * space collapse, and it is cut to 300 characters. Undefined when nothing readable is left.
+ */
+function auditReasonLine(raw: string | undefined): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const flat = raw
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!flat) {
+    return undefined;
+  }
+  return flat.length <= MAX_AUDIT_REASON_CHARS
+    ? flat
+    : `${flat.slice(0, MAX_AUDIT_REASON_CHARS - 3).replace(/[\uD800-\uDBFF]$/u, "")}...`;
+}
+
 function isOperatorContext(context: VaultAuthorizationContext): boolean {
   return context.principalType === "operator" || context.operator === true;
 }
@@ -914,7 +936,15 @@ export class VaultService {
   async deleteItem(
     context: VaultAuthorizationContext,
     itemId: string,
-    options: { force?: boolean } = {},
+    options: {
+      force?: boolean;
+      /**
+       * Why, in the deleter's words: an agent's confirmed delete (`oc_vault` delete) gives one. The audit row has no
+       * column of its own for it, so it goes in the row's detail (shown as its reason on the Vault's Activity), as one
+       * plain line of at most 300 characters, after `forced: ` for a forced delete.
+       */
+      reason?: string;
+    } = {},
   ): Promise<void> {
     const current = await this.#store.getItem(itemId);
     if (!current) {
@@ -947,7 +977,11 @@ export class VaultService {
     this.#generation += 1;
     this.#leases.invalidateItem(canonicalItemId);
     this.#useSessions.invalidateItem(canonicalItemId);
-    this.#audit(context, "delete", "allowed", canonicalItemId, options.force === true ? "forced" : undefined);
+    const forced = options.force === true;
+    const reason = auditReasonLine(options.reason);
+    // Bounded again with its prefix, so the whole detail stays within the cap.
+    const detail = reason ? auditReasonLine(forced ? `forced: ${reason}` : reason) : forced ? "forced" : undefined;
+    this.#audit(context, "delete", "allowed", canonicalItemId, detail);
   }
 
   async listItemReferences(context: VaultAuthorizationContext, itemId: string): Promise<VaultItemReference[]> {
