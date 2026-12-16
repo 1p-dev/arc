@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { isActiveSandboxMode } from "./sandboxed-agents.js";
+import { isActiveSandboxMode, isEffectiveSandboxActive } from "./sandboxed-agents.js";
 
 /**
  * One owner for "is this agent jailed": `isActiveSandboxMode`.
@@ -36,6 +36,8 @@ const CLASSIFYING_READERS = [
   "agents/tools/rpc.ts",
   "agents/tools/policy/allowlist.ts",
   "agents/tools/dynamic/reprovision.ts",
+  "agents/required-runtime-tools.ts",
+  "permission-requests/host.ts",
 ] as const;
 
 /**
@@ -56,6 +58,10 @@ const FORBIDDEN = [
     name: 'a locally rewritten mode test (`.sandbox.mode !== "off"`)',
     pattern: /\.sandbox\s*\??\.\s*mode\s*!==\s*["']off["']/,
   },
+  {
+    name: "entry-only sandbox check ignoring defaults (`isActiveSandboxMode(entry.sandbox)`)",
+    pattern: /\bisActiveSandboxMode\s*\(/,
+  },
 ] as const;
 
 function readReader(relative: string): string {
@@ -75,6 +81,7 @@ describe("the sandbox classifier has one owner", () => {
       "    sandbox: !!entry.sandbox,",
       "      if (!entry.sandbox) return err('not_sandboxed', 'no');",
       '    agentEntry?.sandbox?.mode !== "off"',
+      "    const isSandbox = isActiveSandboxMode(entry.sandbox);",
     ];
     for (const [index, rule] of FORBIDDEN.entries()) {
       expect(rule.pattern.test(decoys[index]), `${rule.name} matched nothing`).toBe(true);
@@ -100,9 +107,19 @@ describe("the sandbox classifier has one owner", () => {
     expect(offences).toEqual([]);
   });
 
-  it("keeps every classifying reader importing the shared predicate", () => {
-    const missing = CLASSIFYING_READERS.filter((relative) => !readReader(relative).includes("isActiveSandboxMode"));
+  it("keeps every classifying reader importing the shared effective-mode predicate", () => {
+    const missing = CLASSIFYING_READERS.filter(
+      (relative) => !readReader(relative).includes("isEffectiveSandboxActive"),
+    );
     expect(missing).toEqual([]);
+  });
+
+  it("isEffectiveSandboxActive inherits agents.defaults.sandbox when an entry omits mode", () => {
+    expect(isEffectiveSandboxActive({ sandbox: {} }, { mode: "all" })).toBe(true);
+    expect(isEffectiveSandboxActive({ sandbox: { uploadQuotaMb: 128 } }, { mode: "all" })).toBe(true);
+    expect(isEffectiveSandboxActive({}, { mode: "all" })).toBe(true);
+    expect(isEffectiveSandboxActive({ sandbox: { mode: "off" } }, { mode: "all" })).toBe(false);
+    expect(isEffectiveSandboxActive({ sandbox: {} }, { uploadQuotaMb: 512 })).toBe(false);
   });
 });
 
@@ -119,9 +136,14 @@ describe("what the shared predicate does with values outside the schema", () => 
     expect(isActiveSandboxMode({ mode: "Off" })).toBe(true);
   });
 
-  it("treats a legacy empty block as sandboxed", () => {
-    // Pre-dates `mode`; flipping it would un-jail existing installs silently.
-    expect(isActiveSandboxMode({})).toBe(true);
+  it("treats a sandbox block without a mode as NOT sandboxed, matching the runtime", () => {
+    // The runtime resolves missing `mode` to `"off"`, so a block with no mode
+    // (legacy `{}`, `{ uploadQuotaMb }`, or `{ backend: "ssh" }` omitting mode)
+    // must not classify as sandboxed.
+    expect(isActiveSandboxMode({})).toBe(false);
+    expect(isActiveSandboxMode({ uploadQuotaMb: 512 })).toBe(false);
+    expect(isActiveSandboxMode({ backend: "ssh", ssh: { target: "oc-test@localhost:22" } })).toBe(false);
+    expect(isActiveSandboxMode({ mode: "" })).toBe(false);
   });
 
   it("treats a non-object or non-string mode as NOT sandboxed", () => {

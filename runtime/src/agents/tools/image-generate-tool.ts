@@ -745,12 +745,12 @@ export function createImageGenerateTool(options?: {
       // when the next assistant message was written -- which is the very
       // message carrying the caller's next tool call, so a caller that read the
       // returned path in the same turn got ENOENT every time. Two agents hit it
-      // in the v0.3.190 shakedown. The move itself is required: the design
-      // record (`engram/concepts/problems/assistant-media-rendering.md`) wants
-      // the file under the workspace before the assistant message is persisted,
-      // or the manifest names a file the UI cannot rebuild a URL for. Writing it
-      // there now satisfies that and leaves the hook nothing to move, so the
-      // path stays true for the rest of the turn and afterwards.
+      // in the v0.3.190 shakedown. The move itself is required: assistant media
+      // rendering wants the file under the workspace before the assistant
+      // message is persisted, or the manifest names a file the UI cannot rebuild
+      // a URL for. Writing it there now satisfies that and leaves the hook
+      // nothing to move, so the path stays true for the rest of the turn and
+      // afterwards.
       //
       // Sandboxed runs keep the old placement: their workspace is a copy, and
       // staging into it would put the file somewhere the chat does not read.

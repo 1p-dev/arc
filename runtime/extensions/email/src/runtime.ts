@@ -6,8 +6,7 @@ import type { PluginRuntime } from "player-one/plugin-sdk/core";
 // NOT shared across evaluations. Without `globalThis`, every evaluation
 // re-runs bootstrap and spins up a new IMAP monitor.
 //
-// See engram/concepts/problems/player-one-plugin-double-evaluation.md for the
-// canonical fix pattern: stash shared state on `globalThis` under a
+// Canonical fix pattern: stash shared state on `globalThis` under a
 // stable key and treat hook effects as idempotent.
 
 const KEY = "__playerOneEmailRuntime__";

@@ -1,4 +1,5 @@
 import { setTrustedEngramPluginInstance } from "../engram/trusted-plugin.js";
+import { setPluginGatewayMethodScopes } from "../gateway/method-scopes.js";
 import { setTrustedMemorySpaceProviderPluginInstance } from "../memory-spaces/trusted-provider.js";
 import { getCoreRegistrarIdentity } from "./plugin-instance.js";
 import { createEmptyPluginRegistry } from "./registry-empty.js";
@@ -40,6 +41,7 @@ export function setActivePluginRegistry(registry: PluginRegistry, cacheKey?: str
   // Resolving from a loaded plugin id here is exactly what broke deploy 75 --
   // no plugin carries the surface, so activation wiped the trusted slot.
   state.registry = registry;
+  setPluginGatewayMethodScopes(registry.gatewayMethodScopes);
   if (!state.httpRouteRegistryPinned) {
     state.httpRouteRegistry = registry;
   }
@@ -71,6 +73,7 @@ export function getGatewayPluginToolRegistry(): PluginRegistry | null {
 export function requireActivePluginRegistry(): PluginRegistry {
   if (!state.registry) {
     state.registry = createEmptyPluginRegistry();
+    setPluginGatewayMethodScopes(state.registry.gatewayMethodScopes);
     if (!state.httpRouteRegistryPinned) {
       state.httpRouteRegistry = state.registry;
     }
@@ -130,6 +133,7 @@ export function getActivePluginRegistryVersion(): number {
 export function resetPluginRuntimeStateForTest(): void {
   const emptyRegistry = createEmptyPluginRegistry();
   state.registry = emptyRegistry;
+  setPluginGatewayMethodScopes(undefined);
   state.httpRouteRegistry = emptyRegistry;
   state.httpRouteRegistryPinned = false;
   state.gatewayToolRegistry = null;

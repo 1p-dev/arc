@@ -212,7 +212,7 @@ describe("sending to an agent on another installation", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  it("retires its own copy on the durable row, and then a second message simply sends", async () => {
+  it("sends a second message immediately and retires the first on its durable row", async () => {
     const gateway = new RemoteChatGateway();
     const sessionKey = "agent:acme-researcher:aa:remote-ack";
     const { result } = mount(gateway, sessionKey, true);
@@ -223,17 +223,14 @@ describe("sending to an agent on another installation", () => {
     });
     const firstId = (gateway.calls("chat.send")[0] as { idempotencyKey: string }).idempotencyKey;
 
-    // Held behind the unacknowledged first, exactly as a local chat holds it.
     await act(async () => {
       await result.current.sendMessage("second");
     });
-    expect(gateway.calls("chat.send")).toHaveLength(1);
+    expect(gateway.calls("chat.send")).toHaveLength(2);
+    expect((gateway.calls("chat.send")[1] as { message: string }).message).toBe("second");
 
     act(() => gateway.pushPersonsRow(sessionKey, 1, "first", firstId));
 
-    // No run ever "finishes" in this chat, and nothing waits for one.
-    await waitFor(() => expect(gateway.calls("chat.send")).toHaveLength(2));
-    expect((gateway.calls("chat.send")[1] as { message: string }).message).toBe("second");
     expect(JSON.stringify(result.current.messages).match(/first/g)).toHaveLength(1);
     expect(gateway.calls("agent")).toHaveLength(0);
   });
@@ -285,7 +282,7 @@ describe("sending to an agent on another installation", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  it("puts a refused message back with the gateway's own sentence", async () => {
+  it("rejects a refused message with the gateway's own sentence so the composer restores it", async () => {
     const gateway = new RemoteChatGateway();
     const sentence = '"acme-researcher" runs on another instance and its access has been revoked.';
     gateway.chatSendResponse = {
@@ -296,14 +293,18 @@ describe("sending to an agent on another installation", () => {
     const { result } = mount(gateway, sessionKey, true);
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
+    let rejected = false;
     await act(async () => {
-      await result.current.sendMessage("hello?");
+      try {
+        await result.current.sendMessage("hello?");
+      } catch {
+        rejected = true;
+      }
     });
 
+    expect(rejected).toBe(true);
     expect(mocks.toastError).toHaveBeenCalledWith(sentence);
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(result.current.queuedMessages).toHaveLength(1);
-    expect(result.current.queuedMessages[0]).toMatchObject({ deliveryIssue: sentence });
+    expect(result.current.queuedMessages).toHaveLength(0);
     expect(result.current.isRunning).toBe(false);
   });
 
@@ -353,12 +354,19 @@ describe("control: a local chat is untouched", () => {
     const { result } = mount(gateway, sessionKey, false);
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
+    let rejected = false;
     await act(async () => {
-      await result.current.sendMessage("hello");
+      try {
+        await result.current.sendMessage("hello");
+      } catch {
+        rejected = true;
+      }
     });
 
-    expect(mocks.toastError).toHaveBeenCalledWith("Invalid response. Message kept in queue.");
-    expect(result.current.isQueuePaused).toBe(true);
+    expect(rejected).toBe(true);
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Invalid response from the chat service. Your message was put back in the input.",
+    );
     expect(result.current.isRunning).toBe(false);
   });
 
@@ -368,12 +376,20 @@ describe("control: a local chat is untouched", () => {
     const { result } = mount(gateway, sessionKey, false);
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
+    let rejected = false;
     await act(async () => {
-      await result.current.sendMessage("/status");
+      try {
+        await result.current.sendMessage("/status");
+      } catch {
+        rejected = true;
+      }
     });
 
     // `started` with no run id is a success ONLY for a remote chat.
+    expect(rejected).toBe(true);
     expect(gateway.calls("chat.send")).toHaveLength(1);
-    expect(mocks.toastError).toHaveBeenCalledWith("Invalid response. Message kept in queue.");
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Invalid response from the chat service. Your message was put back in the input.",
+    );
   });
 });

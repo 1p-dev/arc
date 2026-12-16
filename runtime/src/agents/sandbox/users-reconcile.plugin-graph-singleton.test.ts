@@ -34,9 +34,9 @@ describe("the sandbox-user boot gate across plugin loader module graphs", () => 
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
+    pluginGraph = await jiti.import<PluginSdkSandboxBoot>(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "users-reconcile.ts"),
-    )) as PluginSdkSandboxBoot;
+    );
   }, 120_000);
 
   it("is a second evaluation, not the same module object", () => {

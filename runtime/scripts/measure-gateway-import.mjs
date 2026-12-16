@@ -19,7 +19,7 @@
 // PLAYER_ONE_NO_MINIFY=1): self time per source module from rolldown's `//#region` markers,
 // per lazy `__esmMin` init and bundled CommonJS factory, per external ESM file, plus
 // every external CommonJS file loaded (their evaluation is not timed). Instrumented
-// timings are inflated; read the ranking. Method and results: engram/inbox/2026-09-28-gateway-module-load.md.
+// timings are inflated; read the ranking rather than absolute numbers.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { registerHooks } from "node:module";

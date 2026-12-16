@@ -38,9 +38,9 @@ describe("vault secret transport across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
+    pluginGraph = await jiti.import<TransportModule>(
       join(dirname(fileURLToPath(import.meta.url)), "secret-transport.ts"),
-    )) as TransportModule;
+    );
     // The transport trio left the player-one-vault-tools seam with chunk 23's http
     // move; the proof compiles the module by path -- the same second evaluation
     // any transitive plugin-graph import gets.

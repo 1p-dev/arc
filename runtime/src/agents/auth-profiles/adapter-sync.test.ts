@@ -1250,8 +1250,10 @@ describe("adapter-sync: generic VirtualAccountAdapter reconciliation", () => {
     });
 
     // Returning copy goes back to G1 at its original position (never Default), and restores its harnessPool entry.
+    // On a multi-pool install (Default + G1), brand-new unclaimed router copy stays unrouted (never Default, T-1215).
     expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:g1-first", returningId, "anthropic:g1-last"]);
-    expect(readDefaultAccountPool()?.accountOrder).toEqual(["anthropic:direct", brandNewId]);
+    expect(readDefaultAccountPool()?.accountOrder).toEqual(["anthropic:direct"]);
+    expect(readAccountPool("g1")?.accountOrder).not.toContain(brandNewId);
     expect(readHarnessPoolValue("claude")).toEqual({
       accounts: [
         { profileId: "anthropic:g1-first", source: "direct" },

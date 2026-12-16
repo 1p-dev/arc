@@ -244,8 +244,8 @@ export const FlowdownLintInput = {
  * refusal that did carry prose arrived with the code glued to the front of it:
  * `workspace_owned_by_another_agent: 'Wanda' is agent wanda's private
  * workspace`. A tool refusal is a routing decision, because a model is reading
- * it (dev-skills/router-coding), and one layer owns each sentence
- * (engram/concepts/decisions/capitalised-message-family.md).
+ * it, and one layer owns each sentence (the capitalized-message-family rule:
+ * every refusal starts with a plain sentence owned by the rejecting layer).
  *
  * So: the sentences for the refusals THIS function decides are written here,
  * and a refusal that bubbles up from `runtime/src/workspaces/access.ts` has its

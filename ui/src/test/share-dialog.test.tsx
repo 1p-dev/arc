@@ -23,7 +23,7 @@ import {
 const state = vi.hoisted(() => ({
   gateway: null as unknown as FakeGateway,
   tabs: [] as Array<Record<string, unknown>>,
-  operator: { displayName: "contributor", initials: "FW", cardPath: "/manage/contacts", ready: true } as Record<string, unknown>,
+  operator: { displayName: "Alex Rivera", initials: "AR", cardPath: "/manage/contacts", ready: true } as Record<string, unknown>,
 }));
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
@@ -90,7 +90,7 @@ async function confirm(buttonName: RegExp | string, confirmName: string) {
 beforeEach(() => {
   resetSharesStoreForTest();
   state.tabs = [];
-  state.operator = { displayName: "contributor", initials: "FW", cardPath: "/manage/contacts", ready: true };
+  state.operator = { displayName: "Alex Rivera", initials: "AR", cardPath: "/manage/contacts", ready: true };
   vi.stubGlobal("PointerEvent", MouseEvent);
 });
 
@@ -398,7 +398,7 @@ describe("the dialog's layout (operator, 2026-10-26: no overflow, every control 
       return found as HTMLElement;
     });
     expect(self.querySelector("img")).toBeNull();
-    expect(self.textContent).toBe("FW");
+    expect(self.textContent).toBe("AR");
     const jake = dialog.querySelector<HTMLElement>(`[data-share-face="${JAKE_PID}"]`) as HTMLElement;
     expect(jake.querySelector("img")).toBeNull();
     expect(jake.textContent).toContain("J");

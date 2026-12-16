@@ -385,7 +385,7 @@ function isTextFile(name: string): boolean {
  * closure. Switching to async fs (each await hands control back to the loop)
  * plus an explicit periodic yield keeps the loop responsive even when a
  * single directory holds thousands of non-text entries (no stat await to
- * break up the inner loop). See engram/inbox/large-attachment-event-loop-block.md.
+ * break up the inner loop).
  */
 const YIELD_EVERY_ENTRIES = 256;
 

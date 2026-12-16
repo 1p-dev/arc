@@ -1077,16 +1077,23 @@ export function resolveAuthProfileStoreIdentityForProfile(agentDir: string | und
 
 const AUTH_STORE_ERROR_LOG_THROTTLE_MS = 60_000;
 
-type AuthStoreLoadError = { path: string; code: string; message: string; at: number };
+export type AuthStoreLoadError = { path: string; code: string; message: string };
+type AuthStoreLoadErrorRecord = AuthStoreLoadError & { at: number };
+
+const AUTH_STORE_LOAD_ERRORS_KEY = Symbol.for("player-one.auth-profiles.load-errors");
 
 /**
  * Most-recent unreadable-file error per auth-store path. Set whenever a load hits
  * a present-but-unreadable file (so the load can return an empty store WITHOUT a
- * crash) and cleared on the next successful load. The dispatch resolver reads it
- * to surface the real (file/permission) cause instead of a misleading per-
- * provider "No API key found".
+ * crash) and cleared on the next successful load. Held on a `Symbol.for` slot so
+ * plugin-sdk and gateway module graphs share the same state. The dispatch resolver
+ * and provider add-ons read it to surface the real (file/permission) cause instead
+ * of treating a damaged store as an empty credential set.
  */
-const authStoreLoadErrors = new Map<string, AuthStoreLoadError>();
+const authStoreLoadErrors = resolveGlobalSingleton<Map<string, AuthStoreLoadErrorRecord>>(
+  AUTH_STORE_LOAD_ERRORS_KEY,
+  () => new Map<string, AuthStoreLoadErrorRecord>(),
+);
 
 function recordAuthStoreLoadError(authPath: string, info: { code: string; message: string }): void {
   const previous = authStoreLoadErrors.get(authPath);
@@ -1115,9 +1122,10 @@ function clearAuthStoreLoadError(authPath: string): void {
 /**
  * The current unreadable-file error for an agent's auth store, if the most recent
  * load could not read it. Undefined when the store loaded cleanly (or is simply
- * absent). Used by the credential resolver to report the true cause.
+ * absent). Used by the credential resolver and provider add-ons to distinguish a
+ * damaged store from an empty one.
  */
-export function getAuthStoreLoadError(agentDir?: string): { path: string; code: string; message: string } | undefined {
+export function getAuthStoreLoadError(agentDir?: string): AuthStoreLoadError | undefined {
   const entry = authStoreLoadErrors.get(resolveAuthStorePath(agentDir));
   if (!entry) {
     return undefined;

@@ -88,7 +88,7 @@ These are optional and need Docker running. Run them from `runtime/`.
 Run both from the repository root, which is the build context for each.
 
 1. Runtime image: `docker build -t player-one-runtime:local --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD) .`. There is no `.git` in the build context, so the commit has to be passed in.
-2. UI image: `docker build -f Dockerfile.ui -t player-one-ui:local .`. The context is the repository root, not `ui/`, because the UI build stage also copies `runtime/src/flowdown/lib` and `flowdown/runtime/js/entry-point-schema.mjs` to the paths its aliases name.
+2. UI image: `docker build -f Dockerfile.ui -t player-one-ui:local .`. The context is the repository root, not `ui/`, because the UI build stage also copies `runtime/src/flowdown/lib` and `runtime/assets/flowdown/runtime/js/entry-point-schema.mjs` to the paths its aliases name.
 3. The runtime build pulls one prebuilt artefact image, the credential broker, resolved by the `PLAYER_ONE_VAULT_SHA` build argument. Without access to it, build it locally and tag it exactly as the `Dockerfile` names it; Docker then uses the local tag instead of pulling.
 
 ## What is in each image

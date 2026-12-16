@@ -47,9 +47,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkWorkspaces>(
     join(dirname(fileURLToPath(import.meta.url)), "..", "workspaces", "sync-queue.ts"),
-  )) as PluginSdkWorkspaces;
+  );
 });
 
 afterEach(async () => {
