@@ -195,6 +195,9 @@ describe("Job mail", () => {
     await waitFor(() => expect(mocks.navigateInProject).toHaveBeenCalledWith("/chat/agent/writer/aa/session-1", "project-b"));
     expect(mocks.markRead).toHaveBeenCalledWith(["message-1"]);
     expect(panelOpen()).toBe(false);
+    // Opened mail leaves the list at once: the list never only grows.
+    openPanel();
+    expect(row("mail:message-1")).toBeNull();
   });
 
   it("opens the job's team when no chat can be found for it", async () => {

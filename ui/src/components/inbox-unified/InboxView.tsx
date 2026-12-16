@@ -160,7 +160,13 @@ export function InboxView({
   const tabs = (
     // On the panel and the sheet the tabs sit flat in the top bar, with no strip of their own (no box in a box); on the
     // page they are the page's own strip above its header.
-    <ResponsiveTabHeader overflowLabel="More views" className={form === "page" ? undefined : "border-b-0 bg-transparent pl-0 pr-0"}>
+    <ResponsiveTabHeader
+      overflowLabel="More views"
+      // In the panel and the sheet the controls ride in the tab strip, so tabs and controls that don't fit share its one
+      // overflow menu; the strip is flat, with no fill of its own behind the overflow button.
+      actions={form === "page" ? undefined : controls}
+      className={form === "page" ? undefined : "border-b-0 bg-transparent pl-0 pr-0 [&_.sticky]:bg-transparent"}
+    >
       <ResponsiveTab active={tab === "waiting"} onClick={() => onTab("waiting")}>
         Inbox
       </ResponsiveTab>
@@ -332,7 +338,7 @@ export function InboxView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <InboxTopBar tabs={tabs} controls={controls} onOpenPage={onOpenPage} onClose={onClose} />
+      <InboxTopBar tabs={tabs} onOpenPage={onOpenPage} onClose={onClose} />
       {scroller}
     </div>
   );

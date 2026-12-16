@@ -5,7 +5,7 @@ import type { ShareRequestView } from "@/components/sharing/share-types";
 import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import type { HistoryRow, WaitingRow } from "@/lib/inbox/inbox-model";
-import type { InboxItem } from "./InboxParts";
+import type { InboxAvatar, InboxItem } from "./InboxParts";
 
 /**
  * Everything the Inbox lists, as one row shape (`InboxItem`), so every kind is the same flat row, mixed by time (the
@@ -47,17 +47,45 @@ export function entryNeedsYou(row: WaitingRow): boolean {
   return status === "pending" && !row.isInfo && !row.forOthers;
 }
 
-export function itemFromEntry(row: WaitingRow, now: number): InboxListItem {
+/** Who an inbox entry is from, as the app draws them: an agent by its id (its own picture or generated face). */
+export type AvatarOf = (agentId: string | null | undefined) => InboxAvatar | undefined;
+
+/**
+ * What an update says happened, in its row's word slot: from the entry's own kind and source. The runtime gives an
+ * entry no finer kind than these (question, approval, notice, info, reply), so a job's or a flow's says so.
+ */
+export function updateWord(raw: unknown): string {
+  const r = (raw && typeof raw === "object" ? raw : {}) as { tags?: unknown; source?: { kind?: unknown }; urgency?: unknown };
+  const tags = Array.isArray(r.tags) ? r.tags.filter((t): t is string => typeof t === "string") : [];
+  const kind = tags.find((t) => t.startsWith("kind:"))?.slice("kind:".length);
+  if (kind === "reply") return "Reply";
+  if (r.urgency === "urgent" || r.urgency === "critical") return "Alert";
+  if (r.source?.kind === "job") return "Job";
+  if (r.source?.kind === "flow") return "Flow";
+  if (r.source?.kind === "cron") return "Scheduled";
+  return kind === "notice" ? "Notice" : "Update";
+}
+
+export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf): InboxListItem {
   const vault = vaultRequestIdOf(row.raw) !== null;
   const atMs = row.timeMs ?? row.updatedMs ?? row.createdMs ?? now;
   const needsYou = entryNeedsYou(row);
-  // The entry's one state word (Replied, Updated, Answering, No reply yet, Info) when it has one; else its kind.
-  const word = row.state && row.state !== "waiting" ? row.stateLabel : needsYou ? (vault ? "Vault" : "Question") : "Update";
+  // An ask's one state word (Replied, Updated, Answering, No reply yet) when it has one, else its kind; an update says
+  // what happened.
+  const word = !needsYou
+    ? updateWord(row.raw)
+    : row.state && row.state !== "waiting" && row.state !== "info"
+      ? row.stateLabel
+      : vault
+        ? "Vault"
+        : "Question";
+  const avatar = avatarOf?.(row.agent.agentId);
   return {
     id: `entry:${row.id}`,
     kind: vault ? "vault" : "question",
     kindWord: word,
-    from: row.agent.name || "Agent",
+    from: avatar?.name || row.agent.name || "Agent",
+    ...(avatar ? { avatar } : {}),
     project: row.project,
     title: row.subject,
     preview: row.tagline,
@@ -68,13 +96,15 @@ export function itemFromEntry(row: WaitingRow, now: number): InboxListItem {
   };
 }
 
-export function itemFromHistory(row: HistoryRow, now: number): InboxListItem {
+export function itemFromHistory(row: HistoryRow, now: number, avatarOf?: AvatarOf): InboxListItem {
   const atMs = row.settledMs ?? now;
+  const avatar = avatarOf?.(row.agent.agentId);
   return {
+    ...(avatar ? { avatar } : {}),
     id: `entry:${row.id}`,
     kind: "question",
     kindWord: row.outcomeLabel,
-    from: row.agent.name || "Agent",
+    from: avatar?.name || row.agent.name || "Agent",
     project: row.project,
     title: row.subject,
     preview: row.outcomeSummary,
@@ -99,8 +129,10 @@ export function itemFromApproval(
   expired: boolean,
   agentNameOf: (id: string | null | undefined) => string | undefined,
   now: number,
+  avatarOf?: AvatarOf,
 ): InboxListItem {
   const request = approval.request;
+  const avatar = avatarOf?.(request.agentId);
   const name = agentNameOf(request.agentId);
   const command = (request.commandPreview?.trim() || request.command.trim()).split("\n")[0] ?? "";
   const takeOn = request.openCommand === true;
@@ -109,6 +141,7 @@ export function itemFromApproval(
     kind: takeOn ? "takeon" : "command",
     ...(expired ? { kindWord: "Expired" } : {}),
     from: name || "Agent",
+    ...(avatar ? { avatar } : {}),
     project: "",
     title: approvalTitle(request, name),
     preview: command,
@@ -124,6 +157,8 @@ export function itemFromShareRequest(request: ShareRequestView, now: number): In
     id: `share:${request.requestId}`,
     kind: "share",
     from: request.displayName || "Someone",
+    // A person from outside: their own picture if they gave one, else the anonymous person, never a made-up face.
+    avatar: { name: request.displayName, person: true },
     project: request.installation || "",
     title: `Asks to join the chat “${request.shareName}”`,
     preview: request.host ? `From ${request.host}` : "",
@@ -137,14 +172,16 @@ export function itemFromMail(
   message: MailboxAlert,
   agentNameOf: (id: string | null | undefined) => string | undefined,
   now: number,
+  /** The job's own title and its project's name, when known: the row is named for the job (with the jobs' briefcase). */
+  job: { jobTitle?: string; projectName?: string } = {},
 ): InboxListItem {
   const atMs = Date.parse(message.sentAt);
   const negative = isNegativeMailboxAlert(message);
   return {
     id: `mail:${message.id}`,
     kind: negative ? "job" : "finished",
-    from: agentNameOf(message.fromAgentId) || "Job",
-    project: "",
+    from: job.jobTitle || agentNameOf(message.fromAgentId) || "Job",
+    project: job.projectName ?? "",
     title: message.subject?.trim() || "Job update",
     preview: message.bodyPreview,
     ago: minutesAgo(Number.isFinite(atMs) ? atMs : now, now),
@@ -158,12 +195,15 @@ export function itemFromReplyAlert(
   alert: ReplyAlert,
   agentNameOf: (id: string | null | undefined) => string | undefined,
   now: number,
+  avatarOf?: AvatarOf,
 ): InboxListItem {
   const sender = agentNameOf(alert.agentId) ?? "Agent";
+  const avatar = avatarOf?.(alert.agentId);
   return {
     id: `reply:${alert.chatId}`,
     kind: "reply",
     from: sender,
+    ...(avatar ? { avatar } : {}),
     project: "",
     title: `${sender} replied`,
     preview: "",

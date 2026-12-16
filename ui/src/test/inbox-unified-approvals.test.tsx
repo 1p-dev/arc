@@ -157,6 +157,16 @@ describe("Inbox command approvals", () => {
     expect(listed.closest("[data-inbox-row]")?.getAttribute("data-inbox-row")).toBe("approval:approval-1");
   });
 
+  it("names a known agent by its own name and draws its face, never its raw id", () => {
+    renderInboxApp();
+    openPanel();
+    const listed = row("approval:approval-1") as HTMLElement;
+    expect(within(listed).getByText("Nova")).toBeInTheDocument();
+    expect(within(listed).queryByText("nova")).toBeNull();
+    // The app's own face for the agent (its picture, or the face this instance generates), not a letter.
+    expect(listed.querySelector("img")?.getAttribute("src")).toBeTruthy();
+  });
+
   it("opens with the card's question, command and answers; Once answers allow-once", async () => {
     openApproval();
     const detail = document.querySelector<HTMLElement>('[data-inbox-approval="approval-1"]')!;
