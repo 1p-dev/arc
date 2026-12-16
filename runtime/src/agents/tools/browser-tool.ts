@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
-import type { CdpRelayEndpoint } from "../../browser/cdp-relay/endpoint.js";
+import { CDP_RELAY_DETACH_TIMEOUT_MS, type CdpRelayEndpoint } from "../../browser/cdp-relay/endpoint.js";
 import { runWithReattach } from "../../browser/cdp-relay/reattach.js";
 import {
   ensureCdpRelayEndpointForNode,
@@ -570,6 +570,10 @@ async function callBrowserProxy(params: {
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
       ? Math.max(1, Math.floor(params.timeoutMs))
       : DEFAULT_BROWSER_PROXY_TIMEOUT_MS;
+  // Give the gateway's node.invoke registry a matching budget above proxyTimeoutMs
+  // so it does not fall back to its 30s default and cut off slower routes (navigate,
+  // screenshot, heavy snapshots) before the extension can return its own answer.
+  const nodeInvokeTimeoutMs = proxyTimeoutMs + Math.floor(BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS / 2);
   const gatewayTimeoutMs = proxyTimeoutMs + BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS;
   const invoke = () =>
     browserToolDeps.callGatewayTool<{ payloadJSON?: string; payload?: string }>(
@@ -587,6 +591,7 @@ async function callBrowserProxy(params: {
           profile: params.profile,
           ...(params.chat ? { chat: params.chat } : {}),
         },
+        timeoutMs: nodeInvokeTimeoutMs,
         idempotencyKey: crypto.randomUUID(),
       },
     );
@@ -1374,11 +1379,31 @@ export function createBrowserTool(opts?: {
 
       // Letting go is not stopping: a person's browser keeps running, and what
       // ends is our attachment to it, banner and all. Whoever asks for a stop
-      // on that node means this whether or not they passed relay.
-      if (nodeTarget && action === "stop" && getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+      // on that node means this whether or not they passed relay, and even
+      // when only browser.proxy has been used (so POST /stop is never sent to
+      // the extension and cannot escalate into opening a new CDP relay).
+      if (nodeTarget && action === "stop" && (getCdpRelayEndpointForNode(nodeTarget.nodeId) || nodeTarget.personal)) {
         clearRelaySnapshotRefs(nodeTarget.nodeId);
-        await stopCdpRelayEndpointForNode(nodeTarget.nodeId, "the chat finished with this browser");
-        return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
+        if (getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+          await stopCdpRelayEndpointForNode(nodeTarget.nodeId, "the chat finished with this browser");
+          return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
+        }
+        const invoke = createBrowserNodeInvoke(nodeTarget.nodeId);
+        const detached = await invoke({
+          command: NODE_BROWSER_CDP_COMMAND,
+          params: { action: "detach" },
+          timeoutMs: CDP_RELAY_DETACH_TIMEOUT_MS,
+          idempotencyKey: crypto.randomUUID(),
+        });
+        if (detached.ok) {
+          return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
+        }
+        return jsonResult({
+          ok: true,
+          nodeId: nodeTarget.nodeId,
+          detached: false,
+          ...(detached.error?.message ? { note: detached.error.message } : {}),
+        });
       }
 
       const namedTabId = sidekickTabIdOf(typeof params.targetId === "string" ? params.targetId.trim() : undefined);
@@ -1640,6 +1665,7 @@ export function createBrowserTool(opts?: {
               method: "POST",
               path: "/stop",
               profile,
+              holdToProxy: true,
             });
             return jsonResult(
               await proxyRequest({
