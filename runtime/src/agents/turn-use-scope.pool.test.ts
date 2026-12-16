@@ -1,10 +1,11 @@
 /**
  * The pool a run resolved rides its turn context, as the turn's flags do: held by the scope, kept by a nested scope,
- * kept when a call passes a context, and re-entered inside a lane's task, so a side call made in a busy lane is paid
+ * kept when a call passes a context, held with the run's origin and re-entered inside a lane's task, so a side call made in a busy lane is paid
  * from the chat's own pool. Every case for a named pool (`g1`) and for Default Pool.
  */
 import { describe, expect, it } from "vitest";
 import { enqueueCommandInLane } from "../process/command-queue.js";
+import { holdRunTurnOrigin, readHeldRunTurnUseContext } from "./turn-origin.js";
 import { effectiveTurnUseContext, OUTSIDE_ANY_TURN, runInTurnUseScope, runOutsideAnyTurn } from "./turn-use-scope.js";
 
 const INSIDE = { unattended: false, outside: false };
@@ -53,15 +54,20 @@ describe.each(["g1", "default"])("the turn's pool (%s)", (poolId) => {
     });
   });
 
-  it("survives a busy lane: captured at the call, entered inside the lane's task", async () => {
+  it("survives a busy lane: held with the run's origin, read back by run id inside the lane's task", async () => {
     const lane = `pool-lane-${poolId}-${Date.now()}`;
+    const runId = `pool-run-${poolId}-${Date.now()}`;
+    // The run holds its context (as run.ts does with its origin); a task drained later by a lane reads it back by run id
+    // and enters it, so nothing the caller set before enqueueing is relied on.
+    const releaseHold = holdRunTurnOrigin(runId, { origin: "operator", passedOn: false }, "agent:main:main", {
+      ...INSIDE,
+      poolId,
+    });
     let release: () => void = () => undefined;
     const busy = enqueueCommandInLane(lane, () => new Promise<void>((resolve) => (release = resolve)));
-    // The caller's context, read at the call (as run.ts and compact.ts do), then entered inside the task itself.
-    const captured = { ...INSIDE, poolId };
     let seen: string | undefined = "unset";
     const queued = enqueueCommandInLane(lane, () =>
-      runInTurnUseScope(captured, async () => {
+      runInTurnUseScope(readHeldRunTurnUseContext(runId) ?? INSIDE, async () => {
         await Promise.resolve();
         seen = effectiveTurnUseContext(undefined).poolId;
       }),
@@ -69,6 +75,7 @@ describe.each(["g1", "default"])("the turn's pool (%s)", (poolId) => {
     release();
     await busy;
     await queued;
+    releaseHold();
     expect(seen).toBe(poolId);
   });
 });
