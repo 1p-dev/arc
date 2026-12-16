@@ -1,7 +1,7 @@
 /**
  * The operator's message queued while a reply runs (`chat.queue.enqueue`, the server-held composer queue) carries the
  * provenance `chat.send` gives the same message steered live (`auto-reply/reply/steer-origin.ts`), stamped here from
- * the connection's owner authority, so it joins the running reply again (T-1216: after #1379 every such steer was
+ * the connection's owner authority, so it joins the running reply again (after #1379 every such steer was
  * refused `origin_mismatch`). Anyone else's row is stored exactly as before, and nothing the client sends can stamp it.
  */
 import { DatabaseSync } from "node:sqlite";

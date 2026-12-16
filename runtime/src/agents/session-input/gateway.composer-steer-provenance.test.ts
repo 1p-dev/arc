@@ -1,5 +1,5 @@
 /**
- * T-1216, end to end below the door: a composer row the operator queued while a reply runs (`chat.queue.enqueue`
+ * End to end below the door: a composer row the operator queued while a reply runs (`chat.queue.enqueue`
  * stamps `steerProvenance` from the connection, see `chat-queue.steer-provenance.test.ts`) joins that running reply,
  * through the real queue store, the gateway drain, the real steer (`agents/steering.ts`) and the real run gate
  * (`pi-embedded-runner/runs.ts`, `origin_mismatch`), as `chat.send`'s live steer does. A row with no stamp (an app's,
@@ -193,7 +193,7 @@ afterEach(() => {
   fs.rmSync(fixture.dir, { recursive: true, force: true });
 });
 
-describe("a composer row the operator queued joins their running reply (T-1216)", () => {
+describe("a composer row the operator queued joins their running reply", () => {
   it("operator queued text steers into the running inside turn, with chat.send's operator provenance", async () => {
     const steered = startOperatorRun();
     const { service, dispatched, logger } = startGateway();
@@ -274,7 +274,7 @@ describe("a composer row the operator queued joins their running reply (T-1216)"
   });
 });
 
-describe("the stamp is read by the steer only: the row's own turn is unchanged (T-1216)", () => {
+describe("the stamp is read by the steer only: the row's own turn is unchanged", () => {
   it("an operator queued row with no run to join is dispatched exactly as an unstamped row: no declared provenance, same lane", async () => {
     const { service, dispatched } = startGateway();
     enqueueComposer(service, {
