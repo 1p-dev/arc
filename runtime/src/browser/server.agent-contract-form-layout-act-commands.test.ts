@@ -335,6 +335,23 @@ describe("browser control server", () => {
     });
     expect(uploadWithElement).toEqual({ ok: true });
 
+    const uploadInFrame = await postJson(`${base}/hooks/file-chooser`, {
+      paths: ["d.txt"],
+      element: "#myfile",
+      frame: "#iframeResult",
+    });
+    expect(uploadInFrame).toEqual({ ok: true });
+    expect(pwMocks.setInputFilesViaPlaywright).toHaveBeenLastCalledWith(
+      expect.objectContaining({ element: "#myfile", frame: "#iframeResult" }),
+    );
+    pwMocks.setInputFilesViaPlaywright.mockClear();
+    const frameAlone = await postJson<{ error?: string }>(`${base}/hooks/file-chooser`, {
+      paths: ["d.txt"],
+      frame: "#iframeResult",
+    });
+    expect(frameAlone.error).toBe("frame needs element: the file input to find inside that frame");
+    expect(pwMocks.setInputFilesViaPlaywright).not.toHaveBeenCalled();
+
     const dialog = await postJson(`${base}/hooks/dialog`, {
       accept: true,
       timeoutMs: 5678,
