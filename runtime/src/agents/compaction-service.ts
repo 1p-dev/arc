@@ -28,6 +28,7 @@ import {
 import { notifyNativeExecRepoCompaction } from "./exec-repo-nudge-state.js";
 import { armPostCompactionHold } from "./pins/post-compaction-hold.js";
 import { forgetRepoRulesTold } from "./repo-rules/told.js";
+import { forgetInboxWritingGate } from "./tools/operator/inbox-writing-gate.js";
 
 /**
  * The one owner of a compaction episode.
@@ -265,6 +266,7 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
   if (params.state === "completed") {
     void forgetHydratedRecord(params.sessionKey);
     forgetRepoRulesTold(params.sessionKey);
+    forgetInboxWritingGate(params.sessionKey);
     notifyNativeExecRepoCompaction(params.sessionKey);
     void armPostCompactionHold({ sessionKey: params.sessionKey, operationId: params.operationId }).catch(
       () => undefined,

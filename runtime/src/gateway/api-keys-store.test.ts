@@ -9,6 +9,8 @@ import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "../player-one-
 import {
   API_KEY_TOKEN_PREFIX,
   HISTORY_READ_SERVICE_KEY_NAME,
+  MAX_API_KEY_ALLOWED_MODELS,
+  countLiveApiKeysByPool,
   createApiKey,
   describeApiKeyScopeProblem,
   ensureHistoryReadServiceApiKey,
@@ -22,6 +24,7 @@ import {
   revokeApiKey,
   setApiKeyOwner,
   touchApiKeyUsage,
+  updateApiKeyBinding,
 } from "./api-keys-store.js";
 
 let directory = "";
@@ -500,5 +503,134 @@ describe("setApiKeyOwner", () => {
       .run(seat.record.id, now, now + 60_000);
     expect(setApiKeyOwner(seat.record.id, true)).toEqual({ ok: false, reason: "seat_key" });
     expect(storedRecord(seat.record.id)?.scopes).toEqual(["completions"]);
+  });
+});
+
+describe("poolId and allowedModels bindings", () => {
+  it("defaults to null, persists normalized bindings on create, and preserves them on reissue", () => {
+    const plain = createApiKey({ name: "plain" });
+    expect(plain.record.poolId).toBeNull();
+    expect(plain.record.allowedModels).toBeNull();
+
+    const bound = createApiKey({
+      name: "indexer",
+      poolId: "  1P-Only  ",
+      allowedModels: [" anthropic/claude-haiku-4-5 ", "openai/gpt-5-mini", "anthropic/claude-haiku-4-5"],
+    });
+    expect(bound.record.poolId).toBe("1p-only");
+    expect(bound.record.allowedModels).toEqual(["anthropic/claude-haiku-4-5", "openai/gpt-5-mini"]);
+    expect(resolveApiKeyByToken(bound.token)).toMatchObject({
+      id: bound.record.id,
+      poolId: "1p-only",
+      allowedModels: ["anthropic/claude-haiku-4-5", "openai/gpt-5-mini"],
+    });
+
+    const reissued = reissueApiKey(bound.record.id);
+    expect(reissued?.record.poolId).toBe("1p-only");
+    expect(reissued?.record.allowedModels).toEqual(["anthropic/claude-haiku-4-5", "openai/gpt-5-mini"]);
+  });
+
+  it("rejects invalid poolId, invalid or empty allowedModels, and non-completions or seat keys on create", () => {
+    expect(() => createApiKey({ name: "x", poolId: "bad pool!" })).toThrow(/poolId/);
+    expect(() => createApiKey({ name: "x", allowedModels: [] })).toThrow(/allowedModels/);
+    expect(() => createApiKey({ name: "x", allowedModels: ["claude-haiku-4-5"] })).toThrow(/invalid model id/);
+    const tooMany = Array.from({ length: MAX_API_KEY_ALLOWED_MODELS + 1 }, (_, i) => `openai/model-${i}`);
+    expect(() => createApiKey({ name: "x", allowedModels: tooMany })).toThrow(/at most/);
+    expect(() => createApiKey({ name: "mcp", scopes: ["mcp.read"], contactId: "c_1", poolId: "1p-only" })).toThrow(
+      /plain completions keys/,
+    );
+    expect(() => createApiKey({ name: "hist", scopes: ["history.read"], allowedModels: ["openai/gpt-5"] })).toThrow(
+      /plain completions keys/,
+    );
+    expect(() => createApiKey({ name: "seat", scopes: ["completions"], hash: "seat", poolId: "1p-only" })).toThrow(
+      /plain completions keys/,
+    );
+  });
+
+  it("updates and clears poolId and allowedModels on live completions keys and refuses other key kinds", () => {
+    const created = createApiKey({ name: "service" });
+    const first = updateApiKeyBinding(created.record.id, {
+      poolId: "g1",
+      allowedModels: ["anthropic/claude-sonnet-4-6"],
+    });
+    expect(first).toEqual({
+      ok: true,
+      record: expect.objectContaining({
+        id: created.record.id,
+        poolId: "g1",
+        allowedModels: ["anthropic/claude-sonnet-4-6"],
+      }),
+    });
+
+    // Updating only allowedModels preserves poolId.
+    const second = updateApiKeyBinding(created.record.id, { allowedModels: null });
+    expect(second).toEqual({
+      ok: true,
+      record: expect.objectContaining({ id: created.record.id, poolId: "g1", allowedModels: null }),
+    });
+
+    // Clearing poolId preserves allowedModels (null).
+    const third = updateApiKeyBinding(created.record.id, { poolId: null });
+    expect(third).toEqual({
+      ok: true,
+      record: expect.objectContaining({ id: created.record.id, poolId: null, allowedModels: null }),
+    });
+
+    expect(updateApiKeyBinding("ak_missing", { poolId: "g1" })).toEqual({ ok: false, reason: "not_live" });
+    revokeApiKey(created.record.id);
+    expect(updateApiKeyBinding(created.record.id, { poolId: "g1" })).toEqual({ ok: false, reason: "not_live" });
+
+    const expired = createApiKey({ name: "exp", expiresAt: Date.now() + 1_000 });
+    expect(updateApiKeyBinding(expired.record.id, { poolId: "g1" }, Date.now() + 2_000)).toEqual({
+      ok: false,
+      reason: "not_live",
+    });
+
+    const mcp = createApiKey({ name: "mcp", scopes: ["mcp.read"], contactId: "c_1" });
+    expect(updateApiKeyBinding(mcp.record.id, { poolId: "g1" })).toEqual({
+      ok: false,
+      reason: "not_completions_key",
+    });
+
+    const service = createApiKey({ name: "reader", scopes: ["history.read"] });
+    expect(updateApiKeyBinding(service.record.id, { poolId: "g1" })).toEqual({
+      ok: false,
+      reason: "not_completions_key",
+    });
+
+    const seat = createApiKey({ name: "seat", scopes: ["completions"], hash: "seat" });
+    const now = Date.now();
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO seat_keys (key_id, claim_id, resource, session_key, agent_id, project_id, vault_item_id, created_at, expires_at)
+         VALUES (?, 'claim-bind', 'harness:claude', 'agent:claude:acp:bind', 'claude', 'proj-1', 'vault-1', ?, ?)`,
+      )
+      .run(seat.record.id, now, now + 60_000);
+    expect(updateApiKeyBinding(seat.record.id, { poolId: "g1" })).toEqual({ ok: false, reason: "seat_key" });
+  });
+
+  it("fails closed when stored allowed_models_json is non-array JSON", () => {
+    const { record, token } = createApiKey({ name: "corrupt" });
+    getPlayerOneDb()
+      .prepare("UPDATE api_keys SET allowed_models_json = ? WHERE id = ?")
+      .run(JSON.stringify({ model: "openai/gpt-5" }), record.id);
+    expect(resolveApiKeyByToken(token)?.allowedModels).toEqual([]);
+    expect(resolveLiveApiKeyById(record.id)?.allowedModels).toEqual([]);
+  });
+
+  it("counts only live non-seat keys bound to each pool", () => {
+    const now = Date.now();
+    createApiKey({ name: "unbound" });
+    createApiKey({ name: "p1-a", poolId: "1p-only" });
+    createApiKey({ name: "p1-b", poolId: "1p-only" });
+    createApiKey({ name: "g1-a", poolId: "g1" });
+    const revoked = createApiKey({ name: "rev", poolId: "1p-only" });
+    revokeApiKey(revoked.record.id);
+    createApiKey({ name: "exp", poolId: "g1", expiresAt: now - 10 });
+
+    const counts = countLiveApiKeysByPool(now);
+    expect(counts.get("1p-only")).toBe(2);
+    expect(counts.get("g1")).toBe(1);
+    expect(counts.size).toBe(2);
   });
 });

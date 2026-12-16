@@ -204,4 +204,51 @@ describe("Engram directory mutation policy", () => {
       }
     }
   });
+
+  it("allows setting aside an admitted inbox note into held-back/ and blocks every other mutation there", () => {
+    const target: NativeEngramActiveTarget = {
+      ...activeTarget(),
+      pendingSnapshot: ["inbox:unsafe.md"],
+    };
+
+    expectAllowed(target, { kind: "create-directory", path: "held-back" });
+    expect(() =>
+      assertEngramMutationAllowed(target, {
+        kind: "move",
+        path: "memory/inbox/unsafe.md",
+        destinationPath: "held-back/unsafe.md",
+      }),
+    ).not.toThrow();
+
+    // Unadmitted inbox files, case variants, nested paths, moves out, and destructive ops are denied.
+    for (const request of [
+      { kind: "delete-directory", path: "held-back" },
+      { kind: "create-directory", path: "held-back/nested" },
+      { kind: "create-directory", path: "Held-Back" },
+      { kind: "write", path: "held-back/unsafe.md" },
+      { kind: "edit", path: "held-back/unsafe.md" },
+      { kind: "delete", path: "held-back/unsafe.md" },
+      { kind: "move", path: "memory/inbox/other.md", destinationPath: "held-back/other.md" },
+      { kind: "move", path: "memory/concepts/note.md", destinationPath: "held-back/note.md" },
+      { kind: "move", path: "memory/inbox/unsafe.md", destinationPath: "Held-Back/unsafe.md" },
+      { kind: "move", path: "memory/inbox/unsafe.md", destinationPath: "held-back/sub/unsafe.md" },
+      { kind: "move", path: "held-back/unsafe.md", destinationPath: "memory/concepts/unsafe.md" },
+    ] satisfies EngramMutationRequest[]) {
+      expect(() => assertEngramMutationAllowed(target, request)).toThrow("engram_mutation_outside_sleep_policy");
+    }
+
+    // Legacy spaces (indexedRoot=".") index the Space root, so held-back/ would still
+    // be Fold-indexed: deny creating it, moving into it, and mutating inside it.
+    const legacyTarget: NativeEngramActiveTarget = {
+      ...activeTarget({ layout: "legacy", indexedRoot: "." }),
+      pendingSnapshot: ["inbox:unsafe.md"],
+    };
+    for (const request of [
+      { kind: "create-directory", path: "held-back" },
+      { kind: "move", path: "inbox/unsafe.md", destinationPath: "held-back/unsafe.md" },
+      { kind: "delete", path: "held-back/unsafe.md" },
+    ] satisfies EngramMutationRequest[]) {
+      expect(() => assertEngramMutationAllowed(legacyTarget, request)).toThrow("engram_mutation_outside_sleep_policy");
+    }
+  });
 });

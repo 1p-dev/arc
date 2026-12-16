@@ -930,4 +930,71 @@ describe("gateway Engram runtime adapter", () => {
     expect(transport.waitForRun).toHaveBeenCalledOnce();
     expect(transport.waitForRun).toHaveBeenCalledWith({ runId: "agent-run-7", timeoutMs: 30_000 });
   });
+
+  it("nudges completion with an admitted engram-completion-nudge system notice on the engram lane", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const admission = {};
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+    });
+
+    await expect(
+      adapter.nudgeCompletion!({
+        slug: "div-ops",
+        sessionKey: "agent:engram:sleep:div-ops:run-1",
+        idempotencyKey: "engram-completion-nudge:run-1",
+        admission,
+      }),
+    ).resolves.toEqual({ agentRunId: "agent-run-1" });
+    expect(transport.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lane: "engram",
+        sessionKey: "agent:engram:sleep:div-ops:run-1",
+        idempotencyKey: "engram-completion-nudge:run-1",
+        engramAdmission: admission,
+        inputSystemEntry: expect.objectContaining({
+          type: "system-notice",
+          data: { kind: "engram-completion-nudge" },
+          text: expect.stringContaining("memory_system_sleep_complete"),
+        }),
+      }),
+    );
+  });
+
+  it("refuses setAsideInboxItem on a legacy Space whose indexedRoot is '.'", async () => {
+    const snapshot: MemorySpaceSnapshot = {
+      ...memorySnapshot(),
+      layout: "legacy",
+      indexedRoot: ".",
+      pending: {
+        hasWork: true,
+        inboxPath: "inbox",
+        inboxFiles: 1,
+        inboxEntries: [{ name: "unsafe.md", sizeBytes: 12 }],
+        organizeOnce: [],
+        pendingKeys: ["inbox:unsafe.md"],
+      },
+    };
+    const harness = providerHarness(snapshot);
+    const move = vi.fn();
+    harness.provider.files = { move } as unknown as MemorySpaceProvider["files"];
+    const transport = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+    });
+    const binding = await adapter.resolveTargetBinding(snapshot.slug);
+
+    await expect(
+      adapter.setAsideInboxItem!({
+        slug: snapshot.slug,
+        targetBinding: binding,
+        inboxFileName: "unsafe.md",
+      }),
+    ).rejects.toThrow("engram_held_back_requires_unindexed_root");
+    expect(move).not.toHaveBeenCalled();
+  });
 });

@@ -13,7 +13,7 @@
  * when a ranked search runs). Parameter validation is here and pure.
  */
 
-import type { HelperAttempt, HelperChoice } from "../agents/routing/helper-model.js";
+import type { HelperAttempt, HelperChoice, HelperKind, HelperStep } from "../agents/routing/helper-model.js";
 import { fromFoldPath } from "../canon/paths.js";
 import { labelledName } from "../memory-space-registry/space-label.js";
 import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
@@ -234,8 +234,11 @@ export type RankerRun =
       scores: ReadonlyMap<string, number>;
       /** The model that answered, as the ranker names it (`jev-1.13.0`). */
       model: string;
-      /** The chat ranker's answering entry, which is a later one in the chain
-       *  when earlier entries failed. */
+      /** The ranker route that actually answered, when failover moved from judgement to chat. */
+      kind?: HelperKind;
+      /** Which step of the model choice answered, when failover moved down the ladder. */
+      step?: HelperStep;
+      /** The answering provider, when failover moved to another provider or chat chain entry. */
       provider?: string;
       level?: string;
       latencyMs: number;
@@ -252,6 +255,8 @@ export type IndexedWorkspace = { root?: string; header: readonly string[] };
 
 export type RankedSearchDeps = {
   chooseRanker: () => HelperChoice | null;
+  /** Chat fallback (fast pick, else session model) when an automatic decision-model pick fails at runtime. */
+  chooseChatFallback?: () => HelperChoice | null;
   /**
    * Why `chooseRanker` found no ranker, when it knows more than "nothing is
    * connected": an operator's tools invoke on an account whose terms rule out
@@ -770,12 +775,15 @@ async function finishRankedSearch(input: {
 }): Promise<string> {
   const { ctx, params, deps, fan, sent, overBudget, unjudgeable, notSearched, choice, run, lead, explain } = input;
   const keyed = assignCandidateKeys(sent);
+  const activeKind = run.kind ?? choice.kind;
   // The chat ranker lists only what reaches its floor; what it leaves out is
   // below the floor, not unanswered, and `{}` is its answer that nothing is.
-  const omittedBelow = choice.kind === "chat" ? CHAT_RANKER_FLOOR : undefined;
+  const omittedBelow = activeKind === "chat" ? CHAT_RANKER_FLOOR : undefined;
   const { ranked, unanswered, belowFloor, invented } = joinRankerScores(keyed, run.scores, omittedBelow);
   const ranker = {
     ...choice,
+    kind: activeKind,
+    ...(run.step ? { step: run.step } : {}),
     model: run.model,
     ...(run.provider ? { provider: run.provider, level: run.level } : {}),
   };
@@ -802,7 +810,7 @@ async function finishRankedSearch(input: {
 
   // Nothing over the lower threshold: the best few above the floor, said to
   // be below it, rather than nothing (#855).
-  const thresholds = RANKER_THRESHOLDS[choice.kind];
+  const thresholds = RANKER_THRESHOLDS[activeKind];
   // An exact-phrase match the chat ranker left out is shown all the same,
   // unscored, after the scored exact matches (#855).
   const unscoredExact: RankedCandidate[] =

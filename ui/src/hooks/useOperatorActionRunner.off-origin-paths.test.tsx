@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it } from "vitest";
-import { runnableAction, safeAppPath } from "./useOperatorActionRunner";
+import { safeAppPath } from "@/lib/safe-app-path";
+import { runnableAction } from "./useOperatorActionRunner";
 
 /*
  * Found in review (16 Dec 2026): with the real BrowserRouter (react-router 6.30.1), "/\evil.example/x",

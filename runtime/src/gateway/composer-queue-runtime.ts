@@ -2,6 +2,7 @@ import { hasComposerQueueItemsOrPaused, readComposerQueueSnapshot } from "../age
 import type {
   ComposerQueueItemKind,
   ComposerQueuePauseReason,
+  ComposerRowAuthor,
   ComposerRowEditor,
   DeliverSessionInputParams,
   QueueSnapshot,
@@ -37,6 +38,7 @@ export type GatewayComposerQueueService = {
     idempotencyKey: string;
     patch: Record<string, unknown>;
     unsetFields?: readonly string[];
+    author: ComposerRowAuthor;
   }): {
     status: "queued" | "merged" | "removed" | "noop" | "duplicate" | "processed" | "dropped";
     deliveryId?: string;
@@ -57,7 +59,7 @@ export type GatewayComposerQueueService = {
         reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
         queue: QueueSnapshot;
       };
-  removeComposerItem(params: { sessionKey: string; idempotencyKey: string }): Promise<
+  removeComposerItem(params: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }): Promise<
     | {
         cancelled: true;
         deliveryId: string;
@@ -68,17 +70,22 @@ export type GatewayComposerQueueService = {
     | {
         cancelled: false;
         deliveryId?: string;
-        reason: "read" | "stopping" | "started" | "processed" | "dropped" | "missing";
+        reason: "read" | "stopping" | "started" | "processed" | "dropped" | "missing" | "not_author";
         queue: QueueSnapshot;
       }
   >;
-  clearComposerQueue(params: { sessionKey: string }): { removedCount: number; queue: QueueSnapshot };
+  clearComposerQueue(params: { sessionKey: string; editor: ComposerRowEditor }): {
+    removedCount: number;
+    /** Waiting rows left because they are someone else's: above zero, the clear was partial. */
+    keptNotAuthorCount: number;
+    queue: QueueSnapshot;
+  };
   pauseComposerQueue(params: { sessionKey: string; pauseReason?: ComposerQueuePauseReason; revertUnread?: boolean }): {
     ok: true;
     queue: QueueSnapshot;
   };
   resumeComposerQueue(params: { sessionKey: string }): { ok: true; queue: QueueSnapshot };
-  reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[] }): {
+  reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[]; editor: ComposerRowEditor }): {
     ok: true;
     queue: QueueSnapshot;
   };

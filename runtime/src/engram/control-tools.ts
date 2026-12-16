@@ -89,6 +89,26 @@ export function createEngramSleepCompleteTool(
           description:
             "When cleanup instructions were injected, report true only if cleanup finished safely; report false if it remains partial or blocked.",
         },
+        held_back: {
+          type: "array",
+          description:
+            "Admitted inbox notes moved out of the inbox into held-back/<filename> because they are unsafe to index (for example, vulnerability reproduction details or secrets). Sleep continues for the rest of the Memory Space.",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["path", "reason"],
+            properties: {
+              path: {
+                type: "string",
+                description: "Target-relative path under held-back/, for example held-back/security-review.md.",
+              },
+              reason: {
+                type: "string",
+                description: "Concise plain-language reason the note was held back.",
+              },
+            },
+          },
+        },
         error: {
           type: "string",
           description:
@@ -143,6 +163,7 @@ export function createEngramSleepCompleteTool(
             ? params.failure
             : undefined;
         const cleanupCompleted = typeof params.cleanup_completed === "boolean" ? params.cleanup_completed : undefined;
+        const heldBack = Array.isArray(params.held_back) ? params.held_back : undefined;
         const completion = await (dependencies.getCoordinator ?? getEngramCoordinator)().completeSleep({
           caller: {
             agentId: context.agentId,
@@ -151,6 +172,7 @@ export function createEngramSleepCompleteTool(
           toolCallId,
           ...(summary ? { summary } : {}),
           ...(cleanupCompleted !== undefined ? { cleanupCompleted } : {}),
+          ...(heldBack !== undefined ? { heldBack } : {}),
           ...(failure ? { failure } : {}),
           ...(error ? { error } : {}),
         });
