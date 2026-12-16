@@ -16,7 +16,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isAgentJailed } from "../../runtime/src/agents/policy/local-resource-principal.js";
 import {
@@ -67,16 +66,11 @@ describe("isActiveSandboxMode", () => {
     }
   });
 
-  it("treats a mode-less block as active, as legacy configs meant it to be", () => {
-    expect(isActiveSandboxMode({})).toBe(true);
-    expect(isActiveSandboxMode({ mode: undefined })).toBe(true);
-    expect(isActiveSandboxMode({ mode: null })).toBe(true);
-    // An array is `typeof "object"` with no `mode`, so it lands in the same
-    // branch and counts as sandboxed. Recorded rather than "fixed": the config
-    // schema rejects `sandbox: []` long before this predicate sees it, and of
-    // the two ways to be wrong about a malformed block, treating it as jailed
-    // is the one that does not un-jail an agent.
-    expect(isActiveSandboxMode([])).toBe(true);
+  it("treats a mode-less block as NOT sandboxed, matching the runtime", () => {
+    expect(isActiveSandboxMode({})).toBe(false);
+    expect(isActiveSandboxMode({ mode: undefined })).toBe(false);
+    expect(isActiveSandboxMode({ mode: null })).toBe(false);
+    expect(isActiveSandboxMode([])).toBe(false);
   });
 
   it("treats every recognised opt-out mode as NOT sandboxed", () => {
@@ -188,7 +182,8 @@ describe("listSandboxedAgents", () => {
   it("returns every sandboxed id, sorted, and nothing else", () => {
     writeConfig([
       { id: "zeta", sandbox: { mode: "all" } },
-      { id: "alpha", sandbox: {} },
+      { id: "alpha", sandbox: { mode: "non-main" } },
+      { id: "nomode", sandbox: {} },
       { id: "main", sandbox: { mode: "off" } },
       { id: "worker" },
     ]);

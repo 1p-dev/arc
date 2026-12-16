@@ -1,5 +1,6 @@
 /**
- * Generic persistence for a machine-held vendor-CLI sign-in account (`<provider>:<nodeId>`, a `machine` credential
+ * Generic persistence for a machine-held vendor-CLI sign-in account (`<provider>:<nodeId>`, or
+ * `<provider>:<nodeId>~<home>` for a home of its own; a `machine` credential
  * with no secret, canon `machine-sign-in.ts`). Provider-free: every own-sign-in extension uses this through core's
  * `ProviderHarnessSignInRuntimeContext`.
  *
@@ -13,6 +14,8 @@ import {
   parseMachineSignInPlanAt,
   type MachineSignInProvider,
   type MachineSignInStatus,
+  type MachineSignInTarget,
+  isMachineSignInHome,
   isMachineSignInProvider,
   machineSignInProfileId,
 } from "../../canon/machine-sign-in.js";
@@ -37,13 +40,13 @@ export const MACHINE_SIGN_IN_PLAN_AT_REFRESH_MS = 60 * 60_000;
 /** The longest email kept: an address, never a message. */
 const MAX_EMAIL = 254;
 
-/** The account of `provider`'s sign-in on `nodeId`, when the store holds one. */
+/** The account of `provider`'s sign-in `target` names (a computer, and its home there), when the store holds one. */
 export function machineSignInAccountOf(
   store: AuthProfileStore,
-  nodeId: string,
+  target: MachineSignInTarget,
   provider: MachineSignInProvider,
 ): MachineSignInCredential | undefined {
-  const found = store.profiles[machineSignInProfileId(nodeId, provider)];
+  const found = store.profiles[machineSignInProfileId(target.nodeId, provider, target.home)];
   return isMachineSignInCredential(found) ? found : undefined;
 }
 
@@ -93,13 +96,20 @@ export function applyMachineSignIn(
   params: {
     provider: MachineSignInProvider;
     nodeId: string;
+    /** The CLI's home on the computer when it is one of its own; none for the account's own home. */
+    home?: string;
     computerName?: string;
     now: number;
     change: HarnessSignInChange;
   },
 ): boolean {
   const { provider, nodeId, change, now } = params;
-  const profileId = machineSignInProfileId(nodeId, provider);
+  // A home that is no folder name never makes an account: its id could not be read back.
+  if (params.home !== undefined && !isMachineSignInHome(params.home)) {
+    return false;
+  }
+  const home = params.home || undefined;
+  const profileId = machineSignInProfileId(nodeId, provider, home);
   const existing = store.profiles[profileId];
   // Never over another kind of entry at this id: that is not this writer's.
   if (existing && !isMachineSignInCredential(existing)) {
@@ -135,6 +145,7 @@ export function applyMachineSignIn(
     type: "machine",
     provider,
     nodeId,
+    ...(home ? { home } : {}),
     status,
     statusAt: existing && existing.status === status ? existing.statusAt : now,
     ...(email ? { email } : {}),
@@ -164,11 +175,12 @@ async function applyAndStore(
   params: Parameters<typeof applyMachineSignIn>[1],
   deps: MachineSignInAccountDeps,
 ): Promise<MachineSignInCredential | undefined> {
-  const { provider, nodeId } = params;
+  const { provider } = params;
+  const target = { nodeId: params.nodeId, ...(params.home ? { home: params.home } : {}) };
   // Every turn that ends well says so: only one that would change the account takes the store's lock.
   const seen = structuredClone(deps.read());
   if (!applyMachineSignIn(seen, params)) {
-    return machineSignInAccountOf(seen, nodeId, provider);
+    return machineSignInAccountOf(seen, target, provider);
   }
   let changed = false;
   const store = await deps.update({
@@ -180,23 +192,24 @@ async function applyAndStore(
   if (!store) {
     return undefined;
   }
-  const account = machineSignInAccountOf(store, nodeId, provider);
+  const account = machineSignInAccountOf(store, target, provider);
   if (changed && account) {
     log.info(
-      `evt=${accountLogEventPrefix(provider)}-recorded profile=${machineSignInProfileId(nodeId, provider)} status=${account.status} by=${params.change.kind}`,
+      `evt=${accountLogEventPrefix(provider)}-recorded profile=${machineSignInProfileId(target.nodeId, provider, target.home)} status=${account.status} by=${params.change.kind}`,
     );
   }
   return account;
 }
 
 /**
- * Records one change on the account of the sign-in on `nodeId`, and answers the account as stored after it (none when
+ * Records one change on the account of the sign-in on `nodeId` (in `home`, when one of its own), and answers the account as stored after it (none when
  * there is none, or the store could not be written). Never throws.
  */
 export async function recordMachineSignIn(
   params: {
     provider: MachineSignInProvider;
     nodeId: string;
+    home?: string;
     computerName?: string;
     now: number;
     change: HarnessSignInChange;
@@ -204,7 +217,7 @@ export async function recordMachineSignIn(
   deps: MachineSignInAccountDeps = liveDeps,
 ): Promise<MachineSignInCredential | undefined> {
   const { provider } = params;
-  const profileId = machineSignInProfileId(params.nodeId, provider);
+  const profileId = machineSignInProfileId(params.nodeId, provider, params.home);
   const eventPrefix = accountLogEventPrefix(provider);
   if (!isMachineSignInProvider(provider)) {
     log.warn(`evt=${eventPrefix}-unwritten profile=${profileId} reason=not_machine_sign_in_provider`);
@@ -215,10 +228,18 @@ export async function recordMachineSignIn(
     if (params.change.kind === "resting" && account) {
       // The rest is the account's usage cooldown, through that cooldown's own writer, under its own lock.
       const { rest } = params.change;
-      await deps.markCooldown({ store: deps.read(), profileId, until: rest.until, reason: rest.reason });
+      await deps.markCooldown({
+        store: deps.read(),
+        profileId,
+        until: rest.until,
+        reason: rest.reason,
+        now: params.now,
+        recordFailureAt: true,
+      });
       const { shouldNotifyAssigner } = recordMachineQuotaExhausted({
         provider,
         nodeId: params.nodeId,
+        ...(params.home ? { home: params.home } : {}),
         until: rest.until,
         now: params.now,
       });
@@ -229,7 +250,12 @@ export async function recordMachineSignIn(
       account &&
       (params.change.kind === "turn-ok" || (params.change.kind === "told" && params.change.status === "signed-in"))
     ) {
-      recordMachineQuotaRenewed({ provider, nodeId: params.nodeId, now: params.now });
+      recordMachineQuotaRenewed({
+        provider,
+        nodeId: params.nodeId,
+        ...(params.home ? { home: params.home } : {}),
+        now: params.now,
+      });
     }
     return account;
   } catch (error) {

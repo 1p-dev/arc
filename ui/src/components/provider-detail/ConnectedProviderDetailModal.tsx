@@ -109,6 +109,7 @@ interface StatusAccountRow {
   machineSignIn?: { nodeId: string; status: string; computer?: string; email?: string };
   extensionStatus?: ProviderExtensionStatus;
   missingExtensionHint?: string;
+  extensionRetired?: boolean;
   providerDisplay?: ProviderUiMeta;
 }
 
@@ -264,6 +265,7 @@ export function ConnectedProviderDetailModal({
             machineSignIn?: { nodeId: string; status: string; computer?: string; email?: string };
             extensionStatus?: unknown;
             missingExtensionHint?: unknown;
+            extensionRetired?: unknown;
             providerDisplay?: unknown;
           }>;
         };
@@ -281,6 +283,7 @@ export function ConnectedProviderDetailModal({
             typeof entry.missingExtensionHint === "string" && entry.missingExtensionHint.trim()
               ? entry.missingExtensionHint.trim()
               : undefined;
+          const extensionRetired = entry.extensionRetired === true;
           const providerDisplay = parseProviderUiMeta(entry.providerDisplay);
           const providerLabel = providerDisplay?.displayName ?? providerDisplayName(entry.provider);
           const baseName =
@@ -306,6 +309,7 @@ export function ConnectedProviderDetailModal({
               ...(parsedVia ? { via: parsedVia } : { via: undefined }),
               ...(extensionStatus ? { extensionStatus } : { extensionStatus: undefined }),
               ...(missingExtensionHint ? { missingExtensionHint } : { missingExtensionHint: undefined }),
+              ...(extensionRetired ? { extensionRetired: true } : { extensionRetired: undefined }),
               ...(providerDisplay ? { providerDisplay } : { providerDisplay: undefined }),
             });
           }
@@ -337,6 +341,8 @@ export function ConnectedProviderDetailModal({
   const extensionNotInstalled =
     (row?.extensionStatus ?? effectiveAccount?.extensionStatus) === "extension_not_installed";
   const missingExtensionHint = row?.missingExtensionHint ?? effectiveAccount?.missingExtensionHint;
+  const extensionRetired =
+    extensionNotInstalled && (row?.extensionRetired === true || effectiveAccount?.extensionRetired === true);
   const displayTitle =
     row?.providerDisplay?.displayName ?? providerDisplayName(row?.provider ?? providerId) ?? title;
   const displayName = effectiveCustomName || effectiveAccount?.email || displayTitle;
@@ -856,6 +862,7 @@ export function ConnectedProviderDetailModal({
       notUsedInArc={notUsedInArc}
       operatorDisabled={operatorDisabled}
       extensionNotInstalled={extensionNotInstalled}
+      extensionRetired={extensionRetired}
       missingExtensionHint={missingExtensionHint}
       suspendedByProvider={suspendedByProvider}
       providerName={displayTitle}
@@ -884,6 +891,7 @@ export function ConnectedProviderDetailModal({
         isOAuth,
         notUsedInArc,
         extensionNotInstalled,
+        extensionRetired,
         missingExtensionHint,
         managedInLabel: effectiveVia?.label,
         providerSwitchedOff,

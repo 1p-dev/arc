@@ -500,7 +500,16 @@ export function installCoreAgentTools(): void {
       groupId: ctx.groupId,
     }),
   );
-  api.registerTool((ctx: any) => createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) =>
+    createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx), undefined, {
+      messageChannel: ctx.messageChannel,
+      senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
+      primaryOperatorTurn: ctx.primaryOperatorTurn,
+      inputProvenanceKind: ctx.inputProvenanceKind,
+      telephonyTurn: ctx.telephonyTurn,
+    }),
+  );
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
@@ -802,6 +811,7 @@ export function installCoreAgentTools(): void {
       // The hydrated search attaches tools through tools_load's gates, so it
       // reads the same owner flag tools_load is registered with below.
       senderIsOwner: ctx.senderIsOwner,
+      runId: ctx.runId,
     }),
   );
 
@@ -811,7 +821,13 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createFilesSearchTool(ctx.agentId, ctx.workspaceDir));
 
   // --- Search index (agent tools, legacy -- use context_search instead) ---
-  api.registerTool((ctx: any) => createSearchQueryTool(ctx.agentId));
+  api.registerTool((ctx: any) =>
+    createSearchQueryTool(ctx.agentId, {
+      sessionKey: ctx.sessionKey,
+      senderIsOwner: ctx.senderIsOwner,
+      runId: ctx.runId,
+    }),
+  );
   api.registerTool((_ctx: any) => createSearchIndexStatusTool());
   api.registerTool((_ctx: any) => createSearchReindexTool());
 

@@ -1,5 +1,5 @@
 import { brokeredBundleProvider } from "./brokered/bundle.js";
-import { byoBindingAllowed } from "./byo-oauth/binding-check.js";
+import { byoBindingProblem } from "./byo-oauth/binding-check.js";
 import { byoBroker } from "./byo-oauth/broker.js";
 import { byoBundleProvider } from "./byo-oauth/bundle.js";
 import { customOAuthBindingAllowed } from "./custom-oauth/binding-check.js";
@@ -59,8 +59,9 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
     if (!registration) {
       throw new Error(`${brokeredProvider} OAuth material requires the ${brokeredProvider} consumer`);
     }
-    if (!byoBindingAllowed(input, brokeredProvider, registration.apiTargets)) {
-      throw new Error(`${brokeredProvider} vault binding is invalid`);
+    const brokeredProblem = byoBindingProblem(input, brokeredProvider, registration.apiTargets);
+    if (brokeredProblem) {
+      throw new Error(brokeredProblem);
     }
     return await registration.project({ itemId: input.binding.itemId, material: input.material });
   }
@@ -95,8 +96,9 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
     if (!registration) {
       throw new Error(`${bundleProvider} OAuth material requires the ${bundleProvider} consumer`);
     }
-    if (!byoBindingAllowed(input, bundleProvider, registration.apiTargets)) {
-      throw new Error(`${bundleProvider} vault binding is invalid`);
+    const bundleProblem = byoBindingProblem(input, bundleProvider, registration.apiTargets);
+    if (bundleProblem) {
+      throw new Error(bundleProblem);
     }
     return await registration.project({ itemId: input.binding.itemId, material: input.material });
   }

@@ -62,7 +62,7 @@ describe("the models a routed harness may name", () => {
     );
   });
 
-  // Lane W's live check on host.example.com, 23 Nov 2026: a GitHub Copilot Free account is served GPT-4.1 alone, which its
+  // Lane W's live check on instance.example.com, 23 Nov 2026: a GitHub Copilot Free account is served GPT-4.1 alone, which its
   // harness's built-in profile (its family's coding rows) does not name, so an agent with no model of its own was refused. A harness's own built-in
   // profile falls to the first model the endpoint serves it; what the endpoint lists is only what each account may use.
   it("fall, on a harness's own built-in profile, to the first model the endpoint serves it when it serves none of the profile's", async () => {

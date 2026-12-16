@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { PlayerOneConfig, PluginRuntime } from "../runtime-api.js";
+import { type PlayerOneConfig, type PluginRuntime, settleNewAgentRecord } from "../runtime-api.js";
 import type { DynamicAgentCreationConfig } from "./types.js";
 
 export type MaybeCreateDynamicAgentResult = {
@@ -110,6 +110,9 @@ export async function maybeCreateDynamicAgent(params: {
 
   // Write updated config using PluginRuntime API
   await runtime.config.writeConfigFile(updatedCfg, { agentFileReviveIds: [agentId] });
+  // Settle the newly registered agent's stored record like every other registration path
+  // (clears stale predecessor tool overrides / own-MCP servers and records its profile row).
+  await settleNewAgentRecord(agentId);
 
   return { created: true, updatedCfg, agentId };
 }

@@ -244,7 +244,7 @@ describe("stageBundledPluginRuntimeDeps", () => {
 
   it("installs one at a time when the host says PLAYER_ONE_SEQUENTIAL", async () => {
     // The deploy's existing "this host cannot take parallel build work" switch.
-    // host.example.com sets it (OOM history) and deploy-remote.sh forwards it to the remote.
+    // Low-memory hosts set it (OOM history) and deploy scripts forward it to the remote.
     vi.stubEnv("PLAYER_ONE_STAGE_DEPS_CONCURRENCY", "");
     vi.stubEnv("PLAYER_ONE_SEQUENTIAL", "1");
     const repoRoot = repoRootDir();

@@ -6,7 +6,7 @@
  * The rule, one line for the operator: **a harness session goes through Arc, on the accounts of its harness's own list
  * and the models of its routing profile, or it does not start, saying why.** No harness has a login of its own to fall
  * back to: a session whose list holds no account for its models, or whose models the endpoint does not serve, fails
- * with what to fix, rather than start on a login nobody gave it, whose failure would point at the wrong fix (host.example.com,
+ * with what to fix, rather than start on a login nobody gave it, whose failure would point at the wrong fix (live check,
  * 21 Nov: an agent with no model was started on its harness's own login and told to sign it in).
  *
  * The route is decided at the session's start and kept for its life: a harness keeps its conversation where its
@@ -78,7 +78,10 @@ export type HarnessEndpointDeps = {
   ownSignInAccount?: (params: {
     harness: string;
     machine: string;
+    /** The sign-in's own home on that computer; none for the account's own home. */
+    home?: string;
     now: number;
+    pinnedModel?: string;
   }) => Promise<OwnSignInAccountFacts | undefined>;
   now?: () => number;
 };
@@ -115,6 +118,8 @@ type RouteHarnessSessionParams = {
   routingProfile?: string;
   /** The paired computer a harness agent's row names, where its session runs; none for this installation. */
   machine?: string;
+  /** Its own sign-in's home on that computer (`signInHome`); none for the account's own home. */
+  signInHome?: string;
 };
 
 /** Why a session does not go through the endpoint, and what to do about it, in words for the person. */
@@ -188,7 +193,13 @@ async function routeOwnSignInSession(params: RouteHarnessSessionParams): Promise
     const now = (deps.now ?? Date.now)();
     let facts: OwnSignInAccountFacts | undefined;
     try {
-      facts = await deps.ownSignInAccount({ harness: params.agent, machine: params.machine.trim(), now });
+      facts = await deps.ownSignInAccount({
+        harness: params.agent,
+        machine: params.machine.trim(),
+        ...(params.signInHome ? { home: params.signInHome } : {}),
+        now,
+        ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
+      });
     } catch (error) {
       // An account that cannot be read now refuses nothing: the computer is still the deciding setting.
       log.warn(
@@ -315,7 +326,7 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
     : { why: "no endpoint key could be made for its session just now", fix: TRY_AGAIN };
   if (params.starting) {
     // A start Arc can serve is routed, and its key is made at its first turn: a new chat's first message starts its
-    // session before the chat's row is written, and a key for a session with no row is refused (host.example.com, 21 Nov,
+    // session before the chat's row is written, and a key for a session with no row is refused (live check, 21 Nov,
     // `session-gone`).
     return { routed: true };
   }

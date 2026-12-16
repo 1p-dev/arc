@@ -51,16 +51,19 @@ function setup(agent: AgentHarnessRow, chatSaw?: "turn-ok" | "expired") {
   }
   const ownSignIn: OwnSignInSetupDeps = {
     machine: (name) => ({ studio: STUDIO, box: SSH })[name],
-    account: vi.fn((nodeId: string) => machineSignInAccountOf(store, nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)),
-    tell: vi.fn(async ({ nodeId, computerName, told }) => {
+    account: vi.fn((target: { nodeId: string; home?: string }) =>
+      machineSignInAccountOf(store, target, GOOGLE_ANTIGRAVITY_PROVIDER),
+    ),
+    tell: vi.fn(async ({ nodeId, home, computerName, told }) => {
       applyMachineSignIn(store, {
         provider: GOOGLE_ANTIGRAVITY_PROVIDER,
         nodeId,
+        ...(home ? { home } : {}),
         computerName,
         now: NOW + 1,
         change: { kind: "told", ...told },
       });
-      return machineSignInAccountOf(store, nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
+      return machineSignInAccountOf(store, { nodeId, ...(home ? { home } : {}) }, GOOGLE_ANTIGRAVITY_PROVIDER);
     }),
   };
   const readiness = {
@@ -105,7 +108,7 @@ describe("harness_setup for Antigravity CLI", () => {
   it("keeps a told email on the account, marked as told and never checked", async () => {
     const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
     const report = await run({ email: "sam@example.com" });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       email: "sam@example.com",
       metadata: { emailTold: "1" },
     });
@@ -115,7 +118,7 @@ describe("harness_setup for Antigravity CLI", () => {
   it("keeps a told status, creating the account: needs-verifying is the operator's step", async () => {
     const { store, run } = setup(row("antigravity", "studio"));
     const report = await run({ status: "needs-verifying", email: "sam@example.com" });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       status: "needs-verifying",
       email: "sam@example.com",
     });
@@ -133,7 +136,7 @@ describe("harness_setup for Antigravity CLI", () => {
   it("refuses an email that is not an address, and keeps the rest", async () => {
     const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
     const report = await run({ email: "not an email" });
-    expect(machineSignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.email).toBeUndefined();
+    expect(machineSignInAccountOf(store, { nodeId: NODE }, GOOGLE_ANTIGRAVITY_PROVIDER)?.email).toBeUndefined();
     expect(report.ownSignIn?.emailRefused).toBe(true);
   });
 

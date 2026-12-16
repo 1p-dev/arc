@@ -18,7 +18,6 @@ Auth methods are declared by provider plugins, not by a fixed list: `ProviderAut
 | `openai` | `api_key` |
 | `openai-codex` | `oauth` |
 | `google` | `api_key` |
-| `google-gemini-cli` | `oauth` |
 | `xai` | `api_key` |
 | `zai` | `api_key` |
 | `moonshot` | `api_key` |

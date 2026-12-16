@@ -1,13 +1,106 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { monitorEventLoopDelay, performance } from "node:perf_hooks";
-import { afterEach, describe, expect, it } from "vitest";
+import { performance } from "node:perf_hooks";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HelperChoice } from "../../agents/routing/helper-model.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { Candidate } from "../context-search-candidates.js";
 import { groupCandidates, judgeGroups } from "./groups.js";
 import { createHydratedJudge } from "./judge.runtime.js";
+
+// Per-slice thread-CPU backstop against a gross CPU spin in one turn. The
+// structural checks below (maxInFlight, yields, maxFetchesInSingleTurn) are
+// what catch a synchronous burst or a serial fan-out: at this fixture's size a
+// burst of every part costs no more CPU than the normal first slice, which
+// plans all four groups at once (about 130-210 ms alone). Thread CPU leaves out
+// time the OS deschedules the thread, but not same-thread GC and JIT, and both
+// grow under whole-tree load (219 ms seen in a gate), so the limit keeps about
+// three times the normal cost as headroom.
+const MAX_SLICE_CPU_MS = 600;
+// Generous active event-loop utilization backstop: catches multi-second
+// synchronous blocking waits that thread CPU does not count, while leaving
+// headroom for CFS throttling mid-slice on shared build slots.
+const MAX_SLICE_ELU_BACKSTOP_MS = 2_000;
+// Single escape-hatch timeout if a serial regression stops in-flight fetches
+// from reaching expectedParts; stays below RANKER_DEADLINE_MS.judgement (3 s)
+// so a serial loop fails cleanly on maxInFlight rather than timing out.
+const SERIAL_FALLBACK_MS = 2_000;
+
+type FanoutCooperationMeasurement<T> = {
+  result: T;
+  maxSliceCpuMs: number;
+  maxSliceEluMs: number;
+  yields: number;
+};
+
+/**
+ * Measures event-loop cooperation during hydrated judge fan-out without
+ * wall-clock lag checks (which include OS preemption under shared box load):
+ * - `yields`: exact `setImmediate` yields scheduled between part dispatches.
+ * - `onTurnBoundary`: called when each yielded turn starts so callers can
+ *   verify no multi-part group coalesces parts into one synchronous turn.
+ * - `maxSliceCpuMs`: worst thread CPU (user + system) burned between yield
+ *   boundaries or 10 ms ticks; it leaves out OS descheduling but still counts
+ *   same-thread GC and JIT work, which grows under load.
+ * - `maxSliceEluMs`: worst active event-loop utilization delta between samples.
+ */
+async function measureFanoutCooperation<T>(
+  work: () => Promise<T>,
+  onTurnBoundary: () => void,
+): Promise<FanoutCooperationMeasurement<T>> {
+  let yields = 0;
+  let lastCpu = process.threadCpuUsage();
+  let lastElu = performance.eventLoopUtilization();
+  let maxSliceCpuMs = 0;
+  let maxSliceEluMs = 0;
+
+  const sample = () => {
+    const cpu = process.threadCpuUsage();
+    const cpuMs = (cpu.user - lastCpu.user + (cpu.system - lastCpu.system)) / 1_000;
+    lastCpu = cpu;
+    if (cpuMs > maxSliceCpuMs) {
+      maxSliceCpuMs = cpuMs;
+    }
+
+    const elu = performance.eventLoopUtilization();
+    const eluMs = performance.eventLoopUtilization(elu, lastElu).active;
+    lastElu = elu;
+    if (eluMs > maxSliceEluMs) {
+      maxSliceEluMs = eluMs;
+    }
+  };
+
+  const nativeSetImmediate = globalThis.setImmediate;
+  const immediateSpy = vi.spyOn(globalThis, "setImmediate").mockImplementation(((
+    callback: (...args: unknown[]) => void,
+    ...args: unknown[]
+  ) => {
+    yields += 1;
+    return nativeSetImmediate(
+      (...cbArgs: unknown[]) => {
+        sample();
+        onTurnBoundary();
+        callback(...cbArgs);
+      },
+      ...args,
+    );
+  }) as unknown as typeof setImmediate);
+
+  const interval = setInterval(() => {
+    sample();
+  }, 10);
+
+  try {
+    const result = await work();
+    sample();
+    return { result, maxSliceCpuMs, maxSliceEluMs, yields };
+  } finally {
+    clearInterval(interval);
+    immediateSpy.mockRestore();
+  }
+}
 
 const tempDirs: string[] = [];
 
@@ -76,6 +169,20 @@ async function setupMultiAccountStateDir(): Promise<{ dir: string; agentDir: str
   return { dir, agentDir };
 }
 
+// Text only one fixture group's candidates carry, so a judge request names the
+// group it was built for (the request's question keys are per part, not per group).
+const GROUP_MARKERS = [
+  "handles domain workflow",
+  "performs runtime operation",
+  "architectural notes",
+  "earlier discussion",
+] as const;
+
+function groupOfRequest(bodyText: string): string {
+  const found = GROUP_MARKERS.filter((marker) => bodyText.includes(marker));
+  return found.length === 1 ? found[0] : `unknown(${found.length})`;
+}
+
 function build250kCandidates(): Candidate[] {
   const out: Candidate[] = [];
   for (let i = 0; i < 240; i += 1) {
@@ -120,18 +227,61 @@ function build250kCandidates(): Candidate[] {
 }
 
 describe("hydrated judge fan-out event-loop responsiveness", () => {
-  it("keeps worst event-loop block under 200 ms on a 250k+ token multi-group hydrated search", async () => {
+  it("fans out 250k+ token multi-group judging concurrently, prepares target once, yields between parts, and bounds per-slice CPU", async () => {
     const { dir, agentDir } = await setupMultiAccountStateDir();
     const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
     process.env.PLAYER_ONE_STATE_DIR = dir;
 
     const realFetch = globalThis.fetch;
+    let measurePhase = false;
     let fetchCalls = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let expectedParts = 0;
+    let turnId = 0;
+    const fetchesPerTurn = new Map<number, number>();
+    const fetchesPerGroupTurn = new Map<string, number>();
+    let gateOpened = false;
+    let releaseGate: (() => void) | null = null;
+    let gatePromise: Promise<void> = Promise.resolve();
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
     globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
       fetchCalls += 1;
       const bodyText = typeof init?.body === "string" ? init.body : "";
       const parsed = JSON.parse(bodyText) as { questions?: Record<string, unknown> };
-      await new Promise((resolve) => setTimeout(resolve, 15));
+
+      if (measurePhase) {
+        inFlight += 1;
+        if (inFlight > maxInFlight) {
+          maxInFlight = inFlight;
+        }
+        fetchesPerTurn.set(turnId, (fetchesPerTurn.get(turnId) ?? 0) + 1);
+        const groupTurn = `${groupOfRequest(bodyText)}@${turnId}`;
+        fetchesPerGroupTurn.set(groupTurn, (fetchesPerGroupTurn.get(groupTurn) ?? 0) + 1);
+
+        if (!gateOpened) {
+          if (inFlight >= expectedParts) {
+            gateOpened = true;
+            if (fallbackTimer) {
+              clearTimeout(fallbackTimer);
+              fallbackTimer = null;
+            }
+            releaseGate?.();
+          } else {
+            if (!fallbackTimer) {
+              fallbackTimer = setTimeout(() => {
+                fallbackTimer = null;
+                gateOpened = true;
+                releaseGate?.();
+              }, SERIAL_FALLBACK_MS);
+            }
+            await gatePromise;
+          }
+        }
+        inFlight -= 1;
+      }
+
       const answers: Record<string, unknown> = {};
       for (const qid of Object.keys(parsed.questions ?? {})) {
         answers[qid] = { type: "noul", noul: 0.42 };
@@ -152,6 +302,9 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
     try {
       const candidates = build250kCandidates();
       const groups = groupCandidates(candidates);
+      const nonEmptyGroups = [...groups.values()].filter((entries) => entries.length > 0).length;
+      expect(nonEmptyGroups).toBe(4);
+
       const JEV: HelperChoice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" };
       const ctx = {
         agentId: "main",
@@ -160,40 +313,57 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
       };
       const brief = "Investigating event-loop blocks over 1 s during hydrated context_search judge fan-out";
 
-      // Warm module caches / JIT once before measuring steady-state fan-out lag.
+      // Warm module caches / JIT once and discover the deterministic part count.
       await judgeGroups(
         groups,
         brief,
         createHydratedJudge(ctx, { chooseRanker: () => JEV, noRankerReason: () => "none" }),
       );
+      expectedParts = fetchCalls;
+      expect(expectedParts).toBeGreaterThanOrEqual(8);
 
       fetchCalls = 0;
-      const eld = monitorEventLoopDelay({ resolution: 1 });
-      eld.enable();
-      const timerLags: number[] = [];
-      let lastTick = performance.now();
-      const probe = setInterval(() => {
-        const now = performance.now();
-        timerLags.push(now - lastTick - 10);
-        lastTick = now;
-      }, 10);
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      inFlight = 0;
+      maxInFlight = 0;
+      turnId = 0;
+      fetchesPerTurn.clear();
+      fetchesPerGroupTurn.clear();
+      gateOpened = false;
+      gatePromise = new Promise<void>((resolve) => {
+        releaseGate = resolve;
+      });
+      measurePhase = true;
 
-      const judgements = await judgeGroups(
-        groups,
-        brief,
-        createHydratedJudge(ctx, { chooseRanker: () => JEV, noRankerReason: () => "none" }),
-      );
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      clearInterval(probe);
-      eld.disable();
+      const authProfilesPath = path.join(agentDir, "auth-profiles.json");
+      const statSpy = vi.spyOn(fsSync, "statSync");
+      let measured: FanoutCooperationMeasurement<Awaited<ReturnType<typeof judgeGroups>>>;
+      let authStoreStats = 0;
+      try {
+        measured = await measureFanoutCooperation(
+          () =>
+            judgeGroups(
+              groups,
+              brief,
+              createHydratedJudge(ctx, { chooseRanker: () => JEV, noRankerReason: () => "none" }),
+            ),
+          () => {
+            turnId += 1;
+          },
+        );
+        authStoreStats = statSpy.mock.calls.filter((call) => String(call[0]) === authProfilesPath).length;
+      } finally {
+        statSpy.mockRestore();
+      }
 
-      const worstTimerLagMs = Math.max(0, ...timerLags);
-      const eldMaxMs = eld.max / 1e6;
+      const judgements = measured.result;
       const totalInTok = judgements.reduce((sum, j) => sum + (j.run.ok ? (j.run.inputTokens ?? 0) : 0), 0);
       const totalScored = judgements.reduce((sum, j) => sum + (j.run.ok ? j.run.scores.size : 0), 0);
+      const maxFetchesInSingleTurn = Math.max(0, ...fetchesPerTurn.values());
+      const maxGroupFetchesInSingleTurn = Math.max(0, ...fetchesPerGroupTurn.values());
+      const requestGroups = new Set([...fetchesPerGroupTurn.keys()].map((key) => key.slice(0, key.lastIndexOf("@"))));
+      const expectedMinYields = expectedParts - nonEmptyGroups;
 
-      expect(fetchCalls).toBeGreaterThanOrEqual(8);
+      expect(fetchCalls).toBe(expectedParts);
       expect(totalInTok).toBeGreaterThanOrEqual(250_000);
       expect(totalScored).toBe(candidates.length);
       for (const judgement of judgements) {
@@ -204,9 +374,40 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
           }
         }
       }
-      expect(worstTimerLagMs, `worstTimerLagMs=${Math.round(worstTimerLagMs)}ms`).toBeLessThan(200);
-      expect(eldMaxMs, `eldMaxMs=${Math.round(eldMaxMs)}ms`).toBeLessThan(200);
+
+      // 1. True concurrent fan-out across groups and parts (not serial).
+      expect(maxInFlight, `maxInFlight=${maxInFlight} expectedParts=${expectedParts}`).toBe(expectedParts);
+      // 2. Multi-part groups yield via setImmediate between part dispatches so
+      //    per-part setup/serialization never coalesces into one synchronous turn.
+      expect(
+        measured.yields,
+        `yields=${measured.yields} expectedMinYields=${expectedMinYields}`,
+      ).toBeGreaterThanOrEqual(expectedMinYields);
+      expect(
+        maxFetchesInSingleTurn,
+        `maxFetchesInSingleTurn=${maxFetchesInSingleTurn} nonEmptyGroups=${nonEmptyGroups}`,
+      ).toBeLessThanOrEqual(nonEmptyGroups);
+      //    Per group too: the bound above can't see one group sending all its
+      //    parts in a single turn when that group has no more parts than there
+      //    are groups (this fixture: 4/2/2/1 parts across 4 groups).
+      expect([...requestGroups].toSorted()).toEqual([...GROUP_MARKERS].toSorted());
+      expect(maxGroupFetchesInSingleTurn, `fetchesPerGroupTurn=${JSON.stringify([...fetchesPerGroupTurn])}`).toBe(1);
+      // 3. Target and auth preparation run once per call, not once per part.
+      expect(authStoreStats, `authStoreStats=${authStoreStats} fetchCalls=${fetchCalls}`).toBeGreaterThan(0);
+      expect(authStoreStats, `authStoreStats=${authStoreStats} fetchCalls=${fetchCalls}`).toBeLessThan(fetchCalls);
+      // 4. Backstops only: a generous thread-CPU cap per slice for a gross CPU
+      //    spin, and a generous active ELU cap for non-CPU blocking holds.
+      expect(measured.maxSliceCpuMs, `maxSliceCpuMs=${measured.maxSliceCpuMs.toFixed(1)}ms`).toBeLessThan(
+        MAX_SLICE_CPU_MS,
+      );
+      expect(measured.maxSliceEluMs, `maxSliceEluMs=${measured.maxSliceEluMs.toFixed(1)}ms`).toBeLessThan(
+        MAX_SLICE_ELU_BACKSTOP_MS,
+      );
     } finally {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
       globalThis.fetch = realFetch;
       if (prevStateDir === undefined) {
         delete process.env.PLAYER_ONE_STATE_DIR;

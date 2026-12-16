@@ -35,6 +35,7 @@ import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusa
 import { agentsMayUseAccount } from "../../agents/auth-profiles/agent-use.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../../agents/routing/pools-store.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -493,11 +494,29 @@ function readHarnessListedAndPool(params: {
   }
 
   try {
-    const listed = usableListedAccounts(
-      readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}), record: effective.record ?? null }),
-      provider,
+    const legacyAccounts = readHarnessPoolList({
+      harness,
       store,
-    ).filter(
+      ...(cfg ? { cfg } : {}),
+      record: effective.record ?? null,
+    });
+    const storedIds = new Set((effective.record?.accounts ?? []).map((entry) => entry.profileId));
+    const defaultPoolMembers = (() => {
+      if (!isPoolListFenced(undefined)) {
+        return undefined;
+      }
+      try {
+        return new Set(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder ?? []);
+      } catch {
+        return new Set<string>();
+      }
+    })();
+    const boundedLegacy = defaultPoolMembers
+      ? legacyAccounts.filter(
+          (account) => storedIds.has(account.profileId) || defaultPoolMembers.has(account.profileId),
+        )
+      : legacyAccounts;
+    const listed = usableListedAccounts(boundedLegacy, provider, store).filter(
       (profileId) =>
         !accountUseRefusal(store, profileId) &&
         (ownChat || agentsMayUseAccount(store, profileId)) &&

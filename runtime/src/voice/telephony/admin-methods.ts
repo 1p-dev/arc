@@ -37,6 +37,8 @@ import {
   updatePhoneLine,
   type UpdatePhoneLineInput,
 } from "./lines.js";
+import { getOwnerPinLockedUntil, validateOwnerPin } from "./owner-pin.js";
+import { clearOwnerPin, getOwnerPinMetadata, setOwnerPin } from "./secrets.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -53,6 +55,11 @@ export type PhoneLineAdminDeps = {
   updatePhoneLine: typeof updatePhoneLine;
   checkPhoneLine: typeof checkPhoneLine;
   removePhoneLine: typeof removePhoneLine;
+  getOwnerPinMetadata: typeof getOwnerPinMetadata;
+  setOwnerPin: typeof setOwnerPin;
+  clearOwnerPin: typeof clearOwnerPin;
+  getOwnerPinLockedUntil: typeof getOwnerPinLockedUntil;
+  now: () => number;
 };
 
 const DEFAULT_DEPS: PhoneLineAdminDeps = {
@@ -64,6 +71,11 @@ const DEFAULT_DEPS: PhoneLineAdminDeps = {
   updatePhoneLine,
   checkPhoneLine,
   removePhoneLine,
+  getOwnerPinMetadata,
+  setOwnerPin,
+  clearOwnerPin,
+  getOwnerPinLockedUntil,
+  now: () => Date.now(),
 };
 
 type Respond = (ok: boolean, payload?: unknown, error?: { code: string; message: string }) => void;
@@ -390,10 +402,95 @@ export function createPhoneLineRemoveHandler(deps: Partial<PhoneLineAdminDeps> =
   };
 }
 
+export function createPhoneLinesPinStatusHandler(deps: Partial<PhoneLineAdminDeps> = {}): Handler {
+  const resolved: PhoneLineAdminDeps = { ...DEFAULT_DEPS, ...deps };
+  return async ({ respond, client }) => {
+    if (!isOwner(client)) {
+      refuseNonOwner(respond);
+      return;
+    }
+    const meta = await resolved.getOwnerPinMetadata();
+    const lockedUntil = resolved.getOwnerPinLockedUntil(resolved.now());
+    const hasOperatorNumbers = resolved.listPhoneLines().some((line) => line.operatorNumbers.length > 0);
+    respond(true, {
+      set: meta.set,
+      ...(meta.updatedAt !== undefined ? { updatedAt: meta.updatedAt } : {}),
+      ...(lockedUntil !== undefined ? { lockedUntil } : {}),
+      hasOperatorNumbers,
+    });
+  };
+}
+
+export function createPhoneLinesPinSetHandler(deps: Partial<PhoneLineAdminDeps> = {}): Handler {
+  const resolved: PhoneLineAdminDeps = { ...DEFAULT_DEPS, ...deps };
+  return async ({ params, respond, client }) => {
+    if (!isOwner(client)) {
+      refuseNonOwner(respond);
+      return;
+    }
+    const rawPin = typeof params?.pin === "string" ? params.pin.trim() : "";
+    if (params?.confirmPin !== undefined) {
+      const confirmPin = typeof params.confirmPin === "string" ? params.confirmPin.trim() : "";
+      if (confirmPin !== rawPin) {
+        respond(false, undefined, {
+          code: "phone_pin_mismatch",
+          message: "The two PIN entries do not match.",
+        });
+        return;
+      }
+    }
+    const operatorNumbers = resolved.listPhoneLines().flatMap((line) => line.operatorNumbers);
+    const valid = validateOwnerPin(rawPin, operatorNumbers);
+    if (!valid.ok) {
+      respond(false, undefined, {
+        code: "phone_pin_invalid",
+        message: valid.reason,
+      });
+      return;
+    }
+    try {
+      const result = await resolved.setOwnerPin(rawPin, resolved.now());
+      // Never log the PIN value or its length.
+      log.info("phoneLines.pin.set updated");
+      respond(true, { set: true, updatedAt: result.updatedAt });
+    } catch (error) {
+      log.warn(`phoneLines.pin.set failed: ${error instanceof Error ? error.message : String(error)}`);
+      respond(false, undefined, {
+        code: "phone_pin_store_failed",
+        message: "Could not save the phone PIN in the Vault.",
+      });
+    }
+  };
+}
+
+export function createPhoneLinesPinClearHandler(deps: Partial<PhoneLineAdminDeps> = {}): Handler {
+  const resolved: PhoneLineAdminDeps = { ...DEFAULT_DEPS, ...deps };
+  return async ({ respond, client }) => {
+    if (!isOwner(client)) {
+      refuseNonOwner(respond);
+      return;
+    }
+    try {
+      const result = await resolved.clearOwnerPin();
+      log.info(`phoneLines.pin.clear cleared=${result.cleared}`);
+      respond(true, { set: false, cleared: result.cleared });
+    } catch (error) {
+      log.warn(`phoneLines.pin.clear failed: ${error instanceof Error ? error.message : String(error)}`);
+      respond(false, undefined, {
+        code: "phone_pin_clear_failed",
+        message: "Could not remove the phone PIN.",
+      });
+    }
+  };
+}
+
 export function registerPhoneLineAdminMethods(api: PlayerOnePluginApi, deps: Partial<PhoneLineAdminDeps> = {}): void {
   api.registerGatewayMethod("phoneLine.list", createPhoneLineListHandler(deps) as never);
   api.registerGatewayMethod("phoneLine.calls", createPhoneLineCallsHandler(deps) as never);
   api.registerGatewayMethod("phoneLine.update", createPhoneLineUpdateHandler(deps) as never);
   api.registerGatewayMethod("phoneLine.test", createPhoneLineTestHandler(deps) as never);
   api.registerGatewayMethod("phoneLine.remove", createPhoneLineRemoveHandler(deps) as never);
+  api.registerGatewayMethod("phoneLines.pin.status", createPhoneLinesPinStatusHandler(deps) as never);
+  api.registerGatewayMethod("phoneLines.pin.set", createPhoneLinesPinSetHandler(deps) as never);
+  api.registerGatewayMethod("phoneLines.pin.clear", createPhoneLinesPinClearHandler(deps) as never);
 }

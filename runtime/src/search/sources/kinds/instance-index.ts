@@ -54,6 +54,8 @@ export const instanceIndexKind: SourceKind = {
             // The angle's question in words: with "Search chats by meaning" on, chats are found by meaning as well
             // (search/chat-meaning/). A keywords-only angle stays keyword-only.
             query.query,
+            // Authorised workspaces when there is no project scope, so private workspaces stay private.
+            caller.allowedWorkspaceIds,
           ),
       },
     ];

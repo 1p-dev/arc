@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { browserScreenshotBody, browserScreenshotNote } from "./browser-tool.screenshot.js";
+import { browserScreenshotBody, browserScreenshotNote, readScreenshotTarget } from "./browser-tool.screenshot.js";
+
+describe("what a screenshot shoots", () => {
+  it("takes a selector as the element when no element or ref is given", () => {
+    expect(readScreenshotTarget({ selector: ' [data-testid="org-popup"] ' })).toEqual({
+      element: '[data-testid="org-popup"]',
+    });
+    expect(readScreenshotTarget({ selector: "#a", element: "#a" })).toEqual({ element: "#a" });
+  });
+
+  it("keeps ref and element as they were without a selector", () => {
+    expect(readScreenshotTarget({})).toEqual({ ref: undefined, element: undefined });
+    expect(readScreenshotTarget({ ref: "e1", element: "#b" })).toEqual({ ref: "e1", element: "#b" });
+  });
+
+  it("refuses a selector it would otherwise drop", () => {
+    expect(() => readScreenshotTarget({ selector: "#a", ref: "e1" })).toThrow(
+      "screenshot takes ref or selector, not both: give one or the other.",
+    );
+    expect(() => readScreenshotTarget({ selector: "#a", element: "#b" })).toThrow(
+      "screenshot got a selector and a different element: give the element once.",
+    );
+  });
+});
 
 const REQUEST = { targetId: "t1", fullPage: false };
 

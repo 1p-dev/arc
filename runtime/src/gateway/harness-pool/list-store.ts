@@ -21,6 +21,7 @@ import {
   type HarnessListedAccount,
   type HarnessPoolRecord,
 } from "./list.js";
+import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
 
 export type HarnessPoolRecordReadResult =
   | { status: "present"; record: HarnessPoolRecord }
@@ -65,6 +66,12 @@ export function readHarnessPoolRecord(harness: string): HarnessPoolRecord | unde
   return parseHarnessPoolRecord(readHarnessPoolValue(harness));
 }
 
+/** Active low-quota start-hold threshold (%) for a Mode 2 harness (0 = disabled, default `DEFAULT_MACHINE_QUOTA_HOLD_PERCENT`, 3). */
+export function readHarnessQuotaHoldPercent(harness: string): number {
+  const stored = readHarnessPoolRecord(harness)?.quotaHoldPercent;
+  return stored !== undefined ? stored : DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
+}
+
 export function writeHarnessPoolRecord(harness: string, record: HarnessPoolRecord): void {
   writeHarnessPoolValue(harness, {
     accounts: record.accounts,
@@ -74,6 +81,7 @@ export function writeHarnessPoolRecord(harness: string, record: HarnessPoolRecor
     ...(record.poolId ? { poolId: record.poolId } : {}),
     ...(record.routingProfile ? { routingProfile: record.routingProfile } : {}),
     ...(record.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
+    ...(record.quotaHoldPercent !== undefined ? { quotaHoldPercent: record.quotaHoldPercent } : {}),
   });
 }
 

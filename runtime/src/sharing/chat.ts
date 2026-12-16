@@ -11,8 +11,8 @@
  * transcript bound to it (`ensureSessionInputTarget`, which requires that row
  * and rolls its own write back when the binding fails). Without the row the
  * binding answered "chat catalogue row disappeared before binding", the first
- * roster's join threw, and no member could ever join (the second live journey,
- * F3, engram/inbox/2026-10-26-sharing-live-journey-2.md).
+ * roster's join threw, and no member could ever join (live sharing check F3,
+ * 2026-10-26).
  */
 
 import { getChat, recordExternalUserActivity } from "../chat-catalog/store.js";

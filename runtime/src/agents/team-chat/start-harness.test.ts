@@ -161,6 +161,101 @@ describe("teammate start of a harness agent: keys", () => {
       status: "accepted",
       keys: [{ item: "vault:{item-1}", env: "P1_KEY_FILE_DEPLOY_TOKEN" }],
     });
+    expect(answer).not.toHaveProperty("keysNote");
+  });
+
+  it("stops claiming P1_KEY_FILE_* for own-process harnesses on a paired computer, and says the path arrives in the prompt header and changes on reclaim", async () => {
+    const KEY2 = { itemId: "item-2", env: "P1_KEY_FILE_DOCS_TOKEN", label: "docs token" };
+    await setAgentHarness({ ...defaultAgentHarnessRow("agy-win", "antigravity"), machine: "runner-host" });
+    await setAgentHarness({ ...defaultAgentHarnessRow("robin", "codex"), machine: "runner-host" });
+    const resolve = vi.fn(async () => ({ ok: true as const, keys: [KEY] }));
+    const allowAgentUse = {
+      readFacts: async () => ({
+        kind: "fixed" as const,
+        accountWords: "Antigravity account",
+        computer: "runner-host",
+        allowed: true,
+      }),
+    };
+    const { deps } = setup({
+      harnessKeys: { resolve, write: async () => true, record: async () => {} },
+      agentUse: allowAgentUse,
+    });
+
+    for (const agentId of ["agy-win", "robin"] as const) {
+      const answer = await startHarnessTeammate(
+        { action: "start", agentId, title: "Keyed paired run", message: "Use the key.", keys: ["vault:{item-1}"] },
+        TURN,
+        deps,
+      );
+      expect(answer).toMatchObject({
+        status: "accepted",
+        machine: "runner-host",
+        keys: [{ item: "vault:{item-1}", label: "deploy token", delivery: "prompt-header" }],
+      });
+      expect(JSON.stringify(answer)).not.toContain("P1_KEY_FILE_");
+      expect((answer.keys as Array<Record<string, unknown>>)[0]).not.toHaveProperty("env");
+      expect(String(answer.keysNote)).toContain("prompt header");
+      expect(String(answer.keysNote)).toContain("Arc: your key files on this computer");
+      expect(String(answer.keysNote)).toContain("reclaimed");
+    }
+
+    // Multiple keys use plural wording and still omit P1_KEY_FILE_* env claims.
+    const resolveTwo = vi.fn(async () => ({ ok: true as const, keys: [KEY, KEY2] }));
+    const { deps: depsTwo } = setup({
+      harnessKeys: { resolve: resolveTwo, write: async () => true, record: async () => {} },
+      agentUse: allowAgentUse,
+    });
+    const twoAnswer = await startHarnessTeammate(
+      {
+        action: "start",
+        agentId: "agy-win",
+        title: "Two keyed paired run",
+        message: "Use both keys.",
+        keys: ["vault:{item-1}", "vault:{item-2}"],
+      },
+      TURN,
+      depsTwo,
+    );
+    expect(twoAnswer).toMatchObject({
+      status: "accepted",
+      keys: [
+        { item: "vault:{item-1}", label: "deploy token", delivery: "prompt-header" },
+        { item: "vault:{item-2}", label: "docs token", delivery: "prompt-header" },
+      ],
+    });
+    expect(JSON.stringify(twoAnswer)).not.toContain("P1_KEY_FILE_");
+    expect(String(twoAnswer.keysNote)).toContain("these keys");
+  });
+
+  it("keeps P1_KEY_FILE_* for Claude Code on a paired computer and for own-process harnesses on the gateway host", async () => {
+    await setAgentHarness({ ...defaultAgentHarnessRow("claude-pc", "claude"), machine: "runner-host" });
+    const resolve = vi.fn(async () => ({ ok: true as const, keys: [KEY] }));
+    const { deps } = setup({ harnessKeys: { resolve, write: async () => true, record: async () => {} } });
+
+    const claudePaired = await startHarnessTeammate(
+      { action: "start", agentId: "claude-pc", title: "Claude paired", message: "Use key.", keys: ["vault:{item-1}"] },
+      TURN,
+      deps,
+    );
+    expect(claudePaired).toMatchObject({
+      status: "accepted",
+      machine: "runner-host",
+      keys: [{ item: "vault:{item-1}", env: "P1_KEY_FILE_DEPLOY_TOKEN" }],
+    });
+    expect(claudePaired).not.toHaveProperty("keysNote");
+
+    // robin defaults to codex on the gateway host (machine: null).
+    const codexLocal = await startHarnessTeammate(
+      { action: "start", agentId: "robin", title: "Codex local", message: "Use key.", keys: ["vault:{item-1}"] },
+      TURN,
+      deps,
+    );
+    expect(codexLocal).toMatchObject({
+      status: "accepted",
+      keys: [{ item: "vault:{item-1}", env: "P1_KEY_FILE_DEPLOY_TOKEN" }],
+    });
+    expect(codexLocal).not.toHaveProperty("keysNote");
   });
 
   it("starts nothing when a key is not granted to the harness", async () => {

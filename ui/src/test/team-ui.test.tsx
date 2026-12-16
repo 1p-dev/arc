@@ -5,11 +5,16 @@ import { ShowHelpersButton, hasTeamLevels } from "@/components/chat/ShowHelpersB
 import { teamMembers } from "@/components/chat/AgentSlider";
 import { layoutTeam } from "@/components/chat/TeamTreeModal";
 import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilterMenu";
-import { SidebarTeamRows, rootAnchoredRows } from "@/components/sidebar/recent-chats/SidebarTeamRows";
-import { inheritTeam } from "@/components/sidebar/recent-chats/SidebarRecentChats";
+import {
+  SIDEBAR_DEFAULT_HELPER_LIMIT,
+  SidebarTeamRows,
+  rootAnchoredRows,
+} from "@/components/sidebar/recent-chats/SidebarTeamRows";
+import { inheritTeam, sidebarTeamQueryOptions } from "@/components/sidebar/recent-chats/SidebarRecentChats";
 import { hasTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { GatewayContext } from "@/gateway/store";
 
 function row(over: Partial<SessionTeamRow> = {}): SessionTeamRow {
   return {
@@ -74,6 +79,27 @@ describe("the Show helpers icon", () => {
     expect(hasTeam(null)).toBe(false);
     expect(hasTeam(team({ totalHelpers: 2 }))).toBe(true);
     expect(hasTeam(team({ leads: [row()] }))).toBe(true);
+  });
+
+  it("uses the What's happening label when wired with the organisation pop-up", () => {
+    const gw = {
+      status: "connected",
+      request: vi.fn(async () => ({ ok: true, payload: { ok: true, rootKey: HELPER.key, sessions: [], divisions: [], truncated: false } })),
+      on: () => () => {},
+    };
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={team({ leads: [row()], current: HELPER, depthMax: 2 })}
+              popup={{ open: false, onOpenChange: () => {}, sessionKey: HELPER.key }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("show-helpers-button").getAttribute("aria-label")).toBe("What's happening");
   });
 });
 
@@ -368,6 +394,139 @@ describe("the sidebar slide-open", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+  });
+
+  describe("four-helper default limit (T-1214)", () => {
+    const ROOT = row();
+    const SIX = [1, 2, 3, 4, 5, 6].map((n) =>
+      row({
+        key: `agent:main:subagent:h-${n}`,
+        displayName: `Helper ${n}`,
+        depth: 1,
+        role: "child",
+        parentKey: ROOT.key,
+        lastActiveAt: `2026-12-14T1${6 - n}:00:00.000Z`,
+      }),
+    );
+
+    it("requests at most 4 helpers by default and all helpers once revealed", () => {
+      expect(SIDEBAR_DEFAULT_HELPER_LIMIT).toBe(4);
+      expect(sidebarTeamQueryOptions(false)).toEqual({ allHelpers: true, helperLimit: 4 });
+      expect(sidebarTeamQueryOptions(true)).toEqual({ allHelpers: true });
+    });
+
+    it("caps at 4 helpers by default and counts active overflow plus moreCount behind More helpers", () => {
+      const onShowAllHelpers = vi.fn();
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows
+            team={team({ helpers: { active: SIX, moreCount: 2 }, totalHelpers: 8 })}
+            onShowAllHelpers={onShowAllHelpers}
+          />
+        </MemoryRouter>,
+      );
+      const rendered = screen.getAllByTestId("team-row-helper").map((el) => el.textContent);
+      expect(rendered).toEqual(["Helper 1", "Helper 2", "Helper 3", "Helper 4"]);
+      const more = screen.getByTestId("sidebar-team-more-helpers");
+      expect(more.textContent).toBe("More helpers (4)");
+      fireEvent.click(more);
+      expect(onShowAllHelpers).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows all helpers in place once revealed", () => {
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows
+            team={team({ helpers: { active: SIX, moreCount: 0 }, totalHelpers: 6 })}
+            helpersRevealed
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.getAllByTestId("team-row-helper").map((el) => el.textContent)).toEqual([
+        "Helper 1",
+        "Helper 2",
+        "Helper 3",
+        "Helper 4",
+        "Helper 5",
+        "Helper 6",
+      ]);
+      expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+    });
+
+    it("shows no More helpers row for fewer than 4 or exactly 4 helpers", () => {
+      for (const count of [3, 4]) {
+        const { unmount } = render(
+          <MemoryRouter>
+            <SidebarTeamRows
+              team={team({ helpers: { active: SIX.slice(0, count), moreCount: 0 }, totalHelpers: count })}
+            />
+          </MemoryRouter>,
+        );
+        expect(screen.getAllByTestId("team-row-helper")).toHaveLength(count);
+        expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+        unmount();
+      }
+    });
+
+    it("keeps a selected helper beyond the top 4 visible and drops More helpers by one", () => {
+      const rootTeam = team({ depthMax: 1, helpers: { active: SIX, moreCount: 0 }, totalHelpers: 6 });
+      const selected = SIX[4]!;
+      const selectedTeam = team({ leads: [ROOT], current: selected, helpers: { active: [], moreCount: 0 } });
+      const { rows, moreCount } = rootAnchoredRows(selectedTeam, rootTeam, selected.key);
+      expect(rows.map((r) => [r.row.key, r.current])).toEqual([
+        [SIX[0]!.key, false],
+        [SIX[1]!.key, false],
+        [SIX[2]!.key, false],
+        [SIX[3]!.key, false],
+        [selected.key, true],
+      ]);
+      expect(moreCount).toBe(1);
+
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows team={selectedTeam} rootTeam={rootTeam} currentKey={selected.key} />
+        </MemoryRouter>,
+      );
+      const current = screen.getAllByTestId("team-row-helper").filter((el) => el.getAttribute("aria-current") === "page");
+      expect(current.map((el) => el.textContent)).toEqual(["Helper 5"]);
+      expect(screen.getByTestId("sidebar-team-more-helpers").textContent).toBe("More helpers (1)");
+    });
+
+    it("keeps a deeper selected helper and its ancestor outside the top 4 visible, dropping More by one", () => {
+      const rootTeam = team({ depthMax: 2, helpers: { active: SIX.slice(0, 4), moreCount: 2 }, totalHelpers: 6 });
+      const parentOutsideTop4 = SIX[4]!;
+      const child = row({
+        key: "agent:main:subagent:h-5:deep",
+        displayName: "Deep child",
+        depth: 2,
+        role: "child",
+        parentKey: parentOutsideTop4.key,
+      });
+      const deepTeam = team({ leads: [ROOT, parentOutsideTop4], current: child, depthMax: 2 });
+      const { rows, moreCount } = rootAnchoredRows(deepTeam, rootTeam, child.key);
+      expect(rows.map((r) => [r.row.key, r.current])).toEqual([
+        [SIX[0]!.key, false],
+        [SIX[1]!.key, false],
+        [SIX[2]!.key, false],
+        [SIX[3]!.key, false],
+        [parentOutsideTop4.key, false],
+        [child.key, true],
+      ]);
+      expect(moreCount).toBe(1);
+    });
+
+    it("keeps fold behaviour unchanged when a lead with more than 4 helpers is folded", () => {
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows
+            team={team({ helpers: { active: SIX, moreCount: 2 }, totalHelpers: 8 })}
+            helpersFolded
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId("sidebar-team-helpers")).toBeNull();
+      expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+    });
   });
 });
 

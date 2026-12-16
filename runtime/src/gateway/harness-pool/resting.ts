@@ -50,7 +50,15 @@ export async function restAccountAtLimit(params: {
       if (isUsageCooldownActive(resting, now) && !isProviderStatedUsageWindowReason(resting?.usageCooldownReason)) {
         // The account rests on the runtime's own inference, and its provider has now stated the window: the stated
         // one stands in for the guess, so the account is no longer probed. The mark only ever extends.
-        await markProfileUsageCooldown({ store, profileId, until: limit.until, reason: limit.reason, agentDir });
+        await markProfileUsageCooldown({
+          store,
+          profileId,
+          until: limit.until,
+          reason: limit.reason,
+          now,
+          recordFailureAt: true,
+          agentDir,
+        });
         emitCooldownEvent({ type: "set", profileId, provider, until: limit.until, reason: limit.reason });
       } else {
         await applyProviderCooldownOnFailure(

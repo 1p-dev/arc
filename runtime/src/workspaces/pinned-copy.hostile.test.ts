@@ -246,7 +246,7 @@ for (const [label, walk] of walks) {
         fs.linkSync(path.join(outside, "auth-profiles.json"), path.join(source, "tree", "child", "hard.json"));
       });
 
-      it("are removed when the copy made them (the host.example.com case: a new destination folder left empty)", async () => {
+      it("are removed when the copy made them (the instance.example.com case: a new destination folder left empty)", async () => {
         expect(await copyTo(["t151-copy", "deeper", "tree"])).toBeInstanceOf(CopyRefusedError);
         expect(fs.readdirSync(destination)).toEqual([]);
       });

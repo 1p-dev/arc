@@ -21,10 +21,6 @@ import {
   InternalTaskCompletionCard,
   parseInternalTaskCompletionMarker,
 } from "@/components/chat/InternalTaskCompletionCard";
-import {
-  UserPromptResponseCard,
-  parseUserPromptResponse,
-} from "@/components/chat/UserPromptResponseCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { CallerEntryBubble } from "@/components/chat/CallerEntryBubble";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
@@ -201,7 +197,6 @@ export const UserMessage = memo(function UserMessage() {
   const taskEvent = parseTaskEventMarker(rawText);
   const workerInit = parseWorkerTaskInitMarker(rawText);
   const workerNotice = parseWorkerRuntimeNotice(rawText);
-  const userPromptResponse = parseUserPromptResponse(rawText);
   // A card press's entry (private-repo/1p/plans/ui-cards/details/build-seams.md S5): only a row whose
   // metadata carries the press stamp the doors write (or this browser's own
   // press). A marker typed into a message, a visitor's included, stays words.
@@ -232,25 +227,10 @@ export const UserMessage = memo(function UserMessage() {
     return null;
   }
 
-  // History: an answer carrying the old user_prompt_response marker draws as
-  // the old answer card below, even when a card's stamp rides with it.
-  if (uiResponse && !userPromptResponse) {
+  if (uiResponse) {
     return (
       <MessagePrimitive.Root className="group flex w-full flex-col items-end gap-2">
         <UiResponseCard entry={uiResponse} messageId={message.id} />
-      </MessagePrimitive.Root>
-    );
-  }
-
-  if (userPromptResponse) {
-    return (
-      <MessagePrimitive.Root className="group flex w-full flex-col items-end gap-2">
-        <UserPromptResponseCard response={userPromptResponse} />
-        {userPromptResponse.additionalText && (
-          <div className="max-w-[95vw] rounded-lg border border-border bg-card px-3.5 py-2 text-[15px] [&_.prose]:text-[15px] leading-relaxed sm:max-w-[80%]">
-            <OperatorText text={userPromptResponse.additionalText} />
-          </div>
-        )}
       </MessagePrimitive.Root>
     );
   }

@@ -75,20 +75,36 @@ function createContext(): GatewayRequestContext {
   } as unknown as GatewayRequestContext;
 }
 
-async function sendStatus(idempotencyKey: string, sessionKey: string): Promise<void> {
+async function sendStatus(
+  idempotencyKey: string,
+  sessionKey: string,
+  options?: { expectDuplicate?: boolean },
+): Promise<void> {
   const context = createContext();
+  const respond = vi.fn();
   await chatHandlers["chat.send"]({
     params: {
       sessionKey,
       message: "/status",
       idempotencyKey,
     },
-    respond: vi.fn() as never,
+    respond: respond as never,
     req: { type: "req", id: idempotencyKey, method: "chat.send" },
     client: null,
     isWebchatConnect: () => false,
     context,
   });
+  if (options?.expectDuplicate) {
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        details: { reason: "duplicate_message_id" },
+      }),
+    );
+    return;
+  }
   await vi.waitFor(() => {
     expect(context.dedupe.has(`chat:${idempotencyKey}`)).toBe(true);
   });
@@ -137,7 +153,7 @@ describe("chat.send command turn stamping", () => {
     const sessionKey = "agent:main:command-turn-regression";
 
     await sendStatus("status-delivery-1", sessionKey);
-    await sendStatus("status-delivery-1", sessionKey);
+    await sendStatus("status-delivery-1", sessionKey, { expectDuplicate: true });
     await sendStatus("status-delivery-2", sessionKey);
 
     const commandMessages = readRawCommandMessages();

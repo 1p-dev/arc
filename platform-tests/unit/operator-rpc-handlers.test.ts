@@ -63,7 +63,6 @@ vi.mock("../../runtime/src/channels/flow-conversation-locks.js", async (importOr
   isConversationLocked: mocks.isConversationLocked,
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -79,11 +78,35 @@ import {
   installOperatorChatBridge,
   type OperatorChatBridge,
 } from "../../runtime/src/channels/operator/request-entries.js";
-import { operatorHandlers } from "../../runtime/src/gateway/server-methods/operator.js";
 import { setupOperatorChannel } from "../../runtime/src/channels/operator/setup.js";
+import { GATEWAY_CLIENT_IDS } from "../../runtime/src/gateway/protocol/client-info.js";
+import { operatorHandlers } from "../../runtime/src/gateway/server-methods/operator.js";
+import type { GatewayClient } from "../../runtime/src/gateway/server-methods/types.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 type Responded = { ok: boolean; payload: unknown };
-type Handler = (opts: { params: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown;
+type Handler = (opts: {
+  params: unknown;
+  client?: GatewayClient;
+  respond: (ok: boolean, payload?: unknown) => void;
+}) => unknown;
+
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.write"],
+    client: {
+      id: GATEWAY_CLIENT_IDS.CONTROL_UI,
+      mode: "webchat",
+      version: "1.0.0",
+      platform: "web",
+    },
+  },
+} as GatewayClient;
 
 let tmpDb: string;
 let handlers: Record<string, Handler>;
@@ -109,10 +132,11 @@ function install(): Record<string, Handler> {
   return operatorHandlers as unknown as Record<string, Handler>;
 }
 
-async function call(method: string, params?: unknown): Promise<Responded> {
+async function call(method: string, params?: unknown, client?: GatewayClient): Promise<Responded> {
   const captured: Responded[] = [];
   await handlers[method]({
     params,
+    ...(client ? { client } : {}),
     respond: (ok, payload) => captured.push({ ok, payload }),
   });
   expect(captured, `${method} answered ${captured.length} times`).toHaveLength(1);
@@ -155,22 +179,29 @@ afterEach(() => {
 });
 
 describe("the operator.* method set (A12)", () => {
-  it("is exactly these fourteen core handlers", () => {
+  it("is exactly these twenty-one core handlers", () => {
     expect(Object.keys(handlers).toSorted()).toEqual([
       "operator.ask",
       "operator.cancelRequest",
       "operator.claimAction",
+      "operator.dismissRequest",
       "operator.explainRequest",
       "operator.finaliseAction",
       "operator.getConfig",
       "operator.getRequest",
+      "operator.inboxList",
+      "operator.inboxListAll",
+      "operator.inboxThread",
+      "operator.inboxThreadAll",
       "operator.listRequests",
       "operator.markNoticesRead",
       "operator.notify",
       "operator.releaseAction",
+      "operator.replyToRequest",
       "operator.respondToRequest",
       "operator.setConfig",
       "operator.testChannel",
+      "operator.undoDismiss",
     ]);
   });
 });
@@ -368,8 +399,8 @@ describe("operator.explainRequest", () => {
     });
     expect(turn.input.text).toContain(`pressed "Explain more" on your question (operator request ${requestId})`);
     expect(turn.input.text).toContain("Question: Ship the release?");
-    expect(turn.input.text).toContain('"Explain more" is not an answer.');
-    expect(turn.input.text).toContain("in plain words in this chat, and leave the question open");
+    expect(turn.input.text).toContain('"Explain more" is not an answer and settles nothing: leave the entry open.');
+    expect(turn.input.text).toContain("rewriting the entry with the full information through `update`");
     expect(turn.input.text).not.toContain("—");
   });
 
@@ -425,7 +456,10 @@ describe("operator.explainRequest", () => {
       [noChat, "no_chat"],
       ["op_absent", "not_found"],
     ]) {
-      expect(await call("operator.explainRequest", { requestId: id }), id).toEqual({ ok: false, payload: { ok: false, error } });
+      expect(await call("operator.explainRequest", { requestId: id }), id).toEqual({
+        ok: false,
+        payload: { ok: false, error },
+      });
     }
     expect(explains()).toEqual([]);
     for (const id of [notice, bell, answered, expired, noChat]) {
@@ -477,9 +511,9 @@ describe("operator.cancelRequest (A3)", () => {
 
     expect(ok).toBe(true);
     expect(payload).toEqual({ ok: true });
-    const row = getDb()
-      .prepare("SELECT cancelReason FROM operator_requests WHERE id = ?")
-      .get(requestId) as { cancelReason: string };
+    const row = getDb().prepare("SELECT cancelReason FROM operator_requests WHERE id = ?").get(requestId) as {
+      cancelReason: string;
+    };
     expect(row.cancelReason).toBe("cancelled_by_operator");
   });
 
@@ -491,9 +525,9 @@ describe("operator.cancelRequest (A3)", () => {
     await call("operator.cancelRequest", { requestId, reason: "superseded" });
     expect(
       (
-        getDb()
-          .prepare("SELECT cancelReason FROM operator_requests WHERE id = ?")
-          .get(requestId) as { cancelReason: string }
+        getDb().prepare("SELECT cancelReason FROM operator_requests WHERE id = ?").get(requestId) as {
+          cancelReason: string;
+        }
       ).cancelReason,
     ).toBe("superseded");
 
@@ -665,9 +699,7 @@ describe("operator.listRequests (A7)", () => {
     });
 
     const { payload } = await call("operator.listRequests", {});
-    expect(
-      (payload as { requests: Array<{ projectId?: string }> }).requests[0].projectId,
-    ).toBe("from-action");
+    expect((payload as { requests: Array<{ projectId?: string }> }).requests[0].projectId).toBe("from-action");
   });
 
   it("filters by status and takes only a numeric limit", async () => {
@@ -817,7 +849,12 @@ describe("operator.getConfig (A9)", () => {
 
     expect(await call("operator.getConfig", {})).toEqual({
       ok: true,
-      payload: { channels: { telegram: [{ chat_id: "12345" }] }, routing: {} },
+      payload: {
+        channels: { telegram: [{ chat_id: "12345" }] },
+        routing: {},
+        inboxHoldMinutes: 10,
+        inboxHoldMaxMinutes: 60,
+      },
     });
   });
 
@@ -853,6 +890,8 @@ describe("operator.setConfig (A10)", () => {
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "2", label: "work" }], slack: [{ user_id: "u" }] },
       routing: { default: ["telegram"], urgent: ["telegram", "slack"] },
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
     });
     expect(written()).toEqual(payload);
   });
@@ -901,7 +940,7 @@ describe("operator.setConfig (A10)", () => {
     const { payload } = await call("operator.setConfig", {
       channels: { telegram: null, slack: [] },
     });
-    expect(payload).toEqual({ channels: {}, routing: {} });
+    expect(payload).toEqual({ channels: {}, routing: {}, inboxHoldMinutes: 10, inboxHoldMaxMinutes: 60 });
   });
 
   it("wraps a bare target object into a one-element array and stringifies its values", async () => {
@@ -912,6 +951,8 @@ describe("operator.setConfig (A10)", () => {
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "12345", muted: "false" }] },
       routing: {},
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
     });
   });
 
@@ -937,6 +978,8 @@ describe("operator.setConfig (A10)", () => {
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "1" }] },
       routing: { default: ["telegram"] },
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
     });
   });
 
@@ -987,6 +1030,10 @@ describe("notices in the bell (#880)", () => {
     const requestId = await notice();
 
     expect(await call("operator.markNoticesRead", { requestIds: [requestId] })).toEqual({
+      ok: false,
+      payload: expect.objectContaining({ error: "operator_only" }),
+    });
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
       ok: true,
       payload: { marked: 1 },
     });
@@ -996,9 +1043,9 @@ describe("notices in the bell (#880)", () => {
     const history = await call("operator.listRequests", { status: "cancelled" });
     const row = (history.payload as Listed).requests.find((request) => request.id === requestId);
     expect(row).toMatchObject({ id: requestId, expectReply: false, readAt: expect.any(String) });
-    expect(row).not.toHaveProperty("unread");
+    expect(row).toMatchObject({ unread: false });
     // Reading it again changes nothing.
-    expect(await call("operator.markNoticesRead", { requestIds: [requestId] })).toEqual({
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
       ok: true,
       payload: { marked: 0 },
     });
@@ -1014,10 +1061,10 @@ describe("notices in the bell (#880)", () => {
     ]);
     const bell = await call("operator.listRequests", { unreadNotices: true });
     expect((bell.payload as Listed).requests.map((request) => request.id)).not.toContain(requestId);
-    // Marking a question "read" does nothing to it.
-    expect(await call("operator.markNoticesRead", { requestIds: [requestId] })).toEqual({
+    // A new question starts unread, so marking it read marks one while keeping it pending.
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
       ok: true,
-      payload: { marked: 0 },
+      payload: { marked: 1 },
     });
     expect(getOperatorRequest(requestId)).toMatchObject({ status: "pending" });
   });
@@ -1028,13 +1075,11 @@ describe("notices in the bell (#880)", () => {
     expect(((await call("operator.listRequests", { unreadNotices: true })).payload as Listed).requests).toEqual([]);
 
     await call("operator.testChannel", { channel: "in-app" });
-    expect(
-      ((await call("operator.listRequests", { unreadNotices: true })).payload as Listed).requests,
-    ).toHaveLength(1);
+    expect(((await call("operator.listRequests", { unreadNotices: true })).payload as Listed).requests).toHaveLength(1);
   });
 
   it("refuses to mark nothing", async () => {
-    expect(await call("operator.markNoticesRead", {})).toEqual({
+    expect(await call("operator.markNoticesRead", {}, OPERATOR_CLIENT)).toEqual({
       ok: false,
       payload: { error: "missing_param", message: "requestIds is required" },
     });
@@ -1062,9 +1107,10 @@ describe("operator.testChannel (A11)", () => {
     // One-way: no reply footer on the test message.
     expect(String(sent.text)).not.toContain("Reply here to answer");
 
-    const rows = getDb()
-      .prepare("SELECT status, cancelReason FROM operator_requests")
-      .all() as Array<{ status: string; cancelReason: string }>;
+    const rows = getDb().prepare("SELECT status, cancelReason FROM operator_requests").all() as Array<{
+      status: string;
+      cancelReason: string;
+    }>;
     expect(rows).toEqual([{ status: "cancelled", cancelReason: "test_send" }]);
   });
 

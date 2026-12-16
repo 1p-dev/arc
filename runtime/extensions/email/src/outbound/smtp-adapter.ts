@@ -644,7 +644,8 @@ export function createNodemailerTransport(
   const errorContext = { host: primaryHost, user: smtp.user, oauth, hosted: deps?.hosted };
   const getSocket: NonNullable<SMTPTransport.Options["getSocket"]> = (options, callback) => {
     const targetHost = options.host ?? primaryHost;
-    const targetPort = options.port ?? primaryPort;
+    const parsedPort = typeof options.port === "number" ? options.port : Number(options.port);
+    const targetPort = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : primaryPort;
     const timeoutMs = options.connectionTimeout ?? connectionTimeoutMs;
     connectWithAttemptRecord({
       host: targetHost,

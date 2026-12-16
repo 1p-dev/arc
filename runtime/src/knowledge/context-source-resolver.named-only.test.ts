@@ -163,4 +163,47 @@ describe("connections searched only when named", () => {
     expect(result.allowedSourceIds).toEqual([]);
     expect(result.namedOnlySourceIds).toEqual([]);
   });
+
+  it("omits stale, non-fold or resource-shadowed named-only sources that explicit selection refuses", () => {
+    const input = {
+      sources: [
+        { id: "fold:valid", type: "fold", custom: true },
+        { id: "fold:not-fold", type: "other", custom: true },
+        { id: "fold:shadowed", type: "fold", custom: true },
+      ],
+      projectScope: {
+        projectId: "project",
+        projectSources: [
+          { sourceId: "fold:valid", relation: "direct" as const },
+          { sourceId: "fold:deleted", relation: "direct" as const },
+          { sourceId: "fold:not-fold", relation: "direct" as const },
+          { sourceId: "fold:shadowed", relation: "direct" as const },
+        ],
+        namedOnly: {
+          memories: new Set(["missing-mem", "nonfold-mem"]),
+          workspaces: new Set(["missing-ws"]),
+          sources: new Set(["fold:valid", "fold:deleted", "fold:not-fold", "fold:shadowed"]),
+        },
+      },
+      memoryBindings: [
+        // Shadowing an out-of-project Memory Space even though projectSources still names it.
+        memory("other-project", { sourceId: "fold:shadowed", projectRelation: null }),
+        // Backing source row disappeared or is no longer a Fold source.
+        memory("missing-mem", { sourceId: "fold:deleted-mem" }),
+        memory("nonfold-mem", { sourceId: "fold:not-fold" }),
+      ],
+      workspaceBindings: [workspace("missing-ws", { sourceId: "fold:deleted-ws" })],
+    };
+
+    const automatic = resolveEffectiveContextSources({ ...input, selection: { kind: "automatic" } });
+    expect(automatic.namedOnlySourceIds).toEqual(["fold:valid"]);
+
+    // Invariant: every listed named-only source succeeds when passed back explicitly.
+    const explicit = resolveEffectiveContextSources({
+      ...input,
+      selection: { kind: "explicit", sourceIds: automatic.namedOnlySourceIds ?? [] },
+    });
+    expect(explicit.allowedSourceIds).toEqual(["fold:valid"]);
+    expect(explicit.rejected).toEqual([]);
+  });
 });

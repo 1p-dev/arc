@@ -1,4 +1,9 @@
-import { harnessDefinitionOf, harnessOwnModelOf, harnessOwnModelValue } from "../../canon/harnesses/index.js";
+import {
+  harnessDefinitionOf,
+  harnessKeyFileDelivery,
+  harnessOwnModelOf,
+  harnessOwnModelValue,
+} from "../../canon/harnesses/index.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
@@ -108,10 +113,10 @@ export type StartHarnessDeps = {
   scheduled?: ScheduledMakerDeps;
   /** What the start's `project` is read against; the project store's when left out. */
   startProject?: StartProjectDeps;
-  /** The account agent-use check for harness starts; the real store read when left out. */
-  agentUse?: HarnessAgentUseDeps;
   /** Optional `pairWith` target resolution and persistence overrides for tests. */
   pairWith?: { resolve?: ResolvePairWithDeps; write?: typeof writePairedWith };
+  /** What the agent-use switch rule reads of a harness agent's account; the store's when left out. */
+  agentUse?: HarnessAgentUseDeps;
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -381,6 +386,7 @@ export async function startHarnessTeammate(
         })
         .catch(() => undefined);
     }
+    const keyFileDelivery = harnessKeyFileDelivery({ harness, onComputer: subject.machine !== null });
     return {
       status: "accepted",
       sessionKey: spawned.childSessionKey,
@@ -394,7 +400,19 @@ export async function startHarnessTeammate(
       ...(placed.role ? { role: placed.role } : {}),
       ...(pairedTarget ? { pairedWith: pairedTarget.sessionKey } : {}),
       ...(harnessKeys.length > 0
-        ? { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
+        ? keyFileDelivery === "prompt"
+          ? {
+              keys: harnessKeys.map(({ itemId, label: keyLabel }) => ({
+                item: `vault:{${itemId}}`,
+                label: keyLabel,
+                delivery: "prompt-header" as const,
+              })),
+              keysNote:
+                harnessKeys.length === 1
+                  ? 'No environment variable is set for this key on a paired computer for this harness: its file path arrives in the harness\'s prompt header ("Arc: your key files on this computer: ...") and changes when its process is reclaimed, idled out, stopped or restarted.'
+                  : 'No environment variable is set for these keys on a paired computer for this harness: each file path arrives in the harness\'s prompt header ("Arc: your key files on this computer: ...") and changes when its process is reclaimed, idled out, stopped or restarted.',
+            }
+          : { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
         : {}),
       ...(spawned.note ? { note: spawned.note } : {}),
       ...(headlineGiven ? { warning: HARNESS_START_KEEPS_NO_HEADLINE } : {}),

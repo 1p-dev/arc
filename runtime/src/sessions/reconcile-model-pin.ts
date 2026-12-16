@@ -398,6 +398,7 @@ export function reconcileSessionModelPinDetailed(params: {
       profileId: pin.profileId,
       provider: pin.provider,
       modelId: pin.model,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
       includeSameConnectionSiblings: true,
     });
   })();

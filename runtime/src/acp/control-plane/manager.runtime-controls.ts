@@ -77,7 +77,7 @@ export async function resolveManagerRuntimeCapabilities(params: {
  * asked for none: its harness's own settings already name the model its start chose, the one its key is served on
  * (`HarnessEndpointModels.main`: its routing profile's first that an account of its list can serve, kept for its life;
  * Claude Code's `ANTHROPIC_MODEL`, Codex's `config.toml`, the others' settings), by the name that harness takes behind
- * the endpoint. Asking it for its harness's rule's model overrode that: on host.example.com (23 Nov 2026) Codex on a GPT-6
+ * the endpoint. Asking it for its harness's rule's model overrode that: in a live check (23 Nov 2026) Codex on a GPT-6
  * Luna profile ran its turns on GPT-6.2 Sol. Otherwise an operator route on scope `harness:<agent>` is a pin, else the
  * catalogue's recommended coding model for the harness's provider, never a hardcoded id. Nothing for a per-token
  * harness (gemini) without an operator route, so it keeps its baked default rather than silently spending. The level

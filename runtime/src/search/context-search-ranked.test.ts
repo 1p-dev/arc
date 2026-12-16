@@ -115,7 +115,7 @@ vi.mock("../context-sources/service.js", async (importOriginal) => ({
 }));
 vi.mock("./context-search-scope.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-scope.js")>()),
-  buildContextSearchResourceScope: () => ({}),
+  buildContextSearchResourceScope: () => ({ ownedWorkspaceIds: new Set(["ws-1"]) }),
   // fold:engram is registered but this chat cannot reach it: the engram
   // agent's own Workspace, linked to no project.
   resolveContextSearchSources: (

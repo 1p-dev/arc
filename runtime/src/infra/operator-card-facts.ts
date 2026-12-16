@@ -63,3 +63,41 @@ export function readOperatorCardFacts(): OperatorCardFacts | undefined {
 export function resetOperatorCardFactsForTests(): void {
   state.reader = undefined;
 }
+
+export type OperatorChannelDirectChat = {
+  channel: string;
+  accountId?: string;
+  peerId: string;
+};
+
+type OperatorChannelTargetCheckState = {
+  check?: (chat: OperatorChannelDirectChat) => boolean;
+};
+
+const channelTargetCheckState = resolveGlobalSingleton<OperatorChannelTargetCheckState>(
+  Symbol.for("player-one.operatorChannelTargetCheck"),
+  () => ({}),
+);
+
+/**
+ * Whether an external direct chat targets a verified operator channel row
+ * (`isConfiguredOperatorChannelTarget`). Registered at boot by
+ * `channels/operator/setup.ts`; fails closed when unregistered or on throw.
+ */
+export function registerOperatorChannelTargetCheck(check: (chat: OperatorChannelDirectChat) => boolean): void {
+  channelTargetCheckState.check = check;
+}
+
+/** True only when a registered check positively matches this direct chat; fails closed otherwise. */
+export function isOperatorChannelDirectChat(chat: OperatorChannelDirectChat): boolean {
+  try {
+    return channelTargetCheckState.check?.(chat) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Tests only: forget the registered operator channel target check. */
+export function resetOperatorChannelTargetCheckForTests(): void {
+  channelTargetCheckState.check = undefined;
+}

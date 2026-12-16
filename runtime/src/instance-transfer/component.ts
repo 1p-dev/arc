@@ -129,7 +129,10 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
   }
 
   return {
-    handleRequest: createRoute(ports, store),
+    handleRequest: createRoute(ports, store, {
+      peerConcurrency: options.peerConcurrency,
+      globalConcurrency: options.globalConcurrency,
+    }),
     offer: (p: Parameters<typeof offerFiles>[2]) => offerFiles(ports, store, p, options.allowLoopbackHttp),
     async accept(p: {
       fromPeerId: string;
@@ -185,6 +188,8 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
       const pass = Promise.resolve()
         .then(async () => {
           const due = store.due(now());
+          const started: Promise<void>[] = [];
+          const active: Promise<void>[] = [];
           for (const { row, prune } of due) {
             if (prune && !running.has(row.setId)) {
               for (const file of store.files(row.setId)) {
@@ -192,7 +197,12 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
               }
               await store.prune(row.setId, now());
             } else if (row.direction === "inbound") {
-              await start(row.setId);
+              const inFlight = running.get(row.setId);
+              if (inFlight) {
+                active.push(inFlight.done);
+              } else {
+                started.push(start(row.setId));
+              }
             } else if (row.expiresAt <= now() && (row.state === "offered" || row.state === "fetching")) {
               const changed = await store.change(row.setId, (current, files) => {
                 if (current.state !== "offered" && current.state !== "fetching") {
@@ -211,6 +221,11 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
                 observe(ports, store, row.setId, "failed");
               }
             }
+          }
+          if (started.length > 0) {
+            await Promise.all(started);
+          } else if (active.length > 0) {
+            await Promise.all(active);
           }
           if (now() - lastReap >= LIMITS.reapIntervalMs) {
             await partials.reap(now(), (setId) => {

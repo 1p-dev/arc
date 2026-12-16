@@ -41,9 +41,9 @@ beforeAll(async () => {
   });
   // The plugin graph evaluates first, so the slot below is populated by the
   // loader's copy rather than by this file's own import.
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkWorkspaces>(
     join(dirname(fileURLToPath(import.meta.url)), "..", "workspaces", "tools.ts"),
-  )) as PluginSdkWorkspaces;
+  );
   core = await import("./tools.js");
 }, 180_000);
 

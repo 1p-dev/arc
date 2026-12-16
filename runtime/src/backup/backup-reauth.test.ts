@@ -29,8 +29,9 @@ describe("the password re-check", () => {
     expect(await service.login("admin", PASSWORD, "browser-1")).not.toBeNull();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     resetReauthLimiterForTests();
+    await service.whenSessionsPersisted();
     rmSync(baseDir, { recursive: true, force: true });
   });
 
@@ -220,8 +221,9 @@ describe("the fresh sign-in re-check, for those the platform signs in (#88)", ()
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     resetReauthLimiterForTests();
+    await service.whenSessionsPersisted();
     rmSync(baseDir, { recursive: true, force: true });
   });
 

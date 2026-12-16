@@ -18,7 +18,7 @@ import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-st
 /**
  * Two agents both told to answer every message stop at the loop limit, however their messages reach them.
  *
- * host.example.com, 21 Nov: main ("reply hello i'm here to any agent that messages you") and a Claude Code chat answered
+ * instance.example.com, 21 Nov: main ("reply hello i'm here to any agent that messages you") and a Claude Code chat answered
  * each other without end. Main was busy, so each answer was steered into the one turn the first message started,
  * and every send of that turn carried that first message's chain: `hopsRemaining: 98`, for ever. The harness's
  * side is driven as `commands/agent.ts` drives it (its turn holds the waking message's chain) and sends through the

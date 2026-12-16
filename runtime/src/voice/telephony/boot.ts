@@ -15,11 +15,13 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import {
   armVoiceSessionPreparationLease,
+  buildVoiceSessionKey,
   getVoiceSession,
   recordVoiceCallEnded,
   startVoiceSession,
   type VoiceSessionRecord,
 } from "../sessions.js";
+import { resolveInboundCallerChat } from "./caller-chat.js";
 import { TELEPHONY_TRANSPORT } from "./entries.js";
 import { installTelephonyExits } from "./exit.js";
 import { registerPhoneLineGatewayMethods } from "./gateway-methods.js";
@@ -30,8 +32,11 @@ import {
   listPhoneLines,
   needsReregistration,
   type PhoneCallRecord,
+  updateCallSessionKey,
 } from "./line-store.js";
 import { installPhoneLineWebhooks, PHONE_CALL_IDLE_LEASE_MS } from "./lines.js";
+import { maybeSendMissingPinUpgradeNotice } from "./owner-pin.js";
+import { matchOperatorNumber } from "./request.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -44,6 +49,7 @@ export type TelephonyBootDeps = {
   armVoiceSessionPreparationLease: typeof armVoiceSessionPreparationLease;
   recordVoiceCallEnded: typeof recordVoiceCallEnded;
   endCallRecord: typeof endCallRecord;
+  updateCallSessionKey: typeof updateCallSessionKey;
 };
 
 const DEFAULT_DEPS: TelephonyBootDeps = {
@@ -55,6 +61,7 @@ const DEFAULT_DEPS: TelephonyBootDeps = {
   armVoiceSessionPreparationLease,
   recordVoiceCallEnded,
   endCallRecord,
+  updateCallSessionKey,
 };
 
 /** A registry-shaped record for a row whose process state is gone, so the ended marker can be written. */
@@ -96,9 +103,37 @@ export function rehydrateTelephonyCalls(deps: Partial<TelephonyBootDeps> = {}): 
     const recent = now - row.lastTurnAt <= PHONE_CALL_IDLE_LEASE_MS;
     const alreadyLive = row.providerCallId ? resolved.getVoiceSession({ callId: row.providerCallId }) : undefined;
     if (recent && row.providerCallId && line && !alreadyLive) {
+      // Rehydration always drops `ownerAuthority` (fails closed after restart, D-1213).
+      // Inbound operator-number calls rehydrate back into their per-call holding
+      // chat so an unconfirmed restarted call never runs in main (or a bound chat)
+      // with main's history in view (P3-1).
+      const matchedOperator =
+        row.direction === "inbound"
+          ? matchOperatorNumber(row.from, line.operatorNumbers)
+          : matchOperatorNumber(row.to, line.operatorNumbers);
+      const holdingSessionKey = buildVoiceSessionKey(agentId, row.providerCallId);
+      const inboundOperator = row.direction === "inbound" && matchedOperator !== undefined;
+      let rehydrateSessionKey = row.sessionKey;
+      let holdingTargetSessionKey: string | undefined;
+      if (inboundOperator) {
+        rehydrateSessionKey = holdingSessionKey;
+        if (row.sessionKey !== holdingSessionKey) {
+          holdingTargetSessionKey = row.sessionKey;
+          resolved.updateCallSessionKey(row.providerCallId, holdingSessionKey);
+        } else {
+          const routed = resolveInboundCallerChat({
+            line,
+            callerNumber: row.from,
+            callId: row.providerCallId,
+          });
+          if (routed.sessionKey !== holdingSessionKey) {
+            holdingTargetSessionKey = routed.sessionKey;
+          }
+        }
+      }
       const session = resolved.startVoiceSession({
         agentId,
-        sessionKey: row.sessionKey,
+        sessionKey: rehydrateSessionKey,
         callId: row.providerCallId,
         transport: TELEPHONY_TRANSPORT,
         metadata: {
@@ -107,6 +142,8 @@ export function rehydrateTelephonyCalls(deps: Partial<TelephonyBootDeps> = {}): 
           ...(row.from ? { from: row.from } : {}),
           ...(row.to ? { to: row.to } : {}),
           provider,
+          ...(matchedOperator !== undefined ? { ownerNumber: true } : {}),
+          ...(holdingTargetSessionKey ? { holdingTargetSessionKey } : {}),
         },
       });
       // What is left of the lease, not a fresh one: the call has been idle since its last turn.
@@ -151,4 +188,7 @@ export function installTelephonyAtBoot(api: PlayerOnePluginApi): void {
   installTelephonyExits();
   registerPhoneLineGatewayMethods(api);
   rehydrateTelephonyCalls();
+  void maybeSendMissingPinUpgradeNotice().catch((error: unknown) => {
+    log.warn(`phone PIN upgrade notice check failed: ${error instanceof Error ? error.message : String(error)}`);
+  });
 }

@@ -1,6 +1,6 @@
 import { GatewayRequestError } from "@/gateway/requestError";
 import { openAppSocket, type AppSocket, type AppSocketOptions } from "./app-socket";
-import { APP_SESSION_CONTEXT, type AppContext, type AppThemeMode } from "./app-frame-protocol";
+import { APP_SESSION_CONTEXT, isValidEntryId, type AppContext, type AppThemeMode } from "./app-frame-protocol";
 import { relayAppPort, type AppRelay, type AppRelayOptions, type AppTransport, type PortLike } from "./app-relay";
 import { AppSessionError, renewAppSession, renewDelayMs, type AppSession, type UiRequest } from "./app-session";
 
@@ -41,6 +41,11 @@ export type AppConnectionHost = {
    * (after a roll the person would otherwise wait with "Reconnecting…" up). Nothing waiting, nothing done.
    */
   retryNow: () => void;
+  /**
+   * Push a host-parsed inbox entry id to the already-open frame (`{ t: "navigate", entryId }`),
+   * never arbitrary query strings or frame-originated parameters.
+   */
+  navigateEntry: (entryId: string) => void;
   dispose: () => void;
 };
 
@@ -248,6 +253,10 @@ export function createAppConnectionHost(options: AppHostOptions): AppConnectionH
       if (closed || reminting || !remintTimer) return;
       clearTimeout(remintTimer);
       remintNow();
+    },
+    navigateEntry(entryId) {
+      if (closed || !isValidEntryId(entryId)) return;
+      relay?.send({ t: "navigate", entryId });
     },
     dispose() {
       if (!closed) close();

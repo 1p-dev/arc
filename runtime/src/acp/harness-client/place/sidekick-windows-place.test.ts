@@ -62,7 +62,7 @@ function windowsPlace(
   facts: () => HarnessComputerFacts = () => ({
     connected: true,
     platform: "win32",
-    displayName: "host.example.com",
+    displayName: "WORKSTATION1",
     sidekickVersion: "1.2.0",
     relay: false,
     connection: "conn-1",
@@ -70,7 +70,7 @@ function windowsPlace(
 ) {
   const computer = scriptedComputer(answers);
   const place = new SidekickWindowsPlace(
-    { name: "host.example.com", nodeId: "node-win-1" },
+    { name: "workstation1", nodeId: "node-win-1" },
     { transport: () => computer.transport, facts },
   );
   return { place, launches: computer.launches, inputs: computer.inputs };
@@ -260,7 +260,7 @@ describe("SidekickWindowsPlace", () => {
     const { place } = windowsPlace([]);
     expect(place.adapterCommand(ANTIGRAVITY_HARNESS)).toEqual({
       command: "agy.exe",
-      args: ["acp", "--disable-telemetry"],
+      args: ["acp"],
     });
     expect(() => place.adapterCommand(CLAUDE_HARNESS)).toThrow(/no Windows ACP launch/u);
     const badDef: HarnessDefinition = {

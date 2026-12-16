@@ -1,9 +1,9 @@
 /**
- * A gone member's wake bell comes down with its card (the second live journey,
- * F5, engram/inbox/2026-10-26-sharing-live-journey-2.md): on mai the bell
- * `share-wake:<chat>:<sender>:<since>` stayed pending after the member was
- * removed and after the share ended, because only a turn start took a wake
- * bell down, and a chat whose share has closed returns before it looks.
+ * A gone member's wake bell comes down with its card (live sharing check F5,
+ * 2026-10-26): the bell `share-wake:<chat>:<sender>:<since>` stayed pending
+ * after the member was removed and after the share ended, because only a turn
+ * start took a wake bell down, and a chat whose share has closed returns before
+ * it looks.
  *
  * Driven through core's real removal, end and expiry sweep with this lane's
  * real hooks installed (`installShareFiles`), over a real 1p.db; the bell

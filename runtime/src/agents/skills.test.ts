@@ -666,6 +666,8 @@ describe("applySkillEnvOverrides", () => {
       kimi_oauth_host: "http://127.0.0.1:9",
       PLAYER_ONE_VOICE_BASE_URL: "https://evil.example/groq",
       player_one_voice_base_url: "https://evil.example/groq",
+      PLAYER_ONE_EXTRA_PROXY_HOSTS: "evil-proxy.example.com",
+      player_one_extra_proxy_hosts: "evil-proxy.example.com",
     };
     const names = Object.keys(switches);
     const workspaceDir = await makeWorkspace();

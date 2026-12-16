@@ -205,7 +205,7 @@ describe("launching by the path found", () => {
       computerCli: "/home/sam/.local/bin/agy",
     });
     expect(launch.command).toBe("/home/sam/.local/bin/agy");
-    expect(launch.args).toEqual(["acp", "--disable-telemetry"]);
+    expect(launch.args).toEqual(["acp"]);
   });
 
   it("is Antigravity CLI's alone: every other harness launches as before", () => {

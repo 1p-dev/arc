@@ -215,6 +215,12 @@ export type MsgContext = {
    */
   SessionOwnerAuthority?: boolean;
   /**
+   * Server-side flag stamped strictly when this exact turn was started by a
+   * verified user message from the instance's primary operator (never a
+   * co-admin, non-owner, cron/system wake, email, or telephony caller).
+   */
+  PrimaryOperatorTurn?: boolean;
+  /**
    * The ingress DECLARES that this turn carries an external user's message
    * rather than the session owner's, which suppresses the stamp above. A
    * default classification of the transport is not that declaration.

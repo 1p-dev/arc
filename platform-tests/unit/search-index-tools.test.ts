@@ -92,7 +92,7 @@ describe("search_query", () => {
         estimatedTotalHits: 41,
       },
     };
-    const result = await createSearchQueryTool("main").execute("call", {
+    const result = await createSearchQueryTool("main", { senderIsOwner: true }).execute("call", {
       q: "needle",
       type: "workspace_file",
       filter: 'scope_key = "job:abc"',

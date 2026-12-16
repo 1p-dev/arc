@@ -63,6 +63,7 @@ import type {
   PlayerOnePluginDefinition,
   PlayerOnePluginModule,
   PluginDiagnostic,
+  PluginGatewayMethodScope,
   PluginBundleFormat,
   PluginFormat,
   PluginLogger,
@@ -1627,6 +1628,7 @@ function buildRegistryView(
     (diagnostic) => diagnostic.pluginId === undefined || keep(diagnostic.pluginId),
   );
   const gatewayHandlers: GatewayRequestHandlers = {};
+  const gatewayMethodScopes: Record<string, PluginGatewayMethodScope> = {};
   for (const record of plugins) {
     for (const method of record.gatewayMethods) {
       // A caller that owns core handlers the registration never saw (a
@@ -1643,6 +1645,10 @@ function buildRegistryView(
       const handler = full.gatewayHandlers[method];
       if (handler) {
         gatewayHandlers[method] = handler;
+        const declaredScope = full.gatewayMethodScopes?.[method];
+        if (declaredScope) {
+          gatewayMethodScopes[method] = declaredScope;
+        }
       }
     }
   }
@@ -1662,6 +1668,7 @@ function buildRegistryView(
     imageGenerationProviders: full.imageGenerationProviders.filter((entry) => keep(entry.pluginId)),
     webSearchProviders: full.webSearchProviders.filter((entry) => keep(entry.pluginId)),
     gatewayHandlers,
+    gatewayMethodScopes,
     httpRoutes: full.httpRoutes.filter((entry) => keep(entry.pluginId)),
     cliRegistrars: full.cliRegistrars.filter((entry) => keep(entry.pluginId)),
     services: full.services.filter((entry) => keep(entry.pluginId)),

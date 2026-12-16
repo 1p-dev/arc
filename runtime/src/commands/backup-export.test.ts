@@ -244,7 +244,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       {
         vault: {
           getVault: async () => vaultService,
-          resolveInstanceName: async () => "host.example.com",
+          resolveInstanceName: async () => "server1",
         },
         fileWriter: {
           assertNotProtected: async () => undefined,
@@ -287,7 +287,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       {
         vault: {
           getVault: async () => vaultService,
-          resolveInstanceName: async () => "host.example.com",
+          resolveInstanceName: async () => "server1",
         },
         moveSource: () => ({
           availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }),
@@ -330,7 +330,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       getVault: async () => {
         throw new Error("vault_missing");
       },
-      resolveInstanceName: async () => "host.example.com",
+      resolveInstanceName: async () => "server1",
     };
     const r1 = await hostStartExport(
       { actor: "client:cli", for: "move", includeSecrets: true },
@@ -436,7 +436,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
             mode: "wholeSet",
             includesSecrets: true, // secret-scan-ok: boolean flag
             encrypted: true,
-            unlockCode: { vaultRef: "vault:{u-1}", title: "host.example.com backup unlock code (2026-12-08)" },
+            unlockCode: { vaultRef: "vault:{u-1}", title: "server1 backup unlock code (2026-12-08)" },
             // Even if a buggy server somehow leaked a link/token field, CLI projection drops it.
             downloadUrl: "/__files__/leaked-token/part-001.zip.age",
           };
@@ -457,9 +457,9 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
                 target: "move",
                 state: "ready",
                 unlockCodeRef: "vault:{u-1}",
-                unlockCodeTitle: "host.example.com backup unlock code (2026-12-08)",
+                unlockCodeTitle: "server1 backup unlock code (2026-12-08)",
                 moveCodeRef: "vault:{m-1}",
-                moveCodeTitle: "host.example.com move code (2026-12-08)",
+                moveCodeTitle: "server1 move code (2026-12-08)",
                 moveCodeExpiresAt: "2026-12-08T11:00:00.000Z",
               },
             },
@@ -470,7 +470,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
             exportId: "expcli1",
             moveCode: {
               vaultRef: "vault:{m-2}",
-              title: "host.example.com move code (2026-12-08)",
+              title: "server1 move code (2026-12-08)",
               expiresAt: "2026-12-08T11:30:00.000Z",
             },
           };
@@ -525,8 +525,8 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     expect(allOutput).not.toContain(MOVE_CODE_SENTINEL);
     expect(allOutput).not.toContain("/__files__/");
     expect(allOutput).not.toContain("leaked-tok");
-    expect(allOutput).toContain("host.example.com backup unlock code (2026-12-08)");
-    expect(allOutput).toContain("host.example.com move code (2026-12-08)");
+    expect(allOutput).toContain("server1 backup unlock code (2026-12-08)");
+    expect(allOutput).toContain("server1 move code (2026-12-08)");
   });
 
   it("backup.move.issueToVault derives the audit actor via actorOf(client, connection), preferring principal id over declared client id", async () => {
@@ -544,7 +544,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
       exportId: "expactor1",
       moveCode: {
         vaultRef: "vault:{m-actor}",
-        title: "host.example.com move code (2026-12-08)",
+        title: "server1 move code (2026-12-08)",
         expiresAt: "2026-12-08T11:30:00.000Z",
       },
     });
@@ -574,7 +574,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     const started = await hostStartExport(
       { actor: "client:cli", for: "file", includeSecrets: true, outDir },
       {
-        vault: { getVault: async () => vaultService, resolveInstanceName: async () => "host.example.com" },
+        vault: { getVault: async () => vaultService, resolveInstanceName: async () => "server1" },
         fileWriter: { assertNotProtected: async () => undefined },
         startBackupFn: async () => {
           await seedReadyEncryptedExport("expreveal1234567890abc");
@@ -592,7 +592,7 @@ describe("host CLI backup export and Vault-only gateway RPCs", () => {
     const issuedMove = await hostIssueMoveCodeToVault(
       { actor: "client:cli", exportId: "expreveal1234567890abc" },
       {
-        vault: { getVault: async () => vaultService, resolveInstanceName: async () => "host.example.com" },
+        vault: { getVault: async () => vaultService, resolveInstanceName: async () => "server1" },
         moveSource: () => ({
           availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }),
           issueForActor: async ({ exportId }) => ({

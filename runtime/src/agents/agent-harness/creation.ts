@@ -27,6 +27,7 @@
  */
 
 import { harnessDefinition, type HarnessId, harnessIdOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import { isMachineSignInHome } from "../../canon/machine-sign-in.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
@@ -61,6 +62,18 @@ export type HarnessCreationPlan = {
 
 export type HarnessCreationRefusal = HarnessPermissionRefusal;
 
+/**
+ * Recorded when moving a harness agent to another paired computer without naming a scope narrows `anything` back
+ * to `folder` (a change to a trusted agent's power is never quiet).
+ */
+export type HarnessScopeNarrowed = {
+  from: HarnessChangeScope;
+  to: HarnessChangeScope;
+  machine: string;
+  reason: string;
+  message: string;
+};
+
 /** The harness brings a model of its own (its family's or its rule's), or the one it should be made with, or none. */
 export type HarnessArcDefaultModel = { own: true } | { own: false; model?: string };
 
@@ -78,6 +91,11 @@ export type HarnessCreationDeps = HarnessCreatorDeps &
     pinGate?: HarnessPinGate;
     /** Whether a routing profile of that id exists (`agents/routing/profiles.ts`). Absent: every well-formed id does. */
     routingProfileExists?: (id: string) => boolean;
+    /**
+     * The platform a paired computer's Sidekick last named, by its node id, connected or not (the pairing's record).
+     * Absent or unknown: a sign-in home is not refused for its platform here, and its start refuses it on Windows.
+     */
+    computerPlatform?: (nodeId: string) => Promise<string | undefined>;
   };
 
 const MAX_MODELS = 32;
@@ -118,6 +136,7 @@ const KNOWN_FIELDS = new Set([
   "effort",
   "mcpServers",
   "routingProfile",
+  "signInHome",
 ]);
 
 /** The block's fields that say what the agent may change: `mayChange`, or the two columns it is stored as. */
@@ -153,7 +172,7 @@ export type HarnessBlockContext = {
 export function parseHarnessBlock(
   raw: unknown,
   ctx: HarnessBlockContext,
-): { ok: true; row: Omit<AgentHarnessRow, "agentId"> } | HarnessCreationRefusal {
+): { ok: true; row: Omit<AgentHarnessRow, "agentId">; scopeNarrowed?: HarnessScopeNarrowed } | HarnessCreationRefusal {
   const block = readBlock(raw);
   if (isRefusal(block)) {
     return block;
@@ -203,6 +222,10 @@ export function parseHarnessBlock(
   if (isRefusal(routingProfile)) {
     return routingProfile;
   }
+  const signInHome = readSignInHomeField(block.signInHome, harness, machine, ctx);
+  if (isRefusal(signInHome)) {
+    return signInHome;
+  }
   const mcpServers = readNames(
     block.mcpServers,
     MAX_SERVERS,
@@ -233,7 +256,9 @@ export function parseHarnessBlock(
       // Who set the default, from who makes the change, never from the block (the ruling of 22 Nov 2026).
       modelSetBy: harnessModelSetBy(ctx.creator, model, ctx.current),
       routingProfile,
+      signInHome,
     },
+    ...(scoped.scopeNarrowed ? { scopeNarrowed: scoped.scopeNarrowed } : {}),
   };
 }
 
@@ -247,7 +272,7 @@ function readScope(
   harness: HarnessId,
   machine: string | null,
   ctx: HarnessBlockContext,
-): { scope: HarnessChangeScope } | HarnessCreationRefusal {
+): { scope: HarnessChangeScope; scopeNarrowed?: HarnessScopeNarrowed } | HarnessCreationRefusal {
   const current = ctx.current ?? { reach: "folder" as const, readOnly: false };
   const asked = scopeAsked(block, current);
   if (!asked.ok) {
@@ -255,7 +280,8 @@ function readScope(
   }
   const names = SCOPE_FIELDS.some((field) => block[field] !== undefined);
   const moved = ctx.current !== undefined && machine !== null && machine !== ctx.current.machine;
-  const scope = moved && !names && asked.scope === "anything" ? "folder" : asked.scope;
+  const narrowed = moved && !names && asked.scope === "anything";
+  const scope: HarnessChangeScope = narrowed ? "folder" : asked.scope;
   if (scope === "nothing" && !(ctx.readOnlySupported ?? harnessHasReadOnly)(harness)) {
     return refuse(
       "harness_read_only_unsupported",
@@ -263,7 +289,23 @@ function readScope(
     );
   }
   const verdict = harnessScopeVerdict(ctx.creator, { machine, before: scopeOf(current), after: scope });
-  return verdict.verdict === "refuse" ? refuse(verdict.error, verdict.message) : { scope };
+  if (verdict.verdict === "refuse") {
+    return refuse(verdict.error, verdict.message);
+  }
+  if (!narrowed) {
+    return { scope };
+  }
+  const reason = `moved to ${machine}; set anything again to keep it there`;
+  return {
+    scope,
+    scopeNarrowed: {
+      from: "anything",
+      to: "folder",
+      machine,
+      reason,
+      message: `may change: folder (${reason})`,
+    },
+  };
 }
 
 /**
@@ -296,6 +338,77 @@ function readRoutingProfileField(
     );
   }
   return raw;
+}
+
+/**
+ * The home its own sign-in's CLI runs in on its paired computer: null for the account's own home, or one folder
+ * name under it (`isMachineSignInHome`), so several sign-ins can live on one computer. Only for a harness on the
+ * person's own sign-in, only on a paired computer, checked on every change that leaves the row with a home (its machine's
+ * too); whose it is to set is the settings rules' (`settings.ts`). Windows is refused by `signInHomePlatformRefusal`,
+ * which needs the computer's platform.
+ */
+function readSignInHomeField(
+  raw: unknown,
+  harness: HarnessId,
+  machine: string | null,
+  ctx: HarnessBlockContext,
+): string | null | HarnessCreationRefusal {
+  const home = raw === undefined || raw === null || raw === "" ? null : raw;
+  if (home !== null && !isMachineSignInHome(home)) {
+    return refuse(
+      "invalid_harness",
+      "harness.signInHome is one folder name under the home of the account Sidekick runs as on the computer, such as agy2-home (letters, digits, dot, underscore and hyphen, starting with a letter or digit), or null for that account's own home.",
+    );
+  }
+  const before = ctx.current?.signInHome ?? null;
+  if (home !== before) {
+    const refused = harnessSettingRefusal(ctx.creator, { field: "signInHome", before, after: home });
+    if (refused) {
+      return refused;
+    }
+  }
+  if (home === null) {
+    return null;
+  }
+  // Whether the home stays or changes, the row it ends on must be able to hold it: a move to another machine, or off
+  // every machine, that keeps a home is checked like a new one (review of #1462, P2-1).
+  if (!harnessRunsOnOwnSignIn(harness)) {
+    return refuse(
+      "harness_sign_in_home_unsupported",
+      `${harnessDefinition(harness).displayName} runs on Arc's accounts, not a sign-in of its own on a computer, so it takes no signInHome.`,
+    );
+  }
+  if (machine === null) {
+    return refuse(
+      "harness_sign_in_home_no_machine",
+      "harness.signInHome is a folder on the computer paired through Sidekick that the agent runs on, and this agent would have no such computer. Set its machine first, or clear signInHome (null) with the move.",
+    );
+  }
+  return home;
+}
+
+/**
+ * The refusal for a sign-in home on a Windows computer (sign-in homes keep Windows to the one isolated store it has), or
+ * undefined. Read from the computer's platform as its pairing last named it; unknown is not refused here.
+ */
+export async function signInHomePlatformRefusal(
+  row: Pick<AgentHarnessRow, "machine" | "signInHome">,
+  deps: Pick<HarnessCreationDeps, "readMachine" | "computerPlatform">,
+): Promise<HarnessCreationRefusal | undefined> {
+  if (!row.signInHome || !row.machine || !deps.computerPlatform) {
+    return undefined;
+  }
+  const record = deps.readMachine(row.machine);
+  if (record?.kind !== "sidekick") {
+    return undefined;
+  }
+  const platform = await deps.computerPlatform(record.nodeId).catch(() => undefined);
+  return /^(win32|windows)/iu.test(platform?.trim() ?? "")
+    ? refuse(
+        "harness_sign_in_home_windows",
+        `${record.name} is a Windows computer, where a sign-in home is not supported yet: its sign-in stays in the account's own store. Leave signInHome out, or use a Linux, WSL or macOS computer.`,
+      )
+    : undefined;
 }
 
 /** The longest machine name the block may give; the machines list's names are shorter. */
@@ -407,6 +520,10 @@ export async function planHarnessCreation(
   if (!parsed.ok) {
     return parsed;
   }
+  const windowsHome = await signInHomePlatformRefusal(parsed.row, deps);
+  if (windowsHome) {
+    return windowsHome;
+  }
   // A server that needs a secret is the operator's to give, at creation as on a change (review of arc/ha-int, M9).
   for (const name of parsed.row.mcpServers) {
     const refused = harnessSettingRefusal(creator, {
@@ -457,7 +574,7 @@ export async function planHarnessCreation(
 /**
  * A harness agent given no model and no routing profile of its own, whose harness brings none of its own (OpenCode:
  * no family, no rule), is made with the first model its account list can serve, or refused: a session of it could not
- * go through Arc, and no harness has a login of its own to fall back to (host.example.com, 21 Nov: such an agent was started on
+ * go through Arc, and no harness has a login of its own to fall back to (live check, 21 Nov: such an agent was started on
  * its harness's own login and told to sign it in).
  */
 async function withArcDefaultModel(

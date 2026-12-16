@@ -1,4 +1,9 @@
-import { isMachineSignInProvider, isMachineSignInStatus, machineSignInProfileId } from "../../canon/machine-sign-in.js";
+import {
+  isMachineSignInHome,
+  isMachineSignInProvider,
+  isMachineSignInStatus,
+  machineSignInProfileId,
+} from "../../canon/machine-sign-in.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 import type { AuthProfileCredential, MachineSignInCredential } from "./types.js";
 
@@ -19,7 +24,7 @@ export function parseMachineSignInCredential(
 ): MachineSignInCredential | undefined {
   const rawProvider = raw.provider ?? fallbackProvider;
   const provider = typeof rawProvider === "string" ? rawProvider.trim().toLowerCase() : "";
-  const { nodeId, status, statusAt, email, metadata } = raw;
+  const { nodeId, home, status, statusAt, email, metadata } = raw;
   if (
     !provider ||
     !isMachineSignInProvider(provider) ||
@@ -27,7 +32,8 @@ export function parseMachineSignInCredential(
     !nodeId.trim() ||
     !isMachineSignInStatus(status) ||
     typeof statusAt !== "number" ||
-    !Number.isFinite(statusAt)
+    !Number.isFinite(statusAt) ||
+    (home !== undefined && !isMachineSignInHome(home))
   ) {
     return undefined;
   }
@@ -41,6 +47,7 @@ export function parseMachineSignInCredential(
     type: "machine",
     provider,
     nodeId,
+    ...(home !== undefined ? { home } : {}),
     status,
     statusAt,
     ...(typeof email === "string" && email.trim() ? { email: email.trim() } : {}),
@@ -48,9 +55,9 @@ export function parseMachineSignInCredential(
   };
 }
 
-/** True when `profileId` is the id a sign-in held on a computer must have: `<provider>:<nodeId>`. */
+/** True when `profileId` is the id a sign-in held on a computer must have: `<provider>:<nodeId>`, `~<home>` after it. */
 export function machineSignInIdMatches(profileId: string, account: MachineSignInCredential): boolean {
-  return profileId === machineSignInProfileId(account.nodeId, account.provider);
+  return profileId === machineSignInProfileId(account.nodeId, account.provider, account.home);
 }
 
 /**

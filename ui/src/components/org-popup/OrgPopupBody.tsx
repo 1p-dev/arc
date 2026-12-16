@@ -1,120 +1,218 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Layers, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowUpRight, Check, Layers, X } from "lucide-react";
 import { useOpenFullMap } from "@/components/apps/useOpenFullMap";
 import { Button } from "@/components/ui/button";
 import { useGatewayStatus } from "@/gateway/hooks";
-import { useAgentList } from "@/monitors/hooks";
-import type { AgentEntry } from "@/monitors/agents";
+import { formatDurationSpan } from "@/lib/duration";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
-import { NeedCard } from "./NeedCard";
+import type { AgentEntry } from "@/monitors/agents";
+import { useAgentList } from "@/monitors/hooks";
 import { OrgRow, OrgRows } from "./OrgMotion";
-import { OrgSearchResults } from "./OrgSearchResults";
-import { OrgTreeRows } from "./OrgTreeRows";
-import { RecentRows } from "./RecentRows";
-import { WaitingOnOthers } from "./WaitingOnOthers";
-import { ANSWERED_SHOWN_MS, rememberAnswer, rememberLeft, withAnswered, type AnsweredNeeds } from "./answered-needs";
-import { buildTree, needsOf, searchSnapshot, summaryLine, waitingOnOthersOf, type OrgNeed } from "./org-model";
-import { flattenOpen, initiallyOpen, initiallyUnfolded } from "./org-tree";
+import { OrgTime } from "./OrgTime";
+import { justFinishedOf, workingGroupsOf, type OrgFinishedItem, type OrgWorkingGroup, type OrgWorkingItem } from "./org-model";
 import { useHeldValue } from "./useHeldValue";
 import { useOrgActions } from "./useOrgActions";
 import { useOrgSnapshot } from "./useOrgSnapshot";
 
-const isField = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+const CLOCK_TICK_MS = 15_000;
+const FINISHED_LIMIT = 3;
+
+function RoundAvatar({ agent, size }: { agent: AgentEntry; size: number }) {
+  return (
+    <img
+      src={getAgentAvatarUrl(agent)}
+      onError={handleAvatarError(agent)}
+      alt=""
+      draggable={false}
+      className="shrink-0 rounded-full object-cover [corner-shape:round]"
+      style={{ width: size, height: size }}
+    />
+  );
+}
+
+function WorkingRowContent({
+  item,
+  agent,
+  onOpen,
+}: {
+  item: OrgWorkingItem;
+  agent: AgentEntry;
+  onOpen: (sessionKey: string) => void;
+}) {
+  const duration = item.elapsedMs > 0 ? formatDurationSpan(item.elapsedMs, "elapsed") : "now";
+  return (
+    <button
+      type="button"
+      data-testid="org-working-row"
+      data-stuck={item.stuck ? "true" : undefined}
+      onClick={() => onOpen(item.key)}
+      className={cn(
+        "relative grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        item.stuck
+          ? "bg-[hsl(var(--status-warn)/0.09)] pl-3 hover:bg-[hsl(var(--status-warn)/0.14)]"
+          : "hover:bg-[hsl(var(--button-hover))]",
+      )}
+    >
+      {item.stuck ? (
+        <span
+          aria-hidden
+          className="absolute bottom-1.5 left-1 top-1.5 w-[3px] rounded-full bg-[hsl(var(--status-warn))] [corner-shape:round]"
+        />
+      ) : null}
+      <span className="mt-0.5">
+        <RoundAvatar agent={agent} size={22} />
+      </span>
+      <span className="grid min-w-0 gap-0.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-[13px] font-medium leading-[17px] text-foreground">{item.name}</span>
+          {item.stuck && item.stuckLabel ? (
+            <span className="shrink-0 rounded-full bg-[hsl(var(--status-warn)/0.16)] px-1.5 py-px text-[10px] font-medium leading-3.5 text-[hsl(var(--tone-warning-fg))] [corner-shape:round]">
+              {item.stuckLabel}
+            </span>
+          ) : null}
+        </span>
+        <span
+          className={cn(
+            "truncate text-xs leading-[15px]",
+            item.stuck ? "text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground",
+          )}
+        >
+          {item.statusLine}
+        </span>
+      </span>
+      <span
+        className={cn(
+          "flex shrink-0 items-center gap-1.5 pt-0.5 text-xs tabular-nums",
+          item.stuck ? "font-medium text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground",
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "h-1.5 w-1.5 rounded-full [corner-shape:round]",
+            item.stuck ? "bg-[hsl(var(--status-warn))]" : "bg-[hsl(var(--status-running))]",
+          )}
+        />
+        <span>{duration}</span>
+      </span>
+    </button>
+  );
+}
+
+function LeadGroup({
+  group,
+  agentOf,
+  onOpen,
+}: {
+  group: OrgWorkingGroup;
+  agentOf: (agentId: string) => AgentEntry;
+  onOpen: (sessionKey: string) => void;
+}) {
+  return (
+    <div data-testid="org-lead-group" className="space-y-0.5">
+      <button
+        type="button"
+        onClick={() => onOpen(group.leadKey)}
+        className="flex w-full items-center gap-2 rounded-lg px-2 py-0.5 text-left transition-colors duration-150 hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <RoundAvatar agent={agentOf(group.leadAgentId)} size={18} />
+        <span className="min-w-0 truncate text-xs font-semibold text-foreground">{group.leadName}</span>
+        <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">{group.items.length}</span>
+      </button>
+      <div className="ml-[16px] border-l border-[hsl(var(--divider))] pl-2">
+        <OrgRows className="space-y-0.5">
+          {group.items.map((item) => (
+            <OrgRow key={item.key} id={`working:${item.key}`}>
+              <WorkingRowContent item={item} agent={agentOf(item.agentId)} onOpen={onOpen} />
+            </OrgRow>
+          ))}
+        </OrgRows>
+      </div>
+    </div>
+  );
+}
+
+function FinishedRowContent({
+  item,
+  now,
+  onOpen,
+}: {
+  item: OrgFinishedItem;
+  now: number;
+  onOpen: (sessionKey: string) => void;
+}) {
+  const meta = item.division || item.who;
+  return (
+    <button
+      type="button"
+      data-testid="org-finished-row"
+      onClick={() => onOpen(item.sessionKey)}
+      className="grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-start gap-2 rounded-[10px] px-2 py-1 text-left transition-colors duration-150 hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="mt-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[hsl(var(--status-done)/0.14)] text-[hsl(var(--tone-success-fg))] [corner-shape:round]">
+        <Check className="h-2.5 w-2.5 stroke-[2.5]" aria-hidden />
+      </span>
+      <span className="grid min-w-0">
+        <span className="truncate text-[13px] font-medium leading-[17px] text-foreground">{item.title}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-xs leading-[15px] text-muted-foreground">
+          {meta ? <span className="truncate">{meta}</span> : null}
+          {item.milestone ? (
+            <span className="shrink-0 rounded-full bg-[hsl(var(--button-hover))] px-1.5 py-px text-[10px] font-medium leading-3.5 text-foreground/80 [corner-shape:round]">
+              Milestone
+            </span>
+          ) : null}
+        </span>
+      </span>
+      <span className="whitespace-nowrap pt-0.5 text-xs tabular-nums text-muted-foreground">
+        <OrgTime at={item.at} now={now} />
+      </span>
+    </button>
+  );
+}
 
 /**
- * The organisation pop-up: the questions agents asked you through the operator
- * inbox (with answer buttons), the chats that spoke last, and the organisation
- * as an outline whose rows show the latest and open down. It opens from the last
- * snapshot with no spinner and refreshes behind it. Each parent shows at most 24
- * chats, the rest behind a row that opens them in place (`org-tree.ts`); what the
- * person opened stays open from read to read.
- *
- * The screen never moves under input (operator, 21:51): while a text field has focus
- * or the pointer is over the rows, a live update waits and applies when the
- * person is done. Rows that are added, removed or reordered are animated (`OrgMotion`).
- * A card answered here says so for a moment and then leaves (`answered-needs.ts`);
- * while a box has focus its leaving waits too, so the box being typed in never moves.
+ * The organisation pop-up ("What's happening"):
+ * 1. Working now: every running chat and helper, grouped under its lead, with one-line status,
+ *    running duration, amber flag when paused or blocked, and click to open.
+ * 2. Just finished: the last few significant completed tasks and milestones from the journal.
+ * 3. "Open Live arc" at the bottom for the full map.
  */
-export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { sessionKey: string; onClose: () => void; sheet?: boolean }) {
+export default function OrgPopupBody({
+  sessionKey,
+  onClose,
+  sheet = false,
+}: {
+  sessionKey: string;
+  onClose: () => void;
+  sheet?: boolean;
+}) {
   const { snapshot, failed, refreshFailed, retry } = useOrgSnapshot(sessionKey, true);
   const { status } = useGatewayStatus();
   const agents = useAgentList();
   const actions = useOrgActions(onClose);
-  const [query, setQuery] = useState("");
-  const [typing, setTyping] = useState(false);
+  const openFullMap = useOpenFullMap(sessionKey);
   const [over, setOver] = useState(false);
-  const [openKeys, setOpenKeys] = useState<Set<string> | null>(null);
-  const [unfoldedKeys, setUnfoldedKeys] = useState<Set<string> | null>(null);
-  // What was answered here, and which of those cards have since left (`answered-needs.ts`).
-  const [answered, setAnswered] = useState<AnsweredNeeds>(() => new Map());
-  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
-  const { value: shown, pending } = useHeldValue(snapshot, typing || over);
-  // An answered card's leaving waits while a box has focus, as a live change does; the pointer does not hold it,
-  // since the person's own answer is what moves it.
-  const { value: shownLeft } = useHeldValue(left, typing);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const leaveTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    const timers = leaveTimers.current;
-    return () => timers.forEach((timer) => clearTimeout(timer));
-  }, []);
-  // A focused box that leaves the page (its card says Answered) sends no blur. A hold is only ever tested against a
-  // live change or an answer, so ask where focus is when one arrives: a hold never outlives its box.
-  useEffect(() => {
-    if (!typing) return;
-    const active = document.activeElement;
-    if (!(active instanceof HTMLElement) || !rootRef.current?.contains(active) || !isField(active)) setTyping(false);
-  }, [typing, snapshot, answered]);
+  const [now, setNow] = useState(() => Date.now());
+  const { value: shown, pending } = useHeldValue(snapshot, over);
 
-  const onAnswered = useCallback((need: OrgNeed, answer: string) => {
-    setAnswered((previous) => rememberAnswer(previous, need, answer));
-    const timer = setTimeout(() => {
-      leaveTimers.current.delete(timer);
-      setLeft((previous) => rememberLeft(previous, need.id));
-    }, ANSWERED_SHOWN_MS);
-    leaveTimers.current.add(timer);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+    return () => window.clearInterval(id);
   }, []);
 
   const agentOf = useCallback(
-    (agentId: string): AgentEntry => agents.find((agent) => agent.id === agentId) ?? ({ id: agentId, isDefault: false } as AgentEntry),
+    (agentId: string): AgentEntry =>
+      agents.find((agent) => agent.id === agentId) ?? ({ id: agentId, isDefault: false } as AgentEntry),
     [agents],
   );
-  const openFullMap = useOpenFullMap(sessionKey);
-  const tree = useMemo(() => buildTree(shown?.sessions ?? []), [shown]);
-  const needs = useMemo(() => withAnswered(shown ? needsOf(shown) : [], answered, shownLeft), [shown, answered, shownLeft]);
-  const unanswered = needs.filter((need) => !answered.has(need.id)).length;
-  const others = useMemo(() => (shown ? waitingOnOthersOf(shown) : []), [shown]);
-  const open = useMemo(() => openKeys ?? initiallyOpen(tree, sessionKey), [openKeys, tree, sessionKey]);
-  const unfolded = useMemo(() => unfoldedKeys ?? initiallyUnfolded(tree, sessionKey), [unfoldedKeys, tree, sessionKey]);
-  const rows = useMemo(() => flattenOpen(tree, open, unfolded), [tree, open, unfolded]);
-  const q = query.trim();
-  const results = useMemo(() => (shown && q ? searchSnapshot(shown, q) : null), [shown, q]);
-  const summary = shown
-    ? summaryLine(shown.sessions, { needs: unanswered, needsMore: shown.needsTruncated, others: others.length, othersMore: shown.waitingTruncated })
-    : "";
-  const now = Date.now();
 
-  const toggle = (key: string) => {
-    const next = new Set(open);
-    if (!next.delete(key)) next.add(key);
-    setOpenKeys(next);
-  };
-  const fold = (parent: string) => {
-    const next = new Set(unfolded);
-    if (!next.delete(parent)) next.add(parent);
-    setUnfoldedKeys(next);
-  };
-  const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Escape" && query) {
-      // The first Escape ends the search; the pop-up closes on the next.
-      event.stopPropagation();
-      event.preventDefault();
-      setQuery("");
-      // Escape ends the input, so what waited applies.
-      event.currentTarget.blur();
-    }
-  };
-  // Full map opens Live arc where the person chose: the preview pane by default, never a page in this window.
+  const working = useMemo(
+    () => (shown ? workingGroupsOf(shown, now) : { groups: [], totalWorking: 0, stuckCount: 0 }),
+    [shown, now],
+  );
+  const finished = useMemo(() => (shown ? justFinishedOf(shown, FINISHED_LIMIT) : []), [shown]);
+
   const fullMap = () => {
     onClose();
     void openFullMap();
@@ -122,120 +220,124 @@ export default function OrgPopupBody({ sessionKey, onClose, sheet = false }: { s
 
   return (
     <div
-      ref={rootRef}
       data-testid="org-popup"
-      // A fixed height, not a maximum: a search that finds one row must not move the box the person is typing in.
-      className={cn("flex min-h-0 flex-col", sheet ? "h-[72dvh]" : "h-[min(640px,calc(100dvh-9rem))]")}
-      onFocusCapture={(event) => isField(event.target) && setTyping(true)}
-      onBlurCapture={(event) => isField(event.target) && !isField(event.relatedTarget) && setTyping(false)}
+      className={cn(
+        "flex min-h-0 flex-col overflow-hidden",
+        sheet ? "max-h-[82dvh]" : "max-h-[min(690px,calc(100dvh-5.5rem))] rounded-[14px]",
+      )}
     >
       <div className="flex shrink-0 items-center gap-2 px-4 pb-1.5 pt-3">
-        <h2 className="mr-auto text-[15px] font-semibold">Organisation</h2>
+        <h2 className="mr-auto text-[15px] font-semibold tracking-[-0.01em] text-foreground">What&rsquo;s happening</h2>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <i aria-hidden className={cn("h-1.5 w-1.5 rounded-full", status === "connected" ? "bg-[hsl(var(--status-done))]" : "bg-muted-foreground/50")} />
-          {status === "connected" ? "Live" : "Offline"}
+          <span
+            aria-hidden
+            className={cn(
+              "h-1.5 w-1.5 rounded-full [corner-shape:round]",
+              status === "connected" ? "bg-[hsl(var(--status-done))]" : "bg-muted-foreground/50",
+            )}
+          />
+          {pending ? "Paused" : status === "connected" ? "Live" : "Offline"}
         </span>
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Close" onClick={onClose}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+          aria-label="Close"
+          onClick={onClose}
+        >
           <X className="h-4 w-4" aria-hidden />
         </Button>
       </div>
-      <label className="mx-3 mb-2 flex h-10 shrink-0 items-center gap-2 rounded-full bg-muted px-3.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
-        <Search className="h-4 w-4 shrink-0" aria-hidden />
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={onSearchKey}
-          placeholder="Search agents, sessions, chats"
-          aria-label="Search the organisation"
-          className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
-        />
-      </label>
 
       <div
         data-testid="org-popup-body"
-        className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2.5 overflow-x-hidden overflow-y-auto px-2 pb-1"
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-1.5"
         onPointerEnter={() => setOver(true)}
         onPointerLeave={() => setOver(false)}
       >
         {!shown ? (
-          <div role="status" className="px-2 py-8 text-center text-[13px] text-muted-foreground space-y-2">
-            <p>{failed ? "The organisation could not be read. Close this and try again." : "Reading the organisation…"}</p>
+          <div role="status" className="space-y-2 px-2 py-8 text-center text-[13px] text-muted-foreground">
+            <p>{failed ? "Could not read active work. Close this and try again." : "Reading active work..."}</p>
             {failed && retry ? (
               <Button type="button" variant="outline" size="sm" onClick={retry}>
                 Retry
               </Button>
             ) : null}
           </div>
-        ) : results ? (
-          <OrgSearchResults query={q} result={results} now={now} agentOf={agentOf} onOpen={actions.open} />
         ) : (
           <>
             {refreshFailed && retry ? (
               <div
                 role="alert"
                 data-testid="org-popup-refresh-error"
-                className="mx-1 flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+                className="mx-1 mb-2 flex items-center justify-between gap-2 rounded-lg bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
               >
-                <span>Couldn&rsquo;t refresh organisation status.</span>
+                <span>Couldn&rsquo;t refresh active work.</span>
                 <button
                   type="button"
                   onClick={retry}
-                  className="shrink-0 rounded-full border border-destructive/40 bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-accent cursor-pointer"
+                  className="shrink-0 rounded-full bg-card px-2 py-0.5 text-[11px] font-medium text-foreground shadow-surface hover:bg-accent [corner-shape:round]"
                 >
                   Retry
                 </button>
               </div>
             ) : null}
-            {/* Kept once something was answered here, so the last card leaves by its own exit. */}
-            {needs.length > 0 || answered.size > 0 ? (
-              <section aria-label="Needs you">
-                <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {unanswered > 0 ? `Needs you · ${unanswered}${shown.needsTruncated ? "+" : ""}` : "Needs you"}
+
+            <section aria-label="Working now" className="space-y-1.5">
+              <div className="flex items-center justify-between px-2 pt-0.5">
+                <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <span>Working now</span>
+                  <span className="tabular-nums text-foreground/80">{working.totalWorking}</span>
                 </h3>
-                <OrgRows className="grid grid-cols-[minmax(0,1fr)] gap-2">
-                  {needs.map((need) => (
-                    <OrgRow key={need.id} id={`need:${need.id}`}>
-                      <NeedCard
-                        need={need}
-                        now={now}
-                        actions={actions}
-                        answered={answered.get(need.id)?.answer ?? null}
-                        onAnswered={onAnswered}
-                      />
+              </div>
+
+              {working.groups.length > 0 ? (
+                <div className="space-y-2">
+                  {working.groups.map((group) => (
+                    <LeadGroup key={group.leadKey} group={group} agentOf={agentOf} onOpen={actions.open} />
+                  ))}
+                </div>
+              ) : (
+                <p className="px-2 py-3 text-xs text-muted-foreground">Nothing is working right now.</p>
+              )}
+            </section>
+
+            <div className="mx-2 my-2 border-t border-[hsl(var(--divider))]" />
+
+            <section aria-label="Just finished" className="space-y-0.5">
+              <div className="flex items-center justify-between px-2 pb-0.5">
+                <h3 className="text-xs font-medium text-muted-foreground">Just finished</h3>
+              </div>
+              {finished.length > 0 ? (
+                <OrgRows className="space-y-0.5">
+                  {finished.map((item) => (
+                    <OrgRow key={item.key} id={`finished:${item.key}`}>
+                      <FinishedRowContent item={item} now={now} onOpen={actions.open} />
                     </OrgRow>
                   ))}
-                  {needs.length === 0 ? (
-                    <OrgRow key="needs-none" id="needs:none">
-                      <p data-testid="org-needs-none" className="px-2 py-1 text-[13px] text-muted-foreground">
-                        Nothing else needs you.
-                      </p>
-                    </OrgRow>
-                  ) : null}
                 </OrgRows>
-              </section>
-            ) : null}
-            <RecentRows recent={shown.recent} now={now} agentOf={agentOf} onOpen={actions.open} />
-            <WaitingOnOthers rows={others} more={shown.waitingTruncated} now={now} onOpen={actions.open} />
-            <section aria-label={shown.inArc ? "Organisation" : "This chat's team"}>
-              <h3 className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {shown.inArc ? "Organisation" : "This chat's team"}
-              </h3>
-              <div role="tree">
-                <OrgTreeRows rows={rows} currentKey={sessionKey} now={now} agentOf={agentOf} onToggle={toggle} onOpen={actions.open} onFold={fold} />
-              </div>
+              ) : (
+                <p className="px-2 py-2 text-xs text-muted-foreground">No completed tasks yet.</p>
+              )}
             </section>
           </>
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5 border-t border-[hsl(var(--divider))] px-3 py-2.5">
-        <span data-testid="org-popup-summary" className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
-          {pending ? "New activity, shown when you finish" : summary}
-        </span>
-        <Button type="button" size="sm" className="h-8 shrink-0 px-3 text-[13px]" onClick={fullMap}>
-          <Layers aria-hidden /> Open full map
-        </Button>
+      <div className="shrink-0 border-t border-[hsl(var(--divider))] p-1.5">
+        <button
+          type="button"
+          data-testid="open-live-arc-button"
+          onClick={fullMap}
+          className="flex h-9 w-full items-center justify-between rounded-[9px] px-2.5 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="flex items-center gap-2">
+            <Layers className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+            <span>Open Live arc</span>
+          </span>
+          <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+        </button>
       </div>
     </div>
   );

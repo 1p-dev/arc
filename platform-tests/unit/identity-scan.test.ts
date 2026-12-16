@@ -312,6 +312,44 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
     const afterFp = runScan(repo, ["--staged"]);
     expect(afterFp.status, afterFp.out).toBe(0);
   });
+
+  it("allows the generated SDK baseline's lock-path record only in that file and only for that rule and text", () => {
+    const baselineRel = "runtime/.generated/plugin-sdk-api-baseline.jsonl";
+    const lockPath = ["engram", "inbox"].join("/");
+    const record = (name: string, value: string) =>
+      JSON.stringify({ declaration: `export const ${name}: readonly ["${value}"];`, sourceLine: 71 }) + "\n";
+
+    // The shipped config allows the record's exact finding with no other help.
+    writeRel(repo, baselineRel, record("MEMORY_SPACE_BASELINE_LOCK_PATHS", lockPath));
+    git(repo, ["add", baselineRel]);
+    const allowed = runScan(repo, ["--staged", "--public-only"]);
+    expect(allowed.status, allowed.out).toBe(0);
+    git(repo, ["commit", "-q", "-m", "baseline"]);
+
+    const findingsFor = (rel: string, content: string) => {
+      writeRel(repo, rel, content);
+      git(repo, ["add", rel]);
+      const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+      git(repo, ["reset", "-q", "--hard", "HEAD"]);
+      expect(res.status, res.out).toBe(1);
+      const parsed = JSON.parse(res.stdout) as { findings: Array<{ rel: string; ruleId: string; value: string }> };
+      return parsed.findings.map((f) => [f.rel, f.ruleId, f.value]);
+    };
+
+    // The same text in any other file is still flagged.
+    for (const rel of ["runtime/.generated/other-api-baseline.jsonl", "runtime/src/memory-spaces/baseline.ts"]) {
+      expect(findingsFor(rel, record("LOCK_PATHS", lockPath))).toEqual([[rel, "stale-engram-path", lockPath]]);
+    }
+
+    // In the baseline file, another value of the same rule and another rule are still flagged.
+    const otherEngram = ["engram", "concepts"].join("/");
+    const homePath = ["/home", "jdoe", "work"].join("/");
+    expect(findingsFor(baselineRel, record("A", lockPath) + record("B", otherEngram) + record("C", homePath))).toEqual([
+      [baselineRel, "stale-engram-path", otherEngram],
+      // Home-path values are masked in output.
+      [baselineRel, "linux-home-path", expect.any(String)],
+    ]);
+  });
 });
 
 describe("identity-scan --public-only, --range, and --history", () => {
@@ -327,6 +365,21 @@ describe("identity-scan --public-only, --range, and --history", () => {
     expect(whole.status).toBe(1);
     const parsed = JSON.parse(whole.stdout) as { summary: { uniqueFiles: number } };
     expect(parsed.summary.uniqueFiles).toBe(2);
+  });
+
+  it("scans public scripts/lane-scope.py and google-antigravity under --public-only while skipping nested .claude/", () => {
+    const leak = "path = " + "/home/" + "jdoe/work\n";
+    commitFile(repo, "scripts/lane-scope.py", `# ${leak}`, "public ci script");
+    commitFile(repo, "runtime/extensions/google-antigravity/note.ts", `// ${leak}`, "public ext");
+    commitFile(repo, "ui/.claude/agents/engram.md", leak, "nested private claude dir");
+
+    const pubOnly = runScan(repo, ["--all", "--public-only", "--json"]);
+    expect(pubOnly.status, pubOnly.out).toBe(1);
+    const parsed = JSON.parse(pubOnly.stdout) as { findings: Array<{ rel: string }> };
+    expect(parsed.findings.map((f) => f.rel).toSorted()).toEqual([
+      "runtime/extensions/google-antigravity/note.ts",
+      "scripts/lane-scope.py",
+    ]);
   });
 
   it("catches leaks in --range diffs and commit messages, and rejects unreadable ranges", () => {

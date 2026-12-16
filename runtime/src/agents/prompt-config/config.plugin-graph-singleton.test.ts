@@ -69,9 +69,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkPromptConfig>(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "config.ts"),
-  )) as PluginSdkPromptConfig;
+  );
 });
 
 afterAll(() => {

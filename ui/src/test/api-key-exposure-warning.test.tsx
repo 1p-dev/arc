@@ -16,6 +16,22 @@ function opaqueKey(): string {
   return ["Ab3_", "xY7-", "mN9.", "qR2_"].join("").repeat(3);
 }
 
+function slashBase64Key(): string {
+  return ["K9mP2xQ7", "vL4nR8+wT1yZ6bF3", "cH5jN0kA2dE9gI4="].join("/");
+}
+
+function slashAlnumKey(): string {
+  return ["wJ2rX9tnF4MI", "K7M8ENG", "bP3RfiC6EXAMPLEK9Y"].join("/");
+}
+
+function foldToken(withPunctuation = false): string {
+  const prefix = ["f", "o", "l", "d", "_"].join("");
+  if (withPunctuation) {
+    return `${prefix}aB3d-5fG_${["hI9j_1lM", "3nO5pQ7r", "S9tU1vW3", "xY5zA7bC"].join("")}`;
+  }
+  return `${prefix}aB3dE5fG_${"hI9jK1lM".repeat(4)}`;
+}
+
 function WarningHarness({ text, onSend }: { text: string; onSend: () => void }) {
   const warning = useApiKeyExposureWarning();
 
@@ -72,6 +88,60 @@ describe("API key exposure detection", () => {
     expect(detectPotentialApiKey("agent:main:chat:gsk_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6")).toBe("opaque-token");
   });
 
+  it.each([
+    "arc/work/T-1214-harness-manager/pr2/coders-phone-light.png",
+    "arc/work/T-1214-harness-manager/overview-desktop-light.png",
+  ])("does not warn for workspace path %s", (workspacePath) => {
+    expect(detectPotentialApiKey(workspacePath)).toBeNull();
+    expect(detectPotentialApiKey(`Please review ${workspacePath} before we merge.`)).toBeNull();
+    expect(detectPotentialApiKey(`workspace://${workspacePath}`)).toBeNull();
+  });
+
+  it("does not warn for other plain workspace paths, file paths, or workspace:// links", () => {
+    const mobileShot = "arc/work/T-1214-harness-manager/pr2/coders-phone-light.png";
+    const desktopShot = "arc/work/T-1214-harness-manager/overview-desktop-light.png";
+
+    expect(detectPotentialApiKey(`Compare ${desktopShot}: looks crisp.`)).toBeNull();
+    expect(detectPotentialApiKey(`[Desktop shot](workspace://${desktopShot})`)).toBeNull();
+    expect(detectPotentialApiKey("project/tasks/task-42-api-key-warning-on-a-workspace-path.md")).toBeNull();
+    expect(detectPotentialApiKey("task-42-api-key-warning-on-a-workspace-path.md")).toBeNull();
+    expect(detectPotentialApiKey("docs/2026-12-15/2026-12-15-ui-masking-lowercase-env-names.md")).toBeNull();
+    expect(detectPotentialApiKey("/home/user/workspace/project/v2/hooks/useApiKeyExposureWarning.ts:42")).toBeNull();
+    expect(detectPotentialApiKey("./arc/work/T-1214-harness-manager/pr2/")).toBeNull();
+    expect(detectPotentialApiKey("C:/Users/dev/project-123/report-v2.pdf")).toBeNull();
+    expect(detectPotentialApiKey("home/user/projects/v2/dist/assets/images")).toBeNull();
+    expect(detectPotentialApiKey(`Check the api-key warning: ${mobileShot}`)).toBeNull();
+    expect(detectPotentialApiKey(`Check the api-key warning: workspace://${desktopShot}`)).toBeNull();
+    expect(detectPotentialApiKey(`See api-key warning at workspace://${desktopShot}`)).toBeNull();
+  });
+
+  it("still warns for slash-containing secrets, token shapes, and secrets glued onto paths", () => {
+    const mobileShot = "arc/work/T-1214-harness-manager/pr2/coders-phone-light.png";
+    const refreshToken = ["1", "//", "0g", "Ab3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7"].join("");
+    const gskWithPunct = ["g", "s", "k", "_"].join("") + "A1b2C3d4E5f6_G7h8I9j0K1l2M3n4";
+    const pplxWithPunct = ["p", "p", "l", "x", "-"].join("") + "E5f6G7h8I9j0-K1l2M3n4O5p6Q7r8";
+    const label = ["api", "key"].join("_");
+
+    expect(detectPotentialApiKey(slashBase64Key())).toBe("opaque-token");
+    expect(detectPotentialApiKey(slashAlnumKey())).toBe("opaque-token");
+    expect(detectPotentialApiKey(refreshToken)).toBe("opaque-token");
+    expect(detectPotentialApiKey(foldToken(false))).toBe("opaque-token");
+    expect(detectPotentialApiKey(foldToken(true))).toBe("opaque-token");
+    expect(detectPotentialApiKey(gskWithPunct)).toBe("opaque-token");
+    expect(detectPotentialApiKey(pplxWithPunct)).toBe("opaque-token");
+    expect(detectPotentialApiKey(`arc/work/${opaqueKey()}`)).toBe("opaque-token");
+    expect(detectPotentialApiKey(`arc/work/${foldToken(true)}`)).toBe("opaque-token");
+    expect(detectPotentialApiKey("arc/work/Ab3dE5gH7jK9mN2pQ4sT6vX8zC1fG3hJ5kL7")).toBe("opaque-token");
+    expect(detectPotentialApiKey(`arc/work/${prefixedKey()}`)).toBe("known-prefix");
+    expect(detectPotentialApiKey(`See ${mobileShot} with ${opaqueKey()}`)).toBe("opaque-token");
+    expect(detectPotentialApiKey(`See ${mobileShot} and ${prefixedKey()}`)).toBe("known-prefix");
+    const passLabel = ["pass", "word"].join("");
+    expect(detectPotentialApiKey(`${label} = ${slashAlnumKey()}`)).toBe("labelled-token");
+    expect(detectPotentialApiKey(`${passLabel} = ${["correct", "horse", "battery", "staple"].join("-")}`)).toBe(
+      "labelled-token",
+    );
+  });
+
   it("keeps oversized message scans bounded while checking both ends", () => {
     const ordinaryPadding = "ordinary chat text\n".repeat(10_000);
 
@@ -88,6 +158,19 @@ describe("API key exposure warning", () => {
   it("sends ordinary chat text without opening the warning", () => {
     const onSend = vi.fn();
     renderWarning("Please compare the two provider configurations.", onSend);
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit message" }));
+
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("sends messages with workspace file paths without opening the warning", () => {
+    const onSend = vi.fn();
+    renderWarning(
+      "Look at arc/work/T-1214-harness-manager/pr2/coders-phone-light.png and arc/work/T-1214-harness-manager/overview-desktop-light.png",
+      onSend,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Submit message" }));
 

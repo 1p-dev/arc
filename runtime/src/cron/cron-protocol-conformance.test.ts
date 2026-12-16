@@ -17,13 +17,17 @@ function extractConstUnionValues(schema: SchemaLike): string[] {
 
 describe("cron protocol conformance", () => {
   it("exposes bounded session callbacks in cron payload and state schemas", () => {
-    const payloadKinds = ((CronPayloadSchema as SchemaLike).anyOf ?? []).map(
-      (entry) => (entry.properties?.kind as SchemaLike | undefined)?.const,
+    const sessionInputSchema = ((CronPayloadSchema as SchemaLike).anyOf ?? []).find(
+      (entry) => (entry.properties?.kind as SchemaLike | undefined)?.const === "sessionInput",
     );
     const stateProperties = (CronJobStateSchema as SchemaLike).properties ?? {};
 
-    expect(payloadKinds).toContain("sessionInput");
+    expect(sessionInputSchema).toBeDefined();
     expect(stateProperties.completedRuns).toBeDefined();
+    expect(extractConstUnionValues((sessionInputSchema?.properties?.setBy as SchemaLike | undefined) ?? {})).toEqual([
+      "agent",
+      "person",
+    ]);
   });
 
   it("cron job state schema keeps the full failover reason set", () => {

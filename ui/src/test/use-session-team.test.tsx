@@ -78,6 +78,20 @@ describe("useSessionTeam reads the gateway's answer", () => {
     expect(sessionTeamQueryKey(LEAD, true, 0, 64)).not.toEqual(sessionTeamQueryKey(LEAD, true));
   });
 
+  it("asks for the 4 most recent helpers under its own cache key for the sidebar, separate from the strip and reveal", async () => {
+    const request = vi.fn(async () => ({ ok: true, payload: { team } }));
+    const { wrapper } = harness(request);
+    const { result } = renderHook(() => useSessionTeam(LEAD, { allHelpers: true, helperLimit: 4 }), { wrapper });
+    await waitFor(() => expect(result.current.team).not.toBeNull());
+    expect(request).toHaveBeenCalledWith("session_team.get", {
+      sessionKey: LEAD,
+      activeWithinMs: ALL_HELPERS_WINDOW_MS,
+      helperLimit: 4,
+    });
+    expect(sessionTeamQueryKey(LEAD, true, 0, 4)).not.toEqual(sessionTeamQueryKey(LEAD, true, 0, 64));
+    expect(sessionTeamQueryKey(LEAD, true, 0, 4)).not.toEqual(sessionTeamQueryKey(LEAD, true));
+  });
+
   it("asks for at least N helpers, under its own cache key, for the sidebar's list", async () => {
     const request = vi.fn(async () => ({ ok: true, payload: { team } }));
     const { wrapper } = harness(request);

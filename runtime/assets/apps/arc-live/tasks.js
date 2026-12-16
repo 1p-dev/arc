@@ -620,9 +620,15 @@
       draw();
     }
 
-    return { el: el, update: update, shown: shown, count: function () {
-      return active;
-    } };
+    return {
+      el: el,
+      update: update,
+      shown: shown,
+      showTask: reveal,
+      count: function () {
+        return active;
+      },
+    };
   }
 
   window.ArcLiveTasks = Object.freeze({ mount: mount });
