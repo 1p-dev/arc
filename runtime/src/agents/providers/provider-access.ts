@@ -187,6 +187,11 @@ export type ProviderAccessUse = {
   /** Optional model id on `provider` so per-model owner billing overrides are resolved accurately. */
   modelId?: string;
   /**
+   * The Account Pool the caller's chat pays from, for a caller outside any turn scope. The turn's own pool (its
+   * `poolId`, from the run's scope or `turnContext`) wins when it has one: one pool answer per call.
+   */
+  poolId?: string;
+  /**
    * The turn the key is for (`agents/turn-use-scope.ts`): an account its switches keep from the turn is passed over.
    * Joined with the run's own scope when there is one, never wider; with neither, the turn is judged unknown (outside).
    * A caller outside any turn passes `OUTSIDE_ANY_TURN` and is named in `side-call-turn-context.guard.test.ts`.
@@ -224,6 +229,7 @@ export type ProviderAccessDeps = {
     profileId: string;
     cfg?: PlayerOneConfig;
     agentDir?: string;
+    poolId?: string;
     /** The turn the seam judged the account for: chat's key lookup judges the named account by the same turn. */
     turnContext?: TurnContextInput;
   }) => Promise<string | undefined>;
@@ -244,7 +250,7 @@ export const productionProviderAccessDeps: ProviderAccessDeps = {
       return undefined;
     }
   },
-  resolveKey: async ({ provider, profileId, cfg, agentDir, turnContext }) =>
+  resolveKey: async ({ provider, profileId, cfg, agentDir, poolId, turnContext }) =>
     (
       await resolveApiKeyForProvider({
         provider,
@@ -252,6 +258,7 @@ export const productionProviderAccessDeps: ProviderAccessDeps = {
         cfg,
         agentDir,
         apiKeyOnly: true,
+        ...(poolId ? { poolId } : {}),
         ...(turnContext ? { turnContext } : {}),
       })
     ).apiKey,
@@ -267,7 +274,7 @@ export function providerAccessDepsForStore(store: AuthProfileStore): ProviderAcc
   return {
     ...productionProviderAccessDeps,
     authStore: () => store,
-    resolveKey: async ({ provider, profileId, cfg, agentDir, turnContext }) =>
+    resolveKey: async ({ provider, profileId, cfg, agentDir, poolId, turnContext }) =>
       (
         await resolveApiKeyForProvider({
           provider,
@@ -276,6 +283,7 @@ export function providerAccessDepsForStore(store: AuthProfileStore): ProviderAcc
           agentDir,
           store,
           apiKeyOnly: true,
+          ...(poolId ? { poolId } : {}),
           ...(turnContext ? { turnContext } : {}),
         })
       ).apiKey,
@@ -353,6 +361,7 @@ function accountFromStore(
       provider,
       exclude: offInArc.length > 0 ? new Set([...(exclude ?? []), ...offInArc]) : exclude,
       preferredProfile: params.preferredProfile,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
       now: params.now,
       ...(poolId ? { poolId } : {}),
     });
@@ -540,7 +549,18 @@ export function providerAccessStatus(
   params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): ProviderAccessStatus {
-  return accessStatusForTurn(params, effectiveTurnUseContext(params.turnContext), deps);
+  return accessStatusForTurn(params, turnOfCall(params), deps);
+}
+
+/**
+ * The turn a call is judged for, with the one pool it pays from: the turn's own (the run's scope, else the context the
+ * call passes), else the `poolId` a caller outside any turn scope names for its chat, else none (Default). A pool the
+ * caller names never replaces the turn's.
+ */
+function turnOfCall(params: Pick<ProviderAccessUse, "turnContext" | "poolId">): TurnUseContext {
+  const turn = effectiveTurnUseContext(params.turnContext);
+  const named = params.poolId?.trim().toLowerCase();
+  return turn.poolId || !named ? turn : { ...turn, poolId: named };
 }
 
 /** `providerAccessStatus` for a turn already judged (`effectiveTurnUseContext`), so the key is read for the same one. */
@@ -671,7 +691,7 @@ export async function resolveProviderAccess(
   params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<ProviderAccess> {
-  const turn = effectiveTurnUseContext(params.turnContext);
+  const turn = turnOfCall(params);
   const status = accessStatusForTurn(params, turn, deps);
   if (!status.ok) {
     return status;
@@ -684,6 +704,7 @@ export async function resolveProviderAccess(
       profileId,
       cfg: params.cfg,
       agentDir: params.agentDir,
+      ...(turn.poolId ? { poolId: turn.poolId } : {}),
       turnContext: turn,
     });
   } catch (err) {

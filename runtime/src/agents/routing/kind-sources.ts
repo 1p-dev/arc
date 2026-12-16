@@ -232,7 +232,20 @@ export function kindAccountFacts(params: {
     availability: availabilityOf,
     accountReason: (row) => {
       const answer = verdictOf(row.provider, modelIdOf(row));
-      return answer && !answer.routable ? answer.reason : undefined;
+      if (answer && !answer.routable) {
+        return answer.reason;
+      }
+      if (typeof row.key === "string") {
+        const verdict = availabilityOf({ key: row.key, provider: row.provider });
+        if (
+          verdict &&
+          !verdict.automatic &&
+          (verdict.reason === "only_when_picked_account" || verdict.reason === "billing_hold")
+        ) {
+          return "placed_not_routable";
+        }
+      }
+      return undefined;
     },
     // A model the account's plan does not serve (GitHub Copilot or a virtual account's servedModels/servedKinds)
     // or a capability disabled in the active pool is passed over so a kind's default never lands on it.

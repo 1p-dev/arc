@@ -75,6 +75,7 @@ import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callba
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type ComposerQueuePauseReason,
+  type ComposerRowAuthor,
   type ComposerRowEditor,
   type QueueSnapshot,
   type SessionInputRouting,
@@ -1359,6 +1360,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       idempotencyKey: string;
       patch: Record<string, unknown>;
       unsetFields?: readonly string[];
+      author: ComposerRowAuthor;
     }) {
       const canonicalKey = loadSessionEntry(upsertParams.sessionKey).canonicalKey;
       return service.upsertComposerSessionSettings({
@@ -1380,12 +1382,13 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: canonicalKey,
       });
     },
-    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string }) {
+    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }) {
       const canonicalKey = loadSessionEntry(removeParams.sessionKey).canonicalKey;
       const existing = store.findComposerItemByKey(canonicalKey, removeParams.idempotencyKey);
       const result = service.removeComposerItem({
         sessionKey: canonicalKey,
         idempotencyKey: removeParams.idempotencyKey,
+        editor: removeParams.editor,
       });
       if (result.cancelled && existing?.payload.input.kind === "user" && existing.payload.input.attachments?.length) {
         await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
@@ -1398,9 +1401,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
       return result;
     },
-    clearComposerQueue(clearParams: { sessionKey: string }) {
+    clearComposerQueue(clearParams: { sessionKey: string; editor: ComposerRowEditor }) {
       const canonicalKey = loadSessionEntry(clearParams.sessionKey).canonicalKey;
-      return service.clearComposerQueue({ sessionKey: canonicalKey });
+      return service.clearComposerQueue({ sessionKey: canonicalKey, editor: clearParams.editor });
     },
     pauseComposerQueue(pauseParams: {
       sessionKey: string;
@@ -1418,11 +1421,16 @@ export function createGatewaySessionInputDeliveryService(params: {
       const canonicalKey = loadSessionEntry(resumeParams.sessionKey).canonicalKey;
       return service.resumeComposerQueue({ sessionKey: canonicalKey });
     },
-    reorderComposerQueue(reorderParams: { sessionKey: string; orderedIds: readonly string[] }) {
+    reorderComposerQueue(reorderParams: {
+      sessionKey: string;
+      orderedIds: readonly string[];
+      editor: ComposerRowEditor;
+    }) {
       const canonicalKey = loadSessionEntry(reorderParams.sessionKey).canonicalKey;
       return service.reorderComposerQueue({
         sessionKey: canonicalKey,
         orderedIds: reorderParams.orderedIds,
+        editor: reorderParams.editor,
       });
     },
     notifySessionTurnEnded(sessionKey: string) {

@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
+import { normalizeAccountPoolId } from "../agents/routing/pools-store.js";
 import { type ApiKeyScope, isApiKeyScope, isMcpScope } from "../canon/api-key-scopes.js";
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { apiKeyStandsForRequest } from "../seat-keys/gate.js";
+import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 
 // Scoped runtime API keys for service HTTP endpoints. Tokens are
 // shown in plaintext exactly once at creation; only the sha256/base64url hash
@@ -37,10 +39,15 @@ export type ApiKeyRecord = {
    * reference). Set on every key with MCP scopes, null on every other key.
    */
   contactId: string | null;
+  /** Account pool id this model key bills exclusively, or null when unset (default behavior). */
+  poolId: string | null;
+  /** Explicit allowlist of canonical `provider/model` ids this model key may call, or null when unrestricted. */
+  allowedModels: string[] | null;
 };
 
 export const API_KEY_TOKEN_PREFIX = "ek_";
 export const HISTORY_READ_SERVICE_KEY_NAME = "search-indexer history reader";
+export const MAX_API_KEY_ALLOWED_MODELS = 100;
 
 /**
  * The contact channel a harness key's contact is filed under. Its address is
@@ -66,6 +73,8 @@ type ApiKeyRow = {
   use_count: number;
   store_preview: number;
   contact_id: string | null;
+  pool_id: string | null;
+  allowed_models_json: string | null;
 };
 
 export function hashApiKey(token: string): string {
@@ -115,6 +124,99 @@ function parseScopes(value: string): ApiKeyScope[] {
   }
 }
 
+function parseStoredPoolId(value: string | null | undefined): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim().toLowerCase();
+  return trimmed || null;
+}
+
+/**
+ * Parse stored `allowed_models_json`. Fails closed: NULL means unrestricted (`null`),
+ * while malformed or non-array stored data reads as an empty allowlist (`[]`) rather
+ * than silently widening a restricted key to every model.
+ */
+function parseStoredAllowedModels(value: string | null | undefined): string[] | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const entry of parsed) {
+      if (typeof entry !== "string") {
+        continue;
+      }
+      const qualified = parseProtocolProxyModel(entry);
+      if (!qualified) {
+        continue;
+      }
+      const canonical = `${qualified.provider}/${qualified.model}`;
+      if (!seen.has(canonical)) {
+        seen.add(canonical);
+        out.push(canonical);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function normalizeApiKeyPoolIdInput(value: unknown): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  try {
+    return normalizeAccountPoolId(value);
+  } catch {
+    throw new Error("poolId must be a valid account pool id or null");
+  }
+}
+
+export function normalizeApiKeyAllowedModelsInput(value: unknown): string[] | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("allowedModels must be a non-empty array of provider/model ids or null");
+  }
+  if (value.length === 0) {
+    throw new Error("allowedModels must be a non-empty array of provider/model ids or null");
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "string") {
+      throw new Error("allowedModels entries must be qualified provider/model strings");
+    }
+    const parsed = parseProtocolProxyModel(entry);
+    if (!parsed) {
+      throw new Error(`invalid model id in allowedModels: ${JSON.stringify(entry)}`);
+    }
+    const canonical = `${parsed.provider}/${parsed.model}`;
+    if (!seen.has(canonical)) {
+      seen.add(canonical);
+      out.push(canonical);
+    }
+  }
+  if (out.length > MAX_API_KEY_ALLOWED_MODELS) {
+    throw new Error(`allowedModels may contain at most ${MAX_API_KEY_ALLOWED_MODELS} models`);
+  }
+  return out;
+}
+
+function isPlainCompletionsScopes(scopes: readonly ApiKeyScope[]): boolean {
+  return (
+    scopes.includes("completions") && scopes.every((scope) => scope === "completions" || scope === "completions.owner")
+  );
+}
+
 function toRecord(row: ApiKeyRow): ApiKeyRecord {
   return {
     id: row.id,
@@ -128,6 +230,8 @@ function toRecord(row: ApiKeyRow): ApiKeyRecord {
     useCount: row.use_count,
     storePreview: (row.store_preview ?? 1) === 1,
     contactId: row.contact_id ?? null,
+    poolId: parseStoredPoolId(row.pool_id),
+    allowedModels: parseStoredAllowedModels(row.allowed_models_json),
   };
 }
 
@@ -185,6 +289,8 @@ export function createApiKey(input: {
   scopes?: ApiKeyScope[];
   expiresAt?: number | null;
   contactId?: string | null;
+  poolId?: string | null;
+  allowedModels?: readonly string[] | null;
   /** `seat` for a seat key only: its hash is taken in the seat domain (`hashSeatApiKey`). */
   hash?: ApiKeyHashDomain;
 }): {
@@ -208,6 +314,11 @@ export function createApiKey(input: {
   if (!isMcpKey && contactId) {
     throw new Error("only a key with MCP scopes has a contact");
   }
+  const poolId = normalizeApiKeyPoolIdInput(input.poolId);
+  const allowedModels = normalizeApiKeyAllowedModelsInput(input.allowedModels);
+  if ((poolId !== null || allowedModels !== null) && (!isPlainCompletionsScopes(scopes) || input.hash === "seat")) {
+    throw new Error("poolId and allowedModels are only for plain completions keys");
+  }
   const expiresAt = input.expiresAt ?? null;
   if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= 0)) {
     throw new Error("expiresAt must be a positive integer ms epoch");
@@ -219,14 +330,26 @@ export function createApiKey(input: {
 
   const { token, keyPrefix, keyHash } = generateApiKey(input.hash ?? "plain");
   const createdAt = Date.now();
+  const allowedModelsJson = allowedModels ? JSON.stringify(allowedModels) : null;
   getPlayerOneDb()
     .prepare(
       `INSERT INTO api_keys
          (id, name, key_prefix, key_hash, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count,
-          contact_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?)`,
+          contact_id, pool_id, allowed_models_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?, ?)`,
     )
-    .run(id, name, keyPrefix, keyHash, JSON.stringify(scopes), createdAt, expiresAt, contactId);
+    .run(
+      id,
+      name,
+      keyPrefix,
+      keyHash,
+      JSON.stringify(scopes),
+      createdAt,
+      expiresAt,
+      contactId,
+      poolId,
+      allowedModelsJson,
+    );
 
   return {
     record: {
@@ -241,6 +364,8 @@ export function createApiKey(input: {
       useCount: 0,
       storePreview: true,
       contactId,
+      poolId,
+      allowedModels,
     },
     token,
   };
@@ -307,7 +432,7 @@ export function listApiKeys(): ApiKeyRecord[] {
   const rows = getPlayerOneDb()
     .prepare(
       `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
-              use_count, store_preview, contact_id
+              use_count, store_preview, contact_id, pool_id, allowed_models_json
          FROM api_keys
         ORDER BY created_at DESC, id DESC`,
     )
@@ -364,7 +489,7 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
   try {
     const select = getPlayerOneDb().prepare(
       `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
-              use_count, store_preview, contact_id
+              use_count, store_preview, contact_id, pool_id, allowed_models_json
          FROM api_keys
         WHERE key_hash = ?`,
     );
@@ -443,7 +568,7 @@ export function setApiKeyOwner(id: string, owner: boolean, nowMs: number = Date.
   const row = db
     .prepare(
       `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
-              use_count, store_preview, contact_id
+              use_count, store_preview, contact_id, pool_id, allowed_models_json
          FROM api_keys
         WHERE id = ?`,
     )
@@ -455,9 +580,7 @@ export function setApiKeyOwner(id: string, owner: boolean, nowMs: number = Date.
     return { ok: false, reason: "not_live" };
   }
   const scopes = parseScopes(row.scopes_json);
-  const isPlainCompletionsKey =
-    scopes.includes("completions") && scopes.every((scope) => scope === "completions" || scope === "completions.owner");
-  if (!isPlainCompletionsKey) {
+  if (!isPlainCompletionsScopes(scopes)) {
     return { ok: false, reason: "not_completions_key" };
   }
   const nextScopes: ApiKeyScope[] = owner ? ["completions", "completions.owner"] : ["completions"];
@@ -474,6 +597,100 @@ export function setApiKeyOwner(id: string, owner: boolean, nowMs: number = Date.
     return { ok: false, reason: "not_live" };
   }
   return { ok: true, record: toRecord({ ...row, scopes_json: nextScopesJson }) };
+}
+
+export type UpdateApiKeyBindingResult =
+  | { ok: true; record: ApiKeyRecord }
+  | { ok: false; reason: "not_live" | "seat_key" | "not_completions_key" };
+
+/**
+ * Update the optional account pool binding and/or model allowlist of a live plain
+ * completions key. Refuses seat keys, revoked or expired keys, MCP keys and
+ * runtime service keys. Takes effect immediately on the next request.
+ */
+export function updateApiKeyBinding(
+  id: string,
+  patch: {
+    poolId?: string | null;
+    allowedModels?: readonly string[] | null;
+  },
+  nowMs: number = Date.now(),
+): UpdateApiKeyBindingResult {
+  const hasPoolPatch = "poolId" in patch && patch.poolId !== undefined;
+  const hasModelsPatch = "allowedModels" in patch && patch.allowedModels !== undefined;
+  const normalizedPoolId = hasPoolPatch ? normalizeApiKeyPoolIdInput(patch.poolId) : undefined;
+  const normalizedAllowedModels = hasModelsPatch ? normalizeApiKeyAllowedModelsInput(patch.allowedModels) : undefined;
+
+  const db = getPlayerOneDb();
+  const isSeat = db.prepare("SELECT 1 FROM seat_keys WHERE key_id = ?").get(id) !== undefined;
+  if (isSeat) {
+    return { ok: false, reason: "seat_key" };
+  }
+  const row = db
+    .prepare(
+      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+              use_count, store_preview, contact_id, pool_id, allowed_models_json
+         FROM api_keys
+        WHERE id = ?`,
+    )
+    .get(id) as ApiKeyRow | undefined;
+  if (!row || row.revoked_at !== null || (row.expires_at !== null && row.expires_at <= nowMs)) {
+    return { ok: false, reason: "not_live" };
+  }
+  if (!apiKeyStandsForRequest(row.id, nowMs)) {
+    return { ok: false, reason: "not_live" };
+  }
+  const scopes = parseScopes(row.scopes_json);
+  if (!isPlainCompletionsScopes(scopes)) {
+    return { ok: false, reason: "not_completions_key" };
+  }
+  const nextPoolId = hasPoolPatch ? (normalizedPoolId ?? null) : row.pool_id;
+  const nextAllowedModelsJson = hasModelsPatch
+    ? normalizedAllowedModels
+      ? JSON.stringify(normalizedAllowedModels)
+      : null
+    : row.allowed_models_json;
+  const result = db
+    .prepare(
+      `UPDATE api_keys
+          SET pool_id = ?, allowed_models_json = ?
+        WHERE id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+          AND id NOT IN (SELECT key_id FROM seat_keys)`,
+    )
+    .run(nextPoolId, nextAllowedModelsJson, id, nowMs);
+  if (Number(result.changes) === 0) {
+    return { ok: false, reason: "not_live" };
+  }
+  return {
+    ok: true,
+    record: toRecord({ ...row, pool_id: nextPoolId, allowed_models_json: nextAllowedModelsJson }),
+  };
+}
+
+/**
+ * Count live non-seat API keys bound to each account pool id using the partial
+ * index on `api_keys(pool_id)`.
+ */
+export function countLiveApiKeysByPool(nowMs: number = Date.now()): Map<string, number> {
+  const rows = getPlayerOneDb()
+    .prepare(
+      `SELECT lower(trim(pool_id)) AS pool_id, COUNT(*) AS count
+         FROM api_keys
+        WHERE pool_id IS NOT NULL
+          AND trim(pool_id) <> ''
+          AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ?)
+          AND id NOT IN (SELECT key_id FROM seat_keys)
+        GROUP BY lower(trim(pool_id))`,
+    )
+    .all(nowMs) as Array<{ pool_id: string; count: number }>;
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.pool_id) {
+      counts.set(row.pool_id, Number(row.count) || 0);
+    }
+  }
+  return counts;
 }
 
 /**
@@ -496,6 +713,41 @@ export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
     .run(nowMs - LAST_USED_WRITE_THROTTLE_MS, nowMs, id);
 }
 
+export type StrictApiKeyReadResult =
+  | { status: "live"; record: ApiKeyRecord }
+  | { status: "inactive" }
+  | { status: "absent" };
+
+/**
+ * Strict variant of `resolveLiveApiKeyById` for policy enforcement on keys that
+ * have already authenticated: propagates storage/SQLite errors rather than
+ * collapsing them into `null`, and distinguishes an existing revoked/expired
+ * key (`"inactive"`) from an absent row (`"absent"`).
+ */
+export function readLiveApiKeyByIdStrict(id: string, nowMs: number = Date.now()): StrictApiKeyReadResult {
+  const row = getPlayerOneDb()
+    .prepare(
+      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+            use_count, store_preview, contact_id, pool_id, allowed_models_json
+         FROM api_keys
+        WHERE id = ?`,
+    )
+    .get(id) as ApiKeyRow | undefined;
+  if (!row) {
+    return { status: "absent" };
+  }
+  if (row.revoked_at !== null) {
+    return { status: "inactive" };
+  }
+  if (row.expires_at !== null && row.expires_at <= nowMs) {
+    return { status: "inactive" };
+  }
+  if (!apiKeyStandsForRequest(row.id, nowMs)) {
+    return { status: "inactive" };
+  }
+  return { status: "live", record: toRecord(row) };
+}
+
 /**
  * The key with this id, when it is live: not revoked and not expired. Fails
  * closed like `resolveApiKeyByToken`: an unknown, revoked or expired id and any
@@ -507,24 +759,8 @@ export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
  */
 export function resolveLiveApiKeyById(id: string, nowMs: number = Date.now()): ApiKeyRecord | null {
   try {
-    const row = getPlayerOneDb()
-      .prepare(
-        `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
-              use_count, store_preview, contact_id
-           FROM api_keys
-          WHERE id = ?`,
-      )
-      .get(id) as ApiKeyRow | undefined;
-    if (!row || row.revoked_at !== null) {
-      return null;
-    }
-    if (row.expires_at !== null && row.expires_at <= nowMs) {
-      return null;
-    }
-    if (!apiKeyStandsForRequest(row.id, nowMs)) {
-      return null;
-    }
-    return toRecord(row);
+    const result = readLiveApiKeyByIdStrict(id, nowMs);
+    return result.status === "live" ? result.record : null;
   } catch {
     return null;
   }

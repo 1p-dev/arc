@@ -18,6 +18,7 @@ import {
   switchContactMode,
 } from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
+import { markInboxWritingSkillConfirmedForTests, resetInboxWritingGateForTests } from "./inbox-writing-gate.js";
 import { createQuestionsTool } from "./questions.js";
 
 /**
@@ -74,6 +75,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-11-26T10:00:00.000Z"));
   setOrchestrationDbPathForTests(":memory:");
+  resetInboxWritingGateForTests();
+  markInboxWritingSkillConfirmedForTests(CHAT);
+  markInboxWritingSkillConfirmedForTests(OTHER_CHAT);
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
   sends = [];
@@ -92,6 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  resetInboxWritingGateForTests();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   setOperatorConfigReader(null);

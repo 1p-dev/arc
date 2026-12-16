@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
@@ -117,6 +121,9 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse("2026-12-15T01:00:00.000Z"));
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(":memory:");
+  resetInboxWritingGateForTests();
+  markInboxWritingSkillConfirmedForTests(CREATOR_CHAT);
+  markInboxWritingSkillConfirmedForTests(REPLY_TARGET_CHAT);
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
   deliveredTurns = [];
@@ -147,6 +154,7 @@ afterEach(() => {
   uninstallBridge = undefined;
   stopOperatorDeadlineTimer();
   vi.useRealTimers();
+  resetInboxWritingGateForTests();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   setOperatorConfigReader(null);

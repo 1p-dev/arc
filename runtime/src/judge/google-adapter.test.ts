@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { googleDecisionsAdapter } from "./google-adapter.js";
+import type { JudgementError } from "./types.js";
 
 /** Gemini Decision through the Gemini API, as the judge builds it from Google's catalogue file (judge/wires.ts). */
 const googleJudgementAdapter = googleDecisionsAdapter({ provider: "google", vendor: "Google" });
@@ -227,14 +228,32 @@ describe("the Google judgment adapter", () => {
         message: "Google: denied",
       });
     }
-    // The account cannot serve whatever the key: no credit, no billing, a spent daily quota, no access to the model.
+    // The account cannot serve whatever the key: payment_required is billing;
+    // failed_precondition, quota_exceeded and model_not_found stay account failures
+    // without the billing flag so D-dc7429a35127 keeps quota/region errors out of billing.
+    await expect(call(answering(402, error("payment_required", "no")))).rejects.toMatchObject({
+      kind: "account",
+      status: 402,
+      billing: true,
+    });
     for (const [status, code] of [
-      [402, "payment_required"],
       [400, "failed_precondition"],
       [429, "quota_exceeded"],
       [404, "model_not_found"],
     ] as const) {
-      await expect(call(answering(status, error(code, "no")))).rejects.toMatchObject({ kind: "account", status });
+      const err = await call(answering(status, error(code, "no"))).catch((e: unknown) => e);
+      expect(err).toMatchObject({ kind: "account", status });
+      expect((err as JudgementError).billing).toBeUndefined();
+    }
+    // Billing text overrides 403/429 codes that do not name payment_required.
+    for (const [status, code] of [
+      [403, "permission_denied"],
+      [429, "rate_limit_exceeded"],
+    ] as const) {
+      await expect(
+        call(answering(status, error(code, "No remaining credits. Please add more credits."))),
+        `HTTP ${status}`,
+      ).rejects.toMatchObject({ kind: "account", status, billing: true });
     }
     // A per-minute limit and an outage pass.
     for (const [status, code] of [

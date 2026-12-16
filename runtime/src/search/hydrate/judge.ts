@@ -286,6 +286,8 @@ export function mergePartRuns(runs: ReadonlyArray<{ part: JudgePart; run: Ranker
     ok: true,
     scores,
     model: answered.model,
+    ...(answered.kind ? { kind: answered.kind } : {}),
+    ...(answered.step ? { step: answered.step } : {}),
     ...(answered.provider ? { provider: answered.provider } : {}),
     ...(answered.level ? { level: answered.level } : {}),
     latencyMs,
