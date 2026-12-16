@@ -554,7 +554,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/machines-schema.ts": {
     store: "1p.db",
     route: "sync",
-    note: "schema step for machines: creates machines and its node index (IF NOT EXISTS), and rebuilds once, in one BEGIN IMMEDIATE, a table made before paired computers, from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+    note: "schema step for machines: creates machines and its node index (IF NOT EXISTS), and rebuilds once, in one BEGIN IMMEDIATE, a table made before paired computers or before a user could begin with a digit, from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
   "machines/store.ts": {
     store: "1p.db",
