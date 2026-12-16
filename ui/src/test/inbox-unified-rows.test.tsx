@@ -1,4 +1,4 @@
-import { act, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -75,6 +75,11 @@ vi.mock("@/contexts/ProjectContext", () => ({
 }));
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+
+// The entry view (the real Thread and composer) has its own tests; here it only needs to show which entry opened.
+vi.mock("@/components/inbox-unified/InboxEntryView", () => ({
+  InboxEntryView: ({ entryId }: { entryId: string }) => <div data-testid="inbox-entry-view" data-entry-id={entryId} />,
+}));
 
 vi.mock("@/components/inbox-unified/inbox-sound", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/inbox-unified/inbox-sound")>()),
@@ -257,13 +262,16 @@ describe("Action prompts run through the action runner", () => {
     });
   }
 
-  it("an entry with no runnable action opens where entries open today, and the panel closes", async () => {
+  it("an entry with no runnable action opens in the panel's entry view, and the page stays", async () => {
     setInboxEntries([entry("request-2", { action: { kind: "open_path", path: "//evil.example" } })]);
     renderInboxApp();
     openPanel();
+    const before = location();
     openRow("entry:request-2");
-    await waitFor(() => expect(location()).toBe("/dashboard?entry=request-2"));
+    const view = await screen.findByTestId("inbox-entry-view");
+    expect(view.getAttribute("data-entry-id")).toBe("request-2");
     expect(mocks.runAction).not.toHaveBeenCalled();
-    expect(panelOpen()).toBe(false);
+    expect(panelOpen()).toBe(true);
+    expect(location()).toBe(before);
   });
 });
