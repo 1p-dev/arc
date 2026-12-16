@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, Plus, Search } from "lucide-react";
@@ -418,9 +419,11 @@ export default function Sidebar({
     [appPageNodes, concreteProjectAvailable, devMode, projectsEnabled, promptCaptureEnabled, showDevelopmentMenu, visibleNavItems],
   );
 
+  // The Inbox row's count is the corner's tray icon's: what needs the operator, from the one Inbox provider.
+  const inboxNeedsYou = useInboxSourcesOptional()?.needsYouCount ?? 0;
   const navBadgeCounts = useMemo(
-    () => ({ activeFlowRuns: activeFlowRunCount }),
-    [activeFlowRunCount],
+    () => ({ activeFlowRuns: activeFlowRunCount, inboxNeedsYou }),
+    [activeFlowRunCount, inboxNeedsYou],
   );
 
   const navLeafActive = useCallback(

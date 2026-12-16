@@ -131,6 +131,8 @@ export function useInboxListFrom(sources: InboxListSources, options: InboxListOp
   const [selectedTag, setSelectedTag] = useState("All");
   const [undo, setUndo] = useState<InboxUndo | null>(null);
   const [now, setNow] = useState(() => clock());
+  /** True once a read of this scope has answered, so a count can tell "none" from "not read yet". */
+  const [loaded, setLoaded] = useState(false);
 
   const tracker = useRef(createOrderTracker());
   const epoch = useRef(0);
@@ -183,6 +185,7 @@ export function useInboxListFrom(sources: InboxListSources, options: InboxListOp
       if (mine !== epoch.current) return;
       const [waitRes, histRes, othersRes] = results;
       setLoading(false);
+      if (waitRes.ok) setLoaded(true);
       const activeRes = active === "waiting" ? waitRes : active === "others" ? othersRes : histRes;
       if (!activeRes.ok) {
         setError(activeRes.message || "The inbox could not be read.");
@@ -231,6 +234,7 @@ export function useInboxListFrom(sources: InboxListSources, options: InboxListOp
     setSelectedTag("All");
     setUndo(null);
     setError("");
+    setLoaded(false);
     if (viewRef.current === "others") {
       viewRef.current = "waiting";
       setViewState("waiting");
@@ -451,6 +455,11 @@ export function useInboxListFrom(sources: InboxListSources, options: InboxListOp
     clearUndo,
     findRow,
     now,
+    loaded,
+    /** Every Waiting row, in order, unfiltered and unheld, for a reader that merges them with other kinds. */
+    waitingRows,
+    othersRows,
+    historyRows,
   };
 }
 
