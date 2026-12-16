@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { newChatSessionKey } from "@/lib/harness-agents";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
@@ -409,23 +409,192 @@ export function useChatUploadProgress(): ChatUploadProgressState {
 // Component
 // ---------------------------------------------------------------------------
 
-export function AgentRuntimeProvider({
-  agentName,
-  sessionKey,
-  readOnly = false,
-  composerDraftId,
-  initialMessages,
-  autoSendMessage,
-  entryNavigationTarget,
-  transformUserMessage,
-  transformAssistantText,
-  stripAssistantText,
-  onToolComplete,
-  onRunComplete,
-  onChatStarted,
-  presenceSurface = "webchat",
+/**
+ * Upload a composer draft's attachments to the workspace and return the RPC
+ * shape a turn carries.
+ *
+ * Shared by the text path and the voice path. It used to live inline in
+ * `onNew`, which is why a voice note went out carrying only its recording:
+ * the second path had no way to reach it and simply did not include the
+ * draft's files (#536). Copying it would have been the faster fix and the
+ * wrong one -- a duplicated upload path is a second place for checkpoints,
+ * abort handling and progress to drift.
+ */
+function useComposerAttachmentUpload(
+  gateway: ReturnType<typeof useGateway>,
+  uploadAgentId: string,
+  setUploadProgress: (state: ChatUploadProgressState) => void,
+) {
+  return useCallback(
+    async (
+      composerAttachments: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
+      uploadAbort: AbortController,
+    ): Promise<{ attachments: RpcAttachment[]; attachmentRefs: ChatAttachmentRef[] }> => {
+      const attachments: RpcAttachment[] = [];
+      const attachmentRefs: ChatAttachmentRef[] = [];
+      const uploadable = composerAttachments.filter((att) => att.file);
+      if (uploadable.length === 0) return { attachments, attachmentRefs };
+
+      const totalBytes = uploadable.reduce((sum, att) => sum + (att.file?.size ?? 0), 0);
+      let uploadedBytes = 0;
+      const label = uploadable.length === 1
+        ? "Uploading 1 attachment..."
+        : `Uploading ${uploadable.length} attachments...`;
+      const updateProgress = (loaded: number, canCancel = true) => {
+        setUploadProgress({
+          active: true,
+          label,
+          value: totalBytes > 0 ? Math.min(canCancel ? 99 : 100, Math.round((loaded / totalBytes) * 100)) : 0,
+          canCancel,
+          cancel: canCancel ? () => uploadAbort.abort() : undefined,
+        });
+      };
+
+      updateProgress(Math.min(totalBytes, Math.max(1, Math.floor(totalBytes * 0.04))));
+
+      for (const att of uploadable) {
+        const file = att.file;
+        if (!file) continue;
+
+        const fileName = att.name || file.name || `attachment-${Date.now()}`;
+        const mimeType = file.type || att.contentType || "application/octet-stream";
+        // Resume an upload this file already started, so a reload part-way
+        // through a large attachment costs the operator a re-pick rather
+        // than the whole transfer.
+        const ref = await uploadChatAttachment(gateway, uploadAgentId, {
+          fileName,
+          mimeType,
+          file,
+          checkpoint: readUploadCheckpoint(uploadAgentId, file, fileName),
+          onCheckpoint: (checkpoint) => {
+            saveUploadCheckpoint(uploadAgentId, file, fileName, checkpoint);
+          },
+          onProgress: ({ loaded }) => updateProgress(uploadedBytes + loaded),
+          signal: uploadAbort.signal,
+        });
+        clearUploadCheckpoint(uploadAgentId, file, fileName);
+        uploadedBytes += file.size;
+        updateProgress(uploadedBytes);
+        const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
+          download: !mimeType.startsWith("image/") && !mimeType.startsWith("audio/"),
+          fileName: ref.fileName,
+        });
+
+        attachmentRefs.push(ref);
+
+        // Deliberately no inline base64 here, for any type. The bytes are
+        // already uploaded and the reference identifies them; duplicating a
+        // photo into the message put it into the browser outbox too, where a
+        // handful of them exhausted localStorage and stalled the send. The
+        // runtime loads images from the reference when it builds the native
+        // block.
+        attachments.push({
+          mimeType,
+          fileName: ref.fileName,
+          workspaceId: ref.workspaceId,
+          path: ref.path,
+          size: ref.size,
+          url,
+        });
+      }
+
+      updateProgress(totalBytes, false);
+      return { attachments, attachmentRefs };
+    },
+    [gateway, uploadAgentId, setUploadProgress],
+  );
+}
+
+/**
+ * Every context the real Thread and composer read, in one stack, so each runtime mode feeds the same components.
+ */
+function ChatRuntimeContextStack({
+  runtime,
+  onSendAudio,
+  onSendAudioChunk,
+  voiceSendRef,
+  uploadProgress,
+  chatComposerCtx,
+  messageWindowCtx,
+  chatHistoryState,
+  isCompacting,
+  presenceSurface,
+  remoteAgent,
+  remoteReplyWaitingFor,
+  replyStuck,
+  isRunning,
+  hostedChatView,
+  speakerContacts,
+  readOnly,
+  audioAutoplayTargets,
+  audioPlaybackEvents,
+  telephonyCallsCtx,
   children,
 }: {
+  runtime: ReturnType<typeof useExternalStoreRuntime>;
+  onSendAudio: ComponentProps<typeof AudioRecordingProvider>["onSendAudio"];
+  onSendAudioChunk: ComponentProps<typeof AudioRecordingProvider>["onSendAudioChunk"];
+  voiceSendRef: ComponentProps<typeof VoiceSendProvider>["value"];
+  uploadProgress: ChatUploadProgressState;
+  chatComposerCtx: ChatComposerCtx;
+  messageWindowCtx: MessageWindowCtx;
+  chatHistoryState: ChatHistoryState;
+  isCompacting: boolean;
+  presenceSurface: PresenceSurface | null;
+  remoteAgent: boolean;
+  remoteReplyWaitingFor: string | null;
+  replyStuck: boolean;
+  isRunning: boolean;
+  hostedChatView: ComponentProps<typeof HostedChatContext.Provider>["value"];
+  speakerContacts: ComponentProps<typeof ChatSpeakerContactsContext.Provider>["value"];
+  readOnly: boolean;
+  audioAutoplayTargets: ComponentProps<typeof ChatAudioAutoplayTargetsContext.Provider>["value"];
+  audioPlaybackEvents: ComponentProps<typeof ChatAudioPlaybackEventsContext.Provider>["value"];
+  telephonyCallsCtx: TelephonyCallsContextValue;
+  children: ReactNode;
+}) {
+  return (
+    <AudioRecordingProvider onSendAudio={onSendAudio} onSendAudioChunk={onSendAudioChunk}>
+      <VoiceSendProvider value={voiceSendRef}>
+      <ChatUploadProgressContext.Provider value={uploadProgress}>
+      <ChatComposerContext.Provider value={chatComposerCtx}>
+      <MessageWindowContext.Provider value={messageWindowCtx}>
+      <ChatHistoryContext.Provider value={chatHistoryState}>
+      <ChatCompactionContext.Provider value={isCompacting}>
+      <ChatPresenceSurfaceContext.Provider value={presenceSurface ?? "webchat"}>
+      <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
+      <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
+      <ChatReplyStuckContext.Provider value={replyStuck && isRunning}>
+      <HostedChatContext.Provider value={hostedChatView}>
+      <ChatSpeakerContactsContext.Provider value={speakerContacts}>
+      <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
+      <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
+      <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
+      <TelephonyCallsContext.Provider value={telephonyCallsCtx}>
+        <AssistantRuntimeProvider runtime={runtime}>
+          {children}
+        </AssistantRuntimeProvider>
+      </TelephonyCallsContext.Provider>
+      </ChatAudioPlaybackEventsContext.Provider>
+      </ChatAudioAutoplayTargetsContext.Provider>
+      </ChatCompactionBannerContext.Provider>
+      </ChatSpeakerContactsContext.Provider>
+      </HostedChatContext.Provider>
+      </ChatReplyStuckContext.Provider>
+      </ChatRemoteReplyWaitingContext.Provider>
+      </ChatAgentIsRemoteContext.Provider>
+      </ChatPresenceSurfaceContext.Provider>
+      </ChatCompactionContext.Provider>
+      </ChatHistoryContext.Provider>
+      </MessageWindowContext.Provider>
+      </ChatComposerContext.Provider>
+      </ChatUploadProgressContext.Provider>
+      </VoiceSendProvider>
+    </AudioRecordingProvider>
+  );
+}
+
+export type AgentRuntimeProviderProps = {
   agentName: string;
   /** Explicit session key to continue. If omitted, a new key is generated. */
   sessionKey?: string;
@@ -457,7 +626,33 @@ export function AgentRuntimeProvider({
    *  pass null to opt out. */
   presenceSurface?: PresenceSurface | null;
   children: ReactNode;
-}) {
+};
+
+/**
+ * The chat's runtime: the stream, the composer's send paths and every context the real Thread and composer read.
+ */
+export function AgentRuntimeProvider(props: AgentRuntimeProviderProps) {
+  return <ChatSessionRuntime {...props} />;
+}
+
+/** A chat session's runtime: the session's own transcript through useChatSync, and its sends through chat.send. */
+function ChatSessionRuntime({
+  agentName,
+  sessionKey,
+  readOnly = false,
+  composerDraftId,
+  initialMessages,
+  autoSendMessage,
+  entryNavigationTarget,
+  transformUserMessage,
+  transformAssistantText,
+  stripAssistantText,
+  onToolComplete,
+  onRunComplete,
+  onChatStarted,
+  presenceSurface = "webchat",
+  children,
+}: AgentRuntimeProviderProps) {
   const { setChatActive } = useSession();
   const gateway = useGateway();
   const {
@@ -1358,95 +1553,7 @@ export function AgentRuntimeProvider({
 
   // Audio recording: hand a small IndexedDB job reference to the durable chat
   // outbox. The outbox owns upload, ordering and server delivery from here.
-  /**
-   * Upload a composer draft's attachments to the workspace and return the RPC
-   * shape a turn carries.
-   *
-   * Shared by the text path and the voice path. It used to live inline in
-   * `onNew`, which is why a voice note went out carrying only its recording:
-   * the second path had no way to reach it and simply did not include the
-   * draft's files (#536). Copying it would have been the faster fix and the
-   * wrong one -- a duplicated upload path is a second place for checkpoints,
-   * abort handling and progress to drift.
-   */
-  const uploadComposerAttachments = useCallback(
-    async (
-      composerAttachments: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
-      uploadAbort: AbortController,
-    ): Promise<{ attachments: RpcAttachment[]; attachmentRefs: ChatAttachmentRef[] }> => {
-      const attachments: RpcAttachment[] = [];
-      const attachmentRefs: ChatAttachmentRef[] = [];
-      const uploadable = composerAttachments.filter((att) => att.file);
-      if (uploadable.length === 0) return { attachments, attachmentRefs };
-
-      const totalBytes = uploadable.reduce((sum, att) => sum + (att.file?.size ?? 0), 0);
-      let uploadedBytes = 0;
-      const label = uploadable.length === 1
-        ? "Uploading 1 attachment..."
-        : `Uploading ${uploadable.length} attachments...`;
-      const updateProgress = (loaded: number, canCancel = true) => {
-        setUploadProgress({
-          active: true,
-          label,
-          value: totalBytes > 0 ? Math.min(canCancel ? 99 : 100, Math.round((loaded / totalBytes) * 100)) : 0,
-          canCancel,
-          cancel: canCancel ? () => uploadAbort.abort() : undefined,
-        });
-      };
-
-      updateProgress(Math.min(totalBytes, Math.max(1, Math.floor(totalBytes * 0.04))));
-
-      for (const att of uploadable) {
-        const file = att.file;
-        if (!file) continue;
-
-        const fileName = att.name || file.name || `attachment-${Date.now()}`;
-        const mimeType = file.type || att.contentType || "application/octet-stream";
-        // Resume an upload this file already started, so a reload part-way
-        // through a large attachment costs the operator a re-pick rather
-        // than the whole transfer.
-        const ref = await uploadChatAttachment(gateway, uploadAgentId, {
-          fileName,
-          mimeType,
-          file,
-          checkpoint: readUploadCheckpoint(uploadAgentId, file, fileName),
-          onCheckpoint: (checkpoint) => {
-            saveUploadCheckpoint(uploadAgentId, file, fileName, checkpoint);
-          },
-          onProgress: ({ loaded }) => updateProgress(uploadedBytes + loaded),
-          signal: uploadAbort.signal,
-        });
-        clearUploadCheckpoint(uploadAgentId, file, fileName);
-        uploadedBytes += file.size;
-        updateProgress(uploadedBytes);
-        const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
-          download: !mimeType.startsWith("image/") && !mimeType.startsWith("audio/"),
-          fileName: ref.fileName,
-        });
-
-        attachmentRefs.push(ref);
-
-        // Deliberately no inline base64 here, for any type. The bytes are
-        // already uploaded and the reference identifies them; duplicating a
-        // photo into the message put it into the browser outbox too, where a
-        // handful of them exhausted localStorage and stalled the send. The
-        // runtime loads images from the reference when it builds the native
-        // block.
-        attachments.push({
-          mimeType,
-          fileName: ref.fileName,
-          workspaceId: ref.workspaceId,
-          path: ref.path,
-          size: ref.size,
-          url,
-        });
-      }
-
-      updateProgress(totalBytes, false);
-      return { attachments, attachmentRefs };
-    },
-    [gateway, uploadAgentId],
-  );
+  const uploadComposerAttachments = useComposerAttachmentUpload(gateway, uploadAgentId, setUploadProgress);
 
   const handleSendAudio = useCallback(async (
     recording: AudioRecordingResult,
@@ -1700,42 +1807,29 @@ export function AgentRuntimeProvider({
   }), [effectiveKey, isLoadingHistory, messages.length, seededFromRevisitCache, sessionKey, sessionNotFound]);
 
   return (
-    <AudioRecordingProvider onSendAudio={handleSendAudio} onSendAudioChunk={handleSendAudioChunk}>
-      <VoiceSendProvider value={voiceSendRef}>
-      <ChatUploadProgressContext.Provider value={uploadProgress}>
-      <ChatComposerContext.Provider value={chatComposerCtx}>
-      <MessageWindowContext.Provider value={messageWindowCtx}>
-      <ChatHistoryContext.Provider value={chatHistoryState}>
-      <ChatCompactionContext.Provider value={isCompacting}>
-      <ChatPresenceSurfaceContext.Provider value={presenceSurface ?? "webchat"}>
-      <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
-      <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
-      <ChatReplyStuckContext.Provider value={replyStuck && isRunning}>
-      <HostedChatContext.Provider value={hostedChatView}>
-      <ChatSpeakerContactsContext.Provider value={chatSpeakers.contacts}>
-      <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
-      <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
-      <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
-      <TelephonyCallsContext.Provider value={telephonyCallsCtx}>
-        <AssistantRuntimeProvider runtime={runtime}>
-          {children}
-        </AssistantRuntimeProvider>
-      </TelephonyCallsContext.Provider>
-      </ChatAudioPlaybackEventsContext.Provider>
-      </ChatAudioAutoplayTargetsContext.Provider>
-      </ChatCompactionBannerContext.Provider>
-      </ChatSpeakerContactsContext.Provider>
-      </HostedChatContext.Provider>
-      </ChatReplyStuckContext.Provider>
-      </ChatRemoteReplyWaitingContext.Provider>
-      </ChatAgentIsRemoteContext.Provider>
-      </ChatPresenceSurfaceContext.Provider>
-      </ChatCompactionContext.Provider>
-      </ChatHistoryContext.Provider>
-      </MessageWindowContext.Provider>
-      </ChatComposerContext.Provider>
-      </ChatUploadProgressContext.Provider>
-      </VoiceSendProvider>
-    </AudioRecordingProvider>
+    <ChatRuntimeContextStack
+      runtime={runtime}
+      onSendAudio={handleSendAudio}
+      onSendAudioChunk={handleSendAudioChunk}
+      voiceSendRef={voiceSendRef}
+      uploadProgress={uploadProgress}
+      chatComposerCtx={chatComposerCtx}
+      messageWindowCtx={messageWindowCtx}
+      chatHistoryState={chatHistoryState}
+      isCompacting={isCompacting}
+      presenceSurface={presenceSurface}
+      remoteAgent={remoteAgent}
+      remoteReplyWaitingFor={remoteReplyWaitingFor}
+      replyStuck={replyStuck}
+      isRunning={isRunning}
+      hostedChatView={hostedChatView}
+      speakerContacts={chatSpeakers.contacts}
+      readOnly={readOnly}
+      audioAutoplayTargets={audioAutoplayTargets}
+      audioPlaybackEvents={audioPlaybackEvents}
+      telephonyCallsCtx={telephonyCallsCtx}
+    >
+      {children}
+    </ChatRuntimeContextStack>
   );
 }
