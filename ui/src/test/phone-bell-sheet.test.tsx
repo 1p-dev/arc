@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * The phone's status corner is the bell alone (private-repo/1p/plans/mobile-shell/, section 04; Frank, 2026-11-15):
  * the bell opens the one sheet, holding the notifications and then the corner's readouts as rows, one press away. A
  * readout with a panel opens it in the sheet's place with a way back, one with a page closes the sheet and goes there,
- * and a readout's alert turns the bell red when nothing is unread. Since the unified Inbox (T-1216) the bell is the
+ * and a readout's alert turns the bell red when nothing is unread. Since the unified Inbox the bell is the
  * Inbox's tray icon and the sheet holds the Inbox above the readouts; on the desktop the icon opens the Inbox panel.
  */
 const mocks = vi.hoisted(() => ({ phone: true }));

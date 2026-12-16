@@ -42,7 +42,7 @@ describe("the Dashboard section (B65)", () => {
       expect(node.label, node.key).not.toMatch(/automation/i);
     }
     expect(MAIN_NAV.map((node) => node.key)).not.toContain("automations");
-    // The Inbox row sits after New chat (the unified Inbox, T-1216).
+    // The Inbox row sits after New chat.
     expect(MAIN_NAV.map((node) => node.key)).toEqual(["new-chat", "inbox", "dashboard", "manage"]);
   });
 

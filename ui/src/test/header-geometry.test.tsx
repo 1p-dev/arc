@@ -349,7 +349,7 @@ describe("the floating row's popups", () => {
       "components/system-resources/SystemResourcesChip.tsx",
       "components/notes/NotesPopover.tsx",
       // The project picker left this list: a popover only on a phone, it is the one sheet there now (mobile shell).
-      // The bell left it too: the corner's Inbox icon opens the Inbox panel, not a popover (unified Inbox, T-1216).
+      // The bell left it too: the corner's Inbox icon opens the Inbox panel, not a popover.
     ]) {
       const source = read(file);
       // The corner's own popups take its placement and nub (B45).

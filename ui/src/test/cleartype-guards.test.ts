@@ -89,7 +89,7 @@ describe("ClearType guards", () => {
       "src/components/system-resources/SystemResourcesChip.tsx",
       "src/components/notes/NotesPopover.tsx",
       // The project picker left this list: a popover only on a phone, it is the one sheet there now (mobile shell).
-      // The bell left it too: the corner's Inbox icon opens the Inbox panel, not a popover (unified Inbox, T-1216).
+      // The bell left it too: the corner's Inbox icon opens the Inbox panel, not a popover.
     ]) {
       const source = readFileSync(file, "utf8");
       expect(source, file).toContain("{...HEADER_POPOVER_MARKER}");
@@ -165,7 +165,7 @@ describe("ClearType guards", () => {
   it("the sidebar column's text sits on opaque paint and dims through opaque tones (private-repo/1p/plans/ui-shell/ ruling 4)", () => {
     // The Dashboard row's flow-run count (once on Automations) drew its digits on status-running at 12%.
     const nav = readFileSync("src/components/nav/NavMenu.tsx", "utf8");
-    // The Inbox's count shares the span in the alerts' red (unified Inbox, T-1216); both fills are opaque.
+    // The Inbox's count shares the span in the alerts' red; both fills are opaque.
     const badge = nav.match(/<span\s+className=\{cn\(\s*"[^"]*min-w-\[18px\][^"]*",[^}]*\)\}\s*>\s*\{badge\}/);
     expect(badge, "the run-count badge").not.toBeNull();
     expect(badge![0]).toContain("bg-primary text-primary-foreground");
