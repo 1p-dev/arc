@@ -94,7 +94,7 @@ import {
   requestUsesSnapshotRefs,
 } from "./browser-tool.relay-refs.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
-import { browserScreenshotBody, browserScreenshotNote } from "./browser-tool.screenshot.js";
+import { browserScreenshotBody, browserScreenshotNote, readScreenshotTarget } from "./browser-tool.screenshot.js";
 import { createSecretProbe } from "./browser-tool.secrets.js";
 import {
   BROWSER_ACTIONS_ON_MANAGED_PROFILES_ONLY,
@@ -1769,8 +1769,7 @@ export function createBrowserTool(opts?: {
         case "screenshot": {
           const targetId = readStringParam(params, "targetId");
           const fullPage = Boolean(params.fullPage);
-          const ref = readStringParam(params, "ref");
-          const element = readStringParam(params, "element");
+          const { ref, element } = readScreenshotTarget(params);
           const screenshotUsesRelayRefs = Boolean(
             ref &&
             nodeTarget &&

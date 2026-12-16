@@ -1334,6 +1334,34 @@ describe("browser tool snapshot labels", () => {
   });
 });
 
+describe("browser tool screenshot selector", () => {
+  registerBrowserToolAfterEachReset();
+
+  it("shoots the element a selector names instead of the whole view", async () => {
+    const tool = createBrowserTool();
+    await tool.execute?.("call-1", {
+      action: "screenshot",
+      profile: "player-one",
+      selector: '[data-testid="org-popup"]',
+    });
+    expect(browserActionsMocks.browserScreenshotAction).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ element: '[data-testid="org-popup"]', ref: undefined, profile: "player-one" }),
+    );
+  });
+
+  it("refuses a selector beside a ref or a different element, and shoots nothing", async () => {
+    const tool = createBrowserTool();
+    await expect(
+      tool.execute?.("call-1", { action: "screenshot", profile: "player-one", selector: "#a", ref: "e12" }),
+    ).rejects.toThrow("screenshot takes ref or selector, not both");
+    await expect(
+      tool.execute?.("call-2", { action: "screenshot", profile: "player-one", selector: "#a", element: "#b" }),
+    ).rejects.toThrow("screenshot got a selector and a different element");
+    expect(browserActionsMocks.browserScreenshotAction).not.toHaveBeenCalled();
+  });
+});
+
 describe("browser tool external content wrapping", () => {
   registerBrowserToolAfterEachReset();
 
