@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   describeEngramSleepPoolsDiffer,
@@ -154,7 +155,17 @@ describe("routingProjectIdForSession", () => {
   it("throws rather than route a sleep whose space's pools differ", () => {
     expect(() =>
       routingProjectIdForSession("agent:engram:sleep:mixed:q-1", () => DEFAULT_PROJECT_ID, sessionDeps),
-    ).toThrow(/engram_sleep_project_pools_differ/);
+    ).toThrow(MemorySpacePermanentFaultError);
+    try {
+      routingProjectIdForSession("agent:engram:sleep:mixed:q-1", () => DEFAULT_PROJECT_ID, sessionDeps);
+    } catch (error) {
+      expect((error as MemorySpacePermanentFaultError).engramFailure).toMatchObject({
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "routing",
+        code: "project_pools_differ",
+      });
+    }
   });
 
   it("reads nothing for a key that is not a sleep", () => {

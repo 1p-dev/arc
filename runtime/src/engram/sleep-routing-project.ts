@@ -23,6 +23,7 @@ import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
 import { memorySpaceProjectAssociations } from "../knowledge/memory-space-projects.js";
 import { getMemorySystem, type MemorySystemRow } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
 import { isRuleMemberAgent } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
@@ -172,7 +173,12 @@ export function routingProjectIdForSession(
     if (routing.kind === "pools_differ") {
       const refusal = describeEngramSleepPoolsDiffer(routing);
       log.warn(refusal.logLine);
-      throw new Error(`engram_sleep_project_pools_differ: ${refusal.reason}`);
+      throw new MemorySpacePermanentFaultError({
+        category: "routing",
+        code: "project_pools_differ",
+        reason: refusal.reason,
+        remediation: refusal.remediation,
+      });
     }
   }
   try {

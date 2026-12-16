@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { seededHarnessAgentIdsHere } from "../agents/agent-harness/seeded-here.js";
-import { SEEDED_HARNESS_AGENTS } from "../agents/agent-harness/seeded.js";
+import { isSeededHarnessAgentId } from "../agents/agent-harness/seeded.js";
 import { observePoolFence } from "../agents/routing/pool-fence-seen.js";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -175,7 +175,7 @@ export function isRuleMemberAgent(agentIdValue: string): boolean {
     isDerivedAgent("agent", agentId) ||
     isPrimaryAgent("agent", agentId) ||
     (DEFAULT_PROJECT_AGENT_IDS as readonly string[]).includes(agentId) ||
-    (SEEDED_HARNESS_AGENTS.some((seed) => seed.agentId === agentId) && seededHarnessAgentIdsHere().includes(agentId))
+    (isSeededHarnessAgentId(agentId) && seededHarnessAgentIdsHere().includes(agentId))
   );
 }
 
