@@ -68,6 +68,7 @@ import {
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
 import { useServerPinSync } from "@/lib/sessionPinSync";
+import { InboxEntryRuntime, type InboxEntryRuntimeSource } from "@/components/assistant-ui/InboxEntryRuntime";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -121,7 +122,7 @@ const RUNTIME_ADAPTERS = { attachments: attachmentAdapter };
 // (its size and slicing live in @/lib/message-window)
 // ---------------------------------------------------------------------------
 
-interface MessageWindowCtx {
+export interface MessageWindowCtx {
   hasOlder: boolean;
   /** Resolves true when the window grew or a server page added records. */
   loadOlder: () => Promise<boolean>;
@@ -188,7 +189,7 @@ function resolvedEntryNavigationState(
 // `messageCount` comes directly from useChatSync, so Thread can distinguish a
 // genuinely empty result from the brief handoff before assistant-ui has
 // published fetched messages into its own store.
-interface ChatHistoryState {
+export interface ChatHistoryState {
   loading: boolean;
   messageCount: number;
   historyKey: string;
@@ -268,7 +269,7 @@ export function useChatAgentIsRemote() { return useContext(ChatAgentIsRemoteCont
 const ChatCompactionBannerContext = createContext<boolean>(false);
 export function useChatCompactionBannerVisible() { return useContext(ChatCompactionBannerContext); }
 
-interface ChatComposerCtx {
+export interface ChatComposerCtx {
   sessionKey: string;
   draftId: string;
   agentName: string;
@@ -384,7 +385,7 @@ export interface AutoSendMessageConfig {
   sessionOverrides?: Record<string, unknown>;
 }
 
-interface ChatUploadProgressState {
+export interface ChatUploadProgressState {
   active: boolean;
   label: string;
   value: number;
@@ -420,7 +421,7 @@ export function useChatUploadProgress(): ChatUploadProgressState {
  * wrong one -- a duplicated upload path is a second place for checkpoints,
  * abort handling and progress to drift.
  */
-function useComposerAttachmentUpload(
+export function useComposerAttachmentUpload(
   gateway: ReturnType<typeof useGateway>,
   uploadAgentId: string,
   setUploadProgress: (state: ChatUploadProgressState) => void,
@@ -508,7 +509,7 @@ function useComposerAttachmentUpload(
 /**
  * Every context the real Thread and composer read, in one stack, so each runtime mode feeds the same components.
  */
-function ChatRuntimeContextStack({
+export function ChatRuntimeContextStack({
   runtime,
   onSendAudio,
   onSendAudioChunk,
@@ -625,13 +626,29 @@ export type AgentRuntimeProviderProps = {
    *  Defaults to "webchat"; the site-assist panel passes "site-assist";
    *  pass null to opt out. */
   presenceSurface?: PresenceSurface | null;
+  /**
+   * Entry mode: the Inbox entry this runtime answers. Its messages are the entry's own thread, and every send (typed,
+   * dictated, attached, a voice note, a card press) goes only through `operator.replyToRequest` with its requestId.
+   * An entry with no requestId sends nothing: each path throws. Session props (sessionKey, autoSendMessage and the
+   * rest) are ignored in this mode.
+   */
+  inboxEntry?: InboxEntryRuntimeSource | null;
   children: ReactNode;
 };
 
 /**
  * The chat's runtime: the stream, the composer's send paths and every context the real Thread and composer read.
  */
-export function AgentRuntimeProvider(props: AgentRuntimeProviderProps) {
+export function AgentRuntimeProvider({ inboxEntry, ...props }: AgentRuntimeProviderProps) {
+  // Entry mode never mounts the chat session's runtime, so no send path there (chat.send, the browser outbox, the
+  // composer queue) exists to fall back to: every send of an entry ends in operator.replyToRequest or throws.
+  if (inboxEntry !== undefined) {
+    return (
+      <InboxEntryRuntime agentName={props.agentName} entry={inboxEntry} presenceSurface={props.presenceSurface}>
+        {props.children}
+      </InboxEntryRuntime>
+    );
+  }
   return <ChatSessionRuntime {...props} />;
 }
 
