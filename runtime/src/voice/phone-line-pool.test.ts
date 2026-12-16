@@ -1,12 +1,14 @@
 /**
  * A self-hosted phone line pays from the pool its settings name. A pool that is unset or not on this install never
- * refuses or drops the call: it is answered on the Default Pool, the log says so, and the operator is told once.
+ * refuses or drops the call: it is answered on the Default Pool. Unset is quiet (a log line only); a named pool that is
+ * not on this install is logged each time and the operator is told once.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const warn = vi.hoisted(() => vi.fn());
+const info = vi.hoisted(() => vi.fn());
 vi.mock("../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => ({ info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() }),
+  createSubsystemLogger: () => ({ info, warn, error: vi.fn(), debug: vi.fn() }),
 }));
 
 const { resetPhoneLinePoolNotices, resolvePhoneLinePool } = await import("./phone-line-voice.js");
@@ -19,6 +21,7 @@ function deps() {
 beforeEach(() => {
   resetPhoneLinePoolNotices();
   warn.mockClear();
+  info.mockClear();
 });
 
 describe("resolvePhoneLinePool", () => {
@@ -41,11 +44,14 @@ describe("resolvePhoneLinePool", () => {
     expect(notify.mock.calls[0]?.[0]).toContain("responsePoolId");
   });
 
-  it("answers a line with no pool set on Default, with the same log line and one notice", () => {
+  it("answers a line with no pool set on Default: one log line per line, and no notice", () => {
     const { value, notify } = deps();
     expect(resolvePhoneLinePool({ line: "voice-call" }, value)).toBeUndefined();
-    expect(warn).toHaveBeenCalledWith("evt=voice-call.pool-unknown line=voice-call pool=(unset) fallback=default");
-    expect(notify).toHaveBeenCalledTimes(1);
+    expect(resolvePhoneLinePool({ line: "voice-call", poolId: "  " }, value)).toBeUndefined();
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith("evt=voice-call.pool-unknown line=voice-call pool=(unset) fallback=default");
+    expect(warn).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("raises the notice again for another line or another pool, and when the notice failed to send", async () => {
