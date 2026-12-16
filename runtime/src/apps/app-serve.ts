@@ -14,11 +14,15 @@
  *   the content host: its document is sandboxed to an opaque origin wherever it is, and `frame-ancestors 'self'`
  *   lets only the UI's own origin frame it.
  * - A page gets the instance id and the SDK in its head (`app-head.ts`); `__sdk.js`, in any folder of the app, is
- *   the shipped SDK (`runtime/assets/apps/sdk.js`), never a file of the app's own. `__ui/org-chart.js` and `.css`
- *   are the shipped org chart in the same way (`app-ui-assets.ts`), loaded by the page's own tags.
+ *   the shipped SDK (`runtime/assets/apps/sdk.js`), never a file of the app's own. Shipped `__ui/` files
+ *   (`APP_UI_FILES` in `app-ui-assets.ts`: `org-chart.js`/`.css`, `chat-thread.js`/`.css`) are served in the same way,
+ *   loaded by the page's own tags, with a content-hash `ETag` and `Cache-Control: private, no-cache` (304 on matching
+ *   `If-None-Match`) so reloads don't re-transfer ~430 KB while keeping every security header (`CSP`, `nosniff`) and
+ *   leaving every file of the app's own on `Cache-Control: no-store`.
  * - GET and HEAD only.
  */
 
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { guessSiteFileMime } from "../agents/tools/host-site-mime.js";
@@ -93,6 +97,20 @@ function requestedPath(restRaw: string): string | null {
   return !rel || rel.endsWith("/") ? `${rel}index.html` : rel;
 }
 
+/** True when an HTTP `If-None-Match` header matches `etag` (RFC 9110 §13.1.2 weak comparison). */
+function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
+  if (!header) {
+    return false;
+  }
+  const trimmed = header.trim();
+  if (trimmed === "*") {
+    return true;
+  }
+  const stripWeak = (tag: string) => tag.trim().replace(/^W\//, "");
+  const target = stripWeak(etag);
+  return trimmed.split(",").some((part) => stripWeak(part) === target);
+}
+
 /**
  * Answers the request when its token is an app instance id, and returns true; false when it is not one, so the
  * caller carries on to the next kind of address.
@@ -104,6 +122,8 @@ export async function tryServeAppInstance(
     restRaw: string | undefined;
     urlPath: string;
     method: string;
+    /** Raw HTTP `If-None-Match` header for conditional caching of shipped `__ui/` assets. */
+    ifNoneMatch?: string;
     res: ServeResponse;
   },
   deps: AppServeDeps = defaultDeps(),
@@ -135,7 +155,23 @@ export async function tryServeAppInstance(
   const uiFile = appUiFileOf(rel);
   if (uiFile) {
     const shipped = await deps.readUiFile(uiFile);
-    return shipped ? answer(res, 200, shipped, APP_UI_FILES[uiFile], {}, head) : answer(res, 404, "file not found");
+    if (!shipped) {
+      return answer(res, 404, "file not found");
+    }
+    const etag = `"${createHash("sha256").update(shipped).digest("hex").slice(0, 16)}"`;
+    const cacheHeaders = {
+      "Cache-Control": "private, no-cache",
+      ETag: etag,
+    };
+    if (ifNoneMatchMatches(input.ifNoneMatch, etag)) {
+      res.writeHead(304, {
+        ...appResponseHeaders(),
+        ...cacheHeaders,
+      });
+      res.end();
+      return true;
+    }
+    return answer(res, 200, shipped, APP_UI_FILES[uiFile], cacheHeaders, head);
   }
   const dir = await deps.resolveDir(record.ref).catch(() => null);
   if (!dir?.ok) {

@@ -28,7 +28,6 @@ import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useChatModel } from "@/contexts/ChatModelContext";
-import { DELIVERY_RETRY_ISSUE } from "@/hooks/useChatQueueReconcile";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
 
@@ -97,11 +96,15 @@ export function useQueueComposerDraft() {
   return useCallback(() => {
     if (composerIsEmpty) return;
     if (editingQueuedId) {
-      // Update the existing queued item in-place
+      // Update the existing server-queued item in-place. Keep the edited draft
+      // in the composer if the server reports the item already started.
       const text = aui.composer().getState().text;
-      updateQueuedMessage(editingQueuedId, text);
-      stopEditingQueued();
-      aui.composer().reset();
+      void Promise.resolve(updateQueuedMessage(editingQueuedId, text)).then((updated) => {
+        stopEditingQueued();
+        if (updated) {
+          aui.composer().reset();
+        }
+      });
     } else {
       aui.composer().send();
     }
@@ -121,19 +124,16 @@ export const QueuedMessagesPanel = ({
     moveQueuedMessage,
     clearQueuedMessages,
     isQueuePaused,
-    queuePauseReason,
+    isQueueReconnecting,
     pauseQueue,
     resumeQueue,
     editingQueuedId,
     startEditingQueued,
-    sendNowFromQueue,
   } = useChatComposer();
   const { revertQueuedModel } = useChatModel();
   const aui = useAui();
   const isRunning = useAuiState((s) => s.thread.isRunning);
-  // A send that got no answer holds the queue only until the connection is
-  // back; anything else waits for the person.
-  const reconnecting = isQueuePaused && queuePauseReason === "transient";
+  const reconnecting = isQueueReconnecting === true;
   const [dragState, setDragState] = useState<{
     id: string;
     startY: number;
@@ -143,13 +143,15 @@ export const QueuedMessagesPanel = ({
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [pendingEditId, setPendingEditId] = useState<string | null>(null);
   const hasClearableMessages = queuedMessages.some(
-    (queued) => queued.kind === "message" && queued.status !== "delivering",
+    (queued) =>
+      queued.kind === "message" &&
+      (queued.editable !== undefined ? queued.editable : queued.status !== "delivering"),
   );
 
   const doEdit = useCallback((id: string) => {
     const queued = queuedMessages.find((q) => q.id === id);
     if (!queued || queued.kind !== "message") return;
-    const text = extractQueuedPreviewText(queued.preview) ?? "";
+    const text = queued.editText ?? extractQueuedPreviewText(queued.preview) ?? "";
     startEditingQueued(id);
     aui.composer().setText(text);
   }, [queuedMessages, startEditingQueued, aui]);
@@ -198,13 +200,13 @@ export const QueuedMessagesPanel = ({
         <Clock className="h-3 w-3" />
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="whitespace-nowrap">{queuedMessages.length} queued</span>
-          {isQueuePaused && (
+          {(reconnecting || isQueuePaused) && (
             <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
               {reconnecting ? <RefreshCw className="h-2.5 w-2.5" /> : <Pause className="h-2.5 w-2.5" />}
               {reconnecting ? "Reconnecting" : "Paused"}
             </span>
           )}
-          {!isQueuePaused && isRunning && (
+          {!reconnecting && !isQueuePaused && isRunning && (
             <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
               <Square className="h-2 w-2 fill-current" />
               Waiting
@@ -247,19 +249,21 @@ export const QueuedMessagesPanel = ({
             ? text.split(/\r?\n/, 1)[0]?.trim() || text
             : "Attachment-only message";
         const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
-        // "Being sent again" explains the row without changing where it is:
-        // it is delivering, or next in line, like any other row. Every other
-        // notice on a row that is not delivering is one the paused queue
-        // holds for the person.
-        const heldIssue = deliveryIssue && deliveryIssue !== DELIVERY_RETRY_ISSUE
-          ? deliveryIssue
-          : undefined;
+        // Waiting for the next turn is the normal path, not a problem: the row
+        // looks like any other queued row, never the amber warning a real
+        // delivery issue gets.
+        const waitNote = queued.kind === "message" && !deliveryIssue ? queued.waitNote : undefined;
+        const itemState = queued.kind === "message" ? queued.state : undefined;
+        const isEditable = queued.kind === "message"
+          ? (queued.editable !== undefined ? queued.editable : queued.status !== "delivering")
+          : false;
         const cancellable = queued.kind === "message" && queued.cancellable === true;
         // Past the last point a delivering message can be taken back: the
         // running turn has read it (the runtime said so when Remove asked).
-        const agentRead = queued.kind === "message" && queued.agentRead === true;
+        const agentRead = queued.kind === "message" && (queued.agentRead === true || itemState === "read");
         const isProcessingAudio =
           queued.kind === "message" && queued.processingKind === "audio";
+        const isNextTurn = itemState === "next_turn";
         const isDragging = dragState?.id === queued.id;
 
         // Compute visual offset for non-dragged items that need to shift
@@ -323,21 +327,21 @@ export const QueuedMessagesPanel = ({
               className={cn(
                 "flex items-center justify-center text-muted-foreground/50 cursor-grab active:cursor-grabbing touch-none",
                 isDragging && "cursor-grabbing",
-                (queued.status === "delivering" || isSettingsChange) && "pointer-events-none cursor-default",
-                queued.status === "delivering" && "opacity-30",
+                (!isEditable || isSettingsChange) && "pointer-events-none cursor-default",
+                !isEditable && !isSettingsChange && "opacity-30",
               )}
               title={isSettingsChange
                 ? "Applies at the next turn boundary"
                 : deliveryIssue
                   ? deliveryIssue
-                : queued.status === "delivering"
+                : !isEditable
                   ? isProcessingAudio
                     ? "Processing audio attachment"
                     : "Delivering into the current run"
                   : "Drag to reorder"}
-              onPointerDown={queued.status === "delivering" || isSettingsChange ? undefined : handleGripPointerDown}
-              onPointerMove={queued.status === "delivering" || isSettingsChange ? undefined : handleGripPointerMove}
-              onPointerUp={queued.status === "delivering" || isSettingsChange ? undefined : handleGripPointerUp}
+              onPointerDown={!isEditable || isSettingsChange ? undefined : handleGripPointerDown}
+              onPointerMove={!isEditable || isSettingsChange ? undefined : handleGripPointerMove}
+              onPointerUp={!isEditable || isSettingsChange ? undefined : handleGripPointerUp}
               onPointerCancel={() => setDragState(null)}
             >
               {isSettingsChange
@@ -359,33 +363,38 @@ export const QueuedMessagesPanel = ({
                   {deliveryIssue}
                 </p>
               )}
+              {/* Said once: the grey "Next turn" label shows it, so the note is
+                  for screen readers and the label's tooltip only. */}
+              {waitNote && <span className="sr-only">{waitNote}</span>}
             </div>
             <div
               className={cn(
                 "text-right text-[10px] text-muted-foreground",
                 deliveryIssue && "font-medium text-amber-700 dark:text-amber-300",
               )}
-              title={deliveryIssue}
+              title={deliveryIssue ?? waitNote}
               role={isProcessingAudio ? "status" : undefined}
               aria-live={isProcessingAudio ? "polite" : undefined}
             >
-              {heldIssue
-                ? queued.status === "delivering" ? "Next turn" : "Paused"
-                : queued.status === "delivering"
-                ? agentRead
-                  ? "Read"
-                  : isProcessingAudio
+              {agentRead
+                ? "Read"
+                : isProcessingAudio
                   ? "Processing audio…"
-                  : "Delivering…"
-                : queued.status === "applying"
-                  ? "Applying…"
-                  : isSettingsChange && isRunning
-                    ? "After this turn"
-                    : isSettingsChange
-                      ? "Next turn"
-                : attachments > 0
-                  ? `${attachments} file${attachments === 1 ? "" : "s"}`
-                  : ""}
+                  : isNextTurn
+                    ? "Next turn"
+                    : deliveryIssue
+                      ? queued.status === "delivering" ? "Next turn" : "Paused"
+                      : queued.status === "delivering"
+                        ? "Delivering…"
+                        : queued.status === "applying"
+                          ? "Applying…"
+                          : isSettingsChange && isRunning
+                            ? "After this turn"
+                            : isSettingsChange
+                              ? "Next turn"
+                              : attachments > 0
+                                ? `${attachments} file${attachments === 1 ? "" : "s"}`
+                                : ""}
             </div>
             {isSettingsChange ? (
               <>
@@ -429,14 +438,14 @@ export const QueuedMessagesPanel = ({
                 <button
                   type="button"
                   onClick={() => handleEdit(queued.id)}
-                  disabled={queued.status === "delivering"}
+                  disabled={!isEditable}
                   className={cn(
                     "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
                     editingQueuedId === queued.id ? "text-primary" : "text-muted-foreground/50",
-                    queued.status === "delivering" && "pointer-events-none opacity-40",
+                    !isEditable && "pointer-events-none opacity-40",
                   )}
-                  title={queued.status === "delivering"
-                    ? heldIssue
+                  title={!isEditable
+                    ? deliveryIssue
                       ? "Already queued on the server for the next turn"
                       : "Already delivering into the current run"
                     : "Edit"}
@@ -458,12 +467,14 @@ export const QueuedMessagesPanel = ({
                   title={queued.status === "delivering"
                     ? agentRead
                       ? "The agent has already read this"
-                      : heldIssue
+                      : deliveryIssue
                         ? "Remove from the next turn"
-                        : cancellable
+                        : isProcessingAudio && cancellable
                           ? "Cancel attachment processing"
                           : "Remove before the agent reads it"
-                    : "Remove"}
+                    : isNextTurn
+                      ? "Remove from the next turn"
+                      : "Remove"}
                 >
                   <X className="h-3 w-3" />
                 </button>

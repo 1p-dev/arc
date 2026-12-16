@@ -23,6 +23,7 @@
  */
 
 import { isHarnessId, type HarnessId } from "../../canon/harnesses/index.js";
+import { isMachineSignInHome } from "../../canon/machine-sign-in.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
 import { isRoutingProfileId } from "../routing/profile-id.js";
@@ -64,6 +65,12 @@ export type AgentHarnessRow = {
    * default, or a row written before it was recorded, which counts as no operator's choice.
    */
   modelSetBy: HarnessModelSetter | null;
+  /**
+   * For a harness on the person's own sign-in on a paired computer: one folder name under the home of the account
+   * Sidekick runs as there, the CLI's home for this agent, so its sign-in is its own. Null or absent is the
+   * account's own home, shared by every agent there that has none.
+   */
+  signInHome?: string | null;
 };
 
 export const HARNESS_MODEL_SETTERS = ["operator", "agent"] as const;
@@ -88,10 +95,11 @@ type Row = {
   effort: string | null;
   model_set_by: string | null;
   routing_profile: string | null;
+  sign_in_home: string | null;
 };
 
 const COLUMNS =
-  "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by, routing_profile";
+  "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by, routing_profile, sign_in_home";
 
 function isAccount(value: string): boolean {
   return STORED_ACCOUNTS.has(value);
@@ -128,6 +136,8 @@ function rowOf(row: Row | undefined): AgentHarnessRow | undefined {
     modelSetBy: row.model ? modelSetter(row.model_set_by) : null,
     // A name that is no profile id reads as none: the harness's built-in profile.
     routingProfile: isRoutingProfileId(row.routing_profile) ? row.routing_profile : null,
+    // A stored name that is no folder name reads as none: the account's own home, never a path of its spelling.
+    signInHome: isMachineSignInHome(row.sign_in_home) ? row.sign_in_home : null,
   };
 }
 
@@ -190,7 +200,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
   await runPlayerOneDbWrite(() => {
     db.prepare(
       `INSERT INTO ${AGENT_HARNESS_TABLE} (${COLUMNS}, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(agent_id) DO UPDATE SET
          harness = excluded.harness,
          machine = excluded.machine,
@@ -203,6 +213,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
          effort = excluded.effort,
          model_set_by = excluded.model_set_by,
          routing_profile = excluded.routing_profile,
+         sign_in_home = excluded.sign_in_home,
          updated_at = excluded.updated_at`,
     ).run(
       key,
@@ -217,6 +228,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
       row.effort,
       row.model ? row.modelSetBy : null,
       row.routingProfile,
+      isMachineSignInHome(row.signInHome) ? row.signInHome : null,
       now,
       now,
     );
@@ -285,5 +297,6 @@ export function defaultAgentHarnessRow(agentId: string, harness: HarnessId): Age
     effort: null,
     modelSetBy: null,
     routingProfile: null,
+    signInHome: null,
   };
 }

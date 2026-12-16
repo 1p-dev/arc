@@ -211,7 +211,12 @@ export const BrowserToolSchema = Type.Object({
   interactive: Type.Optional(Type.Boolean()),
   compact: Type.Optional(Type.Boolean()),
   depth: Type.Optional(Type.Number()),
-  selector: Type.Optional(Type.String()),
+  selector: Type.Optional(
+    Type.String({
+      description:
+        "CSS selector. With snapshot: scopes the snapshot to it. With screenshot: the element to shoot (as element; not with ref).",
+    }),
+  ),
   frame: Type.Optional(Type.String()),
   labels: Type.Optional(Type.Boolean()),
   fullPage: Type.Optional(Type.Boolean()),

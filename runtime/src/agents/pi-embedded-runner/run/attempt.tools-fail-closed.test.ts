@@ -264,6 +264,95 @@ describe("runEmbeddedAttempt when the tools phase throws", () => {
       }),
     ).toEqual([]);
   });
+
+  it("builds a jailed agent's non-A2A channel turn with no tool when the tools phase throws", async () => {
+    expect(
+      await toolsBuiltFor(`agent:${harness.agentId}:telegram:direct:42`, {
+        inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
+        senderIsOwner: false,
+        ownerAuthoritySource: "none",
+      }),
+    ).toEqual([]);
+  });
+
+  it("builds an unjailed agent's outside channel turn with no tool when the tools phase throws", async () => {
+    expect(
+      await toolsBuiltFor("agent:main:telegram:direct:42", {
+        inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
+        senderIsOwner: false,
+        ownerAuthoritySource: "none",
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("runEmbeddedAttempt when jail status is unknown", () => {
+  /**
+   * The registry cannot be read and its last good read does not name the agent: a corrupt 1p.json in the test
+   * state dir, with no good read before it, so readAgentJailStatus("unknown-agent") answers "unknown". The tools
+   * phase answers such a run as `tools-phase.ts` does (on main since 20 Oct): the unreadable-jail sentinel, no tool.
+   */
+  async function withUnknownJail(run: () => Promise<void>): Promise<void> {
+    const { JAIL_STATUS_UNREADABLE_ALLOW } = await import("../../tools/policy/turn-allow-list.js");
+    await startWithToolsPhase(((event: { phase?: string }) =>
+      event?.phase === "tools" ? { tools: { allow: [...JAIL_STATUS_UNREADABLE_ALLOW] } } : undefined) as () => unknown);
+    hoisted.createBundleMcpToolRuntimeMock.mockResolvedValue({
+      tools: [{ name: BUNDLE_TOOL }],
+      residentToolNames: new Set([BUNDLE_TOOL]),
+      dispose: async () => {},
+    } as never);
+    const { resolvePlayerOneConfigPath } = await import("../../../canon/paths.js");
+    const { invalidateAgentLocalResourcePrincipalCache, readAgentJailStatus } =
+      await import("../../policy/local-resource-principal.js");
+    await fs.writeFile(resolvePlayerOneConfigPath(), "{invalid json", "utf8");
+    invalidateAgentLocalResourcePrincipalCache();
+    try {
+      expect(readAgentJailStatus("unknown-agent")).toBe("unknown");
+      await run();
+    } finally {
+      invalidateAgentLocalResourcePrincipalCache();
+    }
+  }
+
+  it("keeps the operator's own turn's host bundle tools, as main does, and logs a warning", async () => {
+    await withUnknownJail(async () => {
+      const { log } = await import("../logger.js");
+      const warn = vi.spyOn(log, "warn");
+      try {
+        await toolsBuiltFor("agent:unknown-agent:main", OPERATOR);
+        expect(hoisted.createBundleMcpToolRuntimeMock).toHaveBeenCalledTimes(1);
+        expect(hoisted.createBundleLspToolRuntimeMock).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringMatching(
+            /^jail status unknown .*keeping tools for the operator's own turn\. agent=unknown-agent run=run-fail-closed$/,
+          ),
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  it("withholds every tool, host bundles included, from a turn that is not the operator's own", async () => {
+    await withUnknownJail(async () => {
+      expect(
+        await toolsBuiltFor("agent:unknown-agent:telegram:direct:42", {
+          inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
+          senderIsOwner: false,
+          ownerAuthoritySource: "none",
+        }),
+      ).toEqual([]);
+      expect(hoisted.createBundleMcpToolRuntimeMock).not.toHaveBeenCalled();
+      expect(hoisted.createBundleLspToolRuntimeMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it("withholds host bundles from an inside turn without the owner flag", async () => {
+    await withUnknownJail(async () => {
+      expect(await toolsBuiltFor("agent:unknown-agent:main", { senderIsOwner: false })).toEqual([]);
+      expect(hoisted.createBundleMcpToolRuntimeMock).not.toHaveBeenCalled();
+    });
+  });
 });
 
 /**

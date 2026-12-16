@@ -186,7 +186,7 @@ export function validatePrimitiveUsage(params: {
       throw new Error(
         `Flowdown build acceptance failed: this flow has a channel.message trigger but artifact.mjs never reads the message through normaliseInbound (flowdown-runtime/inbound). ` +
           `Read every inbound through normaliseInbound — do NOT hand-roll payload parsing or walk the raw envelope yourself; its shape differs per channel and changes under you. ` +
-          `See the reference flows at flowdown/runtime/js/lib/examples/approval-request/ and .../inbound-owned/.`,
+          `See the reference flows at runtime/assets/flowdown/runtime/js/lib/examples/approval-request/ and .../inbound-owned/.`,
       );
     }
     const routing = resolveDeclaredInboundRouting(params.triggerSubscriptions);
@@ -197,7 +197,7 @@ export function validatePrimitiveUsage(params: {
         `Flowdown build acceptance failed: this flow's channel.message trigger routes as "conversation" (the default) but artifact.mjs never uses AgentConversation (flowdown-runtime/conversation). ` +
           `A flow that reads what a person wrote and answers it routes on a schema-constrained AgentConversation result, never on if/else or a regex over the text. ` +
           `If instead it records, forwards, files, filters on normalised fields or claims the message for a machine, say so on the trigger row — "inbound": { "routing": "deterministic" } — and this gate stops asking for the router. ` +
-          `See flowdown/runtime/js/lib/examples/approval-request/ for the conversational shape and .../inbound-owned/ for the deterministic one.`,
+          `See runtime/assets/flowdown/runtime/js/lib/examples/approval-request/ for the conversational shape and .../inbound-owned/ for the deterministic one.`,
       );
     }
   }
@@ -221,7 +221,7 @@ export function validatePrimitiveUsage(params: {
           `either ScenarioRunner (from "flowdown-runtime/scenario-runner") OR direct hooks ` +
           `(AgentConversation.__test.feed / resetConversationTestState) while importing ./artifact.mjs. ` +
           `A bare assert test that never touches the primitives defeats the scenario gate. ` +
-          `See flowdown/runtime/js/lib/examples/approval-request/scenarios.test.mjs.`,
+          `See runtime/assets/flowdown/runtime/js/lib/examples/approval-request/scenarios.test.mjs.`,
       );
     }
   }

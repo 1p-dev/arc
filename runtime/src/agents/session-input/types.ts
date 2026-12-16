@@ -28,12 +28,20 @@ export type SessionInputAttachmentReference = {
 export type SessionUserInput = {
   kind: "user";
   text: string;
+  /** Operator-visible text for composer queue display when distinct from `text`. */
+  displayText?: string;
   /** Trusted pre-transformation inline byte count. Native attachment pipelines use this so derived attachment text does not consume the inline-input allowance. */
   inlineTextBytes?: number;
   /** Session settings applied atomically before this queued turn starts. */
   sessionOverrides?: SessionOverrides;
   /** Workspace-backed media prepared by the runtime before this turn starts. */
   attachments?: SessionInputAttachmentReference[];
+  /** Inline/gateway attachments preserved for composer queue display and turn dispatch. */
+  composerAttachments?: unknown[];
+  /** Card press response payload for queued composer UI card presses. */
+  uiResponse?: unknown;
+  /** True when a queued composer item is a non-stop slash command barrier. */
+  isSlashCommand?: boolean;
   /** Trusted per-run instructions preserved across durable preprocessing. */
   extraSystemPrompt?: string;
   inputProvenance?: InputProvenance;
@@ -250,6 +258,133 @@ export type StoredSessionInputPayload = {
    * `owner-turn`). Never caller supplied, never stamped on the session.
    */
   ownerTurnAuthorized?: true;
+  /**
+   * Gateway-stamped provenance a steer of this row carries into a running turn: the one `chat.send` gives the same
+   * person's message steered live (`auto-reply/reply/steer-origin.ts`), stamped at `chat.queue.enqueue` from the
+   * connection's owner authority. Read by the steer only, and only for a person's message with no provenance of its
+   * own; the row's own turn runs on `input` exactly as before. Never caller supplied.
+   */
+  steerProvenance?: InputProvenance;
+};
+
+/**
+ * Exact durable shape that may carry `steerProvenance`: a person's message whose input states no provenance of its
+ * own, stamped with an external user's provenance and an origin.
+ */
+export function hasTrustedSteerProvenance(payload: { input?: unknown; steerProvenance?: unknown }): boolean {
+  const input = payload.input as { kind?: unknown; inputProvenance?: unknown } | null | undefined;
+  const stamp = payload.steerProvenance as { kind?: unknown; origin?: unknown } | null | undefined;
+  return (
+    Boolean(input && typeof input === "object" && input.kind === "user") &&
+    input?.inputProvenance === undefined &&
+    Boolean(stamp && typeof stamp === "object" && !Array.isArray(stamp)) &&
+    stamp?.kind === "external_user" &&
+    typeof stamp.origin === "string"
+  );
+}
+
+/**
+ * Who is editing a queued composer row, as the gateway judged the editing connection at `chat.queue.edit`. Never
+ * caller supplied: both fields come from the connection's server-side facts.
+ */
+export type ComposerRowEditor = {
+  /**
+   * The connection itself carries the owner's authority: the same arm that stamps a row's `steerProvenance`
+   * (`composerSteerProvenance`, `gateway/server-methods/chat-queue.ts`).
+   */
+  ownerAuthority: boolean;
+  /**
+   * The provenance a row this connection queued now would state on its input (a hosted chat's owner, an app, a
+   * software caller), or undefined where it would state none.
+   */
+  statedProvenance?: InputProvenance;
+};
+
+/** Order-independent comparison of two stated provenances, as stored (JSON) or built. */
+function sameStatedProvenance(a: unknown, b: unknown): boolean {
+  const canonical = (value: unknown): string =>
+    JSON.stringify(value, (_key, inner: unknown) =>
+      inner && typeof inner === "object" && !Array.isArray(inner)
+        ? Object.fromEntries(Object.entries(inner).toSorted(([x], [y]) => x.localeCompare(y)))
+        : inner,
+    ) ?? "undefined";
+  return canonical(a) === canonical(b);
+}
+
+/**
+ * May this editor change this queued row's text? Words carry the authority of whoever wrote them, and an edited row's
+ * own turn runs exactly as it was queued (for the operator's row, under the session's owner stamp). So only a
+ * connection carrying owner authority (the operator's own tabs and devices) edits any row; anyone else edits only a row
+ * of its own kind: one with no owner stamp, stating the same provenance a row it queued would state.
+ */
+export function composerRowEditableBy(
+  payload: { input?: unknown; steerProvenance?: unknown },
+  editor: ComposerRowEditor,
+): boolean {
+  if (editor.ownerAuthority) {
+    return true;
+  }
+  if (payload.steerProvenance !== undefined) {
+    return false;
+  }
+  const input = payload.input as { inputProvenance?: unknown } | null | undefined;
+  return sameStatedProvenance(input?.inputProvenance, editor.statedProvenance);
+}
+
+export type ComposerQueuePauseReason = "user" | "error";
+
+export type ComposerQueueItemKind = "message" | "session-settings";
+
+export type ComposerQueueItemState =
+  | "queued"
+  | "preprocessing"
+  | "delivering"
+  | "steered"
+  | "next_turn"
+  | "read"
+  | "paused"
+  | "failed"
+  | "applying";
+
+export type ComposerQueueLiveState = {
+  state: "preprocessing" | "delivering" | "steered" | "read" | "applying";
+  processingKind?: "audio";
+  agentRead?: boolean;
+};
+
+export type ServerComposerQueueItem = {
+  deliveryId: string;
+  idempotencyKey: string;
+  kind: ComposerQueueItemKind;
+  state: ComposerQueueItemState;
+  text?: string;
+  displayText?: string;
+  attachments?: unknown[];
+  patch?: Record<string, unknown>;
+  processingKind?: "audio";
+  steerRejectReason?: string;
+  deliveryIssue?: string;
+  cancellable: boolean;
+  editable: boolean;
+  agentRead: boolean;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type QueueSnapshot = {
+  sessionKey: string;
+  paused: boolean;
+  pauseReason: ComposerQueuePauseReason | null;
+  revision: number;
+  items: ServerComposerQueueItem[];
+};
+
+export type ComposerQueueStateRow = {
+  sessionKey: string;
+  paused: boolean;
+  pauseReason: ComposerQueuePauseReason | null;
+  revision: number;
+  updatedAt: number;
 };
 
 export function requestsSessionModelOverride(input: unknown): boolean {
@@ -343,6 +478,26 @@ export type QueuedSessionInput = {
   updatedAt: number;
   /** The store committed the consume-on-claim receipt before returning this item. */
   consumedOnClaim?: true;
+  /** True when this row belongs to the operator's server-held composer queue (T-1214). */
+  composerItem?: boolean;
+  /** Kind of composer queue row (`message` or `session-settings`). */
+  itemKind?: ComposerQueueItemKind;
+  /** Explicit per-session sort order for composer items; NULL falls back to SQLite rowid. */
+  orderKey?: number;
+  /** Persisted steer mode column for SQL-level barrier checks. */
+  steerModeColumn?: SessionInputSteerMode;
+  /** Display text for composer queue rendering. */
+  displayText?: string;
+  /** Parsed composer attachments JSON for display and dispatch. */
+  attachmentsJson?: unknown[];
+  /** Parsed session-settings patch object. */
+  patch?: Record<string, unknown>;
+  /** Cleared field keys for session-settings items. */
+  unsetFields?: string[];
+  /** Reason a mid-turn steer was refused (`next_turn` state). */
+  steerRejectReason?: string;
+  /** Human-readable delivery or preprocessing issue. */
+  deliveryIssue?: string;
 };
 
 /**

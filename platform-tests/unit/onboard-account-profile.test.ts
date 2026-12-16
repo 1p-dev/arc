@@ -29,7 +29,7 @@ const OPENAI_PROFILE = "https://api.openai.com/profile";
 describe("buildOpenAICodexAccount (ChatGPT id_token decode)", () => {
   it("pulls email, branded plan and account id from the id_token", () => {
     const idToken = makeJwt({
-      email: "<operator-email>",
+      email: "operator@example.com",
       name: "Frank",
       [OPENAI_AUTH]: {
         chatgpt_plan_type: "plus",
@@ -43,7 +43,7 @@ describe("buildOpenAICodexAccount (ChatGPT id_token decode)", () => {
     expect(account).toBeDefined();
     expect(account!.provider).toBe("openai-codex");
     expect(account!.profileSource).toBe("oauth");
-    expect(account!.email).toBe("<operator-email>");
+    expect(account!.email).toBe("operator@example.com");
     expect(account!.name).toBe("Frank");
     expect(account!.plan).toBe("plus");
     expect(account!.planLabel).toBe("ChatGPT Plus");

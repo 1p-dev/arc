@@ -1,12 +1,14 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { listAcpSessionEntries } from "../../acp/runtime/session-meta.js";
 import { HARNESS_NAME_PATTERN } from "../../agents/harness-scope.js";
+import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from "../../agents/routing/pools-store.js";
 import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isPairedComputer } from "../../machines/paired.js";
+import { platformOf } from "../../machines/platform.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
@@ -27,6 +29,7 @@ import {
 import { readEffectiveHarnessPoolForSession, readHarnessOverview } from "../harness-pool/overview.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
+import { signInHomeStore } from "../harness-pool/sign-in-home-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
@@ -422,22 +425,36 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
       const matchedNodes = nodeIdFilter
         ? pairedComputers.filter((node) => node.nodeId === nodeIdFilter)
         : pairedComputers;
+      // One snapshot per sign-in: the account's own home on each computer, and each home of its own an agent uses
+      // there (POSIX only), as its `home:<name>` store.
+      const homesByNode = new Map<string, string[]>();
+      for (const { computer } of listHarnessSidekickComputers(harness)) {
+        if (computer.home) {
+          homesByNode.set(computer.nodeId, [...(homesByNode.get(computer.nodeId) ?? []), computer.home]);
+        }
+      }
       const machines = matchedNodes
-        .map((node) => {
-          const storeId = defaultMachineQuotaStoreId(node.platform);
-          return {
-            nodeId: node.nodeId,
-            storeId,
-            displayName: resolveShownDeviceName(node)?.trim() || node.nodeId,
-            online: node.connected === true,
-            quota: buildMachineQuotaSnapshot({
-              harness,
+        .flatMap((node) => {
+          const displayName = resolveShownDeviceName(node)?.trim() || node.nodeId;
+          const online = node.connected === true;
+          const homes = platformOf(node.platform) === "windows" ? [] : (homesByNode.get(node.nodeId) ?? []);
+          return [
+            {
               nodeId: node.nodeId,
-              online: node.connected === true,
-              thresholdPercent,
-              now,
-            }),
-          };
+              storeId: defaultMachineQuotaStoreId(node.platform),
+              displayName,
+              online,
+              quota: buildMachineQuotaSnapshot({ harness, nodeId: node.nodeId, online, thresholdPercent, now }),
+            },
+            ...homes.map((home) => ({
+              nodeId: node.nodeId,
+              home,
+              storeId: signInHomeStore(home).storeId,
+              displayName: `${displayName} (~/${home})`,
+              online,
+              quota: buildMachineQuotaSnapshot({ harness, nodeId: node.nodeId, home, online, thresholdPercent, now }),
+            })),
+          ];
         })
         .toSorted((a, b) => Number(b.online) - Number(a.online) || a.displayName.localeCompare(b.displayName));
       if (nodeIdFilter && machines.length === 0) {

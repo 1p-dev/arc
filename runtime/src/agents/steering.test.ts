@@ -498,12 +498,23 @@ describe("a harness session's report and the owner's turn", () => {
     expect(steerFrom(harnessSession).steered).toBe(true);
   });
 
-  it("leaves a key's harness and a teammate's reply as they were: they still join the owner's turn", () => {
+  it("leaves a key's harness joining the owner's turn while queuing a teammate's reply behind it", () => {
     setActiveEmbeddedRun("owner-run", heldRunHandle("operator", { ownerTurn: true }), "agent:main:main");
 
-    // A key with the owner switch acts for the operator (`mcp.owner`), and a
-    // teammate's reply must reach a busy receiver (ruling 2026-09-06).
+    // A key with the owner switch acts for the operator (`mcp.owner`), so it
+    // still joins the owner's turn. An `inter_session` teammate reply refuses
+    // mid-turn injection into a live owner turn (`origin_mismatch`) and runs
+    // right behind it on the session lane instead.
     expect(steerFrom(keyHarness).steered).toBe(true);
+    const teammateOnOwner = steerFrom(
+      { kind: "agent", displayName: "Researcher", peerId: "agent:research:aa:x" },
+      "inter_session",
+    );
+    expect(teammateOnOwner.steered).toBe(false);
+    expect(teammateOnOwner.onRejected).toHaveBeenCalledWith("origin_mismatch");
+
+    // On a non-owner inside turn, the teammate's reply still steers as before.
+    setActiveEmbeddedRun("owner-run", heldRunHandle("operator", { ownerTurn: false }), "agent:main:main");
     expect(
       steerFrom({ kind: "agent", displayName: "Researcher", peerId: "agent:research:aa:x" }, "inter_session").steered,
     ).toBe(true);

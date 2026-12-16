@@ -161,7 +161,7 @@ describe("VaultItemDetails backup code reveal", () => {
         metadata: {
           kind: "password",
           exposure: "secure-only",
-          title: "host.example.com backup unlock code (2026-12-08)",
+          title: "host-a backup unlock code (2026-12-08)",
           tags: ["backup-unlock-code"],
           aliases: [],
           provenance: { sourceType: "backup-export", sourceId: "exp-1" },
@@ -171,11 +171,11 @@ describe("VaultItemDetails backup code reveal", () => {
     mocks.gateway.request.mockResolvedValue({ ok: true, payload: { value: canary } });
 
     const view = renderVaultItem("unlock-1");
-    await screen.findByText("host.example.com backup unlock code (2026-12-08)");
+    await screen.findByText("host-a backup unlock code (2026-12-08)");
     expect(screen.getByText(/Other Vault items are never shown/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Show backup code/i }));
-    const input = (await screen.findByLabelText("host.example.com backup unlock code (2026-12-08)")) as HTMLInputElement;
+    const input = (await screen.findByLabelText("host-a backup unlock code (2026-12-08)")) as HTMLInputElement;
     expect(input.value).toBe(canary);
     expect(input.readOnly).toBe(true);
     expect(input.getAttribute("autocomplete")).toBe("off");
@@ -198,7 +198,7 @@ describe("VaultItemDetails backup code reveal", () => {
         metadata: {
           kind: "password",
           exposure: "secure-only",
-          title: "host.example.com backup unlock code (2026-12-08)",
+          title: "host-a backup unlock code (2026-12-08)",
           tags: ["backup-unlock-code"],
           aliases: [],
           provenance: { sourceType: "backup-export", sourceId: "exp-2" },
@@ -211,7 +211,7 @@ describe("VaultItemDetails backup code reveal", () => {
     });
 
     renderVaultItem("unlock-2");
-    await screen.findByText("host.example.com backup unlock code (2026-12-08)");
+    await screen.findByText("host-a backup unlock code (2026-12-08)");
     fireEvent.click(screen.getByRole("button", { name: /Show backup code/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(noSignIn);
   });
@@ -224,7 +224,7 @@ describe("VaultItemDetails backup code reveal", () => {
         metadata: {
           kind: "secret-text",
           exposure: "secure-only",
-          title: "host.example.com move code (2026-12-08)",
+          title: "host-a move code (2026-12-08)",
           tags: ["backup-move-code"],
           aliases: [],
           provenance: { sourceType: "backup-move", sourceId: "exp-3" },
@@ -233,7 +233,7 @@ describe("VaultItemDetails backup code reveal", () => {
     );
 
     renderVaultItem("move-expired");
-    await screen.findByText("host.example.com move code (2026-12-08)");
+    await screen.findByText("host-a move code (2026-12-08)");
     expect(screen.getByText(/has expired and can no longer be shown/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Show backup code/i })).toBeNull();
   });

@@ -361,7 +361,10 @@ async function describeWithStubService(prompt: string, imageDataUrl: string): Pr
     method: "POST",
     body: JSON.stringify({ prompt, image_url: imageDataUrl }),
   });
-  const json = (await res.json()) as { content?: string; base_resp?: { status_code?: number; status_msg?: string } };
+  const json = (await res.json()) as {
+    content?: string;
+    base_resp?: { status_code?: number; status_msg?: string };
+  };
   if (json.base_resp?.status_code !== 0) {
     throw new Error(`stub image service error (${json.base_resp?.status_code}): ${json.base_resp?.status_msg}`);
   }
@@ -1176,6 +1179,86 @@ describe("image tool multi-image requests", () => {
       error: "too_many_images",
       count: 2,
       max: 1,
+    });
+  });
+
+  it("scales timeoutMs for multi-image describeImages calls instead of capping all batches at 30s", async () => {
+    const seenTimeouts: number[] = [];
+    const describeImages = vi.fn(async (req: { timeoutMs?: number }) => {
+      seenTimeouts.push(req.timeoutMs ?? 0);
+      return { text: "batch ok", model: "MiniMax-VL-01" };
+    });
+    __testing.setProviderDepsForTest({
+      buildProviderRegistry: () =>
+        new Map([
+          [
+            "minimax",
+            {
+              id: "minimax",
+              capabilities: ["image"],
+              describeImage: async () => ({ text: "single ok", model: "MiniMax-VL-01" }),
+              describeImages,
+            },
+          ],
+        ]),
+      getMediaUnderstandingProvider: (id, registry) => registry.get(id),
+    });
+
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-image-timeout-"));
+    vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
+    const cfg = createMinimaxImageConfig();
+    await placeKindRowsFromConfig(cfg);
+    const tool = await createRequiredImageTool({ config: cfg, agentDir });
+
+    await tool.execute("t-batch", {
+      prompt: "Inspect these screenshots.",
+      images: [
+        `data:image/png;base64,${pngB64}`,
+        `data:image/jpeg;base64,${ONE_PIXEL_JPEG_B64}`,
+        `data:image/gif;base64,${ONE_PIXEL_GIF_B64}`,
+      ],
+    });
+
+    expect(describeImages).toHaveBeenCalledTimes(1);
+    expect(seenTimeouts[0]).toBeGreaterThan(30_000);
+    expect(seenTimeouts[0]).toBeLessThanOrEqual(180_000);
+  });
+
+  it("returns a structured error with the true failure reason when multi-image analysis fails", async () => {
+    __testing.setProviderDepsForTest({
+      buildProviderRegistry: () =>
+        new Map([
+          [
+            "minimax",
+            {
+              id: "minimax",
+              capabilities: ["image"],
+              describeImage: async () => ({ text: "single ok", model: "MiniMax-VL-01" }),
+              describeImages: async () => {
+                throw new Error("Image model timed out after 45s (minimax/MiniMax-VL-01)");
+              },
+            },
+          ],
+        ]),
+      getMediaUnderstandingProvider: (id, registry) => registry.get(id),
+    });
+
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-image-err-"));
+    vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
+    const cfg = createMinimaxImageConfig();
+    await placeKindRowsFromConfig(cfg);
+    const tool = await createRequiredImageTool({ config: cfg, agentDir });
+
+    const res = await tool.execute("t-fail", {
+      prompt: "Inspect these screenshots.",
+      images: [`data:image/png;base64,${pngB64}`, `data:image/jpeg;base64,${ONE_PIXEL_JPEG_B64}`],
+    });
+
+    expect(res.details).toMatchObject({
+      status: "error",
+      code: "image_analysis_failed",
+      error: expect.stringContaining("Image model timed out after 45s"),
+      errorContext: { kind: "transient", retriable: true },
     });
   });
 });

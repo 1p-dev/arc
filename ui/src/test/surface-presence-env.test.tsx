@@ -55,7 +55,7 @@ describe("a compact window's surface presence", () => {
     appVersion: "1.2.0",
     os: "Windows",
     osVersion: "11",
-    device: "host.example.com",
+    device: "WORKSTATION-1",
   };
 
   it("attaches as sidekick-desktop and carries the environment", () => {

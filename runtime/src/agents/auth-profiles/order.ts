@@ -13,7 +13,12 @@ import {
   isHardPoolFenceId,
   readAccountPool,
 } from "../routing/pools-store.js";
-import { accountUseRefusal } from "./account-use-refusal.js";
+import {
+  accountUseRefusal,
+  isRouterConnectionAccount,
+  routerPoolReachesAccountOutsideMembers,
+  routerPoolReachesRefusedAccount,
+} from "./account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
@@ -392,10 +397,44 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     if (params.routableFor && pool.disabledKinds?.[params.routableFor] === true) {
       return { order: [], hardFence: true };
     }
+    const poolMemberSet = new Set(pool.accountOrder);
     const inPool = pool.accountOrder.filter((id) => {
       const cred = store.profiles?.[id];
-      return Boolean(cred && normalizeProviderIdForAuth(cred.provider) === providerAuthKey);
+      if (!cred || normalizeProviderIdForAuth(cred.provider) !== providerAuthKey) {
+        return false;
+      }
+      // A router connection left in a pool row cannot serve if its router reaches an account outside this pool or
+      // refused for this turn (Use in Arc, Unattended work, Other people's use).
+      if (
+        isRouterConnectionAccount(store, id) &&
+        (routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet) ||
+          routerPoolReachesRefusedAccount(store, id, params.turnContext))
+      ) {
+        return false;
+      }
+      return true;
     });
+    // A router connection is never placed in a pool once its copies exist (`pool-members.ts`), but when every virtual
+    // account behind it belongs to this pool and is allowed for this turn (e.g. a single-pool install where Default
+    // holds every router copy), an unprefixed call cannot cross pools or bypass copy switches, so admit it here.
+    const inPoolSet = new Set(inPool);
+    for (const [id, cred] of Object.entries(store.profiles ?? {})) {
+      if (
+        inPoolSet.has(id) ||
+        !cred ||
+        normalizeProviderIdForAuth(cred.provider) !== providerAuthKey ||
+        !isRouterConnectionAccount(store, id)
+      ) {
+        continue;
+      }
+      if (
+        !routerPoolReachesRefusedAccount(store, id, params.turnContext) &&
+        !routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet)
+      ) {
+        inPool.push(id);
+        inPoolSet.add(id);
+      }
+    }
     // Every pool, Default included, offers only its own accounts (D-1207: Default is an ordinary pool; D-1205: no
     // isDefault bypass): any `allowedProfiles` / affinity list is intersected with `inPool`, never unioned. Only the
     // payer fallback policy differs: when `allowedProfiles` is omitted, Default keeps managed-infrastructure and env

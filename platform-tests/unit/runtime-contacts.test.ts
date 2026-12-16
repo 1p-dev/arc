@@ -10,8 +10,7 @@
  * Note: workspace scoping was removed from contacts 2026-05-17.
  * Contacts are identified by id and grouped by listId only. The
  * `workspaceId` column / parameter still exists for back-compat
- * but is ignored by all reads. See
- * engram/inbox/2026-05-17-contacts-drop-workspace-scoping.md.
+ * but is ignored by all reads.
  */
 
 import * as nodeFs from "node:fs";

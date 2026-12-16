@@ -8,6 +8,7 @@
  * session afresh.
  */
 
+import { isMachineSignInHome } from "../../canon/machine-sign-in.js";
 import type { AcpRuntimeComputer, AcpRuntimeSessionMode } from "../runtime/types.js";
 
 export const ARC_RUNTIME_HANDLE_PREFIX = "arc:v1:";
@@ -37,7 +38,15 @@ function computerField(value: unknown): AcpRuntimeComputer | undefined {
   const name = stringField(record, "name");
   const nodeId = stringField(record, "nodeId");
   const reach = record.reach;
-  return name && nodeId && (reach === "folder" || reach === "computer") ? { name, nodeId, reach } : undefined;
+  if (!name || !nodeId || (reach !== "folder" && reach !== "computer")) {
+    return undefined;
+  }
+  // A home that is no folder name makes no computer at all: run in no home rather than the account's own by mistake.
+  const home = record.home;
+  if (home !== undefined && !isMachineSignInHome(home)) {
+    return undefined;
+  }
+  return { name, nodeId, reach, ...(home !== undefined ? { home } : {}) };
 }
 
 export function encodeHarnessHandle(state: HarnessHandleState): string {

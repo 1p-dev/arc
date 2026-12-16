@@ -52,8 +52,9 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .tabs .tab-name::after { content: attr(data-name) / ""; font-weight: 500; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; user-select: none; }
 .tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: hsl(var(--primary)); }
 .tabs .count { height: 20px; min-width: 20px; font-size: 11px; }
-/* A count that only says how many (Tasks, Chats) is quiet; only one that waits on the person (Decisions) is red. */
+/* A count that only says how many (Tasks, Chats) is quiet; Inbox wears primary; Decisions is red while anything waits. */
 .count.quiet { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.count.primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 .notice:empty { display: none; }
 
 /* Layouts: one column, or two (what waits on the person beside the work), each column a stack of its own (`layout.js`).
@@ -247,3 +248,79 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }
 }
+
+/*
+ * The lanes (`lanes.js`): a ruler, one row per division, a "now" line, marks and threads. Everything on a lane sits at
+ * minutes from the picture's origin times `--ppm`, and the picture slides by `--tx`, a transform, so the clock's step
+ * moves one layer. A new mark drops in and its lane washes once; both are off under reduced motion.
+ */
+.lanes-sec h2 small { white-space: nowrap; }
+.lanebox { --ppm: 12px; --nowx: 300px; --lab: 160px; --span: 120; position: relative; padding: 6px 0 8px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); overflow: hidden; }
+@container (max-width: 520px) { .lanebox { --lab: 100px; } }
+.ruler, .lane { display: grid; grid-template-columns: var(--lab) minmax(0, 1fr); }
+.ruler { height: 22px; margin-bottom: 2px; }
+.rl { display: flex; align-items: center; padding-left: 12px; font-size: 11px; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.lane { position: relative; height: 28px; align-items: stretch; }
+.lane.gap { margin-top: 8px; }
+.lane::before { content: ""; position: absolute; inset: 0 6px; border-radius: 8px; background: hsl(var(--status-running) / 0.12); opacity: 0; pointer-events: none; }
+.lane.wrote::before { animation: wash 1.2s var(--ease) 1; }
+@keyframes wash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+
+.lab { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 6px 0 12px; font-size: 12px; font-weight: 500; }
+.lab.d1 { padding-left: 24px; font-weight: 400; }
+.lab.d2 { padding-left: 34px; font-weight: 400; }
+.lane[data-st="idle"] .lab { color: hsl(var(--muted-foreground)); }
+.lab .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab .faces { display: flex; flex: none; }
+.lab .faces .av { font-size: 7px; box-shadow: -2px 0 0 hsl(var(--card)); }
+.lab .faces .av + .av { margin-left: -4px; }
+.lab .wait { flex: none; display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; corner-shape: round; font-size: 10px; font-weight: 700; background: hsl(var(--status-warn)); color: hsl(0 0% 100%); }
+@container (max-width: 520px) { .lab { padding-left: 8px; gap: 5px; font-size: 11px; } .lab.d1 { padding-left: 14px; } .lab.d2 { padding-left: 20px; } .lab .faces { display: none; } .rl { padding-left: 8px; } }
+
+.trk { position: relative; overflow: hidden; }
+.lane .trk::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: hsl(var(--divider) / 0.8); }
+.slide { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--span) * var(--ppm)); transform: translateX(var(--tx, 0px)); transition: transform 0.4s var(--ease); background: linear-gradient(to right, hsl(var(--divider) / 0.45) 1px, transparent 1px) 0 0 / calc(10 * var(--ppm)) 100%; }
+.ruler .slide { background: none; }
+.noanim .slide, .noanim .th { transition: none !important; }
+.tk { position: absolute; left: calc(var(--m) * var(--ppm)); top: 4px; transform: translateX(-50%); font-size: 10px; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+
+.nowl { position: absolute; top: 4px; bottom: 8px; left: calc(var(--lab) + var(--nowx)); width: 2px; margin-left: -1px; border-radius: 2px; background: hsl(var(--primary) / 0.45); pointer-events: none; z-index: 3; }
+.nowl b { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 0 7px; border-radius: 999px; corner-shape: round; font-size: 10px; line-height: 16px; font-weight: 600; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.lane-empty { position: absolute; left: var(--lab); right: 0; top: 50%; transform: translateY(-50%); text-align: center; font-size: 12px; color: hsl(var(--muted-foreground)); pointer-events: none; }
+.lane-empty span { padding: 4px 10px; border-radius: 999px; background: hsl(var(--card)); }
+
+/* Marks: an entry each */
+.mk { position: absolute; left: calc(var(--t) * var(--ppm)); top: 50%; z-index: 2; width: 14px; height: 14px; margin: -7px 0 0 -7px; display: grid; place-items: center; border-radius: 50%; corner-shape: round; color: hsl(0 0% 100%); background: hsl(var(--status-running)); transition: box-shadow 0.12s var(--ease); }
+.mk::after { content: ""; position: absolute; inset: -12px -6px; }
+.mk.done { background: hsl(var(--status-done)); }
+.mk.warn { background: hsl(var(--card)); box-shadow: inset 0 0 0 2.5px hsl(var(--status-warn)); }
+.mk.q { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: hsl(var(--status-warn)); }
+.mk.bad, .mk.block { background: hsl(var(--destructive)); color: hsl(var(--destructive-foreground)); }
+.mk.stop { background: hsl(var(--status-idle)); }
+.mk.start { border-radius: 5px; corner-shape: squircle; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.mk.major { width: 18px; height: 18px; margin: -9px 0 0 -9px; box-shadow: 0 0 0 3px hsl(var(--destructive) / 0.22); }
+.mk:hover, .mk:focus-visible { box-shadow: 0 0 0 3px hsl(var(--focus-ring) / 0.35); }
+.mk.warn:hover, .mk.warn:focus-visible { box-shadow: inset 0 0 0 2.5px hsl(var(--status-warn)), 0 0 0 3px hsl(var(--focus-ring) / 0.35); }
+.mk:focus-visible { outline-offset: 1px; }
+.mk.new { animation: drop 0.32s var(--ease) 1; }
+@keyframes drop { from { opacity: 0; transform: translateY(-12px) scale(0.4); } to { opacity: 1; transform: none; } }
+
+/* Threads: a task along its lane, closed when it ends */
+.th { position: absolute; left: calc(var(--s) * var(--ppm)); top: calc(100% - 6px); z-index: 1; height: 4px; width: calc(var(--len) * var(--ppm)); border-radius: 2px; background: hsl(var(--status-running) / 0.55); }
+.th::after { content: ""; position: absolute; inset: -8px 0; }
+.th.top { top: 2px; }
+.th[data-s="wait"] { background: hsl(var(--status-warn) / 0.7); }
+.th[data-s="done"] { background: hsl(var(--status-done) / 0.55); }
+.th[data-s="bad"] { background: hsl(var(--destructive) / 0.55); }
+.th[data-s="stop"] { background: hsl(var(--status-idle) / 0.45); }
+
+/* Legend */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 2px 0; font-size: 11px; color: hsl(var(--muted-foreground)); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { display: inline-block; width: 10px; height: 10px; border-radius: 50%; corner-shape: round; background: hsl(var(--status-running)); }
+.lg.done { background: hsl(var(--status-done)); }
+.lg.warn { background: hsl(var(--card)); box-shadow: inset 0 0 0 2px hsl(var(--status-warn)); }
+.lg.q { background: hsl(var(--status-warn)); }
+.lg.bad { background: hsl(var(--destructive)); }
+.lg.start { border-radius: 3px; corner-shape: squircle; background: hsl(var(--primary)); }
+.lg.bar2 { width: 18px; height: 4px; border-radius: 2px; background: hsl(var(--status-running) / 0.55); }

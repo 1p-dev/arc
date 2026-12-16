@@ -1301,7 +1301,7 @@ describe("device sign-in endpoints", () => {
       dispatch(handler, {
         method: "POST",
         path: "/api/auth/device-exchange",
-        body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "contributor's iPhone" },
+        body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "Alex's iPhone" },
       });
 
     expect(parseJson(await asPage("/api/auth/device-code/status", { code }))).toEqual({ state: "waiting" });
@@ -1313,7 +1313,7 @@ describe("device sign-in endpoints", () => {
     // The page shows the digits the phone shows, beside the name the phone gave.
     expect(parseJson(await asPage("/api/auth/device-code/status", { code }))).toEqual({
       state: "claimed",
-      deviceName: "contributor's iPhone",
+      deviceName: "Alex's iPhone",
       platform: "ios",
       confirmationCode,
     });
@@ -1361,7 +1361,7 @@ describe("device sign-in endpoints", () => {
     const exchange = await dispatch(handler, {
       method: "POST",
       path: "/api/auth/device-exchange",
-      body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "contributor's iPhone" },
+      body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "Alex's iPhone" },
     });
     expect(exchange.status).toBe(400);
   });
@@ -1469,7 +1469,7 @@ describe("device sign-in endpoints", () => {
       dispatch(handler, {
         method: "POST",
         path: "/api/auth/device-exchange",
-        body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "contributor's iPhone" },
+        body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "Alex's iPhone" },
       });
     expect((await exchange()).status).toBe(202);
     await dispatch(handler, {

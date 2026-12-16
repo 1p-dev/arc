@@ -2,11 +2,23 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
-import { ArrowUp, AudioLines, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PauseCircle, PencilLine, Phone, Settings2, SlidersHorizontal, Speech, Square, X } from "lucide-react";
+import { AudioLines, Camera, ClipboardList, Loader2, Mic, Paperclip, PauseCircle, PencilLine, Phone, Settings2, SlidersHorizontal, Speech, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { ComposerTextInput } from "./composer-input";
+import {
+  COMPOSER_ATTACHMENT_REMOVE_CLASS,
+  COMPOSER_TEXTAREA_BASE_CLASS,
+  ComposerAttachIconButton,
+  ComposerAttachmentRemoveTooltip,
+  ComposerAttachmentThumbnail,
+  ComposerAttachmentsRow,
+  ComposerBottomBar,
+  ComposerSendButton,
+  ComposerStopButton,
+  composerRootClassName,
+} from "./composer-parts";
 import { isModalOpen } from "@/lib/modal-open";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
@@ -255,34 +267,22 @@ const ComposerAttachmentItem = () => {
   }
 
   const isImage = attachment?.type === "image" && !!preview;
-  const extension = fileLabel.includes(".") ? fileLabel.split(".").pop()?.toUpperCase() : undefined;
 
   return (
     <AttachmentPrimitive.Root className="relative group shrink-0">
-      <div className="w-16 h-16 rounded-lg border border-border bg-muted overflow-hidden">
-        {isImage ? (
-          <img src={preview} alt="" className="w-full h-full object-cover" />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-1 px-1 text-center">
-            <FileText className="w-5 h-5 text-muted-foreground" />
-            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground line-clamp-1">
-              {extension || "FILE"}
-            </span>
-          </div>
-        )}
-      </div>
-      <ComposerActionTooltip
-        icon={<X className="h-3.5 w-3.5" />}
-        title="Remove attachment"
-        description="Remove this file from the message."
-      >
+      <ComposerAttachmentThumbnail
+        fileName={fileLabel}
+        previewUrl={preview}
+        isImage={isImage}
+      />
+      <ComposerAttachmentRemoveTooltip>
         <AttachmentPrimitive.Remove
           aria-label="Remove attachment"
-          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+          className={COMPOSER_ATTACHMENT_REMOVE_CLASS}
         >
           <X className="w-3 h-3" />
         </AttachmentPrimitive.Remove>
-      </ComposerActionTooltip>
+      </ComposerAttachmentRemoveTooltip>
     </AttachmentPrimitive.Root>
   );
 };
@@ -315,51 +315,22 @@ export function resolveStopControl(params: { isCompacting: boolean; isProcessing
   return { disabled: false, title: "Stop reply", description: "Stop the agent's current reply." };
 }
 
-const STOP_BUTTON_CLASS =
-  "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors md:h-8 md:w-8";
-
-/**
- * The stop button. While compacting it is a plain disabled button rather than
- * the cancel primitive, so nothing can reach `chat.abort` through it: the
- * primitive's disabled state is the library's to decide, a disabled element of
- * our own is not.
- */
 export function StopReplyButton({ isCompacting, isProcessingAudio }: { isCompacting: boolean; isProcessingAudio: boolean }) {
   const stop = resolveStopControl({ isCompacting, isProcessingAudio });
   const spin = isProcessingAudio && !stop.disabled;
-  const glyph = (
-    <span className={cn(spin && "animate-spin motion-reduce:animate-none [animation-duration:1.6s]")}>
-      <Square className="h-[18px] w-[18px] fill-current md:h-3.5 md:w-3.5" />
-    </span>
-  );
   return (
-    <ComposerActionTooltip
-      icon={
-        <span className={cn(spin && "animate-spin motion-reduce:animate-none [animation-duration:1.6s]")}>
-          <Square className="h-3.5 w-3.5 fill-current" />
-        </span>
-      }
+    <ComposerStopButton
       title={stop.title}
       description={stop.description}
-    >
-      {stop.disabled ? (
-        <button
-          type="button"
-          disabled
-          aria-disabled="true"
-          aria-label={stop.title}
-          title={stop.title}
-          data-stop-disabled="compacting"
-          className={cn(STOP_BUTTON_CLASS, "cursor-not-allowed opacity-50")}
-        >
-          {glyph}
-        </button>
-      ) : (
-        <ComposerPrimitive.Cancel className={cn(STOP_BUTTON_CLASS, "hover:bg-accent")} aria-label={stop.title}>
-          {glyph}
+      disabled={stop.disabled}
+      spin={spin}
+      dataStopDisabled={stop.disabled ? "compacting" : undefined}
+      renderActiveButton={({ className, ariaLabel, children }) => (
+        <ComposerPrimitive.Cancel className={className} aria-label={ariaLabel}>
+          {children}
         </ComposerPrimitive.Cancel>
       )}
-    </ComposerActionTooltip>
+    />
   );
 }
 
@@ -449,29 +420,7 @@ export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
         <StopReplyButton isCompacting={isCompacting} isProcessingAudio={isProcessingAudio} />
       )}
       {showQueueButton && (
-        <div className={cn(queueMode && "search-border-glow rounded-full")}>
-          <ComposerActionTooltip
-            icon={<ArrowUp className="h-4 w-4" />}
-            title={queueMode ? "Add to queue" : "Send message"}
-            description={queueMode
-              ? "Add this message to the queue for the agent to handle next."
-              : "Send this message to the agent."}
-          >
-            <button
-              type="button"
-              onClick={onSend}
-              className={cn(
-                "relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors md:h-8 md:w-8",
-                queueMode
-                  ? "border border-border bg-background text-foreground hover:bg-accent"
-                  : "bg-foreground text-background hover:bg-foreground/80",
-              )}
-              aria-label={queueMode ? "Add to queue" : "Send"}
-            >
-              <ArrowUp className="h-5 w-5 md:h-4 md:w-4" />
-            </button>
-          </ComposerActionTooltip>
-        </div>
+        <ComposerSendButton onClick={onSend} queueMode={queueMode} />
       )}
     </div>
   );
@@ -618,21 +567,7 @@ export const ComposerAddAttachmentButton = memo(({
           />
         </>
       ) : (
-        <ComposerActionTooltip
-          icon={<Paperclip className="h-4 w-4" />}
-          title="Attach files"
-          description="Choose one or more files to add to this message."
-        >
-          <button
-            type="button"
-            onClick={onChooseFiles}
-            disabled={disabled}
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-60"
-            aria-label="Attach files"
-          >
-            <Paperclip className="h-4 w-4" />
-          </button>
-        </ComposerActionTooltip>
+        <ComposerAttachIconButton onClick={onChooseFiles} disabled={disabled} />
       )}
     </>
   );
@@ -1837,28 +1772,12 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         ref={composerRef}
         data-composer-active-frame={!flat && queuedCount === 0 ? "true" : undefined}
         onSubmit={handleComposerSubmit}
-        className={cn(
-          "composer-root flex bg-card",
-          !flat && "relative z-[60]",
-          COMPOSER_FRAME_HANDOFF_CLASS,
-          recorderOpen && "overflow-hidden",
-          flat
-            // Phones / sidebar-hidden embed: flat bar, top border only.
-            ? "border-t border-border"
-            : queuedCount > 0
-              // The shared queue/composer wrapper owns the complete frame.
-              ? "rounded-none border-0 shadow-none"
-              : cn(
-                // The raised tier on its own, as in the shell demo
-                // (private-repo/1p/plans/ui-shell/details/shell-mock.html .composer): no visible
-                // border and no focus ring (operator, 2026-10-12: "remove this
-                // thick border that appears around the chat-input"). The
-                // transparent border keeps its width for the drag-over highlight.
-                "border border-transparent shadow-raised",
-                // Standalone floating composer: keep the complete pill curve.
-                "rounded-[40px]",
-              ),
-        )}
+        className={composerRootClassName({
+          flat,
+          queuedCount,
+          recorderOpen,
+          handoffClass: COMPOSER_FRAME_HANDOFF_CLASS,
+        })}
       >
         <div className="flex flex-col flex-1 min-w-0">
           <ComposerDraftPersister
@@ -1876,7 +1795,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
               them the moment recording started -- files attached, then
               invisible, then apparently ignored by the reply. `empty:hidden`
               means this costs nothing when there is nothing attached. */}
-          <div className={cn("flex gap-2 pt-3 empty:hidden flex-wrap", compact ? "px-1.5" : "px-3")}>
+          <ComposerAttachmentsRow compact={compact}>
             <ComposerPrimitive.Attachments
               components={{
                 Image: ComposerAttachmentItem,
@@ -1884,7 +1803,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                 File: ComposerAttachmentItem,
               }}
             />
-          </div>
+          </ComposerAttachmentsRow>
           {/* Keep the complete draft surface mounted while recording so text,
               attachments, and upload state survive. The grid row collapses
               only the visual space after the recorder starts revealing. */}
@@ -1964,7 +1883,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                       ref={textareaRef}
                       placeholder={placeholder ?? "Ask anything"}
                       className={cn(
-                        "relative w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base leading-6 placeholder:text-muted-foreground outline-none",
+                        COMPOSER_TEXTAREA_BASE_CLASS,
                         liveDictation.state.interimRange ? "text-transparent caret-foreground" : "text-foreground",
                       )}
                       minRows={minRows}
@@ -2014,14 +1933,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
 
           {/* The bottom slot never changes height. Recording replaces the
               normal controls in place, then reveals leftwards from the mic. */}
-          <div
-            data-composer-row
-            className={cn(
-              "min-w-0 pb-2",
-              compact ? "px-1.5" : "px-3",
-              recorderOpen ? "pt-2" : "pt-1",
-            )}
-          >
+          <ComposerBottomBar compact={compact} recorderOpen={recorderOpen}>
             {recorderOpen ? (
               <FreshHoverIntentBoundary
                 hoverDelayMs={RECORDER_HELP_HOVER_DELAY_MS}
@@ -2206,7 +2118,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                 </div>
               </div>
             )}
-          </div>
+          </ComposerBottomBar>
         </div>
         </ComposerPrimitive.Root>
       </div>
