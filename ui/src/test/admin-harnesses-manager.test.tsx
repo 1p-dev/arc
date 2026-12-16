@@ -395,12 +395,77 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(container.textContent).not.toContain("Shared across projects");
     expect(container.textContent).not.toContain("should belong to one project only");
 
-    // Exact wording: "Isolated store" (never "Isolated file store") and "optional limit" / "no limit".
+    // Exact wording: "Isolated store" (never "Isolated file store").
     expect(container.textContent).toContain("Isolated store");
     expect(container.textContent).not.toContain("Isolated file store");
-    expect(container.textContent).toContain("2 / 12");
-    expect(container.textContent).toContain("optional limit");
-    expect(container.textContent).toContain("1 · no limit");
+
+    // Seats are a computer's, so they are said once per computer above the table, never on each coder's row.
+    expect(container.querySelector("[data-coders-seats]")?.textContent).toBe(
+      "Seats: workstation-linux 2 of 12 running · workstation-win 1 running",
+    );
+    const rows = [...container.querySelectorAll("[data-coder-row]")];
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.textContent).not.toMatch(/\d+ \/ 12|no limit|optional limit|Seat:/);
+    }
+    expect(screen.queryByText("Seat")).toBeNull();
+
+    // Under "In every project" a coder's row does not list the projects again.
+    const sharedEndpointRow = everyGroup?.querySelector('[data-coder-row="coder-shared-ep"]');
+    expect(sharedEndpointRow?.textContent).toContain("Claude Code");
+    expect(sharedEndpointRow?.textContent).not.toContain("Project Alpha");
+    expect(sharedEndpointRow?.textContent).not.toMatch(/all \d+ projects/);
+  });
+
+  it("says a machine-signed-in coder with no account is not signed in, naming its computer and home, and keeps Not available yet when nothing is known", async () => {
+    const coder = (agentId: string, machineSignIn: HarnessesOverviewResponse["coders"][number]["machineSignIn"]) => ({
+      agentId,
+      name: agentId,
+      harnessId: "antigravity",
+      harnessName: "Antigravity CLI",
+      transportMode: "machine-signed-in" as const,
+      machine: "workstation-linux",
+      machineKind: "sidekick" as const,
+      machineOnline: true,
+      mayChange: "folder" as const,
+      projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+      agentPoolId: null,
+      ...(machineSignIn === undefined ? {} : { machineSignIn }),
+      seat: { running: 0, limit: null },
+      runningCount: 0,
+      runningSessions: [],
+    });
+    const overview: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+      availableMachines: [{ name: "workstation-linux", kind: "sidekick", online: true }],
+      coders: [
+        coder("agy-home-test", { storeId: "home:agy2-home", email: null, isolated: true }),
+        coder("agy-unknown", undefined),
+      ],
+    };
+    const source: HarnessManagerDataSource = {
+      ...makeUnsupportedSource(),
+      getOverview: async () => ({ supported: true, data: overview }),
+    };
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("agy-home-test");
+    const home = container.querySelector('[data-coder-row="agy-home-test"]') as HTMLElement;
+    expect(home.textContent).toContain("Not signed in");
+    expect(home.textContent).toContain("workstation-linux · ~/agy2-home");
+    expect(home.textContent).not.toContain("Not available yet");
+    const unknown = container.querySelector('[data-coder-row="agy-unknown"]') as HTMLElement;
+    expect(unknown.textContent).toContain("Not available yet");
+    expect(unknown.textContent).not.toContain("Not signed in");
+    expect(container.querySelector("[data-coders-seats]")?.textContent).toBe(
+      "Seats: workstation-linux 0 running (no limits set)",
+    );
   });
 
   it("warns any coder linked to projects with different project pools, counting no pool as one value, and shows both lines when both reasons apply", async () => {
