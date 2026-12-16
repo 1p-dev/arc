@@ -374,7 +374,10 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
       const res = runScan(repo, ["--staged", "--public-only", "--json"]);
       expect(res.status, `${tc.name}: ${res.out}`).toBe(1);
       const parsed = JSON.parse(res.stdout) as { findings: Array<{ ruleId: string }> };
-      expect(parsed.findings.map((f) => f.ruleId), tc.name).toEqual(["stale-engram-path"]);
+      expect(
+        parsed.findings.map((f) => f.ruleId),
+        tc.name,
+      ).toEqual(["stale-engram-path"]);
     }
   });
 
@@ -451,7 +454,10 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
       const res = runScan(repo, ["--staged", "--public-only", "--json"]);
       expect(res.status, `${tc.name}: ${res.out}`).toBe(1);
       const parsed = JSON.parse(res.stdout) as { findings: Array<{ ruleId: string }> };
-      expect(parsed.findings.map((f) => f.ruleId), tc.name).toEqual(["stale-engram-path"]);
+      expect(
+        parsed.findings.map((f) => f.ruleId),
+        tc.name,
+      ).toEqual(["stale-engram-path"]);
     }
   });
 
@@ -478,15 +484,21 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
       return parsed.findings.map((f) => [f.rel, f.ruleId, f.value]);
     };
 
-    // The same text in any other file is still flagged.
+    // A concrete note path in any other file is still flagged. Bare layout prefixes such as the lock
+    // path are allowed everywhere by the generic Engram pattern, so they cannot show this. The finding's
+    // value is the rule's match (the folder prefix); the whole token is what the pattern refuses.
+    const concreteNote = ["engram", "inbox", "2026-12-15-some-note.md"].join("/");
     for (const rel of ["runtime/.generated/other-api-baseline.jsonl", "runtime/src/memory-spaces/baseline.ts"]) {
-      expect(findingsFor(rel, record("LOCK_PATHS", lockPath))).toEqual([[rel, "stale-engram-path", lockPath]]);
+      expect(findingsFor(rel, record("LOCK_PATHS", concreteNote))).toEqual([[rel, "stale-engram-path", lockPath]]);
     }
 
     // In the baseline file, another value of the same rule and another rule are still flagged.
     const otherEngram = ["engram", "concepts"].join("/");
+    const otherEngramNote = [otherEngram, "some-topic.md"].join("/");
     const homePath = ["/home", "jdoe", "work"].join("/");
-    expect(findingsFor(baselineRel, record("A", lockPath) + record("B", otherEngram) + record("C", homePath))).toEqual([
+    expect(
+      findingsFor(baselineRel, record("A", lockPath) + record("B", otherEngramNote) + record("C", homePath)),
+    ).toEqual([
       [baselineRel, "stale-engram-path", otherEngram],
       // Home-path values are masked in output.
       [baselineRel, "linux-home-path", expect.any(String)],
