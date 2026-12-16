@@ -17,7 +17,7 @@ import {
   accountUseRefusalMessage,
   accountUseSubject,
 } from "../auth-profiles/account-use-refusal.js";
-import { poolMemberAccountsOfProvider } from "../auth-profiles/order.js";
+import { managedInfrastructureFallbacksOf, poolMemberAccountsOfProvider } from "../auth-profiles/order.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import {
   onlyWhenPickedMessage,
@@ -467,7 +467,7 @@ function refusalForPool(params: {
     // Default before any pool row exists, or while the store cannot open: the selector's own rule (no list to read).
     return undefined;
   }
-  const poolName = pool?.name ?? poolId;
+  const poolName = pool?.name;
   const lacksKind = Boolean(kind && pool?.disabledKinds?.[kind] === true);
   const members = pool
     ? poolMemberAccountsOfProvider({
@@ -477,6 +477,11 @@ function refusalForPool(params: {
         turnContext: turn,
       })
     : [];
+  // Default keeps the payer fallback the account order gives it (order.ts): managed-infrastructure keys, which no pool
+  // row can hold. A named pool offers only its own list.
+  if (!isHardPoolFenceId(poolId)) {
+    members.push(...managedInfrastructureFallbacksOf({ store, provider, excludeManaged: kind === "chat" }));
+  }
   if (!lacksKind && members.length > 0) {
     return undefined;
   }
@@ -491,10 +496,9 @@ function refusalForPool(params: {
     ...(profileId ? { profileId } : {}),
     message: describeNotInPool({
       provider,
-      poolName,
+      ...(poolName ? { poolName } : {}),
       outside: turn.outside,
       lacksKind,
-      ...(kind ? { kind } : {}),
       ...(profileId ? { account: accountUseSubject(store, profileId) } : {}),
     }),
   };

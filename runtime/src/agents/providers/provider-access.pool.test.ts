@@ -141,7 +141,48 @@ describe("the provider access seam follows the turn's account pool", () => {
       if (poolId === "g1") {
         expect(answer).toMatchObject({ ok: false, reason: "not-in-pool" });
         expect((answer as { message?: string }).message).toBe("This isn't in this chat's account pool.");
+      } else {
+        // Default holds Typesafe's account: an outsider's turn on Default is served, as before.
+        expect(answer).toMatchObject({ ok: true, profileId: "typesafe:default" });
       }
+    }
+    // Default refusing an account only G1 holds tells an outsider the reason only, too.
+    const held = { ...store().profiles, "xai:g1": { type: "api_key", provider: "xai", key: G1_KEY } };
+    writePool("g1", "G1", ["brave:g1", "xai:g1"]);
+    const onDefault = providerAccessStatus(
+      { provider: "xai", kind: "image-generation", turnContext: { ...OUTSIDER, poolId: "default" } },
+      deps({ ...store(), profiles: held } as AuthProfileStore),
+    );
+    expect(onDefault).toMatchObject({ ok: false, reason: "not-in-pool" });
+    expect((onDefault as { message?: string }).message).toBe("This isn't in this chat's account pool.");
+  });
+
+  it("serves a managed-infrastructure key in Default, as the account order does, and never in G1", () => {
+    seedPools();
+    // No pool row holds a managed-infrastructure key; Default's account order offers it beside its list.
+    const held = store({
+      profiles: {
+        ...store().profiles,
+        "tavily:managed": {
+          type: "api_key",
+          provider: "tavily",
+          key: DEFAULT_KEY,
+          metadata: { vaultManaged: "managed-infrastructure-tavily" },
+        },
+      },
+    } as never);
+    for (const kind of ["web-search", "judgement"] as const) {
+      expect(
+        providerAccessStatus({ provider: "tavily", kind, turnContext: { ...INSIDE, poolId: "default" } }, deps(held)),
+      ).toMatchObject({ ok: true, profileId: "tavily:managed" });
+      expect(
+        runInTurnUseScope({ ...INSIDE, poolId: "default" }, () =>
+          providerAccessStatus({ provider: "tavily", kind }, deps(held)),
+        ),
+      ).toMatchObject({ ok: true, profileId: "tavily:managed" });
+      expect(
+        providerAccessStatus({ provider: "tavily", kind, turnContext: { ...INSIDE, poolId: "g1" } }, deps(held)),
+      ).toMatchObject({ ok: false, reason: "not-in-pool" });
     }
   });
 
@@ -195,8 +236,21 @@ describe("the provider access seam follows the turn's account pool", () => {
       );
     // Unreadable: refused as unavailable, a temporary absence that moves nobody into another pool.
     expect(ask(poolsStore.UNREADABLE_ACCOUNT_POOL_ID)).toMatchObject({ ok: false, reason: "unavailable" });
-    // A pool that does not exist holds nothing: refused, and the account named is the one that is NOT in it.
-    expect(ask("no-such-pool")).toMatchObject({ ok: false, reason: "not-in-pool" });
+    // A pool that does not exist holds nothing: refused, and the account named is the one that is NOT in it. The
+    // sentence names no pool: there is no row to name, and a raw id is never shown.
+    const missing = ask("no-such-pool");
+    expect(missing).toMatchObject({ ok: false, reason: "not-in-pool" });
+    expect((missing as { message?: string }).message).toBe("Brave Search (default) isn't in this chat's account pool.");
+  });
+
+  it("keeps Default's own rule when Default has no row yet: served, as before any pool existed", () => {
+    writePool("g1", "G1", ["brave:g1"]);
+    expect(
+      providerAccessStatus(
+        { provider: "typesafe", kind: "judgement", turnContext: { ...INSIDE, poolId: "default" } },
+        deps(store()),
+      ),
+    ).toMatchObject({ ok: true, profileId: "typesafe:default" });
   });
 
   it("is not-in-pool for a kind the pool has switched off, though it holds the provider's account", () => {
@@ -213,6 +267,25 @@ describe("the provider access seam follows the turn's account pool", () => {
         deps(store()),
       ),
     ).toMatchObject({ ok: true, profileId: "brave:g1" });
+  });
+
+  it("is not-in-pool in a Default chat for a kind Default has switched off, naming the pool and no kind id", () => {
+    writePool("default", "Default Pool", ["brave:default", "typesafe:default"], { "web-search": true });
+    writePool("g1", "G1", ["brave:g1"]);
+    const off = providerAccessStatus(
+      { provider: "brave", kind: "web-search", turnContext: { ...INSIDE, poolId: "default" } },
+      deps(store()),
+    );
+    expect(off).toMatchObject({ ok: false, reason: "not-in-pool" });
+    expect((off as { message?: string }).message).toBe(
+      "Brave Search (default) isn't used for this in this chat's account pool, Default Pool.",
+    );
+    expect(
+      providerAccessStatus(
+        { provider: "brave", kind: "image-generation", turnContext: { ...INSIDE, poolId: "default" } },
+        deps(store()),
+      ),
+    ).toMatchObject({ ok: true, profileId: "brave:default" });
   });
 
   it("resolves the key of the pool's own account through the real key door, with the turn's pool and no other", async () => {

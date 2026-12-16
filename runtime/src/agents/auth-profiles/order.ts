@@ -389,6 +389,25 @@ export function poolMemberAccountsOfProvider(params: {
   return inPool;
 }
 
+/**
+ * The provider's managed-infrastructure keys, which a pool that keeps the payer fallback (Default, with no
+ * `allowedProfiles`) offers beside its own list. Pool rows never hold them, so "in this pool" for Default is
+ * `poolMemberAccountsOfProvider` plus these. None for chat, or when the caller leaves managed keys out.
+ */
+export function managedInfrastructureFallbacksOf(params: {
+  store: AuthProfileStore;
+  provider: string;
+  excludeManaged: boolean;
+}): string[] {
+  if (params.excludeManaged) {
+    return [];
+  }
+  return listProfilesForProvider(params.store, params.provider).filter((profileId) => {
+    const cred = params.store.profiles[profileId];
+    return Boolean(cred) && isManagedInfrastructureCredential(cred);
+  });
+}
+
 function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   order: string[];
   poolFenced: boolean;
@@ -486,12 +505,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
         .map(([profileId]) => profileId)
     : [];
   const excludeManaged = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
-  const managedInfrastructureFallbacks = excludeManaged
-    ? []
-    : listProfilesForProvider(store, provider).filter((profileId) => {
-        const cred = store.profiles[profileId];
-        return Boolean(cred) && isManagedInfrastructureCredential(cred);
-      });
+  const managedInfrastructureFallbacks = managedInfrastructureFallbacksOf({ store, provider, excludeManaged });
   // Managed infrastructure credentials used to sit behind the profile set as
   // an ENV fallback. Keep that availability contract even when an operator has
   // an explicit profile list, while preserving their chosen profiles first.

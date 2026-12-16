@@ -120,7 +120,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
     case "not-in-pool":
       return {
         cause: `${name} is not in this chat's account pool`,
-        fix: "Add it to that pool on the Accounts page (Admin → Accounts). Keyword search keeps working.",
+        fix: "Keyword search keeps working.",
       };
     case "only-when-picked":
       return {

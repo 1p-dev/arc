@@ -58,8 +58,8 @@ export function describeConnectionUnavailable(
 /**
  * The sentence for a provider the turn's account pool does not hold (`not-in-pool`): the account and the pool for the
  * turn's own person ("Brave (work) isn't in this chat's account pool, G1."), the reason only for an outsider, who is told
- * nothing of the operator's accounts or pools. With no pool name (a caller that read the reason alone) it says "this
- * chat's account pool". It never points at another pool: a call stays on its chat's own.
+ * nothing of the operator's accounts or pools. With no pool name (a caller that read the reason alone, or a pool with
+ * no row) it says "this chat's account pool". It never points at another pool, nor asks for an account to be added.
  */
 export function describeNotInPool(params: {
   provider: string;
@@ -71,17 +71,16 @@ export function describeNotInPool(params: {
   outside?: boolean;
   /** The pool holds the provider's account but has this kind switched off. */
   lacksKind?: boolean;
-  kind?: string;
 }): string {
   if (params.outside === true) {
     return "This isn't in this chat's account pool.";
   }
   const pool = params.poolName ? `this chat's account pool, ${params.poolName}` : "this chat's account pool";
-  const name = connectionProviderName(params.provider);
+  const account = params.account?.trim() || connectionProviderName(params.provider);
   if (params.lacksKind) {
-    return `${params.poolName ? `This chat's account pool, ${params.poolName},` : "This chat's account pool"} has ${params.kind ?? "this use"} switched off, so ${name} is not used for it in this chat.`;
+    return `${account} isn't used for this in ${pool}.`;
   }
-  return `${params.account?.trim() || name} isn't in ${pool}. Add it to that pool on the Accounts page (Admin → Accounts); this chat does not use another pool's accounts.`;
+  return `${account} isn't in ${pool}.`;
 }
 
 /** Who reads a refusal: the turn it answers, `turn` joined with the run's scope, as the doors judge it. */
