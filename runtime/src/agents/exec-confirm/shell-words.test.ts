@@ -42,6 +42,17 @@ describe("a word as the confirm gate reads it", () => {
       { words: ["done"], pipedTo: true },
       { words: ["sh"], pipedTo: false },
     ]);
+    expect(lexShellPieces('bash <<<"rm -rf /tmp/victim"')).toEqual([
+      { words: ["bash", "<<<", '"rm -rf /tmp/victim"'], pipedTo: false },
+    ]);
+    expect(lexShellPieces('bash<<<"rm -rf /tmp/victim"; cat <<<"rm -rf /tmp/victim" | sh')).toEqual([
+      { words: ["bash", "<<<", '"rm -rf /tmp/victim"'], pipedTo: false },
+      { words: ["cat", "<<<", '"rm -rf /tmp/victim"'], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
+    ]);
+    expect(lexShellPieces("0<<<'rm -rf /tmp/victim'")).toEqual([
+      { words: ["0<<<", "'rm -rf /tmp/victim'"], pipedTo: false },
+    ]);
   });
 
   it.each([

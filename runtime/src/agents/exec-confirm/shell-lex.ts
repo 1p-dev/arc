@@ -218,6 +218,15 @@ function lex(text: string, splitPieces: boolean): ShellPiece[] {
       index += 1;
       continue;
     }
+    if (ch === "<" && next === "<" && text[index + 2] === "<") {
+      if (inWord && !/^\d+$/u.test(word)) {
+        endWord();
+      }
+      take(index, index + 2);
+      endWord();
+      index += 3;
+      continue;
+    }
     // The `&` or `|` of a redirection (`2>&1`, `<&3`, `>|log`, `&>log`) ends
     // no command (until 2026-10-30 it did, and `rm -f 2>&1 $X` lost its `$X`).
     if (splitPieces && inWord && ((ch === "&" && /[<>]$/u.test(word)) || (ch === "|" && word.endsWith(">")))) {

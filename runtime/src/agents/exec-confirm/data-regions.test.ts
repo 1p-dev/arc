@@ -17,6 +17,15 @@ describe("the data in a line, for the recursive-delete scans", () => {
     expect(blankShellData("grep --regexp='rm -rf' f")).toBe("grep --regexp='      ' f");
     expect(blankShellData("printf 'found rm -rf here\\n' >> task.md")).toBe("printf '                   ' >> task.md");
     expect(blankShellData('git commit -m "stop rm -rf false holds"')).toBe('git commit -m "                       "');
+    // Unwrapped container/su/flock wrappers running a data command still blank its quoted args.
+    expect(blankShellData("docker exec c echo 'rm -rf safe'")).toBe("docker exec c echo '           '");
+    expect(blankShellData("docker-compose exec web echo 'rm -rf safe'")).toBe(
+      "docker-compose exec web echo '           '",
+    );
+    expect(blankShellData("kubectl exec pod -- echo 'rm -rf safe'")).toBe("kubectl exec pod -- echo '           '");
+    expect(blankShellData("runuser -u x -- echo 'rm -rf safe'")).toBe("runuser -u x -- echo '           '");
+    expect(blankShellData("flock /tmp/l echo 'rm -rf safe'")).toBe("flock /tmp/l echo '           '");
+    expect(blankShellData("echo 'rm -rf safe' | runuser -u x -- cat")).toBe("echo '           ' | runuser -u x -- cat");
   });
 
   it("keeps command substitutions inside double quotes while blanking surrounding text and nested data", () => {
@@ -62,6 +71,17 @@ describe("the data in a line, for the recursive-delete scans", () => {
       "ssh host <<'EOF'\nrm -rf /srv/app\nEOF",
       "docker exec -i c sh <<'EOF'\nrm -rf /x\nEOF",
       "kubectl exec -i p -- sh <<'EOF'\nrm -rf /x\nEOF",
+      "docker exec c sh -c 'rm -rf build'",
+      "docker-compose exec web sh -c 'rm -rf build'",
+      "docker container exec c sh -c 'rm -rf build'",
+      "docker exec c \"sh\" -c 'rm -rf build'",
+      "kubectl exec pod -- sh -c 'rm -rf build'",
+      "su -c 'rm -rf build'",
+      "runuser -u x -- sh -c 'rm -rf build'",
+      "runuser -l root -c 'rm -rf build'",
+      "flock /tmp/l -c 'rm -rf build'",
+      "echo 'rm -rf build' | su root",
+      "echo 'rm -rf build' | runuser root",
       "cat <<'EOF' | sh\nrm -rf build\nEOF",
       "cat <<'EOF' | bash\nrm -rf build\nEOF",
       "echo 'rm -rf build' | sh",
