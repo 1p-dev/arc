@@ -289,7 +289,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     await screen.findByText("Claude Work");
     fireEvent.click(container.querySelector("[data-harness-edit-pool]")!);
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
-    expect(screen.getByText(/Pool settings — Default Pool/)).toBeInTheDocument();
+    expect(screen.getByText(/Pool settings: Default Pool/)).toBeInTheDocument();
   });
 
   it("shows a plain-English warning notice when an endpoint-routed harness references a deleted pool ID (P3-1)", async () => {

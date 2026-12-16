@@ -1,0 +1,804 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { IncomingMessage, type ServerResponse } from "node:http";
+import { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recheckAuthSingleStoreEnabled } from "../agents/auth-profiles/paths.js";
+
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/providers.runtime.js")>()),
+  resolvePluginProviders: () => [],
+}));
+import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
+import type { AuthProfileStore, VirtualAccountCredential } from "../agents/auth-profiles/types.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  UNREADABLE_ACCOUNT_POOL_ID,
+  deleteAccountPool,
+  writeAccountPool,
+} from "../agents/routing/pools-store.js";
+import { setRoutingDbPathForTests } from "../agents/routing/store.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { createApiKey } from "./api-keys-store.js";
+import { resolveApiKeyPolicy, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
+import { openHarnessPool } from "./harness-pool/pool.js";
+import { servedFromHarnessList } from "./harness-pool/translated.js";
+import { createAccountWalk } from "./protocol-proxy-account-walk.js";
+import {
+  handleProtocolProxyAnthropicForwardRequest,
+  resolveStrictAnthropicModel,
+} from "./protocol-proxy-anthropic-strict.js";
+import {
+  handleProtocolProxyAnthropicMessagesRequest,
+  handleProtocolProxyAnthropicModelsRequest,
+} from "./protocol-proxy-anthropic.js";
+import { protocolProxyEndpointById } from "./protocol-proxy-endpoints.js";
+import { listProtocolProxyModels, resolveProtocolProxyModel } from "./protocol-proxy-inference.js";
+import {
+  handleProtocolProxyChatRequest,
+  handleProtocolProxyModelsRequest,
+  handleProtocolProxyResponsesRequest,
+} from "./protocol-proxy-openai.js";
+import { forwardResponsesToOpenAi } from "./protocol-proxy-responses-forward.js";
+import { createIdleAbortScope } from "./protocol-proxy-shared.js";
+import { createStreamWriter } from "./protocol-proxy-stream-writer.js";
+
+const DEFAULT_ANTHROPIC = "anthropic:a1";
+const POOL_ANTHROPIC = "anthropic:a2";
+const DEFAULT_OPENAI = "openai:oa1";
+const ROUTER_CONN = "cliproxy:default";
+const ROUTER_A1 = "anthropic:via:cliproxy:a1";
+const ROUTER_A2 = "anthropic:via:cliproxy:a2";
+const ROUTER_UNPLACED = "anthropic:via:cliproxy:a10";
+const HAIKU_ID = "claude-haiku-5-5";
+const SONNET_ID = "claude-sonnet-5-5";
+const OPENAI_MODEL_ID = "gpt-6-luna";
+
+const CLIPROXY_CFG = {
+  models: {
+    providers: {
+      cliproxy: { baseUrl: "http://127.0.0.1:8317", models: [] },
+    },
+  },
+} as never;
+
+const STRICT_ANTHROPIC_ENDPOINT = protocolProxyEndpointById("anthropic");
+const TRANSLATING_ANTHROPIC_ENDPOINT = protocolProxyEndpointById("anthropic-any");
+
+function makeReq(method: string, url: string, body?: unknown): IncomingMessage {
+  const socket = new Socket();
+  const req = new IncomingMessage(socket);
+  req.method = method;
+  req.url = url;
+  req.headers = { "content-type": "application/json" };
+  if (body !== undefined) {
+    req.push(typeof body === "string" ? body : JSON.stringify(body));
+  }
+  req.complete = true;
+  req.push(null);
+  return req;
+}
+
+function makeRes(): {
+  res: ServerResponse;
+  status: () => number;
+  json: () => Record<string, unknown>;
+} {
+  let raw = "";
+  const headers = new Map<string, string | string[]>();
+  const stub = {
+    statusCode: 200,
+    headersSent: false,
+    writableEnded: false,
+    destroyed: false,
+    setHeader(name: string, value: string | string[]) {
+      headers.set(name.toLowerCase(), value);
+      return stub;
+    },
+    getHeader(name: string) {
+      return headers.get(name.toLowerCase());
+    },
+    write(chunk: string | Buffer) {
+      raw += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : chunk;
+      return true;
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk !== undefined) {
+        raw += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : chunk;
+      }
+      stub.headersSent = true;
+      stub.writableEnded = true;
+      return stub;
+    },
+    on() {
+      return stub;
+    },
+    once() {
+      return stub;
+    },
+    off() {
+      return stub;
+    },
+    removeListener() {
+      return stub;
+    },
+    destroy() {
+      stub.destroyed = true;
+      return stub;
+    },
+  };
+  const res = stub as unknown as ServerResponse;
+  return {
+    res,
+    status: () => res.statusCode,
+    json: () => JSON.parse(raw) as Record<string, unknown>,
+  };
+}
+
+function makeVirtualCopy(prefix: string): VirtualAccountCredential {
+  return {
+    type: "api_key",
+    provider: "anthropic",
+    key: `router-key-${prefix}`, // secret-scan-ok -- test fixture
+    accountKind: "subscription",
+    servedModels: [HAIKU_ID, SONNET_ID],
+    servedKinds: ["chat"],
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: ROUTER_CONN,
+      prefix,
+      ref: prefix,
+      label: "CLIProxyAPI",
+    },
+  };
+}
+
+function registerCliproxyAdapter(): void {
+  clearVirtualAccountAdaptersForTests();
+  registerVirtualAccountAdapter({
+    id: "cliproxy",
+    listAccounts: async () => [],
+    nameAccounts: async () => ({ ok: true, results: [] }),
+    prepareRequest: (conn, via, req) => ({
+      baseUrl: conn.baseUrl || "http://127.0.0.1:8317",
+      api: "anthropic-messages",
+      token: conn.clientToken || `tok-${via.prefix}`, // secret-scan-ok -- test fixture
+      wireModelId: `${via.prefix}/${req.modelId}`,
+      headers: { "x-test-profile": via.ref },
+    }),
+    fetchAccountUsage: async () => ({ provider: "anthropic" as never, displayName: "Claude", windows: [] }),
+    classifyError: () => ({
+      kind: "upstream_error",
+      retryable: false,
+      reason: "err",
+      trace: { connectionProfileId: ROUTER_CONN },
+    }),
+    connectionHealth: () => ({ healthy: true }),
+  });
+}
+
+let tempDir = "";
+let agentDir = "";
+let prevStateDir: string | undefined;
+let prevSingleStore: string | undefined;
+let prevAnthropicKey: string | undefined;
+let prevOpenAiKey: string | undefined;
+
+function writeAuthStore(store: AuthProfileStore): void {
+  mkdirSync(agentDir, { recursive: true });
+  writeFileSync(join(agentDir, "auth-profiles.json"), JSON.stringify(store, null, 2));
+  clearRuntimeAuthProfileStoreSnapshots();
+}
+
+function seedDirectStore(extra?: Partial<AuthProfileStore>): AuthProfileStore {
+  const store: AuthProfileStore = {
+    version: 1,
+    profiles: {
+      [DEFAULT_ANTHROPIC]: {
+        type: "api_key",
+        provider: "anthropic",
+        key: "sk-ant-default-a1-fixture", // secret-scan-ok -- test fixture
+      },
+      [POOL_ANTHROPIC]: {
+        type: "api_key",
+        provider: "anthropic",
+        key: "sk-ant-pool-a2-fixture", // secret-scan-ok -- test fixture
+      },
+      [DEFAULT_OPENAI]: {
+        type: "api_key",
+        provider: "openai",
+        key: "sk-openai-default-oa1-fixture", // secret-scan-ok -- test fixture
+      },
+    },
+    accountPlace: {
+      [DEFAULT_ANTHROPIC]: "routable",
+      [POOL_ANTHROPIC]: "routable",
+      [DEFAULT_OPENAI]: "routable",
+    },
+    ...extra,
+  };
+  writeAuthStore(store);
+  return store;
+}
+
+function seedRouterStore(extra?: Partial<AuthProfileStore>): AuthProfileStore {
+  const store: AuthProfileStore = {
+    version: 1,
+    profiles: {
+      [ROUTER_CONN]: {
+        type: "api_key",
+        provider: "cliproxy",
+        key: "router-conn-fixture", // secret-scan-ok -- test fixture
+      },
+      [ROUTER_A1]: makeVirtualCopy("a1"),
+      [ROUTER_A2]: makeVirtualCopy("a2"),
+      [ROUTER_UNPLACED]: makeVirtualCopy("a10"),
+    },
+    accountPlace: {
+      [ROUTER_A1]: "routable",
+      [ROUTER_A2]: "routable",
+      [ROUTER_UNPLACED]: "routable",
+    },
+    ...extra,
+  };
+  writeAuthStore(store);
+  return store;
+}
+
+function seedPools(defaultOrder: string[], namedOrder: string[], disabledKinds?: { chat?: true }): void {
+  writeAccountPool({
+    id: DEFAULT_ACCOUNT_POOL_ID,
+    name: DEFAULT_ACCOUNT_POOL_NAME,
+    isDefault: true,
+    accountOrder: defaultOrder,
+    strategy: { kind: "inherit" },
+  });
+  writeAccountPool({
+    id: "1p-only",
+    name: "1p-only",
+    isDefault: false,
+    accountOrder: namedOrder,
+    strategy: { kind: "inherit" },
+    ...(disabledKinds ? { disabledKinds } : {}),
+  });
+}
+
+beforeEach(() => {
+  tempDir = mkdtempSync(join(tmpdir(), "p1-apikey-pool-proxy-"));
+  prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  prevAnthropicKey = process.env.ANTHROPIC_API_KEY;
+  prevOpenAiKey = process.env.OPENAI_API_KEY;
+
+  process.env.PLAYER_ONE_STATE_DIR = tempDir;
+  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  recheckAuthSingleStoreEnabled();
+
+  agentDir = join(tempDir, "agents", "main", "agent");
+  mkdirSync(agentDir, { recursive: true });
+
+  setPlayerOneDbPathForTests(join(tempDir, "1p.db"));
+  setRoutingDbPathForTests(join(tempDir, "routing.db"));
+  registerCliproxyAdapter();
+});
+
+afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
+  clearRuntimeAuthProfileStoreSnapshots();
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  setRoutingDbPathForTests(null);
+  if (prevStateDir === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+  }
+  if (prevSingleStore === undefined) {
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  } else {
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+  }
+  if (prevAnthropicKey === undefined) {
+    delete process.env.ANTHROPIC_API_KEY;
+  } else {
+    process.env.ANTHROPIC_API_KEY = prevAnthropicKey;
+  }
+  if (prevOpenAiKey === undefined) {
+    delete process.env.OPENAI_API_KEY;
+  } else {
+    process.env.OPENAI_API_KEY = prevOpenAiKey;
+  }
+  recheckAuthSingleStoreEnabled();
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+describe("API key pool binding and model allowlist policy", () => {
+  it("fails closed when the real api_keys or routing.db read faults (never falling open to Default Pool)", async () => {
+    seedDirectStore();
+    seedPools([DEFAULT_ANTHROPIC, DEFAULT_OPENAI], [POOL_ANTHROPIC]);
+    const bound = createApiKey({ name: "fold", poolId: "1p-only" }).record;
+
+    // 1. Real routing.db read failure (corrupt / unreadable DB handle): `readAccountPool` returns undefined and
+    //    `isRoutingStoreAvailable()` is false -> must report `status: "unreadable"` and 503 (never "missing" or Default).
+    const corruptRoutingPath = join(tempDir, "corrupt-routing.db");
+    writeFileSync(corruptRoutingPath, "not-a-sqlite-database");
+    setRoutingDbPathForTests(corruptRoutingPath);
+
+    expect(resolveApiKeyPolicy(bound.id)).toEqual({
+      ok: true,
+      isHarness: false,
+      pool: { bound: true, status: "unreadable", poolId: "1p-only" },
+      allowedModels: null,
+    });
+    const unreadableModels = makeRes();
+    await handleProtocolProxyModelsRequest(unreadableModels.res, { apiKey: { id: bound.id } });
+    expect(unreadableModels.status()).toBe(503);
+    expect((unreadableModels.json().error as { type: string }).type).toBe("overloaded_error");
+
+    const unreadableChat = makeRes();
+    await handleProtocolProxyChatRequest(
+      makeReq("POST", "/proxy/openai/v1/chat/completions", {
+        model: `anthropic/${HAIKU_ID}`,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      unreadableChat.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(unreadableChat.status()).toBe(503);
+    expect((unreadableChat.json().error as { message: string }).message).toContain("temporarily unavailable");
+
+    // Restore healthy routing.db before probing real api_keys read fault.
+    setRoutingDbPathForTests(join(tempDir, "routing.db"));
+
+    // 2. Real api_keys SQLite read error (rename pool_id column so SELECT throws): MUST fail closed across policy,
+    //    openHarnessPool, /models, and all inference handlers — NEVER falling open to Default Pool a1.
+    const db = getPlayerOneDb();
+    db.exec(`ALTER TABLE api_keys RENAME COLUMN pool_id TO broken_pool_id`);
+
+    expect(resolveApiKeyPolicy(bound.id)).toEqual({ ok: false, reason: "unreadable" });
+    const policyOnFault = resolveProxyCallerPolicy({ apiKeyId: bound.id, cfg: undefined });
+    expect(policyOnFault.unreadable).toBe(true);
+    expect(policyOnFault.poolId).toBe(UNREADABLE_ACCOUNT_POOL_ID);
+
+    const poolOnFault = openHarnessPool({ apiKeyId: bound.id, provider: "anthropic" });
+    expect(poolOnFault.walkOptions.poolId).toBe(UNREADABLE_ACCOUNT_POOL_ID);
+    expect(poolOnFault.walkOptions.listed).toEqual([]);
+
+    const faultModels = makeRes();
+    await handleProtocolProxyModelsRequest(faultModels.res, { apiKey: { id: bound.id } });
+    expect(faultModels.status()).toBe(503);
+
+    const faultStrict = makeRes();
+    await handleProtocolProxyAnthropicForwardRequest(
+      makeReq("POST", "/proxy/anthropic/v1/messages", {
+        model: HAIKU_ID,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      faultStrict.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(faultStrict.status()).toBe(503);
+    expect((faultStrict.json().error as { type: string }).type).toBe("overloaded_error");
+  });
+
+  it("keeps unbound keys on Default Pool while confining a pool-bound key strictly to its pool", async () => {
+    seedDirectStore();
+    seedPools([DEFAULT_ANTHROPIC, DEFAULT_OPENAI], [POOL_ANTHROPIC]);
+
+    const unbound = createApiKey({ name: "unbound" }).record;
+    const bound = createApiKey({ name: "fold-1p", poolId: "1p-only" }).record;
+    const defaultBound = createApiKey({ name: "default-explicit", poolId: "default" }).record;
+
+    // Sanity check: unbound key resolves Default Pool (a1) and sees OpenAI models too.
+    const unboundPolicy = resolveProxyCallerPolicy({ apiKeyId: unbound.id, cfg: undefined });
+    expect(unboundPolicy.poolId).toBeUndefined();
+    const unboundResolved = await resolveProtocolProxyModel({
+      requested: `anthropic/${HAIKU_ID}`,
+      caller: { harness: false },
+    });
+    expect(unboundResolved?.profileId).toBe(DEFAULT_ANTHROPIC);
+
+    // Explicit "default" pool key resolves Default Pool (a1), never 1p-only (a2).
+    const defaultPool = openHarnessPool({ apiKeyId: defaultBound.id, provider: "anthropic" });
+    expect(defaultPool.walkOptions.poolId).toBe("default");
+    expect(defaultPool.walkOptions.listed).toEqual([DEFAULT_ANTHROPIC]);
+
+    // Pool-bound key ("1p-only") resolves ONLY a2 and never sees OpenAI (which lives only in Default Pool).
+    const boundPool = openHarnessPool({ apiKeyId: bound.id, provider: "anthropic" });
+    expect(boundPool.walkOptions.poolId).toBe("1p-only");
+    expect(boundPool.walkOptions.listed).toEqual([POOL_ANTHROPIC]);
+
+    const boundAnthropic = await resolveProtocolProxyModel({
+      requested: `anthropic/${HAIKU_ID}`,
+      caller: { harness: false, poolId: "1p-only" },
+    });
+    expect(boundAnthropic?.profileId).toBe(POOL_ANTHROPIC);
+
+    const boundOpenAiRes = makeRes();
+    await handleProtocolProxyModelsRequest(boundOpenAiRes.res, { apiKey: { id: bound.id } });
+    expect(boundOpenAiRes.status()).toBe(200);
+    const listedIds = (boundOpenAiRes.json().data as Array<{ id: string }>).map((row) => row.id);
+    expect(listedIds).toContain(`anthropic/${HAIKU_ID}`);
+    expect(listedIds.some((id) => id.startsWith("openai/"))).toBe(false);
+
+    // Calling an OpenAI model (only in Default Pool) with the 1p-only key is refused (never falls through to Default).
+    const chatRes = makeRes();
+    await handleProtocolProxyChatRequest(
+      makeReq("POST", "/proxy/openai/v1/chat/completions", {
+        model: `openai/${OPENAI_MODEL_ID}`,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      chatRes.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(chatRes.status()).toBe(404);
+  });
+
+  it("refuses accounts outside its bound pool (including Default Pool and same-router siblings) when its pool account cools", async () => {
+    const now = Date.now();
+    // Same-router setup: a1 in Default Pool, a2 in 1p-only (cooled for HAIKU_ID), a10 unplaced.
+    const store = seedRouterStore({
+      usageStats: {
+        [ROUTER_A2]: {
+          modelCooldowns: {
+            [HAIKU_ID]: { until: now + 3_600_000, reason: "rate_limit" },
+          },
+        },
+      },
+    });
+    seedPools([ROUTER_A1], [ROUTER_A2]);
+    // Also set an env key to verify bound pool never falls through to ambient environment keys.
+    process.env.ANTHROPIC_API_KEY = "sk-ant-env-should-never-serve"; // secret-scan-ok -- test fixture
+
+    const unbound = createApiKey({ name: "unbound-router" }).record;
+    const bound = createApiKey({ name: "fold-router", poolId: "1p-only" }).record;
+
+    // Non-vacuity sanity check: Default Pool copy a1 IS routable for an unbound key.
+    const unboundWalk = createAccountWalk({
+      provider: "anthropic",
+      model: { provider: "anthropic", api: "anthropic-messages" },
+      modelId: HAIKU_ID,
+      cfg: CLIPROXY_CFG,
+      store,
+      agentDir,
+      now: () => now,
+      ...openHarnessPool({ apiKeyId: unbound.id, provider: "anthropic", store: () => store }).walkOptions,
+    });
+    const unboundAttempt = await unboundWalk.next();
+    expect(unboundAttempt?.profileId).toBe(ROUTER_A1);
+
+    // Pool-bound key ("1p-only"): a2 is cooled for HAIKU_ID -> walk MUST return undefined (NEVER a1, a10, or env key!).
+    const boundPool = openHarnessPool({ apiKeyId: bound.id, provider: "anthropic", store: () => store });
+    expect(boundPool.walkOptions.poolId).toBe("1p-only");
+    expect(boundPool.walkOptions.listed).toEqual([ROUTER_A2]);
+
+    const boundWalk = createAccountWalk({
+      provider: "anthropic",
+      model: { provider: "anthropic", api: "anthropic-messages" },
+      modelId: HAIKU_ID,
+      cfg: CLIPROXY_CFG,
+      store,
+      agentDir,
+      now: () => now,
+      ...boundPool.walkOptions,
+    });
+    const boundAttempt = await boundWalk.next();
+    expect(boundAttempt).toBeUndefined();
+
+    // Translated path (`servedFromHarnessList`) throws 503 for the API key's bound pool (never falls back to a1).
+    const dummyResolved = {
+      id: `anthropic/${HAIKU_ID}`,
+      model: {
+        id: HAIKU_ID,
+        name: HAIKU_ID,
+        api: "anthropic-messages" as const,
+        provider: "anthropic",
+        baseUrl: "https://api.anthropic.com",
+        reasoning: false,
+        input: ["text" as const],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 200_000,
+        maxTokens: 4096,
+      },
+      apiKey: "router-key-a1", // secret-scan-ok -- test fixture
+      profileId: ROUTER_A1,
+      stream: (() => {
+        throw new Error("should not stream");
+      }) as never,
+    };
+    await expect(
+      servedFromHarnessList({
+        resolved: dummyResolved,
+        apiKeyId: bound.id,
+        pool: boundPool,
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      message: expect.stringContaining("API key's bound pool"),
+    });
+
+    // Forwarded Responses path (`forwardResponsesToOpenAi`) must NEVER fall back to `onlyAccount` when a pool is bound.
+    const fwdReq = makeReq("POST", "/proxy/openai/v1/responses", { model: `anthropic/${HAIKU_ID}`, input: "hi" });
+    const fwdRes = makeRes();
+    const abort = createIdleAbortScope(fwdReq, fwdRes.res, { initialMs: 5_000 });
+    const out = createStreamWriter(fwdRes.res, { ms: 5_000, arm: abort.arm });
+    const prevFetch = globalThis.fetch;
+    let fetchCalled = false;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      throw new Error("fetch must not be called when pool walk yields no account");
+    }) as unknown as typeof fetch;
+    try {
+      await expect(
+        forwardResponsesToOpenAi({
+          req: fwdReq,
+          res: fwdRes.res,
+          body: { model: `anthropic/${HAIKU_ID}`, input: "hi" },
+          resolved: dummyResolved,
+          forward: {
+            forwards: () => true,
+            upstreamUrl: () => "https://api.anthropic.com/v1/responses",
+            buildHeaders: () => ({}),
+          } as never,
+          callingKey: { id: bound.id, name: bound.name },
+          pool: {
+            ...boundPool,
+            // Even if `listed` were omitted, `poolId` alone must block `onlyAccount` fallback!
+            walkOptions: { probeStatedRest: false, poolId: "deleted-pool" },
+          },
+          abort,
+          out,
+          startedAt: Date.now(),
+          prompt: { messages: 1, chars: 2, images: 0, hash: "00" } as never,
+          onRecorded: () => {},
+        }),
+      ).rejects.toThrow("no account could be tried");
+      expect(fetchCalled).toBe(false);
+    } finally {
+      globalThis.fetch = prevFetch;
+      abort.dispose();
+    }
+  });
+
+  it("fails closed on every surface when a bound pool is deleted or disables chat", async () => {
+    seedDirectStore();
+    seedPools([DEFAULT_ANTHROPIC, DEFAULT_OPENAI], [POOL_ANTHROPIC]);
+    const bound = createApiKey({ name: "fold-deleted", poolId: "1p-only" }).record;
+
+    // 1. Delete the bound pool (Step 1 leaves api_keys.pool_id intact).
+    deleteAccountPool("1p-only");
+
+    // GET .../models on all three surfaces returns empty (never Default Pool).
+    const openAiModels = makeRes();
+    await handleProtocolProxyModelsRequest(openAiModels.res, { apiKey: { id: bound.id } });
+    expect(openAiModels.status()).toBe(200);
+    expect(openAiModels.json().data).toEqual([]);
+
+    const anthropicStrictModels = makeRes();
+    await handleProtocolProxyAnthropicModelsRequest(anthropicStrictModels.res, {
+      endpoint: STRICT_ANTHROPIC_ENDPOINT,
+      apiKey: { id: bound.id },
+    });
+    expect(anthropicStrictModels.status()).toBe(200);
+    expect(anthropicStrictModels.json().data).toEqual([]);
+
+    const anthropicAnyModels = makeRes();
+    await handleProtocolProxyAnthropicModelsRequest(anthropicAnyModels.res, {
+      endpoint: TRANSLATING_ANTHROPIC_ENDPOINT,
+      apiKey: { id: bound.id },
+    });
+    expect(anthropicAnyModels.status()).toBe(200);
+    expect(anthropicAnyModels.json().data).toEqual([]);
+
+    // POST inference on all four routes fails closed with 503 (never Default Pool).
+    const chatRes = makeRes();
+    await handleProtocolProxyChatRequest(
+      makeReq("POST", "/proxy/openai/v1/chat/completions", {
+        model: `anthropic/${HAIKU_ID}`,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      chatRes.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(chatRes.status()).toBe(503);
+    expect((chatRes.json().error as { type: string }).type).toBe("overloaded_error");
+
+    const responsesRes = makeRes();
+    await handleProtocolProxyResponsesRequest(
+      makeReq("POST", "/proxy/openai/v1/responses", {
+        model: `anthropic/${HAIKU_ID}`,
+        input: "hi",
+      }),
+      responsesRes.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(responsesRes.status()).toBe(503);
+
+    const anthropicAnyRes = makeRes();
+    await handleProtocolProxyAnthropicMessagesRequest(
+      makeReq("POST", "/proxy/anthropic-any/v1/messages", {
+        model: `anthropic/${HAIKU_ID}`,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      anthropicAnyRes.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(anthropicAnyRes.status()).toBe(503);
+
+    const strictRes = makeRes();
+    await handleProtocolProxyAnthropicForwardRequest(
+      makeReq("POST", "/proxy/anthropic/v1/messages", {
+        model: HAIKU_ID,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      strictRes.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(strictRes.status()).toBe(503);
+
+    // 2. Recreate the pool with chat disabled -> still fails closed on every surface.
+    seedPools([DEFAULT_ANTHROPIC], [POOL_ANTHROPIC], { chat: true });
+    const disabledModels = makeRes();
+    await handleProtocolProxyModelsRequest(disabledModels.res, { apiKey: { id: bound.id } });
+    expect(disabledModels.status()).toBe(200);
+    expect(disabledModels.json().data).toEqual([]);
+
+    const disabledChat = makeRes();
+    await handleProtocolProxyChatRequest(
+      makeReq("POST", "/proxy/openai/v1/chat/completions", {
+        model: `anthropic/${HAIKU_ID}`,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      disabledChat.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(disabledChat.status()).toBe(503);
+
+    // Direct listProtocolProxyModels with UNREADABLE_ACCOUNT_POOL_ID also fails closed with zero rows.
+    const unreadableList = await listProtocolProxyModels(undefined, {
+      harness: false,
+      poolId: UNREADABLE_ACCOUNT_POOL_ID,
+    });
+    expect(unreadableList).toEqual([]);
+  });
+
+  it("enforces allowedModels across model listings and returns 403 permission_error on disallowed models", async () => {
+    seedDirectStore();
+    seedPools([DEFAULT_ANTHROPIC, DEFAULT_OPENAI], [POOL_ANTHROPIC]);
+
+    const restricted = createApiKey({
+      name: "haiku-only",
+      poolId: "1p-only",
+      allowedModels: [`anthropic/${HAIKU_ID}`],
+    }).record;
+
+    // 1. Model listings show ONLY the allowed model.
+    const openAiModels = makeRes();
+    await handleProtocolProxyModelsRequest(openAiModels.res, { apiKey: { id: restricted.id } });
+    expect(openAiModels.status()).toBe(200);
+    expect((openAiModels.json().data as Array<{ id: string }>).map((row) => row.id)).toEqual([`anthropic/${HAIKU_ID}`]);
+
+    const anthropicAnyModels = makeRes();
+    await handleProtocolProxyAnthropicModelsRequest(anthropicAnyModels.res, {
+      endpoint: TRANSLATING_ANTHROPIC_ENDPOINT,
+      apiKey: { id: restricted.id },
+    });
+    expect(anthropicAnyModels.status()).toBe(200);
+    expect((anthropicAnyModels.json().data as Array<{ id: string }>).map((row) => row.id)).toEqual([
+      `anthropic/${HAIKU_ID}`,
+    ]);
+
+    const strictModels = makeRes();
+    await handleProtocolProxyAnthropicModelsRequest(strictModels.res, {
+      endpoint: STRICT_ANTHROPIC_ENDPOINT,
+      apiKey: { id: restricted.id },
+    });
+    expect(strictModels.status()).toBe(200);
+    expect((strictModels.json().data as Array<{ id: string }>).map((row) => row.id)).toEqual([HAIKU_ID]);
+
+    // 2. Allowed model resolves cleanly on strict Anthropic (bare and qualified).
+    const allowedBare = await resolveStrictAnthropicModel({
+      requested: HAIKU_ID,
+      poolId: "1p-only",
+      allowedModels: new Set([`anthropic/${HAIKU_ID}`]),
+    });
+    expect(allowedBare.resolved.id).toBe(`anthropic/${HAIKU_ID}`);
+    expect(allowedBare.resolved.profileId).toBe(POOL_ANTHROPIC);
+
+    // 3. Disallowed model returns 403 permission_error on ALL surfaces (qualified AND bare strict).
+    const chatRes = makeRes();
+    await handleProtocolProxyChatRequest(
+      makeReq("POST", "/proxy/openai/v1/chat/completions", {
+        model: `anthropic/${SONNET_ID}`,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      chatRes.res,
+      { apiKey: { id: restricted.id, name: restricted.name } },
+    );
+    expect(chatRes.status()).toBe(403);
+    expect((chatRes.json().error as { type: string }).type).toBe("permission_error");
+
+    const responsesRes = makeRes();
+    await handleProtocolProxyResponsesRequest(
+      makeReq("POST", "/proxy/openai/v1/responses", {
+        model: `anthropic/${SONNET_ID}`,
+        input: "hi",
+      }),
+      responsesRes.res,
+      { apiKey: { id: restricted.id, name: restricted.name } },
+    );
+    expect(responsesRes.status()).toBe(403);
+    expect((responsesRes.json().error as { type: string }).type).toBe("permission_error");
+
+    const anthropicAnyRes = makeRes();
+    await handleProtocolProxyAnthropicMessagesRequest(
+      makeReq("POST", "/proxy/anthropic-any/v1/messages", {
+        model: `anthropic/${SONNET_ID}`,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      anthropicAnyRes.res,
+      { apiKey: { id: restricted.id, name: restricted.name } },
+    );
+    expect(anthropicAnyRes.status()).toBe(403);
+    expect((anthropicAnyRes.json().error as { type: string }).type).toBe("permission_error");
+
+    const strictQualifiedRes = makeRes();
+    await handleProtocolProxyAnthropicForwardRequest(
+      makeReq("POST", "/proxy/anthropic/v1/messages", {
+        model: `anthropic/${SONNET_ID}`,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      strictQualifiedRes.res,
+      { apiKey: { id: restricted.id, name: restricted.name } },
+    );
+    expect(strictQualifiedRes.status()).toBe(403);
+    expect((strictQualifiedRes.json().error as { type: string }).type).toBe("permission_error");
+
+    const strictBareRes = makeRes();
+    await handleProtocolProxyAnthropicForwardRequest(
+      makeReq("POST", "/proxy/anthropic/v1/messages", {
+        model: SONNET_ID,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      strictBareRes.res,
+      { apiKey: { id: restricted.id, name: restricted.name } },
+    );
+    expect(strictBareRes.status()).toBe(403);
+    expect((strictBareRes.json().error as { type: string }).type).toBe("permission_error");
+
+    // 4. Corrupt non-array allowed_models_json in SQLite fails closed (lists nothing, refuses even HAIKU_ID with 403).
+    const db = getPlayerOneDb();
+    db.prepare(`UPDATE api_keys SET allowed_models_json = '{"corrupt":true}' WHERE id = ?`).run(restricted.id);
+
+    const corruptModels = makeRes();
+    await handleProtocolProxyModelsRequest(corruptModels.res, { apiKey: { id: restricted.id } });
+    expect(corruptModels.status()).toBe(200);
+    expect(corruptModels.json().data).toEqual([]);
+
+    const corruptChat = makeRes();
+    await handleProtocolProxyChatRequest(
+      makeReq("POST", "/proxy/openai/v1/chat/completions", {
+        model: `anthropic/${HAIKU_ID}`,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      corruptChat.res,
+      { apiKey: { id: restricted.id, name: restricted.name } },
+    );
+    expect(corruptChat.status()).toBe(403);
+    expect((corruptChat.json().error as { type: string }).type).toBe("permission_error");
+  });
+});

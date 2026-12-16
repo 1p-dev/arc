@@ -96,7 +96,7 @@ async function edit(params: Record<string, unknown>, client = browserClient()) {
 }
 
 async function call(
-  method: "chat.queue.enqueue" | "chat.queue.edit",
+  method: "chat.queue.enqueue" | "chat.queue.edit" | "chat.queue.remove" | "chat.queue.clear" | "chat.queue.reorder",
   params: Record<string, unknown>,
   client = browserClient(),
 ) {
@@ -110,8 +110,8 @@ async function call(
     respond,
     context: { chatAbortControllers: new Map(), dedupe: new Map() } as never,
   });
-  const [ok, , error] = respond.mock.calls[0] ?? [];
-  return { ok: ok as boolean, error };
+  const [ok, payload, error] = respond.mock.calls[0] ?? [];
+  return { ok: ok as boolean, payload: payload as Record<string, unknown> | undefined, error };
 }
 
 function storedPayload(idempotencyKey: string): StoredSessionInputPayload {
@@ -443,5 +443,191 @@ describe("chat.queue.edit: only the operator, or the kind of connection that que
     expect(storedPayload("op-voice").steerProvenance).toEqual(OPERATOR_STEER_PROVENANCE);
     expect((await edit({ idempotencyKey: "op-voice", text: "a note on it" }, otherTabClient())).ok).toBe(true);
     expect(storedPayload("op-voice").steerProvenance).toEqual(OPERATOR_STEER_PROVENANCE);
+  });
+});
+
+/** The operator's phone on a platform sign-in: it holds the admin scope, but is runtime-internal, so outside the owner arm. */
+function phoneClient() {
+  return browserClient([READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE], { platformToken: { subject: "phone-1" } });
+}
+
+function writerClient() {
+  return browserClient([READ_SCOPE, WRITE_SCOPE]);
+}
+
+function queuedKeys(): string[] {
+  const rows = mocks
+    .db!.prepare(
+      `SELECT idempotency_key FROM session_input_queue WHERE composer_item = 1
+        ORDER BY COALESCE(order_key, rowid) ASC, rowid ASC`,
+    )
+    .all() as Array<{ idempotency_key: string }>;
+  return rows.map((row) => row.idempotency_key);
+}
+
+async function queueSettings(idempotencyKey: string, patch: Record<string, unknown>, client = browserClient()) {
+  return call("chat.queue.enqueue", { kind: "session-settings", idempotencyKey, patch }, client);
+}
+
+describe("chat.queue.remove, clear and reorder: only the operator, or the kind of connection that queued it", () => {
+  beforeEach(() => {
+    mocks.db = new DatabaseSync(":memory:");
+    migratePlayerOneDb(mocks.db);
+    mocks.hostedChat = false;
+    const service = createSessionInputDeliveryService({
+      store: createSessionInputQueueStore(mocks.db),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      hasPersisted: () => false,
+      trySteer: () => false,
+      runTurn: async () => {},
+      appendFailureNotice: async () => {},
+    });
+    const adapter = {
+      enqueueComposerMessage: (p) => service.enqueueComposerMessage(p),
+      upsertComposerSessionSettings: (p) => service.upsertComposerSessionSettings(p),
+      getComposerQueueSnapshot: (key) => service.getComposerQueueSnapshot(key),
+      removeComposerItem: async (p) => service.removeComposerItem(p),
+      clearComposerQueue: (p) => service.clearComposerQueue(p),
+      reorderComposerQueue: (p) => service.reorderComposerQueue(p),
+    } as Partial<GatewayComposerQueueService> as GatewayComposerQueueService;
+    setGatewayComposerQueueService(adapter);
+  });
+
+  afterEach(() => {
+    clearGatewayComposerQueueService();
+    mocks.db?.close();
+    mocks.db = null;
+  });
+
+  const refusedRemovers: Array<[string, () => ReturnType<typeof browserClient>]> = [
+    ["a write-only connection", writerClient],
+    ["an app that is not the owner", () => browserClient(undefined, { app: OUTSIDE_APP })],
+    ["the operator's phone on a platform-token sign-in", phoneClient],
+  ];
+  for (const [name, remover] of refusedRemovers) {
+    it(`${name} removing the operator's queued message is refused, and the row stays`, async () => {
+      expect((await enqueue({ idempotencyKey: "op-row", text: "mine" })).ok).toBe(true);
+      const result = await call("chat.queue.remove", { idempotencyKey: "op-row" }, remover());
+      expect(result.ok).toBe(false);
+      expect(refusalReason(result.error)).toBe("not_author");
+      expect(queuedKeys()).toEqual(["op-row"]);
+    });
+  }
+
+  for (const [name, remover] of [
+    ["the operator's other tab", otherTabClient],
+    ["the operator's own app", () => browserClient(undefined, { app: OWNER_APP })],
+  ] as Array<[string, () => ReturnType<typeof browserClient>]>) {
+    it(`${name} removes the operator's queued message`, async () => {
+      expect((await enqueue({ idempotencyKey: "op-row", text: "mine" })).ok).toBe(true);
+      const result = await call("chat.queue.remove", { idempotencyKey: "op-row" }, remover());
+      expect(result.ok).toBe(true);
+      expect(result.payload?.cancelled).toBe(true);
+      expect(queuedKeys()).toEqual([]);
+    });
+  }
+
+  it("an app removes its own queued message", async () => {
+    const app = browserClient(undefined, { app: OUTSIDE_APP });
+    expect((await enqueue({ idempotencyKey: "app-row", text: "from the app" }, app)).ok).toBe(true);
+    expect((await call("chat.queue.remove", { idempotencyKey: "app-row" }, app)).payload?.cancelled).toBe(true);
+  });
+
+  it("a settings row records who queued it: the owner arm's, or the phone's", async () => {
+    expect((await queueSettings("set-op", { thinkingLevel: "high" })).ok).toBe(true);
+    expect(storedPayload("set-op").settingsAuthor).toEqual({ ownerAuthority: true });
+    expect((await enqueue({ idempotencyKey: "between", text: "x" })).ok).toBe(true);
+    expect((await queueSettings("set-phone", { thinkingLevel: "low" }, phoneClient())).ok).toBe(true);
+    expect(storedPayload("set-phone").settingsAuthor).toEqual({ ownerAuthority: false });
+  });
+
+  it("the operator's queued settings change: the phone and a write-only connection may not remove it; an owner app may", async () => {
+    expect((await queueSettings("set-op", { thinkingLevel: "high" })).ok).toBe(true);
+    for (const remover of [phoneClient(), writerClient()]) {
+      const result = await call("chat.queue.remove", { idempotencyKey: "set-op" }, remover);
+      expect(refusalReason(result.error)).toBe("not_author");
+    }
+    expect(queuedKeys()).toEqual(["set-op"]);
+    const ownerApp = browserClient(undefined, { app: OWNER_APP });
+    expect((await call("chat.queue.remove", { idempotencyKey: "set-op" }, ownerApp)).payload?.cancelled).toBe(true);
+  });
+
+  it("the phone removes a settings change it queued itself", async () => {
+    expect((await queueSettings("set-phone", { thinkingLevel: "low" }, phoneClient())).ok).toBe(true);
+    const result = await call("chat.queue.remove", { idempotencyKey: "set-phone" }, phoneClient());
+    expect(result.payload?.cancelled).toBe(true);
+  });
+
+  it("a settings row queued before authors were recorded: only the owner arm and owner apps remove it", async () => {
+    expect((await queueSettings("set-old", { thinkingLevel: "high" })).ok).toBe(true);
+    const legacy = storedPayload("set-old");
+    delete legacy.settingsAuthor;
+    mocks
+      .db!.prepare("UPDATE session_input_queue SET payload_json = ? WHERE idempotency_key = ?")
+      .run(JSON.stringify(legacy), "set-old");
+    for (const remover of [phoneClient(), writerClient()]) {
+      expect(refusalReason((await call("chat.queue.remove", { idempotencyKey: "set-old" }, remover)).error)).toBe(
+        "not_author",
+      );
+    }
+    expect((await call("chat.queue.remove", { idempotencyKey: "set-old" }, otherTabClient())).payload?.cancelled).toBe(
+      true,
+    );
+  });
+
+  it("the phone's settings change never merges into the operator's queued one, nor empties it", async () => {
+    expect((await queueSettings("set-op", { thinkingLevel: "high" })).ok).toBe(true);
+    // A patch that would empty the operator's row if merged into it: nothing to queue on its own, the row untouched.
+    await call(
+      "chat.queue.enqueue",
+      { kind: "session-settings", idempotencyKey: "set-phone", patch: {}, unsetFields: ["thinkingLevel"] },
+      phoneClient(),
+    );
+    expect(queuedKeys()).toEqual(["set-op"]);
+    // A patch that would merge into it is the phone's own row.
+    expect((await queueSettings("set-phone-2", { thinkingLevel: "low" }, phoneClient())).ok).toBe(true);
+    expect(queuedKeys()).toEqual(["set-op", "set-phone-2"]);
+    const opPatch = mocks
+      .db!.prepare("SELECT patch_json FROM session_input_queue WHERE idempotency_key = ?")
+      .get("set-op") as { patch_json: string };
+    expect(JSON.parse(opPatch.patch_json)).toEqual({ thinkingLevel: "high" });
+    expect(storedPayload("set-op").settingsAuthor).toEqual({ ownerAuthority: true });
+  });
+
+  it("a write-only connection's clear removes only its own rows, and says how many it left", async () => {
+    expect((await enqueue({ idempotencyKey: "op-row", text: "mine" })).ok).toBe(true);
+    expect((await enqueue({ idempotencyKey: "w-row", text: "theirs" }, writerClient())).ok).toBe(true);
+    const result = await call("chat.queue.clear", {}, writerClient());
+    expect(result.ok).toBe(true);
+    expect(result.payload?.removedCount).toBe(1);
+    expect(result.payload?.keptNotAuthorCount).toBe(1);
+    expect(queuedKeys()).toEqual(["op-row"]);
+  });
+
+  it("the operator's clear removes every waiting message", async () => {
+    expect((await enqueue({ idempotencyKey: "op-row", text: "mine" })).ok).toBe(true);
+    expect((await enqueue({ idempotencyKey: "w-row", text: "theirs" }, writerClient())).ok).toBe(true);
+    const result = await call("chat.queue.clear", {}, otherTabClient());
+    expect(result.payload?.removedCount).toBe(2);
+    expect(result.payload?.keptNotAuthorCount).toBe(0);
+    expect(queuedKeys()).toEqual([]);
+  });
+
+  it("a write-only connection's reorder never moves its rows past the operator's, which stays where it was", async () => {
+    expect((await enqueue({ idempotencyKey: "w-1", text: "one" }, writerClient())).ok).toBe(true);
+    expect((await enqueue({ idempotencyKey: "op-row", text: "mine" })).ok).toBe(true);
+    expect((await enqueue({ idempotencyKey: "w-2", text: "two" }, writerClient())).ok).toBe(true);
+    expect((await enqueue({ idempotencyKey: "w-3", text: "three" }, writerClient())).ok).toBe(true);
+    const result = await call("chat.queue.reorder", { orderedIds: ["w-3", "w-2", "w-1", "op-row"] }, writerClient());
+    expect(result.ok).toBe(true);
+    // Its own rows reorder within their stretch; the operator's row is a barrier none of them crosses.
+    expect(queuedKeys()).toEqual(["w-1", "op-row", "w-3", "w-2"]);
+  });
+
+  it("the operator's reorder moves any row", async () => {
+    expect((await enqueue({ idempotencyKey: "w-1", text: "one" }, writerClient())).ok).toBe(true);
+    expect((await enqueue({ idempotencyKey: "op-row", text: "mine" })).ok).toBe(true);
+    await call("chat.queue.reorder", { orderedIds: ["op-row", "w-1"] }, otherTabClient());
+    expect(queuedKeys()).toEqual(["op-row", "w-1"]);
   });
 });

@@ -296,7 +296,7 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/gateway/harness-pool/list.ts": { mentions: 1, does: "a machine-signed-in harness lists only these" },
   "src/gateway/harness-pool/machine-sessions.ts": { mentions: 2, does: "the computers on the harness page" },
   "src/gateway/harness-pool/pool-binding.ts": { mentions: 1, does: "filtered out" },
-  "src/gateway/harness-pool/pool.ts": { mentions: 1, does: "skipped" },
+  "src/gateway/harness-pool/pool.ts": { mentions: 2, does: "skipped" },
   "src/gateway/harness-pool/view-list.ts": { mentions: 3, does: "not addable; its list row's state" },
   "src/gateway/harness-pool/view.ts": { mentions: 2, does: "served only by these; skipped" },
   "src/gateway/server-methods/cooldowns.ts": { mentions: 1, does: "left out of a provider-wide clear" },
