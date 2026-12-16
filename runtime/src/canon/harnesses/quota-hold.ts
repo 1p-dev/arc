@@ -5,7 +5,7 @@
  */
 
 /** Default hold threshold (% remaining on either 5h or weekly bucket of the start's model group). */
-export const DEFAULT_MACHINE_QUOTA_HOLD_PERCENT = 10;
+export const DEFAULT_MACHINE_QUOTA_HOLD_PERCENT = 3;
 /** Upper bound on operator-configured hold percentage (0 disables the hold). */
 export const MAX_MACHINE_QUOTA_HOLD_PERCENT = 50;
 

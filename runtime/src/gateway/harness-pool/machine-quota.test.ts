@@ -151,7 +151,7 @@ describe("machine quota start-hold evaluation (T-1214)", () => {
       nodeId: "node-wsl",
       computerName: "studio-wsl",
       pinnedModel: "antigravity/gemini-4-neon",
-      thresholdPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+      thresholdPercent: 10,
       now: NOW,
       selectGroup: agyQuotaGroupForModel,
     });
@@ -176,6 +176,20 @@ describe("machine quota start-hold evaluation (T-1214)", () => {
       selectGroup: agyQuotaGroupForModel,
     });
     expect(claudeHold.held).toBe(false);
+
+    // The product default is 3% left: the same 8% Gemini group starts.
+    expect(DEFAULT_MACHINE_QUOTA_HOLD_PERCENT).toBe(3);
+    const atDefault = evaluateMachineQuotaStartHold({
+      harness: "antigravity",
+      displayName: "Antigravity CLI",
+      nodeId: "node-wsl",
+      computerName: "studio-wsl",
+      pinnedModel: "antigravity/gemini-4-neon",
+      thresholdPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+      now: NOW,
+      selectGroup: agyQuotaGroupForModel,
+    });
+    expect(atDefault.held).toBe(false);
   });
 
   it("fails open when threshold is 0 (operator override), when reading is stale (>15m), past reset, or not_reported", () => {

@@ -320,7 +320,7 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
 
     expect(view.transportMode).toBe("machine-signed-in");
     expect(view.defaultMachineId).toBe("node-pc");
-    expect(view.quotaHold).toEqual({ thresholdPercent: 10 });
+    expect(view.quotaHold).toEqual({ thresholdPercent: 3 });
     expect(view.machines).toEqual([
       {
         nodeId: "node-pc",

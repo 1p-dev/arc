@@ -222,7 +222,7 @@ describe("the harness-binding card (confirmable agent path)", () => {
       throw new Error(reset.reason);
     }
     expect(reset.change).toMatchObject({ quotaHoldPercent: null });
-    expect(describePermissionRequest(who, reset.change)).toContain("back on the default, 10% left");
+    expect(describePermissionRequest(who, reset.change)).toContain("back on the default, 3% left");
 
     for (const bad of [-1, 51, 12.5, "10", true]) {
       expect(
