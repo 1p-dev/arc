@@ -126,6 +126,7 @@ describe("job.run", () => {
 
     expect(ok).toBe(false);
     expect(payload.error).toBe("project_unavailable");
+    expect(payload.message).toBe("Couldn't read this job's project, so it didn't start. Try again in a moment.");
     expect(await listRuns("job-broken")).toEqual([]);
   });
 });
@@ -145,6 +146,18 @@ describe("job.runStart", () => {
     await seedPlannedRun("job-one-p", "run-1");
     const { payload } = await call("job.runStart", { jobId: "job-one-p", runId: "run-1" });
     expect(pools.accountsFor(payload.sessionKey as string, "coord")).toContain(DEFAULT_POOL_ACCOUNT);
+  });
+
+  it("refuses the start in plain words when the project cannot be read", async () => {
+    await seedJob("job-broken", pools.pooledProjectId);
+    await seedPlannedRun("job-broken", "run-1");
+    getPlayerOneDb().exec("DROP TABLE session_projects");
+
+    const { ok, payload } = await call("job.runStart", { jobId: "job-broken", runId: "run-1" });
+
+    expect(ok).toBe(false);
+    expect(payload.error).toBe("project_unavailable");
+    expect(payload.message).toBe("Couldn't read this job's project, so it didn't start. Try again in a moment.");
   });
 
   it("keeps a job in no project on Default", async () => {

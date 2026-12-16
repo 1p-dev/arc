@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProjectPoolFixture, LOCAL_POOL_ID } from "../../../test/helpers/project-pools.js";
 import { setSessionProjectId } from "../../projects/store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, writeAgentPool } from "./pools-store.js";
 import { resolveSessionPoolIdForSideRun } from "./session-side-run-pool.js";
 
 const pools = createProjectPoolFixture();
@@ -38,5 +39,20 @@ describe("resolveSessionPoolIdForSideRun", () => {
     setSessionProjectId("agent:main:chat", pools.pooledProjectId);
     const pinned = { readSessionPool: () => ({ poolId: "default", poolAssignedBy: "operator" as const }) };
     expect(resolveSessionPoolIdForSideRun({ sessionKey: "agent:main:chat", agentId: "main" }, pinned)).toBe("default");
+  });
+
+  it("keeps an agent's own pool over its chat's project pool", () => {
+    // An agent pinned to the Default Pool, working in a G1-project chat, still pays from Default.
+    writeAgentPool("pinned", DEFAULT_ACCOUNT_POOL_ID);
+    setSessionProjectId("agent:pinned:chat", pools.pooledProjectId);
+    expect(resolveSessionPoolIdForSideRun({ sessionKey: "agent:pinned:chat", agentId: "pinned" }, deps)).toBe(
+      DEFAULT_ACCOUNT_POOL_ID,
+    );
+    // And an agent pinned to G1, in a Player One chat, still pays from G1.
+    writeAgentPool("local", LOCAL_POOL_ID);
+    setSessionProjectId("agent:local:chat", pools.playerOneProjectId);
+    expect(resolveSessionPoolIdForSideRun({ sessionKey: "agent:local:chat", agentId: "local" }, deps)).toBe(
+      LOCAL_POOL_ID,
+    );
   });
 });

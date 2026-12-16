@@ -398,13 +398,13 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     // asks again, and the coordinator never starts on another pool's accounts.
     try {
       fileCoordinatorSessionInJobProject(job.id, targetSessionKey);
-    } catch (err: any) {
+    } catch (err: unknown) {
       log.warn(
         {
           evt: "resume-project-unavailable",
           job: job.id,
           session: targetSessionKey,
-          error: err?.message ?? String(err),
+          error: err instanceof Error ? err.message : String(err),
         },
         "the job's project could not be read; resume held rather than started on another pool",
       );

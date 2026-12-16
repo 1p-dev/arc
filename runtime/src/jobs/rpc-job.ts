@@ -153,6 +153,25 @@ export function operatorCallerLabel(client: GatewayClient | null | undefined): s
 
 const log = getTaggedLogger("job-rpc");
 
+/** What a person sees when a job start is refused because its project cannot be read: plain, with no internal ids. */
+const JOB_PROJECT_UNAVAILABLE_MESSAGE = "Couldn't read this job's project, so it didn't start. Try again in a moment.";
+
+/**
+ * Refuse a job start whose project cannot be read: the coordinator must not run on another project's accounts. The
+ * detail goes to the log, not the person.
+ */
+function refuseJobProjectUnavailable(
+  respond: (ok: boolean, payload: Record<string, unknown>) => void,
+  jobId: string,
+  error: unknown,
+): void {
+  log.warn(
+    { evt: "job-start-project-unavailable", job: jobId, error: error instanceof Error ? error.message : String(error) },
+    "the job's project could not be read; start refused rather than run on another pool",
+  );
+  respond(false, { error: "project_unavailable", message: JOB_PROJECT_UNAVAILABLE_MESSAGE });
+}
+
 export function registerJobRpcs(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
     const jobs = await listJobs();
@@ -609,11 +628,8 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     // pays from that project's pool. A project that cannot be read refuses the start rather than paying elsewhere.
     try {
       fileCoordinatorSessionInJobProject(jobId, sessionKey);
-    } catch (error) {
-      respond(false, {
-        error: "project_unavailable",
-        message: `Run ${runId} not started: the job's project could not be read (${error instanceof Error ? error.message : String(error)}).`,
-      });
+    } catch (error: unknown) {
+      refuseJobProjectUnavailable(respond, jobId, error);
       return;
     }
     await updateRun(run.id, { status: "active", coordinatorSessionKey: sessionKey });
@@ -1064,11 +1080,8 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     let started: { run: Run; sessionKey: string };
     try {
       started = await startRunUnderLock();
-    } catch (error) {
-      respond(false, {
-        error: "project_unavailable",
-        message: `The job's project could not be read, so no run was started (${error instanceof Error ? error.message : String(error)}).`,
-      });
+    } catch (error: unknown) {
+      refuseJobProjectUnavailable(respond, jobId, error);
       return;
     }
     const { run, sessionKey } = started;
