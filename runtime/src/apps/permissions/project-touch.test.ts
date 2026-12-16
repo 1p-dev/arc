@@ -200,6 +200,7 @@ describe("the reads that cover every project", () => {
       [
         "job.list",
         "journal.query",
+        "operator.inboxList",
         "project.get",
         "project.links.list",
         "project.members.list",
