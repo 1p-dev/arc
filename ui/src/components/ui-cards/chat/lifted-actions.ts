@@ -8,7 +8,7 @@
  */
 import { createContext } from "react";
 import type { CardRecord } from "@/components/ui-cards/host/cardRecord";
-import type { InboxEntryOption, InboxOptionFromCard } from "../../../../../runtime/src/channels/operator/inbox-conversation-contract";
+import type { InboxEntryOption, InboxOptionFromCard } from "@/gateway/inbox-conversation-wire";
 
 /** Lifted actions by card: `uiId` to the action names its body card no longer shows. Empty in a chat. */
 export const HiddenCardActionsContext = createContext<Readonly<Record<string, readonly string[]>>>({});

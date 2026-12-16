@@ -3,7 +3,7 @@ import { useGateway } from "./hooks";
 import type {
   OperatorInboxThreadResult,
   OperatorReplyAttachmentRef,
-} from "../../../runtime/src/channels/operator/inbox-conversation-contract";
+} from "./inbox-conversation-wire";
 
 /**
  * The Inbox page's gateway calls: the same `operator.*` methods Live arc's Inbox tab makes today

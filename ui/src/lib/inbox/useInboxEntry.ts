@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { useInboxApi, type InboxApi } from "@/gateway/inboxApi";
-import type { OperatorInboxThreadResult } from "../../../../runtime/src/channels/operator/inbox-conversation-contract";
+import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
 import { INBOX_REREAD_DELAY_MS } from "./useInboxList";
 
 export type InboxEntrySources = {
