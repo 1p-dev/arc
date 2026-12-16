@@ -10,6 +10,7 @@ import {
   itemFromMail,
   itemFromReplyAlert,
   splitSections,
+  updateWord,
   vaultRequestIdOf,
 } from "./inbox-items";
 
@@ -103,5 +104,29 @@ describe("Inbox rows", () => {
     expect(entryAction(req("p1", { action: { kind: "open_path", path: "/admin", label: "Open" } }))?.kind).toBe("open_path");
     expect(entryAction(req("p2", { action: { kind: "open_path", path: "//evil", label: "Open" } }))).toBeNull();
     expect(entryAction(req("p3"))).toBeNull();
+  });
+
+  it("says what an update is from the entry's own kind and source, never just Info", () => {
+    expect(updateWord({ tags: ["kind:reply"] })).toBe("Reply");
+    expect(updateWord({ tags: ["kind:notice"], source: { kind: "job" } })).toBe("Job");
+    expect(updateWord({ tags: ["kind:info"], source: { kind: "flow" } })).toBe("Flow");
+    expect(updateWord({ tags: ["kind:info"], source: { kind: "agent" }, urgency: "urgent" })).toBe("Alert");
+    expect(updateWord({ tags: ["kind:notice"], source: { kind: "agent" } })).toBe("Notice");
+    expect(updateWord({ tags: ["kind:info"], source: { kind: "agent" } })).toBe("Update");
+    const info = itemFromEntry(waitingRowOf(req("i2", { inboxKind: "info", expectReply: false, tags: ["kind:info"] }), NOW), NOW);
+    expect(info.kindWord).toBe("Update");
+  });
+
+  it("names one agent one way on every kind of row, from the app's own agents", () => {
+    const avatarOf = (id: string | null | undefined) => (id ? { id, name: id === "lumi" ? "Lumi Bright" : undefined } : undefined);
+    const entry = itemFromEntry(waitingRowOf(req("q9"), NOW), NOW, avatarOf);
+    expect(entry.from).toBe("Lumi Bright");
+    expect(entry.avatar).toMatchObject({ id: "lumi" });
+  });
+
+  it("names a job row for its job, in its project", () => {
+    const mail: MailboxAlert = { id: "m9", jobId: "job-9", fromAgentId: "moss", subject: "Three tenants are ready", bodyPreview: "", sentAt: new Date(NOW).toISOString(), readBy: [], inputNeeded: true };
+    expect(itemFromMail(mail, names, NOW, { jobTitle: "Weekly tenant roll", projectName: "Ops" })).toMatchObject({ from: "Weekly tenant roll", project: "Ops", kind: "job" });
+    expect(itemFromMail(mail, names, NOW).from).toBe("Moss");
   });
 });

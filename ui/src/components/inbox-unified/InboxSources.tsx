@@ -104,7 +104,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const navigateInProject = useProjectAwareNavigate();
-  const { enabled: projectsEnabled, ready: projectScopeReady, allProjects, scopeProjectId, lastProjectId } = useProject();
+  const { enabled: projectsEnabled, ready: projectScopeReady, allProjects, scopeProjectId, lastProjectId, projects } = useProject();
   const panel = useInboxPanelState();
   const onInboxPage = location.pathname === "/inbox" || location.pathname.startsWith("/inbox/");
   const looking = panel.open || onInboxPage;
@@ -130,14 +130,44 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   const { requests: shareJoinRequests } = useShareJoinRequests();
   const refreshShares = useRefreshShares(null);
   const { data: agentsState } = useAgentsMonitor();
+  // One name per agent everywhere in the Inbox: the agent's own name from the agents list, else the name the runtime
+  // put on its inbox entries (`source.agentName`), else its id.
+  const entryNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const row of [...list.waitingRows, ...list.othersRows, ...list.historyRows]) {
+      const source = (row.raw?.source ?? null) as { agentId?: unknown; agentName?: unknown } | null;
+      if (typeof source?.agentId === "string" && typeof source.agentName === "string" && source.agentName.trim()) {
+        names.set(source.agentId, source.agentName.trim());
+      }
+    }
+    return names;
+  }, [list.historyRows, list.othersRows, list.waitingRows]);
   const agentNameOf = useCallback(
     (agentId: string | null | undefined): string | undefined => {
       if (!agentId) return undefined;
-      const agent = agentsState?.agents.find((entry) => entry.id === agentId);
-      return agent?.name || agentId;
+      const own = agentsState?.agents.find((entry) => entry.id === agentId)?.name;
+      return (own && own !== agentId ? own : undefined) ?? entryNames.get(agentId) ?? own ?? agentId;
     },
-    [agentsState],
+    [agentsState, entryNames],
   );
+  // The sender as the app draws them everywhere: the agent's own entry (picture, name) when the agents list has it.
+  const avatarOf = useCallback(
+    (agentId: string | null | undefined) => {
+      if (!agentId) return undefined;
+      const agent = agentsState?.agents.find((entry) => entry.id === agentId);
+      return { id: agentId, name: agentNameOf(agentId), identity: agent?.identity ?? null };
+    },
+    [agentNameOf, agentsState],
+  );
+  const projectNameOf = useCallback(
+    (projectId: string | null | undefined): string | undefined =>
+      projectId ? (projects ?? []).find((project) => project.id === projectId)?.name : undefined,
+    [projects],
+  );
+
+  // A job's own title, for its mail rows (read once per job).
+  const [jobTitles, setJobTitles] = useState<Record<string, string>>({});
+  const asked = useRef<Set<string>>(new Set());
 
   // --- Routed reply alerts: chat pointers, never stored; opening the chat clears its alert ---
   const [replyAlerts, setReplyAlerts] = useState<ReplyAlert[]>([]);
@@ -184,23 +214,40 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
 
   // --- Rows ---
   const now = list.now;
-  const dismissedMail = useRef<Set<string>>(new Set());
+  // Mail leaves the list once opened (it is marked read), at once, before the mailbox is read again.
+  const [openedMail, setOpenedMail] = useState<ReadonlySet<string>>(() => new Set());
   const unreadMail = useMemo(
-    () => messages.filter((m) => m.readBy.length === 0 && !dismissedMail.current.has(m.id)),
-    [messages],
+    () => messages.filter((m) => m.readBy.length === 0 && !openedMail.has(m.id)),
+    [messages, openedMail],
   );
   const inboxItems = useMemo(() => {
     const items: InboxListItem[] = [];
-    for (const row of list.waitingRows) items.push(itemFromEntry(row, now));
-    for (const approval of approvals.overdue) items.push(itemFromApproval(approval, false, agentNameOf, now));
-    for (const approval of approvals.expired ?? []) items.push(itemFromApproval(approval, true, agentNameOf, now));
+    for (const row of list.waitingRows) items.push(itemFromEntry(row, now, avatarOf));
+    for (const approval of approvals.overdue) items.push(itemFromApproval(approval, false, agentNameOf, now, avatarOf));
+    for (const approval of approvals.expired ?? []) items.push(itemFromApproval(approval, true, agentNameOf, now, avatarOf));
     for (const request of shareJoinRequests) items.push(itemFromShareRequest(request, now));
-    for (const message of unreadMail) items.push(itemFromMail(message, agentNameOf, now));
-    for (const alert of replyAlerts) items.push(itemFromReplyAlert(alert, agentNameOf, now));
+    for (const message of unreadMail) {
+      items.push(itemFromMail(message, agentNameOf, now, { jobTitle: jobTitles[message.jobId], projectName: projectNameOf(message.projectId) }));
+    }
+    for (const alert of replyAlerts) items.push(itemFromReplyAlert(alert, agentNameOf, now, avatarOf));
     return splitSections(items);
-  }, [agentNameOf, approvals.expired, approvals.overdue, list.waitingRows, now, replyAlerts, shareJoinRequests, unreadMail]);
-  const historyItems = useMemo(() => list.historyRows.map((row) => itemFromHistory(row, now)), [list.historyRows, now]);
-  const othersItems = useMemo(() => list.othersRows.map((row) => itemFromEntry(row, now)), [list.othersRows, now]);
+  }, [agentNameOf, approvals.expired, approvals.overdue, avatarOf, jobTitles, list.waitingRows, now, projectNameOf, replyAlerts, shareJoinRequests, unreadMail]);
+  useEffect(() => {
+    for (const message of unreadMail) {
+      const jobId = message.jobId;
+      if (!jobId || asked.current.has(jobId)) continue;
+      asked.current.add(jobId);
+      void api
+        .getJob(jobId)
+        .then((detail) => {
+          const title = detail?.job.title?.trim();
+          if (title) setJobTitles((current) => ({ ...current, [jobId]: title }));
+        })
+        .catch(() => {});
+    }
+  }, [api, unreadMail]);
+  const historyItems = useMemo(() => list.historyRows.map((row) => itemFromHistory(row, now, avatarOf)), [avatarOf, list.historyRows, now]);
+  const othersItems = useMemo(() => list.othersRows.map((row) => itemFromEntry(row, now, avatarOf)), [avatarOf, list.othersRows, now]);
 
   // The count: Needs you only. Unknown (blank) only while nothing has been read and the read failed or is pending.
   const entriesKnown = list.loaded;
@@ -294,7 +341,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
       if (openingMailId) return;
       setOpeningMailId(msg.id);
       try {
-        dismissedMail.current.add(msg.id);
+        setOpenedMail((current) => new Set(current).add(msg.id));
         await rawMarkRead([msg.id]).catch(() => {});
         const sessionKey = await resolveMailSessionKey(msg);
         closeInbox();

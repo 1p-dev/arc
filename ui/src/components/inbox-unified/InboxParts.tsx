@@ -27,8 +27,11 @@ import { Switch } from "@/components/ui/switch";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agoLabel } from "./inbox-ago";
 import type { ModeSwitchModel } from "./inbox-mode";
+
+export type InboxAvatar = { id?: string; name?: string; identity?: { avatarUrl?: string } | null; person?: boolean };
 
 export type InboxKind = "question" | "command" | "vault" | "share" | "takeon" | "job" | "finished" | "reply";
 
@@ -40,8 +43,10 @@ export type InboxItem = {
   kindWord?: string;
   /** Who asked or reported: an agent, or a person for a share request. */
   from: string;
-  /** A fill for the sender's initial, when there is one. */
+  /** A fill for the sender's initial, when there is one and no picture. */
   face?: string;
+  /** The sender as the app draws them: an agent's own picture or its generated face, or a person's. */
+  avatar?: InboxAvatar;
   project: string;
   /** The ask or what happened, in one line. */
   title: string;
@@ -71,6 +76,19 @@ function Face({ item }: { item: InboxItem }) {
       <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--tile-chip))] text-muted-foreground [corner-shape:round]">
         <Briefcase className="h-4 w-4" strokeWidth={1.75} />
       </span>
+    );
+  }
+  if (item.avatar) {
+    // The app's own face for the sender: an uploaded picture, else the face this instance generates, swapped in if the
+    // picture fails (lib/agentAvatar).
+    return (
+      <img
+        aria-hidden="true"
+        alt=""
+        src={getAgentAvatarUrl(item.avatar)}
+        onError={handleAvatarError(item.avatar)}
+        className="h-8 w-8 shrink-0 rounded-full bg-[hsl(var(--tile-chip))] object-cover [corner-shape:round]"
+      />
     );
   }
   return (
@@ -339,7 +357,8 @@ export function InboxControls({
           onCard
         />
       ) : null}
-      {mode && (mode.others.length > 0 || onOpenAlertSettings) ? (
+      {/* On the phone the strip's one overflow menu is the only one: no second ⋯ for modes. */}
+      {!compact && mode && (mode.others.length > 0 || onOpenAlertSettings) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" className={ROUND_BUTTON} aria-label="More modes">

@@ -64,7 +64,7 @@ const ROW_CLASS =
 /**
  * The bell's sheet on a phone (private-repo/1p/plans/mobile-shell/, section 04, "the bell"; Frank, 2026-11-15:
  * the status corner is the bell alone): the one sheet, holding the notifications as the desktop's panel does, then the
- * corner's readouts as rows, always in view at the sheet's foot. A readout with a panel of its own (provider status,
+ * corner's readouts as rows below the last notification, in the same scroll. A readout with a panel of its own (provider status,
  * resources) opens it in the sheet's place, with a way back; one with a page opens the page; notes opens its own
  * sheet in this one's place. A swipe down, a press outside, Escape and the phone's Back close it (`Drawer`).
  */
@@ -137,15 +137,18 @@ export function BellSheet({ open, onOpenChange, trigger, title, head, children, 
         ) : (
           <>
             <div className="shrink-0">{head}</div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+            {/* One scroll: the Inbox's rows first, then the corner's readouts below the last row. */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {children}
             {readouts.length > 0 ? (
-              <section data-bell-sheet-status className="shrink-0 border-t border-border pb-1">
+              <section data-bell-sheet-status className="border-t border-border pb-1">
                 <h3 className="px-4 pb-1 pt-2.5 text-xs font-semibold text-muted-foreground">Status</h3>
                 {readouts.map((readout) => (
                   <BellReadoutRow key={readout.key} readout={readout} onPress={() => press(readout)} />
                 ))}
               </section>
             ) : null}
+            </div>
           </>
         )}
       </DrawerContent>
