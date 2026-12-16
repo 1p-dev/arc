@@ -334,6 +334,7 @@ export async function browserScreenshotAction(
     fullPage?: boolean;
     ref?: string;
     element?: string;
+    frame?: string;
     type?: "png" | "jpeg";
     profile?: string;
   },
@@ -347,6 +348,7 @@ export async function browserScreenshotAction(
       fullPage: opts.fullPage,
       ref: opts.ref,
       element: opts.element,
+      frame: opts.frame,
       type: opts.type,
     }),
     timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,

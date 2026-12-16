@@ -13,14 +13,14 @@ import {
   renderAnthropicMessage,
   type AnthropicDroppedFeature,
 } from "./anthropic-wire.js";
-import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { apiKeyModelRefusal, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
-import { type ProtocolProxyEndpoint, surfaceServesModel } from "./protocol-proxy-endpoints.js";
+import { parseProtocolProxyModel, type ProtocolProxyEndpoint, surfaceServesModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
   announceDropped,
@@ -144,12 +144,23 @@ export async function handleProtocolProxyAnthropicModelsRequest(
   opts: { cfg?: PlayerOneConfig; endpoint: ProtocolProxyEndpoint; apiKey?: { id?: string } },
 ): Promise<void> {
   // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
-  const caller = resolveHarnessCaller(opts.apiKey?.id);
-  const models = await listProtocolProxyModels(
-    opts.cfg,
-    { harness: caller?.harness !== undefined, turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller) },
-    opts.endpoint.translate ? undefined : { api: "anthropic-messages" },
-  );
+  const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+  if (policy.unreadable) {
+    sendAnthropicError(res, 503, policy.inferenceBlockReason ?? "Bound account pool is temporarily unavailable.");
+    return;
+  }
+  const models = policy.emptyModelList
+    ? []
+    : await listProtocolProxyModels(
+        opts.cfg,
+        {
+          harness: policy.caller?.harness !== undefined,
+          turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, policy.caller),
+          ...(policy.poolId ? { poolId: policy.poolId } : {}),
+          ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
+        },
+        opts.endpoint.translate ? undefined : { api: "anthropic-messages" },
+      );
   const data = anthropicModelRows(models, opts.endpoint);
   sendJson(res, 200, {
     data,
@@ -249,13 +260,33 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     // its routing profile or one the endpoint does not serve is served as its session's model
     // (`harness-pool/model-id.ts`, `harness-pool/request-model.ts`). Claude Code on a model it does not describe still
     // names its own release's models now and then.
-    const caller = resolveHarnessCaller(opts.apiKey?.id);
+    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+    const caller = policy.caller;
+    if (policy.unreadable) {
+      throw new ProtocolRequestError(
+        503,
+        policy.inferenceBlockReason ?? "Bound account pool is temporarily unavailable.",
+      );
+    }
     const harness = {
       harness: caller?.harness !== undefined,
       turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+      ...(policy.poolId ? { poolId: policy.poolId } : {}),
+      ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
     };
     if (isObject(body) && typeof body.model === "string") {
-      body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
+      const qualifiedModel = qualifyHarnessModel(body.model, caller, opts.cfg);
+      body.model = qualifiedModel;
+      const parsedModel = parseProtocolProxyModel(qualifiedModel);
+      if (parsedModel) {
+        const refused = apiKeyModelRefusal(policy.allowedModels, `${parsedModel.provider}/${parsedModel.model}`);
+        if (refused) {
+          throw new ProtocolRequestError(403, refused);
+        }
+      }
+    }
+    if (policy.inferenceBlockReason) {
+      throw new ProtocolRequestError(503, policy.inferenceBlockReason);
     }
     resolved = await resolveHarnessRequestModel({
       request: body,

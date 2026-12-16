@@ -12,6 +12,8 @@
  * Pure: no React, no fetch, no side effects. Easy to unit-test and reuse.
  */
 
+import { safeAppPath } from "@/lib/safe-app-path";
+
 export type LLMErrorCategory =
   | { type: "rate_limit"; provider?: string; retryAfterMs?: number; raw: string }
   | { type: "overloaded"; provider?: string; raw: string }
@@ -74,10 +76,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/** A link the card may draw: an https page, or a path inside Arc. Anything else is dropped. */
+/** A link the card may draw: an https page, or a path inside Arc (as safeAppPath reads it). Anything else is dropped. */
 export function isSafeFailureLinkHref(href: string): boolean {
-  if (href.startsWith("/") && !href.startsWith("//")) {
-    return true;
+  if (href.startsWith("/")) {
+    return safeAppPath(href) !== null;
   }
   try {
     return new URL(href).protocol === "https:";
@@ -92,7 +94,7 @@ function parseFailureLinks(value: unknown[]): Array<{ label: string; href: strin
     typeof link.label === "string" &&
     typeof link.href === "string" &&
     isSafeFailureLinkHref(link.href)
-      ? [{ label: link.label, href: link.href }]
+      ? [{ label: link.label, href: link.href.startsWith("/") ? (safeAppPath(link.href) as string) : link.href }]
       : [],
   );
 }

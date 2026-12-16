@@ -21,6 +21,7 @@ import {
   LOCATE_MAX_STEPS,
   readExpectation,
   readLocateSteps,
+  takeSnapshot,
 } from "./browser-tool.locate.js";
 
 const SNAPSHOT = [
@@ -1358,5 +1359,21 @@ describe("a step the browser cut off (a password manager's frame took the tab)",
     const s = set({ error: handedBack });
     await runWith(TYPE_EMAIL);
     expect(s.acts).toEqual(["type e10"]);
+  });
+});
+
+describe("the snapshot a side call reads", () => {
+  it("is scoped to a selector and frame only when given them", async () => {
+    await takeSnapshot({ baseUrl: "http://browser", profile: "player-one", proxyRequest: null, targetId: "tab-1" });
+    await takeSnapshot({
+      baseUrl: "http://browser",
+      profile: "player-one",
+      proxyRequest: null,
+      selector: "#cart",
+      frame: "iframe#pay",
+    });
+    expect(snapshots[0]).not.toHaveProperty("selector");
+    expect(snapshots[0]).not.toHaveProperty("frame");
+    expect(snapshots[1]).toMatchObject({ format: "ai", refs: "aria", selector: "#cart", frame: "iframe#pay" });
   });
 });
