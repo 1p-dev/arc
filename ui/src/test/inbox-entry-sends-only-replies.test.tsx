@@ -2,7 +2,7 @@
 
 /**
  * The Inbox entry's trust gate: every send from an entry answers that entry through `operator.replyToRequest`, and
- * nothing reaches a chat (D-1216-inbox-uses-the-real-chat-composer; the entry mode of AgentRuntimeProvider).
+ * nothing reaches a chat (the entry mode of AgentRuntimeProvider).
  *
  * The real AgentRuntimeProvider and the real assistant-ui runtime are mounted twice: a chat that is current behind
  * the panel (session mode), and the entry over it (entry mode). Sends are driven through the same calls the real

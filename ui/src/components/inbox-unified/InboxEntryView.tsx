@@ -1,7 +1,7 @@
 /**
  * One Inbox entry, in the area under the Inbox's top bar (panel, page or phone sheet): the real Thread and the real
  * composer over the entry's own thread, with its header scrolled at the top, its body as the agent's opening message,
- * and the answer bar docked over the composer (D-1216-inbox-uses-the-real-chat-composer).
+ * and the answer bar docked over the composer: the chat's own components, never a copy.
  *
  * Every send from here answers this entry: the runtime's entry mode (AgentRuntimeProvider `inboxEntry`) routes the
  * composer, dictation, attachments, voice notes and card presses to `operator.replyToRequest` and nowhere else. An
