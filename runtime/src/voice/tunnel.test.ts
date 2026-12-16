@@ -417,6 +417,19 @@ describe("control requests", () => {
     expect(start).not.toHaveProperty("realtimeCues");
   });
 
+  it("takes neither startedByOrigin nor startedByOperatorId from the voice-bot", async () => {
+    sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
+    const { socket } = connected();
+    await control(socket, "control.start", {
+      sessionKey: "k",
+      startedByOrigin: "operator",
+      startedByOperatorId: "user-spoof",
+    });
+    const start = sessions.startVoiceSession.mock.calls.at(-1)?.[0];
+    expect(start).not.toHaveProperty("startedByOrigin");
+    expect(start).not.toHaveProperty("startedByOperatorId");
+  });
+
   it("arms no lease when the voice-bot cannot acknowledge one", async () => {
     sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
     const { socket } = connected([]);

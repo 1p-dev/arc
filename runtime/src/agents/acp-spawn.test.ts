@@ -260,11 +260,21 @@ describe("spawnAcpDirect", () => {
 
     const result = await spawnAcpDirect(createSpawnRequest(), createRequesterContext({ afterCreate }));
 
-    expect(result).toMatchObject({ status: "accepted", runId: "run-1", note: ACP_SPAWN_SESSION_ACCEPTED_NOTE });
+    expect(result).toMatchObject({
+      status: "accepted",
+      runId: "run-1",
+      note: ACP_SPAWN_SESSION_ACCEPTED_NOTE,
+    });
     expect(result.childSessionKey).toMatch(/^agent:codex:acp:/);
     const patchCalls = gatewayRequests().filter((request) => request.method === "sessions.patch");
-    expect(patchCalls[0]?.params).toMatchObject({ key: result.childSessionKey, spawnedBy: STARTER });
-    expect(patchCalls[1]?.params).toMatchObject({ key: STARTER, appendChildSessionKey: result.childSessionKey });
+    expect(patchCalls[0]?.params).toMatchObject({
+      key: result.childSessionKey,
+      spawnedBy: STARTER,
+    });
+    expect(patchCalls[1]?.params).toMatchObject({
+      key: STARTER,
+      appendChildSessionKey: result.childSessionKey,
+    });
     // The child must land in the spawner's Project -- otherwise project-scoped
     // surfaces (sidebar) file it under Default Project, away from its parent.
     expect(inheritSessionProjectIdSpy).toHaveBeenCalledTimes(1);
@@ -278,7 +288,11 @@ describe("spawnAcpDirect", () => {
       }),
     );
     expect(hoisted.resolveSessionTranscriptFileMock).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionId: "sess-123", storePath: "/tmp/codex-sessions.json", agentId: "codex" }),
+      expect.objectContaining({
+        sessionId: "sess-123",
+        storePath: "/tmp/codex-sessions.json",
+        agentId: "codex",
+      }),
     );
     // Its place is recorded once its row exists and before its first turn starts.
     expect(afterCreate).toHaveBeenCalledWith(result.childSessionKey);
@@ -306,7 +320,10 @@ describe("spawnAcpDirect", () => {
     const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
 
     const patchCalls = gatewayRequests().filter((request) => request.method === "sessions.patch");
-    expect(patchCalls[0]?.params).toMatchObject({ key: result.childSessionKey, spawnedBy: STARTER });
+    expect(patchCalls[0]?.params).toMatchObject({
+      key: result.childSessionKey,
+      spawnedBy: STARTER,
+    });
   });
 
   it("watches the run for its starter from before the dispatch, and again on the runId the runtime answers with", async () => {
@@ -333,7 +350,9 @@ describe("spawnAcpDirect", () => {
     expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ runId: "run-1" }),
     );
-    expect(hoisted.resolveAcpSpawnStreamLogPathMock).toHaveBeenCalledWith({ childSessionKey: result.childSessionKey });
+    expect(hoisted.resolveAcpSpawnStreamLogPathMock).toHaveBeenCalledWith({
+      childSessionKey: result.childSessionKey,
+    });
     expect(firstHandle.dispose).toHaveBeenCalledTimes(1);
     expect(secondHandle.dispose).not.toHaveBeenCalled();
   });
@@ -388,7 +407,10 @@ describe("spawnAcpDirect", () => {
     const operator = await spawnAcpDirect(
       createSpawnRequest({ task: "Build it" }),
       createRequesterContext({
-        operatorDeviceTurn: { sessionKey: STARTER, origin: { origin: "operator", passedOn: false } },
+        operatorDeviceTurn: {
+          sessionKey: STARTER,
+          origin: { origin: "operator", passedOn: false },
+        },
       }),
     );
     expect(operator.status).toBe("accepted");
@@ -398,7 +420,9 @@ describe("spawnAcpDirect", () => {
     hoisted.callGatewayMock.mockClear();
     const unknown = await spawnAcpDirect(
       createSpawnRequest({ task: "Build it" }),
-      createRequesterContext({ operatorDeviceTurn: { sessionKey: STARTER, runId: "run-nobody-holds" } }),
+      createRequesterContext({
+        operatorDeviceTurn: { sessionKey: STARTER, runId: "run-nobody-holds" },
+      }),
     );
     expect(unknown.status).toBe("accepted");
     expect(lineagePatch()?.messageOrigin).toBeUndefined();
@@ -421,14 +445,20 @@ describe("spawnAcpDirect", () => {
       }),
     );
     expect(result.status).toBe("accepted");
-    expect(lineagePatch()).toMatchObject({ messageOrigin: "operator", scheduledJobs: ["job-worker"] });
+    expect(lineagePatch()).toMatchObject({
+      messageOrigin: "operator",
+      scheduledJobs: ["job-worker"],
+    });
   });
 
   it("sends the first task as the starting session's, with the starting turn's origin, never as a person's", async () => {
     const result = await spawnAcpDirect(
       createSpawnRequest({ task: "Build it" }),
       createRequesterContext({
-        operatorDeviceTurn: { sessionKey: STARTER, origin: { origin: "operator", passedOn: false } },
+        operatorDeviceTurn: {
+          sessionKey: STARTER,
+          origin: { origin: "operator", passedOn: false },
+        },
       }),
     );
 
@@ -464,7 +494,10 @@ describe("spawnAcpDirect", () => {
       }),
     );
 
-    await setAgentHarness({ ...defaultAgentHarnessRow("codex", "codex"), model: "openai-codex/gpt-5.4" });
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("codex", "codex"),
+      model: "openai-codex/gpt-5.4",
+    });
     await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
     const defaultCall = hoisted.initializeSessionMock.mock.calls.at(-1)?.[0] as AcpInitializeSessionInput | undefined;
     expect(defaultCall).toMatchObject({ model: "openai-codex/gpt-5.4" });
@@ -503,7 +536,10 @@ describe("spawnAcpDirect", () => {
 
     const result = await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
 
-    expect(result).toMatchObject({ status: "forbidden", error: expect.stringContaining("acp.enabled=false") });
+    expect(result).toMatchObject({
+      status: "forbidden",
+      error: expect.stringContaining("acp.enabled=false"),
+    });
     expect(ensureAcpSpawnCwdSpy).not.toHaveBeenCalled();
     expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
     expect(hoisted.initializeSessionMock).not.toHaveBeenCalled();
@@ -532,7 +568,9 @@ describe("spawnAcpDirect", () => {
       },
     });
 
-    const result = await spawnAcpDirect(createSpawnRequest(), { agentSessionKey: "agent:main:subagent:parent" });
+    const result = await spawnAcpDirect(createSpawnRequest(), {
+      agentSessionKey: "agent:main:subagent:parent",
+    });
 
     expect(result.status).toBe("forbidden");
     expect(result.error).toBe(
@@ -548,7 +586,9 @@ describe("spawnAcpDirect", () => {
       agents: { list: [{ id: "main" }] },
     });
 
-    const result = await spawnAcpDirect(createSpawnRequest(), { agentSessionKey: "agent:scout:main" });
+    const result = await spawnAcpDirect(createSpawnRequest(), {
+      agentSessionKey: "agent:scout:main",
+    });
 
     expect(result).toMatchObject({
       status: "forbidden",
@@ -596,7 +636,10 @@ describe("spawnAcpDirect", () => {
 
     const result = await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
 
-    expect(result).toMatchObject({ status: "error", error: expect.stringContaining("so it was not started there") });
+    expect(result).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("so it was not started there"),
+    });
     const created = gatewayRequests().find(
       (request) => request.method === "sessions.patch" && typeof request.params?.spawnedBy === "string",
     );
@@ -613,7 +656,10 @@ describe("spawnAcpDirect", () => {
 
     const result = await spawnAcpDirect(createSpawnRequest(), createRequesterContext({ afterCreate }));
 
-    expect(result).toMatchObject({ status: "error", error: expect.stringContaining("could not be recorded") });
+    expect(result).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("could not be recorded"),
+    });
     const created = gatewayRequests().find(
       (request) => request.method === "sessions.patch" && typeof request.params?.spawnedBy === "string",
     );
@@ -757,7 +803,11 @@ describe("spawnAcpDirect", () => {
       expect(result.status).toBe("accepted");
       expect(result.childSessionKey).toMatch(/^agent:robin:acp:/);
       expect(hoisted.initializeSessionMock).toHaveBeenCalledWith(
-        expect.objectContaining({ sessionKey: result.childSessionKey, agent: "codex", cwd: harnessAgentHome("robin") }),
+        expect.objectContaining({
+          sessionKey: result.childSessionKey,
+          agent: "codex",
+          cwd: harnessAgentHome("robin"),
+        }),
       );
     });
 
@@ -789,10 +839,92 @@ describe("spawnAcpDirect", () => {
         { task: "Do the parser", agentId: "quill" },
         { agentSessionKey: "agent:main:main" },
       );
-      expect(notAllowed).toMatchObject({ status: "forbidden", error: expect.stringContaining('"claude"') });
+      expect(notAllowed).toMatchObject({
+        status: "forbidden",
+        error: expect.stringContaining('"claude"'),
+      });
       expect(ensureAcpSpawnCwdSpy).not.toHaveBeenCalled();
       expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
       expect(hoisted.initializeSessionMock).not.toHaveBeenCalled();
+    });
+
+    // T-1214: an explicit model pin on an own-sign-in harness (Antigravity CLI) checks live models at start,
+    // refusing and cleaning up if unservable; unpinned starts stay lazy.
+    it("refuses an unservable explicit pin on an own-sign-in harness at start and cleans up, while unpinned stays lazy", async () => {
+      replaceSpawnConfig({
+        acp: {
+          enabled: true,
+          backend: "arc",
+          allowedAgents: ["codex", "antigravity"],
+        },
+        session: {
+          mainKey: "main",
+          scope: "per-sender",
+        },
+      });
+      await setAgentHarness({
+        ...defaultAgentHarnessRow("agy-local", "antigravity"),
+        model: "antigravity/claude-opus-5-5",
+      });
+      const readLiveModels = vi.fn(async () => ({
+        availableModels: ["gemini-4-neon", "gemini-4-carbon"],
+        currentModel: "gemini-4-neon",
+      }));
+      const closeRuntime = vi.fn(async () => {});
+      hoisted.initializeSessionMock.mockImplementation(async (input: AcpInitializeSessionInput) => ({
+        runtime: {
+          ensureSession: vi.fn(),
+          runTurn: vi.fn(),
+          cancel: vi.fn(async () => {}),
+          close: closeRuntime,
+          readLiveModels,
+        },
+        handle: {
+          sessionKey: input.sessionKey,
+          backend: "arc",
+          runtimeSessionName: input.sessionKey,
+        },
+        meta: {
+          backend: "arc",
+          agent: input.agent,
+          runtimeSessionName: input.sessionKey,
+          mode: input.mode,
+          state: "idle",
+          lastActivityAt: Date.now(),
+          ...(input.model ? { runtimeOptions: { model: input.model } } : {}),
+          ...(input.pinModel && input.model ? { modelPinned: true as const } : {}),
+        },
+      }));
+
+      // Unpinned start (even with a row default model) stays lazy (no readLiveModels call, no pinModel).
+      const unpinned = await spawnAcpDirect(
+        { task: "Check repo", agentId: "agy-local" },
+        { agentSessionKey: "agent:main:main" },
+      );
+      expect(unpinned.status).toBe("accepted");
+      expect(readLiveModels).not.toHaveBeenCalled();
+      expect(hoisted.initializeSessionMock).toHaveBeenLastCalledWith(expect.not.objectContaining({ pinModel: true }));
+
+      // Explicit pin missing from live account models refuses cleanly at start (after one partial-list re-read)
+      // and cleans up the runtime + session without dispatching an agent turn.
+      hoisted.callGatewayMock.mockClear();
+      const refused = await spawnAcpDirect(
+        {
+          task: "Review PR",
+          agentId: "agy-local",
+          model: "antigravity/claude-opus-5-5",
+          effort: "high",
+        },
+        { agentSessionKey: "agent:main:main" },
+      );
+      expect(refused).toMatchObject({
+        status: "error",
+        error:
+          "Antigravity CLI's signed-in account does not offer antigravity/claude-opus-5-5 right now. Models offered now: antigravity/gemini-4-neon, antigravity/gemini-4-carbon.",
+      });
+      expect(readLiveModels).toHaveBeenCalledTimes(2);
+      expect(closeRuntime).toHaveBeenCalledTimes(1);
+      expect(gatewayRequests().some((request) => request.method === "agent")).toBe(false);
     });
   });
 });

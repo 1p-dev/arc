@@ -21,6 +21,8 @@ Start with `engram_status`. It is read-only and reports the coordinator pause re
 - `resource_pressure` and `low_capacity` are capacity gates. Preserve the work and let the platform retry when capacity returns.
 - `runtime_unavailable` points to the Engram runtime adapter rather than a Memory Space filing fault.
 - A Memory Space's `faultAt` and `faultReason` are diagnostic history. They do not by themselves mean that Memory Space was disabled.
+- A note refused for safety is set aside unindexed under `held-back/` and listed in `heldBackNotes` while sleep continues for the rest of the Space; the operator either rewrites it without the unsafe details and moves it back to the inbox, or moves it out of the index.
+- Once the cause of a permanent fault is fixed, triggering sleep (`memory_system_sleep_trigger` or **Re-enable & run** on the Dashboard card) turns sleep back on and queues the run in one step.
 
 Only the operator may clear a cooldown, resume a paused Memory Space or re-enable the global circuit, on the Engram page's **Settings** tab. Overview reports the cooldown but cannot lift it, so send the operator to Settings by name: pointing at the page alone leaves them hunting on the tab that shows the state. No agent tool may perform either action.
 

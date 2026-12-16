@@ -240,6 +240,23 @@ describe("the ranker's model", () => {
       model: "trial-free",
       step: "session",
     });
+    // Chat fallback enforces the same unattended/terms gate when no turn backs the call.
+    expect(deps.chooseChatFallback?.()).toBeNull();
+    expect(deps.noRankerReason?.()).toBe(
+      `the account this agent runs on (${TRIAL}) has terms that don't allow background use, so search ranking has no model. Add a routing rule for search ranking to choose one`,
+    );
+    const inTurnDeps = createRankedSearchDeps({
+      agentId: "main",
+      config: {} as PlayerOneConfig,
+      modelProvider: TRIAL,
+      modelId: "trial-free",
+    });
+    expect(inTurnDeps.chooseChatFallback?.()).toEqual({
+      kind: "chat",
+      provider: TRIAL,
+      model: "trial-free",
+      step: "session",
+    });
   });
 
   it("falls to the turn's own model when its provider has no fast pick", () => {
