@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { waitingRowOf, historyRowOf } from "@/lib/inbox/inbox-model";
+import type { PendingExecApproval } from "@/gateway/execApprovals";
+import type { MailboxAlert } from "@/gateway/jobsApi";
+import {
+  entryAction,
+  itemFromApproval,
+  itemFromEntry,
+  itemFromHistory,
+  itemFromMail,
+  itemFromReplyAlert,
+  splitSections,
+  vaultRequestIdOf,
+} from "./inbox-items";
+
+const NOW = Date.parse("2026-12-16T15:00:00Z");
+const MIN = 60_000;
+const names = (id: string | null | undefined) => (id ? id[0].toUpperCase() + id.slice(1) : undefined);
+
+function req(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    question: `Question ${id}?`,
+    status: "pending",
+    inboxKind: "question",
+    expectReply: true,
+    tags: ["kind:question"],
+    source: { kind: "agent", agentId: "lumi", sessionKey: "agent:lumi:main", agentName: "Lumi" },
+    createdAt: new Date(NOW - 4 * MIN).toISOString(),
+    updatedAt: new Date(NOW - 4 * MIN).toISOString(),
+    ...extra,
+  };
+}
+
+describe("Inbox rows", () => {
+  it("takes a Vault request's id only from its dedupe key, never from its text", () => {
+    expect(vaultRequestIdOf({ dedupeKey: "vault-access:req_123" })).toBe("req_123");
+    expect(vaultRequestIdOf({ dedupeKey: "share:abc", question: "vault-access:req_999" })).toBeNull();
+    expect(vaultRequestIdOf({ dedupeKey: "vault-access:" })).toBeNull();
+    expect(vaultRequestIdOf({ dedupeKey: "vault-access:a b/../c" })).toBeNull();
+    expect(vaultRequestIdOf(null)).toBeNull();
+  });
+
+  it("draws a pending question as a Needs-you row and a Vault request with its own word", () => {
+    const q = itemFromEntry(waitingRowOf(req("q1"), NOW), NOW);
+    expect(q).toMatchObject({ id: "entry:q1", kind: "question", kindWord: "Question", from: "Lumi", ago: 4 });
+    const v = itemFromEntry(waitingRowOf(req("v1", { dedupeKey: "vault-access:r1" }), NOW), NOW);
+    expect(v).toMatchObject({ kind: "vault", kindWord: "Vault" });
+    expect(splitSections([q, v]).needsYou.map((i) => i.id).sort()).toEqual(["entry:q1", "entry:v1"]);
+  });
+
+  it("puts information and unread notices in Updates, and asks to someone else nowhere in Needs you", () => {
+    const info = itemFromEntry(waitingRowOf(req("i1", { inboxKind: "info", expectReply: false }), NOW), NOW);
+    const notice = itemFromEntry(waitingRowOf(req("n1", { status: "answered", inboxKind: "notice", noticeUnread: 1 }), NOW), NOW);
+    const others = itemFromEntry(waitingRowOf(req("o1", { tags: ["recipient:other"] }), NOW, { forOthers: true }), NOW);
+    const { needsYou, updates } = splitSections([info, notice, others]);
+    expect(needsYou).toEqual([]);
+    expect(updates.map((i) => i.id).sort()).toEqual(["entry:i1", "entry:n1", "entry:o1"]);
+  });
+
+  it("mixes every kind by time, newest first, with expired approvals and good-news mail in Updates", () => {
+    const approval = (id: string, ageMin: number, takeOn = false): PendingExecApproval =>
+      ({
+        id,
+        request: { command: "pnpm install", agentId: "ada", ...(takeOn ? { openCommand: true } : {}) },
+        createdAtMs: NOW - ageMin * MIN,
+        expiresAtMs: NOW + 10 * MIN,
+      }) as PendingExecApproval;
+    const mail = (id: string, subject: string, ageMin: number, extra: Partial<MailboxAlert> = {}): MailboxAlert => ({
+      id,
+      jobId: "job-1",
+      fromAgentId: "moss",
+      subject,
+      bodyPreview: "",
+      sentAt: new Date(NOW - ageMin * MIN).toISOString(),
+      readBy: [],
+      ...extra,
+    });
+    const items = [
+      itemFromEntry(waitingRowOf(req("q1", { createdAt: new Date(NOW - 30 * MIN).toISOString(), updatedAt: new Date(NOW - 30 * MIN).toISOString() }), NOW), NOW),
+      itemFromApproval(approval("a1", 11), false, names, NOW),
+      itemFromApproval(approval("t1", 19, true), false, names, NOW),
+      itemFromApproval(approval("x1", 5), true, names, NOW),
+      itemFromMail(mail("m1", "Task failed: roll", 2, { alertKind: "task_failure" }), names, NOW),
+      itemFromMail(mail("m2", "Job complete", 1), names, NOW),
+      itemFromReplyAlert({ chatId: "agent:pip:main", agentId: "pip", ts: NOW - 3 * MIN }, names, NOW),
+    ];
+    const { needsYou, updates } = splitSections(items);
+    expect(needsYou.map((i) => i.id)).toEqual(["mail:m1", "approval:a1", "approval:t1", "entry:q1"]);
+    expect(needsYou.find((i) => i.id === "approval:t1")?.kind).toBe("takeon");
+    expect(updates.map((i) => i.id)).toEqual(["mail:m2", "reply:agent:pip:main", "approval:x1"]);
+    expect(updates.find((i) => i.id === "approval:x1")?.kindWord).toBe("Expired");
+  });
+
+  it("puts a History outcome in the kind's slot", () => {
+    const row = historyRowOf(req("h1", { status: "answered", answer: "Ship", answeredAt: new Date(NOW - MIN).toISOString() }), NOW);
+    const item = itemFromHistory(row, NOW);
+    expect(item.kindWord).toBe(row.outcomeLabel);
+    expect(item.kindWord).toMatch(/Answered/);
+  });
+
+  it("knows an entry's runnable action prompt", () => {
+    expect(entryAction(req("p1", { action: { kind: "open_path", path: "/admin", label: "Open" } }))?.kind).toBe("open_path");
+    expect(entryAction(req("p2", { action: { kind: "open_path", path: "//evil", label: "Open" } }))).toBeNull();
+    expect(entryAction(req("p3"))).toBeNull();
+  });
+});

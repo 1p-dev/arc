@@ -157,7 +157,9 @@ export function InboxView({
 
   const othersCount = list.counts.others;
   const tabs = (
-    <ResponsiveTabHeader overflowLabel="More views" className="border-b-0">
+    // On the panel and the sheet the tabs sit flat in the top bar, with no strip of their own (no box in a box); on the
+    // page they are the page's own strip above its header.
+    <ResponsiveTabHeader overflowLabel="More views" className={form === "page" ? undefined : "border-b-0 bg-transparent pl-0 pr-0"}>
       <ResponsiveTab active={tab === "waiting"} onClick={() => onTab("waiting")}>
         Inbox
       </ResponsiveTab>
@@ -284,7 +286,7 @@ export function InboxView({
   const scroller = (
     <div
       ref={boxRef}
-      className="relative min-h-0 flex-1"
+      className={form === "phone" ? "relative" : "relative min-h-0 flex-1"}
       onPointerEnter={hold}
       onPointerLeave={release}
       onFocus={hold}
@@ -299,7 +301,8 @@ export function InboxView({
           {newCount} new
         </button>
       ) : null}
-      <div className="h-full overflow-y-auto px-2 scrollbar-none">{listBody}</div>
+      {/* On the phone the sheet scrolls the list with its readouts below, so the list has no scroller of its own. */}
+      <div className={form === "phone" ? "px-2" : "h-full overflow-y-auto px-2 scrollbar-none"}>{listBody}</div>
       {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers). */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-background to-transparent" />
     </div>
