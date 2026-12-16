@@ -434,8 +434,9 @@ describe("Admin > Harnesses real gateway wire contract (PRs #1377, #1381, #1383,
     expect(screen.getByText("Shared Coder")).toBeTruthy();
     expect(screen.getAllByText("coder-a@example.com").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Project Alpha/).length).toBeGreaterThanOrEqual(1);
-    // D-1214 rule: coder linked to two projects surfaces warning badge and warning group.
-    expect(screen.getByText(/Warning: each coding agent should belong to one project only/i)).toBeTruthy();
+    // D-1214 rule: a coder linked to projects with different pools surfaces a warning badge and warning group.
+    expect(screen.getByText("Projects with different pools")).toBeTruthy();
+    expect(screen.getByText(/pay from different account pools/)).toBeTruthy();
     expect(document.querySelector('[data-tab-header-tabs="true"] [data-tab-warning-count="1"]')).toBeTruthy();
     expect(calls.some((c) => c.method === "harnesses.overview.get")).toBe(true);
   });
