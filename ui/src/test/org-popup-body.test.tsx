@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 describe("the organisation pop-up (What's happening)", () => {
-  it("renders working now grouped by lead, stuck amber flag, last three just finished, and Open Live arc without removed sections", async () => {
+  it("renders working now grouped by lead, a long wait shown plainly, last three just finished, and Open Live arc without removed sections", async () => {
     mount();
     expect(await screen.findByText("What’s happening")).toBeTruthy();
     expect(screen.getByText("Arc UI lead")).toBeTruthy();
@@ -100,8 +100,10 @@ describe("the organisation pop-up (What's happening)", () => {
     expect(workingRows[1].textContent).toContain("Session compaction checks");
     expect(workingRows[1].textContent).toContain("Waiting on test runner lock");
     expect(workingRows[1].textContent).toContain("42m");
-    expect(workingRows[1].getAttribute("data-stuck")).toBe("true");
-    expect(screen.getByText("1 waiting too long")).toBeTruthy();
+    // Its journal wait passed long ago: the row shows its status line plainly, with no amber flag or count.
+    expect(workingRows[1].getAttribute("data-stuck")).toBeNull();
+    expect([...workingRows[1].querySelectorAll("span")].some((el) => el.textContent === "Waiting")).toBe(false);
+    expect(screen.queryByText(/too long/)).toBeNull();
 
     const finishedRows = screen.getAllByTestId("org-finished-row");
     expect(finishedRows).toHaveLength(3);
