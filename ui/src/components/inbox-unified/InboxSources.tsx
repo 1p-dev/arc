@@ -256,7 +256,6 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
 
   // --- Handlers, moved from the bell ---
   const [openingMailId, setOpeningMailId] = useState<string | null>(null);
-  const openingId = openingRequestId ?? openingMailId;
   const sessionKeyCache = useRef<Map<string, string>>(new Map());
 
   // Action prompts run as the bell ran them, through the server's claim/finalise lease; the Inbox closes once one
@@ -266,6 +265,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
     list.refresh(false);
   }, [list]);
   const { runAction, openingRequestId } = useOperatorActionRunner({ onOpened: onActionOpened });
+  const openingId = openingRequestId ?? openingMailId;
 
   const resolveMailSessionKey = useCallback(
     async (msg: MailboxAlert): Promise<string | null> => {
