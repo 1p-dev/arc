@@ -45,7 +45,7 @@ const NOW = Date.parse("2026-12-14T22:00:00Z");
 const UNTIL = NOW + 60 * 60_000;
 const SESSION = "agent:agy-code:acp:66666666-6666-4666-8666-666666666666";
 
-/** agy's usage answer with Gemini's 5-hour window at 8% left: below the default 10% hold. */
+/** agy's usage answer with Gemini's 5-hour window at 2% left: below the default 3% hold. */
 const LOW_GEMINI = parseAgyUsageJson(
   JSON.stringify({
     status: "SUCCESS",
@@ -67,7 +67,7 @@ const LOW_GEMINI = parseAgyUsageJson(
                 id: "gemini-5h",
                 name: "Five Hour Limit Remaining",
                 window: "5h",
-                remaining_fraction: 0.08,
+                remaining_fraction: 0.02,
                 reset_time: "2026-12-15T00:45:16Z",
               },
             ],
@@ -224,16 +224,16 @@ describe("two Antigravity sign-ins on one computer at a start", () => {
   it("a quota hold cached for the home holds only the home", async () => {
     writeStore({ profiles: {} });
     cacheLow({ nodeId: NODE, home: HOME });
-    expect((await facts(HOME))?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 8% on ${MACHINE} (~/${HOME})`);
+    expect((await facts(HOME))?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 2% on ${MACHINE} (~/${HOME})`);
     expect((await facts())?.quotaHold).toBeUndefined();
-    await expect(start(HOME)).rejects.toThrow(/Gemini 5-hour quota is at 8%/u);
+    await expect(start(HOME)).rejects.toThrow(/Gemini 5-hour quota is at 2%/u);
     expect(await start()).toBe(false);
   });
 
   it("a quota hold cached for the default home holds only the default home", async () => {
     writeStore({ profiles: {} });
     cacheLow({ nodeId: NODE });
-    expect((await facts())?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 8% on ${MACHINE}, resets at`);
+    expect((await facts())?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 2% on ${MACHINE}, resets at`);
     expect((await facts(HOME))?.quotaHold).toBeUndefined();
     expect(await start(HOME)).toBe(false);
   });
@@ -258,8 +258,8 @@ describe("an existing no-home Antigravity coder", () => {
     cacheLow(NODE);
     const read = await facts();
     expect(read?.account).toEqual({ status: "signed-in", parked: false, removed: false });
-    expect(read?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 8% on ${MACHINE}, resets at`);
-    await expect(start()).rejects.toThrow(/Gemini 5-hour quota is at 8%/u);
+    expect(read?.quotaHold?.message).toContain(`Gemini 5-hour quota is at 2% on ${MACHINE}, resets at`);
+    await expect(start()).rejects.toThrow(/Gemini 5-hour quota is at 2%/u);
     // The bare node id's cache is the default home's only.
     expect((await facts(HOME))?.quotaHold).toBeUndefined();
   });
