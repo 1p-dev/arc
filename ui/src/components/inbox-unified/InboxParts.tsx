@@ -1,34 +1,47 @@
 /**
- * The unified Inbox's own parts, drawn once and used by every form: the panel from
- * the header icon, the page from the sidebar row and the phone's sheet. Mockup only: they live under src/ so
- * Tailwind generates their classes, and they become the real components when the Inbox is built.
+ * The unified Inbox's own parts, drawn once and used by every form: the panel from the corner's tray icon, the page
+ * from the sidebar row and the phone's sheet (the approved mockups, 16 Dec 2026).
  *
  * - `InboxSectionHeader`: a section's one header, a real h2 with its count (ui-design, "one header").
  * - `InboxRow`: one flat row, email-client style: no box per row, dividers between (ui-surfaces, Edges and dividers).
- * - `InboxList`: "Needs you" then "Updates", from those two.
- * - `InboxControls`: the sound switch and the Desk/Sleep mode, the bell's former controls.
- * - `InboxTopBar`: the panel's top bar (title or back, the controls, open as a page, close).
- * - `AnswerBar`: the entry's decide bar over the real composer, with the real `QuestionActions`.
+ * - `InboxList`: "Needs you" then "Updates"; or one list (History, Waiting on others).
+ * - `InboxControls`: the sound switch and the two-way notification mode, the bell's former controls.
+ * - `InboxTopBar`: the top bar: the tabs or the way back, the controls, open as a page, close.
  * - `InboxEmpty`: the empty state.
  */
-import type { ReactNode } from "react";
-import { Briefcase, ChevronDown, ChevronLeft, Inbox as InboxIcon, Maximize2, Volume2, VolumeX, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import {
+  Briefcase,
+  ChevronDown,
+  ChevronLeft,
+  Inbox as InboxIcon,
+  Maximize2,
+  MoreHorizontal,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { Switch } from "@/components/ui/switch";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
-import { QuestionActions } from "@/components/operator/QuestionActions";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { agoLabel } from "./inbox-ago";
+import type { ModeSwitchModel } from "./inbox-mode";
 
 export type InboxKind = "question" | "command" | "vault" | "share" | "takeon" | "job" | "finished" | "reply";
 
 export type InboxItem = {
+  /** Unique across every kind ("entry:<id>", "approval:<id>", ...). */
   id: string;
   kind: InboxKind;
+  /** The word in the row's fixed slot, when it isn't the kind's own (a state, or a History outcome). */
+  kindWord?: string;
   /** Who asked or reported: an agent, or a person for a share request. */
   from: string;
-  /** The avatar's pastel, from the agent's own palette. */
-  face: string;
+  /** A fill for the sender's initial, when there is one. */
+  face?: string;
   project: string;
   /** The ask or what happened, in one line. */
   title: string;
@@ -51,15 +64,9 @@ const KIND_WORD: Record<InboxKind, string> = {
   reply: "Reply",
 };
 
-export function agoLabel(minutes: number): string {
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`;
-}
-
-/** The sender's mark: an agent's or a person's face, and for a job the jobs' own briefcase (real marks). */
+/** The sender's mark: an agent's or a person's initial, and for a job the jobs' own briefcase (real marks). */
 function Face({ item }: { item: InboxItem }) {
-  if (item.kind === "job") {
+  if (item.kind === "job" || item.kind === "finished") {
     return (
       <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--tile-chip))] text-muted-foreground [corner-shape:round]">
         <Briefcase className="h-4 w-4" strokeWidth={1.75} />
@@ -69,10 +76,13 @@ function Face({ item }: { item: InboxItem }) {
   return (
     <span
       aria-hidden="true"
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-[#2b2824] [corner-shape:round]"
-      style={{ background: item.face }}
+      className={cn(
+        "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold [corner-shape:round]",
+        item.face ? "text-[#2b2824]" : "bg-[hsl(var(--tile-chip))] text-foreground",
+      )}
+      style={item.face ? { background: item.face } : undefined}
     >
-      {item.from.slice(0, 1)}
+      {item.from.slice(0, 1).toUpperCase()}
     </span>
   );
 }
@@ -92,15 +102,31 @@ export function InboxSectionHeader({ title, count, note }: { title: string; coun
  * project on the first line with the kind word and time, the ask on the second. Unread is the Inbox list's own mark: the 8px
  * dot and the subject in semibold. The whole row is the click.
  */
-export function InboxRow({ item, needsYou, onOpen }: { item: InboxItem; needsYou: boolean; onOpen?: (id: string) => void }) {
+export function InboxRow({
+  item,
+  needsYou,
+  onOpen,
+  marked = false,
+}: {
+  item: InboxItem;
+  needsYou: boolean;
+  onOpen?: (id: string) => void;
+  /** The row `openInbox(id)` was asked to show: shown selected, and scrolled into view. */
+  marked?: boolean;
+}) {
   const unread = item.unread === true;
   return (
-    <li className="group relative">
+    <li className="group relative" data-inbox-row={item.id}>
       <button
         type="button"
         onClick={() => onOpen?.(item.id)}
         aria-label={unread ? `Unread: ${item.from}, ${item.title}` : undefined}
-        className="flex w-full items-start gap-2 rounded-[10px] py-2.5 pl-1 pr-3 text-left transition-colors duration-150 hover:bg-accent focus-visible:outline-offset-[-2px]"
+        aria-current={marked ? "true" : undefined}
+        ref={marked ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+        className={cn(
+          "flex w-full items-start gap-2 rounded-[10px] py-2.5 pl-1 pr-3 text-left transition-colors duration-150 hover:bg-accent focus-visible:outline-offset-[-2px]",
+          marked && "bg-accent",
+        )}
       >
         <span aria-hidden="true" className="flex h-8 w-2.5 shrink-0 items-center justify-center">
           {unread ? <span className="h-2 w-2 rounded-full bg-foreground [corner-shape:round]" /> : null}
@@ -109,13 +135,13 @@ export function InboxRow({ item, needsYou, onOpen }: { item: InboxItem; needsYou
         <span className="ml-1 min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
             <span className={cn("truncate text-sm text-foreground", unread ? "font-semibold" : "font-medium")}>{item.from}</span>
-            <span className="truncate text-xs text-muted-foreground">{item.project}</span>
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{KIND_WORD[item.kind]}</span>
+            {item.project ? <span className="truncate text-xs text-muted-foreground">{item.project}</span> : null}
+            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{item.kindWord ?? KIND_WORD[item.kind]}</span>
             <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{agoLabel(item.ago)}</span>
           </span>
           <span className={cn("mt-0.5 block truncate text-sm", needsYou || unread ? "text-foreground" : "text-muted-foreground")}>
             <span className={unread ? "font-semibold" : undefined}>{item.title}</span>
-            <span className="ml-2 text-muted-foreground">{item.preview}</span>
+            {item.preview ? <span className="ml-2 text-muted-foreground">{item.preview}</span> : null}
           </span>
         </span>
       </button>
@@ -128,58 +154,141 @@ export function InboxRow({ item, needsYou, onOpen }: { item: InboxItem; needsYou
 /** How many rows show before the counted "N more" (ui-design, "Live lists by what matters now": the latest ~24). */
 export const INBOX_SHOWN = 24;
 
+/** The failure alone, never a stale or empty list (ui-design, "A results area says one thing"). */
+function InboxFailed({ onRetry, className }: { onRetry?: () => void; className?: string }) {
+  return (
+    <div className={cn("px-3 pt-4", className)}>
+      <Notice tone="danger" role="alert">
+        <NoticeText>Couldn&rsquo;t load the Inbox. Nothing in it is lost; try again in a moment.</NoticeText>
+        <NoticeEnd>
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        </NoticeEnd>
+      </Notice>
+    </div>
+  );
+}
+
+function MoreRows({ count, onShow }: { count: number; onShow: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onShow}
+      className="mt-1 flex h-9 w-full items-center gap-1.5 rounded-[10px] pl-[3.75rem] pr-3 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+    >
+      <span className="tabular-nums">{count} more</span>
+      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
+  );
+}
+
 export function InboxList({
   needsYou,
   updates,
   onOpen,
+  markedId,
   className,
   failed = false,
+  onRetry,
+  loading = false,
 }: {
   needsYou: readonly InboxItem[];
   updates: readonly InboxItem[];
   onOpen?: (id: string) => void;
+  markedId?: string | null;
   className?: string;
-  /** The read failed: the failure alone, never a stale or empty list (ui-design, "A results area says one thing"). */
   failed?: boolean;
+  onRetry?: () => void;
+  /** Nothing read yet: draw nothing rather than claim it is empty. */
+  loading?: boolean;
 }) {
-  if (failed) {
-    return (
-      <div className={cn("px-3 pt-4", className)}>
-        <Notice tone="danger" role="alert">
-          <NoticeText>Couldn&rsquo;t load the Inbox. Nothing in it is lost; try again in a moment.</NoticeText>
-          <NoticeEnd>
-            <Button type="button" variant="outline" size="sm">
-              Try again
-            </Button>
-          </NoticeEnd>
-        </Notice>
-      </div>
-    );
-  }
+  const [showAll, setShowAll] = useState(false);
+  if (failed) return <InboxFailed onRetry={onRetry} className={className} />;
+  if (loading && needsYou.length === 0 && updates.length === 0) return <div className={className} aria-busy="true" />;
   if (needsYou.length === 0 && updates.length === 0) return <InboxEmpty />;
   // What needs the operator always shows; updates fill the rest of the ~24, the others wait behind "N more".
   const room = Math.max(0, INBOX_SHOWN - needsYou.length);
-  const shownUpdates = updates.slice(0, room);
+  const shownUpdates = showAll ? updates : updates.slice(0, room);
   const more = updates.length - shownUpdates.length;
   return (
     <div className={cn("pb-4", className)}>
       <section aria-label="Needs you">
         <InboxSectionHeader title="Needs you" count={needsYou.length} />
         {needsYou.length > 0 ? (
-          <ul>{needsYou.map((item) => <InboxRow key={item.id} item={item} needsYou onOpen={onOpen} />)}</ul>
+          <ul>
+            {needsYou.map((item) => (
+              <InboxRow key={item.id} item={item} needsYou onOpen={onOpen} marked={item.id === markedId} />
+            ))}
+          </ul>
         ) : (
           <p className="px-3 py-2 text-sm text-muted-foreground">Nothing needs you right now.</p>
         )}
       </section>
       <section aria-label="Updates" className="mt-2">
         <InboxSectionHeader title="Updates" count={updates.length} />
-        <ul>{shownUpdates.map((item) => <InboxRow key={item.id} item={item} needsYou={false} onOpen={onOpen} />)}</ul>
-        {more > 0 ? (
+        <ul>
+          {shownUpdates.map((item) => (
+            <InboxRow key={item.id} item={item} needsYou={false} onOpen={onOpen} marked={item.id === markedId} />
+          ))}
+        </ul>
+        {more > 0 ? <MoreRows count={more} onShow={() => setShowAll(true)} /> : null}
+      </section>
+    </div>
+  );
+}
+
+/**
+ * One list without sections: History (the outcome in the kind's slot) and Waiting on others (read-only asks to
+ * someone else). The same rows; "Load more" reads the next page.
+ */
+export function InboxPlainList({
+  title,
+  items,
+  onOpen,
+  markedId,
+  emptyText,
+  failed = false,
+  onRetry,
+  loading = false,
+  hasMore = false,
+  onLoadMore,
+  className,
+}: {
+  title: string;
+  items: readonly InboxItem[];
+  onOpen?: (id: string) => void;
+  markedId?: string | null;
+  emptyText: string;
+  failed?: boolean;
+  onRetry?: () => void;
+  loading?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
+  className?: string;
+}) {
+  if (failed) return <InboxFailed onRetry={onRetry} className={className} />;
+  if (loading && items.length === 0) return <div className={className} aria-busy="true" />;
+  return (
+    <div className={cn("pb-4", className)}>
+      <section aria-label={title}>
+        <InboxSectionHeader title={title} count={items.length} />
+        {items.length > 0 ? (
+          <ul>
+            {items.map((item) => (
+              <InboxRow key={item.id} item={item} needsYou={false} onOpen={onOpen} marked={item.id === markedId} />
+            ))}
+          </ul>
+        ) : (
+          <p className="px-3 py-2 text-sm text-muted-foreground">{emptyText}</p>
+        )}
+        {hasMore ? (
           <button
             type="button"
+            onClick={onLoadMore}
             className="mt-1 flex h-9 w-full items-center gap-1.5 rounded-[10px] pl-[3.75rem] pr-3 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
           >
-            <span className="tabular-nums">{more} more</span>
+            Load more
             <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         ) : null}
@@ -188,9 +297,25 @@ export function InboxList({
   );
 }
 
-export type InboxMode = "desk" | "sleep";
-
-export function InboxControls({ sound, mode, compact = false }: { sound: boolean; mode: InboxMode; compact?: boolean }) {
+/**
+ * The sound switch and the two-way notification mode. The mode's segments are the operator's own day mode (named as
+ * it is named, e.g. "Desk") and Sleep (`inbox-mode.ts`). Every other mode, and the alert settings, are in the ⋯ menu.
+ */
+export function InboxControls({
+  sound,
+  onSound,
+  mode,
+  onMode,
+  onOpenAlertSettings,
+  compact = false,
+}: {
+  sound: boolean;
+  onSound: (on: boolean) => void;
+  mode: ModeSwitchModel | null;
+  onMode: (modeId: string) => void;
+  onOpenAlertSettings?: () => void;
+  compact?: boolean;
+}) {
   return (
     <div className="flex items-center gap-3">
       <label className="flex items-center gap-2 text-xs text-foreground">
@@ -200,96 +325,93 @@ export function InboxControls({ sound, mode, compact = false }: { sound: boolean
           <VolumeX className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
         )}
         {compact ? <span className="sr-only">Sound</span> : <span>Sound</span>}
-        <Switch checked={sound} aria-label="Sound" />
+        <Switch checked={sound} onCheckedChange={(on) => onSound(Boolean(on))} aria-label="Sound" />
       </label>
-      <SegmentedFilter<InboxMode>
-        value={mode}
-        onChange={() => {}}
-        label="Notification mode"
-        options={[
-          { value: "desk", label: "Desk" },
-          { value: "sleep", label: "Sleep" },
-        ]}
-        onCard
-      />
+      {mode ? (
+        <SegmentedFilter<"day" | "sleep">
+          value={mode.selected}
+          onChange={(next) => onMode(next === "sleep" ? mode.sleep.modeId : mode.day.modeId)}
+          label="Notification mode"
+          options={[
+            { value: "day", label: mode.day.label },
+            { value: "sleep", label: mode.sleep.label },
+          ]}
+          onCard
+        />
+      ) : null}
+      {mode && (mode.others.length > 0 || onOpenAlertSettings) ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className={ROUND_BUTTON} aria-label="More modes">
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {mode.others.map((other) => (
+              <DropdownMenuItem key={other.modeId} onSelect={() => onMode(other.modeId)}>
+                {other.label}
+              </DropdownMenuItem>
+            ))}
+            {onOpenAlertSettings ? (
+              <>
+                {mode.others.length > 0 ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem onSelect={onOpenAlertSettings}>Alert settings</DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
     </div>
   );
 }
 
 const ROUND_BUTTON =
-  "flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground [corner-shape:round]";
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground [corner-shape:round]";
 
-/** The panel's top bar: the title with its count, or the way back to the list; then the controls, the page and close. */
+/**
+ * The top bar: on the list, the tabs (Inbox, History, and Waiting on others when there are any); on an open item, the
+ * way back and its title. Then the controls, open as a page, and close.
+ */
 export function InboxTopBar({
   title,
-  count,
-  back,
+  tabs,
+  onBack,
   controls,
-  page = true,
-  close = true,
+  onOpenPage,
+  onClose,
 }: {
-  title: ReactNode;
-  count?: number;
-  back?: boolean;
+  title?: ReactNode;
+  tabs?: ReactNode;
+  onBack?: () => void;
   controls?: ReactNode;
-  page?: boolean;
-  close?: boolean;
+  onOpenPage?: () => void;
+  onClose?: () => void;
 }) {
   return (
     <div className="flex h-14 shrink-0 items-center gap-2 px-3">
-      {back ? (
-        <button type="button" className={ROUND_BUTTON} aria-label="Back to the Inbox">
+      {onBack ? (
+        <button type="button" className={ROUND_BUTTON} aria-label="Back to the Inbox" onClick={onBack}>
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
         </button>
       ) : null}
-      <h2 className={cn("mr-auto flex min-w-0 items-baseline gap-2 truncate text-[15px] font-semibold tracking-[-0.01em] text-foreground", !back && "pl-1")}>
-        <span className="truncate">{title}</span>
-        {count !== undefined ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{count}</span> : null}
-      </h2>
+      {tabs ? (
+        <div className="mr-auto min-w-0 flex-1">{tabs}</div>
+      ) : (
+        <h2 className={cn("mr-auto min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-foreground", !onBack && "pl-1")}>
+          {title}
+        </h2>
+      )}
       {controls}
-      {page ? (
-        <button type="button" className={ROUND_BUTTON} aria-label="Open the Inbox page">
+      {onOpenPage ? (
+        <button type="button" className={ROUND_BUTTON} aria-label="Open the Inbox page" onClick={onOpenPage}>
           <Maximize2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         </button>
       ) : null}
-      {close ? (
-        <button type="button" className={ROUND_BUTTON} aria-label="Close">
+      {onClose ? (
+        <button type="button" className={ROUND_BUTTON} aria-label="Close" onClick={onClose}>
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       ) : null}
-    </div>
-  );
-}
-
-/**
- * The entry's decide bar, docked over the real composer (`Thread`'s `aboveComposer`): the ask in one bold line, what
- * a choice does under it, then the real question buttons with Explain more last.
- */
-export function AnswerBar({
-  ask,
-  note,
-  options,
-  recommendation,
-}: {
-  ask: string;
-  note: string;
-  options: readonly string[];
-  recommendation?: string;
-}) {
-  return (
-    <div className="relative mx-auto w-full max-w-[795px] bg-background px-3 pb-2 pt-3">
-      {/* The thread ends above the bar under a quiet scroll-edge fade, as it ends above the composer (ui-surfaces, Edges and dividers). */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-full h-6 bg-gradient-to-t from-background to-transparent" />
-      <p className="text-sm font-semibold text-foreground">{ask}</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
-      <div className="mt-2">
-        <QuestionActions
-          options={options}
-          recommendation={recommendation}
-          onAnswer={() => {}}
-          explain={{ askedAt: null, ask: async () => ({ ok: true as const }) }}
-        />
-      </div>
     </div>
   );
 }
