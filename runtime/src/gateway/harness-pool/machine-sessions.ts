@@ -49,7 +49,7 @@ export type HarnessMachineSummary = {
   quota?: MachineQuotaSnapshot;
   /** Sessions on this sign-in with a turn running in this gateway now (the page's "Working"). */
   activeSessions: number;
-  /** Sessions started before the sign-in's last renewal after an outage, which hold its old quota state. */
+  /** Sessions not stopped, started before the sign-in's last renewal after an outage, which hold its old quota state. */
   staleSessions: number;
 };
 
@@ -396,6 +396,10 @@ export function buildHarnessMachinesSummary(params: {
     if (params.hasLiveTurn(sessionKey)) {
       counts.active += 1;
       sessionCounts.set(key, counts);
+      continue;
+    }
+    // A stopped session never acts again, so it holds no quota state worth replacing.
+    if (typeof entry.haltedAt === "number") {
       continue;
     }
     const stale = isSessionStaleOnMachine({

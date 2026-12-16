@@ -104,6 +104,27 @@ describe("machines summary session counts", () => {
     recordMachineQuotaRenewed({ provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: "node-wsl", now: NOW });
     const [row] = summary((key) => key === RUNNING);
     expect(row?.activeSessions).toBe(1);
-    expect(row?.staleSessions).toBe(SESSIONS.length - 1);
+    // Cut off, idle today, idle a month and in error: the stopped one is neither.
+    expect(row?.staleSessions).toBe(4);
+  });
+
+  it("leaves a stopped session out of the stale count", () => {
+    recordMachineQuotaExhausted({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: "node-wsl",
+      until: NOW,
+      now: NOW - 1_000,
+    });
+    recordMachineQuotaRenewed({ provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: "node-wsl", now: NOW });
+    const [row] = buildHarnessMachinesSummary({
+      harness: "antigravity",
+      store: { version: 1, profiles: {} },
+      nodes: NODES,
+      sessions: [session("agent:agy:acp:stopped", { state: "idle", at: NOW - 5 * DAY, halted: true })],
+      hasLiveTurn: () => false,
+      now: NOW,
+      sessionNodeIdResolver: () => "node-wsl",
+    });
+    expect(row).toMatchObject({ activeSessions: 0, staleSessions: 0 });
   });
 });
