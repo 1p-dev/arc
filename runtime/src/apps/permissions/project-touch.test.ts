@@ -201,6 +201,7 @@ describe("the reads that cover every project", () => {
         "job.list",
         "journal.query",
         "operator.inboxList",
+        "operator.inboxThread",
         "project.get",
         "project.links.list",
         "project.members.list",
@@ -208,6 +209,7 @@ describe("the reads that cover every project", () => {
         "session_index.search",
         "sessions.create",
         "sidebar.chats.list",
+        "workspace.files.signUrl",
       ].toSorted(),
     );
     expect(scope("session_index.search", { query: "salary" })).toEqual({

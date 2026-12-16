@@ -50,6 +50,7 @@ const BASE_METHODS = [
   "workspace.files.move",
   "workspace.files.rename",
   "workspace.files.search",
+  "workspace.files.signUrl",
   "workspace.files.upload",
   "workspace.get",
   "workspace.getDefault",
