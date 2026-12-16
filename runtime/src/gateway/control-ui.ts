@@ -70,6 +70,8 @@ function contentTypeForExt(ext: string): string {
     case ".json":
     case ".map":
       return "application/json; charset=utf-8";
+    case ".webmanifest":
+      return "application/manifest+json";
     case ".svg":
       return "image/svg+xml";
     case ".png":
