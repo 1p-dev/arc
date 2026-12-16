@@ -67,7 +67,7 @@ import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 import { resolveTranscriptPath } from "./chat-transcript-append.js";
 import { abortSessionRunsForComposerStop } from "./chat.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
-import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./session-mutation-guards.js";
+import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./sessions.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 export const COMPOSER_QUEUE_DUPLICATE_REASON = "duplicate_message_id";
@@ -405,7 +405,12 @@ export async function enqueueComposerQueueMessage(params: {
   const extractedFromText = extractAttachmentManifestFromText(message);
   const workspaceRefsFromAttachments = extractWorkspaceAttachmentRefsFromAttachments(rawAttachments);
   const allWorkspaceRefs = mergeWorkspaceAttachmentRefs(extractedFromText.attachments, workspaceRefsFromAttachments);
-  const audioWorkspaceRefs = allWorkspaceRefs.filter((ref) => ref.mimeType.startsWith("audio/"));
+  // Match `webchatTranscribableAttachments`: only microphone voice notes
+  // (`origin === "voice-recorder"`) are transcribed automatically. Paperclip
+  // audio stays in `<chat-attachments>` as an ordinary workspace file.
+  const audioWorkspaceRefs = allWorkspaceRefs.filter(
+    (ref) => ref.mimeType.startsWith("audio/") && ref.origin === "voice-recorder",
+  );
   if (allWorkspaceRefs.length > 0) {
     await requireChatAttachmentRefsAccess(allWorkspaceRefs, {
       agentId,
