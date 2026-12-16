@@ -18,6 +18,7 @@ import type { PendingReason } from "../agents/session-pending-work.js";
 import { openJournalDb } from "../journal/database.js";
 import { ARC, arcServiceDeps, memoryJournal } from "../journal/journal.test-helpers.js";
 import {
+  filterStillLatestOpenWaitEntryIds,
   markOpenWaitsEscalated,
   markOpenWaitsTold,
   readOpenWaitMarks,
@@ -307,6 +308,22 @@ describe("reading a session's open waits", () => {
       readOpenWaits(stores.db as DatabaseSync, { sessionKey: WORKER, nowMs: T0, maxAgeMs: DAY, limit: 3 }),
     ).toHaveLength(3);
   });
+
+  it("keeps the newer waiting row B when its clock stepped back behind superseded row A", async () => {
+    let now = T0;
+    const deps = useMemoryJournal(() => now);
+    await write(deps, { taskId: "T-clock", note: "old wait A" });
+    now = T0 - 5_000;
+    const rowB = await write(deps, { taskId: "T-clock", note: "newer wait B" });
+
+    const open = readOpenWaits(stores.db as DatabaseSync, {
+      sessionKey: WORKER,
+      nowMs: T0,
+      maxAgeMs: OPEN_WAIT_MAX_AGE_MS,
+      limit: 20,
+    });
+    expect(open.map((entry) => [entry.entryId, entry.note])).toEqual([[rowB, "newer wait B"]]);
+  });
 });
 
 describe("the check at a run's end", () => {
@@ -331,6 +348,7 @@ describe("the check at a run's end", () => {
       deliver: async (params) => {
         delivered.push(params);
       },
+      filterStillOpen: (entryIds) => filterStillLatestOpenWaitEntryIds(db(), entryIds),
     };
     return { deps, delivered, setNow: (at) => (now = at) };
   }
@@ -542,6 +560,52 @@ describe("the check at a run's end", () => {
     const db = stores.db as DatabaseSync;
     db.prepare("DELETE FROM journal_entries WHERE id = ?").run(entryId);
     expect(db.prepare("SELECT COUNT(*) AS n FROM journal_wait_checks").get()).toEqual({ n: 0 });
+  });
+
+  it("drops a superseded row A when newer row B (waiting, active, or completed) commits before delivery", async () => {
+    for (const nextRow of [
+      { status: "waiting", waitsOn: { kind: "time", ref: new Date(T0 + DAY).toISOString() }, note: "live wait B" },
+      { status: "active", note: "resumed B" },
+      { status: "completed", note: "done B" },
+    ] as const) {
+      let at = T0 - 60_000;
+      const journal = useMemoryJournal(() => at);
+      const rowA = await write(journal, { taskId: "T-race", note: "old unnamed wait A" });
+      const { deps, delivered } = checker();
+      deps.pendingWork = async () => {
+        // Newer row B commits after readOpenWaits captured row A, before delivery.
+        at = T0 - 1_000;
+        await write(journal, { taskId: "T-race", ...nextRow });
+        return [];
+      };
+
+      const result = await checkOpenWaitsAtRunEnd({ sessionKey: WORKER, row: WORKER_ROW, runStartedAt: T0 - 1 }, deps);
+      expect(result).toEqual({ tell: [], escalate: [] });
+      expect(delivered).toEqual([]);
+      expect(
+        readOpenWaitMarks(currentDb(), WORKER, [{ entryId: rowA, taskId: "T-race", project: "proj-build" }]).size,
+      ).toBe(0);
+      stores.db?.close();
+      stores.db = null;
+    }
+  });
+
+  it("passes runStartedAt to pendingWork even when the session row's startedAt already moved to a newer turn", async () => {
+    const journal = useMemoryJournal(() => T0 - 60_000);
+    await write(journal, { taskId: "T-started-at" });
+    const { deps } = checker();
+    let seenStartedAt: number | undefined;
+    deps.pendingWork = async (_sessionKey, row) => {
+      seenStartedAt = row.startedAt;
+      return ["queued input"];
+    };
+
+    const result = await checkOpenWaitsAtRunEnd(
+      { sessionKey: WORKER, row: { ...WORKER_ROW, startedAt: T0 + 5_000 }, runStartedAt: T0 - 30_000 },
+      deps,
+    );
+    expect(seenStartedAt).toBe(T0 - 30_000);
+    expect(result).toEqual({ tell: [], escalate: [] });
   });
 });
 

@@ -10,7 +10,12 @@ import {
   type StaleWaitSessionState,
 } from "../agents/stale-wait-check.js";
 import { getJournalDb, runJournalDbWrite } from "../journal/database.js";
-import { markStaleWaitsFlagged, readAgedSessionOrTaskWaits, type AgedNamedWait } from "../journal/open-waits.js";
+import {
+  filterStillLatestOpenWaitEntryIds,
+  markStaleWaitsFlagged,
+  readAgedSessionOrTaskWaits,
+  type AgedNamedWait,
+} from "../journal/open-waits.js";
 import { inWriteTransaction } from "../journal/write-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
@@ -58,6 +63,8 @@ export type StaleWaitSweepDeps = {
     sessionKey: string;
     sourceSessionKeys?: readonly string[];
   }) => Promise<StaleWaitNoticeOrigin>;
+  /** Re-checks which candidate `entryIds` are still their task's latest open wait right before delivery. */
+  filterStillOpen?: (entryIds: readonly number[]) => readonly number[];
 };
 
 export type StaleWaitSweepSummary = {
@@ -106,6 +113,7 @@ export function gatewayStaleWaitDeps(): StaleWaitSweepDeps {
       const { runtimeNoticeOriginForSession } = await import("../agents/turn-origin.js");
       return runtimeNoticeOriginForSession({ sessionKey, sourceSessionKeys });
     },
+    filterStillOpen: (entryIds) => filterStillLatestOpenWaitEntryIds(getJournalDb(), entryIds),
   };
 }
 
@@ -147,7 +155,8 @@ export async function sweepStaleJournalWaits(
       return { candidates: candidates.length, deliveredTurns: 0, flaggedEntries: 0 };
     }
 
-    const succeededRecipients = new Set<string>();
+    const deliveredByEntry = new Map<number, Set<string>>();
+    const supersededEntryIds = new Set<number>();
     let deliveredTurns = 0;
     for (const batch of batches) {
       try {
@@ -164,29 +173,51 @@ export async function sweepStaleJournalWaits(
             originStamp = { originRecorded: true };
           }
         }
+        let liveWaits = batch.waits;
+        if (deps.filterStillOpen) {
+          const stillOpen = new Set(deps.filterStillOpen(batch.waits.map((wait) => wait.entryId)));
+          liveWaits = [];
+          for (const wait of batch.waits) {
+            if (stillOpen.has(wait.entryId)) {
+              liveWaits.push(wait);
+            } else {
+              supersededEntryIds.add(wait.entryId);
+            }
+          }
+          if (liveWaits.length === 0) {
+            continue;
+          }
+        }
         await deps.deliver({
           sessionKey: batch.recipientKey,
-          idempotencyKey: batchIdempotencyKey(batch.recipientKey, batch.waits),
+          idempotencyKey: batchIdempotencyKey(batch.recipientKey, liveWaits),
           input: {
             kind: "system",
             type: OPEN_WAIT_TYPE,
             ...(originStamp?.origin ? { origin: originStamp.origin } : {}),
             ...(originStamp?.scheduledJobs ? { scheduledJobs: originStamp.scheduledJobs } : {}),
             ...(originStamp?.scheduledJobMakers ? { scheduledJobMakers: originStamp.scheduledJobMakers } : {}),
-            text: buildStaleWaitNoticeText({ role: batch.role, waits: batch.waits, nowMs }),
+            text: buildStaleWaitNoticeText({ role: batch.role, waits: liveWaits, nowMs }),
             rollupKey: `stale-wait:${batch.recipientKey}`,
             modelContextLimit: 1,
             data: {
               to: batch.role,
               staleWait: true,
               ...(originStamp?.originRecorded ? { originRecorded: true } : {}),
-              entryIds: batch.waits.map((wait) => wait.entryId),
-              taskIds: batch.waits.map((wait) => wait.taskId),
-              uiMessage: `Stale journal wait${batch.waits.length === 1 ? "" : "s"} (>4h): ${batch.waits.length} task${batch.waits.length === 1 ? "" : "s"}`,
+              entryIds: liveWaits.map((wait) => wait.entryId),
+              taskIds: liveWaits.map((wait) => wait.taskId),
+              uiMessage: `Stale journal wait${liveWaits.length === 1 ? "" : "s"} (>4h): ${liveWaits.length} task${liveWaits.length === 1 ? "" : "s"}`,
             },
           },
         });
-        succeededRecipients.add(batch.recipientKey);
+        for (const wait of liveWaits) {
+          let deliveredTo = deliveredByEntry.get(wait.entryId);
+          if (!deliveredTo) {
+            deliveredTo = new Set();
+            deliveredByEntry.set(wait.entryId, deliveredTo);
+          }
+          deliveredTo.add(batch.recipientKey);
+        }
         deliveredTurns += 1;
       } catch (error) {
         log().warn(
@@ -199,7 +230,11 @@ export async function sweepStaleJournalWaits(
     const byEntryId = new Map(candidates.map((wait) => [wait.entryId, wait]));
     const toMark: Array<{ entryId: number; sessionKey: string }> = [];
     for (const [entryId, recipients] of recipientsByEntry) {
-      if (recipients.every((recipient) => succeededRecipients.has(recipient))) {
+      if (supersededEntryIds.has(entryId)) {
+        continue;
+      }
+      const deliveredTo = deliveredByEntry.get(entryId);
+      if (deliveredTo && recipients.every((recipient) => deliveredTo.has(recipient))) {
         const wait = byEntryId.get(entryId);
         if (wait) {
           toMark.push({ entryId: wait.entryId, sessionKey: wait.sessionKey });
