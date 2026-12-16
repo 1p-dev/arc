@@ -391,6 +391,9 @@ export function isEverydayInvocation(argv: readonly string[]): boolean {
  * `argv` is one command's argv, program first; the caller walks every part of
  * a line (chains, pipes, `sh -c`, `$(...)`, `sudo`, `xargs`, `find -exec`).
  */
+/** Short options accepted by POSIX, GNU, BSD/macOS and BusyBox `rm`. */
+const RM_SHORT_OPTIONS = /^-[dfiIPRrvWx]+$/u;
+
 export function isRecursiveForceDelete(argv: readonly string[]): boolean {
   if (programNameOf(argv[0] ?? "") !== "rm") {
     return false;
@@ -405,7 +408,7 @@ export function isRecursiveForceDelete(argv: readonly string[]): boolean {
     if (token.startsWith("--")) {
       recursive ||= isPrefixOf(token, "--recursive");
       force ||= isPrefixOf(token, "--force") || isPrefixOf(token, "--no-preserve-root");
-    } else if (/^-[a-zA-Z]+$/u.test(token)) {
+    } else if (RM_SHORT_OPTIONS.test(token)) {
       recursive ||= /[rR]/u.test(token);
       force ||= token.includes("f");
     }

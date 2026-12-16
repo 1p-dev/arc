@@ -264,6 +264,10 @@ describe("the one thing Everything asks about (section 4)", () => {
     "rmdir build",
     "rm --recursive build",
     "rm --no-preserve-root build",
+    // Single-dash multi-letter flags of other tools (`find -printf`, `-format`) are not `rm` short-option clusters.
+    "rm -printf '%s\\n'",
+    "rm -format json",
+    "rm -referer https://example.invalid",
   ])("%s is not", (command) => {
     expect(isRecursiveForceDelete(argv(command))).toBe(false);
   });
@@ -283,6 +287,9 @@ describe("the recursive forced delete under Everything (second review)", () => {
     // A program from an expansion, carrying a recursive flag, could be rm.
     expect(segmentMayRecursivelyForceDelete(["$c", "-rf", "zz"], { programDynamic: true })).toBe(true);
     expect(segmentMayRecursivelyForceDelete(["$editor", "file"], { programDynamic: true })).toBe(false);
+    expect(
+      segmentMayRecursivelyForceDelete(["$tool", "-type", "f", "-printf", "%s\\n"], { programDynamic: true }),
+    ).toBe(false);
   });
 });
 

@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { lexShellWords } from "./shell-lex.js";
+import { lexShellPieces, lexShellWords } from "./shell-lex.js";
 import { resolveShellWord } from "./shell-words.js";
 
 const ENV: Record<string, string> = { HOME: "/home/nova", BUILD: "out/build", SPACED: "a b", STAR: "*.log", EMPTY: "" };
@@ -22,6 +22,25 @@ describe("a word as the confirm gate reads it", () => {
       ["ls"],
       ["wc"],
       ["rm", "-rf", "z"],
+    ]);
+    expect(lexShellPieces("echo a || sh; (echo b; echo c) | sh")).toEqual([
+      { words: ["echo", "a"], pipedTo: false },
+      { words: ["sh"], pipedTo: false },
+      { words: ["echo", "b"], pipedTo: true },
+      { words: ["echo", "c"], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
+    ]);
+    expect(lexShellPieces("(echo a) 2>&1 | sh; { echo b; } | sh; for d in x; do echo c; done | sh")).toEqual([
+      { words: ["echo", "a"], pipedTo: true },
+      { words: ["2>&1"], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
+      { words: ["{", "echo", "b"], pipedTo: true },
+      { words: ["}"], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
+      { words: ["for", "d", "in", "x"], pipedTo: true },
+      { words: ["do", "echo", "c"], pipedTo: true },
+      { words: ["done"], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
     ]);
   });
 
