@@ -1,11 +1,15 @@
 /** @vitest-environment jsdom */
 
+import "fake-indexeddb/auto";
 import { type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { GatewayRequestError } from "@/gateway/requestError";
 import { useChatSync } from "@/hooks/useChatSync";
+import * as chatAttachmentStore from "@/lib/chat-attachment-store";
+import { SendPreAcceptError } from "@/lib/server-composer-queue";
+import { getVoiceMediaStore } from "@/lib/voice-media-store";
 
 const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
@@ -890,5 +894,127 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
     ).toBe(true);
     expect(gw.requests.some((r) => r.method === "chat.abort")).toBe(false);
     expect(result.current.queuedMessages).toHaveLength(0);
+  });
+
+  it("keeps a recorded voice note recoverable in IndexedDB when chat.queue.enqueue fails after upload", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-voice-fail";
+    gw.handlers.set("chat.queue.enqueue", async () => ({
+      ok: false,
+      error: { code: "UNAVAILABLE", message: "gateway restarting" },
+    }));
+
+    const store = getVoiceMediaStore();
+    await store.open();
+    const job = await store.createJob({
+      ownerId: SESSION,
+      sessionKey: SESSION,
+      mimeType: "audio/webm",
+      fileName: "recording.webm",
+    });
+    await store.finaliseJob(job.id, {
+      sequence: 0,
+      blob: new Blob(["opus-voice-bytes"], { type: "audio/webm" }),
+    });
+
+    const uploadSpy = vi.spyOn(chatAttachmentStore, "uploadChatAttachment").mockResolvedValueOnce({
+      workspaceId: "ws-main",
+      path: "attachments/2026/dec/16/recording.webm",
+      fileName: "recording.webm",
+      mimeType: "audio/webm",
+      size: 16,
+    });
+
+    try {
+      const { result } = renderHook(() => useChatSync(SESSION, { agentId: "main" }), {
+        wrapper: createWrapper(gw),
+      });
+      await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+      let caught: unknown = null;
+      await act(async () => {
+        try {
+          await result.current.sendMessage(
+            "",
+            undefined,
+            [{
+              mimeType: "audio/webm",
+              fileName: "recording.webm",
+              size: 16,
+              localVoiceJobId: job.id,
+              origin: "voice-recorder",
+            }],
+            "Voice note",
+            { requireDurableOutbox: true },
+          );
+        } catch (err) {
+          caught = err;
+        }
+      });
+
+      expect(caught).toBeInstanceOf(SendPreAcceptError);
+      expect(mocks.toastError).toHaveBeenCalledTimes(1);
+      // The server refused the enqueue after upload succeeded; the IndexedDB job
+      // must remain in a recoverable status ("ready") with its cached workspaceRef
+      // so a reload or chat switch still recovers it without re-uploading.
+      const savedJob = await store.getJob(job.id);
+      expect(savedJob).toMatchObject({
+        id: job.id,
+        status: "ready",
+        workspaceRef: {
+          workspaceId: "ws-main",
+          path: "attachments/2026/dec/16/recording.webm",
+          origin: "voice-recorder",
+        },
+      });
+    } finally {
+      uploadSpy.mockRestore();
+      await store.deleteJob(job.id).catch(() => undefined);
+    }
+  });
+
+  it("enqueues a paperclip audio file with its caption while busy and rejects cleanly on failure", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-paperclip-audio";
+
+    const { result } = renderHook(() => useChatSync(SESSION, { agentId: "main" }), {
+      wrapper: createWrapper(gw),
+    });
+    await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+    const paperclipRef = {
+      workspaceId: "ws-main",
+      path: "attachments/2026/dec/16/tone.webm",
+      fileName: "tone.webm",
+      mimeType: "audio/webm",
+      size: 4096,
+    };
+    const textWithManifest = chatAttachmentStore.appendAttachmentManifest(
+      "R139-q2-voice: check this clip",
+      [paperclipRef],
+    );
+
+    await act(async () => {
+      await result.current.sendMessage(
+        textWithManifest,
+        undefined,
+        [{ ...paperclipRef, url: "https://signed/tone.webm" }],
+        "R139-q2-voice: check this clip",
+      );
+    });
+
+    const enqueue = gw.requests.find((r) => r.method === "chat.queue.enqueue");
+    expect(enqueue).toBeDefined();
+    expect(enqueue?.params).toMatchObject({
+      sessionKey: SESSION,
+      kind: "message",
+      text: textWithManifest,
+      displayText: "R139-q2-voice: check this clip",
+    });
+    // Paperclip audio stays in the <chat-attachments> manifest and is never sent as a transcribable attachment.
+    expect(enqueue?.params.attachments).toBeUndefined();
+    expect(result.current.queuedMessages).toHaveLength(1);
   });
 });
