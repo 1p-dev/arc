@@ -21,6 +21,7 @@ import { useMessage } from "@assistant-ui/react";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { filePartLink } from "@/lib/file-part-link";
 import { cn } from "@/lib/utils";
 import { MessageCallbacksContext, NowContext } from "./contexts";
 import { ClipboardPreviewDialog } from "./clipboard";
@@ -359,6 +360,13 @@ export const UserFilePart = ({
   const { onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const label = filename || "Attachment";
   const canOpenWorkspace = Boolean(onWorkspaceOpen && workspaceId && path);
+  // The URL comes with the message: only this site's files download here; another site's opens in a new tab.
+  const link = filePartLink(data);
+  const linkProps = link
+    ? link.download
+      ? { href: link.href, download: filename || "attachment" }
+      : { href: link.href, target: "_blank", rel: "noopener noreferrer" }
+    : null;
   const shellClassName =
     shape === "standalone"
       ? "rounded-xl border border-border/70"
@@ -393,10 +401,9 @@ export const UserFilePart = ({
         >
           {content}
         </button>
-      ) : data ? (
+      ) : linkProps ? (
         <a
-          href={data}
-          download={filename || "attachment"}
+          {...linkProps}
           className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 no-underline transition-colors hover:bg-background"
         >
           {content}
@@ -412,13 +419,12 @@ export const UserFilePart = ({
       {/* Download affordance only once the signed URL exists -- avoids a broken
           empty-href link during the seed/pre-injection paint. Its appearance is
           a small horizontal change inside the fixed-height card (no page shift). */}
-      {data && (
+      {linkProps && (
         <a
-          href={data}
-          download={filename || "attachment"}
+          {...linkProps}
           className="flex shrink-0 items-center justify-center border-l border-border/70 px-3 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-          aria-label={`Download ${label}`}
-          title={`Download ${label}`}
+          aria-label={`${link?.download ? "Download" : "Open"} ${label}`}
+          title={`${link?.download ? "Download" : "Open"} ${label}`}
         >
           <Download className="h-4 w-4" />
         </a>
