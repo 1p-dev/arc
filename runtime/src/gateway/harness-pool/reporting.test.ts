@@ -59,6 +59,20 @@ describe("a harness's reporting settings", () => {
     expect(harnessSettingsView(HARNESSES.copilot, undefined).reporting?.switches).toBe("--disable-client-telemetry");
   });
 
+  it("show Antigravity CLI's own flag as its switch, off by default and on only when the operator chose it", () => {
+    const view = harnessSettingsView(HARNESSES.antigravity, undefined);
+    expect(view.noReporting).toBeUndefined();
+    expect(view).toMatchObject({ maker: "Google", reporting: { on: false, source: "default" } });
+    expect(view.reporting?.switches).toBe("--disable-telemetry");
+    expect(view.reporting?.note).toContain("Enable Telemetry");
+    expect(harnessSettingsView(HARNESSES.antigravity, { reporting: "on" }).reporting).toMatchObject({
+      on: true,
+      source: "chosen",
+      choice: "on",
+    });
+    expect(resolveHarnessSessionReporting({ reporting: "off" }).reporting).toBe(false);
+  });
+
   it("writeHarnessSetting refuses to overwrite unavailable or malformed rows and preserves bindings on healthy rows (Fable P2)", async () => {
     const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
