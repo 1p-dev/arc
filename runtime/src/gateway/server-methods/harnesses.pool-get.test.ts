@@ -26,7 +26,7 @@ const { harnessesHandlers } = await import("./harnesses.js");
 
 async function call(params: Record<string, unknown>) {
   const respond = vi.fn();
-  await harnessesHandlers["harnesses.pool.get"]!({
+  await harnessesHandlers["harnesses.pool.get"]({
     params,
     respond,
     context: undefined,
