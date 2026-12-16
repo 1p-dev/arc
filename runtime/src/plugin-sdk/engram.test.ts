@@ -43,6 +43,8 @@ function memorySettings(slug: string): EngramMemorySettings {
     baselineStatus: null,
     baselineCode: null,
     baselineReason: null,
+    heldBackNotes: [],
+    sleepDisabledByFault: false,
     migratedAt: "2026-07-21T00:00:00.000Z",
     updatedAt: "2026-07-21T00:00:00.000Z",
   };

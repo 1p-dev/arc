@@ -1,7 +1,8 @@
 {
   "descriptions": {
-    "apikeys.create": "`scopes` is `[\"completions\"]` (a model key, the default; optionally paired with `\"completions.owner\"` from an operator connection) or a non-empty set of `mcp.*` scopes (a coding harness's key, which also makes the harness's contact on channel `mcp`). The token is returned once.",
+    "apikeys.create": "`scopes` is `[\"completions\"]` (a model key, the default; optionally paired with `\"completions.owner\"`, `poolId` and `allowedModels` from an operator connection) or a non-empty set of `mcp.*` scopes (a coding harness's key, which also makes the harness's contact on channel `mcp`). The token is returned once.",
     "apikeys.setOwner": "Turn the opt-in owner switch (`completions.owner`) on or off on a live plain model (`completions`) key. Operator connection only.",
+    "apikeys.update": "Set or clear the optional account pool binding (`poolId`) and/or canonical `provider/model` allowlist (`allowedModels`) on a live plain model (`completions`) key. Operator connection only.",
     "apps.add": "Write a new Arc app into a project's default workspace from at most 30 files and 1 MB. Refuses a taken name, a hostile path and a manifest that fails.",
     "apps.copy": "Copy an Arc or project app into a project, `<name>-copy` by default, with the copy's manifest renamed.",
     "apps.get": "One Arc app by ref: its manifest and trust, or the problems that keep it from reading.",

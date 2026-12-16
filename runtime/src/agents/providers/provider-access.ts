@@ -172,6 +172,8 @@ export type ProviderAccessUse = {
   allowed?: boolean;
   /** Optional model id on `provider` so per-model owner billing overrides are resolved accurately. */
   modelId?: string;
+  /** Optional active Account Pool id forwarded to account selection and key lookup when the caller scopes by pool. */
+  poolId?: string;
   /**
    * The turn the key is for (`agents/turn-use-scope.ts`): an account its switches keep from the turn is passed over.
    * Joined with the run's own scope when there is one, never wider; with neither, the turn is judged unknown (outside).
@@ -210,6 +212,7 @@ export type ProviderAccessDeps = {
     profileId: string;
     cfg?: PlayerOneConfig;
     agentDir?: string;
+    poolId?: string;
     /** The turn the seam judged the account for: chat's key lookup judges the named account by the same turn. */
     turnContext?: TurnContextInput;
   }) => Promise<string | undefined>;
@@ -230,7 +233,7 @@ export const productionProviderAccessDeps: ProviderAccessDeps = {
       return undefined;
     }
   },
-  resolveKey: async ({ provider, profileId, cfg, agentDir, turnContext }) =>
+  resolveKey: async ({ provider, profileId, cfg, agentDir, poolId, turnContext }) =>
     (
       await resolveApiKeyForProvider({
         provider,
@@ -238,6 +241,7 @@ export const productionProviderAccessDeps: ProviderAccessDeps = {
         cfg,
         agentDir,
         apiKeyOnly: true,
+        ...(poolId ? { poolId } : {}),
         ...(turnContext ? { turnContext } : {}),
       })
     ).apiKey,
@@ -253,7 +257,7 @@ export function providerAccessDepsForStore(store: AuthProfileStore): ProviderAcc
   return {
     ...productionProviderAccessDeps,
     authStore: () => store,
-    resolveKey: async ({ provider, profileId, cfg, agentDir, turnContext }) =>
+    resolveKey: async ({ provider, profileId, cfg, agentDir, poolId, turnContext }) =>
       (
         await resolveApiKeyForProvider({
           provider,
@@ -262,6 +266,7 @@ export function providerAccessDepsForStore(store: AuthProfileStore): ProviderAcc
           agentDir,
           store,
           apiKeyOnly: true,
+          ...(poolId ? { poolId } : {}),
           ...(turnContext ? { turnContext } : {}),
         })
       ).apiKey,
@@ -336,6 +341,8 @@ function accountFromStore(
       provider,
       exclude: offInArc.length > 0 ? new Set([...(exclude ?? []), ...offInArc]) : exclude,
       preferredProfile: params.preferredProfile,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
+      ...(params.poolId ? { poolId: params.poolId } : {}),
       now: params.now,
     });
   // The kind's place, judged among the accounts this call can be handed (API keys): one kept out of the kind is
@@ -532,6 +539,7 @@ function accessStatusForTurn(
     automatic: params.automatic,
     allowed: params.allowed,
     ...(params.modelId ? { modelId: params.modelId } : {}),
+    ...(params.poolId ? { poolId: params.poolId } : {}),
     turn,
   });
   if (!account.usable) {
@@ -593,6 +601,7 @@ export async function resolveProviderAccess(
       profileId,
       cfg: params.cfg,
       agentDir: params.agentDir,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
       turnContext: turn,
     });
   } catch (err) {

@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { createOperatorAskTool } from "../agents/tools/operator/ask.js";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../agents/tools/operator/questions.js";
 import { createUiTools } from "../agents/tools/ui-show.js";
 import { LIMITS } from "../canon/a2ui-chat-catalogue.mjs";
@@ -224,33 +228,38 @@ describe("card-workspace-links", () => {
       message: "'ws-other' belongs to another project",
     });
 
-    const questions = createQuestionsTool(
-      "main",
-      "agent:main:main",
-      { agentId: "main", sessionKey: "agent:main:main" },
-      deny,
-    );
-    const asked = JSON.parse(
-      (
-        await questions.execute("q1", {
-          action: "ask",
-          question: "Approve?",
-          context: "See [secret](workspace://ws-other/secret.md)",
-        })
-      ).content[0].text,
-    ) as { ok?: boolean; error?: string };
-    expect(asked).toMatchObject({ ok: false, error: "workspace_access_denied" });
+    markInboxWritingSkillConfirmedForTests("agent:main:main");
+    try {
+      const questions = createQuestionsTool(
+        "main",
+        "agent:main:main",
+        { agentId: "main", sessionKey: "agent:main:main" },
+        deny,
+      );
+      const asked = JSON.parse(
+        (
+          await questions.execute("q1", {
+            action: "ask",
+            question: "Approve?",
+            context: "See [secret](workspace://ws-other/secret.md)",
+          })
+        ).content[0].text,
+      ) as { ok?: boolean; error?: string };
+      expect(asked).toMatchObject({ ok: false, error: "workspace_access_denied" });
 
-    const updated = JSON.parse(
-      (
-        await questions.execute("q2", {
-          action: "update",
-          requestId: "req-1",
-          context: "See workspace://ws-other/secret.md",
-        })
-      ).content[0].text,
-    ) as { ok?: boolean; error?: string };
-    expect(updated).toMatchObject({ ok: false, error: "workspace_access_denied" });
+      const updated = JSON.parse(
+        (
+          await questions.execute("q2", {
+            action: "update",
+            requestId: "req-1",
+            context: "See workspace://ws-other/secret.md",
+          })
+        ).content[0].text,
+      ) as { ok?: boolean; error?: string };
+      expect(updated).toMatchObject({ ok: false, error: "workspace_access_denied" });
+    } finally {
+      resetInboxWritingGateForTests();
+    }
 
     const askTool = createOperatorAskTool(
       "main",

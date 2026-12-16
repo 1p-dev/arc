@@ -52,6 +52,7 @@ vi.mock("../sessions/surface-presence.js", () => ({
   detachSurface,
 }));
 
+import { readVoiceCallStartedStarter, voiceCallStartedStarterData } from "./call-started-data.js";
 import { voiceLanguageTag } from "./language-tag.js";
 import {
   browserVoiceSession,
@@ -611,6 +612,7 @@ describe("voice call marker text", () => {
         event: "call-started",
         callId,
         transport: "telephony",
+        startedByOrigin: "phone",
         lineId: "line-1",
         direction: "inbound",
         from: "+44 20 7946 0001",
@@ -755,5 +757,165 @@ describe("voice call marker text", () => {
     // Nothing further: three retries is the whole schedule.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(appendSystemEntryInSessionLane).toHaveBeenCalledTimes(4);
+  });
+
+  it("records startedByOrigin and startedByOperatorId in call-started data for standard and remote live voice calls", () => {
+    const stdCallId = uniqueCallId("started-std-op");
+    const stdSessionKey = `agent:main:voice:${stdCallId}`;
+    const stdSession = startVoiceSession({
+      sessionKey: stdSessionKey,
+      callId: stdCallId,
+      transport: "pipecat",
+      startedByOrigin: "operator",
+      startedByOperatorId: "user-coadmin",
+    });
+    try {
+      const entry = buildVoiceCallStartedEntry(stdSession);
+      expect(entry.data.startedByOrigin).toBe("operator");
+      expect(entry.data.startedByOperatorId).toBe("user-coadmin");
+    } finally {
+      endVoiceSession({ sessionKey: stdSessionKey });
+    }
+
+    const remoteCallId = uniqueCallId("started-remote-op");
+    const remoteSessionKey = `agent:main:voice:${remoteCallId}`;
+    const remoteSession = startVoiceSession({
+      sessionKey: remoteSessionKey,
+      callId: remoteCallId,
+      transport: "pipecat",
+      realtimeMode: true,
+      realtimeProvider: "openai",
+      realtimeModel: "gpt-realtime",
+      startedByOrigin: "operator",
+      startedByOperatorId: "user-coadmin",
+    });
+    try {
+      const entry = buildVoiceCallStartedEntry(remoteSession);
+      expect(entry.data.startedByOrigin).toBe("operator");
+      expect(entry.data.startedByOperatorId).toBe("user-coadmin");
+    } finally {
+      endVoiceSession({ sessionKey: remoteSessionKey });
+    }
+  });
+
+  it("records non-operator startedByOrigin without startedByOperatorId and drops startedByOperatorId on non-operator reconnect", () => {
+    const apiCallId = uniqueCallId("started-api");
+    const apiSessionKey = `agent:main:voice:${apiCallId}`;
+    const apiSession = startVoiceSession({
+      sessionKey: apiSessionKey,
+      callId: apiCallId,
+      transport: "pipecat",
+      startedByOrigin: "api",
+      startedByOperatorId: "user-spoof",
+    });
+    try {
+      expect(apiSession.startedByOrigin).toBe("api");
+      expect(apiSession.startedByOperatorId).toBeUndefined();
+      const entry = buildVoiceCallStartedEntry(apiSession);
+      expect(entry.data.startedByOrigin).toBe("api");
+      expect(entry.data).not.toHaveProperty("startedByOperatorId");
+    } finally {
+      endVoiceSession({ sessionKey: apiSessionKey });
+    }
+
+    const reconnCallId = uniqueCallId("started-reconn");
+    const reconnSessionKey = `agent:main:voice:${reconnCallId}`;
+    const initial = startVoiceSession({
+      sessionKey: reconnSessionKey,
+      callId: reconnCallId,
+      transport: "pipecat",
+      startedByOrigin: "operator",
+      startedByOperatorId: "user-owner",
+    });
+    try {
+      // Reconnect by another operator keeps the original starter's operator id.
+      const sameOrigin = startVoiceSession({
+        sessionKey: reconnSessionKey,
+        callId: reconnCallId,
+        instanceId: initial.instanceId,
+        startedByOrigin: "operator",
+        startedByOperatorId: "user-other",
+      });
+      expect(sameOrigin.startedByOrigin).toBe("operator");
+      expect(sameOrigin.startedByOperatorId).toBe("user-owner");
+
+      // Reconnect by an api client narrows origin to api and drops startedByOperatorId.
+      const narrowed = startVoiceSession({
+        sessionKey: reconnSessionKey,
+        callId: reconnCallId,
+        instanceId: initial.instanceId,
+        startedByOrigin: "api",
+      });
+      expect(narrowed.startedByOrigin).toBe("api");
+      expect(narrowed.startedByOperatorId).toBeUndefined();
+    } finally {
+      endVoiceSession({ sessionKey: reconnSessionKey });
+    }
+  });
+
+  it("reads and writes call-started starter fields fail-closed via the shared helper", () => {
+    expect(readVoiceCallStartedStarter({})).toEqual({ kind: "absent" });
+    expect(readVoiceCallStartedStarter({ startedByOperatorId: "user-no-origin" })).toEqual({ kind: "absent" });
+    expect(
+      readVoiceCallStartedStarter({ startedByOrigin: "operator", startedByOperatorId: "  user-coadmin  " }),
+    ).toEqual({ kind: "operator", operatorId: "user-coadmin" });
+    expect(readVoiceCallStartedStarter({ startedByOrigin: "operator" })).toEqual({ kind: "operator" });
+    expect(readVoiceCallStartedStarter({ startedByOrigin: "api", startedByOperatorId: "user-spoof" })).toEqual({
+      kind: "non-operator",
+      origin: "api",
+    });
+    expect(readVoiceCallStartedStarter({ startedByOrigin: "phone" })).toEqual({
+      kind: "non-operator",
+      origin: "phone",
+    });
+    expect(readVoiceCallStartedStarter({ startedByOrigin: "unknown-origin" })).toEqual({ kind: "non-operator" });
+    expect(readVoiceCallStartedStarter({ startedByOrigin: null })).toEqual({ kind: "non-operator" });
+    expect(readVoiceCallStartedStarter({ startedByOrigin: "" })).toEqual({ kind: "non-operator" });
+
+    // Unset startedByOrigin defaults fail-closed ("api", or "phone" for telephony)
+    // so new entries never look like legacy pre-T-1214 transcripts.
+    expect(voiceCallStartedStarterData({})).toEqual({ startedByOrigin: "api" });
+    expect(voiceCallStartedStarterData({ transport: "pipecat" })).toEqual({ startedByOrigin: "api" });
+    expect(voiceCallStartedStarterData({ transport: "telephony" })).toEqual({ startedByOrigin: "phone" });
+
+    // Telephony never emits startedByOrigin "operator" or startedByOperatorId even if mistakenly passed on the record.
+    expect(
+      voiceCallStartedStarterData({
+        transport: "telephony",
+        startedByOrigin: "operator",
+        startedByOperatorId: "user-owner",
+      }),
+    ).toEqual({ startedByOrigin: "phone" });
+  });
+
+  it("stamps startedByOrigin api when a non-telephony session has no recorded starter (e.g. unbacked tunnel start)", () => {
+    const stdCallId = uniqueCallId("no-origin-std");
+    const stdSessionKey = `agent:main:voice:${stdCallId}`;
+    const stdSession = startVoiceSession({ sessionKey: stdSessionKey, callId: stdCallId, transport: "pipecat" });
+    try {
+      const entry = buildVoiceCallStartedEntry(stdSession);
+      expect(entry.data.startedByOrigin).toBe("api");
+      expect(entry.data).not.toHaveProperty("startedByOperatorId");
+    } finally {
+      endVoiceSession({ sessionKey: stdSessionKey });
+    }
+
+    const remoteCallId = uniqueCallId("no-origin-remote");
+    const remoteSessionKey = `agent:main:voice:${remoteCallId}`;
+    const remoteSession = startVoiceSession({
+      sessionKey: remoteSessionKey,
+      callId: remoteCallId,
+      transport: "pipecat",
+      realtimeMode: true,
+      realtimeProvider: "openai",
+      realtimeModel: "gpt-realtime",
+    });
+    try {
+      const entry = buildVoiceCallStartedEntry(remoteSession);
+      expect(entry.data.startedByOrigin).toBe("api");
+      expect(entry.data).not.toHaveProperty("startedByOperatorId");
+    } finally {
+      endVoiceSession({ sessionKey: remoteSessionKey });
+    }
   });
 });

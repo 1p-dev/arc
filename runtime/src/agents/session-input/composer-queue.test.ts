@@ -256,12 +256,14 @@ describe("server-held composer queue (schema, store, service)", () => {
     // 1. Enqueue lone-tail session-settings barrier.
     service.upsertComposerSessionSettings({
       sessionKey,
+      author: { ownerAuthority: true },
       idempotencyKey: "set-1",
       patch: { model: "openai/gpt-5", thinkingLevel: "high" },
     });
     // 2. Merge second patch with unsetFields deleting thinkingLevel.
     service.upsertComposerSessionSettings({
       sessionKey,
+      author: { ownerAuthority: true },
       idempotencyKey: "set-2",
       patch: { model: "anthropic/claude-opus-4-6" },
       unsetFields: ["thinkingLevel"],
@@ -452,11 +454,103 @@ describe("server-held composer queue (schema, store, service)", () => {
     await prepStarted;
     expect(statesSeen).toContain("audio-1:preprocessing:audio");
 
-    const removed = service.removeComposerItem({ sessionKey, idempotencyKey: "audio-1" });
+    const removed = service.removeComposerItem({
+      sessionKey,
+      idempotencyKey: "audio-1",
+      editor: { ownerAuthority: true },
+    });
     expect(removed.cancelled).toBe(true);
     await service.waitForIdle();
     expect(abortObserved).toBe(true);
     expect(service.getComposerQueueSnapshot(sessionKey).items).toEqual([]);
+  });
+
+  it("someone else's remove leaves the operator's row exactly as it is, its voice preparation still running", async () => {
+    const db = makeDb();
+    const store = createSessionInputQueueStore(db);
+    const sessionKey = "agent:main:webchat:audio-prep-not-author";
+    let abortObserved = false;
+    let resolvePrepStarted!: () => void;
+    const prepStarted = new Promise<void>((resolve) => {
+      resolvePrepStarted = resolve;
+    });
+    const service = createSessionInputDeliveryService({
+      store,
+      logger,
+      pollMs: 5_000,
+      hasPersisted: () => false,
+      preprocessComposerAudio: async (_item, signal) => {
+        resolvePrepStarted();
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            abortObserved = true;
+            reject(new Error("aborted"));
+          });
+        });
+        return undefined;
+      },
+      trySteer: () => false,
+      runTurn: async () => {},
+      appendFailureNotice: async () => {},
+    });
+    services.push(service);
+    service.start();
+    service.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "op-audio",
+        input: {
+          kind: "user",
+          text: "[Audio message]",
+          attachments: [
+            {
+              workspaceId: "ws-1",
+              path: "voice/clip.webm",
+              fileName: "clip.webm",
+              mimeType: "audio/webm",
+              size: 1024,
+              origin: "voice-recorder",
+            },
+          ],
+        },
+        steerMode: "interrupt",
+      },
+      steerMode: "interrupt",
+      steerProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
+    });
+    await prepStarted;
+
+    const refused = service.removeComposerItem({
+      sessionKey,
+      idempotencyKey: "op-audio",
+      editor: { ownerAuthority: false },
+    });
+    expect(refused.cancelled).toBe(false);
+    expect(!refused.cancelled && refused.reason).toBe("not_author");
+    expect(abortObserved).toBe(false);
+    expect(service.getComposerQueueSnapshot(sessionKey).items.map((item) => item.idempotencyKey)).toEqual(["op-audio"]);
+
+    expect(
+      service.removeComposerItem({ sessionKey, idempotencyKey: "op-audio", editor: { ownerAuthority: true } })
+        .cancelled,
+    ).toBe(true);
+    await service.waitForIdle();
+    expect(abortObserved).toBe(true);
+  });
+
+  it("the store itself refuses someone else's remove, in its own transaction", () => {
+    const db = makeDb();
+    const store = createSessionInputQueueStore(db);
+    const sessionKey = "agent:main:webchat:store-not-author";
+    store.enqueueComposerMessage({
+      delivery: { sessionKey, idempotencyKey: "op-1", input: { kind: "user", text: "mine" }, steerMode: "defer" },
+      steerMode: "defer",
+      steerProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
+    });
+    const refused = store.removeComposerItem({ sessionKey, idempotencyKey: "op-1", editor: { ownerAuthority: false } });
+    expect(refused.cancelled).toBe(false);
+    expect(!refused.cancelled && refused.reason).toBe("not_author");
+    expect(store.findComposerItemByKey(sessionKey, "op-1")).toBeDefined();
   });
 
   it("reverts unread steered composer items to paused on abort while keeping read items un-reverted", async () => {
@@ -543,6 +637,7 @@ describe("server-held composer queue (schema, store, service)", () => {
     });
     service.upsertComposerSessionSettings({
       sessionKey,
+      author: { ownerAuthority: true },
       idempotencyKey: "s1",
       patch: { model: "openai/gpt-5" },
     });
@@ -556,6 +651,7 @@ describe("server-held composer queue (schema, store, service)", () => {
     const reordered = service.reorderComposerQueue({
       sessionKey,
       orderedIds: ["m3", "m2", "m1"],
+      editor: { ownerAuthority: true },
     });
     expect(reordered.queue.items.map((i) => i.idempotencyKey)).toEqual(["m2", "m1", "s1", "m3"]);
 
@@ -572,7 +668,7 @@ describe("server-held composer queue (schema, store, service)", () => {
     expect(edited.queue.items[0]?.text).toBe("Two edited");
 
     // Clear removes waiting messages while keeping the session-settings barrier.
-    const cleared = service.clearComposerQueue({ sessionKey });
+    const cleared = service.clearComposerQueue({ sessionKey, editor: { ownerAuthority: true } });
     expect(cleared.removedCount).toBe(3);
     expect(cleared.queue.items.map((i) => i.idempotencyKey)).toEqual(["s1"]);
   });
@@ -685,6 +781,7 @@ describe("server-held composer queue (schema, store, service)", () => {
 
     service.upsertComposerSessionSettings({
       sessionKey,
+      author: { ownerAuthority: true },
       idempotencyKey: "quiet-set-1",
       patch: { model: "openai/gpt-5" },
     });

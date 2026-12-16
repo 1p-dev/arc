@@ -93,15 +93,25 @@ import {
   type VirtualAccountVia,
 } from "@/lib/accountPoolDisplay";
 import { AccountFilterBar, PoolHeaderStrip } from "@/components/settings/pools/PoolHeaderStrip";
+import { PoolBoundKeysSection } from "@/components/settings/pools/PoolBoundKeysSection";
 import {
   PoolSettingsModal,
   type PoolSelectableAccount,
   type PoolSettingsPayload,
 } from "@/components/settings/pools/PoolSettingsModal";
 import {
+  isPlainCompletionsKey,
+  keyStatus,
+  type ApiKeyRecord,
+} from "@/pages/api-keys/key-format";
+import {
   RoutersConnectionBlock,
   type RouterConnectionCardItem,
 } from "@/components/settings/pools/RoutersConnectionBlock";
+import {
+  UnpooledAccountsSection,
+  type UnpooledAccountItem,
+} from "@/components/settings/pools/UnpooledAccountsSection";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -489,12 +499,14 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
   summary:
     "The Accounts & Pools page shows one flat, draggable list of connected accounts (direct and via CLIProxyAPI freely " +
     "interleaved) inside Default Pool, plus optional user-created pools (+ New pool) with Pool Settings (rename, " +
-    "included accounts, per-pool capability switches, and routing strategy). Each row shows essentials only: service " +
-    "logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router unreachable, Finish setup, Not " +
-    "serving, or Disabled in CLIProxyAPI), billing chip, and weekly usage bar. Clicking any row opens the floating " +
-    "two-column Account Detail modal with every action, inline rename, Usage, Used for switches, Agent access, Billing, " +
-    "and facts. Connected routers appear in a compact Routers block at the top with Open Management, Sync, and " +
-    "Settings (address, keys, unpinned pool toggle, and Disconnect).",
+    "included accounts, per-pool capability switches, and routing strategy). On multi-pool installs, any newly synced " +
+    "router account or held-out account not yet in a pool appears above the pool list with a notice, pool picker, and " +
+    "Add button (and is marked Not in any pool in Pool Settings) so nothing routes to it until placed. Each row shows " +
+    "essentials only: service logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router " +
+    "unreachable, Finish setup, Not serving, or Disabled in CLIProxyAPI), billing chip, and weekly usage bar. Clicking " +
+    "any row opens the floating two-column Account Detail modal with every action, inline rename, Usage, Used for " +
+    "switches, Agent access, Billing, and facts. Connected routers appear in a compact Routers block at the top with " +
+    "Open Management, Sync, and Settings (address, keys, unpinned pool toggle, and Disconnect).",
   skills: ["ui-providers"],
   panel: {
     autoOpen: true,
@@ -610,6 +622,7 @@ export function ProvidersSection({
   const {
     pools,
     defaultPoolId,
+    unpooledProfileIds = [],
     supported: poolsSupported,
     reload: reloadPools,
     setPools,
@@ -671,6 +684,42 @@ export function ProvidersSection({
       displayPools.find((pool) => pool.id === defaultPoolId) ??
       displayPools[0],
     [displayPools, activePoolId, defaultPoolId],
+  );
+
+  // Live plain model API keys bound to pools, so the open pool shows its bound keys
+  // and the Delete pool confirmation names which keys will become blocked.
+  const [liveBoundKeys, setLiveBoundKeys] = useState<ApiKeyRecord[]>([]);
+  const loadBoundKeys = useCallback(async () => {
+    try {
+      const res = await gw.request("apikeys.list", {});
+      if (!res.ok || !res.payload) return;
+      const list = Array.isArray((res.payload as { keys?: unknown }).keys)
+        ? ((res.payload as { keys: ApiKeyRecord[] }).keys)
+        : [];
+      setLiveBoundKeys(
+        list.filter((k) => keyStatus(k) === "active" && isPlainCompletionsKey(k) && Boolean(k.poolId)),
+      );
+    } catch {
+      /* ignore if apikeys.list is unavailable; PoolBoundKeysSection still falls back to apiKeyCount */
+    }
+  }, [gw]);
+
+  useEffect(() => {
+    if (embedded) return;
+    void loadBoundKeys();
+    return gw.on("apikeys.changed", () => {
+      void loadBoundKeys();
+      void reloadPools();
+    });
+  }, [embedded, gw, loadBoundKeys, reloadPools]);
+
+  const activePoolBoundKeys = useMemo(
+    () => (activePool ? liveBoundKeys.filter((k) => k.poolId === activePool.id) : []),
+    [activePool, liveBoundKeys],
+  );
+  const modalPoolBoundKeys = useMemo(
+    () => (poolModal?.pool ? liveBoundKeys.filter((k) => k.poolId === poolModal.pool?.id) : []),
+    [poolModal, liveBoundKeys],
   );
 
   // Reset filter when switching pools so the user never lands on an empty filtered slice.
@@ -2721,6 +2770,49 @@ export function ProvidersSection({
   };
 
   const rowParts = new Map(visibleProviders.map((row) => [row.id, accountRowParts(row)]));
+  const unpooledProfileIdSet = useMemo(() => new Set(unpooledProfileIds), [unpooledProfileIds]);
+
+  const unpooledAccounts: UnpooledAccountItem[] = useMemo(() => {
+    if (!poolsSupported || pools.length <= 1 || unpooledProfileIds.length === 0) return [];
+    const accountById = new Map(accountEntries.map((row) => [row.id, row]));
+    const items: UnpooledAccountItem[] = [];
+    for (const id of unpooledProfileIds) {
+      const row = accountById.get(id);
+      if (!row) continue;
+      const usageObs = usagePlanObservationForRow(row, providerUsage?.providers);
+      items.push({
+        id: row.id,
+        name: disambiguatedAccountNames[row.id] ?? accountName(row),
+        logoId: accountServiceLogoId(row),
+        tag: accountRowTag(row, {
+          routerLabel: routerNameFor(row),
+          usagePlan: usageObs.plan,
+          usagePlanObservedAt: usageObs.observedAt,
+        }),
+        isRouterCopy: isViaAccount(row),
+      });
+    }
+    return items;
+  }, [poolsSupported, pools.length, unpooledProfileIds, accountEntries, providerUsage?.providers, disambiguatedAccountNames, routerNameFor]);
+
+  const handleAddUnpooledAccount = useCallback(
+    async (accountId: string, poolId: string) => {
+      const targetPool = pools.find((pool) => pool.id === poolId);
+      if (!targetPool) {
+        throw new Error("That pool is no longer available.");
+      }
+      const nextOrder = targetPool.accountOrder.includes(accountId)
+        ? targetPool.accountOrder
+        : [...targetPool.accountOrder, accountId];
+      await updateAccountPool(gw, { id: targetPool.id, accountOrder: nextOrder });
+      await Promise.all([reloadPools(), loadProviders()]);
+      const row = providerById.get(accountId);
+      const label = row ? (disambiguatedAccountNames[row.id] ?? accountName(row)) : accountId;
+      toast.success(`Added ${label} to ${targetPool.name}`);
+    },
+    [pools, gw, reloadPools, loadProviders, providerById, disambiguatedAccountNames],
+  );
+
   const selectablePoolAccounts: PoolSelectableAccount[] = useMemo(
     () =>
       accountEntries.map((row) => {
@@ -2735,6 +2827,7 @@ export function ProvidersSection({
             usagePlan: usageObs.plan,
             usagePlanObservedAt: usageObs.observedAt,
           }),
+          unpooled: unpooledProfileIdSet.has(row.id),
           billing: billingPhraseForAccount(row),
           status: {
             notUsedInArc: st.notUsedInArc,
@@ -2759,7 +2852,7 @@ export function ProvidersSection({
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- accountStatusOf reads current render state
-    [accountEntries, providerUsage?.providers, routerNameFor, billingPhraseForAccount, cooldowns, accountIssues, signedOutAccounts, usedFor, nowMs],
+    [accountEntries, providerUsage?.providers, routerNameFor, billingPhraseForAccount, cooldowns, accountIssues, signedOutAccounts, usedFor, nowMs, unpooledProfileIdSet],
   );
   const routerConnectionCards: RouterConnectionCardItem[] = useMemo(
     () =>
@@ -3116,6 +3209,17 @@ export function ProvidersSection({
         />
       ) : null}
 
+      {/* Newly synced router accounts (or held-out accounts) not in any pool yet on multi-pool installs */}
+      {!loading && !embedded && poolsSupported && pools.length > 1 && unpooledAccounts.length > 0 ? (
+        <UnpooledAccountsSection
+          accounts={unpooledAccounts}
+          pools={pools}
+          onAddToPool={handleAddUnpooledAccount}
+          onOpenAccount={(accountId) => openDetail(accountId)}
+          onCreatePool={openCreatePoolModal}
+        />
+      ) : null}
+
       {/* Lightweight filter chips when the active pool has many accounts */}
       {!loading && orderedProviders.length > 0 ? (
         <AccountFilterBar
@@ -3222,6 +3326,15 @@ export function ProvidersSection({
         </div>
       )}
 
+      {/* Live API keys bound to the open pool (hidden on single-pool installs with none) */}
+      {!loading && !embedded && poolsSupported && activePool ? (
+        <PoolBoundKeysSection
+          pool={activePool}
+          poolsCount={displayPools.length}
+          keys={activePoolBoundKeys}
+        />
+      ) : null}
+
       {!loading && !embedded ? (
         <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
           Computers&apos; own sign-ins are managed in{" "}
@@ -3252,6 +3365,8 @@ export function ProvidersSection({
         defaultName={nextDefaultPoolName(displayPools)}
         accounts={selectablePoolAccounts}
         profiles={routingProfiles ?? []}
+        boundKeyCount={poolModal?.pool?.apiKeyCount ?? modalPoolBoundKeys.length}
+        boundKeyNames={modalPoolBoundKeys.map((k) => k.name)}
         busy={savingPool}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setPoolModal(null);

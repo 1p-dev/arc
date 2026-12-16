@@ -328,6 +328,28 @@ describe("the Connections page", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/admin/connections");
   }, 20000);
 
+  // `back` arrives in a link: one the browser reads as another site ("/\\host", a tab, dot segments) is dropped.
+  for (const back of ["%2F%5Cevil.example", "%2F%09%2Fevil.example", "%2Fx%2F..%2F%2Fevil.example"]) {
+    it(`never goes back to ${back}, which leaves the app`, async () => {
+      answers({ "connections.status": { status: "complete", accountEmail: "me@example.com" } });
+      captureVaultMaterial.mockResolvedValue({ persisted: { ref: { id: "item-1" } } });
+      render(
+        <MemoryRouter initialEntries={[`/admin/connections?connect=dropbox&back=${back}`]}>
+          <ExternalConnections />
+          <Where />
+        </MemoryRouter>,
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("App key"), { target: { value: "k" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+      fireEvent.change(await within(dialog).findByLabelText("App secret"), { target: { value: "s" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+      fireEvent.click(await within(dialog).findByRole("button", { name: "Done" }, { timeout: 6000 }));
+      expect(screen.getByTestId("where")).toHaveTextContent("/admin/connections");
+      expect(screen.getByTestId("where")).not.toHaveTextContent("evil");
+    }, 20000);
+  }
+
   it("does not open steps from a link to a provider it does not know, or with no way to sign in", async () => {
     page("/admin/connections?connect=nothing-like-this");
     await screen.findByText("Dropbox");
