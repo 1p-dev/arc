@@ -3072,7 +3072,7 @@
           "exportName": "buildChannelOutboundSessionRoute",
           "kind": "function",
           "source": {
-            "line": 170,
+            "line": 172,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3117,7 +3117,7 @@
           "exportName": "createChannelPluginBase",
           "kind": "function",
           "source": {
-            "line": 520,
+            "line": 522,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3126,7 +3126,7 @@
           "exportName": "createChatChannelPlugin",
           "kind": "function",
           "source": {
-            "line": 499,
+            "line": 501,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3135,7 +3135,7 @@
           "exportName": "defineChannelPluginEntry",
           "kind": "function",
           "source": {
-            "line": 250,
+            "line": 252,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3144,7 +3144,7 @@
           "exportName": "definePluginEntry",
           "kind": "function",
           "source": {
-            "line": 110,
+            "line": 112,
             "path": "src/plugin-sdk/plugin-entry.ts"
           }
         },
@@ -3153,7 +3153,7 @@
           "exportName": "defineSetupPluginEntry",
           "kind": "function",
           "source": {
-            "line": 281,
+            "line": 283,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3342,7 +3342,7 @@
           "exportName": "stripChannelTargetPrefix",
           "kind": "function",
           "source": {
-            "line": 150,
+            "line": 152,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3351,7 +3351,7 @@
           "exportName": "stripTargetKindPrefix",
           "kind": "function",
           "source": {
-            "line": 162,
+            "line": 164,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3423,7 +3423,7 @@
           "exportName": "ChannelOutboundSessionRouteParams",
           "kind": "type",
           "source": {
-            "line": 145,
+            "line": 147,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3635,6 +3635,15 @@
           }
         },
         {
+          "declaration": "export type PlayerOnePluginGatewayMethodOptions = PlayerOnePluginGatewayMethodOptions;",
+          "exportName": "PlayerOnePluginGatewayMethodOptions",
+          "kind": "type",
+          "source": {
+            "line": 3484,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
           "declaration": "export type PlayerOnePluginService = PlayerOnePluginService;",
           "exportName": "PlayerOnePluginService",
           "kind": "type",
@@ -3676,6 +3685,15 @@
           "kind": "type",
           "source": {
             "line": 2196,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type PluginGatewayMethodScope = PluginGatewayMethodScope;",
+          "exportName": "PluginGatewayMethodScope",
+          "kind": "type",
+          "source": {
+            "line": 3482,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4260,11 +4278,11 @@
       "entrypoint": "memory-spaces",
       "exports": [
         {
-          "declaration": "export function canonicalMemorySpaceRoot(systemRoot: string): string;",
+          "declaration": "export function canonicalMemorySpaceRoot(systemRoot: string, workspacePath?: string | null | undefined): string;",
           "exportName": "canonicalMemorySpaceRoot",
           "kind": "function",
           "source": {
-            "line": 99,
+            "line": 100,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4273,16 +4291,16 @@
           "exportName": "maintainMemorySpaceBaseline",
           "kind": "function",
           "source": {
-            "line": 474,
+            "line": 478,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
         {
-          "declaration": "export function memorySpaceRootFingerprint(systemRoot: string): string;",
+          "declaration": "export function memorySpaceRootFingerprint(systemRoot: string, workspacePath?: string | null | undefined): string;",
           "exportName": "memorySpaceRootFingerprint",
           "kind": "function",
           "source": {
-            "line": 107,
+            "line": 111,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4291,7 +4309,7 @@
           "exportName": "MEMORY_SPACE_BASELINE_LOCK_PATHS",
           "kind": "const",
           "source": {
-            "line": 70,
+            "line": 71,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4572,7 +4590,7 @@
           "exportName": "definePluginEntry",
           "kind": "function",
           "source": {
-            "line": 110,
+            "line": 112,
             "path": "src/plugin-sdk/plugin-entry.ts"
           }
         },
@@ -4775,6 +4793,15 @@
           }
         },
         {
+          "declaration": "export type PlayerOnePluginGatewayMethodOptions = PlayerOnePluginGatewayMethodOptions;",
+          "exportName": "PlayerOnePluginGatewayMethodOptions",
+          "kind": "type",
+          "source": {
+            "line": 3484,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
           "declaration": "export type PlayerOnePluginPreListenContext = PlayerOnePluginPreListenContext;",
           "exportName": "PlayerOnePluginPreListenContext",
           "kind": "type",
@@ -4816,6 +4843,15 @@
           "kind": "type",
           "source": {
             "line": 2196,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type PluginGatewayMethodScope = PluginGatewayMethodScope;",
+          "exportName": "PluginGatewayMethodScope",
+          "kind": "type",
+          "source": {
+            "line": 3482,
             "path": "src/plugins/types.ts"
           }
         },

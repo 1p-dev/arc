@@ -148,6 +148,7 @@ import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
 import { readPreCompactionPinsForSession } from "../../pins/pre-compaction-pins.js";
 import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
+import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
@@ -347,6 +348,7 @@ import { observeTurnPersistence } from "./turn-persistence.js";
 import {
   applyTurnToolsFilter,
   classifyEmptyToolDecision,
+  jailStatusForTurn,
   resolveTurnDispatchExtras,
   resolveTurnToolsFailClosed,
   resolveTurnToolsFilter,
@@ -2092,32 +2094,44 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // loadable universe (run/bundle-mcp-turn.ts). So a sandboxed run builds
     // neither; an operator who wants such a tool for a jailed agent has the
     // owner-authored `sandbox_` path.
-    const bundleMcpRuntime =
-      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
-        ? await createBundleMcpToolRuntime({
-            workspaceDir: effectiveWorkspace,
-            agentId: sessionAgentId,
-            cfg: params.config,
-            senderIsOwner: params.senderIsOwner,
-            reservedToolNames: [
-              ...tools.map((tool) => tool.name),
-              ...(clientTools?.map((tool) => tool.function.name) ?? []),
-            ],
-          })
-        : undefined;
-    const bundleLspRuntime =
-      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled
-        ? await createBundleLspToolRuntime({
-            workspaceDir: effectiveWorkspace,
-            agentId: sessionAgentId,
-            cfg: params.config,
-            reservedToolNames: [
-              ...tools.map((tool) => tool.name),
-              ...(clientTools?.map((tool) => tool.function.name) ?? []),
-              ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
-            ],
-          })
-        : undefined;
+    const readJailStatus = readAgentJailStatus(sessionAgentId);
+    const jailStatus = jailStatusForTurn({
+      jailStatus: readJailStatus,
+      senderIsOwner: params.senderIsOwner,
+      fromInside: readJailStatus === "unknown" ? turnOriginIsOperator(params.runId) : undefined,
+    });
+    if (readJailStatus === "unknown" && jailStatus === "not_jailed") {
+      log.warn(
+        `jail status unknown (the agent registry cannot be read and its last good read does not name the agent); ` +
+          `keeping tools for the operator's own turn. agent=${sessionAgentId} run=${params.runId}`,
+      );
+    }
+    const allowHostBundles =
+      toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled && jailStatus === "not_jailed";
+    const bundleMcpRuntime = allowHostBundles
+      ? await createBundleMcpToolRuntime({
+          workspaceDir: effectiveWorkspace,
+          agentId: sessionAgentId,
+          cfg: params.config,
+          senderIsOwner: params.senderIsOwner,
+          reservedToolNames: [
+            ...tools.map((tool) => tool.name),
+            ...(clientTools?.map((tool) => tool.function.name) ?? []),
+          ],
+        })
+      : undefined;
+    const bundleLspRuntime = allowHostBundles
+      ? await createBundleLspToolRuntime({
+          workspaceDir: effectiveWorkspace,
+          agentId: sessionAgentId,
+          cfg: params.config,
+          reservedToolNames: [
+            ...tools.map((tool) => tool.name),
+            ...(clientTools?.map((tool) => tool.function.name) ?? []),
+            ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
+          ],
+        })
+      : undefined;
     // G1 patch (tiered-tools-visibility): early `before_prompt_build` invocation
     // to gather a per-turn API tools filter from plugins. Plugins return
     // `{ tools: { allow?, deny? } }` on the "tools" phase. Empty messages here
@@ -2181,13 +2195,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // by classifyEmptyToolDecision. Asked only on those two paths, so every
     // other turn pays nothing (run/turn-tools-filter.ts).
     const decisionIsEmpty = !turnToolDispatch || turnToolDispatch.kernel.length === 0;
+    const turnFromInside =
+      decisionIsEmpty && !engramPromptBuild && toolsEnabled ? turnOriginIsOperator(params.runId) : undefined;
     const toolsFailClosed =
       !decisionIsEmpty || engramPromptBuild || !toolsEnabled
         ? null
         : resolveTurnToolsFailClosed({
             sessionKey: params.sessionKey,
+            agentId: sessionAgentId,
             inputProvenanceKind: params.inputProvenance?.kind,
             senderIsOwner: params.senderIsOwner,
+            jailStatus,
+            fromInside: turnFromInside,
           });
     if (toolsFailClosed && !toolVisibilityInputs) {
       log.warn(
@@ -2195,10 +2214,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           `failing closed with no tool. agent=${sessionAgentId} run=${params.runId}`,
       );
     }
-    // Who sent the turn, by the rule pins uses: the origin its run holds.
-    // Asked only of an empty decision, and the answer to it unless a chat or
-    // the jail answered first.
-    const turnFromInside = toolVisibilityInputs && decisionIsEmpty ? turnOriginIsOperator(params.runId) : undefined;
     const emptyToolDecision =
       toolVisibilityInputs && decisionIsEmpty && !engramPromptBuild && toolsEnabled
         ? classifyEmptyToolDecision({
@@ -2231,7 +2246,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // Engram pins its active tool surface exactly (assertEngramSessionIsolation),
       // so a declared universe would trip it; its surface is a clamp, not a
       // universe to declare. Sandboxed agents are excluded inside the resolver.
-      eligible: !engramPromptBuild && emptyToolDecision !== "failed_closed",
+      eligible: !engramPromptBuild && toolsFailClosed === null && emptyToolDecision !== "failed_closed",
     });
     const toolsFilter = resolveTurnToolsFilter({
       toolsPhaseResult,
@@ -3100,6 +3115,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       removeReplyTimeContext = installAttemptReplyTimeContext({
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
+        telephonyTurn: params.telephonyTurn,
+        senderIsOwner: params.senderIsOwner,
         agent: activeSession.agent,
       });
       // After the reply-time context and before the trailing context, so a
@@ -3420,6 +3437,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         const wrappedOutbound = createOutboundTransportStreamWrapper(activeSession.agent.streamFunction, {
           agentDir,
           profileId: params.authProfileId,
+          ...(params.poolId ? { poolId: params.poolId } : {}),
           kind: "chat",
           cfg: params.config,
           onFailureTrace: (trace) => {
@@ -3799,7 +3817,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       if (
         shouldCloseInterruptedTurnForAttempt(params) &&
         closeInterruptedTurnIfNeeded(sessionManager, {
-          resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
+          resolveTimeZone: () =>
+            operatorTimeZoneForTurn({
+              agentId: sessionAgentId,
+              sessionKey: params.sessionKey,
+              telephonyTurn: params.telephonyTurn,
+              senderIsOwner: params.senderIsOwner,
+            }),
         })
       ) {
         const sessionContext = sessionManager.buildSessionContext();

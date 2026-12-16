@@ -48,7 +48,7 @@ import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
 import { getPreloadSkills } from "../registry/profiles.js";
 import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
-import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../sandbox/sandboxed-agents.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
 import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
@@ -304,7 +304,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // 2026-09-24). The Sidekick lines follow the same rule, and are not in
     // the prompt at all: they are transcript entries written when they change
     // for a chat (`sidekick-lines.ts`, attached by the hook handler above, #810).
-    const operatorFactsWithheld = withholdsOperatorFacts({ agentId, sessionKey });
+    const operatorFactsWithheld = withholdsOperatorFacts({
+      agentId,
+      sessionKey,
+      telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
+      senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
+    });
 
     // Player One identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
@@ -841,7 +846,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // `{mode: "off"}` is not sandboxed, so it neither pays the per-turn disk
     // round-trip this branch exists to avoid nor gets KNOWLEDGE injected into
     // its prompt as authoritative fact.
-    if (isActiveSandboxMode(agentEntry?.sandbox)) {
+    if (isEffectiveSandboxActive(agentEntry, runtimeConfig?.agents?.defaults?.sandbox)) {
       try {
         const result = await loadSandboxKnowledge(workspaceDir);
         sandboxKnowledge = result?.content ?? null;

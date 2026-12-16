@@ -314,6 +314,7 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "operator.ask",
   "operator.cancelRequest",
   "operator.claimAction",
+  "operator.dismissRequest",
   "operator.explainRequest",
   "operator.finaliseAction",
   "operator.getConfig",

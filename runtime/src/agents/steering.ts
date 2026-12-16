@@ -686,11 +686,12 @@ export function steerIntoActiveRun(
     origin: opts?.origin,
     sessionKey: opts?.sessionKey,
     onRejected: opts?.onRejected,
-    // A harness session's report or an outside user message (for example,
-    // another member in a group chat), steered into the owner's running turn,
-    // would be read by a model holding the owner's tools: it takes a turn of
-    // its own.
-    ...((source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId)) ||
+    // A teammate message (`inter_session`), a harness session's report, or an
+    // outside user message (for example, another member in a group chat),
+    // steered into the owner's running turn, would be read by a model holding
+    // the owner's tools: it takes a turn of its own right after the owner turn.
+    ...(source === "inter_session" ||
+    (source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId)) ||
     (source === "user" && steerInputIsOutside(source, opts?.inputProvenance))
       ? { refuseOwnerTurn: true }
       : {}),
