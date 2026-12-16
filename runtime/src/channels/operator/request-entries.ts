@@ -30,6 +30,7 @@
  * session-input stack into it. Nothing installed is a no-op by design.
  */
 
+import { randomUUID } from "node:crypto";
 import type { SessionSystemInput } from "../../agents/session-input/types.js";
 import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
@@ -966,7 +967,7 @@ export async function deliverInboxReplyTurn(params: {
     );
   }
   const entryContextText = contextLines.join("\n");
-  const replyKey = params.idempotencyKey?.trim() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const replyKey = params.idempotencyKey?.trim() || randomUUID();
   const userMessageId =
     params.idempotencyKey?.trim() || `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:reply:${chat}:${replyKey}`;
   const sameAsAsker = sameChat(chat, operatorRequestSourceChat(request.source));
