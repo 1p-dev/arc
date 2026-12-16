@@ -143,7 +143,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const agentName = thread?.replyTarget?.agentName || sender?.name || "Agent";
   // Waiting on others is read-only, and so is an entry with no one to reply to: neither has a sender.
   const readOnly = from === "others" || !offer.canReply;
-  const messages = useMemo(() => entryThreadRows(thread), [thread]);
+  const messages = useMemo(() => entryThreadRows(thread, (row?.raw ?? null) as InboxRequest | null), [thread, row?.raw]);
   // A card action the entry lifted into its bar shows there only, never also in the body's card.
   const optionDetails = request?.optionDetails;
   const optionFromCard = request?.optionFromCard;
@@ -301,6 +301,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
             leading={header}
             aboveComposer={readOnly ? undefined : bar}
             readOnly={readOnly}
+            // An entry is not a chat session: none of the chat's empty texts ever shows in it.
+            emptyNotice={null}
             readOnlyNotice={offer.settled ? "This entry is settled." : from === "others" ? "Waiting on someone else. Nothing to answer here." : bar ? "This entry takes a choice, not a reply." : "This entry takes no reply."}
             hideModelControls
             hideVoiceCall

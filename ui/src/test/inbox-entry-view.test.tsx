@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; params: Record<string, unknown> }>,
   thread: null as null | Record<string, unknown>,
-  inboxEntry: undefined as undefined | { requestId: string },
+  inboxEntry: undefined as undefined | { requestId: string; messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }> },
   threadProps: null as null | Record<string, unknown>,
   hiddenCardActions: null as null | Record<string, readonly string[]>,
   runAction: vi.fn(async () => undefined),
@@ -234,5 +234,59 @@ describe("the Inbox entry view", () => {
     });
     mount();
     await waitFor(() => expect(state.hiddenCardActions).toEqual({ ui_review: ["merge"], ui_plan: ["later"] }));
+  });
+});
+
+describe("an Inbox entry with no body", () => {
+  // The body is optional for the agent ("when the description is enough, write no body"): such an entry opens on its
+  // own question and one-liner as the agent's first row, never on a chat's empty state.
+  const INFO = {
+    status: "pending",
+    question: "Nightly memory upkeep finished",
+    tagline: "212 notes merged, 9 removed as duplicates.",
+    inboxKind: "info",
+    expectReply: false,
+    source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
+    createdAt: "2026-12-16T12:00:00.000Z",
+  };
+  const firstRowText = () => {
+    const first = state.inboxEntry?.messages?.[0];
+    return { role: first?.role, text: (first?.content ?? []).map((part) => part.text ?? "").join("") };
+  };
+
+  it("an information entry with no body and no thread opens on its question and one-liner", async () => {
+    state.thread = threadOf(INFO, { body: null, messages: [], replyTarget: undefined });
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.messages?.length).toBe(1));
+    expect(firstRowText()).toEqual({ role: "assistant", text: "**Nightly memory upkeep finished**\n\n212 notes merged, 9 removed as duplicates." });
+    expect(state.threadProps?.readOnly).toBe(true);
+    // The chat's empty texts are switched off in an entry: the Thread is told to draw nothing when empty.
+    expect(state.threadProps).toHaveProperty("emptyNotice", null);
+  });
+
+  it("a settled entry with no body does too", async () => {
+    state.thread = threadOf({ ...INFO, status: "answered", answeredAt: "2026-12-16T12:20:00.000Z" }, { body: null, messages: [] });
+    mount("history");
+    await waitFor(() => expect(state.inboxEntry?.messages?.length).toBe(1));
+    expect(firstRowText().text).toContain("Nightly memory upkeep finished");
+    expect(firstRowText().text).toContain("212 notes merged, 9 removed as duplicates.");
+    expect(state.threadProps).toHaveProperty("emptyNotice", null);
+  });
+
+  it("an answerable entry with no body shows them above the composer, its own words first", async () => {
+    state.thread = threadOf({ ...OPEN, tagline: "Hawk checked it and all 41 files pass." }, { body: null, messages: [{ id: "m1", role: "operator", at: "2026-12-16T12:05:00.000Z", parts: [{ type: "text", text: "Which tests?" }] }] });
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.messages?.length).toBe(2));
+    expect(firstRowText()).toEqual({ role: "assistant", text: "**Merge the composer queue fix into main?**\n\nHawk checked it and all 41 files pass." });
+    expect(state.inboxEntry?.messages?.[1].role).toBe("user");
+    expect(state.threadProps).toMatchObject({ readOnly: false, emptyNotice: null });
+    expect(screen.getByTestId("inbox-answer-bar")).toBeTruthy();
+  });
+
+  it("an entry with a body keeps the body as its first row, with no question row added", async () => {
+    state.thread = threadOf({ ...OPEN, tagline: "One line." });
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.messages?.length).toBe(1));
+    expect(firstRowText().text).toBe("I recommend Merge.");
   });
 });
