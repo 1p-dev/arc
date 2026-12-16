@@ -47,6 +47,7 @@ export type GatewayComposerQueueService = {
     idempotencyKey: string;
     text: string;
     displayText?: string;
+    steerProvenance?: InputProvenance;
   }):
     | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
     | { ok: false; reason: "started" | "read" | "processed" | "dropped" | "missing"; queue: QueueSnapshot };

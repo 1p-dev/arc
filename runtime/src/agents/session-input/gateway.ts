@@ -530,7 +530,9 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     // (`steerProvenance`). Only the steer reads it; the row's own turn runs on `input` as before.
     const steerProvenance =
       input.inputProvenance ??
-      (item.composerItem === true && hasTrustedSteerProvenance(item.payload) ? item.payload.steerProvenance : undefined);
+      (item.composerItem === true && hasTrustedSteerProvenance(item.payload)
+        ? item.payload.steerProvenance
+        : undefined);
     // A user_prompt answer it cannot verify is noted after it, warn-only (private-repo/1p/plans/ui-cards/, DECISIONS 37).
     const userPromptNote = checkQueuedSteerUserPromptAnswer({
       input,

@@ -16,8 +16,8 @@ import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { resetAllLanes } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { captureEnv } from "../../test-utils/env.js";
-import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import { resetSessionLastTurnsForTests } from "../pi-embedded-runner/run/session-last-turn.js";
+import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import { __testingPendingSteers } from "../steering-pending.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { createGatewaySessionInputDeliveryService } from "./gateway.js";
@@ -277,7 +277,11 @@ describe("a composer row the operator queued joins their running reply (T-1216)"
 describe("the stamp is read by the steer only: the row's own turn is unchanged (T-1216)", () => {
   it("an operator queued row with no run to join is dispatched exactly as an unstamped row: no declared provenance, same lane", async () => {
     const { service, dispatched } = startGateway();
-    enqueueComposer(service, { idempotencyKey: "idle-stamped", text: "hello", steerProvenance: OPERATOR_STEER_PROVENANCE });
+    enqueueComposer(service, {
+      idempotencyKey: "idle-stamped",
+      text: "hello",
+      steerProvenance: OPERATOR_STEER_PROVENANCE,
+    });
     await settle(service);
     enqueueComposer(service, { idempotencyKey: "idle-plain", text: "hello" });
     await settle(service);

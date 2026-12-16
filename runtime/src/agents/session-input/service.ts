@@ -2537,6 +2537,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       idempotencyKey: string;
       text: string;
       displayText?: string;
+      steerProvenance?: InputProvenance;
     }):
       | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
       | { ok: false; reason: "started" | "read" | "processed" | "dropped" | "missing"; queue: QueueSnapshot } {
@@ -2571,6 +2572,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         idempotencyKey,
         text: params.text,
         displayText: params.displayText,
+        ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         nonEditableDeliveryIds: nonEditableIds,
         now: now(),
       });

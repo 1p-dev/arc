@@ -1737,6 +1737,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       idempotencyKey: string;
       text: string;
       displayText?: string;
+      /** The editing connection's steer stamp (`steerProvenance`); absent removes the row's. */
+      steerProvenance?: InputProvenance;
       nonEditableDeliveryIds?: ReadonlySet<string>;
       now?: number;
     }):
@@ -1775,13 +1777,18 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           return { ok: false, reason: "started", state };
         }
         const nextDisplayText = params.displayText ?? params.text;
+        // The new text is the editor's word: its steer stamp is the editing connection's, never the author's.
+        const { steerProvenance: _authorsStamp, ...unstamped } = payload;
         const nextPayload: StoredSessionInputPayload = {
-          ...payload,
+          ...unstamped,
           input: {
             ...payload.input,
             text: params.text,
             displayText: nextDisplayText,
           },
+          ...(params.steerProvenance && payload.input.inputProvenance === undefined
+            ? { steerProvenance: params.steerProvenance }
+            : {}),
         };
         db.prepare(
           `UPDATE session_input_queue
