@@ -16,8 +16,10 @@ import type {
   SessionInputAttachmentReference,
   SessionInputSteerMode,
 } from "../../agents/session-input/types.js";
+import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
+import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
 import { loadConfig } from "../../config/config.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import {
@@ -26,6 +28,7 @@ import {
   requireChatAttachmentRefsAccess,
   type ChatAttachmentManifestRef,
 } from "../../sessions/chat-attachment-manifest.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import {
   findClientMessageInTranscriptTail,
@@ -317,6 +320,44 @@ function hasInlineAttachmentBytes(attachments: readonly unknown[] | undefined): 
  * Shared composer message enqueue core used by both `chat.queue.enqueue` and
  * the `agent` RPC idle-send race fallback.
  */
+/**
+ * The provenance a composer row's text carries if it steers into a running turn (`steerProvenance`): what `chat.send`
+ * gives the same message steered live (`stampSteerProvenance`), for the connection's own owner authority only (the
+ * resolver's connection arm, on the connection facts `chat.send` passes it). Never the session's owner stamp, never
+ * anything the client sent, and none for a runtime-internal connection or one whose rows state their own provenance
+ * (an app, a software caller). Read at enqueue and again at every edit, since edited text is the editor's word.
+ */
+function composerSteerProvenance(
+  client: GatewayRequestHandlerOptions["client"],
+  sessionKey: string,
+): InputProvenance | undefined {
+  const appSender = appSenderFields(client);
+  const platformSender = platformCallerSenderFields(client);
+  if (
+    client?.internal !== undefined ||
+    appSender.queuedInput.inputProvenance !== undefined ||
+    platformSender.queuedInput.inputProvenance !== undefined
+  ) {
+    return undefined;
+  }
+  const authority = resolveSessionOwnerAuthority({
+    connection: {
+      scopes: client?.connect?.scopes,
+      ...appSender.ownerConnection,
+      ...platformSender.ownerConnection,
+    },
+  });
+  if (authority.source !== "connection") {
+    return undefined;
+  }
+  return stampSteerProvenance({
+    inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+    senderIsOwner: authority.isOwner,
+    ownerAuthoritySource: authority.source,
+    sessionKey,
+  });
+}
+
 export async function enqueueComposerQueueMessage(params: {
   sessionKey: string;
   idempotencyKey: string;
@@ -451,6 +492,9 @@ export async function enqueueComposerQueueMessage(params: {
       ? params.extraSystemPrompt
       : undefined;
 
+  // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
+  const steerProvenance = hostedOwner ? undefined : composerSteerProvenance(params.client, canonicalKey);
+
   const service = resolveComposerQueueService();
   const enqueued = service.enqueueComposerMessage({
     delivery: {
@@ -478,6 +522,7 @@ export async function enqueueComposerQueueMessage(params: {
     steerMode,
     ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
     ...(hostedOwner ? { ownerTurnAuthorized: true as const } : {}),
+    ...(steerProvenance ? { steerProvenance } : {}),
   });
 
   if (enqueued.status !== "queued" || !enqueued.item) {
@@ -707,11 +752,13 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       return;
     }
     const service = resolveComposerQueueService();
+    const steerProvenance = composerSteerProvenance(client, canonicalKey);
     const res = service.editComposerItem({
       sessionKey: canonicalKey,
       idempotencyKey: p.idempotencyKey,
       text: p.text,
       ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
+      ...(steerProvenance ? { steerProvenance } : {}),
     });
     respond(true, res, undefined);
   },
