@@ -355,6 +355,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "chat.deliveryStatus": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
   "chat.history": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
   "chat.history.page": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.queue.list": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
   "chat.reports.list": {
     decision: "own-session",
     sessionKeyParams: ["sessionKey"],
@@ -469,6 +470,7 @@ export const PLATFORM_CALLER_EVENT_POLICY: Readonly<Record<string, PlatformCalle
   // --- Session-bound events: OWN-SESSION ---
   agent: "own-session",
   chat: "own-session",
+  "chat.queue": "own-session",
   "chat.side_result": "own-session",
   "panels.changed": "own-session",
   "session.message": "own-session",
