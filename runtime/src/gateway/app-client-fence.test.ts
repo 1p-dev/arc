@@ -332,7 +332,7 @@ describe("an Arc app's parameters at the gate", () => {
       Object.fromEntries(Object.entries(table).map(([method, rule]) => [method, rule.refused]));
     expect(listed(APP_STAMPED_PARAMS)).toEqual({
       "chat.appendMessage": { role: ["assistant"] },
-      agent: { inputProvenance: "any" },
+      agent: { inputProvenance: "any", teamChat: "any" },
       "chat.send": { systemInputProvenance: "any", systemProvenanceReceipt: "any" },
     });
     expect(listed(APP_REFUSED_PARAMS)).toEqual({

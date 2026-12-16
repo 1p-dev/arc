@@ -1,273 +1,491 @@
 /**
- * The org pop-up gallery: the map button above a stand-in composer, opening the real pop-up (`ShowHelpersButton`,
- * `ResponsivePopover` and `OrgPopupBody`) over a fake gateway, beside a stand-in for the asking chat that lists the
- * answers `operator.respondToRequest` delivered to its questions. A real browser can then lay out, measure and film
- * what jsdom cannot. `ui/e2e/org-popup.spec.ts` drives it. Nothing here ships; it sits outside the app's entry graph
- * and is served by `vite` from `ui/` at `/dev-cards/gallery-org-popup.html`.
+ * The organisation pop-up gallery: the real helpers strip (`AgentSlider`,
+ * `ShowHelpersButton`, `ResponsivePopover`, `OrgPopupBody`) docked above a
+ * stand-in chat composer over a fake gateway. `ui/e2e/org-popup.spec.ts`
+ * drives it in a real browser. Served by `vite` from `ui/` at
+ * `/dev-cards/gallery-org-popup.html`.
  *
- * The questions come from `arc.needs`, as the runtime lists the operator inbox's open questions; the journal's
- * waiting entries (`arc.waiting`) are work status and are listed apart. The page exposes `window.orgGallery`:
- * `update({ sessions, waiting, needs })` is a live change in the arc (the gateway answers the next read with it and
- * announces `arc.changed`), `answers` is what reached `operator.respondToRequest`, `explains` the requests
- * `operator.explainRequest` was sent for, and `reads` counts the `arc.tree` reads made.
- *
- * Query parameters: `open=0` leaves the pop-up closed on load; `empty=1` starts the arc with no question and no
- * waiting entry; `plain=N` adds N waiting journal entries (agents' own notes, as the journal holds many);
- * `refuse=<code>` makes every answer fail with that runtime code (`already_answered`, `already_timed_out`, ...);
- * `stress=1` adds a question built to break a card: markup in its text, twelve choices, one of them very long;
- * `untitled=1` adds three chats with no title, named by a description, a first line and an agent;
- * `theme=dark` wears the dark theme.
+ * Query parameters:
+ * - `open=0`: leaves the pop-up closed on load;
+ * - `empty=1`: starts with nothing working and no completed tasks;
+ * - `calm=1`: all working chats are healthy (neutral icon count, no amber dot);
+ * - `theme=dark`: wears the dark theme.
  */
-/* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
-import { StrictMode, useState, useSyncExternalStore } from "react";
+/* eslint-disable react-refresh/only-export-components -- standalone gallery entry */
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ArrowUp, Paperclip } from "lucide-react";
 import "../src/index.css";
-import { ShowHelpersButton } from "../src/components/chat/ShowHelpersButton";
-import type { OrgNeedItem, OrgSession, OrgWaitingItem } from "../src/components/org-popup/org-types";
-import { TooltipProvider } from "../src/components/ui/tooltip";
+import { AgentSlider } from "../src/components/chat/AgentSlider";
+import type { OrgJournalEntry, OrgSession } from "../src/components/org-popup/org-types";
 import type { GatewayClient } from "../src/gateway/client";
+import type { ResponseFrame } from "../src/gateway/protocol";
 import { GatewayContext } from "../src/gateway/store";
-import type { SessionTeam } from "../src/hooks/useSessionTeam";
+import { useAgentList } from "../src/monitors/hooks";
+import { agentsMonitor } from "../src/monitors/instances";
+import { createShellGateway } from "./gallery-shell-gateway";
 
 const PARAMS = new URLSearchParams(window.location.search);
 if (PARAMS.get("theme") === "dark") document.documentElement.classList.add("dark");
+const EMPTY = PARAMS.get("empty") === "1";
+const CALM = PARAMS.get("calm") === "1";
+
 const NOW = Date.now();
-const MAI = "agent:main:chat:mai";
-const ARCM = "agent:manager:chat:arc-manager";
-const UIM = "agent:manager:chat:ui-manager";
-const ADA = "agent:coder:subagent:ada";
-const RECORDS = "agent:records:chat:records";
+const MIN = 60_000;
+const HOUR = 3_600_000;
+
+function face(letter: string, fill: string, ink = "#2b2824"): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="${fill}"/><text x="16" y="21" text-anchor="middle" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="${ink}">${letter}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const AGENTS = [
+  { id: "main", name: "Mai", isDefault: true, identity: { name: "Mai" } },
+  { id: "arc-ui-manager", name: "Lumi", isDefault: false, identity: { name: "Lumi", avatarUrl: face("L", "#dfd5ee") } },
+  { id: "arc-runtime-manager", name: "Wren", isDefault: false, identity: { name: "Wren", avatarUrl: face("W", "#cfe3d4") } },
+  { id: "ops-manager", name: "Moss", isDefault: false, identity: { name: "Moss", avatarUrl: face("M", "#e8dcc6") } },
+  { id: "arc-coder", name: "Ada", isDefault: false, identity: { name: "Ada", avatarUrl: face("A", "#cfe0f0") } },
+  { id: "arc-reviewer", name: "Hawk", isDefault: false, identity: { name: "Hawk", avatarUrl: face("H", "#edd6c8") } },
+  { id: "arc-channels-manager", name: "Pip", isDefault: false, identity: { name: "Pip", avatarUrl: face("P", "#e7d4dc") } },
+  { id: "arc-flows-manager", name: "Rio", isDefault: false, identity: { name: "Rio", avatarUrl: face("R", "#d2e5e3") } },
+  { id: "claude", name: "Claude Code", isDefault: false, identity: { name: "Claude Code", avatarUrl: face("C", "#e8d5c4") } },
+  { id: "codex", name: "Codex", isDefault: false, identity: { name: "Codex", avatarUrl: face("X", "#d7dfe8") } },
+  { id: "antigravity", name: "Antigravity", isDefault: false, identity: { name: "Antigravity", avatarUrl: face("A", "#d5e4ee") } },
+];
+
+const MAI = "agent:main:aa:arc-1p";
+const LUMI = "agent:arc-ui-manager:subagent:lead-ui";
+const WREN = "agent:arc-runtime-manager:subagent:lead-runtime";
+const MOSS = "agent:ops-manager:subagent:lead-ops";
+
+const W_POPUP = "agent:antigravity:acp:org-popup";
+const W_INBOX = "agent:arc-coder:acp:inbox-reply-bar";
+const W_COMPACT = "agent:arc-reviewer:acp:compaction-checks";
+const W_CURSOR = "agent:arc-coder:acp:journal-cursor";
+const W_REFRESH = "agent:claude:acp:token-refresh";
+const W_ROLL = "agent:codex:acp:batch-3-roll";
+
+const D_SIDEBAR = "agent:antigravity:acp:sidebar-four-helpers";
+const D_ACTIVITY = "agent:arc-coder:acp:activity-feed";
 
 function session(key: string, over: Partial<OrgSession>): OrgSession {
   return {
-    key, parentKey: null, depth: 0, agentId: "main", label: null, title: null, state: "done", halted: false, role: null,
-    divisionId: "mgmt", divisionName: "Management", leads: [], statusLine: null, description: null, firstLine: null,
-    lastActiveAt: new Date(NOW - 60_000).toISOString(), latestEntry: null, ...over,
+    key,
+    parentKey: null,
+    depth: 0,
+    agentId: "main",
+    label: null,
+    title: null,
+    description: null,
+    firstLine: null,
+    state: "done",
+    pauseReason: null,
+    halted: false,
+    role: null,
+    divisionId: null,
+    divisionName: null,
+    leads: [],
+    statusLine: null,
+    lastActiveAt: new Date(NOW - 2 * MIN).toISOString(),
+    latestEntry: null,
+    ...over,
   };
 }
 
-const SESSIONS: OrgSession[] = [
-  session(MAI, { title: "Mai", role: "main", state: "running", statusLine: "Briefing the UI manager on the org tree" }),
-  session(ARCM, { title: "Arc manager", role: "manager", parentKey: MAI, depth: 1, state: "running", statusLine: "Collecting what waits on Sam: 1 merge", lastActiveAt: new Date(NOW - 4 * 60_000).toISOString() }),
-  session(RECORDS, { title: "Arc records", role: "records", parentKey: ARCM, depth: 2, statusLine: "Filed the 11.23 decisions", lastActiveAt: new Date(NOW - 3_600_000).toISOString() }),
-  session(UIM, { title: "UI manager", role: "manager", parentKey: ARCM, depth: 2, divisionId: "ui", divisionName: "Arc UI", state: "running", statusLine: "Directing Ada on the chat layout", lastActiveAt: new Date(NOW - 2 * 60_000).toISOString() }),
-  session(ADA, { title: "Ada", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "running", statusLine: "Building the org pop-up", lastActiveAt: new Date(NOW - 30_000).toISOString() }),
-  session("agent:coder:subagent:hawk", { title: "Hawk", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "failed", statusLine: "Lint failed on three files", lastActiveAt: new Date(NOW - 9 * 60_000).toISOString() }),
-  // `untitled=1`: chats with no title (A-1125-11). Each is named by its description, its first line, or its agent.
-  ...(PARAMS.get("untitled") === "1"
-    ? [
-        session("agent:main:subagent:untitled-described", { parentKey: ARCM, depth: 2, description: "Collect the open review threads for #245" }),
-        session("agent:main:subagent:untitled-first-line", { parentKey: ARCM, depth: 2, firstLine: "From the Arc lead: check the runner queue before noon" }),
-        session("agent:record-keeper:subagent:a2a-untitled", { agentId: "record-keeper", parentKey: ARCM, depth: 2 }),
-      ]
-    : []),
-];
-
-function waiting(id: number, over: Partial<OrgWaitingItem>): OrgWaitingItem {
-  return {
-    id, taskId: `T-${id}`, sessionKey: ARCM, label: "arc-manager", divisionId: "mgmt", divisionName: "Management", status: "waiting",
-    kind: "status", scale: "task", urgency: "routine", note: "", since: NOW - id * 60_000, ...over,
-  };
-}
-
-/** Work status from the journal: listed under Waiting on others, never a question, whoever wrote it. */
-const WAITS: OrgWaitingItem[] = [
-  waiting(1, { headline: "Waiting on the runner for the compaction tests", urgency: "major", note: "Hawk queued the 41 files on afl." }),
-  waiting(2, { headline: "Frank is away until the morning", urgency: "notable", sessionKey: UIM, label: "ui-manager", divisionId: "ui", divisionName: "Arc UI", note: "Nothing to ship until then." }),
-];
-
-/** Agents' own notes, at every urgency, from managers and workers: many, as the journal holds them. */
-const NOTE_WRITERS = [ARCM, UIM, ADA];
-const NOTES: OrgWaitingItem[] = Array.from({ length: Math.min(Number(PARAMS.get("plain")) || 0, 200) }, (_, i) =>
-  waiting(100 + i, {
-    headline: `Sam away until the morning (${i + 1})`, note: "Sam is away until the morning, so this waits.",
-    urgency: (["major", "routine", "notable"] as const)[i % 3], sessionKey: NOTE_WRITERS[i % 3], since: NOW - (i + 1) * 3_600_000,
+const DEFAULT_SESSIONS: OrgSession[] = [
+  session(MAI, { agentId: "main", title: "ARC 1p", role: "main", state: "done", statusLine: "Coordinating afternoon release work" }),
+  session(LUMI, {
+    parentKey: MAI,
+    depth: 1,
+    agentId: "arc-ui-manager",
+    title: "Arc UI lead",
+    role: "manager",
+    divisionId: "arc-ui",
+    divisionName: "Arc UI",
+    leads: ["arc-ui"],
+    state: "done",
   }),
-);
-
-function need(id: string, over: Partial<OrgNeedItem>): OrgNeedItem {
-  return {
-    id, sessionKey: ARCM, label: "arc-manager", divisionId: "mgmt", divisionName: "Management", question: "", context: null, options: [],
-    recommendation: null, explainRequestedAt: null, urgency: "normal", since: NOW - 10 * 60_000, deadline: null, ...over,
-  };
-}
-
-/** What the agents asked through the operator inbox: one with choices and a recommendation, one free-text, one critical. */
-const NEEDS: OrgNeedItem[] = [
-  need("req-merge", {
-    question: "Merge #178 into main?", since: NOW - 4 * 60_000, options: ["Merge", "Hold"], deadline: NOW + 3_600_000,
-    context: "I recommend Merge: Hawk checked it on afl and all 41 files pass. With no answer by 22:00 I hold it, so the tenant roll waits until tomorrow.",
+  session(WREN, {
+    parentKey: MAI,
+    depth: 1,
+    agentId: "arc-runtime-manager",
+    title: "Arc Runtime lead",
+    role: "manager",
+    divisionId: "arc-runtime",
+    divisionName: "Arc Runtime",
+    leads: ["arc-runtime"],
+    state: "done",
   }),
-  need("req-reviewer", {
-    question: "Who should review the vault migration before it ships?", since: NOW - 12 * 60_000,
-    context: "I suggest Ada, who wrote the first migration. With no answer I ask her at 17:00.",
+  session(MOSS, {
+    parentKey: MAI,
+    depth: 1,
+    agentId: "ops-manager",
+    title: "Ops lead",
+    role: "manager",
+    divisionId: "ops",
+    divisionName: "Ops",
+    leads: ["ops"],
+    state: "done",
   }),
-  need("req-release", {
-    question: "Release v0.4.12 to every tenant now?", since: NOW - 30 * 60_000, sessionKey: UIM, label: "ui-manager", divisionId: "ui", divisionName: "Arc UI",
-    urgency: "critical", options: ["Release now", "Wait for Sam's go"], recommendation: "Wait for Sam's go", deadline: NOW + 7_200_000,
-    context: "I recommend waiting: the roll cannot be undone and two lanes have not run. With no answer by 18:00 I do not release.",
-  }),
-];
-
-/** A question built to break a card: markup in its text, twelve choices, one over forty characters and one very long. */
-const STRESS: OrgNeedItem[] =
-  PARAMS.get("stress") === "1"
-    ? [
-        need("req-stress", {
-          question: '<b>Ship</b> **now**? <img src=x onerror="alert(1)"> [docs](javascript:alert(1)) Then tell every tenant the release notes are ready.',
-          since: NOW - 50 * 60_000,
-          context: `<i>I recommend waiting.</i> **No answer** means nothing ships. ${"A long unbroken stretch of words about the roll and its checks. ".repeat(3)}${"x".repeat(80)}`,
-          options: [
-            ...Array.from({ length: 9 }, (_, i) => `Option ${i + 1}`),
-            "Ship it to every tenant tonight, then tell the UI manager to start the next task",
-            `Hold everything until the runner is back. ${"and then some more words ".repeat(12)}`,
-            "<img src=x onerror=alert(1)>",
-          ],
+  ...(EMPTY
+    ? []
+    : [
+        session(W_POPUP, {
+          parentKey: LUMI,
+          depth: 2,
+          agentId: "antigravity",
+          title: "Org pop-up redesign",
+          role: "worker",
+          divisionId: "arc-ui",
+          divisionName: "Arc UI",
+          state: "running",
+          statusLine: "Drawing before and after mockups",
+          lastActiveAt: new Date(NOW - MIN).toISOString(),
         }),
-      ]
-    : [];
+        session(W_INBOX, {
+          parentKey: LUMI,
+          depth: 2,
+          agentId: "arc-coder",
+          title: "Inbox reply bar",
+          role: "worker",
+          divisionId: "arc-ui",
+          divisionName: "Arc UI",
+          state: "running",
+          statusLine: "Wiring quick reply buttons into thread",
+          lastActiveAt: new Date(NOW - 2 * MIN).toISOString(),
+        }),
+        session(W_COMPACT, {
+          parentKey: WREN,
+          depth: 2,
+          agentId: "arc-reviewer",
+          title: "Session compaction checks",
+          role: "worker",
+          divisionId: "arc-runtime",
+          divisionName: "Arc Runtime",
+          state: "running",
+          statusLine: CALM ? "Running compaction suite on runner" : "Waiting on test runner lock",
+          lastActiveAt: new Date(NOW - (CALM ? MIN : 26 * MIN)).toISOString(),
+          latestEntry: CALM
+            ? null
+            : {
+                id: 903,
+                at: NOW - 34 * MIN,
+                kind: "status",
+                status: "waiting",
+                taskId: "session-compaction-checks",
+                headline: "Waiting on test runner lock",
+                note: "Waiting for runner slot to clear before running compaction suite.",
+              },
+        }),
+        session(W_CURSOR, {
+          parentKey: WREN,
+          depth: 2,
+          agentId: "arc-coder",
+          title: "Journal cursor paging",
+          role: "worker",
+          divisionId: "arc-runtime",
+          divisionName: "Arc Runtime",
+          state: "running",
+          statusLine: "Running unit tests on cursor reads",
+          lastActiveAt: new Date(NOW - MIN).toISOString(),
+        }),
+        session(W_REFRESH, {
+          parentKey: WREN,
+          depth: 2,
+          agentId: "claude",
+          title: "Provider token refresh",
+          role: "worker",
+          divisionId: "arc-runtime",
+          divisionName: "Arc Runtime",
+          state: "running",
+          statusLine: "Checking renewal window edge cases",
+          lastActiveAt: new Date(NOW - 30_000).toISOString(),
+        }),
+        session(W_ROLL, {
+          parentKey: MOSS,
+          depth: 2,
+          agentId: "codex",
+          title: "Batch 3 roll prep",
+          role: "worker",
+          divisionId: "ops",
+          divisionName: "Ops",
+          state: "running",
+          statusLine: "Checking build slots before merge",
+          lastActiveAt: new Date(NOW - 2 * MIN).toISOString(),
+        }),
+      ]),
+  session(D_SIDEBAR, {
+    parentKey: LUMI,
+    depth: 2,
+    agentId: "antigravity",
+    title: "Sidebar helper limit",
+    role: "worker",
+    divisionId: "arc-ui",
+    divisionName: "Arc UI",
+    state: "done",
+    lastActiveAt: new Date(NOW - 14 * MIN).toISOString(),
+  }),
+  session(D_ACTIVITY, {
+    parentKey: LUMI,
+    depth: 2,
+    agentId: "arc-coder",
+    title: "Activity feed layout",
+    role: "worker",
+    divisionId: "arc-ui",
+    divisionName: "Arc UI",
+    state: "done",
+    lastActiveAt: new Date(NOW - 38 * MIN).toISOString(),
+  }),
+];
 
-type World = { sessions: OrgSession[]; waiting: OrgWaitingItem[]; needs: OrgNeedItem[] };
-const EMPTY = PARAMS.get("empty") === "1";
-const REFUSE = PARAMS.get("refuse");
-let world: World = { sessions: SESSIONS, waiting: [...(EMPTY ? [] : WAITS), ...NOTES], needs: EMPTY ? [] : [...NEEDS, ...STRESS] };
-const answers: Array<{ requestId: string; answer: string; via: string }> = [];
-/** The requests "Explain more" was pressed on (`operator.explainRequest`). */
-const explains: string[] = [];
-const answerListeners = new Set<() => void>();
-const changeListeners = new Set<(payload: unknown) => void>();
-const reads = { tree: 0 };
+const DIVISIONS = [
+  { id: "arc-ui", name: "Arc UI", leadKey: LUMI },
+  { id: "arc-runtime", name: "Arc Runtime", leadKey: WREN },
+  { id: "ops", name: "Ops", leadKey: MOSS },
+];
 
-/** What the runtime announces when a question is asked, answered, cancelled or times out. */
-const QUESTION_CHANGE = { what: "session", sessionKey: ARCM, reason: "question" };
-const JOURNAL_CHANGE = { what: "journal", rootKey: MAI, sessionKey: ARCM };
-
-function announce(next: Partial<World>, payload: unknown = JOURNAL_CHANGE): void {
-  world = { ...world, ...next };
-  changeListeners.forEach((listener) => listener(payload));
+function entry(id: number, over: Partial<OrgJournalEntry>): OrgJournalEntry {
+  return {
+    id,
+    at: NOW - 5 * MIN,
+    who: "Worker",
+    sessionKey: W_INBOX,
+    managerKey: LUMI,
+    rootKey: MAI,
+    kind: "status",
+    scale: "task",
+    urgency: "routine",
+    status: "active",
+    taskId: null,
+    note: "Run started.",
+    headline: null,
+    waitsOn: null,
+    role: "worker",
+    divisions: ["arc-ui"],
+    currentStatus: null,
+    runtime: false,
+    ...over,
+  };
 }
 
-const gateway = {
-  status: "connected",
-  error: null,
-  onStatus: () => () => {},
-  on: (_event: string, handler: (payload: unknown) => void) => {
-    changeListeners.add(handler);
-    return () => changeListeners.delete(handler);
+const DEFAULT_ENTRIES: OrgJournalEntry[] = EMPTY
+  ? []
+  : [
+      entry(1020, { at: NOW - 3 * MIN, sessionKey: W_REFRESH, managerKey: WREN, divisions: ["arc-runtime"], runtime: true }),
+      entry(1019, { at: NOW - 6 * MIN, sessionKey: W_CURSOR, managerKey: WREN, divisions: ["arc-runtime"], runtime: true }),
+      entry(1018, { at: NOW - 8 * MIN, sessionKey: W_INBOX, managerKey: LUMI, divisions: ["arc-ui"], runtime: true }),
+      entry(1017, { at: NOW - 12 * MIN, sessionKey: W_POPUP, managerKey: LUMI, divisions: ["arc-ui"], runtime: true }),
+      entry(1016, {
+        at: NOW - 14 * MIN,
+        who: "Sidebar helper limit",
+        sessionKey: D_SIDEBAR,
+        managerKey: LUMI,
+        urgency: "notable",
+        status: "completed",
+        taskId: "sidebar-four-helpers",
+        headline: "Sidebar shows four helpers before More",
+        note: "Limited default helper rows to four with More helpers revealing the rest in place.",
+        divisions: ["arc-ui"],
+      }),
+      entry(1015, { at: NOW - 19 * MIN, sessionKey: W_ROLL, managerKey: MOSS, divisions: ["ops"], runtime: true }),
+      entry(1013, {
+        at: NOW - 38 * MIN,
+        who: "Activity feed layout",
+        sessionKey: D_ACTIVITY,
+        managerKey: LUMI,
+        urgency: "notable",
+        status: "completed",
+        taskId: "activity-feed-grouped",
+        headline: "Activity feed grouped by day",
+        note: "Moved Activity tab to plain task summaries grouped under day headings.",
+        divisions: ["arc-ui"],
+      }),
+      entry(1012, { at: NOW - 42 * MIN, sessionKey: W_COMPACT, managerKey: WREN, divisions: ["arc-runtime"], runtime: true }),
+      entry(1011, {
+        at: NOW - 68 * MIN,
+        who: "Arc Runtime lead",
+        sessionKey: WREN,
+        managerKey: MAI,
+        kind: "event",
+        scale: "milestone",
+        urgency: "major",
+        status: "completed",
+        taskId: "unified-inbox-milestone",
+        headline: "Unified inbox ready for review",
+        note: "Operator inbox queries, reply routing, and live notices passed checks.",
+        role: "manager",
+        divisions: ["arc-runtime"],
+      }),
+    ];
+
+const STRIP_HELPER_AGENTS = [
+  { agentId: "arc-ui-manager", name: "Arc UI lead", running: true },
+  { agentId: "arc-runtime-manager", name: "Arc Runtime lead", running: true },
+  { agentId: "ops-manager", name: "Ops lead", running: true },
+  { agentId: "arc-coder", name: "Inbox reply bar", running: true },
+  { agentId: "antigravity", name: "Org pop-up redesign", running: true },
+  { agentId: "arc-reviewer", name: "Session compaction checks", running: false },
+  { agentId: "arc-channels-manager", name: "Arc Channels lead", running: false },
+  { agentId: "arc-flows-manager", name: "Arc Flows lead", running: false },
+];
+
+const ACTIVE_HELPERS = [
+  ...STRIP_HELPER_AGENTS.map((h, i) => ({
+    key: i === 0 ? LUMI : i === 1 ? WREN : i === 2 ? MOSS : `agent:${h.agentId}:subagent:h-${i}`,
+    parentKey: MAI,
+    rootKey: MAI,
+    agentId: h.agentId,
+    displayName: h.name,
+    status: h.running ? "running" : "done",
+    startedAt: NOW - (i + 3) * MIN,
+    endedAt: h.running ? undefined : NOW - (i + 10) * MIN,
+    lastActiveAt: new Date(NOW - (i + 1) * MIN).toISOString(),
+    messageCount: 12 + i * 3,
+    count: 12 + i * 3,
+  })),
+  ...Array.from({ length: 19 }, (_, idx) => {
+    const pick = AGENTS[(idx + 1) % AGENTS.length];
+    return {
+      key: `agent:${pick.id}:subagent:older-${idx + 1}`,
+      parentKey: MAI,
+      rootKey: MAI,
+      agentId: pick.id,
+      displayName: `Previous task ${idx + 1}`,
+      status: "done",
+      startedAt: NOW - (idx + 30) * HOUR,
+      endedAt: NOW - (idx + 28) * HOUR,
+      lastActiveAt: new Date(NOW - (idx + 28) * HOUR).toISOString(),
+      messageCount: 8,
+      count: 8,
+    };
+  }),
+];
+
+const SESSION_TEAM = {
+  rootKey: MAI,
+  depthMax: 3,
+  leads: [],
+  current: {
+    key: MAI,
+    parentKey: null,
+    rootKey: MAI,
+    agentId: "main",
+    displayName: "ARC 1p",
+    status: "done",
+    startedAt: NOW - 4 * HOUR,
+    lastActiveAt: new Date(NOW - 2 * MIN).toISOString(),
+    messageCount: 84,
+    count: 84,
   },
-  request: async (method: string, params: Record<string, unknown>) => {
-    if (method === "arc.tree") {
-      reads.tree += 1;
-      return { ok: true, payload: { ok: true, rootKey: MAI, sessions: world.sessions, divisions: [{ id: "ui", name: "Arc UI" }], truncated: false } };
-    }
-    if (method === "arc.waiting") return { ok: true, payload: { ok: true, rootKey: MAI, items: world.waiting, truncated: false } };
-    if (method === "arc.needs") return { ok: true, payload: { ok: true, rootKey: MAI, items: world.needs, truncated: false } };
-    if (method === "operator.respondToRequest") {
-      if (REFUSE) return { ok: false, payload: { ok: false, sourceHandled: false, error: REFUSE } };
-      answers.push({ requestId: String(params.requestId), answer: String(params.answer), via: String(params.via) });
-      answerListeners.forEach((listener) => listener());
-      // As the runtime does: the request leaves the list and the asking chat's change is announced.
-      announce({ needs: world.needs.filter((item) => item.id !== params.requestId) }, QUESTION_CHANGE);
-      return { ok: true, payload: { ok: true, sourceHandled: true, request: { id: params.requestId, status: "answered" } } };
-    }
-    if (method === "operator.explainRequest") {
-      // As the runtime does: not an answer; the question stays, marked with when it was asked to explain.
-      explains.push(String(params.requestId));
-      announce({ needs: world.needs.map((item) => (item.id === params.requestId ? { ...item, explainRequestedAt: Date.now() } : item)) }, QUESTION_CHANGE);
-      return { ok: true, payload: { ok: true, explained: true } };
-    }
-    return { ok: false, error: { code: "unavailable", message: `The gallery does not answer ${method}.` } };
-  },
-} as unknown as GatewayClient;
+  helpers: { active: ACTIVE_HELPERS, moreCount: 0 },
+  totalHelpers: ACTIVE_HELPERS.length,
+};
+
+let world = { sessions: DEFAULT_SESSIONS, entries: DEFAULT_ENTRIES };
+const changeListeners = new Set<(payload: unknown) => void>();
 
 declare global {
   interface Window {
     orgGallery: {
-      update: (next: Partial<World>) => void;
-      /** A new, older question arrives, so it lands above the others. */
-      addQuestion: (question: string) => void;
-      removeQuestion: (question: string) => void;
-      /** Ada's line changes, as a live run's does. */
-      setAdaLine: (line: string) => void;
-      /** The records chat and the UI manager, both under the arc manager, swap places. */
-      swapRows: () => void;
-      answers: typeof answers;
-      explains: typeof explains;
-      reads: typeof reads;
+      update: (next: Partial<typeof world>) => void;
     };
   }
 }
+
 window.orgGallery = {
-  explains,
-  update: (next) => announce(next, QUESTION_CHANGE),
-  addQuestion: (question) => announce({ needs: [need("req-9", { question, since: NOW - 40 * 60_000, options: ["Yes", "No"] }), ...world.needs] }, QUESTION_CHANGE),
-  removeQuestion: (question) => announce({ needs: world.needs.filter((item) => item.question !== question) }, QUESTION_CHANGE),
-  setAdaLine: (line) => announce({ sessions: world.sessions.map((s) => (s.key === ADA ? { ...s, statusLine: line } : s)) }),
-  // The tree lists a parent's chats running first, then by latest activity: the two swap rows when they swap how they
-  // stand (the UI manager stops and goes quiet, Arc records starts and speaks), as a live update would bring.
-  swapRows: () => {
-    const records = world.sessions.find((s) => s.key === RECORDS);
-    const uim = world.sessions.find((s) => s.key === UIM);
-    if (!records || !uim) return;
-    const standing = (s: OrgSession) => ({ state: s.state, lastActiveAt: s.lastActiveAt, latestEntry: s.latestEntry });
-    announce({
-      sessions: world.sessions.map((s) => (s.key === RECORDS ? { ...s, ...standing(uim) } : s.key === UIM ? { ...s, ...standing(records) } : s)),
-    });
+  update: (next) => {
+    world = { ...world, ...next };
+    for (const listener of changeListeners) listener({ what: "journal", rootKey: MAI, sessionKey: W_INBOX });
   },
-  answers,
-  reads,
 };
 
-const TEAM = { rootKey: MAI, depthMax: 3, leads: [], current: null, helpers: { active: [], moreCount: 0 }, totalHelpers: 5 } as unknown as SessionTeam;
+const base = createShellGateway({ chats: false });
+const baseRequest = base.request.bind(base) as (method: string, params?: Record<string, unknown>) => Promise<ResponseFrame>;
+const baseOn = base.on.bind(base) as (event: string, handler: (payload: unknown) => void) => () => void;
+const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload }) as ResponseFrame;
 
-function AskingChat() {
-  useSyncExternalStore(
-    (listener) => (answerListeners.add(listener), () => answerListeners.delete(listener)),
-    () => answers.length,
-  );
-  return (
-    <section aria-label="The asking chat" className="flex h-[26rem] w-80 flex-col gap-2 rounded-2xl bg-card p-4 shadow-surface">
-      <h2 className="text-sm font-semibold">What the askers receive</h2>
-      <p className="text-xs text-muted-foreground">The answers `operator.respondToRequest` took, as the person's own (via in-app), by request.</p>
-      <ul className="grid gap-2 overflow-auto" data-testid="asking-chat">
-        {answers.map((answer, index) => (
-          <li key={index} className="ml-8 rounded-2xl bg-muted px-3 py-2 text-sm">
-            <span className="block text-[11px] text-muted-foreground">{answer.requestId}</span>
-            {answer.answer}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
+(base as unknown as { on: typeof baseOn }).on = (event, handler) => {
+  if (event === "arc.changed") {
+    changeListeners.add(handler);
+    return () => changeListeners.delete(handler);
+  }
+  return baseOn(event, handler);
+};
 
-function Page() {
-  const [open, setOpen] = useState(PARAMS.get("open") !== "0");
+(base as unknown as { request: typeof baseRequest }).request = async (method, requestParams = {}) => {
+  if (method === "agents.list") return reply(method, { agents: AGENTS, defaultId: "main" });
+  if (method === "agents.profiles") return reply(method, { profiles: [] });
+  if (method === "session_team.get") return reply(method, { ok: true, team: SESSION_TEAM });
+  if (method === "chat.shares.list") return reply(method, { ok: true, shares: [] });
+  if (method === "arc.tree") {
+    return reply(method, { ok: true, rootKey: MAI, sessions: world.sessions, divisions: DIVISIONS, truncated: false });
+  }
+  if (method === "journal.query") {
+    return reply(method, { ok: true, scope: "tree", project: "player-one", entries: world.entries, nextCursor: null });
+  }
+  return baseRequest(method, requestParams);
+};
+
+const gateway = base as unknown as GatewayClient;
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+function ChatGallery() {
+  useEffect(() => {
+    agentsMonitor.start(gateway);
+    return () => agentsMonitor.stop();
+  }, []);
+  const agents = useAgentList();
+  if (agents.length === 0) return null;
+
   return (
-    <div className="flex min-h-screen items-end justify-center gap-6 bg-background p-6 text-foreground">
-      <AskingChat />
-      <div className="relative w-full max-w-[34rem]">
-        <div className="absolute -top-9 right-6">
-          <TooltipProvider delayDuration={300}>
-            <ShowHelpersButton team={TEAM} popup={{ open, onOpenChange: setOpen, sessionKey: UIM }} />
-          </TooltipProvider>
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      <main className="mx-auto flex h-full w-full max-w-[760px] flex-1 flex-col justify-end px-4 pb-6 pt-8">
+        <div className="mb-10 space-y-5">
+          <div className="ml-auto max-w-[78%] rounded-[20px] bg-muted px-4 py-2.5 text-sm leading-6 text-foreground">
+            What is running across the team right now?
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <span>Mai</span>
+            </div>
+            <p className="max-w-[62ch] text-[15px] leading-6 text-foreground">
+              Six helpers are active across Arc UI, Arc Runtime, and Ops. One runtime check has been waiting on the runner lock, and three tasks finished in the last hour.
+            </p>
+          </div>
         </div>
-        <div className="rounded-[28px] bg-card p-4 shadow-raised">
-          <input aria-label="Message" placeholder="Message Mai…" className="w-full bg-transparent text-sm outline-none" />
-          <div className="mt-6 flex justify-end text-xs text-muted-foreground">Sonnet 5.5</div>
+
+        <div className="relative w-full">
+          <AgentSlider sessionKey={MAI} />
+          <div className="relative z-30 rounded-[26px] bg-card px-4 pb-3 pt-3.5 shadow-raised">
+            <div className="min-h-[28px] text-sm text-muted-foreground">Message Mai...</div>
+            <div className="mt-3 flex items-center justify-between">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground">
+                <Paperclip className="h-4 w-4" aria-hidden />
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">Sonnet 5.5</span>
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                  <ArrowUp className="h-4 w-4" aria-hidden />
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <GatewayContext.Provider value={gateway}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Page />
-      </MemoryRouter>
-    </GatewayContext.Provider>
+    <QueryClientProvider client={queryClient}>
+      <GatewayContext.Provider value={gateway}>
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <ChatGallery />
+        </MemoryRouter>
+      </GatewayContext.Provider>
+    </QueryClientProvider>
   </StrictMode>,
 );

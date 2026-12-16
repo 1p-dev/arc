@@ -17,7 +17,9 @@ const { agentName, agentScope, instructions, operator, jail, cardFacts, timeZone
   agentName: { resolveAgentName: vi.fn(() => "Ada") },
   agentScope: { resolveAgentWorkspaceDir: vi.fn() },
   instructions: { readPresentInstructionScopes: vi.fn(), rendersInstructionHierarchy: vi.fn(() => true) },
-  operator: { withholdsOperatorFacts: vi.fn(() => false) },
+  operator: {
+    withholdsOperatorFacts: vi.fn((_params?: { telephonyTurn?: boolean; senderIsOwner?: boolean }) => false),
+  },
   jail: { isAgentJailed: vi.fn(() => false) },
   cardFacts: { readOperatorCardFacts: vi.fn() },
   timeZone: {
@@ -34,7 +36,10 @@ vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
 vi.mock("../agents/prompt-config/instruction-files.js", () => instructions);
 vi.mock("../agents/prompt/operator-section.js", () => operator);
 vi.mock("../agents/policy/local-resource-principal.js", () => jail);
-vi.mock("../infra/operator-card-facts.js", () => cardFacts);
+vi.mock("../infra/operator-card-facts.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/operator-card-facts.js")>()),
+  ...cardFacts,
+}));
 vi.mock("../infra/operator-time-zone.js", () => timeZone);
 // A partial mock: config.js is a high-traffic barrel, and replacing it
 // wholesale drops exports a sibling sharing the fork needs.
@@ -824,5 +829,35 @@ describe("the fixed Fast voice frame", () => {
         text.indexOf("You can run commands on the host"),
       );
     }
+  });
+
+  it("passes telephonyTurn and senderIsOwner to withholdsOperatorFacts so non-owner phone calls lose card facts", async () => {
+    cardFacts.readOperatorCardFacts.mockReturnValue({ name: "Sam", agentNotes: "Private notes." });
+    timeZone.resolveOperatorTimeZone.mockReturnValue({ timeZone: "Europe/Malta", source: "card" });
+    operator.withholdsOperatorFacts.mockImplementation(
+      (params?: { telephonyTurn?: boolean; senderIsOwner?: boolean }) =>
+        params?.telephonyTurn === true && params?.senderIsOwner !== true,
+    );
+
+    const nonOwner = await buildRealtimeVoiceInstructions({
+      agentId: "ada",
+      sessionKey: "agent:ada:main",
+      telephonyTurn: true,
+      senderIsOwner: false,
+      now: new Date("2026-12-13T12:00:00Z"),
+    });
+    expect(nonOwner).not.toContain("Private notes.");
+    expect(nonOwner).not.toContain("Europe/Malta");
+    expect(nonOwner).toContain("UTC");
+
+    const owner = await buildRealtimeVoiceInstructions({
+      agentId: "ada",
+      sessionKey: "agent:ada:main",
+      telephonyTurn: true,
+      senderIsOwner: true,
+      now: new Date("2026-12-13T12:00:00Z"),
+    });
+    expect(owner).toContain("Private notes.");
+    expect(owner).toContain("Europe/Malta");
   });
 });
