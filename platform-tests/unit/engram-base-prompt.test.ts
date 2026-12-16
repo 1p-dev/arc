@@ -342,4 +342,29 @@ describe("Engram base prompt contract", () => {
       prompt.indexOf("When updating an organize-once `.organized.json`"),
     );
   });
+
+  it("tells Engram a report never finishes the run", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "A report never finishes the run: after your last report, call `memory_system_sleep_complete`.",
+    );
+  });
+
+  it("makes the completion call the last action of every run", () => {
+    const prompt = readFileSync(
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
+      "utf8",
+    );
+
+    expect(prompt).toContain(
+      "Your last action in every run is the `memory_system_sleep_complete` call. The platform counts only that call. A run that ends on text, however complete, is treated as unconfirmed.",
+    );
+    expect(prompt.indexOf("Your last action in every run is")).toBeLessThan(
+      prompt.indexOf("Call `memory_system_sleep_complete` with:"),
+    );
+  });
 });
