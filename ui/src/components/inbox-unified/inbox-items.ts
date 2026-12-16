@@ -1,5 +1,6 @@
 import { approvalProgramsOf, type ExecApprovalRequest, type PendingExecApproval } from "@/gateway/execApprovals";
-import type { MailboxAlert, OperatorRequestAction } from "@/gateway/jobsApi";
+import type { MailboxAlert, OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
+import { runnableAction } from "@/hooks/useOperatorActionRunner";
 import type { ShareRequestView } from "@/components/sharing/share-types";
 import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
@@ -203,12 +204,7 @@ export function splitSections(items: readonly InboxListItem[]): { needsYou: Inbo
   return { needsYou, updates };
 }
 
-/** What an action prompt does, if this entry carries one (open a chat, Help, open a page, restore settings). */
+/** What an action prompt does, if this entry carries one the app can run (`useOperatorActionRunner`'s rule). */
 export function entryAction(raw: unknown): OperatorRequestAction | null {
-  const action = raw && typeof raw === "object" ? (raw as { action?: unknown }).action : undefined;
-  if (!action || typeof action !== "object") return null;
-  const kind = (action as { kind?: unknown }).kind;
-  return kind === "open_chat" || kind === "site_assist" || kind === "open_path" || kind === "restore_settings"
-    ? (action as OperatorRequestAction)
-    : null;
+  return raw && typeof raw === "object" ? runnableAction(raw as Pick<OperatorRequest, "action">) : null;
 }

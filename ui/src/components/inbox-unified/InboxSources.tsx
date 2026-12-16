@@ -13,14 +13,12 @@ import {
 import { useExecApprovals } from "@/gateway/execApprovals";
 import { switchContactMode, useActiveContactMode } from "@/gateway/notificationsApi";
 import { useAgentsMonitor } from "@/monitors/hooks";
-import { assignInitialSessionProject } from "@/monitors/projects";
-import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import { isUrgentNotificationLevel } from "@/lib/notification-level";
-import { useProjectAwareNavigate, useSelectProjectForNavigation } from "@/hooks/useProjectAwareNavigate";
+import { useProjectAwareNavigate } from "@/hooks/useProjectAwareNavigate";
 import { useProject } from "@/contexts/ProjectContext";
-import { useSiteAssist } from "@/site-assist/SiteAssistContext";
+import { useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
 import { useRefreshShares, useShareJoinRequests } from "@/components/sharing/useChatShares";
 import type { InboxScope } from "@/gateway/inboxApi";
 import { useInboxList, type InboxListState } from "@/lib/inbox/useInboxList";
@@ -106,8 +104,6 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const navigateInProject = useProjectAwareNavigate();
-  const selectProjectForNavigation = useSelectProjectForNavigation();
-  const { openWithPrompt } = useSiteAssist();
   const { enabled: projectsEnabled, ready: projectScopeReady, allProjects, scopeProjectId, lastProjectId } = useProject();
   const panel = useInboxPanelState();
   const onInboxPage = location.pathname === "/inbox" || location.pathname.startsWith("/inbox/");
@@ -259,72 +255,17 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   );
 
   // --- Handlers, moved from the bell ---
-  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [openingMailId, setOpeningMailId] = useState<string | null>(null);
+  const openingId = openingRequestId ?? openingMailId;
   const sessionKeyCache = useRef<Map<string, string>>(new Map());
 
-  const runAction = useCallback(
-    async (req: OperatorRequest) => {
-      const action = entryAction(req);
-      if (!action || openingId) return;
-      setOpeningId(req.id);
-      if (action.kind === "restore_settings") {
-        try {
-          // The runtime claims and finishes the action itself; only it knows whether the restore was written.
-          const result = await api.restoreSwappedSettings(req.id);
-          if (result.ok) toast.success(result.message);
-          else toast.error(result.message);
-        } catch (error) {
-          toast.error(error instanceof Error ? error.message : "Could not restore your settings.");
-        } finally {
-          setOpeningId(null);
-        }
-        return;
-      }
-      if (action.kind === "open_path" && (!action.path.startsWith("/") || action.path.startsWith("//"))) {
-        setOpeningId(null);
-        return;
-      }
-      let claimToken: string | undefined;
-      let finalised = false;
-      try {
-        const claim = await api.claimOperatorRequestAction(req.id);
-        claimToken = claim.claimToken; // secret-scan-ok -- short-lived action lease
-        if (action.kind === "open_chat") {
-          const projectId = action.projectId ?? req.projectId;
-          const sessionKey = createChatKickoffSessionKey(action.agentId);
-          if (projectId) await assignInitialSessionProject(gateway, sessionKey, projectId);
-          // Consumed only once the target session is ready, before this browser moves on: the lease makes this
-          // the single winning client across every open window.
-          await api.finaliseOperatorRequestAction(req.id, claimToken);
-          finalised = true;
-          closeInbox();
-          selectProjectForNavigation(projectId);
-          navigateToChatKickoff(navigate, action.prompt, action.agentId, { sessionKey, hidden: action.hidden });
-        } else if (action.kind === "site_assist") {
-          await api.finaliseOperatorRequestAction(req.id, claimToken);
-          finalised = true;
-          closeInbox();
-          openWithPrompt(action.prompt, { forceSend: true });
-        } else if (action.kind === "open_path") {
-          await api.finaliseOperatorRequestAction(req.id, claimToken);
-          finalised = true;
-          closeInbox();
-          navigate(action.path);
-        }
-        list.refresh(false);
-      } catch (error) {
-        if (claimToken && !finalised) {
-          await api.releaseOperatorRequestAction(req.id, claimToken).catch(() => {});
-        }
-        const fallback =
-          action.kind === "open_chat" ? "Could not start the chat." : action.kind === "site_assist" ? "Could not open Help." : "Could not open this page.";
-        toast.error(error instanceof Error ? error.message : fallback);
-      } finally {
-        setOpeningId(null);
-      }
-    },
-    [api, gateway, list, navigate, openWithPrompt, openingId, selectProjectForNavigation],
-  );
+  // Action prompts run as the bell ran them, through the server's claim/finalise lease; the Inbox closes once one
+  // has taken the operator somewhere, and the list reads again.
+  const onActionOpened = useCallback(() => {
+    closeInbox();
+    list.refresh(false);
+  }, [list]);
+  const { runAction, openingRequestId } = useOperatorActionRunner({ onOpened: onActionOpened });
 
   const resolveMailSessionKey = useCallback(
     async (msg: MailboxAlert): Promise<string | null> => {
@@ -350,8 +291,8 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
 
   const openMail = useCallback(
     async (msg: MailboxAlert) => {
-      if (openingId) return;
-      setOpeningId(msg.id);
+      if (openingMailId) return;
+      setOpeningMailId(msg.id);
       try {
         dismissedMail.current.add(msg.id);
         await rawMarkRead([msg.id]).catch(() => {});
@@ -360,10 +301,10 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
         if (sessionKey) navigateInProject(chatPathForSessionKey(sessionKey), msg.projectId);
         else navigateInProject(`/jobs/${encodeURIComponent(msg.jobId)}/team`, msg.projectId);
       } finally {
-        setOpeningId(null);
+        setOpeningMailId(null);
       }
     },
-    [navigateInProject, openingId, rawMarkRead, resolveMailSessionKey],
+    [navigateInProject, openingMailId, rawMarkRead, resolveMailSessionKey],
   );
 
   const openReply = useCallback(
