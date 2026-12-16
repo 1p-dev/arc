@@ -79,7 +79,7 @@ function startOperatorRun(): Steered[] {
     {
       queueMessage: async () => {},
       steerCustom: (message: { content?: unknown; details?: Record<string, unknown> }) => {
-        steered.push({ text: String(message.content ?? ""), details: message.details });
+        steered.push({ text: typeof message.content === "string" ? message.content : "", details: message.details });
         return { role: "custom", ...message };
       },
       steerMessage: (message: unknown) => message,
@@ -160,8 +160,8 @@ async function settleSteer(service: ReturnType<typeof startGateway>["service"], 
 }
 
 function originMismatchLogged(logger: ReturnType<typeof startGateway>["logger"]): boolean {
-  return [...logger.info.mock.calls, ...logger.debug.mock.calls].some(([line]) =>
-    String(line).includes("origin_mismatch"),
+  return [...logger.info.mock.calls, ...logger.debug.mock.calls].some(
+    ([line]) => typeof line === "string" && line.includes("origin_mismatch"),
   );
 }
 
