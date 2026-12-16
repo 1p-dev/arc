@@ -75,5 +75,10 @@ describe("the live arc app's tokens", () => {
     const where = (sheet: string) =>
       sheet.startsWith("__ui/") ? path.join(process.cwd(), "../runtime/assets/apps", sheet.slice("__ui/".length)) : path.join(process.cwd(), "../runtime/assets/apps/arc-live", sheet);
     for (const sheet of sheets) expect([sheet, existsSync(where(sheet))]).toEqual([sheet, true]);
+
+    // Shipped self-hosted fonts referenced in `tokens.css` (`url("__ui/...")`) must exist in `runtime/assets/apps/`.
+    const fonts = [...app.matchAll(/url\(["']?(__ui\/[^"')]+)["']?\)/g)].map((match) => match[1]);
+    expect(fonts).toContain("__ui/inter-latin.woff2");
+    for (const font of fonts) expect([font, existsSync(where(font))]).toEqual([font, true]);
   });
 });
