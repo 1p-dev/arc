@@ -26,6 +26,7 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/pr
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
+import { decodeCursor, encodeCursor } from "../../backup/paging.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
 import { harnessDefinitionOf, ownSignInProviderOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
@@ -68,6 +69,13 @@ import { addableAccounts, listEntry, type HarnessPoolAddable, type HarnessPoolLi
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
+/** How long an idle session that is not stopped, or one whose last turn failed, stays live after it last did anything. */
+export const LIVE_SESSION_IDLE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The older sessions one page carries when the caller names no `limit`, and the most it may ask for. */
+export const OLDER_SESSIONS_DEFAULT_LIMIT = 50;
+export const OLDER_SESSIONS_MAX_LIMIT = 500;
+
 export type HarnessPoolAccount = PoolAccount & {
   /** The account's own name, as Admin, Accounts shows it. */
   label?: string;
@@ -107,6 +115,32 @@ export type HarnessPoolSession = {
   /** Set while the session waits for an account to return (`acp.waiting`). */
   waiting?: SessionAcpWaiting;
   machine?: HarnessSessionMachine;
+};
+
+/**
+ * The sessions a view lists without being asked: a turn running now, a turn a restart cut off, or a wait for an
+ * account, at any age, since each still holds or needs something; and, within `LIVE_SESSION_IDLE_WINDOW_MS` of what it
+ * last did, a session whose last turn ended in an error, or an idle one that is not stopped. Every other session is an
+ * older one, counted, and listed a page at a time on request: an error weeks old buries the ones that need someone now.
+ */
+export function isLiveHarnessSession(
+  session: Pick<HarnessPoolSession, "liveTurn" | "waiting" | "state" | "halted" | "lastActivityAt">,
+  now: number,
+): boolean {
+  if (session.liveTurn || session.waiting || session.state === "running") {
+    return true;
+  }
+  const recent = now - session.lastActivityAt <= LIVE_SESSION_IDLE_WINDOW_MS;
+  return session.state === "error" ? recent : recent && !session.halted;
+}
+
+/** A page of a harness's older sessions: asked for with `older`, or by the last page's `cursor`. */
+export type HarnessPoolSessionsRequest = {
+  older?: boolean;
+  /** The last page's `nextCursor`, unchanged. */
+  cursor?: string;
+  /** Sessions in the page: `OLDER_SESSIONS_DEFAULT_LIMIT` when absent, at most `OLDER_SESSIONS_MAX_LIMIT`. */
+  limit?: number;
 };
 
 export type HarnessReadyAccountPreview = {
@@ -157,7 +191,13 @@ export type HarnessPoolView = {
   addable: HarnessPoolAddable[];
   /** Per provider the harness's models come from, the listed accounts the endpoint walks now, in the order it tries them. */
   pools: HarnessPoolProvider[];
+  /** The live sessions (`isLiveHarnessSession`), newest activity first. */
   sessions: HarnessPoolSession[];
+  /**
+   * The sessions not in `sessions`: how many, and, when the call asked for them, one page of them, newest activity
+   * first, with the cursor of the next page while there is one.
+   */
+  olderSessions: { total: number; sessions?: HarnessPoolSession[]; nextCursor?: string };
   /**
    * Whether its sessions report to its maker and load its maker's connectors (`reporting.ts`); absent for a harness
    * Arc does not define.
@@ -294,7 +334,51 @@ function readOr<T>(part: string, harness: string, fallback: T, read: () => T): T
   }
 }
 
-export async function readHarnessPoolView(harness: string, deps: HarnessPoolViewDeps): Promise<HarnessPoolView> {
+function olderSessionsLimit(limit: number | undefined): number {
+  if (typeof limit !== "number" || !Number.isFinite(limit)) {
+    return OLDER_SESSIONS_DEFAULT_LIMIT;
+  }
+  return Math.min(OLDER_SESSIONS_MAX_LIMIT, Math.max(1, Math.floor(limit)));
+}
+
+/** Newest activity first, and the key, descending, between sessions last active at the same moment. */
+function newestFirst(a: HarnessPoolSession, b: HarnessPoolSession): number {
+  return (
+    b.lastActivityAt - a.lastActivityAt || (a.sessionKey < b.sessionKey ? 1 : a.sessionKey > b.sessionKey ? -1 : 0)
+  );
+}
+
+/**
+ * One page of the older sessions, in `newestFirst` order, from after the cursor's session. The cursor is a keyset
+ * position, so a session that turns up or goes while a caller pages neither repeats nor shifts a page. A cursor this
+ * view did not issue throws `InvalidCursorError`.
+ */
+function olderSessionsPage<T extends { session: HarnessPoolSession }>(
+  older: readonly T[],
+  request: HarnessPoolSessionsRequest,
+): { rows: T[]; nextCursor?: string } {
+  const limit = olderSessionsLimit(request.limit);
+  let start = 0;
+  if (request.cursor !== undefined) {
+    const after = decodeCursor(request.cursor, { key: "number", id: "string" });
+    const index = older.findIndex(
+      ({ session }) =>
+        session.lastActivityAt < after.key || (session.lastActivityAt === after.key && session.sessionKey < after.id),
+    );
+    start = index < 0 ? older.length : index;
+  }
+  const rows = older.slice(start, start + limit);
+  const last = rows.at(-1);
+  return start + limit < older.length && last
+    ? { rows, nextCursor: encodeCursor({ key: last.session.lastActivityAt, id: last.session.sessionKey }) }
+    : { rows };
+}
+
+export async function readHarnessPoolView(
+  harness: string,
+  deps: HarnessPoolViewDeps,
+  request: HarnessPoolSessionsRequest = {},
+): Promise<HarnessPoolView> {
   const rule = readOr("rule", harness, undefined, () => deps.findRule(harness));
   const providers = harnessPoolProviders(harness, rule, deps);
   const store = readOr("accounts", harness, undefined, () => deps.store());
@@ -372,21 +456,12 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     : [];
   const addable = store ? addableAccounts(store, listed, served) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);
-  const sessions = rows
-    .map(({ sessionKey, entry, acp }): HarnessPoolSession => {
-      const keys = readOr("seat-keys", harness, [], () => deps.seatKeysOf(sessionKey));
-      // An account that left the pool is not one the session is on: the pool drops it on the key's next request.
-      const pins = harnessAccountsOf(entry);
-      const accounts = pools.flatMap(({ provider, accounts: inPool }) => {
-        // The key's account in memory, else the one the session's row records (it outlives a restart).
-        const profileId = [
-          ...keys.map((keyId) => stickyAccountOf(keyId, provider)),
-          pins[provider.toLowerCase()]?.profileId,
-        ].find((id) => id !== undefined && inPool.some((account) => account.profileId === id));
-        return profileId ? [{ provider, profileId }] : [];
-      });
+  // Where each session stands is cheap to read; the account it is on is read only for the sessions this answer carries.
+  const standings = rows
+    .map((row) => {
+      const { sessionKey, entry, acp } = row;
       const waiting = harnessWaitOf(sessionKey, acp);
-      return {
+      const session: HarnessPoolSession = {
         sessionKey,
         ...(entry.label ? { label: entry.label } : {}),
         state: acp.state,
@@ -394,11 +469,37 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         liveTurn: deps.hasLiveTurn(sessionKey),
         ...(typeof entry.haltedAt === "number" ? { halted: true as const } : {}),
         lastActivityAt: acp.lastActivityAt,
-        accounts,
+        accounts: [],
         ...(waiting ? { waiting: { until: waiting.until, since: waiting.since, reason: waiting.reason } } : {}),
       };
+      return { entry, session };
     })
-    .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+    .toSorted((a, b) => newestFirst(a.session, b.session));
+  const live = standings.filter(({ session }) => isLiveHarnessSession(session, deps.now));
+  const older = standings.filter(({ session }) => !isLiveHarnessSession(session, deps.now));
+  const olderPage =
+    request.older === true || request.cursor !== undefined ? olderSessionsPage(older, request) : undefined;
+  const withAccounts = ({
+    entry,
+    session,
+  }: {
+    entry: SessionEntry;
+    session: HarnessPoolSession;
+  }): HarnessPoolSession => {
+    const { sessionKey } = session;
+    const keys = readOr("seat-keys", harness, [], () => deps.seatKeysOf(sessionKey));
+    // An account that left the pool is not one the session is on: the pool drops it on the key's next request.
+    const pins = harnessAccountsOf(entry);
+    const accounts = pools.flatMap(({ provider, accounts: inPool }) => {
+      // The key's account in memory, else the one the session's row records (it outlives a restart).
+      const profileId = [
+        ...keys.map((keyId) => stickyAccountOf(keyId, provider)),
+        pins[provider.toLowerCase()]?.profileId,
+      ].find((id) => id !== undefined && inPool.some((account) => account.profileId === id));
+      return profileId ? [{ provider, profileId }] : [];
+    });
+    return { ...session, accounts };
+  };
   const definition = harnessDefinitionOf(harness);
   const transportMode: HarnessTransportMode = definition?.transportMode ?? "endpoint-routed";
   let record: HarnessPoolRecord | undefined;
@@ -554,6 +655,11 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     };
   }
 
+  const withMachine = (session: HarnessPoolSession): HarnessPoolSession => {
+    const machine = machineOfSession.get(session.sessionKey);
+    return machine ? { ...session, machine } : session;
+  };
+
   return {
     harness,
     transportMode,
@@ -565,10 +671,16 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     list,
     addable,
     pools,
-    sessions: sessions.map((session) => {
-      const machine = machineOfSession.get(session.sessionKey);
-      return machine ? { ...session, machine } : session;
-    }),
+    sessions: live.map(withAccounts).map(withMachine),
+    olderSessions: {
+      total: older.length,
+      ...(olderPage
+        ? {
+            sessions: olderPage.rows.map(withAccounts).map(withMachine),
+            ...(olderPage.nextCursor ? { nextCursor: olderPage.nextCursor } : {}),
+          }
+        : {}),
+    },
     ...(settings ? { settings } : {}),
     now: deps.now,
   };

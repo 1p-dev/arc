@@ -171,6 +171,8 @@ export type HarnessPoolView = {
   list: HarnessPoolListEntry[];
   pools: HarnessPoolProvider[];
   sessions: HarnessPoolSession[];
+  /** Sessions outside `sessions` (stopped, or idle over a day): the count, and a page when asked with `older`. */
+  olderSessions?: { total: number; sessions?: HarnessPoolSession[]; nextCursor?: string };
   settings?: HarnessSettingsView;
   now: number;
 };
