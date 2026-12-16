@@ -110,6 +110,7 @@ export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?:
         agentId: result.agentId,
         harness: rosterHarnessOf(result.harness),
         changed: result.changed,
+        ...(result.scopeNarrowed ? { scopeNarrowed: result.scopeNarrowed, note: result.scopeNarrowed.message } : {}),
       });
     },
   };

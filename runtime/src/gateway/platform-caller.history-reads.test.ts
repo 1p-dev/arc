@@ -588,6 +588,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
       "engram.coordinator.status",
       "engram.queue.list",
       "engram.runs.list",
+      "harnesses.pool.get",
       "journal.query",
       "context_connections.inspect",
       "context_connections.entity_projects",
@@ -665,6 +666,121 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
           },
         });
         expect(respond.mock.calls[0]?.[0], method).toBe(true);
+      }
+    });
+
+    test("harnesses.pool.get refuses software callers before the checker without leaking operator sessions, while operator and UI reads remain unchanged", async () => {
+      const operatorHarnessKey = "agent:main:acp:operator-harness-1";
+      const now = Date.now();
+      await SessionStore.upsert(storePath, operatorHarnessKey, {
+        sessionId: "sess-operator-harness-1",
+        updatedAt: now,
+        label: "Operator private harness session",
+        messageOrigin: "operator",
+        startedBy: "operator",
+        acp: {
+          backend: "acpx",
+          agent: "claude",
+          runtimeSessionName: "op-claude-1",
+          mode: "persistent",
+          state: "running",
+          lastActivityAt: now,
+        },
+      });
+
+      const checkerSpy = vi.fn(async () => ({
+        outcome: "allow" as const,
+        actor: ACTOR_A,
+        expiresAtMs: Date.now() + 300_000,
+      }));
+      const conn = openPlatformCallerConnection({
+        actor: ACTOR_A,
+        expiresAtMs: Date.now() + 300_000,
+        token: EXCHANGED_JWT,
+        checker: { check: checkerSpy },
+        onExpired: vi.fn(),
+      });
+      const swClient: GatewayClient = {
+        connId: "conn-software-harnesses-pool-get",
+        connect: {
+          minProtocol: 1,
+          maxProtocol: 3,
+          client: {
+            id: "cli",
+            version: "1.0.0",
+            platform: "linux",
+            mode: "backend",
+          },
+          role: "operator",
+          scopes: [READ_SCOPE, WRITE_SCOPE],
+        },
+        internal: {
+          platformCaller: conn,
+        },
+      };
+      openClients.push(swClient);
+
+      const callPoolGet = async (client: GatewayClient) => {
+        const respond = vi.fn<RespondFn>();
+        await handleGatewayRequest({
+          req: {
+            type: "req",
+            id: "req-harnesses-pool-get",
+            method: "harnesses.pool.get",
+            params: { harness: "claude" },
+          },
+          client,
+          isWebchatConnect: () => false,
+          respond,
+          context: makeGatewayContext(),
+        });
+        expect(respond).toHaveBeenCalledTimes(1);
+        const [ok, payload, error] = respond.mock.calls[0] ?? [];
+        return { ok, payload, error };
+      };
+
+      // Software caller is refused before the checker and receives no session data.
+      const swRes = await callPoolGet(swClient);
+      expect(swRes.ok).toBe(false);
+      expect(swRes.payload).toBeUndefined();
+      expect(swRes.error).toMatchObject({
+        details: { code: "manage-is-a-persons" },
+      });
+      expect(resolvePlatformCallerMethodTier("harnesses.pool.get")).toBeNull();
+      expect(checkerSpy).not.toHaveBeenCalled();
+
+      // Operator and read-only Control UI clients still read the harness pool and its sessions unchanged.
+      const uiReadOnlyClient: GatewayClient = {
+        connId: "conn-ui-readonly-1",
+        connect: {
+          minProtocol: 1,
+          maxProtocol: 3,
+          client: {
+            id: "player-one-control-ui",
+            version: "1.0.0",
+            platform: "web",
+            mode: "ui",
+          },
+          role: "operator",
+          scopes: [READ_SCOPE],
+        },
+      };
+      for (const allowedClient of [makeOperatorClient(), uiReadOnlyClient]) {
+        const res = await callPoolGet(allowedClient);
+        expect(res.ok, res.error?.message).toBe(true);
+        const view = res.payload as {
+          harness?: string;
+          sessions?: Array<{ sessionKey?: string; label?: string }>;
+        };
+        expect(view.harness).toBe("claude");
+        expect(view.sessions).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              sessionKey: operatorHarnessKey,
+              label: "Operator private harness session",
+            }),
+          ]),
+        );
       }
     });
   });

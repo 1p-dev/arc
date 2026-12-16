@@ -4,8 +4,6 @@ The repository root carries the short form of this page as `CONTRIBUTING.md`, an
 
 The repository root `AGENTS.md` is the router. It holds the fundamentals and points at one skill per area under `dev-skills/`, which is where the fuller procedures live: `router-coding` for writing code, `git-discipline` for staging and committing, `repo-hygiene` for anything committed, `router-testing` and `testing-discipline` for tests, `config-safety` for configuration and state paths, and `router-build-deploy` for builds and releases. Each sub-project adds its own file on top: `runtime/AGENTS.md` for the runtime, `ui/AGENTS.md` for the web front end. Read the sub-project file before writing code in it.
 
-`engram/` and `planning/` hold the project's development memory and design notes: tracked, internal to development, and never linked from documentation.
-
 ## Prepare a change
 
 1. **Read the conventions for the surface you are touching.** Start at the root `AGENTS.md`, then the sub-project file, then the dev-skill it routes you to. Search the repository before reading speculatively; it is large and one good search returns the exact files.

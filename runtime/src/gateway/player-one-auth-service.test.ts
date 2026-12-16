@@ -15,6 +15,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH, AUTH_USERS_FILE_MAX_BYTES } from "../infra/auth-users.js";
 import { DEVICE_CODE_TTL_MS, deriveCodeChallenge } from "../infra/device-code.js";
+import { approveDevicePairing, removePairedDevice, requestDevicePairing } from "../infra/device-pairing.js";
 import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import type { PlatformRefreshOutcome, PlatformSessionTokens } from "../infra/platform-sessions.js";
 import {
@@ -509,6 +510,27 @@ describe("Player One auth sessions across a restart", () => {
       const after = await boot();
       expect(after.validateToken(session!.token)).toBeNull();
       expect(after.getUserByDeviceId("browser-1")).toBeNull();
+    });
+  });
+
+  it("drops a stored session at boot when its bound device is on the pairing denylist", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const pending = await requestDevicePairing(
+        { deviceId: "denylisted-browser", publicKey: "pub-deny", role: "operator", scopes: ["operator.admin"] },
+        baseDir,
+      );
+      await approveDevicePairing(pending.request.requestId, baseDir);
+
+      const before = await boot();
+      const session = await before.login("admin", "admin-password", "denylisted-browser");
+      await before.whenSessionsPersisted();
+
+      // Revoke only in the pairing store while the session file still holds the digest.
+      await removePairedDevice("denylisted-browser", baseDir, { revoke: true });
+
+      const after = await boot();
+      expect(after.validateToken(session!.token)).toBeNull();
+      expect(after.getUserByDeviceId("denylisted-browser")).toBeNull();
     });
   });
 

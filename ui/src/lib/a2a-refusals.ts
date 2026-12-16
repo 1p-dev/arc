@@ -16,8 +16,7 @@
  * fix belongs at the other end: a structured reason on the error
  * (`error.details.reason`) plus an operator sentence the runtime owns, at which
  * point this file is deleted rather than translated. Until then the tokens are
- * a second copy of a runtime vocabulary with no pin on it -- see the note in
- * `engram/inbox/`.
+ * a second copy of a runtime vocabulary with no pin on it.
  */
 const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   human_confirmation_required: "Only a person signed in here can do this.",

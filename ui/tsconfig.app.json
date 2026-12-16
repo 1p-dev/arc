@@ -34,10 +34,11 @@
     "../runtime/src/flowdown/lib/parser.ts",
     "../runtime/src/flowdown/lib/visualGraph.ts",
     "../runtime/src/flowdown/lib/diffFlow.ts",
-    "../flowdown/runtime/js/entry-point-schema.d.mts",
+    "../runtime/assets/flowdown/runtime/js/entry-point-schema.d.mts",
     "../runtime/src/canon/a2ui-chat-catalogue.d.mts",
     "../runtime/src/canon/legacy-names.ts",
     "../runtime/src/canon/tools-load-call.ts",
+    "../runtime/src/canon/token-shapes.ts",
     "../runtime/src/shared/headline.ts"
   ]
 }

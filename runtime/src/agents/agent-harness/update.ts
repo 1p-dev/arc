@@ -43,12 +43,15 @@ import {
   type HarnessCreationDeps,
   type HarnessCreationRefusal,
   type HarnessCreator,
+  type HarnessScopeNarrowed,
   parseHarnessBlock,
 } from "./creation.js";
 import { harnessDefaultModelPinRefusal, spendHarnessDefaultModelPin } from "./default-model-gate.js";
 import { type HarnessOfferedModels, offeredModelRefusal } from "./offered-models.js";
 import { routingProfileChoice } from "./profile-gate.js";
 import type { AgentHarnessRow } from "./store.js";
+
+export type { HarnessScopeNarrowed };
 
 /** The fields a change may name. */
 const PATCH_FIELDS = [
@@ -78,7 +81,9 @@ export function planHarnessUpdate(
     readMachine?: Parameters<typeof parseHarnessBlock>[1]["readMachine"];
     routingProfileExists?: (id: string) => boolean;
   },
-): { ok: true; row: AgentHarnessRow; changed: string[] } | HarnessCreationRefusal {
+):
+  | { ok: true; row: AgentHarnessRow; changed: string[]; scopeNarrowed?: HarnessScopeNarrowed }
+  | HarnessCreationRefusal {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
     return refuse("invalid_harness", "harness is an object naming the settings to change.");
   }
@@ -125,7 +130,12 @@ export function planHarnessUpdate(
   const changed = (Object.keys(parsed.row) as Array<keyof typeof parsed.row>).filter(
     (key) => key !== "modelSetBy" && JSON.stringify(parsed.row[key]) !== JSON.stringify(before[key]),
   );
-  return { ok: true, row, changed };
+  return {
+    ok: true,
+    row,
+    changed,
+    ...(parsed.scopeNarrowed ? { scopeNarrowed: parsed.scopeNarrowed } : {}),
+  };
 }
 
 export type HarnessUpdateDeps = HarnessCreationDeps & {
@@ -143,7 +153,13 @@ export type HarnessUpdateDeps = HarnessCreationDeps & {
 };
 
 export type HarnessUpdateResult =
-  | { ok: true; agentId: string; harness: AgentHarnessRow; changed: string[] }
+  | {
+      ok: true;
+      agentId: string;
+      harness: AgentHarnessRow;
+      changed: string[];
+      scopeNarrowed?: HarnessScopeNarrowed;
+    }
   | HarnessCreationRefusal;
 
 /** Change a harness agent's settings, after the gates. A change that changes nothing writes nothing. */
@@ -240,7 +256,13 @@ export async function updateHarnessAgent(
   if (harnessChangeTightens(current, plan.row)) {
     await deps.endSessions(current.agentId, "settings-tightened").catch(() => 0);
   }
-  return { ok: true, agentId: current.agentId, harness: plan.row, changed: plan.changed };
+  return {
+    ok: true,
+    agentId: current.agentId,
+    harness: plan.row,
+    changed: plan.changed,
+    ...(plan.scopeNarrowed ? { scopeNarrowed: plan.scopeNarrowed } : {}),
+  };
 }
 
 /**

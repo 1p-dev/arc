@@ -941,6 +941,20 @@ describe("router discovery client-key resolution and Sync recovery (T-1210)", ()
     const storeAfterSync = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     expect(storeAfterSync.profiles["anthropic:via:cliproxy:a2"]).toBeDefined();
 
+    // Multi-pool install (Default + G1, T-1215): unclaimed newly synced router accounts stay unrouted until placed.
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).not.toContain("anthropic:via:cliproxy:a1");
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).not.toContain("anthropic:via:cliproxy:a2");
+
+    // Place the newly synced accounts into Default Pool (as the operator choosing their pool) and allow them for chat.
+    const defaultPool = readAccountPool(DEFAULT_ACCOUNT_POOL_ID);
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: defaultPool?.name ?? "Default Pool",
+      isDefault: true,
+      accountOrder: [...(defaultPool?.accountOrder ?? []), "anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      strategy: defaultPool?.strategy ?? { kind: "inherit" },
+    });
+
     // Allow the newly synced router accounts for automatic chat (matching pressing Allow on the card).
     for (const id of ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"]) {
       const [allowViaOk] = await callProviders("providers.confirmPlaces", {

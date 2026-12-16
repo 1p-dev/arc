@@ -27,8 +27,11 @@ export type PretendFenceCall = {
   sent: Record<string, unknown>;
   /** Is this session filed in the call's project, as the store reads it (`appSessionInProject`). */
   sessionInProject: (sessionKey: string) => boolean;
-  /** The chat that asked a question of the operator, from the stored request; none when it has none or is not there. */
-  sessionOfRequest: ((requestId: string) => string | null | undefined) | undefined;
+  /**
+   * The chat(s) an operator request touches (asking chat and, when set, `replyTo`),
+   * read from the stored request; none when it has no asking chat or is not there.
+   */
+  sessionOfRequest: ((requestId: string) => string | readonly string[] | null | undefined) | undefined;
 };
 
 /** Why the call is refused, in words that follow "an app reaches its own project only:", or null when it may go on. */
@@ -43,9 +46,18 @@ export function pretendRefusal(call: PretendFenceCall): string | null {
   if (!requestId || !call.sessionOfRequest) {
     return `${call.method} names the question it acts on (requestId), and the fence must be able to place it`;
   }
-  const asker = call.sessionOfRequest(requestId);
-  if (!asker) {
+  const placed = call.sessionOfRequest(requestId);
+  const sessions = Array.isArray(placed) ? placed : placed ? [placed] : [];
+  if (sessions.length === 0) {
     return "the question has no chat the fence can place in the project";
   }
-  return call.sessionInProject(asker) ? null : "the question was asked from a chat of another project";
+  for (const key of sessions) {
+    if (typeof key !== "string" || !key.trim()) {
+      return "the question has a target chat the fence cannot place in the project";
+    }
+    if (!call.sessionInProject(key)) {
+      return "the question reaches a chat of another project";
+    }
+  }
+  return null;
 }

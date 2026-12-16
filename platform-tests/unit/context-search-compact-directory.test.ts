@@ -854,4 +854,83 @@ describe("native, hydrated, harness and MCP compact named-only source directory"
       '11 named-only sources (list refs with context_search({ action: "named_sources" }), then pass in `sources`)',
     );
   });
+
+  it("advertises slug and repos in named_sources heading, hints close typos of reachable sources, and never hints inaccessible look-alikes", async () => {
+    const { unconnected, otherAgentPrivate, namedOnlyBySlug } = seedManyNamedOnlyProject(6);
+    const searchTool = createContextSearchTool("main", undefined, SESSION_KEY);
+
+    // 1. named_sources heading tells callers that `sources` accepts `slug` and `repos` accepts `owner/repo`,
+    //    while keeping the canonical `ref` in every row.
+    const listing = textOfToolResult(await searchTool.execute("hm-1", { action: "named_sources" }));
+    const heading = listing.split("\n")[0];
+    expect(heading).toContain("6 named-only sources searchable from this chat");
+    expect(heading).toContain("`slug`");
+    expect(heading).toContain("`owner/repo` in `repos`");
+
+    const div01 = namedOnlyBySlug.get("div-space-01")!;
+    expect(listing).toContain(`ref: ${div01.ref} (memory space, slug: div-space-01)`);
+
+    // Passing the slug directly in `sources` searches the named-only space.
+    searchedProjects = [];
+    const bySlug = textOfToolResult(
+      await searchTool.execute("hm-2", {
+        brief: "Searching division 01 by slug.",
+        query: "architecture decision",
+        sources: ["div-space-01"],
+        attach: [],
+        limit: 1,
+        providers: FOLD_ONLY,
+      }),
+    );
+    expect(bySlug).not.toContain("Not searchable from this chat:");
+    expect(searchedProjects).toEqual([div01.foldProjectId]);
+
+    // 2. Near-miss of a reachable named-only UUID: STILL refused, NEVER auto-searched,
+    //    and appends a bounded close-match hint with the exact ref and slug.
+    const flipHex = (ref: string) => {
+      const last = ref.at(-1)!;
+      const replacement = last === "a" ? "b" : "a";
+      return `${ref.slice(0, -1)}${replacement}`;
+    };
+    const mistypedReachable = flipHex(div01.ref);
+    searchedProjects = [];
+    const nearMiss = textOfToolResult(
+      await searchTool.execute("hm-3", {
+        brief: "Searching with a 1-char typo in a reachable named-only UUID.",
+        query: "architecture decision",
+        sources: [mistypedReachable],
+        attach: [],
+        limit: 1,
+        providers: FOLD_ONLY,
+      }),
+    );
+    const nearMissLine = nearMiss.split("\n")[0];
+    expect(nearMissLine).toContain(
+      `Not searchable from this chat: ${mistypedReachable} (unknown source; did you mean ${div01.ref} (slug: div-space-01)?).`,
+    );
+    // Must NEVER auto-search the hinted named-only source.
+    expect(searchedProjects).not.toContain(div01.foldProjectId);
+
+    // 3. Inaccessible look-alikes (another project's space and another agent's private space):
+    //    1 char away from real UUIDs, yet MUST NOT receive any `did you mean` hint or leak their ref/slug.
+    for (const secret of [unconnected, otherAgentPrivate]) {
+      const mistypedSecret = flipHex(secret.ref);
+      searchedProjects = [];
+      const res = textOfToolResult(
+        await searchTool.execute(`hm-secret-${secret.memoryId}`, {
+          brief: "Searching with a 1-char typo of an inaccessible space UUID.",
+          query: "architecture decision",
+          sources: [mistypedSecret],
+          attach: [],
+          limit: 1,
+          providers: FOLD_ONLY,
+        }),
+      );
+      const firstLine = res.split("\n")[0];
+      expect(firstLine).toContain(`Not searchable from this chat: ${mistypedSecret} (unknown source).`);
+      expect(firstLine).not.toContain("did you mean");
+      expect(res).not.toContain(secret.ref);
+      expect(searchedProjects).not.toContain(secret.foldProjectId);
+    }
+  });
 });

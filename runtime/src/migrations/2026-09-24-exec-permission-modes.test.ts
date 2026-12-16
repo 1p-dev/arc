@@ -116,7 +116,7 @@ describe("the stamp for each effective state (section 6's table)", () => {
     expect(stamp.site).toBe("conservative");
   });
 
-  it("host.example.com's shape (security full in the config, full and off in the approvals file) is Everything", () => {
+  it("server1's shape (security full in the config, full and off in the approvals file) is Everything", () => {
     const stamp = decideExecPermissionStamp({
       config: config({ tools: { exec: { security: "full" } }, agents: { defaults: { sandbox: { mode: "off" } } } }),
       approvals: approvals({
@@ -415,7 +415,7 @@ describe("at boot, through the common runner", () => {
     expect(Object.keys(snapshotTree(stateDir))).toEqual(Object.keys(stateBefore));
   });
 
-  it("creates the approvals file for a new instance, on Most things (host.example.com had none)", () => {
+  it("creates the approvals file for a new instance, on Most things (staging.example.com had none)", () => {
     writeConfig({ agents: { defaults: {} } });
     expect(fs.existsSync(resolveExecApprovalsPath())).toBe(false);
 

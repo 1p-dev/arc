@@ -152,8 +152,9 @@ export function handleNamedSources(agentId: string, projectId?: string, query?: 
     return `context_search: 0 of ${entries.length} named-only sources matched ${JSON.stringify(clipDescription(trimmedQuery, 80))}. Omit \`query\` to list all ${entries.length}.`;
   }
 
+  const usageHint = "pass any `ref` or `slug` below in `sources`, or `owner/repo` in `repos`";
   const heading = trimmedQuery
-    ? `context_search: ${matched.length} of ${entries.length} named-only sources matching ${JSON.stringify(clipDescription(trimmedQuery, 80))} (pass any \`ref\` below in \`sources\`)`
-    : `context_search: ${entries.length} named-only ${entries.length === 1 ? "source" : "sources"} searchable from this chat (pass any \`ref\` below in \`sources\`)`;
+    ? `context_search: ${matched.length} of ${entries.length} named-only sources matching ${JSON.stringify(clipDescription(trimmedQuery, 80))} (${usageHint})`
+    : `context_search: ${entries.length} named-only ${entries.length === 1 ? "source" : "sources"} searchable from this chat (${usageHint})`;
   return [heading, ...matched.map(formatRow)].join("\n");
 }

@@ -80,6 +80,7 @@ describe("timer tool", () => {
           systemMessage: "Check whether the server started, then report the current result.",
           uiMessage: "Checking the server again now",
           maxRuns: 1,
+          setBy: "agent",
         },
       }),
     );
@@ -181,6 +182,7 @@ describe("timer tool", () => {
           systemMessage: "Report on the process.",
           uiMessage: "Checking the process",
           maxRuns: 1,
+          setBy: "agent",
           route: { channel: "telegram", to: "telegram:123456", accountId: "default", threadId: 7 },
         },
       }),
@@ -385,5 +387,102 @@ describe("timer tool", () => {
 
     await expect(tool.execute("timer-call", { action: "pause" })).rejects.toThrow("Unknown action: pause");
     expect(callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  describe("set_by", () => {
+    it("documents set_by defaulting to agent and passing person when the person asked", () => {
+      const { tool } = createHarness();
+      const setBySchema = (tool.parameters as { properties?: { set_by?: { description?: string; enum?: string[] } } })
+        .properties?.set_by;
+
+      expect(tool.description).toContain('set_by defaults to "agent"');
+      expect(tool.description).toContain('pass set_by:"person" only when the person asked');
+      expect(setBySchema?.enum).toEqual(["agent", "person"]);
+      expect(setBySchema?.description).toContain('"person"');
+    });
+
+    it("defaults setBy to agent when set_by is omitted", async () => {
+      const { tool, callGatewayTool } = createHarness();
+
+      const result = await tool.execute("timer-call", {
+        system_message: "Check coder progress.",
+        ui_message: "Coder check: repo search and seats",
+        delay_seconds: 60,
+      });
+
+      expect(callGatewayTool).toHaveBeenCalledWith(
+        "cron.add",
+        { timeoutMs: 30_000 },
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            kind: "sessionInput",
+            setBy: "agent",
+          }),
+        }),
+      );
+      expect(result.details).toEqual(expect.objectContaining({ setBy: "agent" }));
+    });
+
+    it("records setBy as person when the person asked for the reminder", async () => {
+      const { tool, callGatewayTool } = createHarness();
+
+      const result = await tool.execute("timer-call", {
+        system_message: "Remind the user to check the oven.",
+        ui_message: "Reminder: check the oven",
+        delay_seconds: 300,
+        set_by: "person",
+      });
+
+      expect(callGatewayTool).toHaveBeenCalledWith(
+        "cron.add",
+        { timeoutMs: 30_000 },
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            kind: "sessionInput",
+            setBy: "person",
+          }),
+        }),
+      );
+      expect(result.details).toEqual(expect.objectContaining({ setBy: "person" }));
+    });
+
+    it("rejects unknown set_by values without calling cron.add", async () => {
+      const { tool, callGatewayTool } = createHarness();
+
+      await expect(
+        tool.execute("timer-call", {
+          system_message: "Check again.",
+          ui_message: "Checking",
+          delay_seconds: 60,
+          set_by: "human",
+        }),
+      ).rejects.toThrow(/set_by/);
+      expect(callGatewayTool).not.toHaveBeenCalled();
+    });
+
+    it("reports setBy on list, reading older jobs without it as agent", async () => {
+      const { tool } = createHarness({
+        listPages: [
+          {
+            jobs: [
+              ownTimerJob({ id: "timer-legacy", payload: { kind: "sessionInput", maxRuns: 1 } }),
+              ownTimerJob({ id: "timer-person", payload: { kind: "sessionInput", maxRuns: 1, setBy: "person" } }),
+            ],
+            nextOffset: null,
+          },
+        ],
+      });
+
+      const result = await tool.execute("timer-call", { action: "list" });
+
+      expect(result.details).toEqual(
+        expect.objectContaining({
+          timers: [
+            expect.objectContaining({ timerId: "timer-legacy", setBy: "agent" }),
+            expect.objectContaining({ timerId: "timer-person", setBy: "person" }),
+          ],
+        }),
+      );
+    });
   });
 });

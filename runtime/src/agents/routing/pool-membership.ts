@@ -3,17 +3,17 @@
  * the Default Pool is an ordinary pool with its own list. Nothing here treats Default as "every account".
  *
  * One reconcile does all automatic placement, so every way an account can appear (the Add dialog, chat onboarding,
- * the CLI, an agent tool, a machine sign-in, a router sync, a config entry) lands in exactly one pool:
+ * the CLI, an agent tool, a router sync, a config entry) lands in exactly one pool:
  * - **First run (the one-time seed, behind `accountPoolMembershipSeedV1`):** only eligible accounts found in no pool
  *   join Default (Frank's (b), 22:37). An account already in a named pool stays out of Default unless its list names
  *   it. A re-run changes nothing.
- * - **Every later run:** an eligible account in no pool (a new one: by design no connected account is ever left in no
- *   pool, since removing it from its last pool disconnects it) goes to the add target (the pool open in the Add
- *   dialog, consumed by the first account that uses it) or else to Default. A router copy always goes to Default (a
- *   sync has no pool context). An account already in a pool is left where it is.
+ * - **Every later run:** an eligible account in no pool goes to the live add target (the pool open in the Add dialog)
+ *   when it matches. Otherwise: direct accounts and single-pool router copies join Default Pool (D-1207); on a
+ *   multi-pool install (>1 pool), an unclaimed router copy stays unrouted (in no pool) until placed (T-1215 / D-1214).
+ *   An account already in a pool is left where it is.
  *
  * Eligible accounts are the caller's (`listPoolMemberCandidates`): the Accounts page's rows without env keys,
- * managed infrastructure or router connections.
+ * machine sign-ins (T-1214: they belong to their machine, never a pool), managed infrastructure or router connections.
  */
 
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -24,6 +24,7 @@ import {
   listAccountPools,
   normalizeAccountPoolId,
   normalizeAccountPoolOrder,
+  seedDefaultAccountPoolFromLegacy,
 } from "./pools-store.js";
 import { openRoutingStoreHandle } from "./store.js";
 
@@ -34,6 +35,7 @@ import { openRoutingStoreHandle } from "./store.js";
 export const SEED_EVERY_ACCOUNT = false;
 
 export const POOL_MEMBERSHIP_SEED_KEY = "accountPoolMembershipSeedV1";
+export const MACHINE_SIGN_IN_POOL_CLEANUP_KEY = "machineSignInPoolCleanupV1";
 export const POOL_RECOVERY_HELD_OUT_KEY = "accountPoolRecoveryHeldOut";
 export const ACCOUNT_ADD_TARGET_KEY = "accountAddTarget";
 export const VANISHED_ROUTER_COPY_POOLS_KEY = "vanishedRouterCopyPools";
@@ -44,8 +46,12 @@ export type PoolMemberCandidate = {
   id: string;
   /** The account's provider (normalized for auth), matched against the add target's. */
   provider?: string;
-  /** A router's copy of an upstream account: never placed by the add target. */
+  /** A router's copy of an upstream account. */
   routerCopy?: boolean;
+  /** Adapter id (e.g. `"cliproxy"`) for a router copy, matched against router add targets. */
+  routerAdapter?: string;
+  /** Parent router connection provider id (e.g. `"cliproxy"` or named router id), matched against router add targets. */
+  routerConnectionProvider?: string;
   /** The platform's own (a Player One plan account): never placed by the add target. */
   platformOwned?: boolean;
 };
@@ -57,8 +63,23 @@ export type PoolMembershipMarker = {
   seedAdded: number;
 };
 
-/** `providerId`: the provider whose connect set it; only an account of that provider takes it (review P2-3). */
-export type AccountAddTarget = { poolId: string; expiresAt: number; providerId?: string };
+export type MachineSignInPoolCleanupMarker = {
+  version: 1;
+  cleanedAt: number;
+  removedCount: number;
+};
+
+export type MachineSignInPoolCleanupResult = {
+  cleaned: boolean;
+  removed: Array<{ id: string; poolId: string }>;
+};
+
+/**
+ * `providerId`: the provider whose connect set it; only an account of that provider takes it (review P2-3).
+ * `excludeIds`: accounts already sitting unpooled when the target was set, so a pre-existing unrouted router copy
+ * cannot steal a later Add-dialog target from the new account being added (T-1215).
+ */
+export type AccountAddTarget = { poolId: string; expiresAt: number; providerId?: string; excludeIds?: string[] };
 
 export type PoolMembershipReconcileResult = {
   seeded: boolean;
@@ -160,6 +181,37 @@ export function poolDisconnectConfirmError(pools: readonly AccountPoolRef[]): {
 
 const sameProvider = (a: string, b: string) => normalizeAddTargetProviderId(a) === normalizeAddTargetProviderId(b);
 
+function candidateMatchesAddTarget(
+  candidate: PoolMemberCandidate,
+  target: AccountAddTarget | undefined,
+): { matches: boolean; routerConnectionMatch: boolean } {
+  if (!target || candidate.platformOwned) {
+    return { matches: false, routerConnectionMatch: false };
+  }
+  if (target.excludeIds?.includes(candidate.id)) {
+    return { matches: false, routerConnectionMatch: false };
+  }
+  if (candidate.routerCopy) {
+    // Router copies take an Add target ONLY when the target explicitly names the router (its adapter or parent
+    // connection provider, e.g. `cliproxy`). Never let a router copy consume an upstream-provider target
+    // (`anthropic`, `openai-codex`) or an untargeted custom-endpoint target set by a direct sign-in — otherwise
+    // a concurrent router sync steals the target and dumps the direct account into Default Pool (T-1215).
+    const routerMatch = Boolean(
+      target.providerId &&
+      ((candidate.routerAdapter && sameProvider(target.providerId, candidate.routerAdapter)) ||
+        (candidate.routerConnectionProvider && sameProvider(target.providerId, candidate.routerConnectionProvider))),
+    );
+    return { matches: routerMatch, routerConnectionMatch: routerMatch };
+  }
+  if (!target.providerId) {
+    return { matches: true, routerConnectionMatch: false };
+  }
+  if (!candidate.provider || sameProvider(target.providerId, candidate.provider)) {
+    return { matches: true, routerConnectionMatch: false };
+  }
+  return { matches: false, routerConnectionMatch: false };
+}
+
 function parseOrder(raw: string): string[] {
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -208,7 +260,15 @@ function parseAddTarget(value: unknown): AccountAddTarget | undefined {
   const poolId = typeof rec.poolId === "string" ? rec.poolId.trim().toLowerCase() : "";
   const expiresAt = typeof rec.expiresAt === "number" && Number.isFinite(rec.expiresAt) ? rec.expiresAt : 0;
   const providerId = typeof rec.providerId === "string" && rec.providerId.trim() ? rec.providerId.trim() : undefined;
-  return poolId ? { poolId, expiresAt, ...(providerId ? { providerId } : {}) } : undefined;
+  const excludeIds = Array.isArray(rec.excludeIds) ? normalizeAccountPoolOrder(rec.excludeIds) : [];
+  return poolId
+    ? {
+        poolId,
+        expiresAt,
+        ...(providerId ? { providerId } : {}),
+        ...(excludeIds.length > 0 ? { excludeIds } : {}),
+      }
+    : undefined;
 }
 
 function parseHeldOut(value: unknown): string[] {
@@ -218,9 +278,141 @@ function parseHeldOut(value: unknown): string[] {
   return normalizeAccountPoolOrder(value);
 }
 
+function parseMachineCleanupMarker(value: unknown): MachineSignInPoolCleanupMarker | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const rec = value as Record<string, unknown>;
+  if (rec.version !== 1) {
+    return undefined;
+  }
+  return {
+    version: 1,
+    cleanedAt: typeof rec.cleanedAt === "number" ? rec.cleanedAt : 0,
+    removedCount: typeof rec.removedCount === "number" ? rec.removedCount : 0,
+  };
+}
+
 /** The one-time seed's record, or undefined before it has run. */
 export function readPoolMembershipMarker(): PoolMembershipMarker | undefined {
   return parseMarker(readSetting(POOL_MEMBERSHIP_SEED_KEY));
+}
+
+/** Record of the one-time clean-up that took machine sign-ins out of account pools, or undefined before it has run. */
+export function readMachineSignInPoolCleanupMarker(): MachineSignInPoolCleanupMarker | undefined {
+  return parseMachineCleanupMarker(readSetting(MACHINE_SIGN_IN_POOL_CLEANUP_KEY));
+}
+
+/**
+ * One-time idempotent clean-up (T-1214): remove stored `type: "machine"` sign-in profile IDs from every account pool
+ * and from `accountPoolRecoveryHeldOut` without disconnecting any account. Runs once behind
+ * `machineSignInPoolCleanupV1`; later calls take no write lock.
+ */
+export function cleanupMachineSignInsFromPoolsOnce(params: {
+  machineProfileIds: readonly string[];
+  now?: number;
+}): MachineSignInPoolCleanupResult {
+  const handle = openRoutingStoreHandle();
+  if (!handle || isRoutingStorePoolsLost()) {
+    return { cleaned: false, removed: [] };
+  }
+  if (readMachineSignInPoolCleanupMarker()) {
+    return { cleaned: false, removed: [] };
+  }
+  const now = params.now ?? Date.now();
+  const machineSet = new Set(normalizeAccountPoolOrder(params.machineProfileIds));
+  const removed: Array<{ id: string; poolId: string }> = [];
+  let poolsChanged = false;
+  let ran = false;
+
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const markerRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(MACHINE_SIGN_IN_POOL_CLEANUP_KEY) as { value_json: string } | undefined;
+    let existingMarker: MachineSignInPoolCleanupMarker | undefined;
+    try {
+      existingMarker = markerRow ? parseMachineCleanupMarker(JSON.parse(markerRow.value_json)) : undefined;
+    } catch {
+      existingMarker = undefined;
+    }
+    if (existingMarker) {
+      handle.db.exec("COMMIT");
+      return { cleaned: false, removed: [] };
+    }
+
+    if (machineSet.size > 0) {
+      const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as PoolRow[];
+      const updatePool = handle.db.prepare(
+        `UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`,
+      );
+      for (const row of rows) {
+        const current = parseOrder(row.account_order_json);
+        const next: string[] = [];
+        for (const id of current) {
+          if (machineSet.has(id)) {
+            removed.push({ id, poolId: row.id });
+          } else {
+            next.push(id);
+          }
+        }
+        if (next.length !== current.length) {
+          updatePool.run(JSON.stringify(next), now, row.id);
+          poolsChanged = true;
+        }
+      }
+
+      const heldOutRow = handle.db
+        .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+        .get(POOL_RECOVERY_HELD_OUT_KEY) as { value_json: string } | undefined;
+      if (heldOutRow?.value_json) {
+        let heldOutList: string[] = [];
+        try {
+          heldOutList = parseHeldOut(JSON.parse(heldOutRow.value_json));
+        } catch {
+          heldOutList = [];
+        }
+        const remaining = heldOutList.filter((id) => !machineSet.has(id));
+        if (remaining.length !== heldOutList.length) {
+          if (remaining.length === 0) {
+            handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(POOL_RECOVERY_HELD_OUT_KEY);
+          } else {
+            handle.db
+              .prepare(
+                `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+              )
+              .run(POOL_RECOVERY_HELD_OUT_KEY, JSON.stringify(remaining));
+          }
+        }
+      }
+    }
+
+    const nextMarker: MachineSignInPoolCleanupMarker = {
+      version: 1,
+      cleanedAt: now,
+      removedCount: removed.length,
+    };
+    handle.db
+      .prepare(
+        `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run(MACHINE_SIGN_IN_POOL_CLEANUP_KEY, JSON.stringify(nextMarker));
+    ran = true;
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+
+  if (ran) {
+    handle.bump();
+  }
+  if (poolsChanged) {
+    observePoolFence(now);
+  }
+  return { cleaned: ran, removed };
 }
 
 /**
@@ -369,6 +561,7 @@ export function writeAccountAddTarget(
   poolId: string | null,
   now: number = Date.now(),
   providerId?: string,
+  options?: { excludeIds?: readonly string[] },
 ): AccountAddTarget | undefined {
   const handle = openRoutingStoreHandle();
   if (!handle) {
@@ -385,10 +578,12 @@ export function writeAccountAddTarget(
     throw new Error("account_pool_not_found");
   }
   const provider = providerId?.trim() ? normalizeAddTargetProviderId(providerId) : undefined;
+  const excludeIds = options?.excludeIds ? normalizeAccountPoolOrder(options.excludeIds) : [];
   const target: AccountAddTarget = {
     poolId: id,
     expiresAt: now + ACCOUNT_ADD_TARGET_TTL_MS,
     ...(provider ? { providerId: provider } : {}),
+    ...(excludeIds.length > 0 ? { excludeIds } : {}),
   };
   handle.db
     .prepare(
@@ -414,6 +609,20 @@ export type VanishedRouterCopyRef = {
   profileId: string;
   connectionProfileId: string;
   ref: string;
+  /** Canonical upstream provider id (e.g. `"anthropic"`, `"openai-codex"`). */
+  provider?: string;
+  /** Stable vendor account id (e.g. Codex `chatgpt_account_id`), when known. */
+  accountId?: string;
+  /** Upstream sign-in email, when known. */
+  email?: string;
+};
+
+export type VanishedRouterCopyIdentity = {
+  connectionProfileId: string;
+  ref?: string;
+  provider?: string;
+  accountId?: string;
+  email?: string;
 };
 
 export type VanishedRouterCopyPoolRecord = {
@@ -425,12 +634,78 @@ export type VanishedRouterCopyPoolRecord = {
     inOut?: boolean;
   }>;
   savedAt: number;
+  /** Sibling identity fields so restoring via any tier removes its sibling keys cleanly. */
+  identity?: VanishedRouterCopyIdentity;
+  /** True when two distinct vanished copies collided on this key with incompatible pools (fail closed). */
+  ambiguous?: true;
 };
 
 const HARNESS_POOL_KEY_PREFIX = "harnessPool:";
+const VANISHED_ACCOUNT_KEY_PREFIX = "acct\u0000";
+const VANISHED_EMAIL_KEY_PREFIX = "email\u0000";
+
+function normalizeVanishedProvider(provider: string | undefined): string | undefined {
+  const trimmed = provider?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const normalized = normalizeProviderIdForAuth(trimmed);
+  return normalized || undefined;
+}
+
+function normalizeVanishedToken(value: string | undefined): string | undefined {
+  const trimmed = value?.trim().toLowerCase();
+  return trimmed || undefined;
+}
 
 function vanishedRouterCopyKey(connectionProfileId: string, ref: string): string {
   return `${connectionProfileId.trim()}\u0000${ref.trim()}`;
+}
+
+function vanishedRouterCopyAccountKey(connectionProfileId: string, provider: string, accountId: string): string {
+  return `${VANISHED_ACCOUNT_KEY_PREFIX}${connectionProfileId.trim()}\u0000${provider}\u0000${accountId}`;
+}
+
+export function vanishedRouterCopyEmailScopeKey(connectionProfileId: string, provider: string, email: string): string {
+  const conn = connectionProfileId.trim();
+  const prov = normalizeVanishedProvider(provider) ?? "";
+  const normEmail = normalizeVanishedToken(email) ?? "";
+  return `${conn}\u0000${prov}\u0000${normEmail}`;
+}
+
+function vanishedRouterCopyEmailKey(connectionProfileId: string, provider: string, email: string): string {
+  return `${VANISHED_EMAIL_KEY_PREFIX}${vanishedRouterCopyEmailScopeKey(connectionProfileId, provider, email)}`;
+}
+
+function samePoolIdSet(
+  a: ReadonlyArray<{ poolId: string; index: number }>,
+  b: ReadonlyArray<{ poolId: string; index: number }>,
+): boolean {
+  const setA = new Set(a.map((p) => p.poolId));
+  const setB = new Set(b.map((p) => p.poolId));
+  return setA.size === setB.size && [...setA].every((id) => setB.has(id));
+}
+
+function parseVanishedIdentity(raw: unknown): VanishedRouterCopyIdentity | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const rec = raw as Record<string, unknown>;
+  const connectionProfileId = typeof rec.connectionProfileId === "string" ? rec.connectionProfileId.trim() : "";
+  if (!connectionProfileId) {
+    return undefined;
+  }
+  const ref = typeof rec.ref === "string" && rec.ref.trim() ? rec.ref.trim() : undefined;
+  const provider = typeof rec.provider === "string" ? normalizeVanishedProvider(rec.provider) : undefined;
+  const accountId = typeof rec.accountId === "string" ? normalizeVanishedToken(rec.accountId) : undefined;
+  const email = typeof rec.email === "string" ? normalizeVanishedToken(rec.email) : undefined;
+  return {
+    connectionProfileId,
+    ...(ref ? { ref } : {}),
+    ...(provider ? { provider } : {}),
+    ...(accountId ? { accountId } : {}),
+    ...(email ? { email } : {}),
+  };
 }
 
 function parseVanishedRouterCopyMap(raw: unknown): Record<string, VanishedRouterCopyPoolRecord> {
@@ -442,7 +717,13 @@ function parseVanishedRouterCopyMap(raw: unknown): Record<string, VanishedRouter
     if (!key || !value || typeof value !== "object" || Array.isArray(value)) {
       continue;
     }
-    const rec = value as { pools?: unknown; harnessPools?: unknown; savedAt?: unknown };
+    const rec = value as {
+      pools?: unknown;
+      harnessPools?: unknown;
+      savedAt?: unknown;
+      identity?: unknown;
+      ambiguous?: unknown;
+    };
     const pools: Array<{ poolId: string; index: number }> = [];
     if (Array.isArray(rec.pools)) {
       for (const item of rec.pools) {
@@ -482,11 +763,15 @@ function parseVanishedRouterCopyMap(raw: unknown): Record<string, VanishedRouter
         });
       }
     }
-    if (pools.length > 0 || harnessPools.length > 0) {
+    const identity = parseVanishedIdentity(rec.identity);
+    const ambiguous = rec.ambiguous === true ? (true as const) : undefined;
+    if (pools.length > 0 || harnessPools.length > 0 || ambiguous) {
       out[key] = {
         pools,
         harnessPools,
         savedAt: typeof rec.savedAt === "number" && Number.isFinite(rec.savedAt) ? rec.savedAt : 0,
+        ...(identity ? { identity } : {}),
+        ...(ambiguous ? { ambiguous } : {}),
       };
     }
   }
@@ -494,9 +779,13 @@ function parseVanishedRouterCopyMap(raw: unknown): Record<string, VanishedRouter
 }
 
 /**
- * Snapshot pool positions and `harnessPool:*` entries for router copies that vanished in a sync pass, keyed by
- * `connectionProfileId + via.ref`, so a later sync restoring the same upstream account puts it back into its pools
- * instead of dumping it into Default Pool (D-1207 / T-1208 P2-1).
+ * Snapshot pool positions and `harnessPool:*` entries for router copies that vanished in a sync pass, keyed by:
+ * 1. `connectionProfileId + via.ref` (exact handle, backwards-compatible),
+ * 2. `connectionProfileId + provider + accountId` (stable vendor workspace id, e.g. Codex `chatgpt_account_id`), and
+ * 3. `connectionProfileId + provider + email` (stable OAuth email across fresh re-sign-ins, T-1215).
+ *
+ * When two distinct copies collide on the same `(connectionProfileId, provider, email)` with incompatible pools, the
+ * email key is marked `ambiguous: true` so restore fails closed rather than guessing a payer.
  */
 export function rememberVanishedRouterCopyPools(
   entries: readonly VanishedRouterCopyRef[],
@@ -553,6 +842,11 @@ export function rememberVanishedRouterCopyPools(
 
     for (const entry of valid) {
       const profileId = entry.profileId.trim();
+      const connectionProfileId = entry.connectionProfileId.trim();
+      const ref = entry.ref.trim();
+      const provider = normalizeVanishedProvider(entry.provider);
+      const accountId = normalizeVanishedToken(entry.accountId);
+      const email = normalizeVanishedToken(entry.email);
       const pools: Array<{ poolId: string; index: number }> = [];
       for (const pool of orders) {
         const idx = pool.order.indexOf(profileId);
@@ -579,11 +873,49 @@ export function rememberVanishedRouterCopyPools(
         }
       }
       if (pools.length > 0 || harnessPools.length > 0) {
-        map[vanishedRouterCopyKey(entry.connectionProfileId, entry.ref)] = {
+        const identity: VanishedRouterCopyIdentity = {
+          connectionProfileId,
+          ref,
+          ...(provider ? { provider } : {}),
+          ...(accountId ? { accountId } : {}),
+          ...(email ? { email } : {}),
+        };
+        const record: VanishedRouterCopyPoolRecord = {
           pools,
           harnessPools,
           savedAt: now,
+          identity,
         };
+        map[vanishedRouterCopyKey(connectionProfileId, ref)] = record;
+        if (provider && accountId) {
+          map[vanishedRouterCopyAccountKey(connectionProfileId, provider, accountId)] = record;
+        }
+        if (provider && email) {
+          const emailKey = vanishedRouterCopyEmailKey(connectionProfileId, provider, email);
+          const existingEmailRec = map[emailKey];
+          const sameIdentity =
+            existingEmailRec?.identity?.ref === ref ||
+            (Boolean(accountId) && existingEmailRec?.identity?.accountId === accountId);
+          const distinctIncompatible =
+            Boolean(existingEmailRec) &&
+            !sameIdentity &&
+            (existingEmailRec.ambiguous === true ||
+              (Boolean(accountId) &&
+                Boolean(existingEmailRec.identity?.accountId) &&
+                existingEmailRec.identity?.accountId !== accountId) ||
+              !samePoolIdSet(existingEmailRec.pools, pools));
+          if (distinctIncompatible) {
+            map[emailKey] = {
+              pools: [],
+              harnessPools: [],
+              savedAt: now,
+              ambiguous: true,
+              identity: { connectionProfileId, provider, email },
+            };
+          } else {
+            map[emailKey] = record;
+          }
+        }
         savedCount += 1;
       }
     }
@@ -607,14 +939,58 @@ export function rememberVanishedRouterCopyPools(
   return savedCount;
 }
 
+function deleteVanishedSiblingKeys(
+  map: Record<string, VanishedRouterCopyPoolRecord>,
+  matchedKey: string,
+  record: VanishedRouterCopyPoolRecord,
+): void {
+  delete map[matchedKey];
+  const id = record.identity;
+  if (!id) {
+    return;
+  }
+  if (id.ref) {
+    const refKey = vanishedRouterCopyKey(id.connectionProfileId, id.ref);
+    if (refKey !== matchedKey) {
+      delete map[refKey];
+    }
+  }
+  if (id.provider && id.accountId) {
+    const acctKey = vanishedRouterCopyAccountKey(id.connectionProfileId, id.provider, id.accountId);
+    if (acctKey !== matchedKey) {
+      delete map[acctKey];
+    }
+  }
+  if (id.provider && id.email) {
+    const emailKey = vanishedRouterCopyEmailKey(id.connectionProfileId, id.provider, id.email);
+    const existingEmail = map[emailKey];
+    // Never clear an `ambiguous` marker or another sibling's email entry.
+    if (
+      emailKey !== matchedKey &&
+      existingEmail &&
+      !existingEmail.ambiguous &&
+      (!id.ref || !existingEmail.identity?.ref || existingEmail.identity.ref === id.ref)
+    ) {
+      delete map[emailKey];
+    }
+  }
+}
+
 /**
- * Restore saved pools and `harnessPool:*` entries for returning router copies matched by `connectionProfileId + via.ref`
- * (even when the copy returns under a different profileId). Returns the set of `profileId`s placed into at least one
- * surviving saved pool so callers skip appending them to Default Pool.
+ * Restore saved pools and `harnessPool:*` entries for returning router copies, checking in order:
+ * 1. exact `connectionProfileId + via.ref`,
+ * 2. stable `connectionProfileId + provider + accountId` (e.g. Codex `chatgpt_account_id`),
+ * 3. stable `connectionProfileId + provider + email` (fails closed when ambiguous across live/returning/vanished copies).
+ *
+ * Returns the set of `profileId`s placed into at least one surviving saved pool so callers skip new-account placement.
  */
 export function restoreVanishedRouterCopyPools(
   entries: readonly VanishedRouterCopyRef[],
   now: number = Date.now(),
+  options?: {
+    /** Counts of already-live accounts per `vanishedRouterCopyEmailScopeKey(conn, provider, email)` for ambiguity checks. */
+    liveEmailCounts?: ReadonlyMap<string, number>;
+  },
 ): Set<string> {
   const restored = new Set<string>();
   const valid = entries.filter((e) => e.profileId.trim() && e.connectionProfileId.trim() && e.ref.trim());
@@ -625,6 +1001,17 @@ export function restoreVanishedRouterCopyPools(
   if (!handle) {
     return restored;
   }
+  // Count email occurrences across returning copies + already-live copies on the same (connection, provider).
+  const totalEmailCounts = new Map<string, number>(options?.liveEmailCounts ?? []);
+  for (const entry of valid) {
+    const provider = normalizeVanishedProvider(entry.provider);
+    const email = normalizeVanishedToken(entry.email);
+    if (provider && email) {
+      const scope = vanishedRouterCopyEmailScopeKey(entry.connectionProfileId, provider, email);
+      totalEmailCounts.set(scope, (totalEmailCounts.get(scope) ?? 0) + 1);
+    }
+  }
+
   let changed = false;
   handle.db.exec("BEGIN IMMEDIATE");
   try {
@@ -651,12 +1038,50 @@ export function restoreVanishedRouterCopyPools(
 
     for (const entry of valid) {
       const profileId = entry.profileId.trim();
-      const key = vanishedRouterCopyKey(entry.connectionProfileId, entry.ref);
-      const record = map[key];
-      if (!record) {
+      const connectionProfileId = entry.connectionProfileId.trim();
+      const ref = entry.ref.trim();
+      const provider = normalizeVanishedProvider(entry.provider);
+      const accountId = normalizeVanishedToken(entry.accountId);
+      const email = normalizeVanishedToken(entry.email);
+
+      let matchedKey: string | undefined;
+      let record: VanishedRouterCopyPoolRecord | undefined;
+
+      // Tier 1: exact router handle (via.ref).
+      const refKey = vanishedRouterCopyKey(connectionProfileId, ref);
+      if (map[refKey] && !map[refKey].ambiguous) {
+        matchedKey = refKey;
+        record = map[refKey];
+      }
+
+      // Tier 2: stable vendor account id (e.g. Codex chatgpt_account_id).
+      if (!record && provider && accountId) {
+        const acctKey = vanishedRouterCopyAccountKey(connectionProfileId, provider, accountId);
+        if (map[acctKey] && !map[acctKey].ambiguous) {
+          matchedKey = acctKey;
+          record = map[acctKey];
+        }
+      }
+
+      // Tier 3: stable normalized sign-in email (fail closed on ambiguity or conflicting accountId).
+      if (!record && provider && email) {
+        const emailKey = vanishedRouterCopyEmailKey(connectionProfileId, provider, email);
+        const candidate = map[emailKey];
+        const scope = vanishedRouterCopyEmailScopeKey(connectionProfileId, provider, email);
+        const emailCount = totalEmailCounts.get(scope) ?? 1;
+        const accountIdMismatch = Boolean(
+          accountId && candidate?.identity?.accountId && candidate.identity.accountId !== accountId,
+        );
+        if (candidate && !candidate.ambiguous && !accountIdMismatch && emailCount <= 1) {
+          matchedKey = emailKey;
+          record = candidate;
+        }
+      }
+
+      if (!record || !matchedKey) {
         continue;
       }
-      delete map[key];
+      deleteVanishedSiblingKeys(map, matchedKey, record);
       mapChanged = true;
 
       const savedPoolIds = new Set(record.pools.map((p) => p.poolId));
@@ -772,12 +1197,15 @@ export function restoreVanishedRouterCopyPools(
   return restored;
 }
 
-/** Drop saved vanished-copy pool records for a disconnected router connection. */
+/** Drop saved vanished-copy pool records (all identity tiers) for a disconnected router connection. */
 export function clearVanishedRouterCopyPoolsForConnection(connectionProfileId: string): void {
-  const prefix = `${connectionProfileId.trim()}\u0000`;
-  if (prefix === "\u0000") {
+  const conn = connectionProfileId.trim();
+  if (!conn) {
     return;
   }
+  const refPrefix = `${conn}\u0000`;
+  const acctPrefix = `${VANISHED_ACCOUNT_KEY_PREFIX}${conn}\u0000`;
+  const emailPrefix = `${VANISHED_EMAIL_KEY_PREFIX}${conn}\u0000`;
   const handle = openRoutingStoreHandle();
   if (!handle) {
     return;
@@ -791,7 +1219,7 @@ export function clearVanishedRouterCopyPoolsForConnection(connectionProfileId: s
     if (existingRow?.value_json) {
       const map = parseVanishedRouterCopyMap(JSON.parse(existingRow.value_json));
       for (const key of Object.keys(map)) {
-        if (key.startsWith(prefix)) {
+        if (key.startsWith(refPrefix) || key.startsWith(acctPrefix) || key.startsWith(emailPrefix)) {
           delete map[key];
           changed = true;
         }
@@ -816,6 +1244,147 @@ export function clearVanishedRouterCopyPoolsForConnection(connectionProfileId: s
   if (changed) {
     handle.bump();
   }
+}
+
+export type SyncedRouterCopyPlacementResult = {
+  placed: Array<{ id: string; poolId: string }>;
+  unrouted: string[];
+};
+
+/**
+ * Place newly synced router copies (already ordered for Default Pool, and not restored by vanished-copy restore):
+ * - If a live `accountAddTarget` explicitly names this router (adapter or parent connection provider, e.g. `cliproxy`),
+ *   place into `target.poolId` and consume the target across the batch. Direct-account upstream targets (`anthropic`,
+ *   `openai-codex`) and untargeted targets are never consumed by router copies.
+ * - Else on a single-pool install (`account_pools` has <= 1 pool), append to Default Pool (D-1207).
+ * - Else on a multi-pool install (`account_pools` has > 1 pool), leave unrouted in no pool until placed (T-1215).
+ */
+export function placeNewlySyncedRouterCopies(params: {
+  candidates: readonly PoolMemberCandidate[];
+  seedParams?: Parameters<typeof seedDefaultAccountPoolFromLegacy>[0];
+  now?: number;
+}): SyncedRouterCopyPlacementResult {
+  const candidates: PoolMemberCandidate[] = [];
+  const seen = new Set<string>();
+  for (const raw of params.candidates) {
+    const id = raw.id.trim();
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      candidates.push({ ...raw, id, routerCopy: true });
+    }
+  }
+  if (candidates.length === 0) {
+    return { placed: [], unrouted: [] };
+  }
+  const handle = openRoutingStoreHandle();
+  if (!handle || isRoutingStorePoolsLost()) {
+    return { placed: [], unrouted: candidates.map((c) => c.id) };
+  }
+  const now = params.now ?? Date.now();
+  // Seed Default Pool from legacy order only when `account_pools` is still completely empty (fresh single-pool install).
+  if (listAccountPools().length === 0) {
+    seedDefaultAccountPoolFromLegacy(params.seedParams);
+  }
+  const placed: Array<{ id: string; poolId: string }> = [];
+  const unrouted: string[] = [];
+  let changed = false;
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as PoolRow[];
+    const orders = new Map(rows.map((r) => [r.id, parseOrder(r.account_order_json)]));
+    if (!orders.has(DEFAULT_ACCOUNT_POOL_ID)) {
+      handle.db
+        .prepare(
+          `INSERT INTO account_pools
+             (id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, position, created_at, updated_at)
+           VALUES (?, ?, 1, '[]', NULL, '{"kind":"inherit"}', 0, ?, ?)`,
+        )
+        .run(DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, now, now);
+      orders.set(DEFAULT_ACCOUNT_POOL_ID, []);
+      changed = true;
+    }
+    const isMultiPool = orders.size > 1;
+    const touched = new Set<string>();
+    const inAnyPool = (id: string) => [...orders.values()].some((order) => order.includes(id));
+    const append = (poolId: string, id: string) => {
+      const order = orders.get(poolId);
+      if (order && !order.includes(id)) {
+        order.push(id);
+        touched.add(poolId);
+        placed.push({ id, poolId });
+      }
+    };
+
+    const heldOutRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(POOL_RECOVERY_HELD_OUT_KEY) as { value_json: string } | undefined;
+    let heldOutList: string[] = [];
+    try {
+      heldOutList = heldOutRow ? parseHeldOut(JSON.parse(heldOutRow.value_json)) : [];
+    } catch {
+      heldOutList = [];
+    }
+    const heldOut = new Set(heldOutList);
+
+    const targetRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(ACCOUNT_ADD_TARGET_KEY) as { value_json: string } | undefined;
+    let target: AccountAddTarget | undefined;
+    try {
+      target = targetRow ? parseAddTarget(JSON.parse(targetRow.value_json)) : undefined;
+    } catch {
+      target = undefined;
+    }
+    let targetLive = Boolean(target && target.expiresAt > now && orders.has(target.poolId));
+    let consumeTargetAfterPass = false;
+
+    for (const c of candidates) {
+      if (inAnyPool(c.id)) {
+        continue;
+      }
+      if (heldOut.has(c.id)) {
+        unrouted.push(c.id);
+        continue;
+      }
+      const targetMatch = targetLive
+        ? candidateMatchesAddTarget(c, target)
+        : { matches: false, routerConnectionMatch: false };
+      if (targetMatch.matches && target) {
+        append(target.poolId, c.id);
+        if (targetMatch.routerConnectionMatch) {
+          consumeTargetAfterPass = true;
+        } else {
+          handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
+          targetLive = false;
+          changed = true;
+        }
+      } else if (!isMultiPool) {
+        append(DEFAULT_ACCOUNT_POOL_ID, c.id);
+      } else {
+        unrouted.push(c.id);
+      }
+    }
+
+    if (consumeTargetAfterPass) {
+      handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
+      changed = true;
+    }
+
+    const update = handle.db.prepare(`UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`);
+    for (const poolId of touched) {
+      update.run(JSON.stringify(orders.get(poolId) ?? []), now, poolId);
+      changed = true;
+    }
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+  if (changed) {
+    handle.bump();
+    observePoolFence(now);
+  }
+  return { placed, unrouted };
 }
 
 /**
@@ -844,20 +1413,30 @@ export function reconcilePoolMembership(params: {
       candidates.set(id, { ...c, id });
     }
   }
-  // Read-only first: after the seed, a run where every account already sits in a pool takes no write lock.
+  // Read-only first: after the seed, a run where no unpooled account would be placed takes no write lock.
   if (readPoolMembershipMarker()) {
+    const poolRows = handle.stmt(`SELECT id, account_order_json FROM account_pools`).all() as PoolRow[];
+    const poolIds = new Set(poolRows.map((row) => row.id));
     const pooled = new Set<string>();
-    for (const row of handle.stmt(`SELECT account_order_json FROM account_pools`).all() as Array<{
-      account_order_json: string;
-    }>) {
+    for (const row of poolRows) {
       for (const id of parseOrder(row.account_order_json)) {
         pooled.add(id);
       }
     }
     const heldOut = new Set(readPoolRecoveryHeldOut());
     const heldOutStale = [...heldOut].some((id) => pooled.has(id));
-    const hasDefault = Boolean(handle.stmt(`SELECT 1 FROM account_pools WHERE id = ?`).get(DEFAULT_ACCOUNT_POOL_ID));
-    if (hasDefault && !heldOutStale && [...candidates.keys()].every((id) => pooled.has(id) || heldOut.has(id))) {
+    const hasDefault = poolIds.has(DEFAULT_ACCOUNT_POOL_ID);
+    const isMultiPool = poolRows.length > 1;
+    const rawTarget = readAccountAddTarget(now);
+    const liveTarget = rawTarget && poolIds.has(rawTarget.poolId) ? rawTarget : undefined;
+    const nothingToPlace = [...candidates.values()].every((c) => {
+      if (pooled.has(c.id) || heldOut.has(c.id)) {
+        return true;
+      }
+      // On multi-pool installs, unclaimed router copies stay unrouted without taking a write lock.
+      return Boolean(c.routerCopy && isMultiPool && !candidateMatchesAddTarget(c, liveTarget).matches);
+    });
+    if (hasDefault && !heldOutStale && nothingToPlace) {
       observePoolFence(now);
       return { seeded: false, placed: [] };
     }
@@ -925,6 +1504,7 @@ export function reconcilePoolMembership(params: {
       }
       seeded = true;
     } else {
+      const isMultiPool = orders.size > 1;
       const targetRow = handle.db
         .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
         .get(ACCOUNT_ADD_TARGET_KEY) as { value_json: string } | undefined;
@@ -935,23 +1515,34 @@ export function reconcilePoolMembership(params: {
         target = undefined;
       }
       let targetLive = Boolean(target && target.expiresAt > now && orders.has(target.poolId));
+      let consumeTargetAfterPass = false;
       for (const c of candidates.values()) {
         if (inAnyPool(c.id) || heldOut.has(c.id)) {
           continue;
         }
-        const takesTarget =
-          !c.routerCopy &&
-          !c.platformOwned &&
-          (!target?.providerId || !c.provider || sameProvider(target.providerId, c.provider));
-        if (takesTarget && targetLive && target) {
+        const targetMatch = targetLive
+          ? candidateMatchesAddTarget(c, target)
+          : { matches: false, routerConnectionMatch: false };
+        if (targetMatch.matches && target) {
           append(target.poolId, c.id);
-          // One account per add: the first placement consumes the target.
-          handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
-          targetLive = false;
-          changed = true;
+          if (targetMatch.routerConnectionMatch) {
+            consumeTargetAfterPass = true;
+          } else {
+            // One account per add: the first placement consumes the target.
+            handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
+            targetLive = false;
+            changed = true;
+          }
+        } else if (c.routerCopy && isMultiPool) {
+          // Multi-pool install (T-1215): unclaimed router copies stay unrouted until placed.
+          continue;
         } else {
           append(DEFAULT_ACCOUNT_POOL_ID, c.id);
         }
+      }
+      if (consumeTargetAfterPass) {
+        handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(ACCOUNT_ADD_TARGET_KEY);
+        changed = true;
       }
     }
 

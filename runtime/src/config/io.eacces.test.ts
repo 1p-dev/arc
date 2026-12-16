@@ -46,7 +46,7 @@ describe("config io EACCES handling", () => {
   });
 
   it("includes configPath in the chown hint for the correct remediation command", async () => {
-    const configPath = "/home/myuser/.1p/1p.json";
+    const configPath = "/home/user/.1p/1p.json";
     const io = createConfigIO({
       configPath,
       fs: makeEaccesFs(configPath),

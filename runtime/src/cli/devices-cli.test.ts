@@ -310,7 +310,7 @@ describe("devices cli list", () => {
         {
           requestId: "req-2",
           deviceId: "device-new",
-          displayName: "host.example.com",
+          displayName: "WORKSTATION1",
           role: "node",
           scopes: [],
           isRepair: false,

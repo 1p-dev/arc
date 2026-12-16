@@ -29,8 +29,8 @@
  *   value (`project-touch.ts`), must be in that project, and the reads that would cover every project are pinned to it
  *   (`appProjectScope`); an event about another project's session never reaches it (`appHearsPayload`). An
  *   instance-wide method or event holds nothing to a project. The store lookups are a dep (`AppProjectLookup`).
- * - `sender.ts`: the fields an app's message carries, from `appActsAsOwner` (`appSenderFields`, `appProvenanceMayCommand`),
- *   and the marks of an app's answer and approval (`appAnswerer`, `appResolverName`).
+ * - `sender.ts`: the fields an app's message carries, from `appActsAsOwner` (`appSenderFields`, `appProvenanceMayCommand`,
+ *   `appMessageIsOutside`), and the marks of an app's answer and approval (`appAnswerer`, `appResolverName`).
  *
  * Every door that asks it:
  *
@@ -77,8 +77,10 @@
  *   ticket, and the operator's own answer to an operator request, whose turn carries the operator's origin).
  * - `voice/call-starter-origin.ts`: `appSenderFields(...).ownerConnection`, so a Fast voice call an app the operator
  *   opened is the operator's, and any other app's is `api` (T-inside-rule, item 23; A-1125-15).
- * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `appTurnIsOutside`, so a flow run an app whose turns are
+ * - `gateway/player-one-registrations/flow-run-starter.ts`: `appTurnIsOutside`, so a flow run an app whose turns are
  *   outside starts carries the maker origin `api` (T-inside-rule, item 11).
+ * - `gateway/player-one-registrations/flowRuntimeGateway.ts`: `appTurnIsOutside`, so only the operator's own
+ *   connection may start a flow run from an explicit artifact.
  *
  * The readers of the fields `appSenderFields` builds:
  *
@@ -86,6 +88,8 @@
  * - `auto-reply/templating.ts`: `SenderIsApp`, set only through `appSenderFields`.
  * - `auto-reply/command-auth.ts`: `SenderIsApp` is never the owner nor a command's sender, a wildcard included.
  * - `auto-reply/reply/agent-runner.ts`: `SenderIsApp` never steers into a running turn, which may be the owner's.
+ * - `auto-reply/reply/dispatch-acp.ts`, `auto-reply/reply/get-reply-run.ts` and `auto-reply/reply/get-reply.ts`:
+ *   `appMessageIsOutside`, so an outside app's turn is never counted as inbound external-channel operator participation.
  *
  * A new door is added to this list in the change that adds it: `permissions.guard.test.ts` fails an app check (the
  * mark, `isAppClient`, `fromApp`, `SenderIsApp`) in any file this header does not name.
@@ -137,6 +141,7 @@ export {
   appAnswerer,
   appResolverName,
   appInputProvenance,
+  appMessageIsOutside,
   appProvenanceMayCommand,
   appSenderFields,
   type AppSenderFields,

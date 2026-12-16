@@ -47,7 +47,7 @@ import { firstSentenceWithin } from "../shared/text/first-sentence.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
 import { agentNameFrom } from "./agent-name.js";
 import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
-import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "./sandbox/sandboxed-agents.js";
 
 export const AGENT_PROFILE_BASENAME = "profile.json";
 
@@ -318,9 +318,9 @@ function buildRecord(
     // like one with no sandbox key at all. `!!entry.sandbox` reported it as
     // sandboxed, and agents_list then reported it as not dispatchable, so
     // every coordinator reading the roster was told an ordinary agent could
-    // not take delegated work (#649; host.example.com's own `main` carried that block,
+    // not take delegated work (#649; the host's own `main` carried that block,
     // 4bc76147c).
-    sandbox: isActiveSandboxMode(entry.sandbox),
+    sandbox: isEffectiveSandboxActive(entry, cfg.agents?.defaults?.sandbox),
     brief: briefFromProfile(profile),
   };
 }

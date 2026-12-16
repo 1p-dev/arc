@@ -8,6 +8,7 @@ import {
   OPERATOR_MAY_NOT_BE_WATCHING_BRIEF,
 } from "../../acp/control-plane/harness-mcp.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
+import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import { resolveAllAgentsFilePath, resolveHarnessAgentsFilePath } from "../../instructions/store.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
@@ -173,7 +174,7 @@ describe("a harness agent's hand-over", () => {
     expect(asked).toEqual([KEY]);
   });
 
-  // Live on host.example.com, 22 Nov 2026: Codex searched and journaled, Claude Code did neither, reading the MCP server's
+  // Live on instance.example.com, 22 Nov 2026: Codex searched and journaled, Claude Code did neither, reading the MCP server's
   // instructions as background. So the line is in the system prompt it starts with, from the session's own part.
   it("tells a connected session in its system prompt, once, to search before it starts and to journal its start and end", async () => {
     const real: HarnessHandOverDeps = { ...deps, sessionPart: harnessSessionBrief };
@@ -198,6 +199,59 @@ describe("a harness agent's hand-over", () => {
     );
     expect(offline.systemPrompt).not.toContain(HARNESS_REPO_MEMORY_RULE);
     expect(offline.systemPrompt).not.toContain(HARNESS_JOURNAL_SEARCH_BRIEF);
+  });
+
+  it("gives prompt-header key wording to own-process harnesses on a paired computer, and env wording to shared or local harnesses", async () => {
+    await changeMachine("runner-host", () => ({
+      write: {
+        name: "runner-host",
+        kind: "sidekick",
+        nodeId: "node-7",
+        setup: [],
+        notes: "",
+        provenance: { createdBy: "operator", createdAt: 1, updatedBy: "operator", updatedAt: 1 },
+      },
+      result: undefined,
+    }));
+    const storePath = resolveStorePath(undefined, { agentId: "robin" });
+    await SessionStore.mutate(storePath, KEY, () => ({
+      sessionId: "s-keyed",
+      updatedAt: 1,
+      harnessKeys: [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }],
+    }));
+    const real: HarnessHandOverDeps = { ...deps, sessionPart: harnessSessionBrief };
+
+    // Own-process harnesses on a paired computer (Antigravity, Codex): prompt-header wording, never env var.
+    for (const harness of ["antigravity", "codex"] as const) {
+      await setAgentHarness({ ...defaultAgentHarnessRow("robin", harness), machine: "runner-host" });
+      const prompt = (
+        await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" }, real)
+      ).systemPrompt;
+      expect(prompt, harness).toContain("No environment variable is set for it in your shell");
+      expect(prompt, harness).toContain('latest "Arc: your key files on this computer" line');
+      expect(prompt, harness).toContain("reclaim");
+      expect(prompt, harness).not.toContain("The environment variable below holds the path of each file");
+    }
+
+    // Claude Code on a paired computer (shared adapter): keeps env-var wording.
+    await setAgentHarness({ ...defaultAgentHarnessRow("robin", "claude"), machine: "runner-host" });
+    const claudePaired = (
+      await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" }, real)
+    ).systemPrompt;
+    expect(claudePaired).toContain(
+      "The environment variable below holds the path of each file: P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+    );
+    expect(claudePaired).not.toContain("No environment variable is set");
+
+    // Codex on the gateway host (machine: null): keeps env-var wording.
+    await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
+    const codexLocal = (
+      await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" }, real)
+    ).systemPrompt;
+    expect(codexLocal).toContain(
+      "The environment variable below holds the path of each file: P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+    );
+    expect(codexLocal).not.toContain("No environment variable is set");
   });
 
   it("names its manager when it has a starter, and no manager line when nobody started it", async () => {

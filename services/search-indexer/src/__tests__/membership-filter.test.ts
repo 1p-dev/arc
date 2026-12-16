@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { SearchIndexerConfig } from "../config.js";
 import { ensureSchema, openDatabase, type Database } from "../db.js";
-import { buildMembershipFilter, createServer } from "../server.js";
+import { buildMembershipFilter, buildWorkspaceScopeFilter, createServer } from "../server.js";
 
 const tempDirs = new Set<string>();
 
@@ -51,6 +51,22 @@ describe("buildMembershipFilter", () => {
 
   it("stays absent when no membership is supplied", () => {
     expect(buildMembershipFilter(undefined)).toEqual({ sql: "", params: [] });
+  });
+});
+
+describe("buildWorkspaceScopeFilter", () => {
+  it("stays absent when workspaceIds is undefined", () => {
+    expect(buildWorkspaceScopeFilter(undefined)).toEqual({ sql: "", params: [] });
+  });
+
+  it("excludes all workspace_file rows when workspaceIds is empty", () => {
+    expect(buildWorkspaceScopeFilter([])).toEqual({ sql: "d.type != 'workspace_file'", params: [] });
+  });
+
+  it("restricts workspace_file rows to authorised workspaceIds while keeping other types", () => {
+    const { sql, params } = buildWorkspaceScopeFilter(["ws-own", "ws-global"]);
+    expect(sql).toBe("d.type != 'workspace_file' OR d.workspace_id IN (SELECT value FROM json_each(?))");
+    expect(params).toEqual(['["ws-own","ws-global"]']);
   });
 });
 
@@ -265,7 +281,12 @@ type Hit = Record<string, unknown>;
 
 async function search(
   base: string,
-  body: { q: string; type?: string; limit?: number; membership?: Record<string, string[]> },
+  body: {
+    q: string;
+    type?: string;
+    limit?: number;
+    membership?: Record<string, string[]>;
+  },
 ): Promise<{ hits: Hit[] }> {
   const res = await fetch(`${base}/search`, {
     method: "POST",

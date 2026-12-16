@@ -17,6 +17,7 @@ import {
   harnessModeOf,
 } from "../sessions/session-kind.js";
 import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
+import { isUnreadEligibleSession, unreadEligibleSessionSql } from "../sessions/unread-eligibility.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { agentScopeCondition } from "./agent-scope.js";
@@ -684,10 +685,13 @@ export function sessionIndexOnMessage(params: {
   // and must never surface as a chat's name.
   const snippet = takeLines(titleTextFromMessage(text), 4);
 
-  // Lineage rides the read the title decision already makes, so the change
-  // event can name the chat's lead without a second statement on this path.
+  // Lineage and unread eligibility ride the read the title decision already
+  // makes, so neither the change event nor the worker-session guard adds a
+  // second statement on this path.
   const existing = db
-    .prepare("SELECT firstText, title, titleSource, leadKey, rootKey FROM session_index WHERE sessionKey = ?")
+    .prepare(
+      "SELECT firstText, title, titleSource, leadKey, rootKey, depth, chatKind FROM session_index WHERE sessionKey = ?",
+    )
     .get(...sqlParams(sessionKey)) as
     | {
         firstText: string | null;
@@ -695,11 +699,24 @@ export function sessionIndexOnMessage(params: {
         titleSource: string | null;
         leadKey: unknown;
         rootKey: unknown;
+        depth: number | null;
+        chatKind: string | null;
       }
     | undefined;
 
   const isFirst = !existing?.firstText;
-  const unread = params.unread === undefined ? null : params.unread ? 1 : 0;
+  const existingLeadKey = existing?.leadKey != null ? textFromUnknown(existing.leadKey) : null;
+  const unreadEligible = isUnreadEligibleSession({
+    sessionKey,
+    depth: existing?.depth ?? 0,
+    leadKey: existingLeadKey,
+    chatKind: existing?.chatKind ?? null,
+  });
+  // Worker and non-chat sessions (helpers, ACP harnesses, subagents, A2A,
+  // scheduled, flow, API) never become unread so neither the phone badge nor
+  // the app's unread count inflates from background work.
+  const effectiveUnread = params.unread === true && !unreadEligible ? undefined : params.unread;
+  const unread = effectiveUnread === undefined ? null : effectiveUnread ? 1 : 0;
 
   // Derive a title from user text while the current title is still bad (null,
   // a raw key, or a placeholder like "Voice call"). Not just on the first
@@ -751,7 +768,7 @@ export function sessionIndexOnMessage(params: {
   }
   return {
     titleCandidate,
-    leadKey: existing?.leadKey != null ? textFromUnknown(existing.leadKey) : null,
+    leadKey: existingLeadKey,
     rootKey: existing?.rootKey != null ? textFromUnknown(existing.rootKey) : null,
   };
 }
@@ -1971,7 +1988,12 @@ export function sessionIndexCount(
     | "kinds"
     | "includeDeleted"
     | "onlyDeleted"
-  >,
+  > & {
+    /** Count only chats this operator has written in (`session_operator_last`). */
+    participatedByOperatorId?: string;
+    /** Exclude worker and non-chat sessions using the shared unread-eligibility rule. */
+    excludeWorkerSessions?: boolean;
+  },
 ): number {
   const db = getDb();
   const conditions: string[] = [];
@@ -2013,6 +2035,15 @@ export function sessionIndexCount(
       conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
       bindings.push(...kinds);
     }
+  }
+  if (opts?.participatedByOperatorId?.trim()) {
+    conditions.push(
+      "EXISTS (SELECT 1 FROM session_operator_last p WHERE p.operator_id = ? AND p.session_key = session_index.sessionKey)",
+    );
+    bindings.push(opts.participatedByOperatorId.trim());
+  }
+  if (opts?.excludeWorkerSessions) {
+    conditions.push(unreadEligibleSessionSql("session_index"));
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

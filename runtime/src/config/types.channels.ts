@@ -26,10 +26,21 @@ export type ChannelHealthMonitorConfig = {
   enabled?: boolean;
 };
 
+export type ChannelTriggerRateLimitConfig = {
+  /** Max flow trigger fires per window per (subscription, conversation) pair (default: 10). */
+  maxPerConversation?: number;
+  /** Max flow trigger fires per window per subscription across all conversations (default: 30). */
+  maxPerSubscription?: number;
+  /** Fixed rate-limit window duration in milliseconds (default: 60000). */
+  windowMs?: number;
+};
+
 export type ChannelDefaultsConfig = {
   groupPolicy?: GroupPolicy;
   /** Default sentry visibility for all channels. */
   sentry?: ChannelSentryVisibilityConfig;
+  /** Operator-configurable fire-rate caps for `channel.message` flow triggers. */
+  triggerRateLimit?: ChannelTriggerRateLimitConfig;
 };
 
 export type ChannelModelByChannelConfig = Record<string, Record<string, string>>;

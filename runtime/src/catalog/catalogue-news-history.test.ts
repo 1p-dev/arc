@@ -41,7 +41,7 @@ describe("the index's newsHistory", () => {
     expect(errorsOf({ ...at40, news: full[0].text, newsHistory: full })).toEqual([]);
     expect(errorsOf({ ...at40, newsHistory: [...full.slice(1), item(1)] })).toEqual([]);
     expect(errorsOf({ ...at40, newsHistory: [...full, item(5)] })).toContain(
-      `index: newsHistory keeps at most ${NEWS_HISTORY_KEEP} items, not ${NEWS_HISTORY_KEEP + 1}; trim the oldest (dev-skills/models-runbook, "News")`,
+      `index: newsHistory keeps at most ${NEWS_HISTORY_KEEP} items, not ${NEWS_HISTORY_KEEP + 1}; trim the oldest (docs/technical/subsystems/models.md)`,
     );
   });
 

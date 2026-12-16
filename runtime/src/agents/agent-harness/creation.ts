@@ -62,6 +62,18 @@ export type HarnessCreationPlan = {
 
 export type HarnessCreationRefusal = HarnessPermissionRefusal;
 
+/**
+ * Recorded when moving a harness agent to another paired computer without naming a scope narrows `anything` back
+ * to `folder` (a change to a trusted agent's power is never quiet).
+ */
+export type HarnessScopeNarrowed = {
+  from: HarnessChangeScope;
+  to: HarnessChangeScope;
+  machine: string;
+  reason: string;
+  message: string;
+};
+
 /** The harness brings a model of its own (its family's or its rule's), or the one it should be made with, or none. */
 export type HarnessArcDefaultModel = { own: true } | { own: false; model?: string };
 
@@ -155,7 +167,7 @@ export type HarnessBlockContext = {
 export function parseHarnessBlock(
   raw: unknown,
   ctx: HarnessBlockContext,
-): { ok: true; row: Omit<AgentHarnessRow, "agentId"> } | HarnessCreationRefusal {
+): { ok: true; row: Omit<AgentHarnessRow, "agentId">; scopeNarrowed?: HarnessScopeNarrowed } | HarnessCreationRefusal {
   const block = readBlock(raw);
   if (isRefusal(block)) {
     return block;
@@ -241,6 +253,7 @@ export function parseHarnessBlock(
       routingProfile,
       seat,
     },
+    ...(scoped.scopeNarrowed ? { scopeNarrowed: scoped.scopeNarrowed } : {}),
   };
 }
 
@@ -254,7 +267,7 @@ function readScope(
   harness: HarnessId,
   machine: string | null,
   ctx: HarnessBlockContext,
-): { scope: HarnessChangeScope } | HarnessCreationRefusal {
+): { scope: HarnessChangeScope; scopeNarrowed?: HarnessScopeNarrowed } | HarnessCreationRefusal {
   const current = ctx.current ?? { reach: "folder" as const, readOnly: false };
   const asked = scopeAsked(block, current);
   if (!asked.ok) {
@@ -262,7 +275,8 @@ function readScope(
   }
   const names = SCOPE_FIELDS.some((field) => block[field] !== undefined);
   const moved = ctx.current !== undefined && machine !== null && machine !== ctx.current.machine;
-  const scope = moved && !names && asked.scope === "anything" ? "folder" : asked.scope;
+  const narrowed = moved && !names && asked.scope === "anything";
+  const scope: HarnessChangeScope = narrowed ? "folder" : asked.scope;
   if (scope === "nothing" && !(ctx.readOnlySupported ?? harnessHasReadOnly)(harness)) {
     return refuse(
       "harness_read_only_unsupported",
@@ -270,7 +284,23 @@ function readScope(
     );
   }
   const verdict = harnessScopeVerdict(ctx.creator, { machine, before: scopeOf(current), after: scope });
-  return verdict.verdict === "refuse" ? refuse(verdict.error, verdict.message) : { scope };
+  if (verdict.verdict === "refuse") {
+    return refuse(verdict.error, verdict.message);
+  }
+  if (!narrowed) {
+    return { scope };
+  }
+  const reason = `moved to ${machine}; set anything again to keep it there`;
+  return {
+    scope,
+    scopeNarrowed: {
+      from: "anything",
+      to: "folder",
+      machine,
+      reason,
+      message: `may change: folder (${reason})`,
+    },
+  };
 }
 
 /**
@@ -524,7 +554,7 @@ export async function planHarnessCreation(
 /**
  * A harness agent given no model and no routing profile of its own, whose harness brings none of its own (OpenCode:
  * no family, no rule), is made with the first model its account list can serve, or refused: a session of it could not
- * go through Arc, and no harness has a login of its own to fall back to (host.example.com, 21 Nov: such an agent was started on
+ * go through Arc, and no harness has a login of its own to fall back to (live check, 21 Nov: such an agent was started on
  * its harness's own login and told to sign it in).
  */
 async function withArcDefaultModel(

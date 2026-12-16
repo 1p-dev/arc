@@ -101,9 +101,9 @@ describe("telegram bot message processor", () => {
       chatId: 123,
       isGroup: false,
       route: {
-        agentId: "Example Org",
+        agentId: "support-agent",
         accountId: "support",
-        sessionKey: "agent:Example Org:telegram:123",
+        sessionKey: "agent:support-agent:telegram:123",
       },
       ctxPayload: {
         From: "telegram:123",
@@ -111,7 +111,7 @@ describe("telegram bot message processor", () => {
         RawBody: "hello there",
         Body: "hello there",
         BodyForAgent: "hello there",
-        SessionKey: "agent:Example Org:telegram:123",
+        SessionKey: "agent:support-agent:telegram:123",
         AccountId: "support",
         MessageSid: "456",
         SenderId: "789",

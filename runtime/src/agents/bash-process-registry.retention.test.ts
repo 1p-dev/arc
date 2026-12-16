@@ -3,9 +3,8 @@
 // a tombstone so an expired id is not mistaken for one that never existed.
 //
 // private-repo/1p/plans/sidekick/sections/05-full-access.md gateway item 4 ("head is kept"), and the
-// standing rule that retention is memory this gateway holds
-// (engram/concepts/decisions/exec-memory-governance.md): every one of these
-// has a ceiling.
+// standing exec memory-governance rule that retention is memory this gateway
+// holds: every one of these has a ceiling.
 
 import { beforeEach, describe, expect, it } from "vitest";
 import {

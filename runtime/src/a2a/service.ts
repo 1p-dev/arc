@@ -21,7 +21,7 @@
  * its payload changes nothing here.
  *
  * REGISTRATION AND DISPATCH ELIGIBILITY ARE SEPARATE CLAIMS
- * (`engram/concepts/decisions/agent-registration-authority.md`).
+ * (`docs/technical/subsystems/agents.md`).
  * `resolveImportedA2aTarget` resolves a revoked or pending import: the roster
  * keeps showing it with its state, per `docs/access.md` ("a remote registration
  * remains present while offline or revoked"), and `dispatchable` is false. A

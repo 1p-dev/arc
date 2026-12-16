@@ -31,6 +31,8 @@ import {
 } from "../context-search-scope.js";
 import type { FoldRootLocation } from "../context-search-shared.js";
 import { unreachableSourcesNote } from "../context-search-sources.js";
+import { resolveUnprojectedAllowedWorkspaceIds } from "../workspace-scope.js";
+import type { SearchableSourceHintCandidate } from "./close-match.js";
 import type { NamedOnlySourceKind } from "./named-only-summary.js";
 import { sourceIdsForCall } from "./named.js";
 import { operatorReach } from "./operator-reach.js";
@@ -46,6 +48,13 @@ export type FanOutRefused = { kind: "refused"; text: string; unsearchedSourceIds
 export type PolicySources = {
   kind: "allowed";
   projectScope?: ProjectContextSearchScope;
+  /**
+   * Authorised workspace ids for an unprojected scoped search (`projectScope === undefined`),
+   * resolved by principal and owner turn flag (`resolveUnprojectedAllowedWorkspaceIds`).
+   * Undefined when `projectScope` is set, for `callerPolicy.kind === "operator"`, or for
+   * an owner-sent turn on a full-local non-public agent.
+   */
+  allowedWorkspaceIds?: ReadonlySet<string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
   /** The Fold sources this call searches, the caller's own first, within the limit. */
   foldSources: ContextSource[];
@@ -105,7 +114,13 @@ export function chatSearchScope(agentId: string, projectId?: string) {
     ? contextSourceResourceScope(projectScope)
     : buildContextSearchResourceScope(undefined, agentId);
   const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
-  return { registeredSources, projectScope, resourceSnapshot, own: ownSearchableSourceIds(resourceSnapshot) };
+  return {
+    registeredSources,
+    projectScope,
+    resourceScope,
+    resourceSnapshot,
+    own: ownSearchableSourceIds(resourceSnapshot),
+  };
 }
 
 /**
@@ -158,7 +173,13 @@ export function resolvePolicySources(
       unsearchedSourceIds: [...repoQueries],
     };
   }
-  const { registeredSources, projectScope, resourceSnapshot, own: ownSourceIds } = chatSearchScope(agentId, projectId);
+  const {
+    registeredSources,
+    projectScope,
+    resourceScope,
+    resourceSnapshot,
+    own: ownSourceIds,
+  } = chatSearchScope(agentId, projectId);
   // A call names a source by its id or by the `fold:<slug>` its rows, its
   // memory card and the Skipped line show; from here on, ids only.
   const named = params.sources ? sourceIdsForCall(params.sources, registeredSources) : undefined;
@@ -277,11 +298,19 @@ export function resolvePolicySources(
         { kind: "automatic" },
         resourceSnapshot,
       );
+      const hintCandidates = resolution.rejected.some((entry) => entry.reason === "unknown_source")
+        ? searchableHintCandidates(
+            [...new Set([...ownSourceIds, ...automatic.allowedSourceIds, ...(automatic.namedOnlySourceIds ?? [])])],
+            registeredSources,
+            resourceSnapshot,
+            shownAs,
+          )
+        : undefined;
       ignoredSourceIds = resolution.rejected.map((entry) => entry.sourceId);
       sourceNote = unreachableSourcesNote(
         resolution,
         [...new Set([...ownSourceIds, ...automatic.allowedSourceIds])].map(shownAs),
-        { projectId, snapshot: resourceSnapshot, shownAs },
+        { projectId, snapshot: resourceSnapshot, shownAs, ...(hintCandidates ? { hintCandidates } : {}) },
       );
       if (resolution.allowedSourceIds.length === 0) {
         dynamicSourceIds = automatic.allowedSourceIds;
@@ -348,11 +377,20 @@ export function resolvePolicySources(
         ? (["memory_spaces"] as const)
         : classifyNamedOnlyKinds(filteredNamedOnlyIds, resourceSnapshot);
 
+  const allowedWorkspaceIds: ReadonlySet<string> | undefined = projectScope
+    ? undefined
+    : resolveUnprojectedAllowedWorkspaceIds({
+        agentId,
+        resourceScope,
+        callerPolicy,
+      });
+
   const priorityNamedIds = new Set([...(pinned ? (named ?? []) : []), ...matchedRepoSourceIds]);
   const repositoryLabels = repositoryLabelsForSources(foldSources);
   return {
     kind: "allowed",
     projectScope,
+    ...(allowedWorkspaceIds !== undefined ? { allowedWorkspaceIds } : {}),
     resourceSnapshot,
     foldSources,
     ownSourceIds: ownFoldIds,
@@ -453,6 +491,28 @@ function reachableRepositoryCandidates(
       ref: shownAs(space.indexSource),
       repository: space.repository,
     }));
+}
+
+function searchableHintCandidates(
+  sourceIds: readonly string[],
+  registeredSources: readonly ContextSource[],
+  resourceSnapshot: ContextSourceResourceSnapshot,
+  shownAs: (id: string) => string,
+): SearchableSourceHintCandidate[] {
+  const registeredById = new Map(registeredSources.map((source) => [source.id, source]));
+  const out: SearchableSourceHintCandidate[] = [];
+  for (const sourceId of sourceIds) {
+    const ref = shownAs(sourceId);
+    const provenance =
+      resourceSnapshot.memoryProvenanceBySourceId?.get(sourceId) ??
+      (() => {
+        const source = registeredById.get(sourceId);
+        return source ? resourceSnapshot.memoryProvenanceByFoldSlug.get(foldSourceSlug(source)) : undefined;
+      })();
+    const slug = provenance?.slug;
+    out.push({ ref, ...(slug && slug !== ref ? { slug } : {}) });
+  }
+  return out;
 }
 
 function classifyNamedOnlyKinds(

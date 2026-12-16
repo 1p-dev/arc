@@ -34,6 +34,8 @@
  *    stays one function with one set of sentences rather than two that drift.
  */
 
+import { isActiveSandboxModeValue } from "../../canon/agent-local-resource-principal.js";
+
 /** The sandbox settings shape this module reads, from config or from a patch. */
 export type SandboxBackendSettingsInput = {
   mode?: string;
@@ -59,8 +61,7 @@ function trimmed(value: string | undefined): string {
 
 /** Is this sandbox switched on at all? */
 export function isSandboxEnabled(sandbox: SandboxBackendSettingsInput | undefined): boolean {
-  const mode = trimmed(sandbox?.mode);
-  return mode.length > 0 && mode !== "off";
+  return isActiveSandboxModeValue(sandbox?.mode);
 }
 
 /**

@@ -130,9 +130,9 @@ function opsLeadEntry(): SessionEntry {
     parentSessionKey: ARC_ROOT,
     rootSessionKey: ARC_ROOT,
     spawnDepth: 1,
-    arcTeam: "arc-000000000000",
+    arcTeam: "ops-abcdef012345",
     role: "manager",
-    arcTeamsLed: ["arc-000000000000"],
+    arcTeamsLed: ["ops-abcdef012345"],
   };
 }
 

@@ -60,7 +60,8 @@ vi.mock("../../infra/provider-usage.load.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../infra/provider-usage.load.js")>()),
   peekProviderUsageSnapshots: () => [],
 }));
-vi.mock("../../channels/plugins/index.js", () => ({
+vi.mock("../../channels/plugins/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../channels/plugins/index.js")>()),
   listChannelPlugins: () => [],
 }));
 vi.mock("../../plugins/loader.js", async () => {
@@ -358,7 +359,7 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
     expect(readModelsJsonProviders()).toEqual({});
   });
 
-  it("host.example.com live case: providers.delete t-route confirms and removes 1p.json models.providers.t-route, models.json, and models.list; direct config.patch removal still prunes models.json", async () => {
+  it("instance.example.com live case: providers.delete t-route confirms and removes 1p.json models.providers.t-route, models.json, and models.list; direct config.patch removal still prunes models.json", async () => {
     const tRouteConfigBlock = customProviderBlock({ modelId: "route-probe" });
     const tRouteModelsJsonBlock = customProviderBlock({
       modelId: "route-probe",

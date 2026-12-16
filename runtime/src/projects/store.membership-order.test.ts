@@ -34,8 +34,15 @@ vi.mock("node:crypto", async (importOriginal) => {
 });
 
 const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
-const { DEFAULT_PROJECT_ID, bulkMembership, createProject, listProjectsForEntity, setSystemAgentIds } =
-  await import("./store.js");
+const {
+  DEFAULT_PROJECT_ID,
+  bulkMembership,
+  createProject,
+  linkEntity,
+  listProjectIdsForEntities,
+  listProjectsForEntity,
+  setSystemAgentIds,
+} = await import("./store.js");
 
 // "One" is created first and sorts first by name; its id sorts LAST. A reader
 // that falls back to the id gets the pair the wrong way round, every time.
@@ -102,5 +109,21 @@ describe("1p.db Projects store: membership order", () => {
       one.id,
       two.id,
     ]);
+  });
+
+  it("listProjectIdsForEntities returns linked projects, defaults unlinked agents to Default Project, and mirrors derived system agents", () => {
+    uuids.queue.push(ONE_ID, TWO_ID);
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    linkEntity("agent", "agy-pc", one.id);
+    linkEntity("agent", "agy-local", two.id);
+    setSystemAgentIds(["sys-agent"]);
+
+    const links = listProjectIdsForEntities("agent", ["agy-pc", "agy-unlinked", "sys-agent"]);
+    expect(links.get("agy-pc")).toEqual([one.id]);
+    expect(links.get("agy-unlinked")).toEqual([DEFAULT_PROJECT_ID]);
+    expect(links.get("sys-agent")).toEqual([DEFAULT_PROJECT_ID, one.id, two.id]);
+    expect(links.has("agy-local")).toBe(false);
+    expect(listProjectIdsForEntities("agent", []).size).toBe(0);
   });
 });

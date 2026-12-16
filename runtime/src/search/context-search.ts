@@ -136,6 +136,8 @@ export type ContextSearchToolOptions = {
   /** Whether the run's sender is the owner: owner-only tools attach for the
    *  owner alone, as tools_load reads the same flag. Absent reads as not. */
   senderIsOwner?: boolean;
+  /** The running turn's id, used to verify the turn carries the owner flag. */
+  runId?: string;
   /** Who is searching: the agent's own source policy unless said. The
    *  operator's key (`harness-search.ts`) searches every memory space here. */
   callerPolicy?: ContextSearchCallerPolicy;
@@ -293,7 +295,11 @@ export function createContextSearchTool(
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const p = params as ContextSearchParams;
-      const callerPolicy: ContextSearchCallerPolicy = options.callerPolicy ?? { kind: "agent" };
+      const callerPolicy: ContextSearchCallerPolicy = options.callerPolicy ?? {
+        kind: "agent",
+        ...(options.senderIsOwner !== undefined ? { senderIsOwner: options.senderIsOwner } : {}),
+        ...(options.runId !== undefined ? { runId: options.runId } : {}),
+      };
       try {
         // context_search is not reachable by sandboxed agents -- they are
         // restricted to a `sandbox_`-prefixed toolset (which excludes this

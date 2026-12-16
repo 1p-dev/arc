@@ -74,6 +74,7 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
 });
 
 const { openAgentToolDoor } = await import("./agent-tool-door.js");
+const { invokeAgentDoorTool } = await import("./agent-tool-door-invoke.js");
 
 const HARNESS = built.harness;
 
@@ -166,7 +167,7 @@ describe("the agent tool door, as a harness's session MCP opens it", () => {
     expect(names(notOwner)).not.toContain("connections");
   });
 
-  // host.example.com, 21 Nov 2026: every harness turn logged two "owner-only tools not built for this run" lines, for the
+  // instance.example.com, 21 Nov 2026: every harness turn logged two "owner-only tools not built for this run" lines, for the
   // global tools.profile and the seeded agent's allowlist, though a session MCP is never the owner.
   it("says nothing of the owner-only tools a harness's session MCP never gets", () => {
     const cfg = {
@@ -213,5 +214,130 @@ describe("the agent tool door, as a harness's session MCP opens it", () => {
     const cfg = { agents: { list: [{ id: "main", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
 
     expect(names(openAgentToolDoor({ cfg, sessionKey: "agent:sbx" }))).toEqual(["refused:sandbox_boundary"]);
+  });
+});
+
+describe("invokeAgentDoorTool full JSON-schema validation for software callers", () => {
+  const execute = vi.fn(async (_id: string, params: Record<string, unknown>) => ({
+    content: [{ type: "text", text: JSON.stringify(params) }],
+  }));
+  const boundedTool = {
+    name: "teammate_send",
+    label: "teammate_send",
+    description: "bounded probe",
+    parameters: {
+      type: "object",
+      required: ["message"],
+      properties: {
+        message: { type: "string", minLength: 1, maxLength: 100 },
+        reason: { type: "string", maxLength: 500 },
+        mode: { type: "string", enum: ["fast", "careful"] },
+        limit: { type: "number", minimum: 1, maximum: 50 },
+      },
+    },
+    execute,
+  };
+
+  beforeEach(() => {
+    execute.mockClear();
+  });
+
+  it("rejects oversized strings, wrong types, and invalid enums for software callers before executing the tool", async () => {
+    const baseCall = {
+      cfg: {} as PlayerOneConfig,
+      tool: boundedTool as never,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      toolCallId: "tc-1",
+      turnOrigin: { origin: "api" as const, passedOn: false },
+      strictSchemaValidation: true,
+    };
+
+    const oversized = await invokeAgentDoorTool({
+      ...baseCall,
+      args: { message: "ok", reason: "x".repeat(50_000) },
+    });
+    expect(oversized).toMatchObject({ ok: false, status: 400, error: { type: "tool_error" } });
+
+    const wrongType = await invokeAgentDoorTool({
+      ...baseCall,
+      args: { message: "ok", limit: "fifty" },
+    });
+    expect(wrongType).toMatchObject({ ok: false, status: 400, error: { type: "tool_error" } });
+
+    const badEnum = await invokeAgentDoorTool({
+      ...baseCall,
+      args: { message: "ok", mode: "reckless" },
+    });
+    expect(badEnum).toMatchObject({ ok: false, status: 400, error: { type: "tool_error" } });
+
+    const missingReq = await invokeAgentDoorTool({
+      ...baseCall,
+      args: { reason: "no message" },
+    });
+    expect(missingReq).toMatchObject({
+      ok: false,
+      status: 400,
+      error: { type: "tool_error", message: "teammate_send: missing required parameter: message" },
+    });
+
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("accepts valid arguments and preserves extra-property tolerance (#629) for software callers", async () => {
+    const outcome = await invokeAgentDoorTool({
+      cfg: {} as PlayerOneConfig,
+      tool: boundedTool as never,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      toolCallId: "tc-2",
+      turnOrigin: { origin: "api", passedOn: false },
+      strictSchemaValidation: true,
+      args: { message: "hello", reason: "short", mode: "fast", limit: 10, extraField: "ignored" },
+    });
+    expect(outcome).toMatchObject({ ok: true });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes validated, coerced arguments to execute (numeric string and null where a string is wanted)", async () => {
+    const baseCall = {
+      cfg: {} as PlayerOneConfig,
+      tool: boundedTool as never,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      turnOrigin: { origin: "api" as const, passedOn: false },
+      strictSchemaValidation: true,
+    };
+
+    const coercedNumber = await invokeAgentDoorTool({
+      ...baseCall,
+      toolCallId: "tc-coerce-num",
+      args: { message: "hello", limit: "25" },
+    });
+    expect(coercedNumber).toMatchObject({ ok: true });
+    expect(execute).toHaveBeenLastCalledWith("tc-coerce-num", expect.objectContaining({ message: "hello", limit: 25 }));
+    expect(typeof execute.mock.calls.at(-1)?.[1]?.limit).toBe("number");
+
+    const coercedNullString = await invokeAgentDoorTool({
+      ...baseCall,
+      toolCallId: "tc-coerce-null",
+      args: { message: "hello", reason: null },
+    });
+    expect(coercedNullString).toMatchObject({ ok: true });
+    expect(execute).toHaveBeenLastCalledWith(
+      "tc-coerce-null",
+      expect.objectContaining({ message: "hello", reason: "" }),
+    );
+    expect(typeof execute.mock.calls.at(-1)?.[1]?.reason).toBe("string");
+
+    // Required minLength: 1 string receiving null coerces to "" and is rejected before execute.
+    execute.mockClear();
+    const rejectedNullRequired = await invokeAgentDoorTool({
+      ...baseCall,
+      toolCallId: "tc-reject-null",
+      args: { message: null },
+    });
+    expect(rejectedNullRequired).toMatchObject({ ok: false, status: 400, error: { type: "tool_error" } });
+    expect(execute).not.toHaveBeenCalled();
   });
 });

@@ -1325,6 +1325,131 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(buildRetainedTrailContinuityHint(result.source.retainedTrailMessages)).not.toContain("kept-pinned-sentinel");
   });
 
+  it("leaves operator-device (Sidekick) entries out of summariser input and retained trail while keeping coveredRange", async () => {
+    const { SIDEKICK_ENTRY_TYPE, planSidekickLineEntries } = await import("../../infra/sidekick-session-lines.js");
+    const { prepareSystemMessagesForModel } = await import("../system-message-context.js");
+    const firstUser = { role: "user" as const, content: "check the group status", timestamp: 1 } as AgentMessage;
+    const discardedSidekick = {
+      role: "user" as const,
+      content: "[system] [Sidekick on owner-workstation: full access]",
+      timestamp: 2,
+      playerOneSystem: {
+        type: SIDEKICK_ENTRY_TYPE,
+        rollupKey: "sidekick-mode:node-1",
+        data: { nodeId: "node-1", computer: "owner-workstation", line: "[Sidekick on owner-workstation: full access]" },
+      },
+    } as unknown as AgentMessage;
+    const discardedSurface = {
+      role: "user" as const,
+      content: "[system] Sidekick window attached on owner-laptop",
+      timestamp: 3,
+      playerOneSystem: {
+        type: "system-notice",
+        data: { source: "surface", surface: "sidekick-window" },
+      },
+    } as unknown as AgentMessage;
+    const firstReply = {
+      role: "assistant" as const,
+      content: [{ type: "text", text: "All looks good." }],
+      timestamp: 4,
+    } as AgentMessage;
+    const keptUser = { role: "user" as const, content: "next question from guest", timestamp: 5 } as AgentMessage;
+    const keptSidekick = {
+      role: "user" as const,
+      content: "[system] [Sidekick on owner-desktop: supervised]",
+      timestamp: 6,
+      playerOneSystem: {
+        type: SIDEKICK_ENTRY_TYPE,
+        rollupKey: "sidekick-mode:node-2",
+        data: { nodeId: "node-2", computer: "owner-desktop", line: "[Sidekick on owner-desktop: supervised]" },
+      },
+    } as unknown as AgentMessage;
+    const message = (id: string, parentId: string | null, value: AgentMessage, ts: string): SessionEntry =>
+      ({ type: "message", id, parentId, timestamp: ts, message: value }) as SessionEntry;
+    const branchEntries = [
+      message("e0", null, firstUser, "2026-12-13T10:00:00.000Z"),
+      message("e1", "e0", discardedSidekick, "2026-12-13T10:00:01.000Z"),
+      message("e2", "e1", discardedSurface, "2026-12-13T10:00:02.000Z"),
+      message("e3", "e2", firstReply, "2026-12-13T10:00:03.000Z"),
+      message("e4", "e3", keptUser, "2026-12-13T10:00:04.000Z"),
+      message("e5", "e4", keptSidekick, "2026-12-13T10:00:05.000Z"),
+    ];
+
+    const result = buildMarkedCompactionSource({
+      preparation: {
+        firstKeptEntryId: "e4",
+        messagesToSummarize: [firstUser, discardedSidekick, discardedSurface, firstReply],
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        tokensBefore: 100,
+        fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 1_000 },
+      },
+      branchEntries,
+      operationId: "operation-sidekick",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const summarised = result.source.preparation.messagesToSummarize;
+    expect(summarised).toHaveLength(2);
+    expect(JSON.stringify(summarised)).not.toContain("owner-workstation");
+    expect(JSON.stringify(summarised)).not.toContain("owner-laptop");
+    expect(result.source.orderedEntryIds).toEqual(["e0", "e1", "e2", "e3"]);
+    expect(result.source.coveredRange).toMatchObject({ firstEntryId: "e0", lastEntryId: "e3" });
+    expect(result.source.retainedTrailMessages).toEqual([keptUser]);
+    expect(buildRetainedTrailContinuityHint(result.source.retainedTrailMessages)).not.toContain("owner-desktop");
+
+    // Converted operator-device entries retain their wire stamp so they stay excluded too.
+    const [convertedSidekick] = prepareSystemMessagesForModel([discardedSidekick]);
+    const convertedResult = buildMarkedCompactionSource({
+      preparation: {
+        firstKeptEntryId: "e4",
+        messagesToSummarize: [firstUser, convertedSidekick, firstReply],
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        tokensBefore: 100,
+        fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 1_000 },
+      },
+      branchEntries: [
+        message("e0", null, firstUser, "2026-12-13T10:00:00.000Z"),
+        message("e1", "e0", convertedSidekick, "2026-12-13T10:00:01.000Z"),
+        message("e3", "e1", firstReply, "2026-12-13T10:00:03.000Z"),
+        message("e4", "e3", keptUser, "2026-12-13T10:00:04.000Z"),
+      ],
+      operationId: "operation-sidekick-converted",
+    });
+    expect(convertedResult.ok).toBe(true);
+    if (convertedResult.ok) {
+      expect(convertedResult.source.preparation.messagesToSummarize).toHaveLength(2);
+      expect(JSON.stringify(convertedResult.source.preparation.messagesToSummarize)).not.toContain("owner-workstation");
+    }
+
+    // Owner's next turn after compaction still sees its Sidekick lines: the post-compaction
+    // transcript has no standing line for node-1, so planSidekickLineEntries re-emits it.
+    const postCompactionTranscript = [
+      { role: "compactionSummary", summary: "## Goal\n- Check status.", timestamp: 7 },
+      keptUser,
+    ];
+    const reemitted = planSidekickLineEntries({
+      messages: postCompactionTranscript,
+      nodes: [
+        {
+          nodeId: "node-1",
+          computer: "owner-workstation",
+          mode: "full-access",
+          surface: "computer",
+          line: "[Sidekick on owner-workstation: full access]",
+        },
+      ],
+    });
+    expect(reemitted).toHaveLength(1);
+    expect(reemitted[0]?.text).toBe("[Sidekick on owner-workstation: full access]");
+  });
+
   it("provides a bounded newest-first retained trail as untrusted continuity data", () => {
     expect(MAX_RETAINED_TRAIL_HINT_CHARS).toBe(20_000);
     const hint = buildRetainedTrailContinuityHint([

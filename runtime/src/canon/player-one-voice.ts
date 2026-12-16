@@ -57,7 +57,7 @@ export const PLAYER_ONE_VOICE_UPSTREAM_BASE_URL = "https://api.groq.com/openai/v
 
 /**
  * Optional base URL of the platform's model proxy for Player One Voice (for example
- * `https://dev.example.com/groq`). When set, Player One Voice sends transcription and
+ * `https://models.1p.dev/groq`). When set, Player One Voice sends transcription and
  * model-list requests there with the instance's own OIDC token for the `models` audience
  * and does not need `GROQ_API_KEY`. When unset, today's direct Groq key path stays.
  */
@@ -92,7 +92,7 @@ function isLoopbackVoiceProxyHostname(hostname: string): boolean {
 /**
  * Resolve `PLAYER_ONE_VOICE_BASE_URL` into the OpenAI-compatible base URL whose
  * `/audio/transcriptions` and `/models` paths the gateway calls. Accepts either
- * the proxy root (`https://dev.example.com/groq`) or a value that already ends
+ * the proxy root (`https://models.1p.dev/groq`) or a value that already ends
  * with `/openai/v1`, strips trailing slashes, requires `https:` (allowing `http:`
  * only for loopback hosts), and rejects embedded credentials, query strings, and
  * fragments.

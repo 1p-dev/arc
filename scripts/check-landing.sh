@@ -131,7 +131,6 @@ read -r -d '' CI_TEST_PATHS_JSON <<'CI_PATHS_EOF' || true
     "scripts/ci/battery-summary.sh",
     "scripts/ci/install-runtime-principal.sh",
     "scripts/ci/must-run-tests.txt",
-    "ops/ci-runner/box.conf.example",
     "runtime/package.json",
     "runtime/scripts/run-check-boundaries.mjs",
     "runtime/scripts/runtime-principal.sh",
@@ -199,10 +198,19 @@ if [ -n "$SINCE" ] && [ "${#PATHS[@]}" -gt 0 ]; then
   exit 2
 fi
 
-# lock.sh lets a nested call through, so running this under the lock is fine too.
+# Opt-in lock wrapper for shared machines (CHECK_LANDING_LOCK or TEST_ALL_LOCK).
+# If a lock helper is named, fail closed when it is missing; when unset,
+# single-user checkouts run unlocked.
 if [ "$LIST" = 0 ] && [ -z "${CHECK_LANDING_LOCKED:-}" ]; then
-  CHECK_LANDING_LOCKED=1 exec bash "$ROOT/scripts/lock.sh" run --for 20 test-runner "check-landing" -- \
-    bash "${BASH_SOURCE[0]}" ${ARGS[@]+"${ARGS[@]}"}
+  CHECK_LOCK="${CHECK_LANDING_LOCK:-${TEST_ALL_LOCK:-}}"
+  if [ -n "$CHECK_LOCK" ]; then
+    if [ ! -f "$CHECK_LOCK" ]; then
+      echo "check-landing: REFUSING to run: no lock helper at $CHECK_LOCK" >&2
+      exit 6
+    fi
+    CHECK_LANDING_LOCKED=1 exec bash "$CHECK_LOCK" run --for 20 test-runner "check-landing" -- \
+      bash "${BASH_SOURCE[0]}" ${ARGS[@]+"${ARGS[@]}"}
+  fi
 fi
 
 WORK="$ROOT/.local/tmp/check-landing-$(date -u +%Y%m%dT%H%M%SZ)-$$"

@@ -74,7 +74,6 @@ const PROSE = {
   event: ["engram", "events", "2026-10-15-note.md"].join("/"),
   // The plans moved to private-repo (aaf25fd36a) and planning/ left the prose list with them.
   concept: ["engram", "concepts", "some-topic.md"].join("/"),
-  skill: ["dev-skills", "router-testing", "SKILL.md"].join("/"),
   chat: ["build-chat", "2026-10-15.md"].join("/"),
   todo: "TODO" + ".md",
 };
@@ -155,6 +154,28 @@ describe("the listing", () => {
       expect.arrayContaining(["--lanes=runtime-unit", "--shard=2/4", "--changed-since=HEAD"]),
     );
   });
+
+  it("fails closed when TEST_ALL_LOCK is explicitly set to a missing helper, and runs unlocked when unset", () => {
+    const dir = tmp("lock-optin-");
+    const missing = join(dir, "no-such-lock.sh");
+    const blocked = spawnSync("bash", [TEST_ALL, "--lanes=no-such-lane"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: batteryFreeEnv({ TEST_ALL_LOCK: missing, TEST_ALL_OUT: join(dir, "out-blocked") }),
+    });
+    expect(blocked.status).toBe(6);
+    expect(blocked.stderr).toContain(`no lock helper at ${missing}`);
+
+    // Without TEST_ALL_LOCK set, test-all runs unlocked (failing on the
+    // unknown lane rather than exit 6).
+    const unlocked = spawnSync("bash", [TEST_ALL, "--lanes=no-such-lane"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: batteryFreeEnv({ TEST_ALL_LOCK: "", TEST_ALL_OUT: join(dir, "out-unlocked") }),
+    });
+    expect(unlocked.status).not.toBe(6);
+    expect(unlocked.stderr).not.toContain("no lock helper");
+  });
 });
 
 describe("what a change reaches", () => {
@@ -174,7 +195,6 @@ describe("what a change reaches", () => {
     "scripts/ci/battery-matrix.sh",
     "scripts/ci/affected-tests.mjs",
     "scripts/test-all.sh",
-    "ops/ci-runner/Dockerfile",
   ])("runs every lane whole when %s, which runs inside a lane job, changes", async (path) => {
     for (const [lane, scope] of Object.entries(await scopes([path]))) {
       expect(scope, lane).toBe(`full:global-trigger=${path}`);
@@ -189,8 +209,6 @@ describe("what a change reaches", () => {
     "scripts/ci/battery-bases.py",
     "scripts/ci/battery-changes.sh",
     "scripts/ci/ui-image-framing-smoke.sh",
-    "ops/ci-runner/vm/slot.sh",
-    "ops/ci-runner/ci-runners.sh",
     ".github/workflows/battery.yml",
   ])("keeps every lane's scope when only %s changes", async (path) => {
     const s = await scopes([path]);

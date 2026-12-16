@@ -36,7 +36,7 @@ import {
   readAgentPoolStrict,
 } from "../../agents/routing/pools-store.js";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { harnessDefinitionOf, isEndpointRoutedHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -51,7 +51,7 @@ import { loadSessionEntry } from "../session-utils.lookup.js";
 import { credentialIdentity } from "./credential-identity.js";
 import { readHarnessPoolList, readHarnessPoolRecordStrict } from "./list-store.js";
 import type { HarnessFamilyReader, HarnessListedAccount, HarnessPoolRecord } from "./list.js";
-import { resolveHarnessBoundPool } from "./pool-binding.js";
+import { isLegacyHarnessListCustomized, resolveHarnessBoundPool } from "./pool-binding.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
@@ -346,6 +346,24 @@ export function resolveEffectiveHarnessPool(
     } catch (error) {
       log.warn(`evt=harness-pool-binding-unread harness=${harness} pool=${rawBoundId} error=${String(error)}`);
       return { unreadable: true, source: "harness", poolId: rawBoundId };
+    }
+  }
+  if (isEndpointRoutedHarness(harness)) {
+    const readPool = deps.readPool ?? readAccountPool;
+    let defaultPool: AccountPool | undefined;
+    try {
+      defaultPool = readPool(DEFAULT_ACCOUNT_POOL_ID);
+    } catch {
+      defaultPool = undefined;
+    }
+    if (defaultPool && !isLegacyHarnessListCustomized({ harness, record, store, cfg })) {
+      return {
+        unreadable: false,
+        source: "harness",
+        poolId: defaultPool.id,
+        pool: defaultPool,
+        ...(record ? { record } : {}),
+      };
     }
   }
   return { unreadable: false, source: "legacy", ...(record ? { record } : {}) };
