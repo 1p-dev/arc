@@ -92,6 +92,8 @@ describe("an app's page context, through the real host", () => {
     expect(contexts()).toEqual([
       {
         projectId: "P",
+        projectName: null,
+        allProjects: false,
         agentId: "arc-coder",
         sessionKey: "agent:arc-coder:aa:1",
         person: { id: "contact-1", name: "Frank" },

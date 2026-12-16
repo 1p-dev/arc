@@ -849,7 +849,12 @@ describe("operator.getConfig (A9)", () => {
 
     expect(await call("operator.getConfig", {})).toEqual({
       ok: true,
-      payload: { channels: { telegram: [{ chat_id: "12345" }] }, routing: {} },
+      payload: {
+        channels: { telegram: [{ chat_id: "12345" }] },
+        routing: {},
+        inboxHoldMinutes: 10,
+        inboxHoldMaxMinutes: 60,
+      },
     });
   });
 
@@ -885,6 +890,8 @@ describe("operator.setConfig (A10)", () => {
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "2", label: "work" }], slack: [{ user_id: "u" }] },
       routing: { default: ["telegram"], urgent: ["telegram", "slack"] },
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
     });
     expect(written()).toEqual(payload);
   });
@@ -933,7 +940,7 @@ describe("operator.setConfig (A10)", () => {
     const { payload } = await call("operator.setConfig", {
       channels: { telegram: null, slack: [] },
     });
-    expect(payload).toEqual({ channels: {}, routing: {} });
+    expect(payload).toEqual({ channels: {}, routing: {}, inboxHoldMinutes: 10, inboxHoldMaxMinutes: 60 });
   });
 
   it("wraps a bare target object into a one-element array and stringifies its values", async () => {
@@ -944,6 +951,8 @@ describe("operator.setConfig (A10)", () => {
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "12345", muted: "false" }] },
       routing: {},
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
     });
   });
 
@@ -969,6 +978,8 @@ describe("operator.setConfig (A10)", () => {
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "1" }] },
       routing: { default: ["telegram"] },
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
     });
   });
 
@@ -1032,7 +1043,7 @@ describe("notices in the bell (#880)", () => {
     const history = await call("operator.listRequests", { status: "cancelled" });
     const row = (history.payload as Listed).requests.find((request) => request.id === requestId);
     expect(row).toMatchObject({ id: requestId, expectReply: false, readAt: expect.any(String) });
-    expect(row).not.toHaveProperty("unread");
+    expect(row).toMatchObject({ unread: false });
     // Reading it again changes nothing.
     expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
       ok: true,
@@ -1050,10 +1061,10 @@ describe("notices in the bell (#880)", () => {
     ]);
     const bell = await call("operator.listRequests", { unreadNotices: true });
     expect((bell.payload as Listed).requests.map((request) => request.id)).not.toContain(requestId);
-    // Marking a question "read" does nothing to it.
+    // A new question starts unread, so marking it read marks one while keeping it pending.
     expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
       ok: true,
-      payload: { marked: 0 },
+      payload: { marked: 1 },
     });
     expect(getOperatorRequest(requestId)).toMatchObject({ status: "pending" });
   });
