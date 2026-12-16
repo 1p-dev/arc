@@ -18,11 +18,11 @@ import {
 } from "./workspace.js";
 
 // src/agents/bootstrap-templates/BOOTSTRAP.md is a build-generated artifact (gitignored),
-// copied from the canonical ops/deploy/templates/BOOTSTRAP.md. Regenerate it before
+// copied from the canonical deploy/templates/BOOTSTRAP.md. Regenerate it before
 // these tests run so ensureAgentWorkspace's bootstrap-seed assertions have it.
 beforeAll(async () => {
   const runtimePackageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const src = path.join(runtimePackageRoot, "..", "ops", "deploy", "templates", "BOOTSTRAP.md");
+  const src = path.join(runtimePackageRoot, "..", "deploy", "templates", "BOOTSTRAP.md");
   const dest = path.join(runtimePackageRoot, "src", "agents", "bootstrap-templates", "BOOTSTRAP.md");
   try {
     await fs.mkdir(path.dirname(dest), { recursive: true });

@@ -31,7 +31,7 @@ const START_TIMEOUT_MS = 10 * 60 * 1000;
 const FAKE_ANTHROPIC_KEY = "sk-ant-inert-test-key-onboarding"; // secret-scan-ok: inert fixture
 const HARNESS_ANTHROPIC_MODEL = "anthropic-128k";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "ops", "deploy", "templates", "BOOTSTRAP.md");
+const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "deploy", "templates", "BOOTSTRAP.md");
 
 export type ProxyWireCapture = {
   id: string;

@@ -5,12 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerSetupShim, dockerSetupTsxBin } from "../helpers/docker-setup-shim.js";
-import { resolveContainerConfigFile } from "../../ops/deploy/docker-setup.mjs";
+import { resolveContainerConfigFile } from "../../deploy/docker-setup.mjs";
 
 /**
  * The container pre-flight's config-file decision.
  *
- * `ops/deploy/docker-setup.mjs` seeds a config before any runtime exists; the
+ * `deploy/docker-setup.mjs` seeds a config before any runtime exists; the
  * runtime's own resolver runs afterwards, finds that file, and agrees with it.
  * The name is the canon's (`runtime/src/canon/config-path.ts`), and an explicit
  * `PLAYER_ONE_CONFIG_PATH` always wins.

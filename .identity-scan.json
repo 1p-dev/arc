@@ -33,10 +33,6 @@
       "reason": "Internal operations runbooks moving to arc-private under D-1201."
     },
     {
-      "glob": "ops/deploy/ui-host/**",
-      "reason": "Internal UI host compose files moved to arc-private."
-    },
-    {
       "glob": "ops/ui-host/**",
       "reason": "Internal UI host compose files moved to arc-private."
     },

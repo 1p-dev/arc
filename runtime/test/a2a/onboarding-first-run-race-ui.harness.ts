@@ -35,7 +35,7 @@ const START_TIMEOUT_MS = 10 * 60 * 1000;
 const HARNESS_ANTHROPIC_MODEL = "anthropic-128k";
 const SLOW_DISCOVERY_DELAY_MS = 4_200;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "ops", "deploy", "templates", "BOOTSTRAP.md");
+const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "deploy", "templates", "BOOTSTRAP.md");
 
 type HarnessMode = "late-plan" | "slow-router";
 

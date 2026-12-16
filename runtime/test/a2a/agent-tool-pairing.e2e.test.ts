@@ -18,7 +18,7 @@
  * is opened and one exchange crosses it, exactly as on a person's pairing.
  *
  * THE ASKING AGENT IS `main`, SEEDED AS A REAL INSTALL SEEDS IT. Every install
- * gets `main` with `default: true` from its seed (`ops/deploy/1p.json`), and
+ * gets `main` with `default: true` from its seed (`deploy/1p.json`), and
  * `main`'s tool group carries the management tools, `a2a_connections` among
  * them. A fresh test home has no seed, so its default fell to `coordinator`,
  * whose group has no management tools by design, and the tool answered "Tool
@@ -74,7 +74,7 @@ import type { PlayerOneInstance } from "./player-one-instance.js";
 
 const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
 
-/** The operator's own agent, as every install's seed names it (`ops/deploy/1p.json`). */
+/** The operator's own agent, as every install's seed names it (`deploy/1p.json`). */
 const OPERATOR_AGENT_ID = "main";
 
 type HistoryRow = { role?: string; toolName?: string; content?: string | Array<{ type?: string; text?: string }> };

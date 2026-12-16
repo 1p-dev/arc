@@ -209,7 +209,7 @@ docker ps
 
 - Docker and Docker Compose installed
 - Bash or Zsh shell
-- Player One project (run `scripts/docker/setup.sh`)
+- Player One project (see `deploy/README.md`)
 
 ## Development
 

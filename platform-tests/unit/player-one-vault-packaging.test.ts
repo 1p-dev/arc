@@ -80,11 +80,12 @@ describe("player-one-vault packaging contract", () => {
     expect(finalStage).not.toMatch(/go\s+build/);
     expect(finalStage).not.toMatch(/COPY\s+services\/vault/);
     expect(dockerfile).not.toMatch(/COPY\s+native\/player-one-vault/);
+    expect(finalStage).not.toContain("services/vault");
   });
 
   it("keeps broker and gateway identities and lifecycles separate", () => {
     const dockerfile = read("Dockerfile");
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
     const nativeApp = read("services/vault/internal/app/run.go");
 
     expect(dockerfile).toContain("groupadd --system player-one-vault-control");
@@ -110,7 +111,7 @@ describe("player-one-vault packaging contract", () => {
   // stays: sandboxed oc-* agents are reached over it.
   it("ships no runtime principal helper, and still supervises local SSH", () => {
     const dockerfile = read("Dockerfile");
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     expect(existsSync(resolve(repoRoot, "runtime/scripts/runtime-principal.sh"))).toBe(false);
     for (const text of [dockerfile, start]) {
@@ -140,7 +141,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("does not reclaim broker or sandbox files", () => {
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     expect(start).toContain('PLAYER_ONE_VAULT_UID="$(id -u player-one-vault');
     // uid >= 20000 is excluded, which covers the sandbox users and the files
@@ -163,7 +164,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("limits historical path recovery to proven durable-path changes", () => {
-    const setup = read("ops/deploy/docker-setup.mjs");
+    const setup = read("deploy/docker-setup.mjs");
     const recovery = setup.slice(
       setup.indexOf("const HISTORICAL_PATH_RECOVERY_MARKER"),
       setup.indexOf("// One-time recovery of the plugin's orchestration.db"),
@@ -185,7 +186,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("forwards container shutdown signals directly to the gateway", () => {
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     // The contract is that `su` runs the runtime via `exec`, so util-linux su
     // forwards TERM to the runtime itself instead of an intermediary shell that
@@ -207,7 +208,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("installs a root-owned system service without coupling gateway availability", () => {
-    const unit = read("ops/deploy/systemd/player-one-vault.service");
+    const unit = read("deploy/systemd/player-one-vault.service");
     const installer = read("scripts/install-player-one-vault.sh");
 
     expect(unit).toContain("User=player-one-vault");
@@ -238,12 +239,12 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("keeps compatibility ports while allowing a pinned local artefact", () => {
-    const start = read("ops/deploy/start.sh");
-    const compose = read("ops/deploy/docker-compose.yml");
+    const start = read("deploy/start.sh");
+    const compose = read("deploy/docker-compose.yml");
 
     expect(start).toContain("SIDECAR_PUBLIC_PORT:-8080");
     expect(start).toContain("SIDECAR_INTERNAL_PORT:-8081");
-    expect(compose).toContain("PLAYER_ONE_VAULT_SHA: ${PLAYER_ONE_VAULT_SHA:-latest}");
+    expect(compose).not.toContain("PLAYER_ONE_VAULT_SHA");
     expect(compose).toContain("traefik.http.services.gateway.loadbalancer.server.port=18789");
   });
 });

@@ -1,7 +1,7 @@
 /**
  * pin-bundled-plugins.mjs -- enforce that image-bundled plugins always win.
  *
- * Root cause of GFrenk (issue #76): a failed upgrade left an OLD copy of a
+ * Guard against stale overrides (issue #76): a failed upgrade left an OLD copy of a
  * first-party plugin on the PVC plus a reference to it, and the runtime loaded
  * that instead of the current image copy. Player One resolves duplicate plugin ids
  * by ORIGIN precedence -- config > workspace > global > bundled (see Player One

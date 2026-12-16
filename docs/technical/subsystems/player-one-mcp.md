@@ -15,7 +15,7 @@ This is the opposite direction to [Coding harness](coding-harness.md), where Pla
 - **The caller is built by the server.** The key becomes `internal.apiKeyCaller` on a synthetic operator client (`runtime/src/gateway/api-key-caller.ts`), with the key id, its contact, its name, its scopes and the methods it may call. `authorizeGatewayMethod` refuses any method outside that list before any other check, so `operator.write` alone never opens deletes or configuration. No tool argument can claim an identity: who is speaking is decided by the method, from the caller (`resolveCallerIdentity`).
 - **Only the key's tools exist.** The server registers the tools the key's scopes open, so `tools/list` shows exactly those, and a call to any other tool is the SDK's own "not found".
 
-On a Compose deployment the route is a Traefik `Path(\`/mcp\`)` router to the runtime in `ops/deploy/docker-compose.yml`; in local development `ui/vite.config.ts` proxies it. A Kubernetes ingress needs the same exact-path rule, or the UI's catch-all answers the harness.
+On a Compose deployment the route is a Traefik `Path(\`/mcp\`)` router to the runtime in `deploy/docker-compose.yml`; in local development `ui/vite.config.ts` proxies it. A Kubernetes ingress needs the same exact-path rule, or the UI's catch-all answers the harness.
 
 ## Connecting a harness
 

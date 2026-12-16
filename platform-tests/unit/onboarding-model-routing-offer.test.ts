@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const bootstrap = readFileSync(
-  join(__dirname, "../../ops/deploy/templates/BOOTSTRAP.md"),
+  join(__dirname, "../../deploy/templates/BOOTSTRAP.md"),
   "utf-8",
 );
 const firstRunGuide = readFileSync(

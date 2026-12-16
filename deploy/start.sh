@@ -9,10 +9,10 @@ log "Starting Player One..."
 # ── No core dumps anywhere in this container ───────────────────────
 # The image ships with the core limit unlimited and core_pattern "core", so a
 # crash writes a `core` file into the crashing process's working directory. For
-# the gateway's descendants that directory is a customer workspace: on
-# 2026-09-19 a sweep of the Linode fleet found 28 dumps across 16 tenants
-# holding 3.7 GB, most of them chromium and chrome-headless-shell from the
-# managed browser, the rest curl, node and dotnet from sandboxed exec. They are
+# the gateway's descendants that directory is a workspace: a sweep across
+# hosted instances once found 28 dumps across 16 tenants holding 3.7 GB, most
+# of them chromium and chrome-headless-shell from the managed browser, the rest
+# curl, node and dotnet from sandboxed exec. They are
 # written by the per-session sandbox uid at mode 0600, which the gateway (uid
 # node) cannot read, so each one also trips a workspace-watcher EACCES at boot.
 #
@@ -23,8 +23,8 @@ log "Starting Player One..."
 #
 # Set here, before anything is spawned, because a process cannot lower its
 # children's limits after the fact -- rlimits are inherited at fork, so the
-# earliest shell owns every descendant. systemd installs (mai, host.example.com) already
-# get this from LimitCORE, which is why no bare-metal host has ever produced
+# earliest shell owns every descendant. systemd installs already
+# get this from LimitCORE, which is why bare-metal hosts do not produce
 # one; this is the container's equivalent.
 if [ "${PLAYER_ONE_ALLOW_CORE_DUMPS:-0}" = "1" ]; then
     log "PLAYER_ONE_ALLOW_CORE_DUMPS=1: leaving the core limit alone (debugging)."
@@ -111,15 +111,15 @@ fi
 # ── Root-only operations (volume mounts come in as root) ────────────
 # chown stays non-fatal (pre-flight setup below fails the box if the
 # consequence matters), but failures must be VISIBLE: a swallowed chown
-# error on a fresh PVC is how tenant b4c5d6e8 booted with a root-owned
-# workspace, lost its BOOTSTRAP.md seed, and silently skipped onboarding.
+# error on a fresh PVC can leave a container booting with a root-owned
+# workspace, losing its BOOTSTRAP.md seed and silently skipping onboarding.
 # The sweep stat-walks the ENTIRE persistent volume (both targets are on the
 # same PVC -- ~119k files / ~18s of pod-start wall time on a large tenant)
 # only to confirm ownership that is already correct after the first boot: the
 # runtime only ever writes as `node`. Gate it behind a marker ON the volume so
 # restarts skip the walk. A fresh or replaced PVC has no marker (it lives on the
 # same disk), so it still gets the one-time fix. The marker is written ONLY after
-# a clean sweep, so the b4c5d6e8 root-owned-workspace trap still retries on a
+# a clean sweep, so a root-owned workspace still retries on a
 # partial failure instead of being masked. Bump the version suffix to force a
 # one-time re-run across the fleet; delete the file to force it on one tenant.
 #

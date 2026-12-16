@@ -4,7 +4,7 @@
  *
  * The directory was the fork-era orchestration plugin. Its TypeScript moved into
  * the runtime with THE FLIP, its content into `runtime/assets/` with ruling R4,
- * its container pre-flight into `ops/deploy/` and its sandbox shell helpers into
+ * its container pre-flight into `deploy/` and its sandbox shell helpers into
  * `runtime/scripts/`; what was left was a husk. A deleted directory needs a pin
  * for the same reason a deleted module does: nothing else fails when a Dockerfile
  * COPY, a lockfile hash key or a worktree wiring step names a path that is not
@@ -50,7 +50,7 @@ const OPERATIVE_FILES = [
   "platform-tests/vitest.config.ts",
   "platform-tests/tsconfig.json",
   "runtime/package.json",
-  "ops/deploy/start.sh",
+  "deploy/start.sh",
 ];
 
 /**
@@ -136,8 +136,8 @@ describe("the plugin directory is retired", () => {
 
   it("keeps every home the directory's contents moved to", () => {
     for (const file of [
-      "ops/deploy/docker-setup.mjs",
-      "ops/deploy/pin-bundled-plugins.mjs",
+      "deploy/docker-setup.mjs",
+      "deploy/pin-bundled-plugins.mjs",
       "runtime/scripts/sandbox-agent.sh",
       "runtime/assets/skills",
       "runtime/scripts/build-skills-index.mjs",
@@ -153,6 +153,6 @@ describe("the plugin directory is retired", () => {
     const bootstrap = read("runtime/src/config/container-bootstrap.ts");
     expect(bootstrap).toMatch(/RETIRED_PLUGIN_IDS/u);
     expect(bootstrap).toContain("removed retired plugin allow entry");
-    expect(read("ops/deploy/1p.json")).toContain("/app/team-orchestration");
+    expect(read("deploy/1p.json")).toContain("/app/team-orchestration");
   });
 });
