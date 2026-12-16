@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes } from "react-router-dom";
+import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseFrame } from "@/gateway/types";
 
@@ -51,6 +51,9 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
     return { status: "connecting", request: vi.fn(), close: sockets.close };
   },
 }));
+
+// The Dashboard's own page reads a dozen live sources; here only where `/dashboard` goes matters.
+vi.mock("@/components/dashboard/DashboardHome", () => ({ DashboardHome: () => <div data-testid="dashboard-home" /> }));
 
 import AppPage from "@/pages/AppPage";
 import DashboardPage from "@/pages/Dashboard";
@@ -190,30 +193,53 @@ describe("Live arc opened bare, from the menu", () => {
     ]);
   });
 
-  it("Dashboard (/dashboard) opens Live arc directly", async () => {
-    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+  function openDashboardAt(path: string) {
+    let at = "";
+    function Where() {
+      at = `${useLocation().pathname}${useLocation().search}`;
+      return null;
+    }
     render(
-      <MemoryRouter initialEntries={["/dashboard"]}>
+      <MemoryRouter initialEntries={[path]}>
+        <Where />
         <Routes>
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/apps/arc/:name" element={<AppPage />} />
         </Routes>
       </MemoryRouter>,
     );
-    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
-    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/`);
-    expect(document.querySelector('[data-app-page="arc-live"]')).not.toBeNull();
+    return () => at;
+  }
+
+  it("Dashboard (/dashboard) is the Dashboard's own page again, not Live arc", () => {
+    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+    const at = openDashboardAt("/dashboard");
+    expect(screen.getByTestId("dashboard-home")).toBeInTheDocument();
+    expect(screen.queryByTitle("Live arc")).toBeNull();
+    expect(at()).toBe("/dashboard");
+    expect(gw.request).not.toHaveBeenCalled();
   });
 
-  it("Dashboard cold load at /dashboard?entry=<id> forwards the entry query to Live arc without widening project scope", async () => {
+  it("keeps the Dashboard's own filters (?status=, ?kind=) on the Dashboard", () => {
+    const at = openDashboardAt("/dashboard?status=failed&kind=job");
+    expect(screen.getByTestId("dashboard-home")).toBeInTheDocument();
+    expect(at()).toBe("/dashboard?status=failed&kind=job");
+  });
+
+  it("sends Live arc's Inbox link (/dashboard?tab=inbox) on to Live arc's own page", async () => {
     answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
-    render(
-      <MemoryRouter initialEntries={["/dashboard?entry=op_42"]}>
-        <Routes>
-          <Route path="/dashboard" element={<DashboardPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+    const at = openDashboardAt("/dashboard?tab=inbox");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(at()).toBe("/apps/arc/arc-live?tab=inbox");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=inbox`);
+    expect(screen.queryByTestId("dashboard-home")).toBeNull();
+  });
+
+  it("sends an inbox entry's old link (/dashboard?entry=<id>) on to Live arc's entry without widening project scope", async () => {
+    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+    const at = openDashboardAt("/dashboard?entry=op_42");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(at()).toBe("/apps/arc/arc-live?entry=op_42");
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?entry=op_42`);
     // The entry is looked up first, to move the shell to its project; this one is not there, so nothing moves.
     expect(gw.request.mock.calls).toEqual([
