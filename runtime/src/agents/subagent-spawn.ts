@@ -28,6 +28,7 @@ import { mergeScheduledJobsCarriers, scheduledJobsStamp } from "../sessions/turn
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
+import { stampHelperOwnerAuthority } from "./helper-owner-authority.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isKnownRole } from "./routing/roles.js";
@@ -1118,6 +1119,25 @@ export async function spawnSubagentDirect(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n\n");
+
+  // The operator's owner flag, when the turn spawning it is the operator's own (`helper-owner-authority.ts`): only a
+  // run this session holds says so, never an origin a caller stated without one. Before its first turn, so that turn
+  // registers the owner-only tools. A failed write leaves the helper without it, never the spawn undone.
+  try {
+    const carried = await stampHelperOwnerAuthority({
+      helperSessionKey: childSessionKey,
+      starter: {
+        senderIsOwner: ctx.compactionTurn?.senderIsOwner,
+        ownerAuthoritySource: ctx.compactionTurn?.ownerAuthoritySource,
+        origin: spawningRunId ? spawningTurnOrigin : undefined,
+      },
+    });
+    if (carried) {
+      log.info(`evt=helper-owner-authority-carried session=${childSessionKey} from=${requesterInternalKey}`);
+    }
+  } catch (err) {
+    log.warn(`subagent spawn: owner flag not carried to ${childSessionKey}: ${summarizeError(err)}`);
+  }
 
   // The chat's name, written once the row exists (the title authority answers
   // "session not found" before that) and best effort: a chat whose title did
