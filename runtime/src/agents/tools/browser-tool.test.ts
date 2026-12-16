@@ -1936,3 +1936,75 @@ describe("a call that names no browser", () => {
 function withNodeBrowsersOff() {
   configMocks.loadConfig.mockReturnValue({ browser: {}, gateway: { nodes: { browser: { mode: "off" } } } } as never);
 }
+
+describe("browser tool upload reads which file input to set", () => {
+  registerBrowserToolAfterEachReset();
+
+  const upload = (extra: Record<string, unknown>) =>
+    createBrowserTool().execute?.("call-1", {
+      action: "upload",
+      profile: "player-one",
+      targetId: "tab-1",
+      paths: ["/tmp/player-one/uploads/r140-audio.webm"],
+      ...extra,
+    });
+
+  async function refused(extra: Record<string, unknown>): Promise<string> {
+    const error = await Promise.resolve(upload(extra)).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(browserActionsMocks.browserArmFileChooser).not.toHaveBeenCalled();
+    return error instanceof Error ? error.message : "";
+  }
+
+  it("sends selector as the file input (element), not as a bare arm", async () => {
+    await upload({ selector: 'input[data-composer-input="files"]' });
+
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenCalledTimes(1);
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({
+        element: 'input[data-composer-input="files"]',
+        ref: undefined,
+        inputRef: undefined,
+        targetId: "tab-1",
+        profile: "player-one",
+      }),
+    );
+  });
+
+  it("takes selector and element together when they name the same input", async () => {
+    await upload({ selector: "#f", element: "#f" });
+
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ element: "#f" }),
+    );
+  });
+
+  it("refuses selector beside ref, inputRef or a different element rather than dropping one", async () => {
+    expect(await refused({ selector: "#f", ref: "e7" })).toBe(
+      "upload: selector names the file input, so it cannot be combined with ref",
+    );
+    expect(await refused({ selector: "#f", inputRef: "e9" })).toBe(
+      "upload: selector names the file input, so it cannot be combined with inputRef",
+    );
+    expect(await refused({ selector: "#f", element: "#g" })).toBe(
+      "upload: selector and element name different file inputs; pass one",
+    );
+  });
+
+  it("passes the route's armed answer through to the agent", async () => {
+    browserActionsMocks.browserArmFileChooser.mockResolvedValueOnce({
+      ok: true,
+      armed: true,
+      note: "Armed only: no file is attached until a click opens the file chooser.",
+    } as never);
+    const result = await upload({});
+    const text = result?.content?.[0]?.type === "text" ? result.content[0].text : "";
+
+    expect(text).toContain('"armed": true');
+    expect(text).toContain("no file is attached until a click opens the file chooser");
+  });
+});
