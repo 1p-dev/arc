@@ -52,7 +52,7 @@ import { plural } from "./model";
 const OWN_COMPUTER = "__arc__";
 
 const CODER_GRID_CLASS =
-  "lg:grid lg:grid-cols-[minmax(0,1.5fr)_11rem_14.5rem_6.75rem_6.25rem] lg:items-center lg:gap-3";
+  "lg:grid lg:grid-cols-[minmax(0,1.5fr)_11rem_14.5rem_6.25rem] lg:items-center lg:gap-3";
 
 export type CoderProjectGroupView = {
   id: string;
@@ -227,14 +227,20 @@ function formatMachineLabel(machine: string | null): string {
   return machine ?? "local";
 }
 
-function formatSeatLines(
-  seat: HarnessCoderOverviewRow["seat"],
-): { primary: string; secondary?: string } | null {
-  if (!seat) return null;
-  if (seat.limit !== null) {
-    return { primary: `${seat.running} / ${seat.limit}`, secondary: "optional limit" };
+type ComputerSeats = { name: string; running: number; limit: number | null };
+
+/**
+ * Seats belong to a computer, not a coder: every coder on one computer reads the same `machine:<name>` seat count, so
+ * the tab says each computer's once, busiest first, instead of repeating it on every coder's row.
+ */
+function computerSeats(coders: readonly HarnessCoderOverviewRow[]): ComputerSeats[] {
+  const byComputer = new Map<string, ComputerSeats>();
+  for (const coder of coders) {
+    const name = formatMachineLabel(coder.machine);
+    if (!coder.seat || byComputer.has(name)) continue;
+    byComputer.set(name, { name, running: coder.seat.running, limit: coder.seat.limit ?? null });
   }
-  return { primary: `${seat.running} · no limit` };
+  return [...byComputer.values()].sort((a, b) => b.running - a.running || a.name.localeCompare(b.name));
 }
 
 function machineOptionsForCoder(
@@ -288,6 +294,7 @@ export function CodersTab({
   } | null>(null);
 
   const groups = useMemo(() => (data ? buildCoderGroups(data) : []), [data]);
+  const seats = useMemo(() => computerSeats(data?.coders ?? []), [data]);
   const totalRunning = useMemo(
     () => (data ? data.coders.reduce((sum, c) => sum + c.runningCount, 0) : 0),
     [data],
@@ -459,6 +466,28 @@ export function CodersTab({
             ·
           </span>
           <span>Pool order: session → project → coder → harness</span>
+          {seats.length > 0 ? (
+            <>
+              <span className="hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <span data-coders-seats>
+                Seats:{" "}
+                {seats.map((computer, index) => (
+                  <span key={computer.name}>
+                    {index > 0 ? " · " : ""}
+                    <span className="font-medium text-foreground">{computer.name}</span>{" "}
+                    <span className="tabular-nums">
+                      {computer.limit !== null
+                        ? `${computer.running} of ${computer.limit} running`
+                        : `${computer.running} running`}
+                    </span>
+                  </span>
+                ))}
+                {seats.every((computer) => computer.limit === null) ? " (no limits set)" : ""}
+              </span>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -473,7 +502,6 @@ export function CodersTab({
           <span>Coder</span>
           <span>Machine</span>
           <span>Pays with</span>
-          <span>Seat</span>
           <span className="text-right">Running now</span>
         </div>
 
@@ -521,13 +549,13 @@ export function CodersTab({
                 const payWarnings = coderPayWarnings(coder);
                 // A pay warning is said once, in the group header; only "Pool unavailable" keeps a row chip.
                 const rowChip = payWarnings.length === 0 ? warning : null;
-                const seatLines = formatSeatLines(coder.seat);
                 const machineLabel = formatMachineLabel(coder.machine);
                 const machineOptions = machineOptionsForCoder(data.availableMachines, coder.machine);
                 const projectNames =
                   coder.projects.length > 1 ? coder.projects.map((p) => p.name).join(", ") : undefined;
+                // Under an "In every project" or "In N projects" heading the group already says where it is.
                 const projectsNote =
-                  group.id === "in-every-project" ? `all ${coder.projects.length} projects` : projectNames;
+                  group.id === "in-every-project" || /^in-\d+-projects$/.test(group.id) ? undefined : projectNames;
                 const firstSessionKey = coder.runningSessions[0]?.sessionKey;
 
                 const inheritTarget: PoolFallback = {
@@ -543,7 +571,9 @@ export function CodersTab({
                 const signInProvenance = coder.machineSignIn
                   ? payWarnings.some((w) => w.id === "shared-sign-in")
                     ? `${machineLabel} sign-in`
-                    : `${machineLabel} · Isolated store`
+                    : coder.machineSignIn.storeId?.startsWith("home:")
+                      ? `${machineLabel} · ~/${coder.machineSignIn.storeId.slice("home:".length)}`
+                      : `${machineLabel} · Isolated store`
                   : `${machineLabel} sign-in`;
 
                 const machineBusy = busyMachineAgent === coder.agentId;
@@ -627,13 +657,15 @@ export function CodersTab({
                               ({signInProvenance})
                             </span>
                           </>
+                        ) : coder.machineSignIn ? (
+                          <>
+                            <span className="font-medium text-foreground">Not signed in</span>
+                            <span className="text-muted-foreground">({signInProvenance})</span>
+                          </>
                         ) : (
                           <NotAvailableYet />
                         )}
                       </div>
-                      <span className="tabular-nums text-muted-foreground">
-                        Seat: {seatLines ? seatLines.primary : "Not available yet"}
-                      </span>
                     </div>
 
                     {/* Mobile pickers row */}
@@ -749,6 +781,8 @@ export function CodersTab({
                             <span className="block truncate text-xs font-medium text-foreground">
                               {coder.machineSignIn.email}
                             </span>
+                          ) : coder.machineSignIn ? (
+                            <span className="block truncate text-xs font-medium text-foreground">Not signed in</span>
                           ) : (
                             <NotAvailableYet className="block" />
                           )}
@@ -759,21 +793,7 @@ export function CodersTab({
                       )}
                     </div>
 
-                    {/* Col 4 (Desktop): Seat */}
-                    <div className="hidden lg:block">
-                      {seatLines ? (
-                        <>
-                          <p className="text-xs font-medium tabular-nums text-foreground">{seatLines.primary}</p>
-                          {seatLines.secondary ? (
-                            <p className="text-[10px] text-muted-foreground">{seatLines.secondary}</p>
-                          ) : null}
-                        </>
-                      ) : (
-                        <NotAvailableYet />
-                      )}
-                    </div>
-
-                    {/* Col 5 (Desktop): Running now */}
+                    {/* Col 4 (Desktop): Running now */}
                     <div className="hidden justify-end lg:flex">
                       <RunningChatsLink
                         count={coder.runningCount}
