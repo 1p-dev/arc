@@ -70,7 +70,10 @@ describe("browser client", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init?: RequestInit) => {
-        bodies.push(JSON.parse(String(init?.body)));
+        if (typeof init?.body !== "string") {
+          throw new Error("expected a JSON string body");
+        }
+        bodies.push(JSON.parse(init.body));
         return { ok: true, json: async () => ({ ok: true, path: "/tmp/a.png" }) } as unknown as Response;
       }),
     );

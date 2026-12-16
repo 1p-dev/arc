@@ -66,7 +66,10 @@ const READ_FORMAT_ONLY_PARAMS = [
  * had no effect: given, not refused, so the usual snapshot call shape still works.
  */
 export function readScope(params: Record<string, unknown>): { selector?: string; frame?: string; note?: string } {
-  const text = (key: string) => (typeof params[key] === "string" ? (params[key] as string).trim() : "") || undefined;
+  const text = (key: string) => {
+    const value = params[key];
+    return (typeof value === "string" ? value.trim() : "") || undefined;
+  };
   const unused = READ_FORMAT_ONLY_PARAMS.filter((key) => {
     const value = params[key];
     if (value === undefined || value === null) {
