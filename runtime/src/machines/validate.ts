@@ -15,7 +15,8 @@
  *   address, stored without brackets. A host that does not begin with a letter
  *   or digit cannot be read as an ssh option, and nothing that could be a shell
  *   word, a second destination (`user@host`, `host:22`) or a path passes.
- * - A user is an account name that begins with a letter or underscore.
+ * - A user is an account name that begins with a letter, digit or underscore
+ *   and is not all digits (which would read as a uid), as Linux logins may.
  * - A key reference is a `vault:<item-id>`, never the key.
  * - A paired computer's node id is letters, digits and `._:-`; the computer an
  *   add names is found by the tool among the paired ones (`machines-tool.ts`),
@@ -190,7 +191,13 @@ export function readHost(value: unknown): string | MachineRefusal {
   return readHostName(host);
 }
 
-const USER = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+/**
+ * Letters, digits, `_`, `.` and `-`, at most 64, beginning with a letter, digit or underscore (never `-`, which ssh
+ * reads as an option, nor `.`). The table's CHECK holds the same rule (`player-one-db/machines-schema.ts`).
+ */
+const USER = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
+/** An all-digit name reads as a uid, so `useradd` warns of it and Arc refuses it. */
+const ALL_DIGITS = /^[0-9]+$/;
 
 /** The account to log in as: no `@`, no option dash, no shell character. */
 export function readUser(value: unknown): string | MachineRefusal {
@@ -198,9 +205,9 @@ export function readUser(value: unknown): string | MachineRefusal {
     return refuse("user is required for an ssh machine");
   }
   const user = value.trim();
-  if (!USER.test(user)) {
+  if (!USER.test(user) || ALL_DIGITS.test(user)) {
     return refuse(
-      `user must be an account name of at most ${MACHINE_LIMITS.userChars} characters: letters, digits, underscore, dot and hyphen, beginning with a letter or underscore`,
+      `user must be an account name of at most ${MACHINE_LIMITS.userChars} characters: letters, digits, underscore, dot and hyphen, beginning with a letter, digit or underscore, and not only digits`,
     );
   }
   return user;

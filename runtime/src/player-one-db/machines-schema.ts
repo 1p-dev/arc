@@ -31,7 +31,8 @@ const log = createSubsystemLogger("db");
  * the boundary admits, as a last line: a name is lower-case letters, digits
  * and hyphens; a host is lower-case letters, digits, dots, colons and hyphens
  * (not beginning with a dash or dot, no empty label); a user is letters,
- * digits, underscore, dot and hyphen beginning with a letter or underscore;
+ * digits, underscore, dot and hyphen beginning with a letter, digit or
+ * underscore, and not all digits;
  * a key reference is `vault:` and an id of letters, digits, underscore and
  * hyphen. A raw INSERT, a restore or a future writer that skips the boundary
  * meets the same refusal, and the store reads each row back through the
@@ -51,7 +52,25 @@ const log = createSubsystemLogger("db");
  * not copied: the new CHECKs refuse it for the same reason, and it was read as
  * damaged and used for nothing. The boot takes its pre-migration copy of 1p.db
  * before any of this runs.
+ *
+ * The same rebuild runs once more for a table whose user CHECK is the one
+ * before logins could begin with a digit (`MACHINES_USER_RULE_SCHEMA_VERSION`):
+ * it is told by its stored SQL lacking `MACHINES_USER_CHECK`. The new rule
+ * admits every user the old one did, so no row is left behind; a table made
+ * before paired computers takes both changes in one rebuild.
  */
+
+/**
+ * The user CHECK, one constant so the DDL and the test for an older table read the same text. It holds exactly what
+ * `readUser` in `machines/validate.ts` admits: letters, digits, `_`, `.` and `-`, 1 to 64, beginning with a letter,
+ * digit or `_`, and not all digits.
+ */
+export const MACHINES_USER_CHECK = `user IS NULL OR (
+          length(user) BETWEEN 1 AND 64
+          AND user GLOB '[A-Za-z0-9_]*'
+          AND user NOT GLOB '*[^A-Za-z0-9_.-]*'
+          AND user GLOB '*[^0-9]*'
+        )`;
 const MACHINES_COLUMNS = `
       name        TEXT PRIMARY KEY CHECK (
         length(name) BETWEEN 1 AND 32
@@ -72,11 +91,7 @@ const MACHINES_COLUMNS = `
       ),
       port        INTEGER CHECK (port IS NULL OR (port BETWEEN 1 AND 65535)),
       user        TEXT CHECK (
-        user IS NULL OR (
-          length(user) BETWEEN 1 AND 64
-          AND user GLOB '[A-Za-z_]*'
-          AND user NOT GLOB '*[^A-Za-z0-9_.-]*'
-        )
+        ${MACHINES_USER_CHECK}
       ),
       key_ref     TEXT CHECK (
         key_ref IS NULL OR (
@@ -112,43 +127,39 @@ const MACHINES_COLUMNS = `
       CHECK (name <> 'local' OR kind = 'local')
 `;
 
-/** The columns a table made before paired computers has, in its order: what the rebuild copies. */
-const COLUMNS_BEFORE_PAIRED = [
-  "name",
-  "kind",
-  "host",
-  "port",
-  "user",
-  "key_ref",
-  "setup_json",
-  "room_json",
-  "notes",
-  "created_by",
-  "created_at",
-  "updated_by",
-  "updated_at",
-].join(", ");
-
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
   return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some(
     (row) => row.name === column,
   );
 }
 
+function columnNames(db: DatabaseSync, table: string): string[] {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name);
+}
+
+function tableSql(db: DatabaseSync, table: string): string {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as
+    | { sql?: unknown }
+    | undefined;
+  return typeof row?.sql === "string" ? row.sql : "";
+}
+
 function tableExists(db: DatabaseSync, table: string): boolean {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
 }
 
-/** The one-time rebuild of a table made before paired computers, in one transaction. */
-function rebuildForPairedComputers(db: DatabaseSync): void {
+/**
+ * Rebuilds the table to today's columns and CHECKs in one transaction: every column the old table has is copied, with
+ * each row's number (a damaged record's handle). On any failure it rolls back and the old table stands as it was.
+ */
+function rebuildMachinesTable(db: DatabaseSync, reason: "paired-computers" | "user-rule"): void {
+  const columns = columnNames(db, "machines").join(", ");
   db.exec("BEGIN IMMEDIATE");
   try {
     db.exec("DROP TABLE IF EXISTS machines_next");
     db.exec(`CREATE TABLE machines_next (${MACHINES_COLUMNS})`);
     // OR IGNORE skips only a row the old CHECKs should have refused (see the header); every other row is copied whole.
-    db.exec(
-      `INSERT OR IGNORE INTO machines_next (rowid, ${COLUMNS_BEFORE_PAIRED}) SELECT rowid, ${COLUMNS_BEFORE_PAIRED} FROM machines`,
-    );
+    db.exec(`INSERT OR IGNORE INTO machines_next (rowid, ${columns}) SELECT rowid, ${columns} FROM machines`);
     const count = (table: string) =>
       Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
     const before = count("machines");
@@ -157,7 +168,7 @@ function rebuildForPairedComputers(db: DatabaseSync): void {
     db.exec("ALTER TABLE machines_next RENAME TO machines");
     db.exec("COMMIT");
     log.info(
-      `evt=machines-table-rebuilt rows=${copied}${before > copied ? ` skipped=${before - copied}` : ""} reason=paired-computers`,
+      `evt=machines-table-rebuilt rows=${copied}${before > copied ? ` skipped=${before - copied}` : ""} reason=${reason}`,
     );
   } catch (error) {
     db.exec("ROLLBACK");
@@ -166,8 +177,12 @@ function rebuildForPairedComputers(db: DatabaseSync): void {
 }
 
 export function ensureMachinesSchema(db: DatabaseSync): void {
-  if (tableExists(db, "machines") && !hasColumn(db, "machines", "node_id")) {
-    rebuildForPairedComputers(db);
+  if (tableExists(db, "machines")) {
+    if (!hasColumn(db, "machines", "node_id")) {
+      rebuildMachinesTable(db, "paired-computers");
+    } else if (!tableSql(db, "machines").includes(MACHINES_USER_CHECK)) {
+      rebuildMachinesTable(db, "user-rule");
+    }
   }
   db.exec(`CREATE TABLE IF NOT EXISTS machines (${MACHINES_COLUMNS})`);
   if (!hasColumn(db, "machines", "seat_limit")) {

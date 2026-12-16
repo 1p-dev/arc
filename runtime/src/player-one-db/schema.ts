@@ -330,7 +330,14 @@ const COMPOSER_QUEUE_SCHEMA_VERSION = MACHINES_SEAT_LIMIT_SCHEMA_VERSION + 1;
  * `composer_queue`, never a literal.
  */
 const API_KEY_POOL_AND_MODELS_SCHEMA_VERSION = COMPOSER_QUEUE_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_VERSION;
+/**
+ * A machine's ssh user may begin with a digit (not all digits): the `machines` table's user CHECK is relaxed, which
+ * SQLite can only do by rebuilding the table, once, in one transaction, keeping every row and its row number
+ * (`ensureMachinesSchema` in `machines-schema.ts`). The version moves so `1p.db` is copied before the rebuild on first
+ * boot (D-687ad6f74548). Chained after the API key pool columns, never a literal.
+ */
+export const MACHINES_USER_RULE_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_USER_RULE_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
