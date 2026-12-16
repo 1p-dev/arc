@@ -70,6 +70,7 @@ import { ShareRequestsInboxSection } from "@/components/sharing/ShareRequestsInb
 import { withoutShareRequestBellRows } from "@/components/sharing/share-bell";
 import { useRefreshShares, useShareJoinRequests } from "@/components/sharing/useChatShares";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
+import { safeAppPath } from "@/lib/safe-app-path";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { BellSheet, type BellStatus } from "@/mobile/BellSheet";
 import { formatModeUntil, useActiveContactMode } from "@/gateway/notificationsApi";
@@ -990,12 +991,9 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   const openPathNudge = useCallback(
     async (req: OperatorRequest) => {
       const action = req.action;
-      if (
-        action?.kind !== "open_path" ||
-        openingRequestId ||
-        !action.path.startsWith("/") ||
-        action.path.startsWith("//")
-      ) {
+      // The path is agent-written: only one of this app's own paths, as the browser resolves it, is opened.
+      const target = action?.kind === "open_path" ? safeAppPath(action.path) : null;
+      if (!target || openingRequestId) {
         return;
       }
       setOpeningRequestId(req.id);
@@ -1007,7 +1005,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
         await finaliseAction(req.id, claimToken);
         finalised = true;
         setOpen(false);
-        navigate(action.path);
+        navigate(target);
       } catch (error) {
         if (claimToken && !finalised) {
           await releaseAction(req.id, claimToken).catch(() => {});
