@@ -539,5 +539,40 @@ describe("chat.queue.* RPCs", () => {
         origin: "voice-recorder",
       }),
     ]);
+
+    // Also exercise delivery draining end-to-end: paperclip audio is neither
+    // passed to preprocessComposerAudio nor pauses the queue, while the
+    // voice-recorder ref still runs audio preprocessing.
+    const preprocessedIds: string[] = [];
+    const deliveredIds: string[] = [];
+    const drainingService = createSessionInputDeliveryService({
+      store,
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      pollMs: 5_000,
+      hasPersisted: () => false,
+      preprocessComposerAudio: async (item) => {
+        preprocessedIds.push(item.idempotencyKey);
+        return { text: "transcribed voice note", displayText: "transcribed voice note" };
+      },
+      trySteer: () => false,
+      runTurn: async (item) => {
+        deliveredIds.push(item.idempotencyKey);
+      },
+      appendFailureNotice: async () => {},
+    });
+    try {
+      drainingService.start();
+      await drainingService.drainNow();
+      await drainingService.waitForIdle();
+      expect(preprocessedIds).toEqual(["voice-note-1"]);
+      expect(deliveredIds).toEqual(["paperclip-audio-1", "voice-note-1"]);
+      expect(drainingService.getComposerQueueSnapshot(sessionKey)).toMatchObject({
+        paused: false,
+        pauseReason: null,
+        items: [],
+      });
+    } finally {
+      drainingService.stop();
+    }
   });
 });
