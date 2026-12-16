@@ -68,6 +68,7 @@ describe("agent_harness store", () => {
       modelSetBy: "agent",
       routingProfile: "gpt-coding",
       seat: null,
+      signInHome: null,
     };
     await setAgentHarness(robin);
     expect(getAgentHarness("robin")).toEqual(robin);
@@ -86,8 +87,32 @@ describe("agent_harness store", () => {
       modelSetBy: null,
       routingProfile: null,
       seat: null,
+      signInHome: null,
     });
     expect(listAgentHarnesses()).toHaveLength(1);
+  });
+
+  it("keeps a machine seat and a sign-in home side by side, each in its own column", async () => {
+    const agy: AgentHarnessRow = {
+      ...defaultAgentHarnessRow("agy", "antigravity"),
+      machine: "pc",
+      reach: "computer",
+      seat: { resource: "machine:pc-agy", seats: 2, onFull: "refuse", waitMinutes: 5 },
+      signInHome: "agy2-home",
+    };
+    await setAgentHarness(agy);
+    expect(getAgentHarness("agy")).toEqual(agy);
+    expect(
+      getPlayerOneDb().prepare("SELECT seat_json, sign_in_home FROM agent_harness WHERE agent_id = 'agy'").get(),
+    ).toEqual({
+      seat_json: JSON.stringify(agy.seat),
+      sign_in_home: "agy2-home",
+    });
+
+    await setAgentHarness({ ...agy, seat: null });
+    expect(getAgentHarness("agy")).toMatchObject({ seat: null, signInHome: "agy2-home" });
+    await setAgentHarness({ ...agy, signInHome: null });
+    expect(getAgentHarness("agy")).toMatchObject({ seat: agy.seat, signInHome: null });
   });
 
   // Lane W, 22 Nov 2026: every harness runs through Arc. A row an older build stored as its harness's own login reads as
