@@ -17,11 +17,11 @@ export const API_KEYS_ASSIST_DEF = defineAssist({
   summary:
     "Admin > API keys, LLM endpoints tab: the keys external apps and scripts use to call this installation's models. " +
     "Under the tabs (LLM endpoints and MCP) the header has the page's filter, Search API keys..., which narrows every " +
-    "list on the tab by name, the start of the key or what it may do. The section 'LLM endpoint keys' (with its " +
-    "count) has New API key at its right; each row shows the key's name with Expired or Revoked beside it when it " +
-    "no longer works, then its safe prefix, what it may do (Calls models, Reads chat history or Phone line), when " +
+    "list on the tab by name, the start of the key, pool name, allowed models or what it may do. The section 'LLM endpoint keys' (with its " +
+    "count) has New API key at its right; each row shows the key's name with Expired, Revoked, Blocked: pool deleted or Chat off in pool beside it when " +
+    "attention is needed, then its bound account pool and allowed models (hidden when unbound on single-pool installs), its safe prefix, what it may do (Calls models, Reads chat history or Phone line), when " +
     "it was made, when it expires, how many requests it has made and when it was last used, and at the right what " +
-    "it has spent over the last 30 days in cost, tokens and calls, and Revoke. The full key is shown exactly once, " +
+    "it has spent over the last 30 days, Settings (for live plain model keys) and Revoke. The full key is shown exactly once, " +
     "at creation. Revoking one cuts off every app using it immediately. Below, only while there is one to list, " +
     "'Seat keys made by agents' lists the keys an older version let agents make for a seat on another machine, each " +
     "with its machine, holder and why it ended. Agents no longer make them and none of them works: each is ended " +
@@ -88,11 +88,12 @@ export const KEY_CREATE_ASSIST_DEF = defineAssist({
   title: "Create API key",
   coverage: {
     level: "info",
-    notes: "Creating the key and setting its Owner switch are operator-only security actions in this dialog.",
+    notes: "Creating the key and setting its pool, allowed models, and Owner switch are operator-only security actions in this dialog.",
   },
   summary:
     "This dialog creates an access key for an external app calling models through the LLM endpoints. Give it a " +
-    "recognisable name and the shortest useful expiry. Owner is off by default; turning it on lets calls with this " +
+    "recognisable name, the shortest useful expiry, an optional account pool (default behaviour uses the installation's default routing) " +
+    "and an optional list of allowed models (requests for any other model are refused). Owner is off by default; turning it on lets calls with this " +
     "key count as the operator's own, including accounts kept off for other people. The full key is shown once after creation.",
   skills: ["ui-endpoints"],
 });
@@ -102,11 +103,12 @@ export const KEY_SETTINGS_ASSIST_DEF = defineAssist({
   title: "API key settings",
   coverage: {
     level: "info",
-    notes: "Turning a key's Owner switch on or off is an operator-only security action in this dialog.",
+    notes: "Changing a key's account pool, allowed models, and Owner switch are operator-only security actions in this dialog.",
   },
   summary:
-    "Controls whether calls made with this live LLM-endpoint key count as the operator's own. Owner is off by default " +
-    "so external apps cannot use accounts kept off for other people; turning it off takes effect on the next call.",
+    "Controls which account pool this live plain LLM-endpoint key bills, which models it may call, and whether calls " +
+    "count as the operator's own. Changes are saved together with Save changes and take effect on the next call; if a " +
+    "key's bound pool was deleted, choose another pool here or revoke the key.",
   skills: ["ui-endpoints"],
 });
 

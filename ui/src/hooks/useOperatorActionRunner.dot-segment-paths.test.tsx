@@ -5,7 +5,8 @@ import { act, render } from "@testing-library/react";
 import { useEffect } from "react";
 import { BrowserRouter, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { runnableAction, safeAppPath } from "./useOperatorActionRunner";
+import { safeAppPath } from "@/lib/safe-app-path";
+import { runnableAction } from "./useOperatorActionRunner";
 
 function Go({ to }: { to: string }) {
   const navigate = useNavigate();

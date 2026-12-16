@@ -22,6 +22,7 @@ describe("Engram runtime policy", () => {
     for (const input of [
       { inputType: "engram-session-context", inputDataKind: undefined },
       { inputType: "system-notice", inputDataKind: "engram-health-check" },
+      { inputType: "system-notice", inputDataKind: "engram-completion-nudge" },
     ] as const) {
       expect(
         isAdmittedEngramNativeToolTurn({

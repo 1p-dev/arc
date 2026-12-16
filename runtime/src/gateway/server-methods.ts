@@ -86,6 +86,7 @@ import { judgeProbeHandlers } from "./server-methods/judge-probe.js";
 import { locksHandlers } from "./server-methods/locks.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { machineSeatLimitHandlers } from "./server-methods/machines-seat-limit.js";
+import { machinesHandlers } from "./server-methods/machines.js";
 import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
 import { memoryAccountsHandlers } from "./server-methods/memory-accounts.js";
 import { memorySearchHandlers } from "./server-methods/memory-search.js";
@@ -349,6 +350,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...systemQueuesHandlers,
   ...maintenanceTasksHandlers,
   ...locksHandlers,
+  ...machinesHandlers,
   ...machineSeatLimitHandlers,
   ...updateHandlers,
   ...nodeHandlers,

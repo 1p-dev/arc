@@ -23,6 +23,7 @@ import { endpointServesProvider, prepareProviderDispatch } from "../agents/provi
 import { onConnectionWire } from "../agents/providers/row-wire.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { withRequestContract } from "../agents/request-contract.js";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../agents/routing/pools-store.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { OUTSIDE_ANY_TURN, type TurnContextInput } from "../agents/turn-use-scope.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
@@ -143,7 +144,13 @@ async function resolveForwardableAuth(params: {
  * turn its request is for (`harness-pool/pool.ts` `proxyRequestTurnUseContext`). With none, the request is judged an
  * unknown turn: from outside (T-1207).
  */
-export type ProtocolProxyCaller = { harness: boolean; turnContext?: TurnContextInput; poolId?: string };
+export type ProtocolProxyCaller = {
+  harness: boolean;
+  turnContext?: TurnContextInput;
+  poolId?: string;
+  /** Optional canonical `provider/model` allowlist for a plain API key (`undefined` = unrestricted). */
+  allowedModels?: ReadonlySet<string>;
+};
 
 /**
  * The account's provider readies what its requests need before one is sent (GitHub Copilot's API host for the
@@ -234,6 +241,9 @@ export async function listProtocolProxyModels(
   caller: ProtocolProxyCaller = { harness: false },
   filter?: ProtocolProxyModelFilter,
 ): Promise<ProtocolProxyModel[]> {
+  if (caller.poolId === UNREADABLE_ACCOUNT_POOL_ID || caller.allowedModels?.size === 0) {
+    return [];
+  }
   const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
   const unique = new Map<string, Model<Api>>();
@@ -254,10 +264,14 @@ export async function listProtocolProxyModels(
     if (filter?.api && model.api !== filter.api) {
       return;
     }
+    const canonicalId = `${model.provider}/${model.id}`;
+    if (caller.allowedModels && !caller.allowedModels.has(canonicalId)) {
+      return;
+    }
     if (!hasImmutableTransport(model) || !endpointServesProvider(model.provider, caller)) {
       return;
     }
-    unique.set(`${model.provider}/${model.id}`, model);
+    unique.set(canonicalId, model);
   };
 
   if (filter?.provider && filter.modelIds && filter.modelIds.length > 0) {
@@ -347,6 +361,14 @@ export async function resolveProtocolProxyModel(params: {
   if (!parsed || isVoiceOnlyProvider(parsed.provider)) {
     return undefined;
   }
+  const caller = params.caller ?? { harness: false };
+  if (caller.poolId === UNREADABLE_ACCOUNT_POOL_ID) {
+    return undefined;
+  }
+  const canonicalId = `${parsed.provider}/${parsed.model}`;
+  if (caller.allowedModels && !caller.allowedModels.has(canonicalId)) {
+    return undefined;
+  }
   const agentDir = resolvePlayerOneCodingAgentDir();
   const registry = await loadRawRegistry();
   const row = registry.find(parsed.provider, parsed.model) as Model<Api> | null;
@@ -358,7 +380,7 @@ export async function resolveProtocolProxyModel(params: {
     cfg: params.cfg,
     agentDir,
     ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
-    caller: params.caller ?? { harness: false },
+    caller,
   });
   if (!resolved) {
     log.debug?.(`raw proxy model unavailable: ${parsed.provider}/${parsed.model}`);

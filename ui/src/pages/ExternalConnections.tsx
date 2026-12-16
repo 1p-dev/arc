@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
+import { safeAppPath } from "@/lib/safe-app-path";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition, useSiteAssist } from "@/site-assist/SiteAssistContext";
@@ -180,8 +181,8 @@ export default function ExternalConnections() {
     if (!askedFor || loading) return;
     const manifest = adapters.find((adapter) => adapter.id === askedFor);
     if (manifest && signIn.ready) setDialog({ manifest });
-    const back = searchParams.get("back");
-    if (back && /^\/(?![/\\])/u.test(back)) setBackTo(back);
+    const back = safeAppPath(searchParams.get("back"));
+    if (back) setBackTo(back);
     setSearchParams(
       (current) => {
         current.delete("connect");
