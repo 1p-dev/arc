@@ -1523,6 +1523,8 @@ function ensureEngramBaselineMaintenanceColumns(db: DatabaseSync): void {
   );
   ensureColumn("baseline_code", "TEXT");
   ensureColumn("baseline_reason", "TEXT");
+  ensureColumn("held_back_notes_json", "TEXT");
+  ensureColumn("sleep_disabled_by_fault", "INTEGER NOT NULL DEFAULT 0 CHECK (sleep_disabled_by_fault IN (0, 1))");
 }
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
@@ -1944,6 +1946,8 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       ),
       baseline_code TEXT,
       baseline_reason TEXT,
+      held_back_notes_json TEXT,
+      sleep_disabled_by_fault INTEGER NOT NULL DEFAULT 0 CHECK (sleep_disabled_by_fault IN (0, 1)),
       migrated_at       TEXT NOT NULL,
       updated_at        TEXT NOT NULL
     );
