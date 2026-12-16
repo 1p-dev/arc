@@ -122,6 +122,10 @@ const start = {
   tools: ["nodes"],
 };
 
+// An outside turn may start a teammate but hand it nothing (`runtime.ts`, the outside-turn hand-over refusal), so the
+// outside starts below carry no tools, pins or skills: they still reach the chat's creation and the owner-flag decision.
+const { tools: _tools, ...bareStart } = start;
+
 describe("teammate start carries the operator's owner flag to the chat it creates", () => {
   it("from the operator's own chat: stamped before its tools are handed over and before its first message", async () => {
     const { execute, stamped, operations } = harness({
@@ -165,14 +169,6 @@ describe("teammate start carries the operator's owner flag to the chat it create
       { origin: { origin: "remote", passedOn: false }, senderIsOwner: true, source: "owner-turn" },
     ],
     [
-      "a harness under its owner switch",
-      { origin: { origin: "operator", passedOn: false }, senderIsOwner: true, source: "delegated" },
-    ],
-    [
-      "a non-owner turn inside the tree",
-      { origin: { origin: "operator", passedOn: false }, senderIsOwner: false, source: "none" },
-    ],
-    [
       "the owner's own message in a group, contact or sandboxed agent's chat",
       {
         origin: { origin: "operator", passedOn: false, sessionRefused: true },
@@ -183,10 +179,42 @@ describe("teammate start carries the operator's owner flag to the chat it create
   ])("from %s: the new chat starts without it", async (_label, starter) => {
     const { execute, stamp, operations } = harness(starter);
 
-    await execute(start);
+    await execute(bareStart);
 
     // The chat was made, so the start reached the decision and it said no.
     expect(operations).toContain("gateway:sessions.patch");
+    expect(stamp).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Starter]>([
+    [
+      "a harness under its owner switch",
+      { origin: { origin: "operator", passedOn: false }, senderIsOwner: true, source: "delegated" },
+    ],
+    [
+      "a non-owner turn inside the tree",
+      { origin: { origin: "operator", passedOn: false }, senderIsOwner: false, source: "none" },
+    ],
+  ])("from %s (inside, with its tools): the new chat starts without it", async (_label, starter) => {
+    const { execute, stamp, operations } = harness(starter);
+
+    await execute(start);
+
+    expect(operations).toContain("gateway:sessions.patch");
+    expect(stamp).not.toHaveBeenCalled();
+  });
+
+  it("from an outside turn that names tools to hand over: refused before any chat is made, so nothing is stamped", async () => {
+    const { execute, stamp, operations } = harness({
+      origin: { origin: "phone", passedOn: false },
+      senderIsOwner: true,
+      source: "connection",
+    });
+
+    const result = await execute(start);
+
+    expect(result.details).toMatchObject({ status: "forbidden", code: "outside_turn" });
+    expect(operations).not.toContain("gateway:sessions.patch");
     expect(stamp).not.toHaveBeenCalled();
   });
 
