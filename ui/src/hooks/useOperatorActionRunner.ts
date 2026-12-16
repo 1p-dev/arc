@@ -1,0 +1,110 @@
+import { useCallback, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { useGateway } from "@/gateway/hooks";
+import { useJobsApi, type OperatorActionClaim, type OperatorRequest, type OperatorRequestAction } from "@/gateway/jobsApi";
+import { assignInitialSessionProject } from "@/monitors/projects";
+import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
+import { useSelectProjectForNavigation } from "@/hooks/useProjectAwareNavigate";
+import { useSiteAssist } from "@/site-assist/SiteAssistContext";
+
+/** The server's one-winner lease on an action prompt: claim it, then finalise it once done, or release it on failure. */
+export type OperatorActionLease = {
+  claimAction: (requestId: string) => Promise<OperatorActionClaim>;
+  finaliseAction: (requestId: string, claimToken: string) => Promise<void>;
+  releaseAction: (requestId: string, claimToken: string) => Promise<void>;
+};
+
+/** What an action prompt does, if this request carries one the app can run. */
+export function runnableAction(req: Pick<OperatorRequest, "action"> | null | undefined): OperatorRequestAction | null {
+  const action = req?.action;
+  if (!action) return null;
+  if (action.kind === "open_path") return action.path.startsWith("/") && !action.path.startsWith("//") ? action : null;
+  return action.kind === "open_chat" || action.kind === "site_assist" || action.kind === "restore_settings" ? action : null;
+}
+
+/**
+ * Runs an inbox entry's action prompt (open a chat with a prompt, Help, open a page, restore settings), as the bell
+ * ran them: the server's claim, the action, then finalise, or release on failure, so of every open window exactly
+ * one runs it. Restoring settings is claimed and finished by the runtime itself. `onOpened` runs once the action
+ * has taken the person somewhere (the Inbox closes).
+ */
+export function useOperatorActionRunner({ onOpened, lease }: { onOpened?: () => void; lease?: OperatorActionLease } = {}) {
+  const api = useJobsApi();
+  const gateway = useGateway();
+  const navigate = useNavigate();
+  const selectProjectForNavigation = useSelectProjectForNavigation();
+  const { openWithPrompt } = useSiteAssist();
+  const [openingRequestId, setOpeningRequestId] = useState<string | null>(null);
+
+  const claimAction = lease?.claimAction ?? api.claimOperatorRequestAction;
+  const finaliseAction = lease?.finaliseAction ?? api.finaliseOperatorRequestAction;
+  const releaseAction = lease?.releaseAction ?? api.releaseOperatorRequestAction;
+
+  const canRun = useCallback((req: Pick<OperatorRequest, "action"> | null | undefined) => runnableAction(req) !== null, []);
+
+  const runAction = useCallback(
+    async (req: OperatorRequest) => {
+      const action = runnableAction(req);
+      if (!action || openingRequestId) return;
+      setOpeningRequestId(req.id);
+      if (action.kind === "restore_settings") {
+        try {
+          // The runtime claims and finishes the action itself; only it knows whether the restore was written.
+          const result = await api.restoreSwappedSettings(req.id);
+          if (result.ok) toast.success(result.message);
+          else toast.error(result.message);
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "Could not restore your settings.");
+        } finally {
+          setOpeningRequestId(null);
+        }
+        return;
+      }
+      let claimToken: string | undefined;
+      let finalised = false;
+      try {
+        const claim = await claimAction(req.id);
+        claimToken = claim.claimToken; // secret-scan-ok -- short-lived action lease
+        if (action.kind === "open_chat") {
+          const projectId = action.projectId ?? req.projectId;
+          const sessionKey = createChatKickoffSessionKey(action.agentId);
+          if (projectId) await assignInitialSessionProject(gateway, sessionKey, projectId);
+          // Consumed only once the target session is ready, before this browser moves on: the lease makes this the
+          // single winning client across every open window.
+          await finaliseAction(req.id, claimToken);
+          finalised = true;
+          onOpened?.();
+          selectProjectForNavigation(projectId);
+          navigateToChatKickoff(navigate, action.prompt, action.agentId, { sessionKey, hidden: action.hidden });
+        } else if (action.kind === "site_assist") {
+          await finaliseAction(req.id, claimToken);
+          finalised = true;
+          onOpened?.();
+          openWithPrompt(action.prompt, { forceSend: true });
+        } else if (action.kind === "open_path") {
+          await finaliseAction(req.id, claimToken);
+          finalised = true;
+          onOpened?.();
+          navigate(action.path);
+        }
+      } catch (error) {
+        if (claimToken && !finalised) {
+          await releaseAction(req.id, claimToken).catch(() => {});
+        }
+        const fallback =
+          action.kind === "open_chat"
+            ? "Could not start the Project review."
+            : action.kind === "site_assist"
+              ? "Could not open Help."
+              : "Could not open this page.";
+        toast.error(error instanceof Error ? error.message : fallback);
+      } finally {
+        setOpeningRequestId(null);
+      }
+    },
+    [api, claimAction, finaliseAction, gateway, navigate, onOpened, openWithPrompt, openingRequestId, releaseAction, selectProjectForNavigation],
+  );
+
+  return { runAction, openingRequestId, canRun };
+}
