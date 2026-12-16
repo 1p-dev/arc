@@ -11,9 +11,15 @@
  * split a large group into parallel calls without touching the flow here.
  */
 
+import type { HelperKind } from "../../agents/routing/helper-model.js";
 import type { Candidate } from "../context-search-candidates.js";
 import type { RankerRun } from "../context-search-ranked.js";
-import { assignCandidateKeys, joinRankerScores, type KeyedCandidate } from "../context-search-rankers.js";
+import {
+  assignCandidateKeys,
+  CHAT_RANKER_FLOOR,
+  joinRankerScores,
+  type KeyedCandidate,
+} from "../context-search-rankers.js";
 import { groupOfKind, HYDRATE_GROUPS, namedThenBest, type HydrateGroup, type JudgedCandidate } from "./plan.js";
 import { problemText } from "./problems.js";
 
@@ -85,6 +91,8 @@ export type MergedJudgement = {
   failed: UnjudgedGroup[];
   /** The model that answered, from the first group that did. */
   model: string | null;
+  /** The ranker kind that answered, when failover moved from judgement to chat. */
+  kind?: HelperKind;
   inputTokens: number;
   outputTokens: number;
   latencyMs: number;
@@ -104,6 +112,7 @@ export function mergeJudgements(
   const judged: JudgedCandidate[] = [];
   const failed: MergedJudgement["failed"] = [];
   let model: string | null = null;
+  let kind: HelperKind | undefined;
   let inputTokens = 0;
   let outputTokens = 0;
   let latencyMs = 0;
@@ -124,14 +133,16 @@ export function mergeJudgements(
       });
     }
     model ??= run.model;
+    kind ??= run.kind;
     inputTokens += run.inputTokens ?? 0;
     outputTokens += run.outputTokens ?? 0;
     latencyMs = Math.max(latencyMs, run.latencyMs);
-    const { ranked } = joinRankerScores(keyed, run.scores, omittedBelow);
+    const groupOmittedBelow = run.kind === "chat" ? CHAT_RANKER_FLOOR : omittedBelow;
+    const { ranked } = joinRankerScores(keyed, run.scores, groupOmittedBelow);
     for (const { candidate, probability } of ranked) {
       judged.push({ candidate, probability, sizeBytes: sizeOf(candidate), group });
     }
   }
   judged.sort(namedThenBest);
-  return { judged, failed, model, inputTokens, outputTokens, latencyMs };
+  return { judged, failed, model, ...(kind ? { kind } : {}), inputTokens, outputTokens, latencyMs };
 }

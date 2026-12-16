@@ -630,7 +630,7 @@ const MANY_OVERVIEW_DATA: HarnessesOverviewResponse = {
   ],
 };
 
-const OTHER_COMPANY = { id: "proj-other", name: "Example Org", defaultPoolId: "g1", defaultPoolName: "G1 Pool" };
+const OTHER_COMPANY = { id: "proj-acme", name: "Acme Co", defaultPoolId: "pool-b", defaultPoolName: "Pool B" };
 
 const MIXED_OVERVIEW_DATA: HarnessesOverviewResponse = {
   ...MANY_OVERVIEW_DATA,

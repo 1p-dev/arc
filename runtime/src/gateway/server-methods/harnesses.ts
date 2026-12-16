@@ -6,13 +6,11 @@ import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from
 import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
-import { listDevicePairing } from "../../infra/device-pairing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isPairedComputer } from "../../machines/paired.js";
 import { platformOf } from "../../machines/platform.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
-import type { NodeListNode } from "../../shared/node-list-types.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
 import { readHarnessQuotaHoldPercent } from "../harness-pool/list-store.js";
@@ -35,7 +33,8 @@ import { signInHomeStore } from "../harness-pool/sign-in-home-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
-import type { GatewayRequestContext, GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
+import { listMergedNodes } from "./nodes-merged.js";
+import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 /**
  * The Admin Harnesses page's read of one harness's pool (`harness-pool/view.ts`): its routing rule, its own list of
@@ -355,51 +354,6 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
   }
 };
 
-async function listMergedNodesForHarnesses(
-  nodeRegistry: GatewayRequestContext["nodeRegistry"] | undefined,
-): Promise<NodeListNode[]> {
-  try {
-    const pairedList = await listDevicePairing();
-    const connected = nodeRegistry?.listConnected?.() ?? [];
-    const liveById = new Map(connected.map((node) => [node.nodeId, node]));
-    const merged = new Map<string, NodeListNode>();
-    for (const paired of pairedList.paired) {
-      const live = liveById.get(paired.deviceId);
-      merged.set(paired.deviceId, {
-        nodeId: paired.deviceId,
-        displayName: live?.displayName ?? paired.displayName,
-        label: live?.label ?? paired.label,
-        platform: live?.platform ?? paired.platform,
-        hardware: live?.hardware ?? paired.hardware,
-        machineId: live?.machineId ?? paired.machineId,
-        caps: live?.caps ?? [],
-        commands: live?.commands ?? [],
-        paired: true,
-        connected: Boolean(live),
-      });
-    }
-    for (const live of connected) {
-      if (!merged.has(live.nodeId)) {
-        merged.set(live.nodeId, {
-          nodeId: live.nodeId,
-          displayName: live.displayName,
-          label: live.label,
-          platform: live.platform,
-          hardware: live.hardware,
-          machineId: live.machineId,
-          caps: live.caps ?? [],
-          commands: live.commands ?? [],
-          paired: false,
-          connected: true,
-        });
-      }
-    }
-    return [...merged.values()];
-  } catch {
-    return [];
-  }
-}
-
 function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
   return async ({ params, respond, context }) => {
     const harness = harnessOf(params);
@@ -466,7 +420,7 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
       }
       const now = Date.now();
       const thresholdPercent = readHarnessQuotaHoldPercent(harness);
-      const nodes = await listMergedNodesForHarnesses(context?.nodeRegistry);
+      const nodes = await listMergedNodes(context?.nodeRegistry);
       const pairedComputers = nodes.filter((node) => isPairedComputer(node));
       const matchedNodes = nodeIdFilter
         ? pairedComputers.filter((node) => node.nodeId === nodeIdFilter)
@@ -562,7 +516,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
           ...(typeof rawMachine === "string" && rawMachine.trim() ? { machine: rawMachine.trim().toLowerCase() } : {}),
         },
         {
-          listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+          listNodes: () => listMergedNodes(context?.nodeRegistry),
           nodeRegistry: context?.nodeRegistry,
           isReauthInProgress: isHarnessMachineReauthInProgress,
         },
@@ -593,7 +547,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
           ...(typeof rawMachine === "string" && rawMachine.trim() ? { machine: rawMachine.trim().toLowerCase() } : {}),
         },
         {
-          listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+          listNodes: () => listMergedNodes(context?.nodeRegistry),
           nodeRegistry: context?.nodeRegistry,
           isReauthInProgress: isHarnessMachineReauthInProgress,
         },
@@ -632,7 +586,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
         {
           nodeRegistry: context?.nodeRegistry,
           probeDeps: {
-            listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+            listNodes: () => listMergedNodes(context?.nodeRegistry),
             nodeRegistry: context?.nodeRegistry,
             isReauthInProgress: isHarnessMachineReauthInProgress,
           },
@@ -664,7 +618,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
       const cfg = loadConfig();
       const overview = await readHarnessOverview(agentId ? { agentId } : {}, {
         cfg,
-        listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+        listNodes: () => listMergedNodes(context?.nodeRegistry),
         sessions: async () =>
           (await listAcpSessionEntries({ cfg })).flatMap(({ sessionKey, entry, acp }) =>
             entry && acp && !isTrashed(sessionKey, entry.sessionId) ? [{ sessionKey, entry, acp }] : [],
@@ -726,7 +680,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
             ),
           seatKeysOf: (sessionKey) => listLiveSeatKeys({ sessionKey }).map((seat) => seat.keyId),
           hasLiveTurn: (sessionKey) => getAcpSessionManager().hasLiveTurn(sessionKey),
-          nodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+          nodes: () => listMergedNodes(context?.nodeRegistry),
         }),
       );
       respond(true, view, undefined);

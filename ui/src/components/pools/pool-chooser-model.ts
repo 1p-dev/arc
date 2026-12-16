@@ -138,14 +138,19 @@ export function buildPoolRows(params: {
   policy?: ProjectPoolPolicy | null;
   /** Pool ids to list even with Chat off: the one the setting holds and the one in force. */
   keepIds?: ReadonlyArray<string | null | undefined>;
+  /** Include pools with Chat switched off as selectable options (used when placing accounts into pools). */
+  includeChatOff?: boolean;
 }): PoolRow[] {
   const keep = new Set((params.keepIds ?? []).filter((id): id is string => typeof id === "string"));
-  const offered = params.pools.filter((pool) => pool.disabledKinds?.chat !== true || keep.has(pool.id));
+  const offered = params.includeChatOff
+    ? [...params.pools]
+    : params.pools.filter((pool) => pool.disabledKinds?.chat !== true || keep.has(pool.id));
   return offered.map((pool) => {
     const outsideProject = isOutsideProject(params.policy, pool.id);
     const chatOff = pool.disabledKinds?.chat === true;
     const empty = pool.accountCount === 0;
-    const parts = [chatOff ? "Chat is off in this pool" : poolCountWords(pool)];
+    const parts = [chatOff && !params.includeChatOff ? "Chat is off in this pool" : poolCountWords(pool)];
+    if (chatOff && params.includeChatOff) parts.push("Chat is off");
     if (params.policy && !chatOff) parts.push(outsideProject ? "Outside project" : "Allowed by project");
     return {
       id: pool.id,

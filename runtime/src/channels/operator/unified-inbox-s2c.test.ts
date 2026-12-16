@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
 import type { AppConnectionMark } from "../../apps/app-credential.js";
 import { appProjectScope, type AppProjectLookup } from "../../apps/permissions/index.js";
@@ -110,6 +114,8 @@ describe("unified inbox step 2c: Part A read/unread lifecycle and reads", () => 
     closePlayerOneDb();
     setOrchestrationDbPathForTests(":memory:");
     setPlayerOneDbPathForTests(":memory:");
+    resetInboxWritingGateForTests();
+    markInboxWritingSkillConfirmedForTests(CHAT_A);
     clearOperatorChannelAdapters();
     clearNotificationChannelsForTests();
     setOperatorConfigReader(() => ({ channels: {}, routing: {} }));
@@ -132,6 +138,7 @@ describe("unified inbox step 2c: Part A read/unread lifecycle and reads", () => 
     stopOperatorDeadlineTimer();
     clearOperatorChannelAdapters();
     clearNotificationChannelsForTests();
+    resetInboxWritingGateForTests();
     closeOrchestrationDb();
     closePlayerOneDb();
   });
@@ -540,6 +547,8 @@ describe("unified inbox step 2c: Part B choice icons, colours, card lifting, and
     closePlayerOneDb();
     setOrchestrationDbPathForTests(":memory:");
     setPlayerOneDbPathForTests(":memory:");
+    resetInboxWritingGateForTests();
+    markInboxWritingSkillConfirmedForTests(CHAT_A);
     clearOperatorChannelAdapters();
     clearNotificationChannelsForTests();
     setOperatorConfigReader(() => ({ channels: {}, routing: {} }));
@@ -562,6 +571,7 @@ describe("unified inbox step 2c: Part B choice icons, colours, card lifting, and
     stopOperatorDeadlineTimer();
     clearOperatorChannelAdapters();
     clearNotificationChannelsForTests();
+    resetInboxWritingGateForTests();
     closeOrchestrationDb();
     closePlayerOneDb();
   });
