@@ -75,6 +75,7 @@ import {
   type SessionInputRouting,
   type SessionInputSteerMode,
   hasTrustedOwnerTurnAuthorization,
+  hasTrustedSteerProvenance,
   resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
@@ -524,6 +525,12 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       ...(params.supersededByAtMs !== undefined ? { supersededByAtMs: params.supersededByAtMs } : {}),
     });
     const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
+    // The provenance this steer carries: the input's own, else the one `chat.queue.enqueue` stamped from the
+    // operator's connection for a composer row, which is what `chat.send` gives the same message steered live
+    // (`steerProvenance`). Only the steer reads it; the row's own turn runs on `input` as before.
+    const steerProvenance =
+      input.inputProvenance ??
+      (item.composerItem === true && hasTrustedSteerProvenance(item.payload) ? item.payload.steerProvenance : undefined);
     // A user_prompt answer it cannot verify is noted after it, warn-only (private-repo/1p/plans/ui-cards/, DECISIONS 37).
     const userPromptNote = checkQueuedSteerUserPromptAnswer({
       input,
@@ -548,7 +555,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       steerId: item.deliveryId,
       clientMessageId: item.idempotencyKey,
       displayText: input.displayText ?? deliveredText,
-      ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      ...(steerProvenance ? { inputProvenance: steerProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
       // A peer's message joining a running turn carries its speaker's tag in
       // its own text, so who they are in the directory is read here, once.

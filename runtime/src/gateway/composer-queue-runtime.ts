@@ -8,6 +8,7 @@ import type {
   SessionInputSteerMode,
 } from "../agents/session-input/types.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 
 /**
  * Gateway-internal handle to the live `session-input` composer queue service
@@ -23,6 +24,7 @@ export type GatewayComposerQueueService = {
     steerMode: SessionInputSteerMode;
     modelOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
+    steerProvenance?: InputProvenance;
   }): {
     status: "queued" | "duplicate" | "processed" | "dropped";
     deliveryId: string;

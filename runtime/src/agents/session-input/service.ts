@@ -5,7 +5,7 @@ import { isSidekickStreamLimitError } from "../../infra/node-process-stream-call
 import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { withoutPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
-import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
+import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
@@ -24,6 +24,7 @@ import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
+  hasTrustedSteerProvenance,
   isSessionInputOnceRetryKey,
   requestsSessionModelOverride,
   sessionInputLockRetryKey,
@@ -575,7 +576,8 @@ function validateStoredPayload(
     (payload.steerMode !== "interrupt" || (interruptEligible && payload.consumeOnClaim === undefined)) &&
     (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload)) &&
     (payload.modelOverrideAuthorized === undefined || hasTrustedModelOverrideAuthorization(payload)) &&
-    (payload.ownerTurnAuthorized === undefined || hasTrustedOwnerTurnAuthorization(payload))
+    (payload.ownerTurnAuthorized === undefined || hasTrustedOwnerTurnAuthorization(payload)) &&
+    (payload.steerProvenance === undefined || (options.composerItem === true && hasTrustedSteerProvenance(payload)))
   );
 }
 
@@ -2440,6 +2442,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
+      steerProvenance?: InputProvenance;
     }): {
       status: "queued" | "duplicate" | "processed" | "dropped";
       deliveryId: string;
@@ -2460,6 +2463,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         steerMode: effectiveSteerMode,
         ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
+        ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         now: now(),
       });
       const queue =

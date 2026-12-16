@@ -16,8 +16,10 @@ import type {
   SessionInputAttachmentReference,
   SessionInputSteerMode,
 } from "../../agents/session-input/types.js";
+import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
+import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
 import { loadConfig } from "../../config/config.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import {
@@ -451,6 +453,31 @@ export async function enqueueComposerQueueMessage(params: {
       ? params.extraSystemPrompt
       : undefined;
 
+  // The provenance this message carries if it steers into a running turn: what `chat.send` gives the same message
+  // steered live (`stampSteerProvenance`), for the connection's own owner authority only (the resolver's connection
+  // arm, on the same connection facts `chat.send` passes it), never the session's stamp and never anything the client
+  // sent. A row that already states its provenance (hosted owner, app, software caller) keeps exactly that.
+  const statesProvenance =
+    hostedOwner ||
+    appSender.queuedInput.inputProvenance !== undefined ||
+    platformSender.queuedInput.inputProvenance !== undefined;
+  const connectionOwnerAuthority = resolveSessionOwnerAuthority({
+    connection: {
+      scopes: params.client?.connect?.scopes,
+      ...appSender.ownerConnection,
+      ...platformSender.ownerConnection,
+    },
+  });
+  const steerProvenance =
+    !statesProvenance && params.client?.internal === undefined && connectionOwnerAuthority.source === "connection"
+      ? stampSteerProvenance({
+          inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+          senderIsOwner: connectionOwnerAuthority.isOwner,
+          ownerAuthoritySource: connectionOwnerAuthority.source,
+          sessionKey: canonicalKey,
+        })
+      : undefined;
+
   const service = resolveComposerQueueService();
   const enqueued = service.enqueueComposerMessage({
     delivery: {
@@ -478,6 +505,7 @@ export async function enqueueComposerQueueMessage(params: {
     steerMode,
     ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
     ...(hostedOwner ? { ownerTurnAuthorized: true as const } : {}),
+    ...(steerProvenance ? { steerProvenance } : {}),
   });
 
   if (enqueued.status !== "queued" || !enqueued.item) {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { QueuedRowTaken } from "../halted-inputs.js";
 import { queuedMessageSenderKey } from "./queued-message-lateness.js";
@@ -1507,6 +1508,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
+      steerProvenance?: InputProvenance;
       now?: number;
       deliveryId?: string;
     }): {
@@ -1527,6 +1529,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         steerMode: params.steerMode,
         ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
+        ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
       };
       const payloadJson = JSON.stringify(payload);
       const attachmentsJson = normalizeAttachmentsJson(params.attachments);
