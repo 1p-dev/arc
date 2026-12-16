@@ -117,8 +117,18 @@ describe("isBillingErrorMessage", () => {
         "Insufficient USD or Diem balance to complete request. Visit https://venice.ai/settings/api to add credits.",
         "This model requires more credits to use",
         "This endpoint require more credits",
+        "Your organization has no available TypeSafe API credits.",
+        "No available credits on this account.",
       ],
       expected: true,
+    },
+    {
+      name: "does not false-positive on overload prose mentioning credits after punctuation",
+      samples: [
+        "503 No available capacity right now; your credits were not charged. Please retry.",
+        "No available workers at the moment. Your credits remain untouched.",
+      ],
+      expected: false,
     },
     {
       name: "does not false-positive on issue ids and numeric references",

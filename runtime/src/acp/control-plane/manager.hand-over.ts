@@ -32,6 +32,7 @@ export async function readHarnessAgentRouting(sessionKey: string): Promise<Harne
     ? {
         ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
         ...(row.machine ? { machine: row.machine } : {}),
+        ...(row.machine && row.signInHome ? { signInHome: row.signInHome } : {}),
       }
     : undefined;
 }
@@ -71,7 +72,12 @@ export async function readHarnessSessionStart(params: {
     return {
       additionalDirectories: [],
       readOnly: resolved.target.row.readOnly,
-      computer: { name: machine.name, nodeId: machine.nodeId, reach: resolved.target.row.reach },
+      computer: {
+        name: machine.name,
+        nodeId: machine.nodeId,
+        reach: resolved.target.row.reach,
+        ...(resolved.target.row.signInHome ? { home: resolved.target.row.signInHome } : {}),
+      },
       ...(mcp.servers.length > 0 ? { mcpServers: mcp.servers } : {}),
       handOver: deliveredHandOver,
     };

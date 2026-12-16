@@ -5,7 +5,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import type { AgentRegistryRecord } from "../agent-registry.js";
-import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../sandbox/sandboxed-agents.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
 
 function readJsonResult(result: unknown): Record<string, unknown> {
@@ -35,7 +35,7 @@ function registryOf(
         // it as `!!entry.sandbox`, so it agreed with issue #649's defect by
         // construction and the fixtures below could carry `sandbox: true`, a
         // shape the config schema does not admit.
-        sandbox: isActiveSandboxMode(entry.sandbox),
+        sandbox: isEffectiveSandboxActive(entry, cfg.agents?.defaults?.sandbox),
         brief: "",
         ...profiles[id],
       } as AgentRegistryRecord);

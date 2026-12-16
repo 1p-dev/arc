@@ -19,7 +19,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { apiKeyModelRefusal, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { openHarnessPool, type HarnessPool } from "./harness-pool/pool.js";
@@ -637,15 +637,17 @@ function sendProtocolError(res: ServerResponse, status: number, message: string)
     return;
   }
   const type =
-    status === 404
-      ? "not_found_error"
-      : status === 429
-        ? "rate_limit_error"
-        : status === 503
-          ? "overloaded_error"
-          : status >= 500
-            ? "api_error"
-            : "invalid_request_error";
+    status === 403
+      ? "permission_error"
+      : status === 404
+        ? "not_found_error"
+        : status === 429
+          ? "rate_limit_error"
+          : status === 503
+            ? "overloaded_error"
+            : status >= 500
+              ? "api_error"
+              : "invalid_request_error";
   replyJson(res, status, { error: { message, type } });
 }
 
@@ -690,11 +692,19 @@ export async function handleProtocolProxyModelsRequest(
   opts: Pick<RawOpenAiOptions, "cfg"> & { apiKey?: { id?: string } },
 ): Promise<void> {
   // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
-  const caller = resolveHarnessCaller(opts.apiKey?.id);
-  const models = await listProtocolProxyModels(opts.cfg, {
-    harness: caller?.harness !== undefined,
-    turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
-  });
+  const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+  if (policy.unreadable) {
+    sendProtocolError(res, 503, policy.inferenceBlockReason ?? "Bound account pool is temporarily unavailable.");
+    return;
+  }
+  const models = policy.emptyModelList
+    ? []
+    : await listProtocolProxyModels(opts.cfg, {
+        harness: policy.caller?.harness !== undefined,
+        turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, policy.caller),
+        ...(policy.poolId ? { poolId: policy.poolId } : {}),
+        ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
+      });
   sendJson(res, 200, {
     object: "list",
     data: models.map((entry) => ({
@@ -725,10 +735,29 @@ export async function handleProtocolProxyChatRequest(
     assertRequestOpen(abort.signal);
     // A harness's key names its model as on the Responses route: a bare id is read in its harness's pool, and one the
     // endpoint does not serve is served as its session's model (`harness-pool/request-model.ts`).
-    const caller = resolveHarnessCaller(opts.apiKey?.id);
-    if (isObject(body) && typeof body.model === "string") {
-      body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
+    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+    const caller = policy.caller;
+    if (policy.unreadable) {
+      throw new ProtocolRequestError(
+        503,
+        policy.inferenceBlockReason ?? "Bound account pool is temporarily unavailable.",
+      );
     }
+    if (isObject(body) && typeof body.model === "string") {
+      const qualifiedModel = qualifyHarnessModel(body.model, caller, opts.cfg);
+      body.model = qualifiedModel;
+      const parsedModel = parseProtocolProxyModel(qualifiedModel);
+      if (parsedModel) {
+        const refused = apiKeyModelRefusal(policy.allowedModels, `${parsedModel.provider}/${parsedModel.model}`);
+        if (refused) {
+          throw new ProtocolRequestError(403, refused);
+        }
+      }
+    }
+    if (policy.inferenceBlockReason) {
+      throw new ProtocolRequestError(503, policy.inferenceBlockReason);
+    }
+    const callerPoolId = policy.poolId;
     resolved = await resolveHarnessRequestModel({
       request: body,
       caller,
@@ -738,6 +767,8 @@ export async function handleProtocolProxyChatRequest(
         await resolveRequestModel(request, opts.cfg, undefined, {
           harness: caller?.harness !== undefined,
           turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+          ...(callerPoolId ? { poolId: callerPoolId } : {}),
+          ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
         }),
     });
     // A harness's key is served from its harness's own list of accounts, holding its session/conversation pin, and falls
@@ -756,6 +787,8 @@ export async function handleProtocolProxyChatRequest(
         await resolveRequestModel({ model: ref }, opts.cfg, undefined, {
           harness: caller?.harness !== undefined,
           turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+          ...(callerPoolId ? { poolId: callerPoolId } : {}),
+          ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
         }),
     });
     assertRequestOpen(abort.signal);
@@ -1022,7 +1055,14 @@ export async function handleProtocolProxyResponsesRequest(
     assertRequestOpen(abort.signal);
     // A harness's key may name its model as the harness knows it, with no provider: it is read in the harness's pool
     // (`harness-pool/model-id.ts`). Any other key's model is taken exactly as sent.
-    const caller = resolveHarnessCaller(opts.apiKey?.id);
+    const policy = resolveProxyCallerPolicy({ apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
+    const caller = policy.caller;
+    if (policy.unreadable) {
+      throw new ProtocolRequestError(
+        503,
+        policy.inferenceBlockReason ?? "Bound account pool is temporarily unavailable.",
+      );
+    }
     if (isObject(body) && typeof body.model === "string") {
       body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
     }
@@ -1030,6 +1070,15 @@ export async function handleProtocolProxyResponsesRequest(
     // harness's key through its pool's sticky account, any other key through the session pin.
     const requested =
       isObject(body) && typeof body.model === "string" ? parseProtocolProxyModel(body.model) : undefined;
+    if (requested) {
+      const refused = apiKeyModelRefusal(policy.allowedModels, `${requested.provider}/${requested.model}`);
+      if (refused) {
+        throw new ProtocolRequestError(403, refused);
+      }
+    }
+    if (policy.inferenceBlockReason) {
+      throw new ProtocolRequestError(503, policy.inferenceBlockReason);
+    }
     const session = isObject(body) ? scopedResponsesSession(body, opts.apiKey) : undefined;
     const pool = requested
       ? openHarnessPool({
@@ -1040,9 +1089,12 @@ export async function handleProtocolProxyResponsesRequest(
           request: { headers: req.headers, body },
         })
       : undefined;
-    const keeps = pool?.caller
+    const rawKeeps = pool?.caller
       ? pool.walkOptions.preferredProfile
       : pinnedProfileFor(pinKey(requested?.provider, session));
+    const keeps =
+      rawKeeps && pool?.walkOptions.listed && !pool.walkOptions.listed.includes(rawKeeps) ? undefined : rawKeeps;
+    const callerPoolId = pool?.walkOptions.poolId ?? policy.poolId;
     // A harness's key naming a model the endpoint does not serve is served the model its session was started on
     // (`harness-pool/request-model.ts`); any other key's 404 stands.
     resolved = await resolveHarnessRequestModel({
@@ -1054,6 +1106,8 @@ export async function handleProtocolProxyResponsesRequest(
         await resolveRequestModel(request, opts.cfg, keeps, {
           harness: caller?.harness !== undefined,
           turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+          ...(callerPoolId ? { poolId: callerPoolId } : {}),
+          ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
         }),
     });
     assertRequestOpen(abort.signal);
@@ -1110,6 +1164,8 @@ export async function handleProtocolProxyResponsesRequest(
         await resolveRequestModel({ model: ref }, opts.cfg, undefined, {
           harness: caller?.harness !== undefined,
           turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+          ...(callerPoolId ? { poolId: callerPoolId } : {}),
+          ...(policy.allowedModels ? { allowedModels: policy.allowedModels } : {}),
         }),
     });
     const parsed = parseResponsesRequest(body, resolved);

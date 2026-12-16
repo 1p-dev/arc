@@ -105,8 +105,8 @@ beforeAll(async () => {
     await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "backup", "gateway.ts")),
     await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "backup", "ttl-cleaner.ts")),
   ) as PluginSdkBackup;
-  pluginPack = (await jiti.import(path.join(here, "pack.ts"))) as PluginPack;
-  pluginApply = (await jiti.import(path.join(here, "apply.ts"))) as PluginApply;
+  pluginPack = await jiti.import<PluginPack>(path.join(here, "pack.ts"));
+  pluginApply = await jiti.import<PluginApply>(path.join(here, "apply.ts"));
 }, 180_000);
 
 afterAll(() => {

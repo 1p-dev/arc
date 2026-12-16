@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 import { useAppProject } from "./useAppProject";
 
 /** Live arc, the app that shows an arc: opened bare, it opens on the arc the runtime names for the selected project. */
@@ -28,13 +30,18 @@ function targetOf(payload: unknown): ArcTargetState {
   return { settled: true, failed: false, notSetUp: answer.notSetUp === true, pretend: answer.pretend, chat };
 }
 
-/** Asks the runtime which arc the selected project opens on, once the project is known (`useAppProject`). */
+/**
+ * Asks the runtime which arc the selected project opens on, once the project is known (`useAppProject`). On All
+ * projects no one project is selected, and the one last selected may be a pretend one: it asks for the Default Project
+ * instead, so the answer is the newest real arc and never a pretend project's own.
+ */
 export function useArcTarget(): ArcTargetState {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
+  const { allProjects } = useProject();
   const project = useAppProject(null);
   const [found, setFound] = useState<ArcTargetState>(WAITING);
-  const projectId = project.status === "ready" ? project.projectId : null;
+  const projectId = project.status === "ready" ? (allProjects === true ? DEFAULT_PROJECT_ID : project.projectId) : null;
   const refused = project.status === "refused";
 
   useEffect(() => {

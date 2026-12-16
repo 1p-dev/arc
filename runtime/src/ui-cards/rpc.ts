@@ -1,3 +1,5 @@
+import { getAppCredentialStore } from "../apps/app-credential.js";
+import { appConnectionOf } from "../apps/permissions/index.js";
 import { isPlatformCallerOwnedSessionKey } from "../gateway/platform-caller-session.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
@@ -93,7 +95,10 @@ export function createUiCardsHandlers(params: {
         card = null;
       }
       // Media handles become URLs for this reader only; the stored card is unchanged (seam S10).
-      const [readable] = card ? await resolveCardsForReader([card], { deviceId: client?.connect.device?.id }) : [];
+      const app = appConnectionOf(client);
+      const readerDeviceId =
+        client?.connect.device?.id ?? (app ? getAppCredentialStore().get(app.credential)?.mintedByDeviceId : undefined);
+      const [readable] = card ? await resolveCardsForReader([card], { deviceId: readerDeviceId }) : [];
       const vaultTickets = readable ? runtime.vaultTicketsFor?.(readable, { client, sessionKey }) : undefined;
       const secretsRefused = readable ? runtime.secretsRefused?.(readable) === true : false;
       const filesWorkspaceId = readable ? await readFilesWorkspace(runtime, readable) : null;

@@ -285,7 +285,7 @@ function describeInaccessibleWorkspace(workspace: Workspace, context: WorkspaceC
     return `workspace_owned_by_another_agent: '${label}' is agent ${workspace.agentId}'s private workspace`;
   }
   if ((projectWorkspaceOwnershipById().get(workspace.id)?.memorySpaceIds.length ?? 0) > 0) {
-    return `workspace_holds_memory_spaces: '${label}' holds Memory Spaces, so it is reached through one Space at a time, never as a whole or by linking it to a project. Call save_memory with the Space's target_slug and write with exactly the workspaceId and basePath it returns`;
+    return `workspace_holds_memory_spaces: '${label}' holds Memory Spaces, so it is reached through one Space at a time, never as a whole or by linking it to a project. Call save_memory with the Space's target_slug and pass the memorySpace slug it returns (no workspaceId or basePath needed)`;
   }
   const callerProjectId = resolveWorkspaceCallerProjectId(context);
   const callerProject = callerProjectId ? getProject(callerProjectId) : null;

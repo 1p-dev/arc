@@ -14,6 +14,7 @@ import {
 import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
 
 const timeoutPastDeadline = vi.hoisted(() => vi.fn(async () => ({ timedOut: 0 })));
+const releaseDueHeldRequests = vi.hoisted(() => vi.fn(async () => ({ released: 0 })));
 const escalateDueReminders = vi.hoisted(() => vi.fn(async () => ({ escalated: 0 })));
 
 vi.mock("../../plugins/interactive.js", () => ({
@@ -29,6 +30,7 @@ vi.mock("./registry.js", async (importOriginal) => {
   return {
     ...actual,
     timeoutPastDeadline,
+    releaseDueHeldRequests,
     escalateDueReminders,
     registerOperatorChannelAdapter: vi.fn(),
     setOperatorConfigReader: vi.fn(),
@@ -57,6 +59,7 @@ describe("the operator timeout sweep", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     timeoutPastDeadline.mockClear();
+    releaseDueHeldRequests.mockClear();
     escalateDueReminders.mockClear();
     schedulerErrors.length = 0;
     __resetMaintenanceRegistrationsForTest();
@@ -93,8 +96,12 @@ describe("the operator timeout sweep", () => {
   it("pushes the quiet questions whose reminder is due on the same sweep, after timing the late ones out", async () => {
     setUp();
     await vi.advanceTimersByTimeAsync(60_000);
+    expect(releaseDueHeldRequests).toHaveBeenCalledTimes(1);
     expect(escalateDueReminders).toHaveBeenCalledTimes(1);
     expect(timeoutPastDeadline.mock.invocationCallOrder[0]).toBeLessThan(
+      releaseDueHeldRequests.mock.invocationCallOrder[0],
+    );
+    expect(releaseDueHeldRequests.mock.invocationCallOrder[0]).toBeLessThan(
       escalateDueReminders.mock.invocationCallOrder[0],
     );
   });

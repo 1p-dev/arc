@@ -235,6 +235,9 @@ export async function browserQuiet(
   });
 }
 
+/** `armed` (with a `note`): the files only wait for a chooser a later click opens. */
+export type BrowserFileChooserResult = BrowserActionOk & { armed?: boolean; note?: string };
+
 export async function browserArmFileChooser(
   baseUrl: string | undefined,
   opts: {
@@ -246,9 +249,9 @@ export async function browserArmFileChooser(
     timeoutMs?: number;
     profile?: string;
   },
-): Promise<BrowserActionOk> {
+): Promise<BrowserFileChooserResult> {
   const q = buildProfileQuery(opts.profile);
-  return await fetchBrowserJson<BrowserActionOk>(withBaseUrl(baseUrl, `/hooks/file-chooser${q}`), {
+  return await fetchBrowserJson<BrowserFileChooserResult>(withBaseUrl(baseUrl, `/hooks/file-chooser${q}`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -259,7 +262,8 @@ export async function browserArmFileChooser(
       targetId: opts.targetId,
       timeoutMs: opts.timeoutMs,
     }),
-    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+    // With a ref, the route waits up to timeoutMs for the click to open a chooser.
+    timeoutMs: (opts.timeoutMs ?? 0) + DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 
@@ -330,6 +334,7 @@ export async function browserScreenshotAction(
     fullPage?: boolean;
     ref?: string;
     element?: string;
+    frame?: string;
     type?: "png" | "jpeg";
     profile?: string;
   },
@@ -343,6 +348,7 @@ export async function browserScreenshotAction(
       fullPage: opts.fullPage,
       ref: opts.ref,
       element: opts.element,
+      frame: opts.frame,
       type: opts.type,
     }),
     timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,

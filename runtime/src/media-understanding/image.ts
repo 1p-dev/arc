@@ -100,27 +100,50 @@ export async function describeImagesWithModel(params: ImagesDescriptionRequest):
 
   const context = buildImageContext(prompt, params.images);
   const controller = new AbortController();
-  const timeout =
+  let timedOut = false;
+  const timeoutMs =
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) && params.timeoutMs > 0
-      ? setTimeout(() => controller.abort(), params.timeoutMs)
+      ? params.timeoutMs
       : undefined;
-  const message = await complete(
-    model,
-    context,
-    withStreamRoutingKind(
-      withStreamAuthProfileId(
-        {
-          apiKey,
-          maxTokens: resolveImageToolMaxTokens(model.maxTokens, params.maxTokens ?? 512), // secret-scan-ok: output token cap
-          signal: controller.signal,
-        },
-        profileId,
+  const timeout =
+    timeoutMs !== undefined
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+  const timeoutError = () => {
+    const seconds = timeoutMs !== undefined ? Math.max(1, Math.round(timeoutMs / 1000)) : 0;
+    return new Error(`Image model timed out after ${seconds}s (${model.provider}/${model.id}).`);
+  };
+  let message: Awaited<ReturnType<typeof complete>>;
+  try {
+    message = await complete(
+      model,
+      context,
+      withStreamRoutingKind(
+        withStreamAuthProfileId(
+          {
+            apiKey,
+            maxTokens: resolveImageToolMaxTokens(model.maxTokens, params.maxTokens ?? 512), // secret-scan-ok: output token cap
+            signal: controller.signal,
+          },
+          profileId,
+        ),
+        "image-description",
       ),
-      "image-description",
-    ),
-  ).finally(() => {
+    );
+  } catch (error) {
+    if (timedOut) {
+      throw timeoutError();
+    }
+    throw error;
+  } finally {
     clearTimeout(timeout);
-  });
+  }
+  if (timedOut && (message.stopReason === "aborted" || message.stopReason === "error")) {
+    throw timeoutError();
+  }
   const text = coerceImageAssistantText({
     message,
     provider: model.provider,

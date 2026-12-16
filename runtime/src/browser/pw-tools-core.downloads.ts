@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "playwright-core";
+import type { FileChooser, Page } from "playwright-core";
 import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 import { writeViaSiblingTempPath } from "./output-atomic.js";
 import { DEFAULT_UPLOAD_DIR, resolveStrictExistingPathsWithinRoot } from "./paths.js";
@@ -120,12 +120,32 @@ async function awaitDownloadPayload(params: {
   }
 }
 
+/**
+ * How an armed file chooser ended. Only `set` means the files reached the page.
+ * `no_chooser`: nothing opened a chooser before the timeout. `superseded`: a later
+ * arm took over. `refused`: the paths failed the use-time check. `failed`:
+ * Playwright could not set them.
+ */
+export type FileUploadOutcome =
+  | { status: "set" }
+  | { status: "no_chooser" }
+  | { status: "superseded" }
+  | { status: "refused"; error: string }
+  | { status: "failed"; error: string };
+
+export interface FileUploadArm {
+  /** Settles once the chooser was handled, or with why it never was. Never rejects. */
+  outcome: Promise<FileUploadOutcome>;
+  /** Stop a later chooser from taking these files (for a click that failed). */
+  cancel: () => void;
+}
+
 export async function armFileUploadViaPlaywright(opts: {
   cdpUrl: string;
   targetId?: string;
   paths?: string[];
   timeoutMs?: number;
-}): Promise<void> {
+}): Promise<FileUploadArm> {
   const page = await getPageForTargetId(opts);
   const state = ensurePageState(page);
   const timeout = Math.max(500, Math.min(120_000, opts.timeoutMs ?? 120_000));
@@ -133,50 +153,58 @@ export async function armFileUploadViaPlaywright(opts: {
   state.armIdUpload = bumpUploadArmId();
   const armId = state.armIdUpload;
 
-  void page
-    .waitForEvent("filechooser", { timeout })
-    .then(async (fileChooser) => {
-      if (state.armIdUpload !== armId) {
-        return;
-      }
-      if (!opts.paths?.length) {
-        // Playwright removed `FileChooser.cancel()`; best-effort close the chooser instead.
-        try {
-          await page.keyboard.press("Escape");
-        } catch {
-          // Best-effort.
-        }
-        return;
-      }
-      const uploadPathsResult = await resolveStrictExistingPathsWithinRoot({
-        rootDir: DEFAULT_UPLOAD_DIR,
-        requestedPaths: opts.paths,
-        scopeLabel: `uploads directory (${DEFAULT_UPLOAD_DIR})`,
-      });
-      if (!uploadPathsResult.ok) {
-        try {
-          await page.keyboard.press("Escape");
-        } catch {
-          // Best-effort.
-        }
-        return;
-      }
-      await fileChooser.setFiles(uploadPathsResult.paths);
-      try {
-        const input = typeof fileChooser.element === "function" ? await Promise.resolve(fileChooser.element()) : null;
-        if (input) {
-          await input.evaluate((el) => {
-            el.dispatchEvent(new Event("input", { bubbles: true }));
-            el.dispatchEvent(new Event("change", { bubbles: true }));
-          });
-        }
-      } catch {
-        // Best-effort for sites that don't react to setFiles alone.
-      }
-    })
-    .catch(() => {
-      // Ignore timeouts; the chooser may never appear.
+  const escape = async () => {
+    // Playwright removed `FileChooser.cancel()`; best-effort close the chooser instead.
+    try {
+      await page.keyboard.press("Escape");
+    } catch {
+      // Best-effort.
+    }
+  };
+
+  const handleChooser = async (fileChooser: FileChooser): Promise<FileUploadOutcome> => {
+    if (state.armIdUpload !== armId) {
+      return { status: "superseded" };
+    }
+    if (!opts.paths?.length) {
+      await escape();
+      return { status: "refused", error: "paths are required" };
+    }
+    const uploadPathsResult = await resolveStrictExistingPathsWithinRoot({
+      rootDir: DEFAULT_UPLOAD_DIR,
+      requestedPaths: opts.paths,
+      scopeLabel: `uploads directory (${DEFAULT_UPLOAD_DIR})`,
     });
+    if (!uploadPathsResult.ok) {
+      await escape();
+      return { status: "refused", error: uploadPathsResult.error };
+    }
+    // setFiles sets the input's files and fires its `input` and `change` itself, as
+    // setInputFiles does; firing them again made a page that keeps `value` add the
+    // files twice.
+    await fileChooser.setFiles(uploadPathsResult.paths);
+    return { status: "set" };
+  };
+
+  const outcome = page.waitForEvent("filechooser", { timeout }).then(
+    (fileChooser) =>
+      handleChooser(fileChooser).catch(
+        (err: unknown): FileUploadOutcome => ({
+          status: "failed",
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      ),
+    (): FileUploadOutcome => ({ status: "no_chooser" }),
+  );
+
+  return {
+    outcome,
+    cancel: () => {
+      if (state.armIdUpload === armId) {
+        state.armIdUpload = bumpUploadArmId();
+      }
+    },
+  };
 }
 
 export async function armDialogViaPlaywright(opts: {

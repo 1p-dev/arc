@@ -8571,6 +8571,42 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             exclusiveMinimum: 0,
             maximum: 9007199254740991,
           },
+          ingressRateLimit: {
+            type: "object",
+            properties: {
+              maxRequests: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+              },
+              windowMs: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+              },
+              maxInFlightPerIp: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+              },
+              maxInFlightPerEndpoint: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+              },
+              maxInFlightGlobal: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+              },
+              bodyReadTimeoutMs: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+              },
+            },
+            additionalProperties: false,
+          },
           presets: {
             type: "array",
             items: {

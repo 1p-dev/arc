@@ -85,11 +85,10 @@ const log = createSubsystemLogger("vault");
  * extension-private source path, and it reads prose as well as imports.)
  *
  * So the exemption is not a soft edge on a security control, it is the census:
- * expiry stays "a bounded recovery path"
- * (engram/concepts/projects/vault-secure-exec-runtime.md:24) for the shape that
- * is re-minted automatically, and the shapes a caller pins are reported instead
- * of revoked. `flowdown/credential-identity.ts:148` documents the sealed form as
- * the supported long-tail-service credential.
+ * expiry stays "a bounded recovery path" (`docs/technical/subsystems/vault.md`)
+ * for the shape that is re-minted automatically, and the shapes a caller pins
+ * are reported instead of revoked. `flowdown/credential-identity.ts:148`
+ * documents the sealed form as the supported long-tail-service credential.
  */
 function isExpiringUseBindingPolicy(policy: VaultUsePolicy): boolean {
   return policy.protocol === "command";

@@ -166,3 +166,75 @@ export const ChatEventSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+export const ChatQueueListParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const ChatQueueEnqueueParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    idempotencyKey: NonEmptyString,
+    kind: Type.Union([Type.Literal("message"), Type.Literal("session-settings")]),
+    text: Type.Optional(Type.String()),
+    displayText: Type.Optional(Type.String()),
+    attachments: Type.Optional(Type.Array(Type.Unknown())),
+    extraSystemPrompt: Type.Optional(Type.String()),
+    sessionOverrides: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    uiResponse: Type.Optional(UiResponseSchema),
+    patch: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    unsetFields: Type.Optional(Type.Array(NonEmptyString)),
+    steer: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+export const ChatQueueEditParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    idempotencyKey: NonEmptyString,
+    text: Type.String(),
+    displayText: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+export const ChatQueueRemoveParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    idempotencyKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const ChatQueueClearParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const ChatQueuePauseParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const ChatQueueResumeParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const ChatQueueReorderParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    orderedIds: Type.Array(NonEmptyString),
+  },
+  { additionalProperties: false },
+);

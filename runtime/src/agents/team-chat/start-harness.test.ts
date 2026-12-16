@@ -56,7 +56,12 @@ const HARNESS_KEY = "agent:claude:acp:0001";
 /** A manager leading team-ui, with its harness start's effects recorded. */
 function setup(overrides: Partial<StartHarnessDeps> = {}) {
   const rows: Record<string, ArcTeamFields> = {
-    [MANAGER]: { role: "manager", arcTeam: "team-arc", arcTeamsLed: ["team-ui"], spawnedBy: "agent:main:main" },
+    [MANAGER]: {
+      role: "manager",
+      arcTeam: "team-arc",
+      arcTeamsLed: ["team-ui"],
+      spawnedBy: "agent:main:main",
+    },
   };
   const written: Array<Record<string, unknown>> = [];
   const spawned: Array<{ params: SpawnAcpParams; ctx: SpawnAcpContext }> = [];
@@ -283,20 +288,28 @@ describe("teammate start of a harness agent: keys", () => {
   it("starts nothing when a key is not granted to the harness", async () => {
     const { deps, spawned } = setup({
       harnessKeys: {
-        resolve: async () => ({ ok: false as const, error: "item-1 is not granted. Nothing was started." }),
+        resolve: async () => ({
+          ok: false as const,
+          error: "item-1 is not granted. Nothing was started.",
+        }),
         write: async () => true,
       },
     });
 
     const answer = await startHarnessTeammate({ ...START, keys: ["vault:{item-1}"] }, TURN, deps);
 
-    expect(answer).toMatchObject({ status: "error", error: "item-1 is not granted. Nothing was started." });
+    expect(answer).toMatchObject({
+      status: "error",
+      error: "item-1 is not granted. Nothing was started.",
+    });
     expect(spawned).toEqual([]);
   });
 
   it("writes no record, and reports no keys, for a start without any", async () => {
     const write = vi.fn(async () => true);
-    const { deps } = setup({ harnessKeys: { resolve: async () => ({ ok: true as const, keys: [] }), write } });
+    const { deps } = setup({
+      harnessKeys: { resolve: async () => ({ ok: true as const, keys: [] }), write },
+    });
 
     const answer = await startHarnessTeammate(START, TURN, deps);
 
@@ -306,7 +319,10 @@ describe("teammate start of a harness agent: keys", () => {
 
   it("unwinds the start when the keys cannot be recorded", async () => {
     const { deps } = setup({
-      harnessKeys: { resolve: async () => ({ ok: true as const, keys: [KEY] }), write: async () => false },
+      harnessKeys: {
+        resolve: async () => ({ ok: true as const, keys: [KEY] }),
+        write: async () => false,
+      },
       spawn: vi.fn(async (_params, ctx) => {
         await ctx.afterCreate?.(HARNESS_KEY);
         return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "r" };
@@ -367,17 +383,24 @@ describe("teammate start of a harness agent", () => {
   // A harness runs on this machine with full access to its folder.
   it("starts nothing for a turn from outside the installation, or a session that may not spawn one", async () => {
     const outside = setup({ drives: () => false });
-    expect(await startHarnessTeammate(START, TURN, outside.deps)).toMatchObject({ status: "forbidden" });
+    expect(await startHarnessTeammate(START, TURN, outside.deps)).toMatchObject({
+      status: "forbidden",
+    });
     expect(outside.deps.spawn).not.toHaveBeenCalled();
 
     const mayNot = setup({ mayStartHarness: async () => false });
-    expect(await startHarnessTeammate(START, TURN, mayNot.deps)).toMatchObject({ status: "forbidden" });
+    expect(await startHarnessTeammate(START, TURN, mayNot.deps)).toMatchObject({
+      status: "forbidden",
+    });
     expect(mayNot.deps.spawn).not.toHaveBeenCalled();
   });
 
   it("passes a spawn's refusal back, and records no team place for it", async () => {
     const { deps } = setup({
-      spawn: vi.fn(async () => ({ status: "forbidden" as const, error: "ACP is disabled by policy." })),
+      spawn: vi.fn(async () => ({
+        status: "forbidden" as const,
+        error: "ACP is disabled by policy.",
+      })),
     });
     expect(await startHarnessTeammate(START, TURN, deps)).toEqual({
       status: "forbidden",
@@ -391,7 +414,11 @@ describe("teammate start of a harness agent", () => {
     const refusal =
       "robin may change only its folder, and Claude Code has no sandbox on Sam's server that could hold it to its folder, so it was not started there.";
     const { deps } = setup({
-      spawn: vi.fn(async () => ({ status: "error" as const, error: refusal, childSessionKey: "agent:robin:acp:gone" })),
+      spawn: vi.fn(async () => ({
+        status: "error" as const,
+        error: refusal,
+        childSessionKey: "agent:robin:acp:gone",
+      })),
     });
     const answer = await startHarnessTeammate(START, TURN, deps);
     expect(answer).toEqual({ status: "error", error: refusal });
@@ -434,7 +461,11 @@ describe("a harness start on the teammate chain (security review of lane J, M2)"
       { ...TURN, teamChatChain: { id: "c1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS } },
       deps,
     );
-    expect(answer).toMatchObject({ status: "error", code: "team_chat_causal_hop_limit", hopsRemaining: 0 });
+    expect(answer).toMatchObject({
+      status: "error",
+      code: "team_chat_causal_hop_limit",
+      hopsRemaining: 0,
+    });
     expect(spawned).toHaveLength(0);
   });
 
@@ -499,7 +530,9 @@ describe("the model and effort a harness is started on", () => {
 
     gate.grant = true;
     const granted = setup();
-    expect(await startHarnessTeammate(START, TURN, granted.deps)).toMatchObject({ status: "accepted" });
+    expect(await startHarnessTeammate(START, TURN, granted.deps)).toMatchObject({
+      status: "accepted",
+    });
     // One yes is one start.
     const again = setup();
     expect((await startHarnessTeammate(START, TURN, again.deps)).error).toContain("models(action=ask_pin");
@@ -510,17 +543,31 @@ describe("the model and effort a harness is started on", () => {
   // agent set had its yes spent once, at setting, and needs a fresh one for each start.
   it("starts on a kept-out default the operator set without a fresh yes, and asks one for a default an agent set", async () => {
     gate.routable = false;
-    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "operator" });
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("claude", "claude"),
+      model: OPUS,
+      modelSetBy: "operator",
+    });
     const byOperator = setup();
-    expect(await startHarnessTeammate(START, TURN, byOperator.deps)).toMatchObject({ status: "accepted" });
+    expect(await startHarnessTeammate(START, TURN, byOperator.deps)).toMatchObject({
+      status: "accepted",
+    });
 
-    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "agent" });
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("claude", "claude"),
+      model: OPUS,
+      modelSetBy: "agent",
+    });
     const byAgent = setup();
     expect((await startHarnessTeammate(START, TURN, byAgent.deps)).error).toContain("models(action=ask_pin");
     expect(byAgent.deps.spawn).not.toHaveBeenCalled();
     // A model the start names is asked about whoever set the default.
     const named = setup();
-    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), model: OPUS, modelSetBy: "operator" });
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("claude", "claude"),
+      model: OPUS,
+      modelSetBy: "operator",
+    });
     expect((await startHarnessTeammate({ ...START, model: OTHER }, TURN, named.deps)).error).toContain(
       "models(action=ask_pin",
     );
@@ -554,7 +601,9 @@ describe("the model and effort a harness is started on", () => {
   });
 
   it("starts on the agent's default effort where its model takes it, and on the harness's own where it does not", async () => {
-    const { deps, spawned } = setup({ models: vi.fn(async () => ({ ...MODELS, agentDefaultEffort: "high" })) });
+    const { deps, spawned } = setup({
+      models: vi.fn(async () => ({ ...MODELS, agentDefaultEffort: "high" })),
+    });
     await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), effort: "high" });
     await startHarnessTeammate(START, TURN, deps);
     expect(spawned[0]?.params.effort).toBe("high");
@@ -569,7 +618,12 @@ describe("the model and effort a harness is started on", () => {
 // Plan `harness-agents`, decision 2: a harness agent is started by naming it,
 // its harness configured on the agent; every gate of a harness start holds.
 describe("teammate start naming a harness agent", () => {
-  const AGENT_START = { action: "start", agentId: "robin", title: "Parser rewrite", message: "Do the parser." };
+  const AGENT_START = {
+    action: "start",
+    agentId: "robin",
+    title: "Parser rewrite",
+    message: "Do the parser.",
+  };
 
   it("starts the agent by its id, on its own harness, in its home or a folder inside it", async () => {
     const { deps, spawned } = setup();
@@ -586,7 +640,10 @@ describe("teammate start naming a harness agent", () => {
   it("answers with its home and the folder it started in, both absolute", async () => {
     const { deps } = setup();
     const home = playerOneWorkspaceDir("robin");
-    expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({ home, folder: home });
+    expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({
+      home,
+      folder: home,
+    });
     expect(await startHarnessTeammate({ ...AGENT_START, folder: "repos/site" }, TURN, deps)).toMatchObject({
       home,
       folder: path.join(home, "repos/site"),
@@ -624,13 +681,17 @@ describe("teammate start naming a harness agent", () => {
   // Hostile: a turn that a contact, a hook, a job or another instance started.
   it("starts nothing from a turn that is not from inside this installation", async () => {
     const { deps, spawned } = setup({ drives: () => false });
-    expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({ status: "forbidden" });
+    expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({
+      status: "forbidden",
+    });
     expect(spawned).toEqual([]);
   });
 
   it("starts nothing for a session whose tools do not include coding harnesses", async () => {
     const { deps, spawned } = setup({ mayStartHarness: async () => false });
-    expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({ status: "forbidden" });
+    expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({
+      status: "forbidden",
+    });
     expect(spawned).toEqual([]);
   });
 
@@ -720,7 +781,9 @@ describe("teammate start of a harness agent: project", () => {
   });
 
   it("files the harness chat under the project it names, and keeps the starter as its lead", async () => {
-    const { deps, spawned } = setup({ startProject: projectDeps({ [TESTING]: ["main", "claude"] }) });
+    const { deps, spawned } = setup({
+      startProject: projectDeps({ [TESTING]: ["main", "claude"] }),
+    });
 
     const answer = await startHarnessTeammate(
       { ...START, project: "Harness Testing" },
@@ -843,7 +906,12 @@ describe("teammate start of a harness agent: pairWith (T-7425d2168ca9)", () => {
             key === AUTHOR
               ? {
                   canonicalKey: AUTHOR,
-                  entry: { sessionId: "s-author", updatedAt: 1, spawnedBy: MANAGER, label: "author-pr-1" },
+                  entry: {
+                    sessionId: "s-author",
+                    updatedAt: 1,
+                    spawnedBy: MANAGER,
+                    label: "author-pr-1",
+                  },
                 }
               : { canonicalKey: key, entry: undefined },
           isAncestor: (ancestor, target) => ancestor === MANAGER && target === AUTHOR,
@@ -858,7 +926,11 @@ describe("teammate start of a harness agent: pairWith (T-7425d2168ca9)", () => {
     });
 
     const answer = await startHarnessTeammate({ ...START, pairWith: "author-pr-1" }, TURN, deps);
-    expect(answer).toMatchObject({ status: "accepted", sessionKey: HARNESS_KEY, pairedWith: AUTHOR });
+    expect(answer).toMatchObject({
+      status: "accepted",
+      sessionKey: HARNESS_KEY,
+      pairedWith: AUTHOR,
+    });
     expect(spawned).toHaveLength(1);
     expect(pairsWritten).toEqual([{ sessionKey: HARNESS_KEY, partnerSessionKey: AUTHOR, pairedBy: MANAGER }]);
   });
@@ -882,5 +954,130 @@ describe("teammate start of a harness agent: pairWith (T-7425d2168ca9)", () => {
     const answer = await startHarnessTeammate({ ...START, pairWith: "agent:arc-coder:acp:other" }, TURN, deps);
     expect(answer).toMatchObject({ status: "forbidden" });
     expect(spawned).toHaveLength(0);
+  });
+});
+
+// T-1214: stale cached own-sign-in model list after an account switch or transient partial list lets a known base
+// model defer to the spawn's live session check, while still refusing effort-suffixed spellings, bad efforts, and
+// models outside an operator's explicit harness.models allowlist.
+describe("teammate start of an Antigravity own-sign-in harness with stale cached models (T-1214)", () => {
+  const AGY_START = {
+    action: "start",
+    agentId: "agy-local",
+    title: "Opus review",
+    message: "Review the PR.",
+  };
+
+  const STALE_GEMINI_ONLY = {
+    agentId: "agy-local",
+    harness: "antigravity",
+    models: ["antigravity/gemini-4-neon", "antigravity/gemini-4-carbon"],
+    source: "harness" as const,
+    efforts: {
+      "antigravity/gemini-4-neon": ["low", "medium", "high", "xhigh"],
+      "antigravity/gemini-4-carbon": ["low", "medium", "high"],
+    },
+    effortLevels: ["low", "medium", "high", "xhigh"],
+  };
+
+  const ALLOW_AGENT_USE = {
+    readFacts: async () => ({
+      kind: "fixed" as const,
+      accountWords: "Google Antigravity account",
+      computer: "runner-host",
+      allowed: true,
+    }),
+  };
+
+  it("defers a known base model absent from the stale cache to spawn, while refusing effort-suffixed names and invalid efforts", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("agy-local", "antigravity"),
+      machine: "runner-host",
+    });
+    const { deps, spawned } = setup({
+      models: vi.fn(async () => STALE_GEMINI_ONLY),
+      agentUse: ALLOW_AGENT_USE,
+    });
+
+    // Known base model + valid effort defers to spawn (where verifyOwnSignInPinnedModel checks live).
+    const ok = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5", effort: "high" },
+      TURN,
+      deps,
+    );
+    expect(ok).toMatchObject({
+      status: "accepted",
+      model: "antigravity/claude-opus-5-5",
+      effort: "high",
+    });
+    expect(spawned).toHaveLength(1);
+
+    // Effort-suffixed model name stays refused immediately (4 Dec rule).
+    const suffixed = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5-high" },
+      TURN,
+      deps,
+    );
+    expect(suffixed).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("is not one of the models"),
+    });
+    expect(spawned).toHaveLength(1);
+
+    // Invalid effort for claude-opus-5-5 (xhigh) stays refused immediately.
+    const badEffort = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5", effort: "xhigh" },
+      TURN,
+      deps,
+    );
+    expect(badEffort).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("not one of the levels"),
+    });
+    expect(spawned).toHaveLength(1);
+
+    // Narrowed agent (source: "agent") whose operator allowlist excludes claude-opus-5-5 is refused immediately.
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("agy-local", "antigravity"),
+      machine: "runner-host",
+      models: ["antigravity/gemini-4-neon", "antigravity/gemini-4-carbon"],
+    });
+    const narrowedOut = setup({
+      models: vi.fn(async () => ({ ...STALE_GEMINI_ONLY, source: "agent" as const })),
+      agentUse: ALLOW_AGENT_USE,
+    });
+    const blocked = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5", effort: "high" },
+      TURN,
+      narrowedOut.deps,
+    );
+    expect(blocked).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("is not one of the models"),
+    });
+    expect(narrowedOut.spawned).toHaveLength(0);
+
+    // Narrowed agent (source: "agent") whose operator allowlist INCLUDES claude-opus-5-5 defers to spawn's live check
+    // when the stale cache omitted it (F2: sign-in switch / transient partial list still works without a restart).
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("agy-local", "antigravity"),
+      machine: "runner-host",
+      models: ["antigravity/gemini-4-neon", "antigravity/claude-opus-5-5"],
+    });
+    const narrowedIn = setup({
+      models: vi.fn(async () => ({ ...STALE_GEMINI_ONLY, source: "agent" as const })),
+      agentUse: ALLOW_AGENT_USE,
+    });
+    const allowed = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5", effort: "high" },
+      TURN,
+      narrowedIn.deps,
+    );
+    expect(allowed).toMatchObject({
+      status: "accepted",
+      model: "antigravity/claude-opus-5-5",
+      effort: "high",
+    });
+    expect(narrowedIn.spawned).toHaveLength(1);
   });
 });

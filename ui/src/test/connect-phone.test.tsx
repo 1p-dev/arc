@@ -91,7 +91,7 @@ describe("Sign in a phone", () => {
     state.createDeviceCode.mockResolvedValue({ code: "the-code" });
     state.deviceCodeStatus
       .mockResolvedValueOnce({ state: "waiting" })
-      .mockResolvedValue({ state: "claimed", deviceName: "contributor's iPhone", platform: "ios", confirmationCode: "042917" });
+      .mockResolvedValue({ state: "claimed", deviceName: "Alex's iPhone", platform: "ios", confirmationCode: "042917" });
     state.decideDeviceCode.mockResolvedValue(undefined);
 
     render(
@@ -105,7 +105,7 @@ describe("Sign in a phone", () => {
     expect(state.createDeviceCode.mock.calls[0][0]).toMatchObject({ platform: "ios", approveAfterClaim: true });
 
     const question = await screen.findByRole("alert", {}, { timeout: 5000 });
-    expect(question.textContent).toContain("contributor's iPhone (iPhone or iPad)");
+    expect(question.textContent).toContain("Alex's iPhone (iPhone or iPad)");
     // The digits the phone shows, for the person to compare before approving.
     expect(question.textContent).toContain("042917");
     state.deviceCodeStatus.mockResolvedValueOnce({ state: "approved" }).mockResolvedValue({ state: "gone" });

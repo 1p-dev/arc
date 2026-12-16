@@ -179,6 +179,12 @@ export type SessionAcpMeta = {
   /** The next turn leads with the hand-over: it has not reached the harness yet, or it changed since it did. */
   handOverPending?: true;
   /**
+   * The stored model (`runtimeOptions.model`) was explicitly pinned for this session (via start `model`, `/model`, or
+   * `sessions.patch`), rather than seeded from the agent's default (`harness.model`). Own-sign-in harnesses verify
+   * explicitly pinned models against the signed-in account's live list and refuse if unservable instead of falling back.
+   */
+  modelPinned?: true;
+  /**
    * The stored effort (`runtimeOptions.backendExtras.thought_level`) was seeded from the agent's default
    * (`harness.effort`), not picked explicitly for this session, so a `[level]` on the landed routing-profile chain
    * entry beats it while an explicit user pick beats both (`manager.runtime-controls.ts`). Absent for an explicit pick.

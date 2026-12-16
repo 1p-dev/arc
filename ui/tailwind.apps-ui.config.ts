@@ -9,7 +9,9 @@ import base from "./tailwind.config";
 export default {
   ...base,
   content: [
-    "./src/apps-ui/**/*.{ts,tsx}",
+    "./src/apps-ui/org-chart-entry.tsx",
+    "./src/apps-ui/question-readers.ts",
+    "./src/apps-ui/use-mobile.ts",
     "./src/components/org-chart/**/*.{ts,tsx}",
     "./src/components/PanViewport.tsx",
     "./src/components/PanZoomControls.tsx",

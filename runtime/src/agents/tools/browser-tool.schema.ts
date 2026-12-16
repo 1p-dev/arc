@@ -211,9 +211,21 @@ export const BrowserToolSchema = Type.Object({
   interactive: Type.Optional(Type.Boolean()),
   compact: Type.Optional(Type.Boolean()),
   depth: Type.Optional(Type.Number()),
-  selector: Type.Optional(Type.String()),
-  frame: Type.Optional(Type.String()),
-  labels: Type.Optional(Type.Boolean()),
+  selector: Type.Optional(
+    Type.String({
+      description:
+        "CSS selector. With snapshot: scopes the snapshot to it. With screenshot: the element to shoot (as element; not with ref).",
+    }),
+  ),
+  frame: Type.Optional(
+    Type.String({
+      description:
+        "CSS selector of an iframe. With snapshot (read included): scopes it to that frame. With screenshot: the frame to find element or selector in; a ref already belongs to its snapshot's frame.",
+    }),
+  ),
+  labels: Type.Optional(
+    Type.Boolean({ description: "snapshot only: adds a screenshot with each ref labelled on the page." }),
+  ),
   fullPage: Type.Optional(Type.Boolean()),
   ref: Type.Optional(
     Type.String({

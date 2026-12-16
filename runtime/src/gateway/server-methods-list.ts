@@ -50,6 +50,8 @@ const BASE_METHODS = [
   "workspace.files.move",
   "workspace.files.rename",
   "workspace.files.search",
+  "workspace.files.signUrl",
+  "workspace.files.signUrlAll",
   "workspace.files.upload",
   "workspace.get",
   "workspace.getDefault",
@@ -316,6 +318,7 @@ export const GATEWAY_EVENTS = [
   "connect.challenge",
   "agent",
   "chat",
+  "chat.queue",
   "session.message",
   // Who is in a chat changed; to that chat's own subscribers, the key only.
   "session.participants.changed",

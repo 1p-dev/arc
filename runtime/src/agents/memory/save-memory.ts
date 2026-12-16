@@ -518,8 +518,7 @@ function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceRes
  */
 function saveLine(row: MemorySystemRow, target: MemoryWorkspaceTarget): string {
   const args = {
-    workspaceId: target.workspaceId,
-    ...(target.basePath ? { basePath: target.basePath } : {}),
+    memorySpace: row.slug,
     path: target.pathTemplate,
   };
   const write = `a dated note with workspace_write_file(${JSON.stringify(args)})`;

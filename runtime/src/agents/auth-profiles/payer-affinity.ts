@@ -77,6 +77,8 @@ export function resolvePayerAffinityProfiles(params: {
   provider: string;
   modelId?: string;
   includeSameConnectionSiblings?: boolean;
+  /** Optional active pool id: on pooled installs, sibling expansion stays strictly inside this pool (or Default when omitted). */
+  poolId?: string;
   now?: number;
 }): string[] {
   const pinned = params.profileId.trim();
@@ -97,11 +99,28 @@ export function resolvePayerAffinityProfiles(params: {
   if (curatedProviderAccount(targetProvider)?.noAccountRotation === true) {
     return [pinned];
   }
+  let poolMembers: ReadonlySet<string> | undefined;
+  if (isPoolListFenced(params.poolId)) {
+    const targetPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+    let accountOrder: readonly string[] | undefined;
+    try {
+      accountOrder = readAccountPool(targetPoolId)?.accountOrder;
+    } catch {
+      // Unreadable pool fails closed below (no sibling expansion; order.ts intersection yields empty).
+    }
+    if (!accountOrder?.includes(pinned)) {
+      return [pinned];
+    }
+    poolMembers = new Set(accountOrder);
+  }
   const out: string[] = [pinned];
   const seen = new Set<string>([pinned]);
   const now = params.now ?? Date.now();
   for (const [id, candidate] of Object.entries(params.store.profiles)) {
     if (seen.has(id) || !isVirtualAccountCredential(candidate)) {
+      continue;
+    }
+    if (poolMembers && !poolMembers.has(id)) {
       continue;
     }
     if (candidate.via.connectionProfileId !== targetConn) {
@@ -124,7 +143,8 @@ export function resolvePayerAffinityProfiles(params: {
 
 /**
  * Expand and deduplicate a list of pinned profile IDs while preserving order and
- * strictly bounding any sibling expansion to each virtual account's own router connection.
+ * strictly bounding any sibling expansion to each virtual account's own router connection
+ * and (on pooled installs) the active pool.
  */
 export function resolvePayerAffinityProfilesForSet(params: {
   store: AuthProfileStore | null | undefined;
@@ -132,6 +152,8 @@ export function resolvePayerAffinityProfilesForSet(params: {
   provider: string;
   modelId?: string;
   includeSameConnectionSiblings?: boolean;
+  /** Optional active pool id: on pooled installs, sibling expansion stays strictly inside this pool (or Default when omitted). */
+  poolId?: string;
 }): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -156,6 +178,7 @@ export function resolvePayerAffinityProfilesForSet(params: {
       provider: params.provider,
       modelId: params.modelId,
       includeSameConnectionSiblings: true,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
     });
     for (const sibling of siblings) {
       if (!seen.has(sibling)) {
@@ -177,14 +200,15 @@ export function resolvePayerAffinityProfilesForSet(params: {
  *   every named pool, and Default Pool once created):
  *     - If `pinned` belongs to that pool, return the pool's own accounts, the
  *       pin first, less router copies the router switched off
- *       (`disabled_upstream`). The order then applies the rest of the fence
- *       (`routableFor: "chat"` + `named: [pinned]`): healthy routable siblings
- *       in the same pool (direct or `:via:`) can take over at a limit, while
- *       accounts outside the pool, `only-when-picked`, or switched-off remain
- *       excluded.
+ *       (`disabled_upstream`). The order then intersects `allowedProfiles` with
+ *       the pool's list and applies `routableFor: "chat"` + `named: [pinned]`:
+ *       healthy routable siblings in the same pool (direct or `:via:`) can take
+ *       over at a limit, while accounts outside the pool, `only-when-picked`, or
+ *       switched-off remain excluded.
  *     - If the pool is missing/unreadable or `pinned` is outside the pool,
- *       return `[pinned]` so the intersection with the pool fails closed.
- * - On pool-less installs (`!isPoolListFenced(poolId)`), preserve the existing
+ *       return `[pinned]` so `order.ts`'s strict pool intersection fails closed
+ *       for both named pools and Default Pool.
+ * - On pool-less installs (`!isPoolListFenced(poolId)`), preserve the pre-pool
  *   payer-affinity behaviour (`resolvePayerAffinityProfiles`).
  */
 export function resolvePinnedTurnAllowedProfiles(params: {

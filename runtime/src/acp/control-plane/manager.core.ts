@@ -885,13 +885,19 @@ export class AcpSessionManager {
         identity: initializedIdentity,
         mode: input.mode,
         ...(Object.keys(effectiveRuntimeOptions).length > 0 ? { runtimeOptions: effectiveRuntimeOptions } : {}),
+        ...(input.pinModel && effectiveRuntimeOptions.model ? { modelPinned: true as const } : {}),
         ...(input.effort && input.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
         cwd: effectiveCwd,
         state: "idle",
         lastActivityAt: Date.now(),
         // A harness agent's hand-over carries the host rules and the session's brief itself.
         ...(start.handOver
-          ? handOverOnOpen({ start, delivered, resumed: Boolean(input.resumeSessionId?.trim()), previous: undefined })
+          ? handOverOnOpen({
+              start,
+              delivered,
+              resumed: Boolean(input.resumeSessionId?.trim()),
+              previous: undefined,
+            })
           : operatorPromptOnInit({
               resumed: Boolean(input.resumeSessionId?.trim()),
               packages: getOperatorExtensions().packages,
@@ -1185,6 +1191,7 @@ export class AcpSessionManager {
         sessionKey,
         options: nextOptions,
         clearEffortDefault: validatedPatch.backendExtras !== undefined,
+        ...(validatedPatch.model ? { pinModel: true } : {}),
       });
       return nextOptions;
     });
@@ -1418,7 +1425,13 @@ export class AcpSessionManager {
         // A harness agent's hand-over that has not reached it, or changed since, leads the turn; it carries the
         // host rules and the session's brief itself, so the older first-prompt brief is for other sessions only.
         const handOver = handOverPending
-          ? (await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: resolveAcpSessionCwd(meta) })).handOver
+          ? (
+              await this.harnessSessionStart({
+                cfg: input.cfg,
+                sessionKey,
+                cwd: resolveAcpSessionCwd(meta),
+              })
+            ).handOver
           : undefined;
         handOverDelivered = handOver?.hash;
         if (handOver) {
@@ -1871,7 +1884,10 @@ export class AcpSessionManager {
     row: Record<string, unknown>;
     doNotCutToolCalls?: boolean;
   }): Promise<AcpSteerOutcome> {
-    const sessionKey = canonicalizeAcpSessionKey({ cfg: params.cfg, sessionKey: params.sessionKey });
+    const sessionKey = canonicalizeAcpSessionKey({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+    });
     const activeTurn = sessionKey ? this.activeTurnBySession.get(normalizeActorKey(sessionKey)) : undefined;
     if (!sessionKey || !activeTurn || activeTurn.abortController.signal.aborted) {
       return "no-turn";
@@ -2191,7 +2207,11 @@ export class AcpSessionManager {
     const previousIdentity = resolveSessionIdentityFromMeta(previousMeta);
     const persistedResumeSessionId =
       mode === "persistent" ? resolveRuntimeResumeSessionId(previousIdentity) : undefined;
-    const start = await this.harnessSessionStart({ cfg: params.cfg, sessionKey: params.sessionKey, cwd });
+    const start = await this.harnessSessionStart({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      cwd,
+    });
     const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
     const ensureSession = async (resumeSessionId?: string) =>
       await withAcpRuntimeErrorBoundary({
@@ -2261,6 +2281,7 @@ export class AcpSessionManager {
       ...(nextIdentity ? { identity: nextIdentity } : {}),
       mode: params.meta.mode,
       ...(Object.keys(nextRuntimeOptions).length > 0 ? { runtimeOptions: nextRuntimeOptions } : {}),
+      ...(previousMeta.modelPinned && nextRuntimeOptions.model ? { modelPinned: true as const } : {}),
       ...(previousMeta.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
       state: previousMeta.state,
@@ -2310,7 +2331,11 @@ export class AcpSessionManager {
       resumed,
     });
     if (start.handOver && delivered && !resumed) {
-      this.logHarnessHandOver({ sessionKey: params.sessionKey, via: "systemPrompt", handOver: start.handOver });
+      this.logHarnessHandOver({
+        sessionKey: params.sessionKey,
+        via: "systemPrompt",
+        handOver: start.handOver,
+      });
     }
     return {
       runtime,
@@ -2376,6 +2401,7 @@ export class AcpSessionManager {
     options: AcpSessionRuntimeOptions;
     clearEffortDefault?: boolean;
     modelPin?: AcpSessionModelPin;
+    pinModel?: boolean;
   }): Promise<void> {
     const normalized = normalizeRuntimeOptions(params.options);
     const hasOptions = Object.keys(normalized).length > 0;
@@ -2398,6 +2424,9 @@ export class AcpSessionManager {
           ...(base.identity ? { identity: base.identity } : {}),
           mode: base.mode,
           runtimeOptions: hasOptions ? normalized : undefined,
+          ...(normalized.model && (params.modelPin || params.pinModel || base.modelPinned)
+            ? { modelPinned: true as const }
+            : {}),
           ...(!params.clearEffortDefault &&
           base.effortFromAgentDefault &&
           normalized.backendExtras?.[HARNESS_EFFORT_CATEGORY]
@@ -2538,7 +2567,11 @@ export class AcpSessionManager {
       offeredEfforts: async () =>
         await (
           await import("./harness-efforts.runtime.js")
-        ).harnessTurnEffortLevels({ cfg: params.cfg, sessionKey: params.sessionKey, meta: params.meta }),
+        ).harnessTurnEffortLevels({
+          cfg: params.cfg,
+          sessionKey: params.sessionKey,
+          meta: params.meta,
+        }),
     });
   }
 
@@ -2601,6 +2634,7 @@ export class AcpSessionManager {
           ...(base.identity ? { identity: base.identity } : {}),
           mode: base.mode,
           ...(base.runtimeOptions ? { runtimeOptions: base.runtimeOptions } : {}),
+          ...(base.modelPinned && base.runtimeOptions?.model ? { modelPinned: true as const } : {}),
           ...(base.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
           ...(base.cwd ? { cwd: base.cwd } : {}),
           state: params.state,
@@ -2819,6 +2853,7 @@ export class AcpSessionManager {
         ...params,
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
         ...(agent?.machine ? { machine: agent.machine } : {}),
+        ...(agent?.signInHome ? { signInHome: agent.signInHome } : {}),
         deps: this.deps.harnessEndpoint,
       });
     } catch (error) {

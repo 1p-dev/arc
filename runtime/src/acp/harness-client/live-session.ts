@@ -301,9 +301,25 @@ export class HarnessLiveSession {
     return this.opened !== undefined || this.sessionId !== "";
   }
 
+  /** Whether a prompt has been sent to this session (so it must be resumed, never replaced fresh). */
+  get wasPrompted(): boolean {
+    return this.prompted;
+  }
+
   /** A turn is about to prompt it: from now on it is resumed, never opened fresh. */
   markPrompted(): void {
     this.prompted = true;
+  }
+
+  /**
+   * Reopens an unprompted session on a fresh adapter connection so a transient partial model list from `session/new`
+   * is re-fetched. Does nothing once a prompt has been sent to the session.
+   */
+  async reopenFresh(why: string): Promise<void> {
+    if (this.prompted) {
+      return;
+    }
+    await this.reopen(why);
   }
 
   /** Its adapter no longer holds it (a prompt answered `Resource not found`): `reopenGone` opens it again. */
