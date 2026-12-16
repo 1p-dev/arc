@@ -72,6 +72,8 @@ export type AccountPoolChooserProps = {
   /** `readonly-link`: where the pool is set. */
   linkTo?: string;
   linkLabel?: string;
+  /** Offer pools with Chat switched off as selectable choices (used when placing accounts into pools). */
+  includeChatOff?: boolean;
   /** `dropdown`: the field's id, for its label. */
   id?: string;
   /** `dropdown`: `data-*` marks for the field, for the page's own tests and specs. */
@@ -230,6 +232,7 @@ function PoolList({
   onCreatePool,
   onlyDefault,
   inheritChatOff,
+  includeChatOff,
   label,
 }: {
   rows: PoolRow[];
@@ -244,6 +247,8 @@ function PoolList({
   onlyDefault: boolean;
   /** What Inherit lands on has Chat switched off. */
   inheritChatOff: boolean;
+  /** Allow selecting pools whose Chat capability is off. */
+  includeChatOff: boolean;
   label: string;
 }) {
   // One row is the tab stop (the chosen one, else the first), the arrows move within the list.
@@ -286,7 +291,7 @@ function PoolList({
             key={row.id}
             selected={value === row.id}
             disabled={disabled}
-            dim={row.chatOff}
+            dim={row.chatOff && !includeChatOff}
             tabbable={tabStop === row.id}
             testId={row.id}
             onPick={() => onChange(row.id)}
@@ -296,7 +301,7 @@ function PoolList({
               // The row's own line says "Outside project"; the amber badge is the summary's, for the pool in force.
               chips={row.inForce ? <Chip tone="ok" testId="in-force">{IN_FORCE_LABEL}</Chip> : null}
               detail={row.detail}
-              detailWarn={row.chatOff || row.empty}
+              detailWarn={(row.chatOff && !includeChatOff) || row.empty}
             />
           </OptionRow>
         ))}
@@ -394,16 +399,18 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
     coversChildren,
     linkTo,
     linkLabel,
+    includeChatOff = false,
     id,
     triggerData,
     className,
   } = props;
-  // A pool with Chat off is not offered, unless this setting holds it or runs on it (see `buildPoolRows`).
+  // A pool with Chat off is not offered for chat settings, unless this setting holds it or runs on it (see `buildPoolRows`).
   const rows = buildPoolRows({
     pools,
     inForceId: active?.id ?? null,
     policy,
     keepIds: [value, active?.id, danglingPoolId],
+    includeChatOff,
   });
   // Nothing but the Default Pool to choose: say so, so a short list is not mistaken for a broken one.
   const onlyDefault = rows.length === 1 && rows[0].isDefault;
@@ -448,6 +455,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
       onCreatePool={onCreatePool}
       onlyDefault={onlyDefault}
       inheritChatOff={inheritChatOff}
+      includeChatOff={includeChatOff}
       label={label}
     />
   );
@@ -489,6 +497,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
             }
             onlyDefault={onlyDefault}
             inheritChatOff={inheritChatOff}
+            includeChatOff={includeChatOff}
             label={label}
           />
         )}

@@ -11,11 +11,13 @@
  * `session_operator_last`.
  *
  * This boot-once migration scans only `agent:%:voice:%` rows missing from
- * `session_operator_last` for the primary owner, verifies both a confirmed
- * non-telephony `call-started` record and a `remoteLiveVoice.speaker === "operator"`
- * line via the shared backfill helper, and inserts the row. Telephony calls and
- * pre-format calls without a confirmed non-telephony `call-started` marker stay
- * excluded. Defers until `sidebar_operator_backfill_v1` has completed.
+ * `session_operator_last`, verifies both a confirmed non-telephony
+ * `call-started` record and a `remoteLiveVoice.speaker === "operator"`
+ * line via the shared backfill helper, and inserts the row under the
+ * attributed operator (`startedByOperatorId ?? primary`). Telephony,
+ * non-operator (`startedByOrigin !== "operator"`), and pre-format calls
+ * without a confirmed non-telephony `call-started` marker stay excluded.
+ * Defers until `sidebar_operator_backfill_v1` has completed.
  *
  * Idempotent: running twice changes nothing the second time.
  */
@@ -38,6 +40,7 @@ type VoiceCandidateRow = {
 };
 
 type BackfillableVoiceHit = {
+  operatorId: string;
   sessionKey: string;
   agentId: string;
   projectId: string;
@@ -67,7 +70,11 @@ function requiredTablesExist(db: DatabaseSync): boolean {
   );
 }
 
-function findBackfillableVoiceHits(db: DatabaseSync, operatorId: string, limit?: number): BackfillableVoiceHit[] {
+function findBackfillableVoiceHits(
+  db: DatabaseSync,
+  primaryOperatorId: string,
+  limit?: number,
+): BackfillableVoiceHit[] {
   if (!requiredTablesExist(db)) {
     return [];
   }
@@ -83,27 +90,27 @@ function findBackfillableVoiceHits(db: DatabaseSync, operatorId: string, limit?:
           AND NOT EXISTS (
             SELECT 1
               FROM session_operator_last p
-             WHERE p.operator_id = ?
-               AND p.session_key = s.sessionKey
+             WHERE p.session_key = s.sessionKey
           )
      ORDER BY s.sessionKey ASC`,
     )
-    .all(operatorId) as VoiceCandidateRow[];
+    .all() as VoiceCandidateRow[];
 
   const hits: BackfillableVoiceHit[] = [];
   for (const candidate of candidates) {
-    const lastAt = findConfirmedNonTelephonyVoiceTurnSync({
+    const turn = findConfirmedNonTelephonyVoiceTurnSync({
       db,
       sessionKey: candidate.sessionKey,
       sessionId: candidate.sessionId,
       transcriptPath: candidate.transcriptPath,
     });
-    if (lastAt) {
+    if (turn) {
       hits.push({
+        operatorId: turn.operatorId ?? primaryOperatorId,
         sessionKey: candidate.sessionKey,
         agentId: candidate.agentId,
         projectId: candidate.projectId,
-        lastAt,
+        lastAt: turn.lastAt,
       });
       if (limit !== undefined && hits.length >= limit) {
         return hits;
@@ -148,7 +155,7 @@ export function createBackfillVoiceOperatorParticipationMigration(): PlayerOneMi
            agent_id = excluded.agent_id`,
       );
       for (const hit of hits) {
-        upsert.run(operatorId, hit.sessionKey, hit.lastAt, hit.projectId, hit.agentId);
+        upsert.run(hit.operatorId, hit.sessionKey, hit.lastAt, hit.projectId, hit.agentId);
       }
       log.info(`backfill voice operator participation: recorded ${hits.length} non-telephony voice session(s)`);
     },

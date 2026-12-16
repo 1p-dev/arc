@@ -85,7 +85,7 @@ import {
 import { executeGoalAct, isGoalRequest } from "./browser-tool.goal.js";
 import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation } from "./browser-tool.locate.js";
 import { runOnBrowserNode } from "./browser-tool.node-queue.js";
-import { executeRead, readQuestion } from "./browser-tool.read.js";
+import { executeRead, readQuestion, readScope } from "./browser-tool.read.js";
 import {
   clearRelaySnapshotRefs,
   hasLiveRelaySnapshotRefs,
@@ -94,7 +94,13 @@ import {
   requestUsesSnapshotRefs,
 } from "./browser-tool.relay-refs.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
-import { browserScreenshotBody, browserScreenshotNote, readScreenshotTarget } from "./browser-tool.screenshot.js";
+import {
+  browserScreenshotBody,
+  browserScreenshotNote,
+  readScreenshotTarget,
+  refusePdfTargets,
+  SCREENSHOT_FRAME_ON_EXTENSION_REFUSAL,
+} from "./browser-tool.screenshot.js";
 import { createSecretProbe } from "./browser-tool.secrets.js";
 import {
   BROWSER_ACTIONS_ON_MANAGED_PROFILES_ONLY,
@@ -104,7 +110,7 @@ import {
   callNamesItsBrowser,
   describeUnnamedBrowserCall,
 } from "./browser-tool.targets.js";
-import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
+import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
 import { listNodes, resolveNodeIdFromList, type NodeListNode } from "./nodes-utils.js";
 import { deviceTakeOverRefusal } from "./policy/device-take-over.js";
@@ -1774,6 +1780,7 @@ export function createBrowserTool(opts?: {
             return await executeRead({
               question,
               targetId: readStringParam(params, "targetId"),
+              ...readScope(params),
               baseUrl,
               profile,
               proxyRequest,
@@ -1792,7 +1799,10 @@ export function createBrowserTool(opts?: {
         case "screenshot": {
           const targetId = readStringParam(params, "targetId");
           const fullPage = Boolean(params.fullPage);
-          const { ref, element } = readScreenshotTarget(params);
+          const { ref, element, frame, note: targetNote } = readScreenshotTarget(params);
+          if (frame && nodeTarget && (await isExtensionNode())) {
+            throw new ToolInputError(SCREENSHOT_FRAME_ON_EXTENSION_REFUSAL);
+          }
           const screenshotUsesRelayRefs = Boolean(
             ref &&
             nodeTarget &&
@@ -1806,7 +1816,7 @@ export function createBrowserTool(opts?: {
           );
           const shaped = browserScreenshotBody(
             params,
-            { targetId, fullPage, ref, element },
+            { targetId, fullPage, ref, element, ...(frame ? { frame } : {}) },
             {
               shapes:
                 proxyRequest !== null &&
@@ -1829,10 +1839,11 @@ export function createBrowserTool(opts?: {
                 fullPage,
                 ref,
                 element,
+                frame,
                 type,
                 profile,
               });
-          const extraText = [browserScreenshotNote(result), shaped.unshaped].filter(Boolean).join("\n\n");
+          const extraText = [browserScreenshotNote(result), shaped.unshaped, targetNote].filter(Boolean).join("\n\n");
           return await browserToolDeps.imageResultFromFile({
             label: "browser:screenshot",
             path: result.path,
@@ -1875,6 +1886,7 @@ export function createBrowserTool(opts?: {
             proxyRequest,
           });
         case "pdf": {
+          refusePdfTargets(params);
           const targetId = typeof params.targetId === "string" ? params.targetId.trim() : undefined;
           const result = proxyRequest
             ? ((await proxyRequest({

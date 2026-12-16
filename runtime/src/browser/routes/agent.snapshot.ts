@@ -294,8 +294,12 @@ export function registerBrowserAgentSnapshotRoutes(app: BrowserRouteRegistrar, c
     const fullPage = toBoolean(body.fullPage) ?? false;
     const ref = toStringOrEmpty(body.ref) || undefined;
     const element = toStringOrEmpty(body.element) || undefined;
+    const frame = toStringOrEmpty(body.frame) || undefined;
     const type = body.type === "jpeg" ? "jpeg" : "png";
 
+    if (frame && !ref && !element) {
+      return jsonError(res, 400, "frame needs element: the element to shoot inside that frame");
+    }
     if (fullPage && (ref || element)) {
       return jsonError(res, 400, "fullPage is not supported for element screenshots");
     }
@@ -349,6 +353,7 @@ export function registerBrowserAgentSnapshotRoutes(app: BrowserRouteRegistrar, c
             targetId: tab.targetId,
             ref,
             element,
+            frame,
             fullPage,
             type,
           });
