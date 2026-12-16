@@ -151,6 +151,7 @@ describe("the shipped components an app loads from __ui", () => {
       ["org-chart.css", "text/css; charset=utf-8"],
       ["chat-thread.js", "text/javascript; charset=utf-8"],
       ["chat-thread.css", "text/css; charset=utf-8"],
+      ["inter-latin.woff2", "font/woff2"],
     ] as const) {
       for (const rest of [`/${APP_UI_DIR}/${file}`, `/help/${APP_UI_DIR}/${file}`]) {
         const served = await harness.get(instanceId, rest);
@@ -255,6 +256,7 @@ describe("the shipped components an app loads from __ui", () => {
     expect(appUiFileOf(`a/b/${APP_UI_DIR}/org-chart.css`)).toBe("org-chart.css");
     expect(appUiFileOf(`${APP_UI_DIR}/chat-thread.js`)).toBe("chat-thread.js");
     expect(appUiFileOf(`a/b/${APP_UI_DIR}/chat-thread.css`)).toBe("chat-thread.css");
+    expect(appUiFileOf(`${APP_UI_DIR}/inter-latin.woff2`)).toBe("inter-latin.woff2");
     // The reader takes the same fixed list: a path, a traversal or an inherited name is no file, whatever is on disk.
     for (const file of [
       "../sdk.js",

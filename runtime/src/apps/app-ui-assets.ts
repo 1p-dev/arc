@@ -24,6 +24,7 @@ export const APP_UI_FILES: Readonly<Record<string, string>> = {
   "org-chart.css": "text/css; charset=utf-8",
   "chat-thread.js": "text/javascript; charset=utf-8",
   "chat-thread.css": "text/css; charset=utf-8",
+  "inter-latin.woff2": "font/woff2",
 };
 
 /**

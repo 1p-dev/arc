@@ -11,6 +11,7 @@ export const FAKE_UI_FILES: Record<string, string> = {
   "org-chart.css": "/* the shipped org chart styles */",
   "chat-thread.js": "/* the shipped chat thread */",
   "chat-thread.css": "/* the shipped chat thread styles */",
+  "inter-latin.woff2": "wOF2-fake-inter-font",
 };
 
 export type Served = { status: number; headers: Record<string, string | number>; body: Buffer | undefined };
