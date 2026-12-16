@@ -26,14 +26,18 @@ class DuplicateTestGateway {
   httpBaseUrl = "mock://gateway";
   snapshot: { bootedAtMs?: number } | null = null;
   serverInfo = null;
-  features: { methods: string[]; events: string[] } | null = { methods: ["chat.history.page"], events: [] };
+  features: { methods: string[]; events: string[] } | null = {
+    methods: ["chat.history.page", "chat.queue.list", "chat.queue.enqueue"],
+    events: ["chat.queue"],
+  };
   historyCalls = 0;
   agentResponse: RpcResponse = DUPLICATE_REFUSAL;
   chatSendResponse: RpcResponse = DUPLICATE_REFUSAL;
   appendResponse: RpcResponse = DUPLICATE_REFUSAL;
+  enqueueResponse: RpcResponse = DUPLICATE_REFUSAL;
   private subs = new Map<string, Set<(payload: unknown) => void>>();
 
-  request = vi.fn(async (method: string): Promise<RpcResponse> => {
+  request = vi.fn(async (method: string, params?: Record<string, unknown>): Promise<RpcResponse> => {
     if (method === "chat.history.page") {
       this.historyCalls += 1;
       return {
@@ -51,6 +55,18 @@ class DuplicateTestGateway {
         },
       };
     }
+    if (method === "chat.queue.list") {
+      return {
+        ok: true,
+        payload: {
+          sessionKey: typeof params?.sessionKey === "string" ? params.sessionKey : "",
+          revision: 1,
+          paused: false,
+          pauseReason: null,
+          items: [],
+        },
+      };
+    }
     if (method === "chat.activity") {
       return {
         ok: true,
@@ -64,6 +80,7 @@ class DuplicateTestGateway {
     if (method === "agent") return this.agentResponse;
     if (method === "chat.send") return this.chatSendResponse;
     if (method === "chat.appendMessage") return this.appendResponse;
+    if (method === "chat.queue.enqueue") return this.enqueueResponse;
     return { ok: true, payload: {} };
   });
 
@@ -141,7 +158,7 @@ describe("useChatSync duplicate_message_id refusal shim (T-1214 Step 1)", () => 
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  it("drops stale outbox item without pausing queue on hosted chat.appendMessage duplicate_message_id refusal", async () => {
+  it("treats hosted chat.queue.enqueue duplicate_message_id refusal as already delivered without pausing or toasting", async () => {
     const gateway = new DuplicateTestGateway();
     const { result } = renderSync(gateway, "agent:main:a2a:hosted-dup", { hostedChat: true });
 

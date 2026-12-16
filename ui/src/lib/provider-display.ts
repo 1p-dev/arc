@@ -18,6 +18,8 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   "google-vertex": "Google Vertex",
   // Google's own sign-in, held on a computer by its Antigravity app (plan A-1126-42).
   "google-antigravity": "Google Antigravity",
+  // Retired Gemini CLI OAuth sign-in (D-1215): keep a plain label so leftover stored profiles never show a raw id.
+  "google-gemini-cli": "Gemini CLI OAuth",
   mistral: "Mistral",
   cohere: "Cohere",
   together: "Together",

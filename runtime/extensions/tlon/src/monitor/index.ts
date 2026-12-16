@@ -21,7 +21,7 @@ import { resolveChannelAuthorization } from "./authorization.js";
 import { createTlonCitationResolver } from "./cites.js";
 import { fetchAllChannels, fetchInitData } from "./discovery.js";
 import { cacheMessage, getChannelHistory, fetchThreadHistory } from "./history.js";
-import { downloadMessageImages } from "./media.js";
+import { buildTlonInboundMediaPayload, downloadMessageImages } from "./media.js";
 import { createProcessedMessageTracker } from "./processed-messages.js";
 import { applyTlonSettingsOverrides, buildTlonSettingsMigrations, mergeUniqueStrings } from "./settings-helpers.js";
 import {
@@ -304,11 +304,14 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
     const groupChannel = channelNest; // For compatibility
     let messageText = params.messageText;
 
-    // Download any images from the message content
+    // Download any images from the message content into the gateway media store
+    // (staged per-agent / per-chat downstream rather than in a shared workspace dir).
     let attachments: Array<{ path: string; contentType: string }> = [];
     if (messageContent) {
       try {
-        attachments = await downloadMessageImages(messageContent);
+        attachments = await downloadMessageImages(messageContent, {
+          saveMedia: core.channel.media.saveMediaBuffer,
+        });
         if (attachments.length > 0) {
           runtime.log?.(`[tlon] Downloaded ${attachments.length} image(s) from message`);
         }
@@ -471,15 +474,6 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       }
     }
 
-    // Prepend attachment annotations to message body (similar to Signal format)
-    let bodyWithAttachments = messageText;
-    if (attachments.length > 0) {
-      const mediaLines = attachments
-        .map((a) => `[media attached: ${a.path} (${a.contentType}) | ${a.path}]`)
-        .join("\n");
-      bodyWithAttachments = mediaLines + "\n" + messageText;
-    }
-
     const body = core.channel.reply.formatAgentEnvelope({
       channel: "Tlon",
       from: fromLabel,
@@ -488,14 +482,16 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
         agentId: route.agentId,
         sessionKey: route.sessionKey,
       }),
-      body: bodyWithAttachments,
+      body: messageText,
     });
 
     // Strip bot ship mention for CommandBody so "/status" is recognized as command-only
     const commandBody = isGroup ? stripBotMention(messageText, botShipName) : messageText;
+    const mediaPayload = buildTlonInboundMediaPayload(attachments);
 
     const ctxPayload = core.channel.reply.finalizeInboundContext({
       Body: body,
+      BodyForAgent: messageText,
       RawBody: messageText,
       CommandBody: commandBody,
       From: isGroup ? `tlon:group:${groupChannel}` : `tlon:${senderShip}`,
@@ -512,8 +508,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       Provider: "tlon",
       Surface: "tlon",
       MessageSid: messageId,
-      // Include downloaded media attachments
-      ...(attachments.length > 0 && { Attachments: attachments }),
+      ...mediaPayload,
       OriginatingChannel: "tlon",
       OriginatingTo: `tlon:${isGroup ? groupChannel : botShipName}`,
       // Include thread context for automatic reply routing

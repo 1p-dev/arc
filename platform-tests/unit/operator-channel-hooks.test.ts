@@ -1512,6 +1512,8 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
         channels: ["telegram"],
       });
       await cancelOperatorRequest({ requestId: closed.requestId, reason: "withdrawn" });
+      expect(delivered.map((t) => t.input.data.event)).toEqual(["withdrawn"]);
+      delivered.length = 0;
 
       expect((await telegramPress(`opr:${closed.requestId}:0`)).notices).toEqual(["⌛"]);
       expect((await telegramPress("opr:op_gone_0000:0")).notices).toEqual(["⌛"]);
@@ -1645,6 +1647,8 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     it("a press on a question that closed, or that is gone, says it closed", async () => {
       const { older } = await twoQuestions();
       await cancelOperatorRequest({ requestId: older.requestId, reason: "withdrawn" });
+      expect(delivered.map((t) => t.input.data.event)).toEqual(["withdrawn"]);
+      delivered.length = 0;
 
       expect((await slackPress(`opr:${older.requestId}:0`)).notices).toEqual([
         { text: "⌛", responseType: "ephemeral" },

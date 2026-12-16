@@ -241,7 +241,7 @@ function resolveGatewaySessionTargetFromKey(key: string) {
   return { cfg, target, storePath: target.storePath };
 }
 
-function rejectUnregisteredAgentSession(params: {
+export function rejectUnregisteredAgentSession(params: {
   cfg: ReturnType<typeof loadConfig>;
   sessionKey: string;
   action: "create" | "patch" | "repoint" | "reset" | "send" | "steer";
@@ -379,7 +379,7 @@ function emitSessionsChanged(
   );
 }
 
-function rejectWebchatSessionMutation(params: {
+export function rejectWebchatSessionMutation(params: {
   action: "patch" | "delete";
   client: GatewayClient | null;
   isWebchatConnect: (params: GatewayClient["connect"] | null | undefined) => boolean;

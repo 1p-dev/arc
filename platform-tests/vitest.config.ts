@@ -105,19 +105,19 @@ export default defineConfig({
       // conductor) can be unit-tested with a mock rt without a vendored node_modules.
       {
         find: /^flowdown-runtime\/stepper$/,
-        replacement: resolve(__dirname, "../flowdown/runtime/js/lib/stepper.mjs"),
+        replacement: resolve(__dirname, "../runtime/assets/flowdown/runtime/js/lib/stepper.mjs"),
       },
       {
         find: /^flowdown-runtime\/state$/,
-        replacement: resolve(__dirname, "../flowdown/runtime/js/lib/state.mjs"),
+        replacement: resolve(__dirname, "../runtime/assets/flowdown/runtime/js/lib/state.mjs"),
       },
       {
         find: /^flowdown-runtime\/helpers$/,
-        replacement: resolve(__dirname, "../flowdown/runtime/js/helpers.mjs"),
+        replacement: resolve(__dirname, "../runtime/assets/flowdown/runtime/js/helpers.mjs"),
       },
       {
         find: /^flowdown-runtime$/,
-        replacement: resolve(__dirname, "../flowdown/runtime/js/flowdown-runtime.mjs"),
+        replacement: resolve(__dirname, "../runtime/assets/flowdown/runtime/js/flowdown-runtime.mjs"),
       },
     ],
   },

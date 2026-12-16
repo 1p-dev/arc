@@ -13,7 +13,7 @@ import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { cn } from "@/lib/utils";
 import { formatTokenCount, isCpaKeyBillingUsage, type SessionTokenUsage } from "./header-chips";
-import { MACHINE_SIGN_IN_NO_QUOTA_LINE } from "@/lib/machineSignIn";
+import { machineUsageGroups } from "@/lib/machineSignIn";
 
 const CPA_KEY_BILLING_PER_KEY_NOTE = "Plan limits apply per key, not as a shared team budget.";
 
@@ -110,11 +110,11 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
   const legacyError = provider.refreshIssue ? null : provider.error;
   const isCpaKeyBilling = isCpaKeyBillingUsage(provider);
   if (provider.windows.length === 0 && !provider.balance) {
-    // A sign-in held on a computer (Google Antigravity) has no reading to wait for: Google shares none.
+    // A paired-computer sign-in whose computer has not reported quota yet.
     if (provider.signIn) {
       return (
         <p className="px-4 py-3 text-[13px] text-muted-foreground" data-machine-usage-unshared>
-          {MACHINE_SIGN_IN_NO_QUOTA_LINE}
+          Quota not reported by this computer yet.
         </p>
       );
     }
@@ -156,19 +156,45 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
       ...formatDimensionDetail(dim),
     })),
   );
+  const machineGroups = provider.signIn ? machineUsageGroups(provider.windows) : [];
+  const renderGroupedMachineUsage = Boolean(provider.signIn) && machineGroups.some((group) => Boolean(group.title));
   return (
     <div className="space-y-3 px-4 pb-1 pt-3" data-provider-usage>
-      {provider.windows.map((w, i) => (
-        <UsageBar
-          key={`${w.label}-${i}`}
-          label={w.label}
-          percent={w.usedPercent}
-          resetAt={w.resetAt}
-          reads={isCpaKeyBilling ? "left" : "used"}
-          blocked={w.blocked}
-          retryAt={w.retryAt}
-        />
-      ))}
+      {renderGroupedMachineUsage ? (
+        <div
+          className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]"
+          data-machine-usage
+        >
+          {machineGroups.map((group) => (
+            <div key={group.title || "default"} className="min-w-0 space-y-2.5" data-machine-usage-group={group.title}>
+              {group.title ? <p className="text-xs font-medium text-foreground">{group.title}</p> : null}
+              {group.windows.map((w, i) => (
+                <UsageBar
+                  key={`${w.label}-${i}`}
+                  label={w.span}
+                  percent={w.usedPercent}
+                  resetAt={w.resetAt}
+                  reads="left"
+                  blocked={w.blocked}
+                  retryAt={w.retryAt}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        provider.windows.map((w, i) => (
+          <UsageBar
+            key={`${w.label}-${i}`}
+            label={w.label}
+            percent={w.usedPercent}
+            resetAt={w.resetAt}
+            reads={isCpaKeyBilling || Boolean(provider.signIn) ? "left" : "used"}
+            blocked={w.blocked}
+            retryAt={w.retryAt}
+          />
+        ))
+      )}
       {extraDimensions.length > 0 ? (
         <div className="space-y-1.5 border-t border-border pt-2" data-window-dimensions-detail>
           <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/80">

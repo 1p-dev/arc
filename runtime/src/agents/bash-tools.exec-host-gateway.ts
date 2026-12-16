@@ -241,8 +241,7 @@ function isAnalyzablePlayerOneVaultReferenceCommand(
 /**
  * Refusing a Vault-referencing command without saying how to fix it costs a
  * whole retry cycle. On 2026-09-07 one chat hit the same refusal nine times and
- * re-derived the same workaround eight of them
- * (`engram/inbox/2026-09-07-vault-approvals-incident-27d393f1.md`, section 2.A).
+ * re-derived the same workaround eight of them (see `docs/technical/subsystems/vault.md`).
  *
  * The rule itself is right: a mediated command cannot take a detached approval,
  * so every reference has to sit inside a parsed `player-one-vault` segment. What was

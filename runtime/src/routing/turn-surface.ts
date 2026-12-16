@@ -4,7 +4,7 @@
  * (`channel-<name>`), the Cards section and the runtime footer all follow it,
  * and all three sit in the cached final system block, so the surface moves
  * only when the chat really does: nothing volatile in the cached prefix
- * (engram/concepts/decisions/nothing-volatile-in-the-cached-prompt.md).
+ * (`docs/technical/runtime/prompt-assembly.md`).
  *
  * Each chat has a surface of its own (`chatSource`), the one a turn that names
  * no channel (a timer, a notice, a relayed result) reads as:

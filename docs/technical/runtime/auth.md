@@ -226,7 +226,7 @@ Authorisation is decided per method, from five operator scopes in `runtime/src/g
 | `operator.approvals` | The `exec.approval.*` family |
 | `operator.pairing` | `device.*`, `node.pair.*` and `channel.pair.*` |
 
-`operator.admin` satisfies any operator scope, and `operator.write` satisfies a read requirement but not the reverse. An unclassified method, in practice one a plugin registered, defaults to `operator.write`, so any authenticated operator connection can call it. The least-privilege helper used when issuing credentials returns nothing for that same method, which is default-deny. The two answers differ on purpose: authorisation must not lock out plugin methods, and credential issue must not grant a scope for a method nobody has classified.
+`operator.admin` satisfies any operator scope, and `operator.write` satisfies a read requirement but not the reverse. A plugin method may declare `operator.read`, `operator.write` or `operator.admin` at registration (the static table still wins for core methods). An unclassified method with no declared scope fails closed to `operator.admin` at authorisation, while the least-privilege helper used when issuing credentials returns nothing, which is default-deny.
 
 Role sits above scope. A short list of methods is node-only and refused to operators; everything else is operator-only and refused to nodes.
 

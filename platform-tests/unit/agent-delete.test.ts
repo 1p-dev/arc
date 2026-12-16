@@ -2,8 +2,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { configureEngramCoordinatorClient } from "../../runtime/src/engram/coordinator-bridge.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
 // admin TOOL surface had create/update/inspect only, and hand-editing
@@ -45,8 +48,7 @@ const foldRuntime = vi.hoisted(() => ({
 // inert for the second. It was: the `memory_space_registrations` step went on
 // succeeding while the test claimed the database could not open.
 vi.mock("../../runtime/src/player-one-db/orchestration-store.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../runtime/src/player-one-db/orchestration-store.js")>();
+  const actual = await importOriginal<typeof import("../../runtime/src/player-one-db/orchestration-store.js")>();
   return {
     ...actual,
     getOrchestrationDb: (...args: Parameters<typeof actual.getOrchestrationDb>) => {
@@ -93,10 +95,7 @@ beforeAll(() => {
   // so the file-layer deletion path is what's under test.
   process.env.PLAYER_ONE_AGENT_FILES = "only";
 
-  fs.writeFileSync(
-    path.join(stateDir, "1p.json"),
-    JSON.stringify({ agents: { list: [] } }, null, 2),
-  );
+  fs.writeFileSync(path.join(stateDir, "1p.json"), JSON.stringify({ agents: { list: [] } }, null, 2));
 });
 
 beforeEach(() => {
@@ -127,10 +126,7 @@ beforeEach(() => {
   configRuntime.writeError = undefined;
   configRuntime.writeConfigFile.mockReset();
   configRuntime.writeConfigFile.mockImplementation(async (_config, options) => {
-    if (
-      configRuntime.writeError &&
-      (configRuntime.writeError as { persisted?: unknown }).persisted !== true
-    ) {
+    if (configRuntime.writeError && (configRuntime.writeError as { persisted?: unknown }).persisted !== true) {
       throw configRuntime.writeError;
     }
     for (const agentId of options?.agentFileDeleteIds ?? []) {
@@ -236,9 +232,7 @@ describe("agent_delete confirm lock", () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const file = writeAgentFile("scratch-b");
     for (const bad of ["scratch", "SCRATCH-B", "scratch-b ", "yes", true]) {
-      const res = parse(
-        await createAgentDeleteTool().execute("t", { agentId: "scratch-b", confirm: bad as any }),
-      );
+      const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-b", confirm: bad as any }));
       expect(res.deleted).toBe(false);
       expect(res.requires_confirm).toBe(true);
     }
@@ -292,16 +286,11 @@ describe("agent_delete confirm lock", () => {
     expect(res.breaks.channel_routes_removed).toEqual(["telegram/acct/123"]);
     // Pins were previously not reported at all: the reader filtered on an
     // `agentId` that a delivery binding does not carry.
-    expect(res.breaks.delivery_pins_removed).toEqual([
-      "agent:scratch-impact:main -> telegram/acct/123",
-    ]);
+    expect(res.breaks.delivery_pins_removed).toEqual(["agent:scratch-impact:main -> telegram/acct/123"]);
     expect(res.breaks.cron_jobs_blocked_until_repointed).toEqual(["hourly-digest"]);
 
     // reset config for later tests
-    fs.writeFileSync(
-      path.join(stateDir, "1p.json"),
-      JSON.stringify({ agents: { list: [] } }, null, 2),
-    );
+    fs.writeFileSync(path.join(stateDir, "1p.json"), JSON.stringify({ agents: { list: [] } }, null, 2));
   });
 
   it("clears bindings through the tool, and a same-id recreation inherits nothing", async () => {
@@ -335,9 +324,7 @@ describe("agent_delete confirm lock", () => {
     );
 
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
-    const res = parse(
-      await createAgentDeleteTool().execute("t", { agentId: "rebuilt", confirm: "rebuilt" }),
-    );
+    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "rebuilt", confirm: "rebuilt" }));
     expect(res.deleted).toBe(true);
 
     // What the teardown actually handed to the writer.
@@ -355,15 +342,12 @@ describe("agent_delete confirm lock", () => {
     // a rebuilt agent silently inherited the old routing and, worse, the old
     // delivery destination — a pin has no dead state, it simply starts working
     // again for whoever holds the id now.
-    const inherited = remaining.filter((b: any) =>
-      b?.agentId === "rebuilt" || String(b?.sessionKey ?? "").startsWith("agent:rebuilt:"),
+    const inherited = remaining.filter(
+      (b: any) => b?.agentId === "rebuilt" || String(b?.sessionKey ?? "").startsWith("agent:rebuilt:"),
     );
     expect(inherited).toEqual([]);
 
-    fs.writeFileSync(
-      path.join(stateDir, "1p.json"),
-      JSON.stringify({ agents: { list: [] } }, null, 2),
-    );
+    fs.writeFileSync(path.join(stateDir, "1p.json"), JSON.stringify({ agents: { list: [] } }, null, 2));
   });
 
   it("deletes registration (entry + file + tombstone + profile) when confirm matches exactly", async () => {
@@ -393,9 +377,7 @@ describe("agent_delete confirm lock", () => {
        VALUES (?, ?, 1, NULL, 0)`,
     ).run("scratch-c", "fold:scratch-c");
 
-    const res = parse(
-      await createAgentDeleteTool().execute("t", { agentId: "scratch-c", confirm: "scratch-c" }),
-    );
+    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-c", confirm: "scratch-c" }));
     expect(res.deleted).toBe(true);
     expect(fs.existsSync(file)).toBe(false);
     expect(fs.existsSync(profile)).toBe(false);
@@ -407,15 +389,11 @@ describe("agent_delete confirm lock", () => {
     expect(res.left_behind.session_transcripts).toBe(1);
     expect(res.left_behind.workspace_exists).toBe(true);
     expect(
-      db
-        .prepare("SELECT COUNT(*) AS count FROM agent_context_defaults WHERE agentId = ?")
-        .get("scratch-c"),
+      db.prepare("SELECT COUNT(*) AS count FROM agent_context_defaults WHERE agentId = ?").get("scratch-c"),
     ).toEqual({ count: 0 });
     // The teardown ran as steps and the defining one succeeded:
     expect(res.steps.find((s: any) => s.step === "registration_prune")?.ok).toBe(true);
-    expect(configRuntime.writeConfigFile.mock.calls.at(-1)?.[1]?.agentFileDeleteIds).toEqual([
-      "scratch-c",
-    ]);
+    expect(configRuntime.writeConfigFile.mock.calls.at(-1)?.[1]?.agentFileDeleteIds).toEqual(["scratch-c"]);
   });
 
   it.each([
@@ -441,9 +419,10 @@ describe("agent_delete confirm lock", () => {
     expect(fs.readFileSync(fixture.profile)).toEqual(fixture.profileBytes);
     expect(fs.existsSync(path.join(stateDir, "agents", id, ".deleted"))).toBe(false);
     expect(fs.readFileSync(fixture.role)).toEqual(fixture.roleBytes);
-    expect(
-      getDb().prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(`ws-${id}`),
-    ).toEqual({ id: `ws-${id}`, agentId: id });
+    expect(getDb().prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(`ws-${id}`)).toEqual({
+      id: `ws-${id}`,
+      agentId: id,
+    });
     expect(getMemorySystem(fixture.memorySlug)).toBeTruthy();
   });
 
@@ -548,21 +527,17 @@ describe("agent_delete confirm lock", () => {
     // seed, and the teardown used to read, a path under extensions/ that the
     // file left when the plugin moved into core: the step reported ok and
     // removed nothing.
-    const { pluginStateFilePath } = await import(
-      "../../runtime/src/agents/agent-record/plugin-state-file.js"
-    );
-    const { pluginStateSectionsNaming, seedPluginStateRecord } = await import(
-      "../../runtime/src/agents/agent-record/stored-record.test-helpers.js"
-    );
+    const { pluginStateFilePath } = await import("../../runtime/src/agents/agent-record/plugin-state-file.js");
+    const { pluginStateSectionsNaming, seedPluginStateRecord } =
+      await import("../../runtime/src/agents/agent-record/stored-record.test-helpers.js");
     await seedPluginStateRecord(id);
     await seedPluginStateRecord("scratch-db-unavailable-sibling");
     expect(pluginStateSectionsNaming(id)).toHaveLength(5);
     // A profile somebody chose for it, in 1p.db, which is not the database
     // that cannot open: it goes all the same, or the next agent of this id
     // would be given it.
-    const { readAgentProfileRow, recordChosenAgentProfile } = await import(
-      "../../runtime/src/agents/agent-profiles/store.js"
-    );
+    const { readAgentProfileRow, recordChosenAgentProfile } =
+      await import("../../runtime/src/agents/agent-profiles/store.js");
     await recordChosenAgentProfile({ agentId: id, profile: "coordinator" });
     expect(readAgentProfileRow(id)?.provenance).toBe("chosen");
     dbRuntime.openError = new Error("injected plugin database open failure");
@@ -583,9 +558,7 @@ describe("agent_delete confirm lock", () => {
       // The places in the database that cannot open fail by name; the ones in
       // 1p.db and in the files go all the same.
       const stored = Object.fromEntries(
-        report.steps
-          .filter((step) => step.step.startsWith("stored_"))
-          .map((step) => [step.step, step.ok]),
+        report.steps.filter((step) => step.step.startsWith("stored_")).map((step) => [step.step, step.ok]),
       );
       expect(stored).toEqual({
         stored_workspace_rows: false,
@@ -606,9 +579,7 @@ describe("agent_delete confirm lock", () => {
         stored_card: true,
         stored_team_memberships: true,
       });
-      expect(report.steps.find((step) => step.step === "memory_space_registrations")).toMatchObject(
-        { ok: false },
-      );
+      expect(report.steps.find((step) => step.step === "memory_space_registrations")).toMatchObject({ ok: false });
       expect(report.steps.find((step) => step.step === "trash_data")).toMatchObject({ ok: true });
       expect(fs.existsSync(fixture.profile)).toBe(false);
       expect(fs.existsSync(fixture.workspace)).toBe(false);
@@ -658,12 +629,8 @@ describe("agent_delete confirm lock", () => {
     expect(report.registrationRemoved).toBe(false);
     expect(fs.readFileSync(agentFile)).toEqual(freshBytes);
     expect(fs.existsSync(path.join(stateDir, "agents", id, ".deleted"))).toBe(false);
-    expect(fs.readFileSync(path.join(oldWorkspace, "reused.txt"), "utf8")).toBe(
-      "unrelated owner\n",
-    );
-    expect(fs.readFileSync(path.join(freshWorkspace, "ROLE.md"), "utf8")).toBe(
-      "# fresh protected agent\n",
-    );
+    expect(fs.readFileSync(path.join(oldWorkspace, "reused.txt"), "utf8")).toBe("unrelated owner\n");
+    expect(fs.readFileSync(path.join(freshWorkspace, "ROLE.md"), "utf8")).toBe("# fresh protected agent\n");
     expect(sandboxRuntime.deprovisionSandboxUser).not.toHaveBeenCalled();
   });
 
@@ -698,22 +665,18 @@ describe("agent_delete confirm lock", () => {
     });
 
     expect(report.registrationRemoved).toBe(true);
-    expect(fs.readFileSync(path.join(oldWorkspace, "reused.txt"), "utf8")).toBe(
-      "unrelated owner\n",
-    );
+    expect(fs.readFileSync(path.join(oldWorkspace, "reused.txt"), "utf8")).toBe("unrelated owner\n");
     expect(fs.existsSync(freshWorkspace)).toBe(false);
     expect(fs.existsSync(path.join(stateDir, "agents", id, ".deleted"))).toBe(true);
     expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledTimes(1);
     expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledWith(id);
   });
 
-  it("deprovisions a legacy no-mode sandbox block, agreeing with the shared classifier", async () => {
-    // The teardown asked `sandbox.mode && mode !== "off"`, a predicate of its
-    // own, so a legacy `sandbox: {}` block -- which isActiveSandboxMode and
-    // therefore the jail, the roster, the prompt and the tool policy all treat
-    // as ACTIVE -- was skipped, leaving the jail's OS user behind. Issue #649
-    // routed every reader through the one classifier. The `{mode: "off"}` and
-    // `{mode: "all"}` cases above are the controls: both pass unchanged.
+  it("skips sandbox deprovisioning for a mode-less sandbox block, agreeing with the shared classifier", async () => {
+    // A sandbox block without an explicit `mode` (e.g. `sandbox: {}`) resolves
+    // to `mode: "off"` in the runtime and is not active in `isActiveSandboxMode`,
+    // so teardown agrees with every other reader and does not deprovision a jail.
+    // The `{mode: "off"}` and `{mode: "all"}` cases above are the controls.
     const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
     const id = "scratch-legacy-block";
     const workspace = path.join(stateDir, "ws", id);
@@ -730,14 +693,12 @@ describe("agent_delete confirm lock", () => {
     });
 
     expect(report.registrationRemoved).toBe(true);
-    expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledTimes(1);
-    expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledWith(id);
+    expect(sandboxRuntime.deprovisionSandboxUser).not.toHaveBeenCalled();
   });
 
   it("unregisters Memory Spaces owned by or living inside the deleted agent's workspace", async () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
-    const { registerMemorySystem, getMemorySystem } =
-      await import("../../runtime/src/knowledge/memory-systems.js");
+    const { registerMemorySystem, getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     writeAgentFile("scratch-mem");
     const ws = path.join(stateDir, "ws", "scratch-mem");
     const owned = path.join(ws, "fold");
@@ -814,7 +775,12 @@ describe("agent_delete confirm lock", () => {
     recordMemorySpaceIndexMade(row.memory_id, row.fold_project_id ?? "");
   }
 
-  function seedSpace(root: string, slug: string, workspace: string, binding?: { fold_project: string; fold_project_id: string }) {
+  function seedSpace(
+    root: string,
+    slug: string,
+    workspace: string,
+    binding?: { fold_project: string; fold_project_id: string },
+  ) {
     fs.mkdirSync(path.join(root, "system"), { recursive: true });
     for (const file of ["README.md", "READ.md", "WRITE.md"]) {
       fs.writeFileSync(path.join(root, file), `# ${file}\n`);
@@ -828,8 +794,7 @@ describe("agent_delete confirm lock", () => {
 
   it("keeps the Fold project of a Space it unregisters when the instance did not make it: the Space was bound to it", async () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
-    const { registerMemorySystem, getMemorySystem } =
-      await import("../../runtime/src/knowledge/memory-systems.js");
+    const { registerMemorySystem, getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     foldRuntime.configured = true;
     foldRuntime.client.deleteProject.mockResolvedValue(undefined);
     writeAgentFile("scratch-bound");
@@ -857,8 +822,7 @@ describe("agent_delete confirm lock", () => {
 
   it("deletes the Fold project of a Space it unregisters, and keeps one another row still claims", async () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
-    const { registerMemorySystem, getMemorySystem } =
-      await import("../../runtime/src/knowledge/memory-systems.js");
+    const { registerMemorySystem, getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { getSource, upsertSource } = await import("../../runtime/src/context-sources/service.js");
     foldRuntime.configured = true;
     foldRuntime.client.deleteProject.mockResolvedValue(undefined);
@@ -879,26 +843,32 @@ describe("agent_delete confirm lock", () => {
     writeAgentFile("scratch-fold");
     const ws = path.join(stateDir, "ws", "scratch-fold");
     // The agent's own Space, bound to its own project.
-    await madeItsIndex(registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-engram", ws, {
-      fold_project: "scratch-fold-engram",
-      fold_project_id: "fp-own",
-    })));
+    await madeItsIndex(
+      registerMemorySystem(
+        seedSpace(path.join(ws, "fold"), "scratch-fold-engram", ws, {
+          fold_project: "scratch-fold-engram",
+          fold_project_id: "fp-own",
+        }),
+      ),
+    );
     // A second Space inside the workspace whose project another Space, outside
     // the workspace, is bound to as well (the 0.2.2 shared-binding shape):
     // someone else's index, kept.
-    registerMemorySystem(seedSpace(path.join(ws, "memories", "shared-notes"), "scratch-fold-shared", ws, {
-      fold_project: "keeper-corpus",
-      fold_project_id: "fp-shared",
-    }));
-    const keeperWs = path.join(stateDir, "ws", "keeper-fold");
-    registerMemorySystem(seedSpace(path.join(keeperWs, "fold"), "keeper-fold-engram", keeperWs, {
-      fold_project: "keeper-corpus",
-      fold_project_id: "fp-shared",
-    }));
-
-    const res = parse(
-      await createAgentDeleteTool().execute("t", { agentId: "scratch-fold", confirm: "scratch-fold" }),
+    registerMemorySystem(
+      seedSpace(path.join(ws, "memories", "shared-notes"), "scratch-fold-shared", ws, {
+        fold_project: "keeper-corpus",
+        fold_project_id: "fp-shared",
+      }),
     );
+    const keeperWs = path.join(stateDir, "ws", "keeper-fold");
+    registerMemorySystem(
+      seedSpace(path.join(keeperWs, "fold"), "keeper-fold-engram", keeperWs, {
+        fold_project: "keeper-corpus",
+        fold_project_id: "fp-shared",
+      }),
+    );
+
+    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-fold", confirm: "scratch-fold" }));
 
     expect(res.deleted).toBe(true);
     expect(foldRuntime.client.deleteProject).toHaveBeenCalledTimes(1);
@@ -909,7 +879,9 @@ describe("agent_delete confirm lock", () => {
     const step = res.steps.find((s: any) => s.step === "memory_space_registrations");
     expect(step?.ok).toBe(true);
     expect(step?.note).toContain("scratch-fold-engram (fold project deleted)");
-    expect(step?.note).toContain("scratch-fold-shared (fold project kept: shared with memory-system:keeper-fold-engram)");
+    expect(step?.note).toContain(
+      "scratch-fold-shared (fold project kept: shared with memory-system:keeper-fold-engram)",
+    );
     // The deleted project's catalogue row goes with it, so the next
     // availability sweep has no orphan to report; the kept project's row is
     // untouched, which is also the control that the reader still finds rows.
@@ -946,10 +918,14 @@ describe("agent_delete confirm lock", () => {
     ).run("ws-scratch-both", "scratch-both", "scratch-both", ws, now, now, "scratch-both", "fp-corpus");
 
     // Its primary Space, bound to a project of its own.
-    await madeItsIndex(registerMemorySystem(seedSpace(path.join(ws, "memories", "scratch-both-mem"), "scratch-both-mem", ws, {
-      fold_project: "scratch-both-mem",
-      fold_project_id: "fp-space",
-    })));
+    await madeItsIndex(
+      registerMemorySystem(
+        seedSpace(path.join(ws, "memories", "scratch-both-mem"), "scratch-both-mem", ws, {
+          fold_project: "scratch-both-mem",
+          fold_project_id: "fp-space",
+        }),
+      ),
+    );
 
     // What the catalogue sync discovered for each, plus a row neither delete
     // touches -- the control that the reader still finds rows afterwards.
@@ -966,9 +942,7 @@ describe("agent_delete confirm lock", () => {
       });
     }
 
-    const res = parse(
-      await createAgentDeleteTool().execute("t", { agentId: "scratch-both", confirm: "scratch-both" }),
-    );
+    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-both", confirm: "scratch-both" }));
 
     expect(res.deleted).toBe(true);
     const deleted = foldRuntime.client.deleteProject.mock.calls.map((call: any[]) => call[0]);
@@ -1033,16 +1007,19 @@ describe("agent_delete confirm lock", () => {
 
   it("a Fold project Fold will not release does not fail the teardown, and the step says so", async () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
-    const { registerMemorySystem, getMemorySystem } =
-      await import("../../runtime/src/knowledge/memory-systems.js");
+    const { registerMemorySystem, getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     foldRuntime.configured = true;
     foldRuntime.client.deleteProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
     writeAgentFile("scratch-fold-down");
     const ws = path.join(stateDir, "ws", "scratch-fold-down");
-    await madeItsIndex(registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-down-engram", ws, {
-      fold_project: "scratch-fold-down-engram",
-      fold_project_id: "fp-down",
-    })));
+    await madeItsIndex(
+      registerMemorySystem(
+        seedSpace(path.join(ws, "fold"), "scratch-fold-down-engram", ws, {
+          fold_project: "scratch-fold-down-engram",
+          fold_project_id: "fp-down",
+        }),
+      ),
+    );
 
     const res = parse(
       await createAgentDeleteTool().execute("t", { agentId: "scratch-fold-down", confirm: "scratch-fold-down" }),
@@ -1094,9 +1071,7 @@ describe("agent_delete confirm lock", () => {
     expect(core.error).toBe("core_agent");
 
     const file = writeAgentFile("scratch-default", { default: true });
-    const dflt = parse(
-      await tool.execute("t", { agentId: "scratch-default", confirm: "scratch-default" }),
-    );
+    const dflt = parse(await tool.execute("t", { agentId: "scratch-default", confirm: "scratch-default" }));
     expect(dflt.error).toBe("protected_agent");
     expect(fs.existsSync(file)).toBe(true);
   });

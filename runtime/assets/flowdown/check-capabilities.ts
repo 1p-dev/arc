@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseFlow } from '../runtime/src/flowdown/lib/parser.js';
-import { checkCapabilities, formatCapabilityReport } from '../runtime/src/flowdown/lib/capabilities.js';
+import { parseFlow } from '../../src/flowdown/lib/parser.js';
+import { checkCapabilities, formatCapabilityReport } from '../../src/flowdown/lib/capabilities.js';
 
 interface CLIOptions {
   paths: string[];
@@ -30,7 +30,7 @@ function parseArgs(argv: string[]): CLIOptions {
 function printUsage() {
   console.log(`Flowdown Capability Check - verify a flow's required tools and skills are available
 
-Usage: npx tsx flowdown/check-capabilities.ts <flow-file> [options]
+Usage: npx tsx runtime/assets/flowdown/check-capabilities.ts <flow-file> [options]
 
 Arguments:
   flow-file                  Path to a .flow.md file
@@ -43,8 +43,8 @@ Options:
   --json                     JSON output
 
 Examples:
-  npx tsx flowdown/check-capabilities.ts flows/client-onboarding.flow.md
-  npx tsx flowdown/check-capabilities.ts flows/client-onboarding.flow.md \\
+  npx tsx runtime/assets/flowdown/check-capabilities.ts flows/client-onboarding.flow.md
+  npx tsx runtime/assets/flowdown/check-capabilities.ts flows/client-onboarding.flow.md \\
     --available "skill:send-email,tool:crm,channel:operator"`);
 }
 

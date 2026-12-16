@@ -11,12 +11,20 @@ import { APP_OUTSIDE_PROJECT_CODE, APP_ANSWER_METHODS, appProjectScope, type App
 const PRETEND = "pppppppp-0000-4000-8000-00000000000a";
 const REAL = "rrrrrrrr-0000-4000-8000-00000000000b";
 const PRETEND_CHAT = "agent:main:aa:pretend";
+const PRETEND_CHILD = "agent:main:aa:pretend-child";
 const REAL_CHAT = "agent:main:aa:real";
 
-const FILED: Record<string, string> = { [PRETEND_CHAT]: PRETEND, [REAL_CHAT]: REAL };
-/** The operator inbox's stored requests: the chat that asked each, or none for a flow's, a job's or a notice. */
-const ASKED_FROM: Record<string, string | null> = {
+const FILED: Record<string, string> = {
+  [PRETEND_CHAT]: PRETEND,
+  [PRETEND_CHILD]: PRETEND,
+  [REAL_CHAT]: REAL,
+};
+/** The operator inbox's stored requests: the chat(s) each reaches, or none for a flow's, a job's or a notice. */
+const ASKED_FROM: Record<string, string | readonly string[] | null> = {
   "req-pretend": PRETEND_CHAT,
+  "req-pretend-same-reply": [PRETEND_CHAT, PRETEND_CHILD],
+  "req-pretend-escape-reply": [PRETEND_CHAT, REAL_CHAT],
+  "req-pretend-blank-reply": [PRETEND_CHAT, "   "],
   "req-real": REAL_CHAT,
   "req-flow": null,
 };
@@ -115,6 +123,19 @@ describe("the answers an app in a pretend project may give", () => {
   it("refuses every answer method for a question the real project's chat asked: the operator's Now", () => {
     for (const method of APP_ANSWER_METHODS) {
       expect(expectRefused(method, { requestId: "req-real", answer: "yes" }), method).toContain("another project");
+    }
+  });
+
+  it("checks replyTo alongside the asking chat and refuses when replyTo points outside the pretend project", () => {
+    for (const method of APP_ANSWER_METHODS) {
+      expect(scope(method, { requestId: "req-pretend-same-reply", answer: "yes" }), method).toMatchObject({
+        ok: true,
+        project: PRETEND,
+      });
+      expect(expectRefused(method, { requestId: "req-pretend-escape-reply", answer: "yes" }), method).toContain(
+        "another project",
+      );
+      expectRefused(method, { requestId: "req-pretend-blank-reply", answer: "yes" });
     }
   });
 

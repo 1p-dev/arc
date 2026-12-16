@@ -70,7 +70,7 @@ export function shouldRingPhone(input: NotificationDeliveryInput): PhoneRingInpu
   if (input.routedByOperatorMode !== true || input.level !== "urgent") {
     return null;
   }
-  if (input.kind !== "question" && input.kind !== "approval" && input.kind !== "notice") {
+  if (input.kind !== "question" && input.kind !== "approval" && input.kind !== "notice" && input.kind !== "info") {
     return null;
   }
   const reason = normalizeUrgentReason(input.reason);

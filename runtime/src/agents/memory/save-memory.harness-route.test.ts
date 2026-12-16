@@ -178,24 +178,33 @@ describe("save_memory and workspace_write_file for harness agents (T-1214)", () 
     expect(accessibleForHarness.map((entry) => entry.workspace.id)).toContain(projectWs.id);
     expect(accessibleForHarness.map((entry) => entry.workspace.id)).not.toContain(container.id);
 
-    // Harness caller, main, and ordinary worker all get the exact same container UUID and can write cleanly.
+    // A project that may only read the Space, and one with no link to it.
+    const readOnlyProject = createProject({ name: "Read Only Project" });
+    setProjectMemoryAccess({
+      projectId: readOnlyProject.id,
+      memoryId: "local-arc-memory",
+      linkPolicy: "use",
+    });
+    const noAccessProject = createProject({ name: "No Access Project" });
+
+    // Harness caller, main, and ordinary worker all get the same UUID-free
+    // `memorySpace` target (#1415) and can write through it cleanly.
     for (const callerId of [HARNESS, "main", WORKER]) {
       const ctx = { agentId: callerId, projectId: project.id };
       const guide = await createSaveMemoryTool(undefined, ctx).execute("guide", {
         target_slug: "local-arc-memory",
       });
       expect(typeof guide).toBe("string");
+      expect(guide as string).not.toContain(container.id);
       const target = firstJsonBlock(guide as string);
       expect(target).toEqual({
-        workspaceId: container.id,
-        basePath: "memories/local-arc-memory",
+        memorySpace: "local-arc-memory",
         path: "memory/inbox/YYYY-MM-DD-short-slug.md",
       });
 
       const notePath = `memory/inbox/2026-12-14-${callerId}-lesson.md`;
       const write = await createWorkspaceWriteFileTool(ctx).execute("write", {
-        workspaceId: target.workspaceId,
-        basePath: target.basePath,
+        memorySpace: target.memorySpace,
         path: notePath,
         content: `# Lesson from ${callerId}\n`,
       });
@@ -205,6 +214,61 @@ describe("save_memory and workspace_write_file for harness agents (T-1214)", () 
       });
       expect(existsSync(join(spaceRoot, notePath))).toBe(true);
       expect(readFileSync(join(spaceRoot, notePath), "utf8")).toBe(`# Lesson from ${callerId}\n`);
+
+      // The legacy container route still lands on the same file.
+      const legacyPath = `memory/inbox/2026-12-14-${callerId}-legacy.md`;
+      const legacy = await createWorkspaceWriteFileTool(ctx).execute("legacy", {
+        workspaceId: container.id,
+        basePath: "memories/local-arc-memory",
+        path: legacyPath,
+        content: "legacy\n",
+      });
+      expect(toolPayload(legacy)).toMatchObject({ workspaceId: container.id });
+      expect(readFileSync(join(spaceRoot, legacyPath), "utf8")).toBe("legacy\n");
+
+      // A Space the caller can only read is refused for writing by slug, and
+      // by the legacy container route alike.
+      const readOnlyCtx = { agentId: callerId, projectId: readOnlyProject.id };
+      const readOnlyPath = `memory/inbox/2026-12-14-${callerId}-read-only.md`;
+      const readOnlyWrite = await createWorkspaceWriteFileTool(readOnlyCtx).execute("ro", {
+        memorySpace: "local-arc-memory",
+        path: readOnlyPath,
+        content: "nope\n",
+      });
+      expect(toolPayload(readOnlyWrite).error).toBe("memory_write_access_required");
+      const readOnlyLegacy = await createWorkspaceWriteFileTool(readOnlyCtx).execute("ro-legacy", {
+        workspaceId: container.id,
+        basePath: "memories/local-arc-memory",
+        path: readOnlyPath,
+        content: "nope\n",
+      });
+      expect(toolPayload(readOnlyLegacy).error).toBeTruthy();
+      expect(existsSync(join(spaceRoot, readOnlyPath))).toBe(false);
+
+      // A Space the caller cannot reach at all answers as if it did not exist.
+      const noAccessCtx = { agentId: callerId, projectId: noAccessProject.id };
+      const noAccessPath = `memory/inbox/2026-12-14-${callerId}-no-access.md`;
+      const noAccessWrite = await createWorkspaceWriteFileTool(noAccessCtx).execute("na", {
+        memorySpace: "local-arc-memory",
+        path: noAccessPath,
+        content: "nope\n",
+      });
+      const missingWrite = await createWorkspaceWriteFileTool(noAccessCtx).execute("na-missing", {
+        memorySpace: "no-such-space",
+        path: noAccessPath,
+        content: "nope\n",
+      });
+      expect(toolPayload(noAccessWrite).error).toBe("memory_space_not_found");
+      expect(toolPayload(missingWrite).error).toBe("memory_space_not_found");
+      expect(JSON.stringify(noAccessWrite)).not.toContain(container.id);
+      const noAccessLegacy = await createWorkspaceWriteFileTool(noAccessCtx).execute("na-legacy", {
+        workspaceId: container.id,
+        basePath: "memories/local-arc-memory",
+        path: noAccessPath,
+        content: "nope\n",
+      });
+      expect(toolPayload(noAccessLegacy).error).toBeTruthy();
+      expect(existsSync(join(spaceRoot, noAccessPath))).toBe(false);
     }
   });
 

@@ -32,7 +32,7 @@ import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
 import { waitForBootWindowToClear, type BootWindowOptions, type BootWindowWait } from "../../infra/boot-window.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { isActiveSandboxMode } from "./sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "./sandboxed-agents.js";
 
 const execFile = promisify(execFileCb);
 
@@ -47,14 +47,17 @@ type AgentEntry = {
 async function listSandboxedAgentIds(): Promise<string[]> {
   // Read as the runtime reads it (JSON5, `$include`s, agent files), so the
   // sweep sees the same jailed agents the jail checks do.
-  const config = readConfigSourceForProjection(resolvePlayerOneConfigPath()) as { agents?: { list?: AgentEntry[] } };
+  const config = readConfigSourceForProjection(resolvePlayerOneConfigPath()) as {
+    agents?: { defaults?: { sandbox?: unknown }; list?: AgentEntry[] };
+  };
+  const defaultSandbox = config?.agents?.defaults?.sandbox;
   const list: AgentEntry[] = Array.isArray(config?.agents?.list) ? config.agents.list : [];
   return (
     list
       // Only "off" was recognised as an opt-out here, so an agent that had
       // opted out with "none" or "disabled" still had a jail user provisioned
       // for it on every boot (#649).
-      .filter((a) => typeof a?.id === "string" && isActiveSandboxMode(a.sandbox))
+      .filter((a) => typeof a?.id === "string" && isEffectiveSandboxActive(a, defaultSandbox))
       .map((a) => a.id as string)
   );
 }

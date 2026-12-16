@@ -42,7 +42,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "visibility.ts"))) as PluginSdkSkills;
+  pluginGraph = await jiti.import<PluginSdkSkills>(join(dirname(fileURLToPath(import.meta.url)), "visibility.ts"));
 });
 
 let home: string;

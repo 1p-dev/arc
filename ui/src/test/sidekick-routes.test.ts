@@ -143,21 +143,21 @@ describe("sidekickPathForChatPath", () => {
 describe("Open in browser", () => {
   it("opens the ordinary URL of what the panel has open, with no presentation flag", () => {
     expect(
-      browserUrlForSidekickRoute("https://host.example.com", {
+      browserUrlForSidekickRoute("https://instance.example.com", {
         kind: "session",
         agentId: "mai",
         sessionKey: SESSION,
       }),
-    ).toBe("https://host.example.com/chat/agent/mai/aa/8f0c2d1e");
+    ).toBe("https://instance.example.com/chat/agent/mai/aa/8f0c2d1e");
     expect(
-      browserUrlForSidekickRoute("https://host.example.com", { kind: "agent", agentId: "dina" }),
-    ).toBe("https://host.example.com/chat/dina");
+      browserUrlForSidekickRoute("https://instance.example.com", { kind: "agent", agentId: "dina" }),
+    ).toBe("https://instance.example.com/chat/dina");
     // main is the default agent, so it gets the bare chat URL, not /chat/main.
     expect(
-      browserUrlForSidekickRoute("https://host.example.com", { kind: "newChat", agentId: "main" }),
-    ).toBe("https://host.example.com/chat");
-    expect(browserUrlForSidekickRoute("https://host.example.com/", { kind: "root" })).toBe(
-      "https://host.example.com/chat",
+      browserUrlForSidekickRoute("https://instance.example.com", { kind: "newChat", agentId: "main" }),
+    ).toBe("https://instance.example.com/chat");
+    expect(browserUrlForSidekickRoute("https://instance.example.com/", { kind: "root" })).toBe(
+      "https://instance.example.com/chat",
     );
     expect(chatPathForSidekickRoute({ kind: "root" })).toBe("/chat");
   });

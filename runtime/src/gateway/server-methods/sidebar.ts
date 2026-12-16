@@ -73,6 +73,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
     const unreadOnlyValue = optionalBoolean(params.unreadOnly);
     const includeFolderStatsValue = optionalBoolean(params.includeFolderStats);
     const participatedValue = optionalBoolean(params.participated);
+    const includePinnedValue = optionalBoolean(params.includePinned);
     const allProjects = allProjectsValue ?? false;
     const allProjectFolders = allProjectFoldersValue ?? false;
     const cursor = readCursor(params.cursor);
@@ -96,6 +97,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
       (params.unreadOnly !== undefined && unreadOnlyValue === undefined) ||
       (params.includeFolderStats !== undefined && includeFolderStatsValue === undefined) ||
       (params.participated !== undefined && participatedValue === undefined) ||
+      (params.includePinned !== undefined && includePinnedValue === undefined) ||
       (!allProjectFolders && folder !== null && folder.projectId !== projectId) ||
       (!allProjectFolders && prefetchFolders?.some((entry) => entry.projectId !== projectId) === true) ||
       params.folderId !== undefined ||
@@ -155,6 +157,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
           kinds,
           unreadState,
           ...(participatedByOperatorId ? { participatedByOperatorId } : {}),
+          ...(includePinnedValue === true ? { includePinned: true } : {}),
           limit,
           cursor: cursor ?? undefined,
           includeFolderStats: includeFolderStatsValue ?? false,

@@ -190,11 +190,14 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/prompt/tools-phase.ts",
   "agents/registry/agent-workspace.ts",
   "agents/registry/provision-tool-policy.ts",
+  "agents/sandbox/backend-policy.ts",
   "agents/sandbox/chat-upload-cleanup.ts",
   "agents/sandbox/chat-upload-eviction.ts",
   "agents/sandbox/chat-uploads.ts",
   "agents/sandbox/context.ts",
   "agents/sandbox/jailed-timers.ts",
+  "agents/sandbox/reachability.ts",
+  "agents/sandbox/runtime-status.ts",
   "agents/sandbox/suggestions/legacy-file.ts",
   "agents/sandbox/sandboxed-agents.ts",
   "agents/sandbox/tools/agent-edit.ts",
@@ -248,6 +251,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "vault/access.ts",
   "vault/user-prompt-vault.ts",
   "workspaces/access.ts",
+  "workspaces/tools/memory-space-target.ts",
   "workspaces/tools/shared.ts",
 ] as const;
 
@@ -292,6 +296,10 @@ const FORBIDDEN = [
   {
     name: "the sandbox classifier read directly (`isActiveSandboxMode(`)",
     pattern: /\bisActiveSandboxMode\s*\(/,
+  },
+  {
+    name: "the effective sandbox classifier read directly (`isEffectiveSandboxActive(`)",
+    pattern: /\bisEffectiveSandboxActive\s*\(/,
   },
   // THE EXPORTED FUNCTIONS THAT ASK HALF THE QUESTION. Each is a named public
   // contract somewhere, and each answers one of the two halves the principal
@@ -372,6 +380,7 @@ describe("the local resource principal has one owner", () => {
       '  const jailed = entry.sandbox?.mode !== "off";',
       "  const kind = resolveAgentExecutionKind(entry.runtime);",
       "  const jailed = isActiveSandboxMode(entry.sandbox);",
+      "  const jailed = isEffectiveSandboxActive(entry, defaults);",
       "  if (!listImportedAgentIds().includes(agentId)) return WORKSPACE;",
       "  if (listSandboxedAgents().includes(agentId)) return JAIL;",
       '  if (hasAgentExecutionKind(entry, "a2a")) return DENY;',
