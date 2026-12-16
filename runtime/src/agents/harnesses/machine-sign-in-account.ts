@@ -95,6 +95,9 @@ function nextStatus(
   }
 }
 
+/** Who set a home's switch when it was copied from the computer's own sign-in, as the switch records it. */
+export const HOME_AGENT_USE_COPIED_BY = "copied from the computer's own sign-in";
+
 /**
  * A home's account starts with the "Let my agents use it" switch of the computer's own sign-in there: its stored
  * setting copied once, when the home's account is first made, and the home's own switch after that. With none stored,
@@ -105,12 +108,17 @@ function startHomeAgentUse(
   provider: MachineSignInProvider,
   nodeId: string,
   profileId: string,
+  now: number,
 ): void {
   const own = store.agentUse?.[machineSignInProfileId(nodeId, provider)];
   if (!own || store.agentUse?.[profileId] !== undefined) {
     return;
   }
-  store.agentUse = { ...store.agentUse, [profileId]: { ...own } };
+  // Marked as a copy, at the copy's time: the operator never set this home's switch themselves.
+  store.agentUse = {
+    ...store.agentUse,
+    [profileId]: { allowed: own.allowed, by: HOME_AGENT_USE_COPIED_BY, at: new Date(now).toISOString() },
+  };
 }
 
 /**
@@ -191,7 +199,7 @@ export function applyMachineSignIn(
   }
   store.profiles[profileId] = next;
   if (!existing && home) {
-    startHomeAgentUse(store, provider, nodeId, profileId);
+    startHomeAgentUse(store, provider, nodeId, profileId, now);
   }
   return true;
 }

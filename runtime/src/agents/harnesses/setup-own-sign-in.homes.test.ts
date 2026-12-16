@@ -176,7 +176,12 @@ describe("harness_setup records a sign-in home's account", () => {
   it("starts the home's switch on when the computer's own sign-in is on", async () => {
     await ownSignIn(true);
     await setup(row(HOME), { signedIn: true, email: null });
-    expect(world.store.agentUse?.[HOME_ID]).toEqual({ allowed: true, by: "operator", at: AT });
+    // Marked as a copy at the copy's time: the operator never set the home's switch themselves.
+    expect(world.store.agentUse?.[HOME_ID]).toEqual({
+      allowed: true,
+      by: "copied from the computer's own sign-in",
+      at: AT,
+    });
     expect(accountAgentUse(world.store, HOME_ID)?.allowed).toBe(true);
   });
 
@@ -216,6 +221,41 @@ describe("harness_setup records a sign-in home's account", () => {
     );
     expect(world.store.agentUse?.[HOME_ID]).toMatchObject({ allowed: false });
     expect(await startRefusal()).toMatch(/switch is off/u);
+  });
+
+  it("never overwrites an off home on a write that really changes its account (expired, then signed in again)", async () => {
+    await ownSignIn(true);
+    world.row = row(HOME);
+    await setup(world.row, { signedIn: true, email: null });
+    await setAccountAgentUse(
+      { profileId: HOME_ID, allowed: false, by: "operator", now: Date.parse(AT) + 1 },
+      { update: storeDeps.update },
+    );
+    const off = structuredClone(world.store.agentUse?.[HOME_ID]);
+    for (const change of [{ kind: "failed", status: "expired" }, { kind: "turn-ok" }] as const) {
+      await recordMachineSignIn(
+        { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, home: HOME, now: Date.parse(AT) + 10, change },
+        storeDeps,
+      );
+    }
+    expect(world.store.profiles[HOME_ID]).toMatchObject({ status: "signed-in" });
+    expect(world.store.agentUse?.[HOME_ID]).toEqual(off);
+  });
+
+  it("a probe never changes an existing home account: an expired one stays expired, with no email put on it", async () => {
+    await ownSignIn(true);
+    applyMachineSignIn(world.store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      home: HOME,
+      now: 2,
+      change: { kind: "failed", status: "expired" },
+    });
+    const before = structuredClone(world.store);
+    const { read } = await setup(row(HOME), { signedIn: true, email: "sam@example.com" });
+    expect(world.store).toEqual(before);
+    expect(read?.account).toMatchObject({ status: "expired" });
+    expect(read?.account?.email).toBeUndefined();
   });
 
   it("never copies onto a home whose account a session already made, even with no setting of its own", async () => {
