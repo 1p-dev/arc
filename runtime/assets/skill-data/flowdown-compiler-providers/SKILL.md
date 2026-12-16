@@ -42,5 +42,6 @@ and a known-good manifest skeleton for that channel.
 
 (More channel docs land here as they're documented. If the operator's
 flow targets a channel not listed, fall back to the closest v5 reference
-flow under the runtime's `lib/examples/` — see `flowdown/runtime/js/lib/
-CATALOGUE.md` — and adapt the channel specifics.)
+flow under the runtime's `lib/examples/` — see
+`runtime/assets/flowdown/runtime/js/lib/CATALOGUE.md` — and adapt the
+channel specifics.)

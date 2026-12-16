@@ -75,9 +75,12 @@ describe("#206 v3: a bare alias read by value is placed by another rule than its
   it("the key form is refused (control)", () => {
     expectRefused("agent", turn(MAIN_KEY));
   });
-  // Review P3 #6, left open: placing every bare word by the chat it could mean would refuse plain text (`role: "user"` reads as
-  // `agent:main:user`). `it.fails` documents the hole and goes red when it is closed; no handler reachable from `agent` acts on it.
-  it.fails("the bare alias of the same unfiled chat is refused too", () => {
+  // Review P3 #6: the fence still places a bare word by value through `filedProjectOfSession`, so it would let `main`
+  // pass, and placing every bare word by the chat it could mean would refuse plain text (`role: "user"` reads as
+  // `agent:main:user`). This route is closed one step earlier: an app never sends `teamChat` on `agent`, whatever its
+  // record names, since a team-chat record is the runtime's to stamp (`APP_STAMPED_PARAMS`, `param-rules.ts`).
+  it("the bare alias of the same unfiled chat is refused too, by the parameter table", () => {
     expectRefused("agent", turn("main"));
+    expect(appParamsRefusal("agent", turn("main"), inA)).not.toBeNull();
   });
 });

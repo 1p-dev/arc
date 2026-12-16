@@ -47,6 +47,7 @@ import {
   applyTurnToolsFilter,
   classifyEmptyToolDecision,
   EMPTY_DECISION_FAILED_CLOSED_ALLOW,
+  jailStatusForTurn,
   resolveTurnDispatchExtras,
   resolveTurnToolsFailClosed,
   resolveTurnToolsFilter,
@@ -593,5 +594,28 @@ describe("a decider that answers with no tool", () => {
       });
     expect(extras("failed_closed")).toEqual([]);
     expect(extras("kernel")).toEqual(["web_search"]);
+  });
+});
+
+describe("jailStatusForTurn", () => {
+  it("keeps tools on unknown status only for the operator's own turn: the owner flag and an operator origin", () => {
+    const unknown = (senderIsOwner?: boolean, fromInside?: boolean) =>
+      jailStatusForTurn({ jailStatus: "unknown", senderIsOwner, fromInside });
+    expect(unknown(true, true)).toBe("not_jailed");
+    expect(unknown(true, false)).toBe("unknown");
+    expect(unknown(true, undefined)).toBe("unknown");
+    expect(unknown(false, true)).toBe("unknown");
+    expect(unknown(undefined, undefined)).toBe("unknown");
+    // A known answer is never changed, the owner's included.
+    expect(jailStatusForTurn({ jailStatus: "jailed", senderIsOwner: true, fromInside: true })).toBe("jailed");
+    expect(jailStatusForTurn({ jailStatus: "not_jailed" })).toBe("not_jailed");
+  });
+
+  it("is what resolveTurnToolsFailClosed reads", () => {
+    const failClosed = (senderIsOwner: boolean, fromInside: boolean) =>
+      resolveTurnToolsFailClosed({ agentId: "main", jailStatus: "unknown", senderIsOwner, fromInside });
+    expect(failClosed(true, true)).toBeNull();
+    expect(failClosed(true, false)).toBe("jail_unknown");
+    expect(failClosed(false, true)).toBe("jail_unknown");
   });
 });

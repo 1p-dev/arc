@@ -38,7 +38,14 @@ export class ChatAttachmentAdapter {
     attachment: PendingAttachment,
   ): Promise<CompleteAttachment> {
     if (attachment.file && isImageFile(attachment.file)) {
-      return imageAdapter.send(attachment);
+      try {
+        return await imageAdapter.send(attachment);
+      } catch {
+        // BaseComposerRuntimeCore.send() clears the composer before awaiting
+        // adapter.send(). Returning complete with the real File intact hands
+        // upload/error handling to AgentRuntimeProvider.onNew instead of
+        // silently dropping the draft.
+      }
     }
 
     return {

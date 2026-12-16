@@ -63,9 +63,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkFold>(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "fold-client.ts"),
-  )) as PluginSdkFold;
+  );
 });
 
 afterAll(async () => {

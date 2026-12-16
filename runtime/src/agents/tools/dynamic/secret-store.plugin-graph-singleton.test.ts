@@ -52,7 +52,7 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
+    pluginGraph = await jiti.import<typeof import("../../../agents/tools/dynamic/secret-store.js")>(
       path.join(
         path.dirname(fileURLToPath(import.meta.url)),
         "..",
@@ -63,7 +63,7 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
         "dynamic",
         "secret-store.ts",
       ),
-    )) as typeof import("../../../agents/tools/dynamic/secret-store.js");
+    );
   }, 120_000);
 
   afterAll(() => {
