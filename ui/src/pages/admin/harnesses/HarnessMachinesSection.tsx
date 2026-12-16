@@ -1,15 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Laptop,
-  PackageX,
-  Snowflake,
-  UserCheck,
-  UserX,
-  WifiOff,
-} from "lucide-react";
+import { AlertTriangle, ChevronRight, Laptop } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
@@ -33,42 +24,65 @@ import {
   type HarnessSignedInMachine,
 } from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
-import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
+import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { harnessLabel, plural } from "./model";
+import {
+  computerName,
+  quotaWords,
+  signedInRowName,
+  splitSignedInComputers,
+  type QuotaWords,
+} from "./signed-in-machines-model";
 
-const PILL = "inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium";
+const QUOTA_TONE_CLASS: Record<QuotaWords["tone"], string> = {
+  quiet: "text-muted-foreground",
+  automatic: "font-medium text-[hsl(var(--tone-warning-fg))]",
+  alert: "font-medium text-destructive",
+};
 
-function quotaBadge(quotaState: string) {
-  const normalized = quotaState.trim().toLowerCase();
-  if (!normalized || normalized === "ok" || normalized === "healthy" || normalized === "ready" || normalized === "available") {
+/** What a computer's sign-in comes to, in words on the row: never a pill or a red box (ui-surfaces). */
+function SignInWords({ machine, name }: { machine: HarnessSignedInMachine; name: string }) {
+  if (machine.extensionStatus === "extension_not_installed") {
     return (
-      <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-[color-mix(in_srgb,hsl(var(--tone-ok,142_71%_45%))_12%,hsl(var(--card)))] px-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        Quota healthy
+      <span
+        className="text-xs font-medium text-[hsl(var(--tone-warning-fg))]"
+        title={
+          machine.missingExtensionHint?.trim() ||
+          `${name} extension is not installed. Reinstall the extension to use this machine.`
+        }
+        data-extension-not-installed={machine.nodeId}
+      >
+        Extension not installed
       </span>
     );
   }
-  if (normalized === "low" || normalized === "limited" || normalized === "warning") {
-    return (
-      <span className={cn(PILL, availabilityToneClasses("automatic"))}>
-        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        Quota low
-      </span>
-    );
+  if (!machine.signedIn) {
+    return <span className="text-xs font-medium text-destructive">Signed out</span>;
   }
-  if (normalized === "exhausted" || normalized === "cooling" || normalized === "rate_limited") {
-    return (
-      <span className={cn(PILL, availabilityToneClasses("intent"))}>
-        <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        Quota exhausted
-      </span>
-    );
-  }
+  const quota = quotaWords(machine.quotaState);
   return (
-    <span className="inline-flex h-6 shrink-0 items-center rounded-md bg-muted px-2 text-xs font-medium text-muted-foreground">
-      {quotaState}
+    <span className="text-xs text-muted-foreground">
+      Signed in <span aria-hidden="true">·</span> <span className={QUOTA_TONE_CLASS[quota.tone]}>{quota.text}</span>
     </span>
+  );
+}
+
+function RunningWords({ machine }: { machine: HarnessSignedInMachine }) {
+  return (
+    <>
+      {machine.activeSessions > 0 ? (
+        <span className="font-medium text-foreground">{machine.activeSessions} running</span>
+      ) : (
+        "Nothing running"
+      )}
+      {machine.staleSessions > 0 ? (
+        <span className="font-medium text-[hsl(var(--tone-warning-fg))]">
+          {" · "}
+          {plural(machine.staleSessions, "stale session")}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -198,9 +212,10 @@ export function HarnessMachinesSection({
   const defaultMachineId = view.defaultMachineId ?? "";
   const [savingMachine, setSavingMachine] = useState(false);
 
-  // Machines, not sign-ins: a machine with sign-in homes has a row per home.
-  const machineCount = new Set(machines.map((m) => m.nodeId)).size;
   const onlineCount = new Set(machines.filter((m) => m.online).map((m) => m.nodeId)).size;
+  const runningCount = machines.reduce((sum, m) => sum + (m.activeSessions || 0), 0);
+  const { shown, folded } = splitSignedInComputers(machines);
+  const [showFolded, setShowFolded] = useState(false);
   const totalStale = machines.reduce((sum, m) => sum + (m.staleSessions || 0), 0);
 
   const handleDefaultMachineChange = async (nodeId: string) => {
@@ -209,7 +224,8 @@ export function HarnessMachinesSection({
     try {
       await setHarnessDefaultMachine(gw, view.harness, nodeId);
       await reload();
-      const chosen = machineChoices.find((m) => m.nodeId === nodeId)?.displayName ?? "machine";
+      const chosenMachine = machineChoices.find((m) => m.nodeId === nodeId);
+      const chosen = chosenMachine ? computerName(chosenMachine) : "machine";
       toast.success(`New ${name} sessions will start on ${chosen}.`);
     } catch (err) {
       toast.error(`Couldn't change default machine: ${err instanceof Error ? err.message : String(err)}`);
@@ -227,11 +243,8 @@ export function HarnessMachinesSection({
         count={
           machines.length > 0 ? (
             <>
-              <SectionCount
-                value={machineCount}
-                label={machineCount === 1 ? "machine" : "machines"}
-              />
-              {`, ${onlineCount} online`}
+              <SectionCount value={onlineCount} label="online" />
+              {`, ${runningCount} running`}
             </>
           ) : undefined
         }
@@ -275,7 +288,7 @@ export function HarnessMachinesSection({
                   <SelectContent>
                     {machineChoices.map((machine) => (
                       <SelectItem key={machine.nodeId} value={machine.nodeId}>
-                        {machine.displayName}
+                        {computerName(machine)}
                         {!machine.online ? " (Offline)" : ""}
                       </SelectItem>
                     ))}
@@ -302,7 +315,7 @@ export function HarnessMachinesSection({
           />
         ) : (
           <ul aria-label={`${name} paired machines`} className="divide-y divide-border">
-            {machines.map((machine) => {
+            {shown.map(({ machine, homes }) => {
               const isDefault = machine.nodeId === defaultMachineId && !machine.home;
               const extensionMissing = machine.extensionStatus === "extension_not_installed";
               return (
@@ -310,82 +323,100 @@ export function HarnessMachinesSection({
                   key={`${machine.nodeId}:${machine.home ?? ""}`}
                   data-harness-machine={machine.nodeId}
                   data-harness-machine-home={machine.home}
-                  className={cn(
-                    "flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5",
-                    extensionMissing && UNAVAILABLE_CONFIG_ROW_CLASSES,
-                  )}
+                  className={cn("px-4 py-3.5 sm:px-5", extensionMissing && UNAVAILABLE_CONFIG_ROW_CLASSES)}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
-                      <Laptop className="h-4 w-4" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {machine.displayName}
-                        </span>
-                        {isDefault ? (
-                          <span className="inline-flex h-5 items-center rounded-full bg-primary/10 px-2 text-[10px] font-medium text-primary">
-                            Default
-                          </span>
-                        ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                        <Laptop className="h-4 w-4" aria-hidden="true" />
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        {plural(machine.activeSessions, "active session")}
-                        {machine.staleSessions > 0 ? (
-                          <span className="font-medium text-[hsl(var(--tone-warning-fg))]">
-                            {" · "}
-                            {plural(machine.staleSessions, "stale session")}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-medium text-foreground" title={machine.displayName}>
+                            {signedInRowName(machine)}
                           </span>
-                        ) : (
-                          " · 0 stale sessions"
-                        )}
-                      </p>
+                          {isDefault ? <span className="text-xs text-muted-foreground">Default</span> : null}
+                        </div>
+                        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                          <span
+                            className={cn(
+                              "h-1.5 w-1.5 shrink-0 rounded-full [corner-shape:round]",
+                              machine.online ? "bg-emerald-500" : "bg-muted-foreground/50",
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span>{machine.online ? "Online" : "Offline"}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            <RunningWords machine={machine} />
+                          </span>
+                        </p>
+                      </div>
                     </div>
+                    <SignInWords machine={machine} name={name} />
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {machine.online ? (
-                      <span className="inline-flex h-6 items-center gap-1 rounded-md bg-muted px-2 text-xs font-medium text-foreground">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                        Online
+                  {homes.map((home) => (
+                    <div
+                      key={home.home}
+                      data-harness-machine={home.nodeId}
+                      data-harness-machine-home={home.home}
+                      className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pl-12 text-xs text-muted-foreground"
+                    >
+                      <span>
+                        Sign-in home <span className="font-medium text-foreground">~/{home.home}</span>
+                        {" · "}
+                        <RunningWords machine={home} />
                       </span>
-                    ) : (
-                      <span className={cn(PILL, availabilityToneClasses("automatic"))}>
-                        <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        Offline
-                      </span>
-                    )}
-
-                    {extensionMissing ? (
-                      <span
-                        className={cn(PILL, availabilityToneClasses("automatic"))}
-                        title={
-                          machine.missingExtensionHint?.trim() ||
-                          `${name} extension is not installed. Reinstall the extension to use this machine.`
-                        }
-                        data-extension-not-installed={machine.nodeId}
-                      >
-                        <PackageX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        Extension not installed
-                      </span>
-                    ) : machine.signedIn ? (
-                      <span className="inline-flex h-6 items-center gap-1 rounded-md bg-muted px-2 text-xs font-medium text-foreground">
-                        <UserCheck className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                        Signed in
-                      </span>
-                    ) : (
-                      <span className={cn(PILL, "bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] text-destructive")}>
-                        <UserX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        Signed out
-                      </span>
-                    )}
-
-                    {!extensionMissing && machine.signedIn ? quotaBadge(machine.quotaState) : null}
-                  </div>
+                      <SignInWords machine={home} name={name} />
+                    </div>
+                  ))}
                 </li>
               );
             })}
+            {folded.length > 0 ? (
+              <li className="px-4 py-2.5 sm:px-5" data-harness-machines-folded>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowFolded((on) => !on)}
+                    aria-expanded={showFolded}
+                    className="inline-flex min-h-8 items-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+                  >
+                    <ChevronRight
+                      className={cn("h-4 w-4 shrink-0 transition-transform", showFolded && "rotate-90")}
+                      aria-hidden="true"
+                    />
+                    {plural(folded.length, "offline computer")}
+                    <span className="text-xs">· nothing runs there</span>
+                  </button>
+                  <Link
+                    to="/admin/devices"
+                    className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
+                  >
+                    Remove in Devices
+                  </Link>
+                </div>
+                {showFolded ? (
+                  <ul className="mt-1.5 space-y-1.5 pb-1 pl-6 text-xs" aria-label="Offline computers">
+                    {folded.flatMap(({ machine, homes }) =>
+                      [machine, ...homes].map((row) => (
+                        <li
+                          key={`${row.nodeId}:${row.home ?? ""}`}
+                          data-harness-machine={row.nodeId}
+                          data-harness-machine-home={row.home}
+                          className="flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span className="text-foreground" title={row.displayName}>
+                            {signedInRowName(row)}
+                          </span>
+                          <SignInWords machine={row} name={name} />
+                        </li>
+                      )),
+                    )}
+                  </ul>
+                ) : null}
+              </li>
+            ) : null}
           </ul>
         )}
       </div>

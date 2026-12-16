@@ -2,22 +2,20 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
-  ArrowUpRight,
+  ChevronRight,
   ExternalLink,
   Laptop,
   LogIn,
   RefreshCw,
   Server,
-  ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
-import { ADMIN_ACTION_BUTTON_CLASS, AdminSettingRow } from "@/components/settings/AdminSettingRow";
+import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   lookupSignInQuota,
   useHarnessManagerSource,
@@ -25,16 +23,10 @@ import {
   type MachineSignInRecord,
   type MachinesViewData,
 } from "@/gateway/harnessManager";
-import { setHarnessDefaultMachine } from "@/gateway/harnessPool";
-import { useGateway } from "@/gateway/hooks";
-import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { HarnessMachinesSection } from "./HarnessMachinesSection";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
 import {
-  HARNESS_PILL_BASE,
-  HARNESS_STATUS_MUTED_CLASS,
-  HARNESS_STATUS_OK_CLASS,
   HarnessLogo,
   NotAvailableYet,
   RunningChatsLink,
@@ -87,12 +79,11 @@ export function MachinesTab({
   error: string | null;
   reload: (opts?: { forceProbe?: boolean }) => Promise<void>;
 }) {
-  const gw = useGateway();
   const source = useHarnessManagerSource();
   const [editingMachine, setEditingMachine] = useState<MachineListItem | null>(null);
   const [savingLimit, setSavingLimit] = useState(false);
   const [reauthingId, setReauthingId] = useState<string | null>(null);
-  const [savingDefaultMachine, setSavingDefaultMachine] = useState(false);
+  const [showUnlisted, setShowUnlisted] = useState(false);
 
   const handleSaveSeatLimit = async (limit: number | null) => {
     if (!editingMachine) return;
@@ -135,22 +126,6 @@ export function MachinesTab({
       toast.error(err instanceof Error ? err.message : `Could not start sign-in on ${signInPlaceLabel(signIn)}.`);
     } finally {
       setReauthingId(null);
-    }
-  };
-
-  const handleDefaultMachineChange = async (nodeId: string) => {
-    const agyMachines = data?.antigravityPoolView?.machines ?? [];
-    if (!nodeId || nodeId === data?.antigravityPoolView?.defaultMachineId) return;
-    setSavingDefaultMachine(true);
-    try {
-      await setHarnessDefaultMachine(gw, "antigravity", nodeId);
-      await reload();
-      const chosen = agyMachines.find((m) => m.nodeId === nodeId && !m.home)?.displayName ?? "machine";
-      toast.success(`New Antigravity CLI sessions will start on ${chosen}.`);
-    } catch (err) {
-      toast.error(`Couldn't change default machine: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSavingDefaultMachine(false);
     }
   };
 
@@ -220,12 +195,11 @@ export function MachinesTab({
     );
   }
 
-  const onlineSidekickCount = data.machines.filter(
-    (m) => m.kind === "sidekick" && machineConnectionKind(m) === "online",
-  ).length;
   const totalRunning = data.machines.reduce((sum, m) => sum + (m.runningCount || 0), 0);
-  // One choice per machine: the rows of sign-in homes on a machine are that same machine.
-  const agyMachines = (data.antigravityPoolView?.machines ?? []).filter((machine) => !machine.home);
+  // The default computer for new Antigravity sessions is set on the Antigravity page; here it is a tag on its row.
+  const defaultNodeId = data.antigravityPoolView?.defaultMachineId;
+  const unlisted = data.unlistedComputers;
+  const unlistedAllOffline = unlisted.every((computer) => !(computer.online ?? computer.connected));
 
   return (
     <div
@@ -254,12 +228,8 @@ export function MachinesTab({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-medium text-foreground tabular-nums">
-            {plural(data.machines.length, "machine")} · {onlineSidekickCount} Sidekick online · {totalRunning} running
+            {plural(data.machines.length, "computer")} · {totalRunning} running
           </span>
-          <span className="hidden sm:inline" aria-hidden="true">
-            ·
-          </span>
-          <span>Optional limits never force a fixed seat count</span>
         </div>
         <Button
           asChild
@@ -298,21 +268,26 @@ export function MachinesTab({
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate text-sm font-semibold text-foreground">{machine.name}</span>
-                    {conn === "ssh" ? (
-                      <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_MUTED_CLASS)}>SSH</span>
-                    ) : conn === "damaged" ? (
-                      <span className={cn(HARNESS_PILL_BASE, availabilityToneClasses("intent"))}>Damaged</span>
-                    ) : conn === "online" ? (
-                      <span className={cn(HARNESS_PILL_BASE, "bg-muted text-foreground")}>
-                        <span
-                          className="h-1.5 w-1.5 rounded-full bg-emerald-500 [corner-shape:round]"
-                          aria-hidden="true"
-                        />
-                        Online
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 text-xs",
+                        conn === "damaged" ? "font-medium text-destructive" : "text-muted-foreground",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 shrink-0 rounded-full [corner-shape:round]",
+                          conn === "online" ? "bg-emerald-500" : conn === "damaged" ? "bg-destructive" : "bg-muted-foreground/50",
+                        )}
+                        aria-hidden="true"
+                      />
+                      {conn === "ssh" ? "SSH" : conn === "damaged" ? "Damaged" : conn === "online" ? "Online" : "Offline"}
+                    </span>
+                    {machine.nodeId && machine.nodeId === defaultNodeId ? (
+                      <span className="text-xs text-muted-foreground" data-machine-default={machine.name}>
+                        Default
                       </span>
-                    ) : (
-                      <span className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"))}>Offline</span>
-                    )}
+                    ) : null}
                     <span className="text-xs text-muted-foreground">{osText}</span>
                   </div>
                 </div>
@@ -367,7 +342,7 @@ export function MachinesTab({
 
               {/* Multiple Antigravity sign-ins per machine */}
               {machineSignIns.length > 0 ? (
-                <div className="divide-y divide-border/70 rounded-xl bg-background">
+                <div className="space-y-3 border-t border-border pt-2.5 sm:pl-[42px]">
                   {machineSignIns.map((signIn) => {
                     const quota = data.quotaSupported ? lookupSignInQuota(data.quotaByKey, signIn) : null;
                     const isoLabel = signInIsolationLabel(signIn);
@@ -388,30 +363,28 @@ export function MachinesTab({
                       <div
                         key={signIn.id}
                         data-machine-signin={signIn.id}
-                        className={cn(
-                          "space-y-1.5 px-3.5 py-2.5",
-                          warning &&
-                            "border-l-4 border-l-[hsl(var(--tone-warning))] bg-[color-mix(in_srgb,hsl(var(--tone-warning))_5%,hsl(var(--background)))] pl-2.5",
-                        )}
+                        data-machine-signin-warning={warning ? "" : undefined}
+                        className="space-y-1"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <HarnessLogo id={signIn.harness} name="Antigravity CLI" />
-                            <span className="text-xs font-semibold text-foreground">{displayLabel}</span>
-                            {signIn.plan ? (
-                              <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_MUTED_CLASS, "text-[10px]")}>
-                                {signIn.plan}
-                              </span>
-                            ) : null}
-                            <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_OK_CLASS, "text-[10px]")}>
-                              <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              {isoLabel}
+                            <span
+                              className={cn(
+                                "text-xs font-semibold",
+                                signIn.signedIn || signIn.probeStatus === "offline" ? "text-foreground" : "text-destructive",
+                              )}
+                            >
+                              {displayLabel}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {[signIn.plan, isoLabel].filter(Boolean).join(" · ")}
                             </span>
                           </div>
 
                           <Button
                             type="button"
-                            variant="outline"
+                            variant={signIn.signedIn ? "ghost" : "outline"}
                             size="sm"
                             disabled={isReauthing}
                             data-signin-reauth={signIn.id}
@@ -424,7 +397,9 @@ export function MachinesTab({
                         </div>
 
                         {/* Quota from harnesses.quota.get (agy usage --json) */}
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                        <div
+                          className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-xs", !signIn.signedIn && "hidden")}
+                        >
                           {!data.quotaSupported ? (
                             <span className="text-muted-foreground">
                               <span className="font-medium text-foreground">Quota:</span> <NotAvailableYet />
@@ -474,7 +449,9 @@ export function MachinesTab({
                                   </span>
                                 );
                               })}
-                              <span className="text-muted-foreground">· {limitHitsText}</span>
+                              {signIn.limitHitsToday > 0 ? (
+                                <span className="font-medium text-[hsl(var(--tone-warning-fg))]">· {limitHitsText}</span>
+                              ) : null}
                             </>
                           ) : (
                             <span className="text-muted-foreground">
@@ -491,11 +468,9 @@ export function MachinesTab({
                               <Link
                                 key={agentId}
                                 to={CODERS_TAB_PATH}
-                                className="inline-flex items-center gap-1 rounded-md bg-card px-2 py-0.5 text-xs font-medium text-foreground shadow-surface transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+                                className="inline-flex items-center rounded-sm text-xs font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
                               >
-                                <span>{data.coderNames[agentId] ?? agentId}</span>
-                                <span className="text-muted-foreground">({agentId})</span>
-                                <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                                {data.coderNames[agentId] ?? agentId}
                               </Link>
                             ))
                           ) : (
@@ -507,7 +482,7 @@ export function MachinesTab({
                   })}
                 </div>
               ) : machine.kind === "sidekick" && !data.signInsSupported ? (
-                <div className="rounded-xl bg-background px-3.5 py-2 text-xs text-muted-foreground">
+                <div className="border-t border-border pt-2.5 text-xs text-muted-foreground sm:pl-[42px]">
                   <span className="font-medium text-foreground">Antigravity sign-ins:</span> <NotAvailableYet />
                 </div>
               ) : null}
@@ -532,35 +507,46 @@ export function MachinesTab({
             </li>
           );
         })}
-      </ul>
-
-      {agyMachines.length > 0 ? (
-        <div className={SECTION_LIST_CLASS}>
-          <AdminSettingRow
-            title="Default machine for new Antigravity sessions"
-            help="Which paired computer new Antigravity CLI sessions start on when no specific machine is named."
-            data-machines-default-antigravity-row
-            control={() => (
-              <Select
-                value={data.antigravityPoolView?.defaultMachineId || agyMachines[0]?.nodeId || ""}
-                disabled={savingDefaultMachine}
-                onValueChange={(value) => void handleDefaultMachineChange(value)}
+        {unlisted.length > 0 ? (
+          <li className="px-4 py-2.5" data-machines-unlisted>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowUnlisted((on) => !on)}
+                aria-expanded={showUnlisted}
+                className="inline-flex min-h-8 items-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
               >
-                <SelectTrigger className="h-8 w-56 text-xs [@media(pointer:coarse)]:min-h-11">
-                  <SelectValue placeholder="Choose a machine" />
-                </SelectTrigger>
-                <SelectContent>
-                  {agyMachines.map((m) => (
-                    <SelectItem key={m.nodeId} value={m.nodeId}>
-                      {m.displayName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
-        </div>
-      ) : null}
+                <ChevronRight
+                  className={cn("h-4 w-4 shrink-0 transition-transform", showUnlisted && "rotate-90")}
+                  aria-hidden="true"
+                />
+                {unlistedAllOffline
+                  ? plural(unlisted.length, "offline computer")
+                  : plural(unlisted.length, "other paired computer")}
+                <span className="text-xs">· paired, not in this list</span>
+              </button>
+              <Link
+                to="/admin/devices"
+                className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
+              >
+                Remove in Devices
+              </Link>
+            </div>
+            {showUnlisted ? (
+              <ul className="mt-1.5 space-y-1.5 pb-1 pl-6 text-xs" aria-label="Paired computers not in this list">
+                {unlisted.map((computer) => (
+                  <li key={computer.nodeId} data-machines-unlisted-row={computer.nodeId} className="flex justify-between gap-2">
+                    <span className="text-foreground">{computer.displayName?.trim() || computer.nodeId}</span>
+                    <span className="text-muted-foreground">
+                      {(computer.online ?? computer.connected) ? "Online" : "Offline"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        ) : null}
+      </ul>
 
       <SeatLimitDialog
         open={editingMachine !== null}

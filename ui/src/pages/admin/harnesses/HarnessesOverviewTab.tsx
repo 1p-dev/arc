@@ -188,7 +188,7 @@ export function HarnessesOverviewTab({
   const otherIds: string[] = [];
   for (const id of endpointIds) {
     const v = views[id];
-    const hasActivity = (v?.sessions.length ?? 0) > 0 || Boolean(v?.rule);
+    const hasActivity = (v?.sessions.length ?? 0) > 0 || (v?.olderSessions?.total ?? 0) > 0 || Boolean(v?.rule);
     if (PRIMARY_ENDPOINT_IDS.has(id) || hasActivity) {
       primaryIds.push(id);
     } else {
