@@ -404,10 +404,10 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
   });
 
   it("warns any coder linked to projects with different project pools, counting no pool as one value, and shows both lines when both reasons apply", async () => {
-    const local = { id: "proj-local", name: "Example Org", defaultPoolId: "g1", defaultPoolName: "G1" };
+    const acme = { id: "proj-acme", name: "Acme Co", defaultPoolId: "pool-b", defaultPoolName: "Pool B" };
     const main = { id: "proj-main", name: "Player One", defaultPoolId: null, defaultPoolName: null };
     const docs = { id: "proj-docs", name: "Docs", defaultPoolId: null, defaultPoolName: null };
-    const coder = (agentId: string, transportMode: "endpoint-routed" | "machine-signed-in", projects: (typeof local)[]) => ({
+    const coder = (agentId: string, transportMode: "endpoint-routed" | "machine-signed-in", projects: (typeof acme)[]) => ({
       agentId,
       name: agentId,
       harnessId: transportMode === "endpoint-routed" ? "claude" : "antigravity",
@@ -428,11 +428,11 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     });
     const overview: HarnessesOverviewResponse = {
       now: NOW,
-      projects: [local, main, docs],
+      projects: [acme, main, docs],
       availableMachines: [{ name: "local", kind: "local", online: true }],
       coders: [
-        coder("mixed-ep", "endpoint-routed", [local, main]),
-        coder("mixed-agy", "machine-signed-in", [local, main]),
+        coder("mixed-ep", "endpoint-routed", [acme, main]),
+        coder("mixed-agy", "machine-signed-in", [acme, main]),
         coder("same-ep", "endpoint-routed", [main, docs]),
       ],
     };
