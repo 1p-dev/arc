@@ -351,7 +351,11 @@ describe("oc_vault delete", () => {
 
   it("refuses a call with no turn", async () => {
     const ref = await make("worker-a", "Temp probe key");
-    const bare = createOcVaultTool({ ...context("worker-a"), runId: undefined });
+    // The turn rules pass, so only the missing run stops it.
+    const bare = createOcVaultTool(
+      { ...context("worker-a"), runId: undefined },
+      { delete: { turnDenial: () => undefined, operatorsOwnTurn: () => true } },
+    );
     const result = payload(await bare?.execute("del-1", { action: "delete", ref }));
     expect(result).toMatchObject({ ok: false, error: "access_denied", reason: "owner_only" });
     expect(await exists(ref.id)).toBe(true);
