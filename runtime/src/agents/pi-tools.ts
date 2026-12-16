@@ -318,6 +318,10 @@ export function createPlayerOneCodingTools(options?: {
    * authority solely because the session carries the stamp.
    */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /** True strictly when this exact turn was started by the primary operator's own user message. */
+  primaryOperatorTurn?: boolean;
+  /** Inbound provenance kind for this turn (`external_user`, `internal_system`, `inter_session`, `remote_peer`). */
+  inputProvenanceKind?: string;
   /** Callback invoked when sessions_yield tool is called. */
   onYield?: (message: string) => Promise<void> | void;
 }): AnyAgentTool[] {
@@ -669,6 +673,9 @@ export function createPlayerOneCodingTools(options?: {
       requesterSenderId: options?.senderId,
       senderIsOwner: options?.senderIsOwner,
       ownerAuthoritySource: options?.ownerAuthoritySource,
+      primaryOperatorTurn: options?.primaryOperatorTurn,
+      inputProvenanceKind: options?.inputProvenanceKind,
+      telephonyTurn: options?.telephonyTurn,
       sessionId: options?.sessionId,
       runId: options?.runId,
       onYield: options?.onYield,

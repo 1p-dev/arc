@@ -578,7 +578,12 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     const fresh = migrateOperatorJsonToContactCard(paths);
     expect(fresh.alreadyMigrated).toBe(false);
     expect(fresh.addedChannels).toBe(0);
-    expect(readOperatorChannelConfig(paths)).toEqual({ channels: {}, routing: {} });
+    expect(readOperatorChannelConfig(paths)).toEqual({
+      channels: {},
+      routing: {},
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
+    });
 
     // Reset DB and test migrating brand-new targets including targetMetadata (e.g. Discord guild_id).
     closeOrchestrationDb();
@@ -601,6 +606,8 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
         discord: [{ guild_id: "g-77", user_id: "300000001", label: "dm" }],
       },
       routing: { critical: ["telegram", "discord"], normal: ["telegram"] },
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
     });
   });
 

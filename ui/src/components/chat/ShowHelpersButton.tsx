@@ -28,7 +28,7 @@ const COUNT_TICK_MS = 30_000;
 /**
  * The organisation icon at the left end of the helpers strip. Shows how many
  * chats and helpers are working right now in a neutral colour, turning amber
- * only when something is stuck or waiting too long. Replaces the strip's "+N"
+ * only when a working chat is paused or blocked. Replaces the strip's "+N"
  * overflow badge on multi-level teams.
  */
 export function ShowHelpersButton({
@@ -73,7 +73,7 @@ export function ShowHelpersButton({
   const ariaLabel = popup
     ? hasCount
       ? isStuck
-        ? `What's happening: ${working} working, ${stuck} waiting too long`
+        ? `What's happening: ${working} working, ${stuck} paused or blocked`
         : `What's happening: ${working} working`
       : "What's happening"
     : "Show helpers";
@@ -128,7 +128,7 @@ export function ShowHelpersButton({
   const tooltipText = popup
     ? hasCount
       ? isStuck
-        ? `${working} working right now, ${stuck} waiting too long.`
+        ? `${working} working right now, ${stuck} paused or blocked.`
         : `${working} working right now across the team.`
       : "Active chats and recent completed work."
     : "Show every level of the team working on this chat.";

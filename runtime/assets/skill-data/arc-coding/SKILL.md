@@ -16,6 +16,7 @@ People wait on everything you do, so treat their time as precious. These are gui
 - When a slow step fails, fix the causes you can already see before running it again, rather than one fix per run.
 - Ask: if ten of these were waiting, would I do them one by one?
 - Give times as the clock time a person will wait, and say so at once when one slips.
+- In a run that checks several changes together, do the quick checks first (types, lint, contract and fast unit tests), and tell the coder of a failing change at that failure while the run goes on, so a fault found in minutes is not reported hours later.
 - If batching or waiting would cost more than it saves, don't.
 
 This adds what code needs to the role skills; it changes none of them. A coding worker is usually a harness (such as Claude Code or Codex), kept long on one area of a repository. `coding-best-practices` is how any coder works; this is only what an arc adds.
@@ -33,20 +34,20 @@ Checking a coder's check-in, beside the lead's own list
 - [ ] The branch and its commits, the checks run and what they showed
 - [ ] The real thing looked at in planning and used live when done, or why not (`coding-best-practices`)
 - [ ] Docs and anything else that describes the changed code brought in line
-- [ ] Nothing left behind: worktrees, old branches, processes
+- [ ] Nothing left behind once the round is merged or dropped: worktrees, branches, installs, processes, with what was removed and anything kept named
 
 ## For the worker
 
 - **A plan for code** adds `arc-coding-plan` to `arc-plan`.
 - **Start from up to date:** fetch and pull the repository, and start or rebase your branch on the latest of its base, before any work and again before you push.
-- **Your worktree is your own,** and you keep it from job to job. Work on your round's branch; where others share the round in the same repository, work on a short branch off it and merge into it when done. Change files only in your worktree. A push, a shared branch, an install or anything outside it only where your job or the operator's rules say so.
+- **Your worktree is your own** until you have removed it, and you keep it from job to job while its round is open. Work on your round's branch; where others share the round in the same repository, work on a short branch off it and merge into it when done. Change files only in your worktree. A push, a shared branch, an install or anything outside it only where your job or the operator's rules say so.
 - **A repo without its ready note:** stop and tell your lead.
 - **A repository with no memory space:** change no code there unless your brief says the operator confirmed it; otherwise stop and tell your lead.
 - **The repository's rules win** over yours where they differ, except where the operator's rules say otherwise.
 - **Check your work the way the repository says,** on the machines the operator's rules name, and attack it: how could it break or be abused? A check that passed on a version is not run again on that version, by you or by anyone you hand it to: every run takes a shared runner from someone else. After you bring your branch up to date, re-run only what the update could have changed.
 - **Can it be solved here?** Some problems can't be fixed at the layer you're in: security from reading free text, catching every spelling of something, guaranteeing what a model says. Don't build around them: say why in one line, recommend the approach and where it belongs, put it in the plan, and let your lead choose.
 - **Commit as you go,** with the item in each message, and push when your work should be seen or kept. No secret in a file, a commit or a message.
-- **Leave no mess.** When a round is merged or dropped, delete its branches (local and remote); when you finish, remove your worktree. Stop any process you started and delete scratch files. Nothing of yours is left lying around for someone else to wonder about.
+- **Leave no mess.** Clean-up is part of finishing: when a round is merged or dropped, delete its branches (local and remote), remove your worktree and its install, stop any process you started and delete scratch files. Uncommitted or unpushed work is saved first (pushed, or kept as a patch where your lead can find it) or reported, never removed unseen, so no work is lost. Tell your lead what you removed and anything you kept.
 
 Checking in, beside the worker's own list
 - [ ] Your branch on the latest base before you pushed
@@ -61,4 +62,4 @@ Checking in, beside the worker's own list
 - [ ] An arc with a lot of coding: an Ops division with its lead, which owns the shared runners and their queue, the combined check, merging and deploys, and keeps the machines healthy and clear of leftover worktrees
 - [ ] Each repository the arc works in found or cloned once, in one place the operator's rules name
 - [ ] Each indexed for search, and its memory space on the memory list of every division that works in it
-- [ ] The operator's rules for coders: where worktrees go, which machines run checks, who reviews and merges, what deploys need
+- [ ] The operator's rules for coders: where worktrees go, which machines run checks, who reviews and merges, what deploys need, who clears what a coder could not remove

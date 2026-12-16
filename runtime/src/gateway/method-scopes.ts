@@ -422,6 +422,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "workspace.files.move",
     "workspace.files.rename",
     "workspace.files.search",
+    "workspace.files.signUrl",
+    "workspace.files.signUrlAll",
     "workspace.files.upload",
     "workspace.get",
     "workspace.getDefault",
@@ -743,8 +745,15 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `operator.read` is a separate decision with its own evidence.
     "operator.ask",
     "operator.respondToRequest",
-    // Operator-only dismissal of any pending or unread info inbox entry.
+    // Follow-up conversation turn on an inbox entry (never steers; never settles).
+    "operator.replyToRequest",
+    // Operator-only dismissal (with Undo) and unified inbox reads (per-project, all-projects, and entry thread).
     "operator.dismissRequest",
+    "operator.undoDismiss",
+    "operator.inboxList",
+    "operator.inboxListAll",
+    "operator.inboxThread",
+    "operator.inboxThreadAll",
     // "Explain more" on a question: not an answer, but a press on the same
     // card, so the same scope as answering it.
     "operator.explainRequest",

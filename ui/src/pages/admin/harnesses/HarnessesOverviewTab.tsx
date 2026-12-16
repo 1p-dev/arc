@@ -178,7 +178,8 @@ export function HarnessesOverviewTab({
   }
 
   const agyView = views.antigravity;
-  const agyOnlineMachines = (agyView?.machines ?? []).filter((m) => m.online).length;
+  // Machines, not sign-ins: a machine with sign-in homes has a row per home.
+  const agyOnlineMachines = new Set((agyView?.machines ?? []).filter((m) => m.online).map((m) => m.nodeId)).size;
   const agyRunningCount = (agyView?.sessions ?? []).filter(
     (s) => s.liveTurn || (s.state === "running" && !s.halted),
   ).length;

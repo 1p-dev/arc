@@ -1,4 +1,75 @@
 /*
+ * Where Now's parts sit at each width of the page (Frank, 25 Nov 2026 15:28: "recently done is shown way down the page
+ * - the columns and rows are badly organized"). Now holds what waits on the person, what runs and what just finished,
+ * and nothing more: the journal is the Activity tab, the latest chats the Chats tab and the decisions the Decisions
+ * tab. The parts move between columns rather than being drawn again, so the reading order is always the order on screen:
+ * - one column (a phone, a side panel): Needs you, the message to the arc, running, blocked and on hold, recently done,
+ *   the lanes;
+ * - two (a page): Needs you, the message and recently done on the left; the lanes over running and blocked and on
+ *   hold on the right. Needs you is often empty on a wide page, so recently done sits near the top there rather than at
+ *   the foot of the long right column (the Arc lead, 25 Nov 2026 16:23, from Frank's "recently done is shown way down
+ *   the page").
+ * Each column is a stack of its own, so a part starts straight under the one above it in its column and no part waits
+ * for a taller one in the other column (no shared rows, so no holes).
+ */
+(function () {
+  "use strict";
+
+  var h = window.ArcLiveDom.h;
+  /** The stage widths each layout starts at, widest first: two columns need room for a question and the work beside it. */
+  var MODES = [
+    ["two", 860],
+    ["one", 0],
+  ];
+
+  function modeFor(width) {
+    for (var i = 0; i < MODES.length; i += 1) if (width >= MODES[i][1]) return MODES[i][0];
+    return "one";
+  }
+
+  /** `parts`: the sections. Returns `apply(width)`, which moves them when the layout changes, and `mode()`. */
+  function mount(stage, parts) {
+    var wrap = {};
+    Object.keys(parts).forEach(function (name) {
+      wrap[name] = h("div", { class: "a-" + name }, parts[name]);
+    });
+    var waits = h("div", { class: "col col-waits" });
+    var work = h("div", { class: "col col-work" });
+    var current = null;
+
+    function apply(width) {
+      // A frame hidden or not yet laid out measures nothing: keep what is there, one column at first.
+      if (!width && current) return current;
+      var mode = modeFor(width);
+      if (mode === current) return mode;
+      current = mode;
+      stage.dataset.layout = mode;
+      // Moving a part takes it out of the page and puts it back, which drops focus from a box someone is writing in
+      // (the side panel or the window resized across the line): the box keeps its focus, caret and words.
+      window.ArcLiveDom.keepFocus(function () {
+        if (mode === "one") {
+          stage.replaceChildren(wrap.needs, wrap.message, wrap.running, wrap.holds, wrap.done, wrap.lanes);
+        } else {
+          waits.replaceChildren(wrap.needs, wrap.message, wrap.done);
+          work.replaceChildren(wrap.lanes, wrap.running, wrap.holds);
+          stage.replaceChildren(waits, work);
+        }
+      });
+      return mode;
+    }
+
+    return {
+      apply: apply,
+      mode: function () {
+        return current;
+      },
+    };
+  }
+
+  window.ArcLiveLayout = Object.freeze({ mount: mount, modeFor: modeFor });
+})();
+
+/*
  * The live arc's lists on Now: "Running now" (the chats whose run is in progress), "Blocked and on hold" (what waits)
  * and "Recently done", the one feed Now keeps (the journal is the Activity tab's, the latest chats the Chats tab's and
  * the decisions the Decisions tab's). Each keeps its rows by key, so a new row enters and the others move to make room.

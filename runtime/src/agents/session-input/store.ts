@@ -5,6 +5,7 @@ import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { QueuedRowTaken } from "../halted-inputs.js";
 import { queuedMessageSenderKey } from "./queued-message-lateness.js";
 import {
+  composerRowEditableBy,
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
@@ -17,6 +18,7 @@ import type {
   ComposerQueueLiveState,
   ComposerQueuePauseReason,
   ComposerQueueStateRow,
+  ComposerRowEditor,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
@@ -1739,11 +1741,17 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       displayText?: string;
       /** The editing connection's steer stamp (`steerProvenance`); absent removes the row's. */
       steerProvenance?: InputProvenance;
+      /** Who is editing, judged by the gateway from the connection (`composerRowEditableBy`). */
+      editor: ComposerRowEditor;
       nonEditableDeliveryIds?: ReadonlySet<string>;
       now?: number;
     }):
       | { ok: true; item: QueuedSessionInput; state: ComposerQueueStateRow }
-      | { ok: false; reason: "started" | "read" | "processed" | "dropped" | "missing"; state: ComposerQueueStateRow } {
+      | {
+          ok: false;
+          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+          state: ComposerQueueStateRow;
+        } {
       const now = params.now ?? Date.now();
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -1776,17 +1784,29 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           db.exec("COMMIT");
           return { ok: false, reason: "started", state };
         }
+        if (!composerRowEditableBy(payload, params.editor)) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { ok: false, reason: "not_author", state };
+        }
         const nextDisplayText = params.displayText ?? params.text;
-        // The new text is the editor's word: its steer stamp is the editing connection's, never the author's.
-        const { steerProvenance: _authorsStamp, ...unstamped } = payload;
+        // The new text is the editor's word: its steer stamp is the editing connection's, never the author's. Except
+        // where the edit keeps another author's voice note: the transcript replaces the text before the steer
+        // (`service.ts`), so those words are still the voice note's author's, and they carry no stamp.
+        const { steerProvenance: authorsStamp, ...unstamped } = payload;
+        const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
+        // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
+        // edit of the operator's row runs as the app's words, not the operator's. A same-kind edit restates the same.
+        const nextInputProvenance = params.editor.statedProvenance ?? payload.input.inputProvenance;
         const nextPayload: StoredSessionInputPayload = {
           ...unstamped,
           input: {
             ...payload.input,
             text: params.text,
             displayText: nextDisplayText,
+            ...(nextInputProvenance ? { inputProvenance: nextInputProvenance } : {}),
           },
-          ...(params.steerProvenance && payload.input.inputProvenance === undefined
+          ...(params.steerProvenance && nextInputProvenance === undefined && !keepsAnotherAuthorsAudio
             ? { steerProvenance: params.steerProvenance }
             : {}),
         };
