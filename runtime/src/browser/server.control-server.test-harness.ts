@@ -101,7 +101,10 @@ export function getCdpMocks(): { createTargetViaCdp: MockFn; snapshotAria: MockF
 
 const pwMocks = vi.hoisted(() => ({
   armDialogViaPlaywright: vi.fn(async () => {}),
-  armFileUploadViaPlaywright: vi.fn(async () => {}),
+  armFileUploadViaPlaywright: vi.fn(async () => ({
+    outcome: Promise.resolve({ status: "set" } as const),
+    cancel: () => {},
+  })),
   batchViaPlaywright: vi.fn(async () => ({ results: [] })),
   clickViaPlaywright: vi.fn(async () => {}),
   closePageViaPlaywright: vi.fn(async () => {}),
