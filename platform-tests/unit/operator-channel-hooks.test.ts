@@ -286,10 +286,11 @@ describe("a card's button pressed on a channel whose presses arrive as an inboun
 });
 
 describe("the hooks the operator channel installs (C1, C2)", () => {
-  it("registers exactly inbound_claim and message_received, both at priority 100", () => {
-    expect(Object.keys(hooks).toSorted()).toEqual(["inbound_claim", "message_received"]);
+  it("registers exactly three hooks: inbound_claim and message_received at priority 100, and session_end", () => {
+    expect(Object.keys(hooks)).toEqual(["inbound_claim", "message_received", "session_end"]);
     expect(hooks.inbound_claim.opts).toEqual({ priority: 100 });
     expect(hooks.message_received.opts).toEqual({ priority: 100 });
+    expect(hooks.session_end.opts).toBeUndefined();
   });
 
   it("takes the question and approval buttons' presses on Telegram, Slack and Discord, and only those", () => {
@@ -1512,6 +1513,8 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
         channels: ["telegram"],
       });
       await cancelOperatorRequest({ requestId: closed.requestId, reason: "withdrawn" });
+      expect(delivered.map((t) => t.input.data.event)).toEqual(["withdrawn"]);
+      delivered.length = 0;
 
       expect((await telegramPress(`opr:${closed.requestId}:0`)).notices).toEqual(["⌛"]);
       expect((await telegramPress("opr:op_gone_0000:0")).notices).toEqual(["⌛"]);
@@ -1645,6 +1648,8 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     it("a press on a question that closed, or that is gone, says it closed", async () => {
       const { older } = await twoQuestions();
       await cancelOperatorRequest({ requestId: older.requestId, reason: "withdrawn" });
+      expect(delivered.map((t) => t.input.data.event)).toEqual(["withdrawn"]);
+      delivered.length = 0;
 
       expect((await slackPress(`opr:${older.requestId}:0`)).notices).toEqual([
         { text: "⌛", responseType: "ephemeral" },

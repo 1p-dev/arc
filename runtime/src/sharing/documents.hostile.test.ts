@@ -24,10 +24,11 @@ beforeEach(() => {
   const storePath = path.join(root, "stores", "sessions.db");
   deps = {
     resolveWorkspace: async (workspaceId) => {
-      if (workspaceId !== "ws-own") {
+      if (workspaceId !== "ws-own" && workspaceId !== "own-slug") {
         throw new Error("workspace_not_found_or_inaccessible");
       }
       return {
+        id: "ws-own",
         localPath: root,
         protection: {
           protectedPaths: ["AGENTS.md", "engram", "ROLE.md", "USER.md"],

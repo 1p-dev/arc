@@ -354,6 +354,7 @@ export function createAccountWalk(
             api: params.api ?? (params.model.api as ModelApi | undefined),
             clientToken: clientApiKey, // secret-scan-ok: resolved runtime credential
             cfg: params.cfg,
+            ...(normalizedBoundPoolId ? { poolId: normalizedBoundPoolId } : {}),
             now: () => now,
           },
         );

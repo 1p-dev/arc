@@ -8,47 +8,85 @@ import { buildAppContext } from "./app-context";
 import type { AppContext } from "./app-frame-protocol";
 import { appThemeMode } from "./app-view";
 
-type Followed = { opened: string; picked: string | null; current: string };
+type PickedScope = { projectId: string; allProjects: boolean };
+type Followed = {
+  opened: string;
+  picked: PickedScope | null;
+  current: PickedScope;
+};
 
-/**
- * The project an open app works in. It starts as the one the app was opened in (the chat's, or the picker's when it
- * has no chat) and follows the person's project picker from then on: a change of the picked project is a switch, and
- * the app hears it. A picker that was not ready when the app opened has not switched when it settles. A new app
- * session starts again from its own project. A project's own app (A-1126-04) is pinned: it stays in its own project
- * whatever the picker says, as the runtime holds it there (`apps/permissions/project-fence.ts`, `appCallProject`), and
- * a stamp of another project would have every call after a switch refused.
- */
-function useFollowedProject(opened: string, picked: string | null, pinned: boolean): string {
-  const [followed, setFollowed] = useState<Followed>({ opened, picked, current: opened });
-  let next = followed;
-  if (followed.opened !== opened) next = { opened, picked, current: opened };
-  else if (followed.picked === null && picked !== null) next = { ...followed, picked };
-  else if (picked !== null && picked !== followed.picked) next = { opened, picked, current: picked };
-  if (next !== followed) setFollowed(next);
-  return pinned ? opened : next.current;
+function sameScope(a: PickedScope | null, b: PickedScope | null): boolean {
+  if (a === b) return true;
+  return a !== null && b !== null && a.projectId === b.projectId && a.allProjects === b.allProjects;
 }
 
 /**
- * The page context for one open app (`AppContext`), from the hooks Arc's own pages read: the project picker, the route,
- * the operator's card, the theme and the browser's language. The same value is handed back until one of them changes.
+ * The project scope an open app works in. It starts as the one the app was opened in (the chat's, or the picker's when
+ * it has no chat — including `allProjects` when the shell is on All projects) and follows the person's project picker
+ * from then on: a change between projects or into/out of All projects is a switch, and the app hears it. A picker that
+ * was not ready when the app opened settles without treating that as a switch, inheriting `allProjects` if it opened
+ * bare. A new app session starts again from its own project. A project's own app (A-1126-04) or a pretend project
+ * (D-1127) is pinned to its concrete project and never enters All projects.
+ */
+function useFollowedScope(
+  opened: string,
+  initialAllProjects: boolean,
+  picked: PickedScope | null,
+  pinned: boolean,
+  pretend: boolean,
+): PickedScope {
+  const startAll = !pinned && !pretend && initialAllProjects;
+  const [followed, setFollowed] = useState<Followed>({
+    opened,
+    picked,
+    current: { projectId: opened, allProjects: startAll },
+  });
+  let next = followed;
+  if (followed.opened !== opened) {
+    next = { opened, picked, current: { projectId: opened, allProjects: startAll } };
+  } else if (followed.picked === null && picked !== null) {
+    next = { opened, picked, current: { projectId: followed.current.projectId, allProjects: startAll } };
+  } else if (picked !== null && !sameScope(picked, followed.picked)) {
+    next = { opened, picked, current: picked };
+  }
+  if (next !== followed) setFollowed(next);
+  if (pinned || pretend) return { projectId: opened, allProjects: false };
+  return next.current;
+}
+
+/**
+ * The page context for one open app (`AppContext`), from the hooks Arc's own pages read: the project picker (concrete
+ * project or All projects), the project's name, the route, the operator's card, the theme and the browser's language.
+ * The same value is handed back until one of them changes.
  */
 export function useAppContext({
   projectId,
   chat,
   pinned = false,
+  pretend = false,
+  allowAllProjects = false,
 }: {
   projectId: string;
   chat: string | null;
   /** A project's own app: its project never follows the picker. */
   pinned?: boolean;
+  /** Opened in a pretend project (D-1127): never enters All projects while on its pretend project. */
+  pretend?: boolean;
+  /** Opened bare / from Dashboard: inherit `allProjects` from the shell even when `chat` is supplied for arc tabs. */
+  allowAllProjects?: boolean;
 }): AppContext {
-  const { ready, scopeProjectId, lastProjectId } = useProject();
+  const { ready, scopeProjectId, lastProjectId, allProjects, projects } = useProject();
   const { pathname } = useLocation();
   const identity = useOperatorIdentity();
   const { resolvedTheme } = useTheme();
-  // `ready` is absent from a stand-in context, which has already settled.
-  const picked = ready === false ? null : scopeProjectId || lastProjectId || DEFAULT_PROJECT_ID;
-  const project = useFollowedProject(projectId, picked, pinned);
+  // `ready` and `allProjects` may be absent from stand-in contexts in unit tests.
+  const pickedProject = ready === false ? null : scopeProjectId || lastProjectId || DEFAULT_PROJECT_ID;
+  const pickedAll = ready === false ? false : allProjects === true;
+  const picked: PickedScope | null = pickedProject === null ? null : { projectId: pickedProject, allProjects: pickedAll };
+  const initialAll = pickedAll && (!chat?.trim() || allowAllProjects);
+  const followed = useFollowedScope(projectId, initialAll, picked, pinned, pretend);
+  const projectList = Array.isArray(projects) ? projects : [];
+  const projectName = followed.allProjects ? null : (projectList.find((entry) => entry.id === followed.projectId)?.name ?? null);
   const theme = appThemeMode(resolvedTheme);
   const { contactId, displayName } = identity;
   const locale = typeof navigator === "undefined" ? undefined : navigator.languages?.[0] || navigator.language;
@@ -56,7 +94,17 @@ export function useAppContext({
   // which the runtime refuses it, and the app would show only the refusal (A-1126-04, live check of #378).
   const routePath = pinned && !chat?.trim() ? "" : pathname;
   return useMemo(
-    () => buildAppContext({ projectId: project, chat, pathname: routePath, identity: { contactId, displayName }, theme, locale }),
-    [project, chat, routePath, contactId, displayName, theme, locale],
+    () =>
+      buildAppContext({
+        projectId: followed.projectId,
+        allProjects: followed.allProjects,
+        projectName,
+        chat,
+        pathname: routePath,
+        identity: { contactId, displayName },
+        theme,
+        locale,
+      }),
+    [followed.projectId, followed.allProjects, projectName, chat, routePath, contactId, displayName, theme, locale],
   );
 }

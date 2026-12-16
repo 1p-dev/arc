@@ -30,12 +30,56 @@ import {
   type NotificationChannelCapabilities,
 } from "../../notifications/index.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { normalizeStoredInboxHoldSettings, type InboxHoldSettings } from "./held-questions.js";
 
 export type OperatorChannelConfigDocument = {
   channels?: unknown;
   routing?: Record<string, string[]>;
+  inboxHoldMinutes?: number;
+  inboxHoldMaxMinutes?: number;
 };
+
+type CachedInboxHoldSettings = {
+  db: ReturnType<typeof getDb>;
+  settings: InboxHoldSettings;
+};
+
+const HOLD_SETTINGS_CACHE_KEY = Symbol.for("player-one.operator-channel.hold-settings-cache");
+const holdSettingsCache = resolveGlobalSingleton<{ entry: CachedInboxHoldSettings | null }>(
+  HOLD_SETTINGS_CACHE_KEY,
+  () => ({ entry: null }),
+);
+
+function readInboxHoldSettingsFromDb(db: ReturnType<typeof getDb>, contactId: string): InboxHoldSettings {
+  const row = db
+    .prepare("SELECT inboxHoldMinutes, inboxHoldMaxMinutes FROM operator_channel_routing WHERE contactId = ?")
+    .get(contactId) as { inboxHoldMinutes?: number | null; inboxHoldMaxMinutes?: number | null } | undefined;
+  return normalizeStoredInboxHoldSettings(row);
+}
+
+/**
+ * Read the effective live-question hold settings (`inboxHoldMinutes`,
+ * `inboxHoldMaxMinutes`) with a DB-handle-keyed process cache so per-turn
+ * participation updates perform zero extra reads on the hot path.
+ */
+export function readInboxHoldSettings(): InboxHoldSettings {
+  const db = getDb();
+  const cached = holdSettingsCache.entry;
+  if (cached && cached.db === db) {
+    return cached.settings;
+  }
+  const card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  const settings = card ? readInboxHoldSettingsFromDb(db, card.id) : normalizeStoredInboxHoldSettings();
+  holdSettingsCache.entry = { db, settings };
+  return settings;
+}
+
+/** Invalidate the cached hold settings (used after config writes or in tests). */
+export function resetInboxHoldSettingsCache(): void {
+  holdSettingsCache.entry = null;
+}
 
 export type UnverifiedOperatorChannelRow = {
   readonly id: string;
@@ -687,7 +731,14 @@ export function readOperatorChannelConfig(
     channels[channel] = list;
   }
   const routing = readMigratedOperatorRouting(paths) ?? {};
-  return { channels, routing };
+  const hold = readInboxHoldSettingsFromDb(getDb(), contactId);
+  holdSettingsCache.entry = { db: getDb(), settings: hold };
+  return {
+    channels,
+    routing,
+    inboxHoldMinutes: hold.inboxHoldMinutes,
+    inboxHoldMaxMinutes: hold.inboxHoldMaxMinutes,
+  };
 }
 
 export type WriteOperatorChannelConfigOptions = {
@@ -873,7 +924,27 @@ export async function writeOperatorChannelConfig(
       currentModeUpdated = syncCurrentModeRoutingInTx(db, contactId, normalized, now);
     }
 
+    let nextHoldSettings: InboxHoldSettings | null = null;
+    if (document.inboxHoldMinutes !== undefined || document.inboxHoldMaxMinutes !== undefined) {
+      const existingHold = readInboxHoldSettingsFromDb(db, contactId);
+      nextHoldSettings = normalizeStoredInboxHoldSettings({
+        inboxHoldMinutes: document.inboxHoldMinutes ?? existingHold.inboxHoldMinutes,
+        inboxHoldMaxMinutes: document.inboxHoldMaxMinutes ?? existingHold.inboxHoldMaxMinutes,
+      });
+      db.prepare(
+        `INSERT INTO operator_channel_routing (contactId, routing, migratedAt, updatedAt, inboxHoldMinutes, inboxHoldMaxMinutes)
+         VALUES (?, '{}', ?, ?, ?, ?)
+         ON CONFLICT(contactId) DO UPDATE SET
+           inboxHoldMinutes = excluded.inboxHoldMinutes,
+           inboxHoldMaxMinutes = excluded.inboxHoldMaxMinutes,
+           updatedAt = excluded.updatedAt`,
+      ).run(...sqlParams(contactId, now, now, nextHoldSettings.inboxHoldMinutes, nextHoldSettings.inboxHoldMaxMinutes));
+    }
+
     db.exec("COMMIT");
+    if (nextHoldSettings) {
+      holdSettingsCache.entry = { db, settings: nextHoldSettings };
+    }
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;

@@ -234,6 +234,7 @@ describe("lock grant wake delivery through session-input", () => {
       undefined,
       undefined,
       expect.any(Number),
+      undefined,
     );
     expect(store.countQueued()).toBe(0);
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("evt=session-input-dropped-before-delivery"));

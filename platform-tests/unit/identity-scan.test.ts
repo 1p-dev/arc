@@ -454,6 +454,44 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
       expect(parsed.findings.map((f) => f.ruleId), tc.name).toEqual(["stale-engram-path"]);
     }
   });
+
+  it("allows the generated SDK baseline's lock-path record only in that file and only for that rule and text", () => {
+    const baselineRel = "runtime/.generated/plugin-sdk-api-baseline.jsonl";
+    const lockPath = ["engram", "inbox"].join("/");
+    const record = (name: string, value: string) =>
+      JSON.stringify({ declaration: `export const ${name}: readonly ["${value}"];`, sourceLine: 71 }) + "\n";
+
+    // The shipped config allows the record's exact finding with no other help.
+    writeRel(repo, baselineRel, record("MEMORY_SPACE_BASELINE_LOCK_PATHS", lockPath));
+    git(repo, ["add", baselineRel]);
+    const allowed = runScan(repo, ["--staged", "--public-only"]);
+    expect(allowed.status, allowed.out).toBe(0);
+    git(repo, ["commit", "-q", "-m", "baseline"]);
+
+    const findingsFor = (rel: string, content: string) => {
+      writeRel(repo, rel, content);
+      git(repo, ["add", rel]);
+      const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+      git(repo, ["reset", "-q", "--hard", "HEAD"]);
+      expect(res.status, res.out).toBe(1);
+      const parsed = JSON.parse(res.stdout) as { findings: Array<{ rel: string; ruleId: string; value: string }> };
+      return parsed.findings.map((f) => [f.rel, f.ruleId, f.value]);
+    };
+
+    // The same text in any other file is still flagged.
+    for (const rel of ["runtime/.generated/other-api-baseline.jsonl", "runtime/src/memory-spaces/baseline.ts"]) {
+      expect(findingsFor(rel, record("LOCK_PATHS", lockPath))).toEqual([[rel, "stale-engram-path", lockPath]]);
+    }
+
+    // In the baseline file, another value of the same rule and another rule are still flagged.
+    const otherEngram = ["engram", "concepts"].join("/");
+    const homePath = ["/home", "jdoe", "work"].join("/");
+    expect(findingsFor(baselineRel, record("A", lockPath) + record("B", otherEngram) + record("C", homePath))).toEqual([
+      [baselineRel, "stale-engram-path", otherEngram],
+      // Home-path values are masked in output.
+      [baselineRel, "linux-home-path", expect.any(String)],
+    ]);
+  });
 });
 
 describe("identity-scan --public-only, --range, and --history", () => {

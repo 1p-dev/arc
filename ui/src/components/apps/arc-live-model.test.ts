@@ -44,7 +44,7 @@ let modeFor: (width: number) => string;
 let mountLayout: (stage: HTMLElement, parts: Record<string, HTMLElement>) => { apply: (width: number) => string };
 
 beforeAll(() => {
-  runArcLiveScripts(["dom.js", "model.js", "timeline.js", "layout.js", "lists.js"]);
+  runArcLiveScripts(["dom.js", "model.js", "lanes.js", "lists.js"]);
   const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline; ArcLiveLayout: { modeFor: (width: number) => string; mount: typeof mountLayout } };
   model = w.ArcLiveModel;
   timeline = w.ArcLiveTimeline;

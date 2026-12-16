@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   startArtifactRun: vi.fn(),
@@ -60,20 +60,13 @@ vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", () => ({
   listAsks: mocks.listAsks,
 }));
 
-import {
-  DEFAULT_PROJECT_ID,
-  flowProjectEntityId,
-  getProjectLink,
-  linkEntity,
-} from "player-one/plugin-sdk/projects";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
+import { DEFAULT_PROJECT_ID, flowProjectEntityId, getProjectLink, linkEntity } from "player-one/plugin-sdk/projects";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
 } from "../../runtime/src/flowdown/builds/artifacts.js";
+import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import {
   createFlowdownCompilerBuildAdmission,
   runAcceptanceSmoke,
@@ -82,6 +75,12 @@ import {
   runFlowInstantiate,
   runFlowPatchConfig,
 } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 let artifactRoot: string;
 
@@ -99,12 +98,14 @@ beforeEach(() => {
   });
   mocks.listEvents.mockReset().mockReturnValue([]);
   mocks.listAsks.mockReset().mockReturnValue([]);
-  mocks.listOpenWaits.mockReset().mockReturnValue([{
-    waitId: "initial-wait",
-    runId: "validation-run",
-    matcher: { kind: "correlation", id: "fixture-correlation" },
-    status: "open",
-  }]);
+  mocks.listOpenWaits.mockReset().mockReturnValue([
+    {
+      waitId: "initial-wait",
+      runId: "validation-run",
+      matcher: { kind: "correlation", id: "fixture-correlation" },
+      status: "open",
+    },
+  ]);
   mocks.vendorRuntimeIntoFlow.mockReset().mockReturnValue({ runtimeVersion: "test-runtime" });
   mocks.cleanupFlowdownAcceptanceAppData.mockReset();
 });
@@ -127,28 +128,30 @@ describe("Flowdown acceptance project context", () => {
       smokeInput: {},
     });
 
-    expect(mocks.startArtifactRun).toHaveBeenCalledWith(expect.objectContaining({
-      workspaceId: "workspace",
-      flowName: "shared-flow",
-      projectId: DEFAULT_PROJECT_ID,
-      agentId: "passthrough",
-      triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
-    }));
+    expect(mocks.startArtifactRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "workspace",
+        flowName: "shared-flow",
+        projectId: DEFAULT_PROJECT_ID,
+        agentId: "passthrough",
+        triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+      }),
+    );
   });
 
   it("runs every smoke case independently and returns ordered evidence", async () => {
-    mocks.startArtifactRun
-      .mockResolvedValueOnce({ id: "run-a" })
-      .mockResolvedValueOnce({ id: "run-b" });
+    mocks.startArtifactRun.mockResolvedValueOnce({ id: "run-a" }).mockResolvedValueOnce({ id: "run-b" });
     mocks.getRun.mockImplementation((runId: string) => ({
       id: runId,
       status: "completed",
       terminalReason: null,
     }));
-    mocks.listEvents.mockImplementation(({ runId }: { runId: string }) => [{
-      kind: "result_saved",
-      payload: { result: { ok: true, code: runId === "run-a" ? "branch_a" : "branch_b" } },
-    }]);
+    mocks.listEvents.mockImplementation(({ runId }: { runId: string }) => [
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true, code: runId === "run-a" ? "branch_a" : "branch_b" } },
+      },
+    ]);
 
     const result = await runAcceptanceSmokeSuite({
       workspaceId: "workspace",
@@ -178,10 +181,7 @@ describe("Flowdown acceptance project context", () => {
     });
 
     expect(mocks.startArtifactRun).toHaveBeenCalledTimes(2);
-    expect(mocks.startArtifactRun.mock.calls.map(([call]) => call.input)).toEqual([
-      { branch: "a" },
-      { branch: "b" },
-    ]);
+    expect(mocks.startArtifactRun.mock.calls.map(([call]) => call.input)).toEqual([{ branch: "a" }, { branch: "b" }]);
     const acceptanceAttemptIds = mocks.startArtifactRun.mock.calls.map(
       ([call]) => call.artifact.env.FLOWDOWN_ACCEPTANCE_ATTEMPT_ID,
     );
@@ -217,10 +217,12 @@ describe("Flowdown acceptance project context", () => {
   });
 
   it("starts direct-callable case input with a direct invocation reason", async () => {
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true, code: "done" } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true, code: "done" } },
+      },
+    ]);
 
     await runAcceptanceSmokeSuite({
       workspaceId: "workspace",
@@ -228,27 +230,33 @@ describe("Flowdown acceptance project context", () => {
       flowPath: "C:/flows/direct-flow/FLOW.md",
       artifact: { command: process.execPath },
       directCallable: true,
-      cases: [{
-        index: 0,
-        name: "direct call",
-        input: { value: 42 },
-        inputSource: "case-input",
-        trigger: null,
-        tape: [],
-        expectedResultCode: "done",
-      }],
+      cases: [
+        {
+          index: 0,
+          name: "direct call",
+          input: { value: 42 },
+          inputSource: "case-input",
+          trigger: null,
+          tape: [],
+          expectedResultCode: "done",
+        },
+      ],
     });
 
-    expect(mocks.startArtifactRun).toHaveBeenCalledWith(expect.objectContaining({
-      invocationReason: "direct",
-    }));
+    expect(mocks.startArtifactRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invocationReason: "direct",
+      }),
+    );
   });
 
   it("keeps trigger fixtures on the trigger invocation reason for direct-callable flows", async () => {
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true, code: "done" } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true, code: "done" } },
+      },
+    ]);
 
     await runAcceptanceSmokeSuite({
       workspaceId: "workspace",
@@ -256,27 +264,33 @@ describe("Flowdown acceptance project context", () => {
       flowPath: "C:/flows/hybrid-flow/FLOW.md",
       artifact: { command: process.execPath },
       directCallable: true,
-      cases: [{
-        index: 0,
-        name: "trigger fixture",
-        input: { value: 42 },
-        inputSource: "trigger-fixture",
-        trigger: { kind: "event", eventType: "channel.message" },
-        tape: [],
-        expectedResultCode: "done",
-      }],
+      cases: [
+        {
+          index: 0,
+          name: "trigger fixture",
+          input: { value: 42 },
+          inputSource: "trigger-fixture",
+          trigger: { kind: "event", eventType: "channel.message" },
+          tape: [],
+          expectedResultCode: "done",
+        },
+      ],
     });
 
-    expect(mocks.startArtifactRun).toHaveBeenCalledWith(expect.objectContaining({
-      invocationReason: "trigger",
-    }));
+    expect(mocks.startArtifactRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invocationReason: "trigger",
+      }),
+    );
   });
 
   it("uses a fresh app-data boundary for each acceptance suite", async () => {
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true, code: "done" } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true, code: "done" } },
+      },
+    ]);
     const smokeCase = {
       index: 0,
       name: "done",
@@ -318,40 +332,44 @@ describe("Flowdown acceptance project context", () => {
     nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.mjs"), "process.exit(0);\n");
     setPlayerOneDbPathForTests(nodePath.join(root, "1p.db"));
     setDbPathForTests(nodePath.join(root, "test.db"));
-    linkEntity(
-      "flow",
-      flowProjectEntityId("workspace", "manifest-source"),
-      DEFAULT_PROJECT_ID,
-    );
+    linkEntity("flow", flowProjectEntityId("workspace", "manifest-source"), DEFAULT_PROJECT_ID);
 
-    const triggerSubscriptions = [{
-      kind: "event",
-      eventType: "channel.message",
-      channel: "email",
-      filter: { accountId: "accepted-account" },
-    }];
-    const smokeRuns = [{
-      name: "accepted-case",
-      input: { shared: "accepted", branch: "accepted" },
-      tape: [],
-    }];
+    const triggerSubscriptions = [
+      {
+        kind: "event",
+        eventType: "channel.message",
+        channel: "email",
+        filter: { accountId: "accepted-account" },
+      },
+    ];
+    const smokeRuns = [
+      {
+        name: "accepted-case",
+        input: { shared: "accepted", branch: "accepted" },
+        tape: [],
+      },
+    ];
     const bindings = {
-      credentials: [{
-        name: "accepted_secret",
-        bindingId: "binding-accepted",
-        consumer: "manifest-source",
-        purpose: "acceptance",
-      }],
+      credentials: [
+        {
+          name: "accepted_secret",
+          bindingId: "binding-accepted",
+          consumer: "manifest-source",
+          purpose: "acceptance",
+        },
+      ],
     };
     const entryPoint = {
       inputSchema: { type: "object", properties: { branch: { type: "string" } } },
       exampleCall: "Run the accepted branch",
     };
 
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true, code: "accepted" } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true, code: "accepted" } },
+      },
+    ]);
 
     try {
       const accepted = await runFlowBuild(
@@ -368,22 +386,26 @@ describe("Flowdown acceptance project context", () => {
           entryPoint,
           description: "Accepted manifest description",
           compileReport: {
-            triggerSubscriptions: [{
-              kind: "event",
-              eventType: "channel.message",
-              channel: "email",
-              filter: { accountId: "stale-account" },
-            }],
+            triggerSubscriptions: [
+              {
+                kind: "event",
+                eventType: "channel.message",
+                channel: "email",
+                filter: { accountId: "stale-account" },
+              },
+            ],
             smokeInput: { shared: "stale" },
             smokeRuns: [{ name: "stale-case", input: { branch: "stale" } }],
             smokeTape: [{ for: "ask_human:step=stale", reply: "stale" }],
             bindings: {
-              credentials: [{
-                name: "stale_secret",
-                bindingId: "binding-stale",
-                consumer: "manifest-source",
-                purpose: "stale",
-              }],
+              credentials: [
+                {
+                  name: "stale_secret",
+                  bindingId: "binding-stale",
+                  consumer: "manifest-source",
+                  purpose: "stale",
+                },
+              ],
             },
             entryPoint: {
               inputSchema: { type: "string" },
@@ -410,9 +432,9 @@ describe("Flowdown acceptance project context", () => {
       expect(report).not.toHaveProperty("smokeInput");
       expect(report).not.toHaveProperty("smokeTape");
       expect(accepted.build.entryPointInputSchema).toEqual(entryPoint.inputSchema);
-      expect(JSON.parse(
-        accepted.build.artifact.env?.FLOWDOWN_VAULT_BINDINGS_JSON ?? "[]",
-      )).toEqual(bindings.credentials);
+      expect(JSON.parse(accepted.build.artifact.env?.FLOWDOWN_VAULT_BINDINGS_JSON ?? "[]")).toEqual(
+        bindings.credentials,
+      );
       expect(accepted.triggers.subscriptions).toEqual([
         expect.objectContaining({
           declaration: expect.objectContaining({
@@ -433,11 +455,9 @@ describe("Flowdown acceptance project context", () => {
       ]);
       expect(replayed.build.compileReport).toEqual(report);
       expect(replayed.build.executionProjectId).toBe(DEFAULT_PROJECT_ID);
-      expect(getProjectLink(
-        DEFAULT_PROJECT_ID,
-        "flow",
-        flowProjectEntityId("workspace", "manifest-copy"),
-      )).not.toBeNull();
+      expect(
+        getProjectLink(DEFAULT_PROJECT_ID, "flow", flowProjectEntityId("workspace", "manifest-copy")),
+      ).not.toBeNull();
       expect(replayed.triggers).toEqual([
         expect.objectContaining({
           declaration: expect.objectContaining({
@@ -455,19 +475,23 @@ describe("Flowdown acceptance project context", () => {
   });
 
   it("rejects a completed trigger-only run that saved missing_input", async () => {
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { data: { ok: false, code: "missing_input" } } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { data: { ok: false, code: "missing_input" } } },
+      },
+    ]);
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "trigger-flow",
-      flowPath: "C:/flows/trigger-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: { trigger: { type: "event" }, payload: {} },
-      smokeTape: [],
-    })).rejects.toThrow(/missing_input/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "trigger-flow",
+        flowPath: "C:/flows/trigger-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: { trigger: { type: "event" }, payload: {} },
+        smokeTape: [],
+      }),
+    ).rejects.toThrow(/missing_input/i);
   });
 
   it("reports a fixture failure before the generic tape-resume failure", async () => {
@@ -476,23 +500,27 @@ describe("Flowdown acceptance project context", () => {
       status: "failed",
       terminalReason: "artifact_failed",
     });
-    mocks.listEvents.mockReturnValue([{
-      kind: "agent_call_failed",
-      payload: {
-        status: "acceptance_fixture_missing",
-        message: "Flowdown acceptance reached agent call without an exact case-local fixture.",
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "agent_call_failed",
+        payload: {
+          status: "acceptance_fixture_missing",
+          message: "Flowdown acceptance reached agent call without an exact case-local fixture.",
+        },
       },
-    }]);
+    ]);
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "agent-flow",
-      flowPath: "C:/flows/agent-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [{ for: "ask_human:step=approve", reply: "yes" }],
-      requireAgentFixtures: true,
-    })).rejects.toThrow(/without an exact case-local fixture/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "agent-flow",
+        flowPath: "C:/flows/agent-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [{ for: "ask_human:step=approve", reply: "yes" }],
+        requireAgentFixtures: true,
+      }),
+    ).rejects.toThrow(/without an exact case-local fixture/i);
   });
 
   // #919: a refused agent call kills the artifact, and the build used to fail
@@ -544,20 +572,24 @@ describe("Flowdown acceptance project context", () => {
       expectedResultCode: "reviewed",
     });
 
-    await expect(failure).rejects.toThrow(/business outcome mismatch.*The runtime refused a call during this run: runtime grant does not allow agent zz-reviewer/s);
+    await expect(failure).rejects.toThrow(
+      /business outcome mismatch.*The runtime refused a call during this run: runtime grant does not allow agent zz-reviewer/s,
+    );
   });
 
   it("leaves a failure with no grant refusal exactly as it was", async () => {
     mocks.getRun.mockReturnValue({ id: "validation-run", status: "failed", terminalReason: "exit_7" });
     mocks.listEvents.mockReturnValue([{ kind: "artifact_failed", payload: { code: 7, signal: null } }]);
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "plain-failure",
-      flowPath: "C:/flows/plain-failure/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-    })).rejects.toThrow('Flowdown acceptance smoke failed for run validation-run: exit_7 ({"code":7,"signal":null})');
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "plain-failure",
+        flowPath: "C:/flows/plain-failure/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+      }),
+    ).rejects.toThrow('Flowdown acceptance smoke failed for run validation-run: exit_7 ({"code":7,"signal":null})');
   });
 
   it("accepts suspended runs only for the tape-based contract", async () => {
@@ -567,24 +599,28 @@ describe("Flowdown acceptance project context", () => {
       terminalReason: null,
     });
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "ask-flow",
-      flowPath: "C:/flows/ask-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [],
-    })).resolves.toMatchObject({ status: "passed", runtimeStatus: "suspended" });
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "ask-flow",
+        flowPath: "C:/flows/ask-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [],
+      }),
+    ).resolves.toMatchObject({ status: "passed", runtimeStatus: "suspended" });
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "ask-flow",
-      flowPath: "C:/flows/ask-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [],
-      requireAgentFixtures: true,
-    })).rejects.toThrow(/suspended/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "ask-flow",
+        flowPath: "C:/flows/ask-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [],
+        requireAgentFixtures: true,
+      }),
+    ).rejects.toThrow(/suspended/i);
 
     vi.useFakeTimers();
     try {
@@ -609,25 +645,29 @@ describe("Flowdown acceptance project context", () => {
   // default. The smoke now stops it.
   it("stops the run of a smoke that gave up, and leaves passed or ended runs alone", async () => {
     mocks.getRun.mockReturnValue({ id: "validation-run", status: "suspended", terminalReason: null });
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "ask-flow",
-      flowPath: "C:/flows/ask-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [],
-    })).resolves.toMatchObject({ status: "passed", runtimeStatus: "suspended" });
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "ask-flow",
+        flowPath: "C:/flows/ask-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [],
+      }),
+    ).resolves.toMatchObject({ status: "passed", runtimeStatus: "suspended" });
     expect(mocks.stopArtifactRun).not.toHaveBeenCalled();
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "ask-flow",
-      flowPath: "C:/flows/ask-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [],
-      requireAgentFixtures: true,
-    })).rejects.toThrow(/suspended/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "ask-flow",
+        flowPath: "C:/flows/ask-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [],
+        requireAgentFixtures: true,
+      }),
+    ).rejects.toThrow(/suspended/i);
     expect(mocks.stopArtifactRun).toHaveBeenCalledTimes(1);
     expect(mocks.stopArtifactRun).toHaveBeenCalledWith("validation-run", "acceptance_smoke_ended");
 
@@ -655,62 +695,74 @@ describe("Flowdown acceptance project context", () => {
 
     mocks.stopArtifactRun.mockClear();
     mocks.getRun.mockReturnValue({ id: "validation-run", status: "completed", terminalReason: null });
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "no-op-flow",
-      flowPath: "C:/flows/no-op-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      requireAgentFixtures: true,
-    })).rejects.toThrow(/without saving a terminal result/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "no-op-flow",
+        flowPath: "C:/flows/no-op-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        requireAgentFixtures: true,
+      }),
+    ).rejects.toThrow(/without saving a terminal result/i);
     expect(mocks.stopArtifactRun).not.toHaveBeenCalled();
   });
 
   it("rejects a modern completed case with no terminal semantic result", async () => {
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "no-op-flow",
-      flowPath: "C:/flows/no-op-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [],
-      requireAgentFixtures: true,
-    })).rejects.toThrow(/without saving a terminal result/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "no-op-flow",
+        flowPath: "C:/flows/no-op-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [],
+        requireAgentFixtures: true,
+      }),
+    ).rejects.toThrow(/without saving a terminal result/i);
   });
 
   it("rejects a modern completed case whose saved terminal result is null", async () => {
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: null },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: null },
+      },
+    ]);
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "null-result-flow",
-      flowPath: "C:/flows/null-result-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [],
-      requireAgentFixtures: true,
-    })).rejects.toThrow(/ok:true/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "null-result-flow",
+        flowPath: "C:/flows/null-result-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [],
+        requireAgentFixtures: true,
+      }),
+    ).rejects.toThrow(/ok:true/i);
   });
 
   it("rejects a successful result from the wrong business branch", async () => {
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true, code: "already_notified" } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true, code: "already_notified" } },
+      },
+    ]);
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "branch-proof-flow",
-      flowPath: "C:/flows/branch-proof-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [],
-      requireAgentFixtures: true,
-      expectedResultCode: "notified",
-    })).rejects.toThrow(/business outcome mismatch.*notified.*already_notified/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "branch-proof-flow",
+        flowPath: "C:/flows/branch-proof-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [],
+        requireAgentFixtures: true,
+        expectedResultCode: "notified",
+      }),
+    ).rejects.toThrow(/business outcome mismatch.*notified.*already_notified/i);
   });
 
   it("waits for a sub-flow fixture continuation instead of accepting the first suspension", async () => {
@@ -730,30 +782,38 @@ describe("Flowdown acceptance project context", () => {
         status: "completed",
         terminalReason: null,
       });
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true } },
-    }]);
-    mocks.listAsks.mockReturnValue([{
-      correlationId: "fixture-correlation",
-      kind: "flow",
-      status: "completed",
-      ownerStep: null,
-      target: { flowName: "child-flow" },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true } },
+      },
+    ]);
+    mocks.listAsks.mockReturnValue([
+      {
+        correlationId: "fixture-correlation",
+        kind: "flow",
+        status: "completed",
+        ownerStep: null,
+        target: { flowName: "child-flow" },
+      },
+    ]);
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "parent-flow",
-      flowPath: "C:/flows/parent-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [{
-        for: "ask_flow:flowName=child-flow",
-        payload: { ok: true },
-      }],
-      requireAgentFixtures: true,
-    })).resolves.toMatchObject({ status: "passed", runtimeStatus: "completed" });
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "parent-flow",
+        flowPath: "C:/flows/parent-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [
+          {
+            for: "ask_flow:flowName=child-flow",
+            payload: { ok: true },
+          },
+        ],
+        requireAgentFixtures: true,
+      }),
+    ).resolves.toMatchObject({ status: "passed", runtimeStatus: "completed" });
 
     expect(mocks.getRun).toHaveBeenCalledTimes(3);
   });
@@ -764,10 +824,12 @@ describe("Flowdown acceptance project context", () => {
       status: "suspended",
       terminalReason: null,
     });
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true } },
+      },
+    ]);
     mocks.listAsks.mockReturnValue([
       {
         correlationId: "fixture-correlation",
@@ -782,26 +844,32 @@ describe("Flowdown acceptance project context", () => {
         status: "pending",
       },
     ]);
-    mocks.listOpenWaits.mockReturnValue([{
-      waitId: "human-wait",
-      runId: "validation-run",
-      matcher: { kind: "correlation", id: "human-correlation" },
-      status: "open",
-    }]);
+    mocks.listOpenWaits.mockReturnValue([
+      {
+        waitId: "human-wait",
+        runId: "validation-run",
+        matcher: { kind: "correlation", id: "human-correlation" },
+        status: "open",
+      },
+    ]);
 
-    await expect(runAcceptanceSmoke({
-      workspaceId: "workspace",
-      flowName: "parent-flow",
-      flowPath: "C:/flows/parent-flow/FLOW.md",
-      artifact: { command: process.execPath },
-      smokeInput: {},
-      smokeTape: [{
-        for: "ask_flow:flowName=child-flow",
-        payload: { ok: true },
-      }],
-      requireAgentFixtures: true,
-      smokeTimeoutMs: 1_000,
-    })).rejects.toThrow(/suspended/i);
+    await expect(
+      runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "parent-flow",
+        flowPath: "C:/flows/parent-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTape: [
+          {
+            for: "ask_flow:flowName=child-flow",
+            payload: { ok: true },
+          },
+        ],
+        requireAgentFixtures: true,
+        smokeTimeoutMs: 1_000,
+      }),
+    ).rejects.toThrow(/suspended/i);
 
     // Two polls, then the failed smoke's one read to see whether its run still
     // needs stopping.
@@ -818,12 +886,14 @@ describe("Flowdown acceptance project context", () => {
         terminalReason: null,
       });
       mocks.listAsks.mockReturnValue([]);
-      mocks.listOpenWaits.mockReturnValue([{
-        waitId: "timer-wait",
-        runId: "validation-run",
-        matcher: { kind: "event", eventType: "timer.fired" },
-        status: "open",
-      }]);
+      mocks.listOpenWaits.mockReturnValue([
+        {
+          waitId: "timer-wait",
+          runId: "validation-run",
+          matcher: { kind: "event", eventType: "timer.fired" },
+          status: "open",
+        },
+      ]);
 
       const smoke = runAcceptanceSmoke({
         workspaceId: "workspace",
@@ -831,10 +901,12 @@ describe("Flowdown acceptance project context", () => {
         flowPath: "C:/flows/parent-flow/FLOW.md",
         artifact: { command: process.execPath },
         smokeInput: {},
-        smokeTape: [{
-          for: "ask_flow:flowName=child-flow",
-          payload: { ok: true },
-        }],
+        smokeTape: [
+          {
+            for: "ask_flow:flowName=child-flow",
+            payload: { ok: true },
+          },
+        ],
         requireAgentFixtures: true,
         smokeTimeoutMs: 1_000,
       });
@@ -855,7 +927,7 @@ describe("Flowdown acceptance project context", () => {
     nodeFs.mkdirSync(flowDir, { recursive: true });
     nodeFs.writeFileSync(flowPath, "# Flow: patch-test\n\n## Steps\n\n### Start\n\nReturn.\n");
     nodeFs.writeFileSync(nodePath.join(flowDir, "artifact.mjs"), "process.exit(1);\n");
-    nodeFs.writeFileSync(bindingsPath, "{\n  \"mode\": \"old\"\n}\n");
+    nodeFs.writeFileSync(bindingsPath, '{\n  "mode": "old"\n}\n');
     nodeFs.writeFileSync(reviewPath, "# Existing review\n");
     setDbPathForTests(nodePath.join(root, "test.db"));
 
@@ -871,9 +943,7 @@ describe("Flowdown acceptance project context", () => {
 
       let stagedConfig = "";
       let stagedPath = "";
-      mocks.startArtifactRun.mockImplementation(async (params: {
-        artifact: { acceptanceConfigPath?: string };
-      }) => {
+      mocks.startArtifactRun.mockImplementation(async (params: { artifact: { acceptanceConfigPath?: string } }) => {
         stagedPath = params.artifact.acceptanceConfigPath ?? "";
         stagedConfig = nodeFs.readFileSync(stagedPath, "utf8");
         return { id: "validation-run" };
@@ -884,21 +954,21 @@ describe("Flowdown acceptance project context", () => {
         terminalReason: "injected smoke failure",
       });
 
-      await expect(runFlowPatchConfig({
-        workspaceId: "workspace",
-        flowName: "patch-test",
-        set: { mode: "new" },
-        note: "must not be recorded",
-      })).rejects.toThrow(/injected smoke failure/i);
+      await expect(
+        runFlowPatchConfig({
+          workspaceId: "workspace",
+          flowName: "patch-test",
+          set: { mode: "new" },
+          note: "must not be recorded",
+        }),
+      ).rejects.toThrow(/injected smoke failure/i);
 
       expect(JSON.parse(stagedConfig)).toEqual({ mode: "new" });
       expect(nodePath.basename(stagedPath)).toBe("bindings.json");
       expect(nodeFs.existsSync(stagedPath)).toBe(false);
-      expect(nodeFs.readFileSync(bindingsPath, "utf8")).toBe("{\n  \"mode\": \"old\"\n}\n");
+      expect(nodeFs.readFileSync(bindingsPath, "utf8")).toBe('{\n  "mode": "old"\n}\n');
       expect(nodeFs.readFileSync(reviewPath, "utf8")).toBe("# Existing review\n");
-      expect(
-        (getDb().prepare("SELECT count(*) AS count FROM flow_builds").get() as { count: number }).count,
-      ).toBe(1);
+      expect((getDb().prepare("SELECT count(*) AS count FROM flow_builds").get() as { count: number }).count).toBe(1);
     } finally {
       closeDb();
       setDbPathForTests(null);
@@ -914,17 +984,19 @@ describe("Flowdown acceptance project context", () => {
     nodeFs.mkdirSync(flowDir, { recursive: true });
     nodeFs.writeFileSync(flowPath, "# Flow: patch-promote\n\n## Steps\n\n### Start\n\nReturn.\n");
     nodeFs.writeFileSync(nodePath.join(flowDir, "artifact.mjs"), "process.exit(0);\n");
-    nodeFs.writeFileSync(bindingsPath, "{\n  \"mode\": \"old\"\n}\n");
+    nodeFs.writeFileSync(bindingsPath, '{\n  "mode": "old"\n}\n');
     setDbPathForTests(nodePath.join(root, "test.db"));
     mocks.getRun.mockReturnValue({
       id: "validation-run",
       status: "completed",
       terminalReason: null,
     });
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true } },
+      },
+    ]);
 
     try {
       createFlowBuild({
@@ -944,14 +1016,70 @@ describe("Flowdown acceptance project context", () => {
 
       expect(result.patched).toEqual(["mode"]);
       expect(JSON.parse(nodeFs.readFileSync(result.bindingsPath, "utf8"))).toEqual({ mode: "new" });
-      expect(JSON.parse(nodeFs.readFileSync(nodePath.join(result.build.artifact.cwd!, "bindings.json"), "utf8")))
-        .toEqual({ mode: "new" });
+      expect(
+        JSON.parse(nodeFs.readFileSync(nodePath.join(result.build.artifact.cwd!, "bindings.json"), "utf8")),
+      ).toEqual({ mode: "new" });
     } finally {
       closeDb();
       setDbPathForTests(null);
       nodeFs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it.runIf(process.platform !== "win32")(
+    "refuses to read or overwrite a symlinked bindings.json during flow_patch",
+    async () => {
+      const root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-symlink-"));
+      const outside = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-symlink-out-"));
+      const flowDir = nodePath.join(root, "flows", "patch-symlink");
+      const flowPath = nodePath.join(flowDir, "FLOW.md");
+      const bindingsPath = nodePath.join(flowDir, "bindings.json");
+      const outsideBindings = nodePath.join(outside, "secret.json");
+      nodeFs.mkdirSync(flowDir, { recursive: true });
+      nodeFs.writeFileSync(flowPath, "# Flow: patch-symlink\n\n## Steps\n\n### Start\n\nReturn.\n");
+      nodeFs.writeFileSync(nodePath.join(flowDir, "artifact.mjs"), "process.exit(0);\n");
+      nodeFs.writeFileSync(outsideBindings, '{\n  "mode": "outside"\n}\n');
+      nodeFs.symlinkSync(outsideBindings, bindingsPath);
+      setDbPathForTests(nodePath.join(root, "test.db"));
+      mocks.getRun.mockReturnValue({
+        id: "validation-run",
+        status: "completed",
+        terminalReason: null,
+      });
+      mocks.listEvents.mockReturnValue([
+        {
+          kind: "result_saved",
+          payload: { result: { ok: true } },
+        },
+      ]);
+
+      try {
+        createFlowBuild({
+          workspaceId: "workspace",
+          flowName: "patch-symlink",
+          flowPath,
+          artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: flowDir },
+          compileReport: { smokeRuns: [{ name: "patch", input: {} }] },
+          status: "built",
+        });
+
+        await expect(
+          runFlowPatchConfig({
+            workspaceId: "workspace",
+            flowName: "patch-symlink",
+            set: { mode: "new" },
+          }),
+        ).rejects.toThrow(/workspace_file_symlink_not_allowed|symlink/i);
+
+        expect(nodeFs.readFileSync(outsideBindings, "utf8")).toBe('{\n  "mode": "outside"\n}\n');
+      } finally {
+        closeDb();
+        setDbPathForTests(null);
+        nodeFs.rmSync(root, { recursive: true, force: true });
+        nodeFs.rmSync(outside, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("refuses to reseal a tampered accepted snapshot through flow_patch", async () => {
     const root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-seal-"));
@@ -960,15 +1088,18 @@ describe("Flowdown acceptance project context", () => {
     nodeFs.mkdirSync(flowDir, { recursive: true });
     nodeFs.writeFileSync(flowPath, "# Flow: patch-seal\n\n## Steps\n\n### Start\n\nReturn.\n");
     nodeFs.writeFileSync(nodePath.join(flowDir, "artifact.mjs"), "process.exit(0);\n");
-    nodeFs.writeFileSync(nodePath.join(flowDir, "bindings.json"), "{\n  \"mode\": \"old\"\n}\n");
+    nodeFs.writeFileSync(nodePath.join(flowDir, "bindings.json"), '{\n  "mode": "old"\n}\n');
     setDbPathForTests(nodePath.join(root, "test.db"));
 
     try {
-      const staged = await stageFlowBuildArtifact({
-        command: process.execPath,
-        args: ["artifact.mjs"],
-        cwd: flowDir,
-      }, flowDir);
+      const staged = await stageFlowBuildArtifact(
+        {
+          command: process.execPath,
+          args: ["artifact.mjs"],
+          cwd: flowDir,
+        },
+        flowDir,
+      );
       staged.createAcceptanceCopy().discard();
       const promoted = staged.promote();
       staged.retain();
@@ -983,15 +1114,15 @@ describe("Flowdown acceptance project context", () => {
       nodeFs.chmodSync(acceptedEntry, 0o644);
       nodeFs.writeFileSync(acceptedEntry, "process.exit(99);\n");
 
-      await expect(runFlowPatchConfig({
-        workspaceId: "workspace",
-        flowName: "patch-seal",
-        set: { mode: "new" },
-      })).rejects.toThrow(/bytes changed after acceptance/i);
+      await expect(
+        runFlowPatchConfig({
+          workspaceId: "workspace",
+          flowName: "patch-seal",
+          set: { mode: "new" },
+        }),
+      ).rejects.toThrow(/bytes changed after acceptance/i);
       expect(mocks.startArtifactRun).not.toHaveBeenCalled();
-      expect(
-        (getDb().prepare("SELECT count(*) AS count FROM flow_builds").get() as { count: number }).count,
-      ).toBe(1);
+      expect((getDb().prepare("SELECT count(*) AS count FROM flow_builds").get() as { count: number }).count).toBe(1);
     } finally {
       closeDb();
       setDbPathForTests(null);
@@ -1007,19 +1138,24 @@ describe("Flowdown acceptance project context", () => {
     nodeFs.mkdirSync(sourceDir, { recursive: true });
     nodeFs.writeFileSync(sourcePath, "# Flow: source-sealed\n\n## Steps\n\n### Start\n\nReturn.\n");
     nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.mjs"), "process.exit(0);\n");
-    nodeFs.writeFileSync(nodePath.join(sourceDir, "bindings.json"), "{\n  \"mode\": \"old\"\n}\n");
+    nodeFs.writeFileSync(nodePath.join(sourceDir, "bindings.json"), '{\n  "mode": "old"\n}\n');
     setDbPathForTests(nodePath.join(root, "test.db"));
-    mocks.listEvents.mockReturnValue([{
-      kind: "result_saved",
-      payload: { result: { ok: true } },
-    }]);
+    mocks.listEvents.mockReturnValue([
+      {
+        kind: "result_saved",
+        payload: { result: { ok: true } },
+      },
+    ]);
 
     try {
-      const staged = await stageFlowBuildArtifact({
-        command: process.execPath,
-        args: ["artifact.mjs"],
-        cwd: sourceDir,
-      }, sourceDir);
+      const staged = await stageFlowBuildArtifact(
+        {
+          command: process.execPath,
+          args: ["artifact.mjs"],
+          cwd: sourceDir,
+        },
+        sourceDir,
+      );
       staged.createAcceptanceCopy().discard();
       const promoted = staged.promote();
       staged.retain();
@@ -1038,13 +1174,12 @@ describe("Flowdown acceptance project context", () => {
         bindings: { mode: "new" },
       });
 
-      expect(nodeFs.readFileSync(nodePath.join(targetDir, "FLOW.md"), "utf8"))
-        .toContain("# Flow: target-sealed");
-      expect(JSON.parse(nodeFs.readFileSync(nodePath.join(targetDir, "bindings.json"), "utf8")))
-        .toEqual({ mode: "new" });
+      expect(nodeFs.readFileSync(nodePath.join(targetDir, "FLOW.md"), "utf8")).toContain("# Flow: target-sealed");
+      expect(JSON.parse(nodeFs.readFileSync(nodePath.join(targetDir, "bindings.json"), "utf8"))).toEqual({
+        mode: "new",
+      });
       expect(result.build.artifact.integrityVersion).toBe(2);
-      expect(nodeFs.readFileSync(nodePath.join(promoted.cwd!, "FLOW.md"), "utf8"))
-        .toContain("# Flow: source-sealed");
+      expect(nodeFs.readFileSync(nodePath.join(promoted.cwd!, "FLOW.md"), "utf8")).toContain("# Flow: source-sealed");
     } finally {
       closeDb();
       setDbPathForTests(null);
@@ -1077,33 +1212,37 @@ describe("Flowdown acceptance project context", () => {
         terminalReason: "injected smoke failure",
       });
 
-      await expect(runFlowInstantiate({
-        workspaceId: "workspace",
-        sourceFlowName: "source-flow",
-        newFlowName: "target-flow",
-      })).rejects.toThrow(/injected smoke failure/i);
+      await expect(
+        runFlowInstantiate({
+          workspaceId: "workspace",
+          sourceFlowName: "source-flow",
+          newFlowName: "target-flow",
+        }),
+      ).rejects.toThrow(/injected smoke failure/i);
 
       expect(nodeFs.existsSync(sourceDir)).toBe(true);
       expect(nodeFs.existsSync(targetDir)).toBe(false);
-      expect(
-        (getDb().prepare("SELECT count(*) AS count FROM flow_builds").get() as { count: number }).count,
-      ).toBe(1);
+      expect((getDb().prepare("SELECT count(*) AS count FROM flow_builds").get() as { count: number }).count).toBe(1);
 
       mocks.getRun.mockReturnValue({
         id: "validation-run",
         status: "completed",
         terminalReason: null,
       });
-      mocks.listEvents.mockReturnValue([{
-        kind: "result_saved",
-        payload: { result: { ok: true } },
-      }]);
+      mocks.listEvents.mockReturnValue([
+        {
+          kind: "result_saved",
+          payload: { result: { ok: true } },
+        },
+      ]);
 
-      await expect(runFlowInstantiate({
-        workspaceId: "workspace",
-        sourceFlowName: "source-flow",
-        newFlowName: "target-flow",
-      })).resolves.toMatchObject({ flowName: "target-flow", flowDir: targetDir });
+      await expect(
+        runFlowInstantiate({
+          workspaceId: "workspace",
+          sourceFlowName: "source-flow",
+          newFlowName: "target-flow",
+        }),
+      ).resolves.toMatchObject({ flowName: "target-flow", flowDir: targetDir });
     } finally {
       closeDb();
       setDbPathForTests(null);

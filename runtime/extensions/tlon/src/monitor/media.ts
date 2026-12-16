@@ -1,15 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { homedir } from "node:os";
-import * as path from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import { fetchWithSsrFGuard } from "player-one/plugin-sdk/infra-runtime";
+import {
+  buildAgentMediaPayload,
+  fetchRemoteMedia,
+  MEDIA_MAX_BYTES,
+  saveMediaBuffer,
+  type AgentMediaPayload,
+} from "player-one/plugin-sdk/media-runtime";
 import { getDefaultSsrFPolicy } from "../urbit/context.js";
-
-// Default to Player One workspace media directory
-const DEFAULT_MEDIA_DIR = path.join(homedir(), ".1p", "workspace", "media", "inbound");
 
 export interface ExtractedImage {
   url: string;
@@ -20,6 +16,13 @@ export interface DownloadedMedia {
   localPath: string;
   contentType: string;
   originalUrl: string;
+}
+
+export type SaveMediaBufferFn = typeof saveMediaBuffer;
+
+export interface DownloadMediaOptions {
+  maxBytes?: number;
+  saveMedia?: SaveMediaBufferFn;
 }
 
 /**
@@ -46,13 +49,11 @@ export function extractImageBlocks(content: unknown): ExtractedImage[] {
 }
 
 /**
- * Download a media file from URL to local storage.
- * Returns the local path where the file was saved.
+ * Download a media file from URL into the gateway inbound media store so
+ * downstream attachment import and sandbox media staging isolate it per agent
+ * and per chat (never into a shared workspace folder).
  */
-export async function downloadMedia(
-  url: string,
-  mediaDir: string = DEFAULT_MEDIA_DIR,
-): Promise<DownloadedMedia | null> {
+export async function downloadMedia(url: string, options?: DownloadMediaOptions): Promise<DownloadedMedia | null> {
   try {
     // Validate URL is http/https before fetching
     const parsedUrl = new URL(url);
@@ -61,89 +62,33 @@ export async function downloadMedia(
       return null;
     }
 
-    // Ensure media directory exists
-    await mkdir(mediaDir, { recursive: true });
-
-    // Fetch with SSRF protection
-    // Use fetchWithSsrFGuard directly (not urbitFetch) to preserve the full URL path
-    const { response, release } = await fetchWithSsrFGuard({
+    const maxBytes = options?.maxBytes ?? MEDIA_MAX_BYTES;
+    const saveMedia = options?.saveMedia ?? saveMediaBuffer;
+    const fetched = await fetchRemoteMedia({
       url,
-      init: { method: "GET" },
-      policy: getDefaultSsrFPolicy(),
-      auditContext: "tlon-media-download",
+      maxBytes,
+      ssrfPolicy: getDefaultSsrFPolicy(),
     });
+    const saved = await saveMedia(fetched.buffer, fetched.contentType, "inbound", maxBytes, fetched.fileName);
 
-    try {
-      if (!response.ok) {
-        console.error(`[tlon-media] Failed to fetch ${url}: ${response.status}`);
-        return null;
-      }
-
-      // Determine content type and extension
-      const contentType = response.headers.get("content-type") || "application/octet-stream";
-      const ext = getExtensionFromContentType(contentType) || getExtensionFromUrl(url) || "bin";
-
-      // Generate unique filename
-      const filename = `${randomUUID()}.${ext}`;
-      const localPath = path.join(mediaDir, filename);
-
-      // Stream to file
-      const body = response.body;
-      if (!body) {
-        console.error(`[tlon-media] No response body for ${url}`);
-        return null;
-      }
-
-      const writeStream = createWriteStream(localPath);
-      await pipeline(Readable.fromWeb(body as any), writeStream);
-
-      return {
-        localPath,
-        contentType,
-        originalUrl: url,
-      };
-    } finally {
-      await release();
-    }
+    return {
+      localPath: saved.path,
+      contentType: saved.contentType ?? fetched.contentType ?? "application/octet-stream",
+      originalUrl: url,
+    };
   } catch (error: any) {
     console.error(`[tlon-media] Error downloading ${url}: ${error?.message ?? String(error)}`);
     return null;
   }
 }
 
-function getExtensionFromContentType(contentType: string): string | null {
-  const map: Record<string, string> = {
-    "image/jpeg": "jpg",
-    "image/jpg": "jpg",
-    "image/png": "png",
-    "image/gif": "gif",
-    "image/webp": "webp",
-    "image/svg+xml": "svg",
-    "video/mp4": "mp4",
-    "video/webm": "webm",
-    "audio/mpeg": "mp3",
-    "audio/ogg": "ogg",
-  };
-  return map[contentType.split(";")[0].trim()] ?? null;
-}
-
-function getExtensionFromUrl(url: string): string | null {
-  try {
-    const pathname = new URL(url).pathname;
-    const match = pathname.match(/\.([a-z0-9]+)$/i);
-    return match ? match[1].toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Download all images from a message and return attachment metadata.
- * Format matches Player One's expected attachment structure.
+ * Download all images from a message into the gateway inbound media store and
+ * return typed attachment metadata for `buildAgentMediaPayload`.
  */
 export async function downloadMessageImages(
   content: unknown,
-  mediaDir?: string,
+  options?: DownloadMediaOptions,
 ): Promise<Array<{ path: string; contentType: string }>> {
   const images = extractImageBlocks(content);
   if (images.length === 0) {
@@ -153,7 +98,7 @@ export async function downloadMessageImages(
   const attachments: Array<{ path: string; contentType: string }> = [];
 
   for (const image of images) {
-    const downloaded = await downloadMedia(image.url, mediaDir);
+    const downloaded = await downloadMedia(image.url, options);
     if (downloaded) {
       attachments.push({
         path: downloaded.localPath,
@@ -163,4 +108,14 @@ export async function downloadMessageImages(
   }
 
   return attachments;
+}
+
+/**
+ * Build typed inbound media context fields from downloaded Tlon attachments
+ * without inlining `[media attached: ...]` markers into the message text.
+ */
+export function buildTlonInboundMediaPayload(
+  attachments: Array<{ path: string; contentType?: string | null }>,
+): AgentMediaPayload {
+  return buildAgentMediaPayload(attachments);
 }

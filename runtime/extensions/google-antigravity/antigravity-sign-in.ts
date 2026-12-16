@@ -7,7 +7,11 @@
  * `ProviderHarnessSignInRuntimeContext`.
  */
 
-import type { ProviderHarnessSignIn, ProviderMachineSignInLineFacts } from "player-one/plugin-sdk/provider-sign-in";
+import type {
+  ProviderHarnessSignIn,
+  ProviderHarnessSignInComputer,
+  ProviderMachineSignInLineFacts,
+} from "player-one/plugin-sdk/provider-sign-in";
 import {
   AgyQuotaWatch,
   agyLimitResetMs,
@@ -27,6 +31,16 @@ const STATUS_WORDS: Record<string, string> = {
   "needs-verifying": "needs verifying (Google asks the person to verify the account before Antigravity runs on it)",
   expired: "signed out (the person signs in again on that computer, with the antigravity-setup skill)",
 };
+
+/** Which sign-in on the computer: its node, and its own home there when it has one. */
+function targetOf(computer: ProviderHarnessSignInComputer): { nodeId: string; home?: string } {
+  return { nodeId: computer.nodeId, ...(computer.home ? { home: computer.home } : {}) };
+}
+
+/** The computer as a sentence names a sign-in on it: with its home, when the sign-in is in one of its own. */
+function whereOf(computer: ProviderHarnessSignInComputer): string {
+  return computer.home ? `${computer.name} (~/${computer.home})` : computer.name;
+}
 
 export function formatAntigravityAccountLine(facts: ProviderMachineSignInLineFacts): string {
   const onlyFor = facts.onlyHarnessDisplayName?.replace(/ CLI$/u, "") ?? "Antigravity";
@@ -60,13 +74,13 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
     capabilities: {
       steer: { mode: "session-prompt", cutsToolCalls: false },
     },
-    accountFor: (nodeId, ctx) => ctx.readAccount(nodeId),
+    accountFor: (target, ctx) => ctx.readAccount(target),
     restingRefusal: ({ computer, now, refused }, ctx) => {
-      const { resting } = ctx.accountState(computer.nodeId, now);
+      const { resting } = ctx.accountState(computer, now);
       if (!resting) {
         return undefined;
       }
-      return `${ANTIGRAVITY_DISPLAY_NAME} on ${computer.name} is at its Google limit until ${new Date(resting.until).toISOString()}, as Accounts shows, so ${refused === "start" ? "its session was not started" : "this turn was not sent"}. It can run again after that time.`;
+      return `${ANTIGRAVITY_DISPLAY_NAME} on ${whereOf(computer)} is at its Google limit until ${new Date(resting.until).toISOString()}, as Accounts shows, so ${refused === "start" ? "its session was not started" : "this turn was not sent"}. It can run again after that time.`;
     },
     watch: ({ sessionKey, computer, now, write }, ctx) => {
       const writeAccount = write ?? ctx.writeAccount;
@@ -76,7 +90,7 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
           now,
           logInfo,
           onSignIn: async (change) => {
-            await writeAccount({ nodeId: computer.nodeId, computerName: computer.name, now: now(), change });
+            await writeAccount({ ...targetOf(computer), computerName: computer.name, now: now(), change });
           },
         },
       );
@@ -88,7 +102,7 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
         },
         turnSucceeded: () => quota.afterSuccess(),
         details: (at) => {
-          const { resting } = ctx.accountState(computer.nodeId, at);
+          const { resting } = ctx.accountState(computer, at);
           return resting ? { restingUntil: new Date(resting.until).toISOString(), restingReason: resting.reason } : {};
         },
       };
@@ -99,7 +113,7 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
       const name = agyPlanNameOf(answer);
       if (name) {
         void (write ?? ctx.writeAccount)({
-          nodeId: computer.nodeId,
+          ...targetOf(computer),
           computerName: computer.name,
           now,
           change: { kind: "plan", name },
@@ -114,15 +128,15 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
       }
       const now = Date.now();
       return computers.map((signIn) => {
-        const state = ctx.accountState(signIn.computer.nodeId, now);
-        const quota = ctx.readMachineQuota?.(signIn.computer.nodeId, now);
+        const state = ctx.accountState(signIn.computer, now);
+        const quota = ctx.readMachineQuota?.(signIn.computer, now);
         const windows =
           quota?.status === "ok" && quota.groups.length > 0 ? agyQuotaWindows(quota.groups, now) : undefined;
         return ctx.buildUsageEntry({
           harness: signIn.harness,
           computer: signIn.computer,
           agentIds: signIn.agentIds,
-          displayName: `Google · ${signIn.computer.name}`,
+          displayName: `Google · ${whereOf(signIn.computer)}`,
           ...state,
           ...(windows ? { windows } : {}),
           ...(quota?.observedAt !== undefined ? { observedAt: quota.observedAt } : {}),

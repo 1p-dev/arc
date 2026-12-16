@@ -34,7 +34,7 @@ import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "
 import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { projectScopeOf } from "./method-project-scope.js";
-import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
+import { ADMIN_SCOPE, authorizeOperatorScopesForMethod, formatMissingScopeError } from "./method-scopes.js";
 import { platformCallerReadRefusal } from "./platform-caller-session.js";
 import { platformCallerParamsRefusal } from "./platform-caller.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
@@ -57,6 +57,7 @@ import { chatCompactHandlers } from "./server-methods/chat-compact.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
 import { chatMeaningHandlers } from "./server-methods/chat-meaning.js";
 import { chatMutationHandlers } from "./server-methods/chat-mutations.js";
+import { chatQueueHandlers } from "./server-methods/chat-queue.js";
 import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
@@ -210,7 +211,7 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
   }
   const scopeAuth = authorizeOperatorScopesForMethod(method, scopes);
   if (!scopeAuth.allowed) {
-    return errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${scopeAuth.missingScope}`);
+    return errorShape(ErrorCodes.INVALID_REQUEST, formatMissingScopeError(method, scopeAuth.missingScope));
   }
   return null;
 }
@@ -246,6 +247,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...channelPairingHandlers,
   ...channelAllowHandlers,
   ...chatAppendHandlers,
+  ...chatQueueHandlers,
   ...chatHandlers,
   // UI cards (private-repo/1p/plans/ui-cards/, seam S6): the two read RPCs.
   ...uiCardsHandlers,

@@ -119,7 +119,7 @@ export type WorkspaceAttachmentPreprocessorDependencies = {
     defaultWorkspaceRoot: string;
     cfg: PlayerOneConfig;
   }) => Promise<string> | string;
-  probeAudio: (params: { filePath: string; signal?: AbortSignal }) => Promise<AudioSourceProbe>;
+  probeAudio: (params: { filePath: string; maxDurationMs?: number; signal?: AbortSignal }) => Promise<AudioSourceProbe>;
   transcribeAudio: AudioTranscriber;
   fingerprintAudio: (params: { source: ResolvedWorkspaceAttachment; signal?: AbortSignal }) => Promise<string>;
   createAudioSegment: (params: {
@@ -377,7 +377,7 @@ async function transcribeOrThrow(
 
 async function probeAudioOrThrow(
   probeAudio: WorkspaceAttachmentPreprocessorDependencies["probeAudio"],
-  params: { filePath: string; signal?: AbortSignal },
+  params: { filePath: string; maxDurationMs?: number; signal?: AbortSignal },
 ): Promise<AudioSourceProbe> {
   try {
     return await probeAudio(params);
@@ -696,6 +696,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
 
       const probe = await probeAudioOrThrow(dependencies.probeAudio, {
         filePath: source.filePath,
+        maxDurationMs: WORKSPACE_ATTACHMENT_MAX_AUDIO_DURATION_MS,
         signal: params.signal,
       });
       if (probe.durationMs > WORKSPACE_ATTACHMENT_MAX_AUDIO_DURATION_MS) {

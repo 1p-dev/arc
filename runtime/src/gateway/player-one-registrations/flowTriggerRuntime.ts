@@ -1,4 +1,8 @@
 import { releaseConversationLock } from "../../channels/flow-conversation-locks.js";
+import {
+  checkChannelTriggerFireRate,
+  resolveChannelTriggerRateLimits,
+} from "../../flowdown/ingress/channel-trigger-guards.js";
 import { resolveInboundFlowClaim } from "../../flowdown/ingress/inbound-claim.js";
 import {
   assertFlowTriggerActivationReady,
@@ -28,6 +32,7 @@ import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flo
  */
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { type FlowGatewayClient, flowRunStarterOrigin, gatewayRuntimeParams } from "./flow-run-starter.js";
 
 /** A three-line generic guard, kept local rather than exported across the seam. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -37,6 +42,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
   respond: (ok: boolean, payload?: unknown) => void;
+  client?: FlowGatewayClient | null;
 }) => Promise<void> | void;
 
 export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
@@ -80,22 +86,26 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flowdown.triggers.testFire",
-    withResponse(async (params) => {
-      const subscription = await requireSubscription(requiredString(params.id, "id"));
+    withResponse(async (params, client) => {
+      const runtimeParams = gatewayRuntimeParams(params, client);
+      const starterOrigin = flowRunStarterOrigin(runtimeParams);
+      const subscription = await requireSubscription(requiredString(runtimeParams.id, "id"));
       // For channel triggers, pass `message: <raw inbound>` — the runtime
       // canonicalises via buildChannelMessageTriggerInput so the artifact
       // sees the same shape it sees on real inbound. For other trigger
       // types (cron, webhook), pass `payload` directly.
       let payload: Record<string, unknown> = {};
-      if (isPlainObject(params.message)) {
-        payload = buildChannelMessageTriggerInput(params.message);
-      } else if (isPlainObject(params.payload)) {
-        payload = params.payload;
+      if (isPlainObject(runtimeParams.message)) {
+        payload = buildChannelMessageTriggerInput(runtimeParams.message);
+      } else if (isPlainObject(runtimeParams.payload)) {
+        payload = runtimeParams.payload;
       }
+      const restrictedStarter = starterOrigin !== null && starterOrigin !== "operator";
       const outcome = await fireCompiledTrigger(subscription, {
         reason: "test_fire",
         payload,
-        agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+        agentId: !restrictedStarter && typeof runtimeParams.agentId === "string" ? runtimeParams.agentId : undefined,
+        starterOrigin,
       });
       return { outcome };
     }),
@@ -308,10 +318,18 @@ function registerFlowChannelMessageHook(api: PlayerOnePluginApi): void {
   );
 }
 
-async function dispatchChannelEvent(
+export type DispatchChannelEventDependencies = {
+  getSubscriptions?: typeof getAllFlowTriggerSubscriptions;
+  fireTrigger?: typeof fireCompiledTrigger;
+  now?: () => number;
+  env?: NodeJS.ProcessEnv;
+};
+
+export async function dispatchChannelEvent(
   api: PlayerOnePluginApi,
   message: Record<string, unknown>,
   reason: string,
+  dependencies: DispatchChannelEventDependencies = {},
 ): Promise<{ report: Record<string, unknown> }> {
   // Build the canonical trigger input. buildChannelMessageTriggerInput
   // is the single source of truth — also used by testFire and
@@ -319,10 +337,19 @@ async function dispatchChannelEvent(
   // regardless of which path fired the trigger.
   const triggerInput = buildChannelMessageTriggerInput(message);
   const enrichedMessage = triggerInput.message;
+  const nowMs = (dependencies.now ?? Date.now)();
 
-  const subscriptions = (await getAllFlowTriggerSubscriptions()).filter(
+  const subscriptions = (await (dependencies.getSubscriptions ?? getAllFlowTriggerSubscriptions)()).filter(
     (subscription) => subscription.state === "active" && subscription.type === "event",
   );
+  const channelName = typeof enrichedMessage.channel === "string" ? enrichedMessage.channel : "";
+  const accountId = typeof enrichedMessage.accountId === "string" ? enrichedMessage.accountId : null;
+  const conversationId =
+    typeof enrichedMessage.chatId === "string"
+      ? enrichedMessage.chatId
+      : typeof enrichedMessage.conversationId === "string"
+        ? enrichedMessage.conversationId
+        : null;
   const outcomes = [];
   for (const subscription of subscriptions) {
     const matched = channelEventMatches(subscription, enrichedMessage);
@@ -335,7 +362,33 @@ async function dispatchChannelEvent(
       });
       continue;
     }
-    const outcome = await fireCompiledTrigger(subscription, {
+    const limits = resolveChannelTriggerRateLimits({
+      cfg: api.config,
+      declaration: subscription.declaration,
+      env: dependencies.env,
+    });
+    const rateCheck = checkChannelTriggerFireRate({
+      subscriptionId: subscription.id,
+      channel: channelName,
+      accountId,
+      conversationId,
+      limits,
+      nowMs,
+    });
+    if (!rateCheck.allowed) {
+      api.logger?.warn?.(
+        `[flowdown] channel.message trigger rate-limited reason=${rateCheck.reason} subscription=${subscription.id} flow=${subscription.flowName} channel=${channelName || "?"}`,
+      );
+      outcomes.push({
+        subscriptionId: subscription.id,
+        flowName: subscription.flowName,
+        matched: true,
+        fired: false,
+        error: rateCheck.reason,
+      });
+      continue;
+    }
+    const outcome = await (dependencies.fireTrigger ?? fireCompiledTrigger)(subscription, {
       reason,
       payload: triggerInput,
     });
@@ -400,10 +453,12 @@ async function requireSubscription(id: string): Promise<FlowTriggerSubscription>
   return subscription;
 }
 
-function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
-  return async ({ params, respond }) => {
+function withResponse(
+  fn: (params: Record<string, unknown>, client?: FlowGatewayClient | null) => Promise<unknown>,
+): GatewayHandler {
+  return async ({ params, respond, client }) => {
     try {
-      respond(true, await fn(params ?? {}));
+      respond(true, await fn(params ?? {}, client ?? undefined));
     } catch (err) {
       respond(false, {
         error: "flow_trigger_error",
