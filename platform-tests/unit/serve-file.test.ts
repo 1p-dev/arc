@@ -175,7 +175,7 @@ describe("the /__files__ HTTP handler", () => {
   it("serves a live token with its type, length and a no-store cache header", async () => {
     const entry = serveFilePath(filePath, { contentType: "application/pdf" });
     const res = fakeRes();
-    await serveFileHttpHandler({ url: `/__files__/${entry.token}`, method: "GET" }, res);
+    await serveFileHttpHandler({ url: `/__files__/${entry.token}`, method: "GET", headers: {} }, res);
     expect(res.statusCode).toBe(200);
     expect(res.headers).toMatchObject({
       "Content-Type": "application/pdf",
@@ -187,7 +187,7 @@ describe("the /__files__ HTTP handler", () => {
 
   it("404s an unknown token without saying whether it ever existed", async () => {
     const res = fakeRes();
-    await serveFileHttpHandler({ url: "/__files__/deadbeef", method: "GET" }, res);
+    await serveFileHttpHandler({ url: "/__files__/deadbeef", method: "GET", headers: {} }, res);
     expect(res.statusCode).toBe(404);
     expect(res.body).toBe("File not found or expired");
   });
@@ -196,7 +196,7 @@ describe("the /__files__ HTTP handler", () => {
     const entry = serveFilePath(filePath);
     fs.rmSync(filePath);
     const res = fakeRes();
-    await serveFileHttpHandler({ url: `/__files__/${entry.token}`, method: "GET" }, res);
+    await serveFileHttpHandler({ url: `/__files__/${entry.token}`, method: "GET", headers: {} }, res);
     expect(res.statusCode).toBe(404);
     expect(res.body).toBe("File not found on disk");
   });
@@ -211,7 +211,7 @@ describe("the /__files__ HTTP handler", () => {
   it("refuses POST with 405 and an Allow header -- ephemeral files are GET only", async () => {
     const entry = serveFilePath(filePath);
     const res = fakeRes();
-    await serveFileHttpHandler({ url: `/__files__/${entry.token}`, method: "POST" }, res);
+    await serveFileHttpHandler({ url: `/__files__/${entry.token}`, method: "POST", headers: {} }, res);
     expect(res.statusCode).toBe(405);
     expect(res.headers).toMatchObject({ Allow: "GET" });
   });
