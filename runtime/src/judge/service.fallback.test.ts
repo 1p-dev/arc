@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import { judge, judgementCandidates, type JudgeServiceDeps } from "./service.js";
+import { judge, judgementCandidates, prepareJudgeTarget, type JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
 /**
@@ -100,10 +100,83 @@ describe("judge falls back along the chain", () => {
   it("never moves a pinned call: its caller tuned a threshold against that model", async () => {
     const pinned = failing("typesafe", new JudgementError("auth", "bad key", 401));
     const other = answering("openai");
+    const recordFailure = vi.fn<NonNullable<JudgeServiceDeps["recordFailure"]>>(async () => {});
     await expect(
-      judge({ state, questions, model: "typesafe/jev-1.13.0" }, deps([pinned, other])),
+      judge(
+        { state, questions, model: "typesafe/jev-1.13.0" },
+        deps([pinned, other], { account: () => ({ usable: true, profileId: "typesafe:default" }), recordFailure }),
+      ),
     ).rejects.toMatchObject({ kind: "auth" });
     expect(other.judge).not.toHaveBeenCalled();
+    expect(recordFailure).toHaveBeenCalledTimes(1);
+    expect(recordFailure.mock.calls[0]?.[0]).toMatchObject({
+      target: { provider: "typesafe", model: "jev-1.13.0" },
+      profileId: "typesafe:default",
+    });
+  });
+
+  it("fails over an automatic prepared target when TypeSafe is out of credits, and records the failure", async () => {
+    const outOfCredits = new JudgementError(
+      "account",
+      "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+      402,
+      { billing: true },
+    );
+    const first = failing("typesafe", outOfCredits);
+    const second = answering("openai");
+    const recordFailure = vi.fn<NonNullable<JudgeServiceDeps["recordFailure"]>>(async () => {});
+    const serviceDeps = deps([first, second], {
+      account: (provider) => ({ usable: true, profileId: `${provider}:default` }),
+      recordFailure,
+    });
+    const prepared = await prepareJudgeTarget({ model: "typesafe/jev-1.13.0", automatic: true }, serviceDeps);
+    const result = await judge(
+      { state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared },
+      serviceDeps,
+    );
+    expect(result).toMatchObject({ provider: "openai", model: "gpt-6-luna" });
+    expect(second.judge).toHaveBeenCalledOnce();
+    expect(recordFailure).toHaveBeenCalledTimes(1);
+    expect(recordFailure.mock.calls[0]?.[0]).toMatchObject({
+      target: { provider: "typesafe", model: "jev-1.13.0" },
+      profileId: "typesafe:default",
+      error: outOfCredits,
+    });
+  });
+
+  it("fails over an automatic non-prepared pick on wire failure, while keeping real caller pins fixed", async () => {
+    const outOfCredits = new JudgementError("account", "TypeSafe: no available credits", 402, { billing: true });
+    const first = failing("typesafe", outOfCredits);
+    const second = answering("openai");
+    const serviceDeps = deps([first, second]);
+    const automaticResult = await judge(
+      { state, questions, model: "typesafe/jev-1.13.0", automatic: true },
+      serviceDeps,
+    );
+    expect(automaticResult).toMatchObject({ provider: "openai", model: "gpt-6-luna" });
+
+    const pinnedFirst = failing("typesafe", outOfCredits);
+    const pinnedSecond = answering("openai");
+    await expect(
+      judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: false }, deps([pinnedFirst, pinnedSecond])),
+    ).rejects.toMatchObject({ kind: "account", billing: true });
+    expect(pinnedSecond.judge).not.toHaveBeenCalled();
+
+    // Prepared non-automatic caller pins also never fail over.
+    const preparedPinnedFirst = failing("typesafe", outOfCredits);
+    const preparedPinnedSecond = answering("openai");
+    const preparedPinnedDeps = deps([preparedPinnedFirst, preparedPinnedSecond]);
+    const preparedPinned = await prepareJudgeTarget(
+      { model: "typesafe/jev-1.13.0", automatic: false },
+      preparedPinnedDeps,
+    );
+    await expect(
+      judge(
+        { state, questions, model: "typesafe/jev-1.13.0", automatic: false, prepared: preparedPinned },
+        preparedPinnedDeps,
+      ),
+    ).rejects.toMatchObject({ kind: "account", billing: true });
+    expect(preparedPinnedSecond.judge).not.toHaveBeenCalled();
   });
 
   it("never retries a request the caller got wrong on another model", async () => {

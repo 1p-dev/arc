@@ -1,16 +1,20 @@
 import type { ReactNode } from "react";
+import { Layers } from "lucide-react";
 import { StateTag } from "@/components/api-keys/StateTag";
 import { KEYS_ACTION_BUTTON_CLASS, KEYS_META_CLASS, KEYS_ROW_CLASS } from "@/components/api-keys/page-classes";
 import { Button } from "@/components/ui/button";
+import type { AccountPool } from "@/gateway/accountPools";
 import type { ApiKeyUsageTotals } from "@/lib/api-key-usage";
 import { formatCost, formatTokens } from "@/lib/format-usage";
 import { cn } from "@/lib/utils";
 import {
   formatDate,
   fullTime,
+  isPlainCompletionsKey,
   keyScopeLabel,
   keyStatus,
   relTime,
+  resolveKeyPool,
   type ApiKeyRecord,
   type KeyStatus,
 } from "./key-format";
@@ -122,16 +126,45 @@ function Spend({ spend, canSpend }: { spend?: ApiKeyUsageTotals; canSpend: boole
  */
 export function ModelKeyRow({
   k,
+  pools = [],
   spend,
   onSettings,
   onRevoke,
 }: {
   k: ApiKeyRecord;
+  pools?: readonly AccountPool[];
   spend?: ApiKeyUsageTotals;
   onSettings?: () => void;
   onRevoke: () => void;
 }) {
   const status = keyStatus(k);
+  const plainModelKey = isPlainCompletionsKey(k);
+  const poolState = plainModelKey ? resolveKeyPool(k, pools) : ({ kind: "unbound" } as const);
+  const allowedModels = plainModelKey && Array.isArray(k.allowedModels) && k.allowedModels.length > 0 ? k.allowedModels : null;
+  const multiPool = pools.length > 1;
+  // Single-pool installs with an unbound, unrestricted key stay completely clutter-free.
+  const showScopeLine =
+    plainModelKey && (multiPool || poolState.kind !== "unbound" || allowedModels !== null);
+
+  const statusTag =
+    status !== "active" ? (
+      <KeyStatusTag status={status} />
+    ) : poolState.kind === "deleted" ? (
+      <StateTag
+        tone="intent"
+        title="The pool this key was bound to was deleted. Calls with this key are blocked until you choose another pool or revoke it."
+      >
+        Blocked: pool deleted
+      </StateTag>
+    ) : poolState.kind === "bound" && poolState.chatOff ? (
+      <StateTag
+        tone="automatic"
+        title={`Chat is switched off in ${poolState.pool.name}. Model calls with this key will be refused.`}
+      >
+        Chat off in pool
+      </StateTag>
+    ) : null;
+
   return (
     <article
       data-key-id={k.id}
@@ -140,10 +173,58 @@ export function ModelKeyRow({
         "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_11rem_auto]",
       )}
     >
-      <div className="col-span-2 min-w-0 space-y-1 sm:col-span-1">
-        <KeyName live={status === "active"} tag={<KeyStatusTag status={status} />}>
+      <div className="col-span-2 min-w-0 space-y-1.5 sm:col-span-1">
+        <KeyName live={status === "active"} tag={statusTag}>
           {k.name}
         </KeyName>
+        {showScopeLine ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" data-key-scope>
+            {poolState.kind === "bound" ? (
+              <span
+                data-key-pool={poolState.pool.id}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 font-medium",
+                  poolState.chatOff
+                    ? "bg-[#fdf3e2] text-[hsl(var(--tone-warning-fg))] dark:bg-[#3a2f1c] dark:text-[#f0b45a]"
+                    : "bg-[#f1f0ec] text-foreground dark:bg-sidebar-primary",
+                )}
+              >
+                <Layers className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                {poolState.pool.name}
+              </span>
+            ) : poolState.kind === "deleted" ? (
+              <span className="text-destructive" data-key-pool-deleted>
+                Pool deleted. Open Settings to choose another pool or revoke this key.
+              </span>
+            ) : (
+              <span className="text-muted-foreground" data-key-pool-unbound>
+                Default behaviour
+              </span>
+            )}
+
+            {allowedModels ? (
+              <span className="inline-flex flex-wrap items-center gap-1" data-key-allowed-models title={allowedModels.join(", ")}>
+                {allowedModels.slice(0, 2).map((modelId) => (
+                  <code
+                    key={modelId}
+                    className="rounded-[6px] bg-[#f1f0ec] px-1.5 py-0.5 font-mono text-[11px] text-foreground dark:bg-sidebar-primary"
+                  >
+                    {modelId}
+                  </code>
+                ))}
+                {allowedModels.length > 2 ? (
+                  <span className="rounded-[6px] bg-[#f1f0ec] px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground dark:bg-sidebar-primary">
+                    +{allowedModels.length - 2} more
+                  </span>
+                ) : null}
+              </span>
+            ) : poolState.kind !== "deleted" ? (
+              <span className="text-muted-foreground" data-key-all-models>
+                {poolState.kind === "bound" ? "All models in pool" : "All models"}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <p className={KEYS_META_CLASS}>
           <code className="font-mono">{k.keyPrefix}…</code>
           <span>{k.scopes.map(keyScopeLabel).join(", ")}</span>
