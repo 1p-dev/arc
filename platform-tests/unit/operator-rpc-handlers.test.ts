@@ -1031,7 +1031,7 @@ describe("notices in the bell (#880)", () => {
     const history = await call("operator.listRequests", { status: "cancelled" });
     const row = (history.payload as Listed).requests.find((request) => request.id === requestId);
     expect(row).toMatchObject({ id: requestId, expectReply: false, readAt: expect.any(String) });
-    expect(row).not.toHaveProperty("unread");
+    expect(row).toMatchObject({ unread: false });
     // Reading it again changes nothing.
     expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
       ok: true,
@@ -1049,10 +1049,10 @@ describe("notices in the bell (#880)", () => {
     ]);
     const bell = await call("operator.listRequests", { unreadNotices: true });
     expect((bell.payload as Listed).requests.map((request) => request.id)).not.toContain(requestId);
-    // Marking a question "read" does nothing to it.
+    // A new question starts unread, so marking it read marks one while keeping it pending.
     expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
       ok: true,
-      payload: { marked: 0 },
+      payload: { marked: 1 },
     });
     expect(getOperatorRequest(requestId)).toMatchObject({ status: "pending" });
   });
