@@ -229,6 +229,44 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(within(macRow).getByText("Quota exhausted")).toBeInTheDocument();
   });
 
+  it("shows Antigravity's Reporting to Google off by default, with its flag, and turns it on for that harness", async () => {
+    const settings: NonNullable<HarnessPoolView["settings"]> = {
+      maker: "Google",
+      reporting: {
+        on: false,
+        source: "default",
+        switches: "--disable-telemetry",
+        alsoStops: "Stops nothing else.",
+        sources: ["https://antigravity.google/docs/settings"],
+      },
+    };
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get" && params?.harness === "antigravity") {
+        return { ok: true, payload: { ...ANTIGRAVITY_VIEW, settings } };
+      }
+      if (method === "harnesses.settings.set") return { ok: true, payload: { ok: true } };
+      return { ok: true, payload: {} };
+    });
+    render(
+      <MemoryRouter initialEntries={["/admin/harnesses/antigravity"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByRole("heading", { name: "Reporting to Google" })).closest("section") as HTMLElement;
+    expect(within(row).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(row.textContent).toContain("--disable-telemetry");
+    expect(row.textContent).toContain("Off by default.");
+    fireEvent.click(within(row).getByRole("switch"));
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([method]) => method === "harnesses.settings.set")[0]?.[1]).toEqual({
+        harness: "antigravity",
+        setting: "reporting",
+        value: "on",
+      }),
+    );
+  });
+
   it("renders Tab 2 LLM Endpoints cleanly at /admin/harnesses?tab=endpoints", async () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/admin/harnesses?tab=endpoints"]}>
@@ -251,7 +289,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     await screen.findByText("Claude Work");
     fireEvent.click(container.querySelector("[data-harness-edit-pool]")!);
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
-    expect(screen.getByText(/Pool settings — Default Pool/)).toBeInTheDocument();
+    expect(screen.getByText(/Pool settings: Default Pool/)).toBeInTheDocument();
   });
 
   it("shows a plain-English warning notice when an endpoint-routed harness references a deleted pool ID (P3-1)", async () => {
@@ -302,5 +340,68 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(container.textContent).not.toContain(deletedPoolId);
     expect(container.querySelector("[data-harness-edit-pool]")).toBeNull();
     expect(screen.getByText("Choose a pool for Claude Code")).toBeInTheDocument();
+  });
+
+  const renderAntigravity = (quotaHold: HarnessPoolView["quotaHold"]) => {
+    const view = { ...ANTIGRAVITY_VIEW, quotaHold };
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get" && params?.harness === "antigravity") return { ok: true, payload: view };
+      if (method === "harnesses.settings.set") return { ok: true, payload: { ok: true } };
+      return { ok: true, payload: {} };
+    });
+    return render(
+      <MemoryRouter initialEntries={["/admin/harnesses/antigravity"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+  };
+  const quotaHoldSets = () =>
+    state.gateway.request.mock.calls.filter(([method]) => method === "harnesses.settings.set").map(([, params]) => params);
+
+  it("shows Antigravity's quota hold on the default, and saves a typed hold on Enter", async () => {
+    renderAntigravity({ thresholdPercent: 3, defaultPercent: 3 });
+    const row = (await screen.findByRole("heading", { name: "Quota hold" })).closest("section") as HTMLElement;
+    expect(row.textContent).toContain("New coders wait when this much of the quota is left. 0 uses it all.");
+    const box = within(row).getByRole("spinbutton", { name: "Quota hold" });
+    expect(box).toHaveValue(3);
+    expect(within(row).getByText("Default")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /Use default/ })).toBeNull();
+
+    fireEvent.change(box, { target: { value: "0" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(quotaHoldSets()).toEqual([{ harness: "antigravity", quotaHoldPercent: 0 }]));
+  });
+
+  it("offers the gateway's default once a hold is chosen, and clears the hold with null", async () => {
+    renderAntigravity({ thresholdPercent: 0, defaultPercent: 7, chosen: true });
+    const back = await screen.findByRole("button", { name: "Use default (7%)" });
+    fireEvent.click(back);
+    await waitFor(() => expect(quotaHoldSets()).toEqual([{ harness: "antigravity", quotaHoldPercent: null }]));
+  });
+
+  it("falls back to a 3% default when the gateway doesn't send one", async () => {
+    renderAntigravity({ thresholdPercent: 20, chosen: true });
+    expect(await screen.findByRole("button", { name: "Use default (3%)" })).toBeInTheDocument();
+  });
+
+  it("refuses a hold outside 0 to 50 without writing it, and puts back what the runtime holds", async () => {
+    renderAntigravity({ thresholdPercent: 3, defaultPercent: 3 });
+    const box = await screen.findByRole("spinbutton", { name: "Quota hold" });
+    fireEvent.change(box, { target: { value: "75" } });
+    fireEvent.blur(box);
+    expect(state.toast.error).toHaveBeenCalledWith("The quota hold is a whole number from 0 to 50.");
+    expect(box).toHaveValue(3);
+    expect(quotaHoldSets()).toEqual([]);
+  });
+
+  it("shows no quota hold on an endpoint-routed harness", async () => {
+    render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+    await screen.findByText("Claude Work");
+    expect(screen.queryByRole("heading", { name: "Quota hold" })).toBeNull();
+    expect(document.querySelector("[data-harness-quota-hold-row]")).toBeNull();
   });
 });

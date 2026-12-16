@@ -9,7 +9,8 @@
  *
  * `agent.harness.set` takes `{ agentId, harness }`, where `harness` names the
  * settings to change: `mayChange` (nothing, folder or anything),
- * `machine`, `model`, `models`, `effort`, `mcpServers`, `routingProfile`, and still the older `reach` and
+ * `machine`, `model`, `models`, `effort`, `mcpServers`, `routingProfile`, `signInHome` (a harness on its own
+ * sign-in: one folder under the computer account's home its CLI runs in, or null for that home), and still the older `reach` and
  * `readOnly`, which must agree with `mayChange` when both are given. It
  * answers `{ agentId, harness, changed }` (plus `scopeNarrowed` when moving to
  * another paired computer without naming a scope narrowed `anything` to

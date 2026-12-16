@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  MemorySpacePermanentFaultError,
   type MemorySpaceProvider,
   type MemorySpaceSnapshot,
 } from "../memory-spaces/provider.js";
@@ -627,6 +628,49 @@ describe("gateway Engram runtime adapter", () => {
     expect(transport.run).not.toHaveBeenCalled();
   });
 
+  it("refuses a sleep whose linked projects pay from different pools, before any run", async () => {
+    const snapshot = {
+      ...memorySnapshot(),
+      kind: "shared",
+      ownerAgentId: null,
+      projectAssociations: [
+        { id: "p-north", name: "Team North" },
+        { id: "p-player-one", name: "Player One" },
+      ],
+    } satisfies MemorySpaceSnapshot;
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const resolveSleepRoutingProject = vi.fn(() => ({
+      kind: "pools_differ" as const,
+      slug: snapshot.slug,
+      projects: [
+        { projectId: "p-north", projectName: "Team North", poolId: "g1" },
+        { projectId: "p-player-one", projectName: "Player One", poolId: "default" },
+      ],
+    }));
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      resolveSleepRoutingProject,
+    });
+
+    const failure = await adapter.launch(launchRequest(snapshot)).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(MemorySpacePermanentFaultError);
+    const classified = (failure as MemorySpacePermanentFaultError).engramFailure;
+    expect(classified).toMatchObject({ scope: "memory_space", permanence: "permanent", code: "project_pools_differ" });
+    expect(classified.reason).toContain("Team North (pool g1), Player One (pool default)");
+    expect(resolveSleepRoutingProject).toHaveBeenCalledWith({
+      slug: snapshot.slug,
+      kind: "shared",
+      ownerAgentId: null,
+      projects: snapshot.projectAssociations,
+    });
+    expect(transport.run).not.toHaveBeenCalled();
+  });
+
   it("omits owner role loading for a shared Memory Space", async () => {
     const snapshot = {
       ...memorySnapshot(),
@@ -885,5 +929,72 @@ describe("gateway Engram runtime adapter", () => {
     });
     expect(transport.waitForRun).toHaveBeenCalledOnce();
     expect(transport.waitForRun).toHaveBeenCalledWith({ runId: "agent-run-7", timeoutMs: 30_000 });
+  });
+
+  it("nudges completion with an admitted engram-completion-nudge system notice on the engram lane", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const admission = {};
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+    });
+
+    await expect(
+      adapter.nudgeCompletion!({
+        slug: "div-ops",
+        sessionKey: "agent:engram:sleep:div-ops:run-1",
+        idempotencyKey: "engram-completion-nudge:run-1",
+        admission,
+      }),
+    ).resolves.toEqual({ agentRunId: "agent-run-1" });
+    expect(transport.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lane: "engram",
+        sessionKey: "agent:engram:sleep:div-ops:run-1",
+        idempotencyKey: "engram-completion-nudge:run-1",
+        engramAdmission: admission,
+        inputSystemEntry: expect.objectContaining({
+          type: "system-notice",
+          data: { kind: "engram-completion-nudge" },
+          text: expect.stringContaining("memory_system_sleep_complete"),
+        }),
+      }),
+    );
+  });
+
+  it("refuses setAsideInboxItem on a legacy Space whose indexedRoot is '.'", async () => {
+    const snapshot: MemorySpaceSnapshot = {
+      ...memorySnapshot(),
+      layout: "legacy",
+      indexedRoot: ".",
+      pending: {
+        hasWork: true,
+        inboxPath: "inbox",
+        inboxFiles: 1,
+        inboxEntries: [{ name: "unsafe.md", sizeBytes: 12 }],
+        organizeOnce: [],
+        pendingKeys: ["inbox:unsafe.md"],
+      },
+    };
+    const harness = providerHarness(snapshot);
+    const move = vi.fn();
+    harness.provider.files = { move } as unknown as MemorySpaceProvider["files"];
+    const transport = runtimeHarness();
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+    });
+    const binding = await adapter.resolveTargetBinding(snapshot.slug);
+
+    await expect(
+      adapter.setAsideInboxItem!({
+        slug: snapshot.slug,
+        targetBinding: binding,
+        inboxFileName: "unsafe.md",
+      }),
+    ).rejects.toThrow("engram_held_back_requires_unindexed_root");
+    expect(move).not.toHaveBeenCalled();
   });
 });

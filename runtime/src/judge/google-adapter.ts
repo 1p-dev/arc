@@ -1,3 +1,4 @@
+import { isBillingErrorMessage } from "../agents/pi-embedded-helpers/failover-matches.js";
 import type {
   JudgementAnswer,
   JudgementDescription,
@@ -53,6 +54,13 @@ import { num, readEnvelopeAnswer } from "./typesafe-adapter.js";
 /** Where the Decisions API is against the base, when the provider names no path of its own. */
 const DECISIONS_PATH = "decisions";
 
+/**
+ * Error codes that unambiguously mean billing/credits are spent (D-dc7429a35127:
+ * keep bare quota out of billing because Gemini uses quota_exceeded for genuine
+ * rate limits, and failed_precondition covers non-billing errors such as region
+ * restrictions).
+ */
+const BILLING_ACCOUNT_CODES = new Set(["payment_required"]);
 /**
  * Error codes (Google's api-errors page; the classic `status` in lower case spells the same ones) for an account the
  * key cannot use: no credit, no billing, no quota, no access.
@@ -136,8 +144,11 @@ function readError(body: unknown): { code?: string; message?: string; keyRejecte
 function failureFor(vendor: string, status: number, body: unknown, apiKey: string): JudgementError {
   const { code, message, keyRejected } = readError(body);
   const described = withoutKey(`${vendor}: ${message ?? `HTTP ${status}`}`, apiKey);
-  if (status === 402 || (code !== undefined && ACCOUNT_CODES.has(code))) {
-    // Spent credit, no billing, a spent quota or no access to the model is the account's to fix: no retry mends it.
+  if (status === 402 || (code !== undefined && BILLING_ACCOUNT_CODES.has(code)) || isBillingErrorMessage(described)) {
+    // Spent credit, no billing, or a spent quota is the account's to fix: no retry mends it.
+    return new JudgementError("account", described, status, { billing: true });
+  }
+  if (code !== undefined && ACCOUNT_CODES.has(code)) {
     return new JudgementError("account", described, status);
   }
   if (status === 401 || status === 403 || keyRejected) {

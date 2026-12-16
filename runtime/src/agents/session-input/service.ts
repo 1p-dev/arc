@@ -21,6 +21,7 @@ import {
 } from "./outage-retry.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
+  composerRowTouchableBy,
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
@@ -36,6 +37,8 @@ import type {
   ComposerQueueItemKind,
   ComposerQueueLiveState,
   ComposerQueuePauseReason,
+  ComposerRowAuthor,
+  ComposerRowEditor,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
@@ -2494,6 +2497,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       idempotencyKey: string;
       patch: Record<string, unknown>;
       unsetFields?: readonly string[];
+      author: ComposerRowAuthor;
     }): {
       status: "queued" | "merged" | "removed" | "noop" | "duplicate" | "processed" | "dropped";
       deliveryId?: string;
@@ -2513,6 +2517,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         idempotencyKey,
         patch: params.patch,
         unsetFields: params.unsetFields,
+        author: params.author,
         nonMergeableDeliveryIds: applyingIds,
         now: now(),
       });
@@ -2538,9 +2543,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       text: string;
       displayText?: string;
       steerProvenance?: InputProvenance;
+      editor: ComposerRowEditor;
     }):
       | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
-      | { ok: false; reason: "started" | "read" | "processed" | "dropped" | "missing"; queue: QueueSnapshot } {
+      | {
+          ok: false;
+          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+          queue: QueueSnapshot;
+        } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
       const existing = deps.store.findComposerItemByKey(sessionKey, idempotencyKey);
@@ -2573,6 +2583,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         text: params.text,
         displayText: params.displayText,
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        editor: params.editor,
         nonEditableDeliveryIds: nonEditableIds,
         now: now(),
       });
@@ -2588,7 +2599,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return { ok: true, item, queue };
     },
 
-    removeComposerItem(params: { sessionKey: string; idempotencyKey: string }):
+    removeComposerItem(params: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }):
       | {
           cancelled: true;
           deliveryId: string;
@@ -2599,12 +2610,24 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       | {
           cancelled: false;
           deliveryId?: string;
-          reason: "read" | "stopping" | "started" | "processed" | "dropped" | "missing";
+          reason: "read" | "stopping" | "started" | "processed" | "dropped" | "missing" | "not_author";
           queue: QueueSnapshot;
         } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
       const existing = deps.store.findComposerItemByKey(sessionKey, idempotencyKey);
+      // Before any withdrawal or abort below: someone else's row is left exactly as it is, steer and run included.
+      if (
+        existing &&
+        !composerRowTouchableBy({ itemKind: existing.itemKind ?? "message", payload: existing.payload }, params.editor)
+      ) {
+        return {
+          cancelled: false,
+          deliveryId: existing.deliveryId,
+          reason: "not_author",
+          queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+        };
+      }
       if (existing) {
         const live = liveComposerStates.get(existing.deliveryId);
         if (existing.itemKind === "session-settings" && live?.state === "applying") {
@@ -2644,7 +2667,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         liveComposerStates.delete(existing.deliveryId);
         deliveryControllers.get(existing.deliveryId)?.abort(new Error("composer queue item removed"));
       }
-      const removed = deps.store.removeComposerItem({ sessionKey, idempotencyKey, now: now() });
+      const removed = deps.store.removeComposerItem({ sessionKey, idempotencyKey, editor: params.editor, now: now() });
       if (!removed.cancelled) {
         return {
           cancelled: false,
@@ -2664,7 +2687,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       };
     },
 
-    clearComposerQueue(params: { sessionKey: string }): { removedCount: number; queue: QueueSnapshot } {
+    clearComposerQueue(params: { sessionKey: string; editor: ComposerRowEditor }): {
+      removedCount: number;
+      keptNotAuthorCount: number;
+      queue: QueueSnapshot;
+    } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const excludeDeliveryIds = new Set<string>([
         ...liveComposerStates.keys(),
@@ -2674,6 +2701,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       ]);
       const result = deps.store.clearComposerQueue({
         sessionKey,
+        editor: params.editor,
         excludeDeliveryIds,
         now: now(),
       });
@@ -2681,7 +2709,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         result.removedCount > 0
           ? publishComposerSnapshot(sessionKey)
           : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
-      return { removedCount: result.removedCount, queue };
+      return { removedCount: result.removedCount, keptNotAuthorCount: result.keptNotAuthorCount, queue };
     },
 
     pauseComposerQueue(params: {
@@ -2768,7 +2796,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return { ok: true, queue };
     },
 
-    reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[] }): {
+    reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[]; editor: ComposerRowEditor }): {
       ok: true;
       queue: QueueSnapshot;
     } {
@@ -2782,6 +2810,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       deps.store.reorderComposerQueue({
         sessionKey,
         orderedIds: params.orderedIds,
+        editor: params.editor,
         nonEditableDeliveryIds,
         now: now(),
       });

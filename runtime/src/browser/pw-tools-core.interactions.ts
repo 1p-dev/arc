@@ -562,6 +562,8 @@ export async function takeScreenshotViaPlaywright(opts: {
   targetId?: string;
   ref?: string;
   element?: string;
+  /** The iframe (CSS selector) to look for `element` in; a ref already carries its frame. */
+  frame?: string;
   fullPage?: boolean;
   type?: "png" | "jpeg";
 }): Promise<{ buffer: Buffer }> {
@@ -590,7 +592,8 @@ export async function takeScreenshotViaPlaywright(opts: {
     if (opts.fullPage) {
       throw new Error("fullPage is not supported for element screenshots");
     }
-    const locator = page.locator(opts.element).first();
+    const scope = opts.frame ? page.frameLocator(opts.frame) : page;
+    const locator = scope.locator(opts.element).first();
     const buffer = await withRendererDiagnosis({
       page,
       step: "screenshot",
@@ -774,21 +777,12 @@ export async function setInputFilesViaPlaywright(opts: {
   }
   const resolvedPaths = uploadPathsResult.paths;
 
+  // setInputFiles fires the input's `input` and `change` itself. Firing them again
+  // made a page that keeps `value` add the files twice.
   try {
     await locator.setInputFiles(resolvedPaths);
   } catch (err) {
     throw toAIFriendlyError(err, inputRef || element);
-  }
-  try {
-    const handle = await locator.elementHandle();
-    if (handle) {
-      await handle.evaluate((el) => {
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    }
-  } catch {
-    // Best-effort for sites that don't react to setInputFiles alone.
   }
 }
 

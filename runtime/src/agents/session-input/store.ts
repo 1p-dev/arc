@@ -5,6 +5,9 @@ import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { QueuedRowTaken } from "../halted-inputs.js";
 import { queuedMessageSenderKey } from "./queued-message-lateness.js";
 import {
+  composerRowEditableBy,
+  composerRowTouchableBy,
+  sameComposerRowAuthor,
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
@@ -17,6 +20,8 @@ import type {
   ComposerQueueLiveState,
   ComposerQueuePauseReason,
   ComposerQueueStateRow,
+  ComposerRowAuthor,
+  ComposerRowEditor,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
@@ -1591,6 +1596,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       idempotencyKey: string;
       patch: Record<string, unknown>;
       unsetFields?: readonly string[];
+      /** Who queues it, judged by the gateway (`settingsAuthor`). */
+      author: ComposerRowAuthor;
       nonMergeableDeliveryIds?: ReadonlySet<string>;
       now?: number;
       deliveryId?: string;
@@ -1636,7 +1643,12 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           tail &&
           tail.item_kind === "session-settings" &&
           !(tail.lease_owner !== null && tail.lease_expires_at !== null && tail.lease_expires_at > now) &&
-          !params.nonMergeableDeliveryIds?.has(tail.delivery_id);
+          !params.nonMergeableDeliveryIds?.has(tail.delivery_id) &&
+          // A patch merges only into its own author's row: merging (or emptying) another's would change their row.
+          sameComposerRowAuthor(
+            (JSON.parse(tail.payload_json) as StoredSessionInputPayload).settingsAuthor,
+            params.author,
+          );
 
         if (tailIsMergeable && tail) {
           const existingPatch = parseOptionalJsonRecord(tail.patch_json) ?? {};
@@ -1701,6 +1713,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           input: { kind: "user", text: "" },
           runDispatchId,
           steerMode: "defer",
+          settingsAuthor: params.author,
         };
         const unsetArr = [...unsetSet];
         insertComposerRow.run(
@@ -1739,11 +1752,17 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       displayText?: string;
       /** The editing connection's steer stamp (`steerProvenance`); absent removes the row's. */
       steerProvenance?: InputProvenance;
+      /** Who is editing, judged by the gateway from the connection (`composerRowEditableBy`). */
+      editor: ComposerRowEditor;
       nonEditableDeliveryIds?: ReadonlySet<string>;
       now?: number;
     }):
       | { ok: true; item: QueuedSessionInput; state: ComposerQueueStateRow }
-      | { ok: false; reason: "started" | "read" | "processed" | "dropped" | "missing"; state: ComposerQueueStateRow } {
+      | {
+          ok: false;
+          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+          state: ComposerQueueStateRow;
+        } {
       const now = params.now ?? Date.now();
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -1776,17 +1795,29 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           db.exec("COMMIT");
           return { ok: false, reason: "started", state };
         }
+        if (!composerRowEditableBy(payload, params.editor)) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { ok: false, reason: "not_author", state };
+        }
         const nextDisplayText = params.displayText ?? params.text;
-        // The new text is the editor's word: its steer stamp is the editing connection's, never the author's.
-        const { steerProvenance: _authorsStamp, ...unstamped } = payload;
+        // The new text is the editor's word: its steer stamp is the editing connection's, never the author's. Except
+        // where the edit keeps another author's voice note: the transcript replaces the text before the steer
+        // (`service.ts`), so those words are still the voice note's author's, and they carry no stamp.
+        const { steerProvenance: authorsStamp, ...unstamped } = payload;
+        const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
+        // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
+        // edit of the operator's row runs as the app's words, not the operator's. A same-kind edit restates the same.
+        const nextInputProvenance = params.editor.statedProvenance ?? payload.input.inputProvenance;
         const nextPayload: StoredSessionInputPayload = {
           ...unstamped,
           input: {
             ...payload.input,
             text: params.text,
             displayText: nextDisplayText,
+            ...(nextInputProvenance ? { inputProvenance: nextInputProvenance } : {}),
           },
-          ...(params.steerProvenance && payload.input.inputProvenance === undefined
+          ...(params.steerProvenance && nextInputProvenance === undefined && !keepsAnotherAuthorsAudio
             ? { steerProvenance: params.steerProvenance }
             : {}),
         };
@@ -1807,7 +1838,13 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
     },
 
-    removeComposerItem(params: { sessionKey: string; idempotencyKey: string; now?: number }):
+    removeComposerItem(params: {
+      sessionKey: string;
+      idempotencyKey: string;
+      /** Who is removing, judged by the gateway from the connection (`composerRowTouchableBy`). */
+      editor: ComposerRowEditor;
+      now?: number;
+    }):
       | {
           cancelled: true;
           deliveryId: string;
@@ -1818,7 +1855,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       | {
           cancelled: false;
           deliveryId?: string;
-          reason: "processed" | "dropped" | "missing";
+          reason: "processed" | "dropped" | "missing" | "not_author";
           state: ComposerQueueStateRow;
         } {
       const now = params.now ?? Date.now();
@@ -1843,6 +1880,12 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         }
         const removedKind: ComposerQueueItemKind =
           queued.item_kind === "session-settings" ? "session-settings" : "message";
+        const queuedPayload = JSON.parse(queued.payload_json) as StoredSessionInputPayload;
+        if (!composerRowTouchableBy({ itemKind: removedKind, payload: queuedPayload }, params.editor)) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { cancelled: false, deliveryId: queued.delivery_id, reason: "not_author", state };
+        }
         const removedPatch =
           removedKind === "session-settings" ? parseOptionalJsonRecord(queued.patch_json) : undefined;
         upsertReceipt.run(queued.session_key, queued.idempotency_key, queued.delivery_id, "dropped", now);
@@ -1862,9 +1905,17 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
     },
 
-    clearComposerQueue(params: { sessionKey: string; excludeDeliveryIds?: ReadonlySet<string>; now?: number }): {
+    clearComposerQueue(params: {
+      sessionKey: string;
+      /** Who is clearing: only the rows it may touch are removed (`composerRowTouchableBy`). */
+      editor: ComposerRowEditor;
+      excludeDeliveryIds?: ReadonlySet<string>;
+      now?: number;
+    }): {
       removedCount: number;
       removedDeliveryIds: string[];
+      /** Waiting rows left because they are someone else's: above zero, the clear was partial. */
+      keptNotAuthorCount: number;
       state: ComposerQueueStateRow;
     } {
       const now = params.now ?? Date.now();
@@ -1872,7 +1923,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       try {
         const rows = db
           .prepare(
-            `SELECT delivery_id, session_key, idempotency_key, lease_owner, lease_expires_at
+            `SELECT delivery_id, session_key, idempotency_key, lease_owner, lease_expires_at, payload_json
                FROM session_input_queue
               WHERE session_key = ?
                 AND composer_item = 1
@@ -1885,12 +1936,19 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           idempotency_key: string;
           lease_owner: string | null;
           lease_expires_at: number | null;
+          payload_json: string;
         }>;
         const deleteRow = db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ?");
         const removedDeliveryIds: string[] = [];
+        let keptNotAuthorCount = 0;
         for (const row of rows) {
           const leased = row.lease_owner !== null && row.lease_expires_at !== null && row.lease_expires_at > now;
           if (leased || params.excludeDeliveryIds?.has(row.delivery_id)) {
+            continue;
+          }
+          const payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
+          if (!composerRowTouchableBy({ itemKind: "message", payload }, params.editor)) {
+            keptNotAuthorCount += 1;
             continue;
           }
           upsertReceipt.run(row.session_key, row.idempotency_key, row.delivery_id, "dropped", now);
@@ -1904,7 +1962,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         }
         const state = readComposerQueueState(db, params.sessionKey);
         db.exec("COMMIT");
-        return { removedCount: removedDeliveryIds.length, removedDeliveryIds, state };
+        return { removedCount: removedDeliveryIds.length, removedDeliveryIds, keptNotAuthorCount, state };
       } catch (error) {
         rollback(db, error);
       }
@@ -1961,6 +2019,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
     reorderComposerQueue(params: {
       sessionKey: string;
       orderedIds: readonly string[];
+      /** Who is reordering: rows it may not touch stay where they are, as barriers (`composerRowTouchableBy`). */
+      editor: ComposerRowEditor;
       nonEditableDeliveryIds?: ReadonlySet<string>;
       now?: number;
     }): { ok: true; state: ComposerQueueStateRow } {
@@ -1975,7 +2035,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       try {
         const rows = db
           .prepare(
-            `SELECT rowid, delivery_id, idempotency_key, item_kind, order_key, lease_owner, lease_expires_at
+            `SELECT rowid, delivery_id, idempotency_key, item_kind, order_key, lease_owner, lease_expires_at, payload_json
                FROM session_input_queue
               WHERE session_key = ? AND composer_item = 1
               ORDER BY COALESCE(order_key, rowid) ASC, rowid ASC`,
@@ -1988,20 +2048,26 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           order_key: number | null;
           lease_owner: string | null;
           lease_expires_at: number | null;
+          payload_json: string;
         }>;
         const isEditableRow = (row: (typeof rows)[number]): boolean => {
           if (row.item_kind !== "message") {
             return false;
           }
           const leased = row.lease_owner !== null && row.lease_expires_at !== null && row.lease_expires_at > now;
-          return !leased && !params.nonEditableDeliveryIds?.has(row.delivery_id);
+          if (leased || params.nonEditableDeliveryIds?.has(row.delivery_id)) {
+            return false;
+          }
+          // Someone else's row is a barrier too: a caller's own rows never move past it.
+          const payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
+          return composerRowTouchableBy({ itemKind: "message", payload }, params.editor);
         };
         const updateOrderKey = db.prepare(
           `UPDATE session_input_queue SET order_key = ?, updated_at = ? WHERE delivery_id = ?`,
         );
         // Partition into contiguous editable segments separated by barriers
-        // (session-settings or active/non-editable rows) so reordering never
-        // crosses a barrier.
+        // (session-settings, active/non-editable rows, or rows the caller may
+        // not touch) so reordering never crosses a barrier.
         let segment: Array<(typeof rows)[number]> = [];
         const flushSegment = () => {
           if (segment.length > 1) {

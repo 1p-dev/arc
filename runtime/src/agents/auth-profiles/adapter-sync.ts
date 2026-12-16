@@ -246,23 +246,28 @@ export type AdapterAccountsSyncResult = {
   unpinnedDefaultOff: boolean;
 };
 
+export type AppliedAdapterAccounts = AdapterAccountsSyncResult & {
+  changed: boolean;
+  renamedProfiles: Record<string, string>;
+  /** Per updated profile, the fields that changed, by name only (`rename` for a moved slot). */
+  updatedFields: Record<string, string[]>;
+};
+
 function sameKeyRef(a: ApiKeyCredential["keyRef"], b: ApiKeyCredential["keyRef"]): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
-function sameVirtualCredential(a: ApiKeyCredential, b: VirtualAccountCredential): boolean {
-  if (
-    a.provider !== b.provider ||
-    !sameKeyRef(a.keyRef, b.keyRef) ||
-    a.accountKind !== b.accountKind ||
-    JSON.stringify(a.servedModels ?? []) !== JSON.stringify(b.servedModels) ||
-    JSON.stringify(a.servedKinds ?? []) !== JSON.stringify(b.servedKinds) ||
-    JSON.stringify(a.wireModelIds ?? null) !== JSON.stringify(b.wireModelIds ?? null) ||
-    JSON.stringify(a.display ?? null) !== JSON.stringify(b.display ?? null) ||
-    JSON.stringify(a.via ?? null) !== JSON.stringify(b.via)
-  ) {
-    return false;
-  }
+/** One string per list that ignores its order: the router lists an account's models in no fixed order. */
+function unorderedList(list: readonly string[] | undefined): string {
+  return JSON.stringify([...(list ?? [])].toSorted());
+}
+
+/**
+ * The fields that differ between the stored credential and the synced one, by name only (their values can carry model
+ * ids and metadata). Empty when nothing the pickers list changed. Order within `servedModels` and `servedKinds` is not
+ * a change. Exported for tests.
+ */
+export function changedVirtualCredentialFields(a: ApiKeyCredential, b: VirtualAccountCredential): string[] {
   const stripOp = (meta: Record<string, string> | undefined) => {
     const out: Record<string, string> = { ...meta };
     for (const key of OPERATOR_AUTHORED_METADATA_KEYS) {
@@ -270,7 +275,36 @@ function sameVirtualCredential(a: ApiKeyCredential, b: VirtualAccountCredential)
     }
     return out;
   };
-  return JSON.stringify(stripOp(a.metadata)) === JSON.stringify(stripOp(b.metadata));
+  const checks: Array<[string, boolean]> = [
+    ["provider", a.provider !== b.provider],
+    ["keyRef", !sameKeyRef(a.keyRef, b.keyRef)],
+    ["accountKind", a.accountKind !== b.accountKind],
+    ["servedModels", unorderedList(a.servedModels) !== unorderedList(b.servedModels)],
+    ["servedKinds", unorderedList(a.servedKinds) !== unorderedList(b.servedKinds)],
+    ["wireModelIds", JSON.stringify(a.wireModelIds ?? null) !== JSON.stringify(b.wireModelIds ?? null)],
+    ["display", JSON.stringify(a.display ?? null) !== JSON.stringify(b.display ?? null)],
+    ["via", JSON.stringify(a.via ?? null) !== JSON.stringify(b.via)],
+    ["metadata", JSON.stringify(stripOp(a.metadata)) !== JSON.stringify(stripOp(b.metadata))],
+  ];
+  return checks.filter(([, differs]) => differs).map(([field]) => field);
+}
+
+/**
+ * One line per counted account change, saved: these are what make discovery rebuild the model catalogue
+ * (`discovery changed reason=accounts`), so each names its profile and, for an update, which fields changed. Field
+ * names only, never values.
+ */
+export function changeLinesToLog(result: AppliedAdapterAccounts): string[] {
+  const lines = result.updated.map(
+    (profileId) =>
+      `virtual account updated profile=${profileId} fields=${(result.updatedFields[profileId] ?? []).join(",") || "-"}`,
+  );
+  if (result.added.length > 0 || result.removed.length > 0 || result.unpinnedDefaultOff) {
+    lines.push(
+      `virtual accounts changed added=${result.added.join(",") || "-"} removed=${result.removed.join(",") || "-"} unpinnedDefaultOff=${result.unpinnedDefaultOff}`,
+    );
+  }
+  return lines;
 }
 
 function clearPerProfileStoreState(store: AuthProfileStore, profileId: string): void {
@@ -480,15 +514,16 @@ export function applyAdapterAccountsToStore(
     snapshots: readonly VirtualAccountSnapshot[];
     now?: number;
   },
-): AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> } {
+): AppliedAdapterAccounts {
   const adapterId = params.adapterId.trim().toLowerCase();
-  const result: AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> } = {
+  const result: AppliedAdapterAccounts = {
     adapterId,
     added: [],
     updated: [],
     removed: [],
     refused: [],
     unpinnedDefaultOff: false,
+    updatedFields: {},
     changed: false,
     renamedProfiles: {},
   };
@@ -743,9 +778,14 @@ export function applyAdapterAccountsToStore(
       restorePerProfileStoreState(store, item.targetProfileId, item.state);
       result.renamedProfiles[item.prevProfileId] = item.targetProfileId;
       result.updated.push(item.targetProfileId);
-    } else if (!sameVirtualCredential(item.prevCred, item.mergedCred)) {
-      store.profiles[item.targetProfileId] = item.mergedCred;
-      result.updated.push(item.targetProfileId);
+      result.updatedFields[item.targetProfileId] = ["rename"];
+    } else {
+      const fields = changedVirtualCredentialFields(item.prevCred, item.mergedCred);
+      if (fields.length > 0) {
+        store.profiles[item.targetProfileId] = item.mergedCred;
+        result.updated.push(item.targetProfileId);
+        result.updatedFields[item.targetProfileId] = fields;
+      }
     }
 
     // The router had the account off and now says it serves again: a vendor suspension Arc recorded is over (appeal
@@ -1182,9 +1222,7 @@ export async function syncAdapterAccounts(
     }
   }
 
-  let syncResult:
-    | (AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> })
-    | undefined;
+  let syncResult: AppliedAdapterAccounts | undefined;
   let postStoreSnapshot: AuthProfileStore | undefined;
   let preOwnedRefs = new Map<
     string,
@@ -1239,6 +1277,9 @@ export async function syncAdapterAccounts(
 
   for (const line of refusalLinesToLog(connectionProfileId ?? providerId, syncResult.refused)) {
     log.warn(`${providerId}: ${line}`);
+  }
+  for (const line of changeLinesToLog(syncResult)) {
+    log.info(`${providerId}: ${line}`);
   }
 
   // Apply prefix/provider renames in routing.db (`account_pools`, `migrated_profiles`, `harnessPool:*`)

@@ -29,8 +29,10 @@ export function ownSignInEmailWords(account: MachineSignInCredential | undefined
 
 /**
  * A harness on the person's own sign-in: ready to try once its agent runs on a paired computer, where that sign-in is
- * made by hand. Arc keeps an account for it there (`google-antigravity:<nodeId>`) that holds no secret, made by the
- * first chat that runs there; Arc runs nothing on the computer to check the sign-in.
+ * made by hand. Arc keeps an account for it there (`google-antigravity:<nodeId>`, `~<home>` after it for an agent with a
+ * sign-in home of its own) that holds no secret. For the account's own home it is made by the first chat that runs there,
+ * and Arc runs nothing on the computer to check the sign-in; a sign-in home's is made by setup, from `agy login
+ * --status` run in that home.
  */
 export function antigravityAccountCheck(
   harness: HarnessDefinition,
@@ -65,6 +67,19 @@ export function antigravityAccountCheck(
   }
   const account = read.account;
   const refused = read.emailRefused ? " The email given is not an address, so it was not kept." : "";
+  if (!account && read.home) {
+    // Setup probed the home and found no sign-in there (or the computer did not answer): without an account its agent
+    // is refused all work but a person's own chat, so it is not ready.
+    return {
+      id: "account",
+      ok: false,
+      says: `${onComputer}, in its sign-in home ~/${read.home}. Setup did not find that home signed in, or ${row.machine} did not answer, so Arc keeps no account for it yet (${read.profileId}).${refused}`,
+      fix: {
+        by: "operator",
+        step: `The operator signs ${harness.install.binary} in on ${row.machine} in ~/${read.home} (the Machines tab's sign-in for that home, or the ${harness.setupSkill} skill), with ${row.machine} connected, then runs harness_setup again.`,
+      },
+    };
+  }
   if (!account) {
     // Arc runs nothing on the computer to check the sign-in: the first chat there shows it, and makes the account.
     return {

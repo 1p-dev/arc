@@ -56,8 +56,11 @@ export function isPersonsOwnChatTurn(origin: TurnOrigin, entry: HarnessTurnEntry
 export type HarnessAgentUseFacts =
   /** No harness agent, or a harness whose sign-in declares no switch. */
   | { kind: "untouched" }
-  /** One account on one computer (`accountWords`, its hook's name for it); `allowed` false when not found. */
-  | { kind: "fixed"; accountWords: string; computer: string; allowed: boolean }
+  /**
+   * One account on one computer (`accountWords`, its hook's name for it), in the agent's sign-in home there when it has
+   * one; `allowed` false when not found.
+   */
+  | { kind: "fixed"; accountWords: string; computer: string; home?: string; allowed: boolean }
   /** Its harness's pool on Arc's endpoint: whether any account in it may be used by agents. */
   | { kind: "pooled"; harness: string; anyAllowed: boolean };
 
@@ -68,9 +71,18 @@ const defaultDeps: HarnessAgentUseDeps = {
 };
 
 /** The refusal for a harness agent on one account whose switch is off. */
-export function fixedAccountAgentUseRefusal(params: { agent: string; accountWords: string; computer: string }): string {
-  const { agent, accountWords, computer } = params;
-  return `${agent} runs on the ${accountWords} on ${computer}, whose "${AGENT_USE_SWITCH_LABEL}" switch is off, so only a person's own chat with ${agent} can give it work. Ask the operator: they can switch it on in Accounts, on that account's row.`;
+export function fixedAccountAgentUseRefusal(params: {
+  agent: string;
+  accountWords: string;
+  computer: string;
+  home?: string;
+}): string {
+  const { agent, accountWords, computer, home } = params;
+  const where = home ? `${computer} (~/${home})` : computer;
+  const switchAt = home
+    ? `in Accounts, on that account's row, or on the Machines tab, on ${computer}'s ~/${home} row`
+    : "in Accounts, on that account's row";
+  return `${agent} runs on the ${accountWords} on ${where}, whose "${AGENT_USE_SWITCH_LABEL}" switch is off, so only a person's own chat with ${agent} can give it work. Ask the operator: they can switch it on ${switchAt}.`;
 }
 
 /** The refusal for a harness agent whose pool's accounts all have the switch off. */
@@ -112,6 +124,11 @@ export async function harnessAgentUseRefusal(
   }
   log.info(`evt=harness-turn-refused reason=agent-use-off kind=${facts.kind} agent=${agentId}`);
   return facts.kind === "fixed"
-    ? fixedAccountAgentUseRefusal({ agent: agentId, accountWords: facts.accountWords, computer: facts.computer })
+    ? fixedAccountAgentUseRefusal({
+        agent: agentId,
+        accountWords: facts.accountWords,
+        computer: facts.computer,
+        ...(facts.home ? { home: facts.home } : {}),
+      })
     : pooledAccountsAgentUseRefusal({ agent: agentId, harness: facts.harness });
 }

@@ -265,6 +265,11 @@ export type StoredSessionInputPayload = {
    * own; the row's own turn runs on `input` exactly as before. Never caller supplied.
    */
   steerProvenance?: InputProvenance;
+  /**
+   * Gateway-recorded author of a session-settings row (`ComposerRowAuthor`), judged from the queuing connection at
+   * `chat.queue.enqueue`: who may remove it, and whose settings rows a later patch may merge into. Never caller supplied.
+   */
+  settingsAuthor?: ComposerRowAuthor;
 };
 
 /**
@@ -281,6 +286,95 @@ export function hasTrustedSteerProvenance(payload: { input?: unknown; steerProve
     stamp?.kind === "external_user" &&
     typeof stamp.origin === "string"
   );
+}
+
+/**
+ * Who is editing a queued composer row, as the gateway judged the editing connection at `chat.queue.edit`. Never
+ * caller supplied: both fields come from the connection's server-side facts.
+ */
+export type ComposerRowEditor = {
+  /**
+   * The connection itself carries the owner's authority: the same arm that stamps a row's `steerProvenance`
+   * (`composerSteerProvenance`, `gateway/server-methods/chat-queue.ts`).
+   */
+  ownerAuthority: boolean;
+  /**
+   * The provenance a row this connection queued now would state on its input (a hosted chat's owner, an app, a
+   * software caller), or undefined where it would state none.
+   */
+  statedProvenance?: InputProvenance;
+};
+
+/** Order-independent comparison of two stated provenances, as stored (JSON) or built. */
+function sameStatedProvenance(a: unknown, b: unknown): boolean {
+  const canonical = (value: unknown): string =>
+    JSON.stringify(value, (_key, inner: unknown) =>
+      inner && typeof inner === "object" && !Array.isArray(inner)
+        ? Object.fromEntries(Object.entries(inner).toSorted(([x], [y]) => x.localeCompare(y)))
+        : inner,
+    ) ?? "undefined";
+  return canonical(a) === canonical(b);
+}
+
+/**
+ * May this editor change this queued row's text? Words carry the authority of whoever wrote them, and an edited row's
+ * own turn runs exactly as it was queued (for the operator's row, under the session's owner stamp). So only a
+ * connection carrying owner authority (the operator's own tabs and devices) edits any row; anyone else edits only a row
+ * of its own kind: one with no owner stamp, stating the same provenance a row it queued would state.
+ */
+export function composerRowEditableBy(
+  payload: { input?: unknown; steerProvenance?: unknown },
+  editor: ComposerRowEditor,
+): boolean {
+  if (editor.ownerAuthority) {
+    return true;
+  }
+  if (payload.steerProvenance !== undefined) {
+    return false;
+  }
+  const input = payload.input as { inputProvenance?: unknown } | null | undefined;
+  return sameStatedProvenance(input?.inputProvenance, editor.statedProvenance);
+}
+
+/**
+ * Who queued a session-settings row (`StoredSessionInputPayload.settingsAuthor`), recorded by the gateway at
+ * `chat.queue.enqueue` exactly as it judges an editor. A settings row has no text and no input provenance of its own, so
+ * this is what tells its author. Never caller supplied.
+ */
+export type ComposerRowAuthor = ComposerRowEditor;
+
+/** The same author, as recorded (JSON) or built. */
+export function sameComposerRowAuthor(a: ComposerRowAuthor | undefined, b: ComposerRowAuthor | undefined): boolean {
+  if (!a || !b) {
+    return false;
+  }
+  return a.ownerAuthority === b.ownerAuthority && sameStatedProvenance(a.statedProvenance, b.statedProvenance);
+}
+
+/**
+ * May this connection remove, reorder or clear this queued row? The edit's rule for every row kind: owner authority
+ * touches any row; anyone else only a row of its own kind. A message row's kind is its stated provenance and owner
+ * stamp (`composerRowEditableBy`); a session-settings row's is its recorded author (`settingsAuthor`). A settings row
+ * queued before authors were recorded says nothing, so only owner authority touches it.
+ */
+export function composerRowTouchableBy(
+  row: {
+    itemKind: ComposerQueueItemKind;
+    payload: { input?: unknown; steerProvenance?: unknown; settingsAuthor?: unknown };
+  },
+  editor: ComposerRowEditor,
+): boolean {
+  if (editor.ownerAuthority) {
+    return true;
+  }
+  if (row.itemKind !== "session-settings") {
+    return composerRowEditableBy(row.payload, editor);
+  }
+  const author = row.payload.settingsAuthor as ComposerRowAuthor | undefined;
+  if (!author || typeof author !== "object" || author.ownerAuthority !== false) {
+    return false;
+  }
+  return sameStatedProvenance(author.statedProvenance, editor.statedProvenance);
 }
 
 export type ComposerQueuePauseReason = "user" | "error";

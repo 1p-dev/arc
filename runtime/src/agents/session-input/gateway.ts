@@ -39,8 +39,12 @@ import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/typ
 import { isGatewayDraining } from "../../process/command-queue.js";
 import { oneLimitWidth } from "../../process/turn-budget.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
+import {
+  appendAttachmentManifestToText,
+  extractAttachmentManifestFromText,
+} from "../../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
-import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
+import { isToolsLoadContinuationInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../../sessions/session-lineage.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
@@ -71,6 +75,8 @@ import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callba
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type ComposerQueuePauseReason,
+  type ComposerRowAuthor,
+  type ComposerRowEditor,
   type QueueSnapshot,
   type SessionInputRouting,
   type SessionInputSteerMode,
@@ -484,6 +490,21 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   return true;
 }
 
+/**
+ * What the sender's bubble shows for a row steered into a running turn. A row's idle turn writes its text, whose
+ * `<chat-attachments>` manifest is what the chat draws the files from; the composer sends the caption alone as its
+ * display text, so a steer showing only that would drop the files. The manifest its text carries goes with it.
+ */
+function steeredDisplayText(text: string, displayText: string | undefined, deliveredText: string): string {
+  if (displayText === undefined) {
+    return deliveredText;
+  }
+  if (extractAttachmentManifestFromText(displayText).attachments.length > 0) {
+    return displayText;
+  }
+  return appendAttachmentManifestToText(displayText, extractAttachmentManifestFromText(text).attachments);
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   sessionKey: string;
@@ -556,7 +577,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       sessionKey: params.sessionKey,
       steerId: item.deliveryId,
       clientMessageId: item.idempotencyKey,
-      displayText: input.displayText ?? deliveredText,
+      displayText: steeredDisplayText(input.text, input.displayText, deliveredText),
       ...(steerProvenance ? { inputProvenance: steerProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
       // A peer's message joining a running turn carries its speaker's tag in
@@ -1323,6 +1344,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
+      steerProvenance?: InputProvenance;
     }) {
       const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
       return service.enqueueComposerMessage({
@@ -1338,6 +1360,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       idempotencyKey: string;
       patch: Record<string, unknown>;
       unsetFields?: readonly string[];
+      author: ComposerRowAuthor;
     }) {
       const canonicalKey = loadSessionEntry(upsertParams.sessionKey).canonicalKey;
       return service.upsertComposerSessionSettings({
@@ -1345,19 +1368,27 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: canonicalKey,
       });
     },
-    editComposerItem(editParams: { sessionKey: string; idempotencyKey: string; text: string; displayText?: string }) {
+    editComposerItem(editParams: {
+      sessionKey: string;
+      idempotencyKey: string;
+      text: string;
+      displayText?: string;
+      steerProvenance?: InputProvenance;
+      editor: ComposerRowEditor;
+    }) {
       const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;
       return service.editComposerItem({
         ...editParams,
         sessionKey: canonicalKey,
       });
     },
-    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string }) {
+    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }) {
       const canonicalKey = loadSessionEntry(removeParams.sessionKey).canonicalKey;
       const existing = store.findComposerItemByKey(canonicalKey, removeParams.idempotencyKey);
       const result = service.removeComposerItem({
         sessionKey: canonicalKey,
         idempotencyKey: removeParams.idempotencyKey,
+        editor: removeParams.editor,
       });
       if (result.cancelled && existing?.payload.input.kind === "user" && existing.payload.input.attachments?.length) {
         await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
@@ -1370,9 +1401,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
       return result;
     },
-    clearComposerQueue(clearParams: { sessionKey: string }) {
+    clearComposerQueue(clearParams: { sessionKey: string; editor: ComposerRowEditor }) {
       const canonicalKey = loadSessionEntry(clearParams.sessionKey).canonicalKey;
-      return service.clearComposerQueue({ sessionKey: canonicalKey });
+      return service.clearComposerQueue({ sessionKey: canonicalKey, editor: clearParams.editor });
     },
     pauseComposerQueue(pauseParams: {
       sessionKey: string;
@@ -1390,11 +1421,16 @@ export function createGatewaySessionInputDeliveryService(params: {
       const canonicalKey = loadSessionEntry(resumeParams.sessionKey).canonicalKey;
       return service.resumeComposerQueue({ sessionKey: canonicalKey });
     },
-    reorderComposerQueue(reorderParams: { sessionKey: string; orderedIds: readonly string[] }) {
+    reorderComposerQueue(reorderParams: {
+      sessionKey: string;
+      orderedIds: readonly string[];
+      editor: ComposerRowEditor;
+    }) {
       const canonicalKey = loadSessionEntry(reorderParams.sessionKey).canonicalKey;
       return service.reorderComposerQueue({
         sessionKey: canonicalKey,
         orderedIds: reorderParams.orderedIds,
+        editor: reorderParams.editor,
       });
     },
     notifySessionTurnEnded(sessionKey: string) {

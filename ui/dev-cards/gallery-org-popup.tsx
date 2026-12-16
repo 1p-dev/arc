@@ -8,7 +8,7 @@
  * Query parameters:
  * - `open=0`: leaves the pop-up closed on load;
  * - `empty=1`: starts with nothing working and no completed tasks;
- * - `calm=1`: all working chats are healthy (neutral icon count, no amber dot);
+ * - `calm=1`: no working chat is paused or blocked (neutral icon count, no amber dot);
  * - `theme=dark`: wears the dark theme.
  */
 /* eslint-disable react-refresh/only-export-components -- standalone gallery entry */
@@ -165,7 +165,7 @@ const DEFAULT_SESSIONS: OrgSession[] = [
           divisionId: "arc-runtime",
           divisionName: "Arc Runtime",
           state: "running",
-          statusLine: CALM ? "Running compaction suite on runner" : "Waiting on test runner lock",
+          statusLine: CALM ? "Running compaction suite on runner" : "Blocked on the test runner image",
           lastActiveAt: new Date(NOW - (CALM ? MIN : 26 * MIN)).toISOString(),
           latestEntry: CALM
             ? null
@@ -173,10 +173,10 @@ const DEFAULT_SESSIONS: OrgSession[] = [
                 id: 903,
                 at: NOW - 34 * MIN,
                 kind: "status",
-                status: "waiting",
+                status: "blocked",
                 taskId: "session-compaction-checks",
-                headline: "Waiting on test runner lock",
-                note: "Waiting for runner slot to clear before running compaction suite.",
+                headline: "Blocked on the test runner image",
+                note: "The runner image is missing, so the compaction suite cannot start.",
               },
         }),
         session(W_CURSOR, {
@@ -451,7 +451,7 @@ function ChatGallery() {
               <span>Mai</span>
             </div>
             <p className="max-w-[62ch] text-[15px] leading-6 text-foreground">
-              Six helpers are active across Arc UI, Arc Runtime, and Ops. One runtime check has been waiting on the runner lock, and three tasks finished in the last hour.
+              Six helpers are active across Arc UI, Arc Runtime, and Ops. One runtime check is blocked on the runner image, and three tasks finished in the last hour.
             </p>
           </div>
         </div>

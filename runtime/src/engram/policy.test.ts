@@ -7,7 +7,13 @@ import {
   verifiedEngramProgress,
   withRequiredInitialCleanup,
 } from "./policy.js";
-import type { EngramMemorySettings, EngramPendingWork } from "./types.js";
+import {
+  ENGRAM_DEFAULT_THRESHOLD_MINUTES,
+  ENGRAM_TIMER_MIN_INBOX_FILES,
+  ENGRAM_TIMER_STALE_MINUTES,
+  type EngramMemorySettings,
+  type EngramPendingWork,
+} from "./types.js";
 
 const NOW = Date.parse("2026-07-21T12:00:00.000Z");
 
@@ -45,6 +51,8 @@ function memory(overrides: Partial<EngramMemorySettings> = {}): EngramMemorySett
     baselineStatus: null,
     baselineCode: null,
     baselineReason: null,
+    heldBackNotes: [],
+    sleepDisabledByFault: false,
     migratedAt: "2026-07-01T00:00:00.000Z",
     updatedAt: "2026-07-21T10:00:00.000Z",
     ...overrides,
@@ -74,7 +82,7 @@ describe("Engram scheduling policy", () => {
     expect(
       evaluateAutomaticEngramCandidate({
         memory: memory(),
-        pending: pending(),
+        pending: pending({ inboxFiles: 5 }),
         now: NOW,
         minStartIntervalMinutes: 60,
       }),
@@ -87,6 +95,93 @@ describe("Engram scheduling policy", () => {
         minStartIntervalMinutes: 60,
       }),
     ).toMatchObject({ reason: "zone", priority: 10 });
+  });
+
+  describe("timer path", () => {
+    const HOUR_MS = 60 * 60_000;
+    const DAY_MS = 24 * HOUR_MS;
+    const staleMinutes = ENGRAM_DEFAULT_THRESHOLD_MINUTES;
+    const slept = (agoMs: number) => new Date(NOW - agoMs).toISOString();
+    const filesPending = (inboxFiles: number) =>
+      pending({
+        inboxFiles,
+        pendingKeys: Array.from({ length: inboxFiles }, (_, i) => `inbox:${i}.md`),
+      });
+    const evaluate = (m: EngramMemorySettings, p: EngramPendingWork) =>
+      evaluateAutomaticEngramCandidate({ memory: m, pending: p, now: NOW, minStartIntervalMinutes: 60 });
+    // The default file threshold (15) with the default 48h timer.
+    const defaults = (agoMs: number) =>
+      memory({ thresholdFiles: 15, thresholdMinutes: staleMinutes, lastSleepAt: slept(agoMs) });
+
+    it("pins the floor and the stale age", () => {
+      expect(ENGRAM_TIMER_MIN_INBOX_FILES).toBe(5);
+      expect(ENGRAM_TIMER_STALE_MINUTES).toBe(7 * 24 * 60);
+    });
+
+    it("does not wake at 48 hours for 3 inbox files", () => {
+      expect(evaluate(defaults(48 * HOUR_MS), filesPending(3))).toBeNull();
+    });
+
+    it("wakes at 48 hours for 5 inbox files, with the reason minutes", () => {
+      expect(evaluate(defaults(48 * HOUR_MS), filesPending(5))).toMatchObject({
+        reason: "minutes",
+        priority: 20,
+      });
+    });
+
+    it("does not wake before the timer has passed, whatever the file count", () => {
+      expect(evaluate(defaults(48 * HOUR_MS - 60_000), filesPending(14))).toBeNull();
+    });
+
+    it("wakes at 7 days for a single inbox file, with the reason minutes", () => {
+      expect(evaluate(defaults(7 * DAY_MS), filesPending(1))).toMatchObject({
+        reason: "minutes",
+        priority: 20,
+      });
+      expect(evaluate(defaults(7 * DAY_MS - 60_000), filesPending(1))).toBeNull();
+    });
+
+    it("keeps a space with a low file threshold working at 48 hours", () => {
+      const lowThreshold = (agoMs: number) =>
+        memory({ thresholdFiles: 3, thresholdMinutes: staleMinutes, lastSleepAt: slept(agoMs) });
+      expect(evaluate(lowThreshold(48 * HOUR_MS), filesPending(3))).toMatchObject({ reason: "files" });
+      // Below its own threshold the floor is min(5, 3) = 3, so 2 files still wait.
+      expect(evaluate(lowThreshold(48 * HOUR_MS), filesPending(2))).toBeNull();
+      // A file threshold of 1 keeps the old one-file timer behaviour.
+      expect(
+        evaluate(memory({ thresholdFiles: 1, thresholdMinutes: 60, lastSleepAt: slept(2 * HOUR_MS) }), filesPending(1)),
+      ).toMatchObject({ reason: "files" });
+    });
+
+    it("waits for the stale age when the space's own timer is longer than 7 days", () => {
+      const slow = (agoMs: number) =>
+        memory({ thresholdFiles: 15, thresholdMinutes: 10 * 24 * 60, lastSleepAt: slept(agoMs) });
+      expect(evaluate(slow(8 * DAY_MS), filesPending(1))).toBeNull();
+      expect(evaluate(slow(10 * DAY_MS), filesPending(1))).toMatchObject({ reason: "minutes" });
+      expect(evaluate(slow(10 * DAY_MS), filesPending(5))).toMatchObject({ reason: "minutes" });
+    });
+
+    it("still reports files above the file threshold, and zone and cleanup work, below the floor", () => {
+      expect(evaluate(defaults(HOUR_MS), filesPending(15))).toMatchObject({ reason: "files", priority: 30 });
+      expect(evaluate(defaults(HOUR_MS), pending({ inboxFiles: 0, hasZoneWork: true }))).toMatchObject({
+        reason: "zone",
+        priority: 10,
+      });
+      expect(
+        evaluate(
+          defaults(HOUR_MS),
+          pending({
+            inboxFiles: 1,
+            pendingKeys: ["inbox:one.md", MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+          }),
+        ),
+      ).toMatchObject({ reason: "zone", priority: 10 });
+    });
+
+    it("keeps the one-hour start floor on a timer start", () => {
+      const candidate = evaluate({ ...defaults(48 * HOUR_MS), lastStartedAt: slept(30 * 60_000) }, filesPending(5));
+      expect(candidate).toMatchObject({ reason: "minutes", notBeforeAt: NOW + 30 * 60_000 });
+    });
   });
 
   it("skips a Memory Space in its own cooldown until the cooldown lapses (#710)", () => {

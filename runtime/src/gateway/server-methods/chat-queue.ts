@@ -12,6 +12,7 @@ import {
   recordSessionInputReceiptIfAbsent,
 } from "../../agents/session-input/store.js";
 import type {
+  ComposerRowEditor,
   QueueSnapshot,
   SessionInputAttachmentReference,
   SessionInputSteerMode,
@@ -160,7 +161,7 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
     clearComposerQueue: (params) => {
       const res = store.clearComposerQueue(params);
       const queue = res.removedCount > 0 ? publish(params.sessionKey) : store.readComposerSnapshot(params.sessionKey);
-      return { removedCount: res.removedCount, queue };
+      return { removedCount: res.removedCount, keptNotAuthorCount: res.keptNotAuthorCount, queue };
     },
     pauseComposerQueue: (params) => {
       if (params.revertUnread) {
@@ -317,15 +318,16 @@ function hasInlineAttachmentBytes(attachments: readonly unknown[] | undefined): 
 }
 
 /**
- * Shared composer message enqueue core used by both `chat.queue.enqueue` and
- * the `agent` RPC idle-send race fallback.
- */
-/**
  * The provenance a composer row's text carries if it steers into a running turn (`steerProvenance`): what `chat.send`
  * gives the same message steered live (`stampSteerProvenance`), for the connection's own owner authority only (the
  * resolver's connection arm, on the connection facts `chat.send` passes it). Never the session's owner stamp, never
  * anything the client sent, and none for a runtime-internal connection or one whose rows state their own provenance
  * (an app, a software caller). Read at enqueue and again at every edit, since edited text is the editor's word.
+ *
+ * The runtime-internal exclusion is wider than the runtime's own re-entries: it also leaves out the operator's phone on
+ * a platform-token sign-in (`internal.platformToken`) and the loopback host-shell CLI (`internal.localHostOperator`),
+ * which `chat.send` would steer as the owner. Kept as the safe default (Arc lead, 16 Dec 2026): their queued rows run
+ * as their own turn, as before the stamp.
  */
 function composerSteerProvenance(
   client: GatewayRequestHandlerOptions["client"],
@@ -358,6 +360,65 @@ function composerSteerProvenance(
   });
 }
 
+/**
+ * The provenance a composer row this connection queues states on its input, in the one place both the enqueue and the
+ * edit's author check read it: a hosted chat's owner, an app (`appSenderFields`) or a software caller
+ * (`platformCallerSenderFields`), the later winning as the enqueue's spreads always did; none for anyone else.
+ */
+function composerStatedProvenance(
+  client: GatewayRequestHandlerOptions["client"],
+  canonicalKey: string,
+): InputProvenance | undefined {
+  const platformStated = platformCallerSenderFields(client).queuedInput.inputProvenance;
+  if (platformStated) {
+    return platformStated;
+  }
+  const appStated = appSenderFields(client).queuedInput.inputProvenance;
+  if (appStated) {
+    return appStated;
+  }
+  return isA2aHostedChat(canonicalKey) ? A2A_HOSTED_OWNER_PROVENANCE : undefined;
+}
+
+/**
+ * Who is editing, removing, reordering or clearing queued rows (`composerRowEditableBy`, `composerRowTouchableBy`),
+ * and who queued a session-settings row (`settingsAuthor`): owner authority, and the provenance a row this connection
+ * queued would state. Owner authority is the same connection arm that stamps a row's steer, plus this installation's own
+ * apps that act as the owner (`appSenderFields(...).ownerConnection.ownerApp`): an install's own app is trusted (Frank;
+ * Arc lead, 16 Dec 2026). So the operator's other tabs and devices on an admin connection and the operator's own apps
+ * edit any row, and any other app or a write-only connection edits only rows of its own kind. Other runtime-internal
+ * connections stay outside the owner arm here as in the stamp (`composerSteerProvenance`): that leaves out the operator's
+ * phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row.
+ */
+function composerRowEditor(
+  client: GatewayRequestHandlerOptions["client"],
+  canonicalKey: string,
+): { editor: ComposerRowEditor; steerProvenance: InputProvenance | undefined } {
+  const steerProvenance = composerSteerProvenance(client, canonicalKey);
+  const statedProvenance = composerStatedProvenance(client, canonicalKey);
+  return {
+    editor: {
+      ownerAuthority: steerProvenance !== undefined || appSenderFields(client).ownerConnection.ownerApp === true,
+      ...(statedProvenance ? { statedProvenance } : {}),
+    },
+    steerProvenance,
+  };
+}
+
+export const COMPOSER_QUEUE_NOT_AUTHOR_REASON = "not_author";
+
+function notAuthorError(action: "edit" | "remove") {
+  return errorShape(
+    ErrorCodes.INVALID_REQUEST,
+    `only the operator or the kind of connection that queued this ${action === "edit" ? "message" : "item"} may ${action} it`,
+    { details: { reason: COMPOSER_QUEUE_NOT_AUTHOR_REASON } },
+  );
+}
+
+/**
+ * Shared composer message enqueue core used by both `chat.queue.enqueue` and
+ * the `agent` RPC idle-send race fallback.
+ */
 export async function enqueueComposerQueueMessage(params: {
   sessionKey: string;
   idempotencyKey: string;
@@ -460,7 +521,6 @@ export async function enqueueComposerQueueMessage(params: {
   }
 
   const appSender = appSenderFields(params.client);
-  const platformSender = platformCallerSenderFields(params.client);
   const isSlashCommand =
     !params.uiResponse &&
     !isSoftwareCaller &&
@@ -493,6 +553,7 @@ export async function enqueueComposerQueueMessage(params: {
       : undefined;
 
   // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
+  const statedProvenance = composerStatedProvenance(params.client, canonicalKey);
   const steerProvenance = hostedOwner ? undefined : composerSteerProvenance(params.client, canonicalKey);
 
   const service = resolveComposerQueueService();
@@ -505,9 +566,7 @@ export async function enqueueComposerQueueMessage(params: {
         text: message,
         ...(displayText ? { displayText } : {}),
         inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
-        ...(hostedOwner ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE } : {}),
-        ...appSender.queuedInput,
-        ...platformSender.queuedInput,
+        ...(statedProvenance ? { inputProvenance: statedProvenance } : {}),
         ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
         ...(audioWorkspaceRefs.length > 0 ? { attachments: audioWorkspaceRefs } : {}),
         ...(rawAttachments && rawAttachments.length > 0 ? { composerAttachments: rawAttachments } : {}),
@@ -653,6 +712,8 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
         idempotencyKey: p.idempotencyKey,
         patch,
         unsetFields,
+        // A settings row has no text or provenance of its own: record who queued it, as an editor is judged.
+        author: composerRowEditor(client, canonicalKey).editor,
       });
       if (res.status === "duplicate" || res.status === "processed" || res.status === "dropped") {
         respond(false, undefined, duplicateMessageIdError());
@@ -752,14 +813,19 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       return;
     }
     const service = resolveComposerQueueService();
-    const steerProvenance = composerSteerProvenance(client, canonicalKey);
+    const { editor, steerProvenance } = composerRowEditor(client, canonicalKey);
     const res = service.editComposerItem({
       sessionKey: canonicalKey,
       idempotencyKey: p.idempotencyKey,
       text: p.text,
       ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
       ...(steerProvenance ? { steerProvenance } : {}),
+      editor,
     });
+    if (!res.ok && res.reason === COMPOSER_QUEUE_NOT_AUTHOR_REASON) {
+      respond(false, undefined, notAuthorError("edit"));
+      return;
+    }
     respond(true, res, undefined);
   },
 
@@ -792,6 +858,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     const res = await service.removeComposerItem({
       sessionKey: canonicalKey,
       idempotencyKey: p.idempotencyKey,
+      editor: composerRowEditor(client, canonicalKey).editor,
     });
     if (res.cancelled) {
       respond(
@@ -804,6 +871,10 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
         },
         undefined,
       );
+      return;
+    }
+    if (res.reason === COMPOSER_QUEUE_NOT_AUTHOR_REASON) {
+      respond(false, undefined, notAuthorError("remove"));
       return;
     }
     respond(true, { cancelled: false, reason: res.reason, queue: res.queue }, undefined);
@@ -835,7 +906,11 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       return;
     }
     const service = resolveComposerQueueService();
-    const res = service.clearComposerQueue({ sessionKey: canonicalKey });
+    // Only the rows this connection may touch; `keptNotAuthorCount` says how many waiting rows were someone else's.
+    const res = service.clearComposerQueue({
+      sessionKey: canonicalKey,
+      editor: composerRowEditor(client, canonicalKey).editor,
+    });
     respond(true, res, undefined);
   },
 
@@ -932,6 +1007,8 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     const res = service.reorderComposerQueue({
       sessionKey: canonicalKey,
       orderedIds: p.orderedIds,
+      // Rows this connection may not touch stay where they are, as barriers: no error, as for in-flight rows.
+      editor: composerRowEditor(client, canonicalKey).editor,
     });
     respond(true, res, undefined);
   },

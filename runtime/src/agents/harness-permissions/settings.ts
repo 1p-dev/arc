@@ -9,6 +9,8 @@
  *   through Sidekick, widening its folder to anything, which runs the harness with its sandbox off on that computer
  *   (it waited for the operator's yes on a card before). On this installation that widening is anyone's, since the
  *   container is the real limit there, and narrowing is always anyone's.
+ * - The home its own sign-in's CLI runs in on its paired computer (`signInHome`): which Google account, quota
+ *   and conversations it uses there.
  * - An MCP server that needs a secret (`mcp-servers.ts`): the secret itself is still the operator's to set, in the
  *   Vault; giving the server it is set on is confirmed.
  *
@@ -34,7 +36,8 @@ export type HarnessPermissionRefusal = { ok: false; error: string; message: stri
 /** One setting as it was and as the block would make it. */
 export type HarnessSettingChange =
   | { field: "machine"; before: string | null; after: string | null }
-  | { field: "mcpServer"; name: string; operatorOnly: boolean };
+  | { field: "mcpServer"; name: string; operatorOnly: boolean }
+  | { field: "signInHome"; before: string | null; after: string | null };
 
 const refuse = (error: string, message: string): HarnessPermissionRefusal => ({ ok: false, error, message });
 
@@ -62,6 +65,10 @@ function machineLabel(machine: string | null): string {
   return machine === null ? "this installation" : machine;
 }
 
+function homeLabel(home: string | null): string {
+  return home === null ? "the account's own home" : `~/${home}`;
+}
+
 /** The refusal for an agent widening what the operator set, or null when the change is the editor's to make. */
 export function harnessSettingRefusal(
   editor: SettingsEditor,
@@ -78,6 +85,17 @@ export function harnessSettingRefusal(
         : refuse(
             "harness_machine_operator",
             "Only the operator sets the computer a harness agent runs on, on the agent's page. Leave machine out and ask the operator.",
+          );
+    case "signInHome":
+      return change.after === change.before ||
+        confirmed(
+          editor,
+          `start its own sign-in's CLI in ${homeLabel(change.after)} instead of ${homeLabel(change.before)}`,
+        )
+        ? null
+        : refuse(
+            "harness_sign_in_home_operator",
+            "Only the operator sets which home a harness agent's own sign-in runs in, on the agent's page. Leave signInHome out and ask the operator.",
           );
     case "mcpServer":
       return change.operatorOnly &&

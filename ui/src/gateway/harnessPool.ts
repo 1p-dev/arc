@@ -86,9 +86,14 @@ export type HarnessPoolListEntry = {
   };
 };
 
-/** One paired Sidekick machine for a machine-signed-in harness (e.g. Antigravity). */
+/**
+ * One sign-in on a paired Sidekick machine for a machine-signed-in harness (e.g. Antigravity): the machine's own home,
+ * or a sign-in home of an agent's own there (`home`), so one machine can have several rows.
+ */
 export type HarnessSignedInMachine = {
   nodeId: string;
+  /** The sign-in home on the machine (`~/<home>`); absent for the account's own home. */
+  home?: string;
   displayName: string;
   online: boolean;
   signedIn: boolean;
@@ -141,6 +146,11 @@ export type HarnessPoolView = {
   machines?: HarnessSignedInMachine[];
   /** Machine-signed-in: default machine nodeId for new sessions. */
   defaultMachineId?: string;
+  /**
+   * Machine-signed-in: new starts wait while a machine's quota has this percentage or less left (0 = off), the
+   * runtime's default, and `chosen` when the operator set one. Older gateways send only `thresholdPercent`.
+   */
+  quotaHold?: { thresholdPercent: number; defaultPercent?: number; chosen?: true };
   rule: RoutingRule | null;
   onLimit: HarnessOnLimit;
   /** Built-in routing profile id when present. */
@@ -214,6 +224,23 @@ export async function setHarnessDefaultMachine(
   defaultMachineId: string,
 ): Promise<void> {
   const res = await gw.request(SETTING_METHOD, { harness, defaultMachineId });
+  if (!res || !res.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? `${SETTING_METHOD} failed`);
+  }
+}
+
+/** The quota hold the runtime falls back to when the gateway doesn't say (`DEFAULT_MACHINE_QUOTA_HOLD_PERCENT`). */
+export const FALLBACK_QUOTA_HOLD_PERCENT = 3;
+/** The highest hold the runtime accepts (`MAX_MACHINE_QUOTA_HOLD_PERCENT`). */
+export const MAX_QUOTA_HOLD_PERCENT = 50;
+
+/** Set a machine-signed-in harness's quota hold: a whole percentage from 0 (off) to 50, or `null` for the default. */
+export async function setHarnessQuotaHold(
+  gw: GatewayClient,
+  harness: string,
+  quotaHoldPercent: number | null,
+): Promise<void> {
+  const res = await gw.request(SETTING_METHOD, { harness, quotaHoldPercent });
   if (!res || !res.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? `${SETTING_METHOD} failed`);
   }

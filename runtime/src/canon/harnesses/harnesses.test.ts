@@ -255,9 +255,13 @@ describe("one definition per harness", () => {
         }
       }
     }
-    // Antigravity CLI's reports are off in its launch command itself, whatever the setting says.
-    expect(HARNESS_IDS.filter((id) => !("off" in HARNESSES[id].reporting))).toEqual(["opencode", "antigravity"]);
-    expect(HARNESSES.antigravity.acp.command.split(" ")).toContain("--disable-telemetry");
+    expect(HARNESS_IDS.filter((id) => !("off" in HARNESSES[id].reporting))).toEqual(["opencode"]);
+    // Antigravity CLI's flag is added to its launch by the Reporting setting, never written into the command itself,
+    // on POSIX or Windows, or it would stay off whatever the operator chose.
+    const antigravity = HARNESSES.antigravity;
+    expect("off" in antigravity.reporting && antigravity.reporting.off).toEqual({ args: ["--disable-telemetry"] });
+    expect(antigravity.acp.command.split(" ")).not.toContain("--disable-telemetry");
+    expect(antigravity.acp.windows?.args).not.toContain("--disable-telemetry");
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].connectors)).toEqual(["claude"]);
     // Copilot's own flag, not COPILOT_OFFLINE, which would also limit what the CLI may reach.
     const copilot = HARNESSES.copilot.reporting;
