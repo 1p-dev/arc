@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
+import { useInboxRowToList } from "@/components/inbox-unified/inbox-back";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, Plus, Search } from "lucide-react";
@@ -445,11 +446,20 @@ export default function Sidebar({
     [scopedAgentName],
   );
 
+  // The Inbox row with an entry open goes back to its list, as Back does (inbox-back.ts).
+  const inboxEntryToList = useInboxRowToList();
+  const inboxEntryToListRef = useRef(inboxEntryToList);
+  inboxEntryToListRef.current = inboxEntryToList;
+
   const handleNavMenuClick = useCallback((
     event: React.MouseEvent<HTMLAnchorElement>,
     node: NavNode,
     destination: string,
   ) => {
+    if (node.key === "inbox" && inboxEntryToListRef.current(event)) {
+      event.preventDefault();
+      return;
+    }
     // A section that is also a page (Dashboard) is one press (operator,
     // 2026-10-13: "when clicking on dashboard anywhere, it should always go to
     // the dashboard page", and "if clicked again while on the page it should

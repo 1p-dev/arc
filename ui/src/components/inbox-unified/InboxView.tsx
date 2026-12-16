@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
@@ -6,6 +6,7 @@ import { requestCardFromView } from "@/components/sharing/share-request-data";
 import type { OperatorRequest } from "@/gateway/jobsApi";
 import type { InboxView as InboxTab } from "@/lib/inbox/useInboxList";
 import { ApprovalDetail } from "./ApprovalDetail";
+import { backspaceGoesBack, scrollerOf } from "./inbox-back";
 import { InboxControls, InboxList, InboxPlainList, InboxTopBar } from "./InboxParts";
 import { useInboxSources } from "./inbox-sources-context";
 import type { InboxEntryForm, InboxEntryViewProps } from "./inbox-entry-seam";
@@ -79,6 +80,11 @@ export function InboxView({
   const { list } = sources;
   const [detail, setDetail] = useState<Detail | null>(null);
   const [entryTitle, setEntryTitle] = useState("");
+  // The list as it was left for an entry: its scroll, and the row opened, shown selected on the way back.
+  const [lastOpenedId, setLastOpenedId] = useState<string | null>(null);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const savedScroll = useRef<number | null>(null);
 
   // The hook's tab follows the view's.
   const setListView = list.setView;
@@ -92,6 +98,8 @@ export function InboxView({
   const [busy, setBusy] = useState(false);
   const releaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  // The phone's sheet scrolls the list itself, and the page's frame scrolls it there; the panel has its own scroller.
+  const listScroller = () => (form === "phone" ? null : listScrollRef.current) ?? scrollerOf(boxRef.current);
   const holding = busy && (held.needsYou.length > 0 || held.updates.length > 0);
   if (!holding && held !== live) setHeld(live);
   const shown = holding ? held : live;
@@ -128,6 +136,12 @@ export function InboxView({
       const item = tabItems.find((i) => i.id === id);
       if (!item) return;
       const s = item.source;
+      // Only a row that opens an entry is left for: one that runs its action or opens in place is not.
+      const leaveFor = (entryId: string, from: InboxTab) => {
+        setLastOpenedId(id);
+        savedScroll.current = listScroller()?.scrollTop ?? null;
+        onOpenEntry(entryId, from);
+      };
       if (s.type === "entry") {
         const raw = s.row.raw as OperatorRequest | null | undefined;
         if (raw && tab !== "others" && entryAction(raw)) {
@@ -139,11 +153,11 @@ export function InboxView({
           setDetail({ kind: "vault", requestId: vaultId, title: s.row.subject });
           return;
         }
-        onOpenEntry(s.row.id, tab);
+        leaveFor(s.row.id, tab);
         return;
       }
       if (s.type === "history") {
-        onOpenEntry(s.row.id, "history");
+        leaveFor(s.row.id, "history");
         return;
       }
       if (s.type === "approval") setDetail({ kind: "approval", itemId: id });
@@ -151,8 +165,34 @@ export function InboxView({
       else if (s.type === "mail") void sources.openMail(s.message);
       else if (s.type === "reply") sources.openReply(s.alert);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
     [onOpenEntry, sources, tab, tabItems],
   );
+
+  // Back on the list: the scroll it was left at comes back before the first paint (the marked row's own
+  // scrollIntoView runs earlier in the same commit, and "nearest" keeps a row already in view where it is).
+  useLayoutEffect(() => {
+    if (entryId || savedScroll.current === null) return;
+    const scroller = listScroller();
+    if (scroller) scroller.scrollTop = savedScroll.current;
+    savedScroll.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
+  }, [entryId]);
+
+  // Backspace from an open entry goes back to the list, as the back arrow does, unless text is being edited.
+  const backRef = useRef(onBack);
+  backRef.current = onBack;
+  useEffect(() => {
+    if (!entryId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!backspaceGoesBack(event, rootRef.current)) return;
+      event.preventDefault();
+      backRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [entryId]);
+  const shownMarkedId = markedId ?? lastOpenedId;
 
   const controls = (
     <InboxControls
@@ -199,7 +239,7 @@ export function InboxView({
   if (entryId) {
     const found = list.findRow(entryId);
     return (
-      <div className="flex h-full min-h-0 flex-col">
+      <div ref={rootRef} className="flex h-full min-h-0 flex-col">
         <InboxTopBar
           title={entryTitle || found?.row.subject || ""}
           onBack={onBack}
@@ -278,7 +318,7 @@ export function InboxView({
         needsYou={shown.needsYou}
         updates={shown.updates}
         onOpen={open}
-        markedId={markedId}
+        markedId={shownMarkedId}
         failed={failed}
         onRetry={() => list.refresh(true)}
         loading={loading}
@@ -289,7 +329,7 @@ export function InboxView({
         title={tab === "history" ? "History" : "Waiting on others"}
         items={tabItems}
         onOpen={open}
-        markedId={markedId}
+        markedId={shownMarkedId}
         emptyText={tab === "history" ? "Nothing settled yet." : "Nothing is waiting on anyone else."}
         failed={failed}
         onRetry={() => list.refresh(true)}
@@ -318,7 +358,9 @@ export function InboxView({
         </button>
       ) : null}
       {/* On the phone the sheet scrolls the list with its readouts below, so the list has no scroller of its own. */}
-      <div className={form === "phone" ? "px-2" : "h-full overflow-y-auto px-2 scrollbar-none"}>{listBody}</div>
+      <div ref={listScrollRef} className={form === "phone" ? "px-2" : "h-full overflow-y-auto px-2 scrollbar-none"}>
+        {listBody}
+      </div>
       {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers). */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-background to-transparent" />
     </div>
