@@ -121,9 +121,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkCapture>(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "capture.ts"),
-  )) as PluginSdkCapture;
+  );
 });
 
 afterEach(() => {

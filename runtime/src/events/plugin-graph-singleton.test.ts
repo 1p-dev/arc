@@ -61,9 +61,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "init.ts"),
-  )) as PluginSdkSearch;
+  pluginGraph = await jiti.import<PluginSdkSearch>(path.join(path.dirname(fileURLToPath(import.meta.url)), "init.ts"));
 });
 
 afterAll(async () => {
