@@ -358,6 +358,7 @@ export async function startHarnessMachineSignInReauth(
     machine: record.name,
     nodeId: record.nodeId,
     storeId: storeSpec.storeId,
-    message: `Opened browser sign-in for ${definition.displayName} (${storeSpec.storeId}) on ${record.name}. Complete sign-in there to refresh status.`,
+    // A home is named by where it is (`~/<home>`), not by its store id.
+    message: `Opened browser sign-in for ${definition.displayName} (${home ? `~/${home}` : storeSpec.storeId}) on ${record.name}. Complete sign-in there to refresh status.`,
   };
 }

@@ -289,3 +289,56 @@ describe("PlayerOneAdminClient binding reads", () => {
     expect(signals[1]).toBeUndefined();
   });
 });
+
+describe("PlayerOneAdminClient sign-up welcome", () => {
+  const config = { baseUrl: "https://admin.example", instanceToken: "instance-token" };
+
+  it("reads 200 JSON with Bearer auth, returns null on 204, and surfaces 404 as PlayerOneAdminApiError", async () => {
+    const welcome = {
+      callMe: "Mila",
+      interests: ["coding"],
+      teamSize: "small",
+      teamName: "Acme Robotics",
+      answeredAt: "2026-12-15T00:39:34.058Z",
+    };
+    let mode: "ok" | "empty" | "not_found" = "ok";
+    const fixture = recordingFetch(() => {
+      if (mode === "ok") {
+        return jsonResponse(welcome, 200);
+      }
+      if (mode === "empty") {
+        return jsonResponse(undefined, 204);
+      }
+      return { ok: false, status: 404, text: async () => "" } as Response;
+    });
+    const client = new PlayerOneAdminClient(config, fixture.fetchImpl);
+
+    expect(await client.getSignUpWelcome()).toEqual(welcome);
+
+    mode = "empty";
+    expect(await client.getSignUpWelcome()).toBeNull();
+
+    mode = "not_found";
+    const error = await client.getSignUpWelcome().catch((caught) => caught);
+    expect(error).toBeInstanceOf(PlayerOneAdminApiError);
+    expect(error).toMatchObject({ status: 404, method: "GET", path: "/api/sidecar/sign-up-welcome" });
+
+    expect(fixture.calls).toHaveLength(3);
+    expect(fixture.calls.every((call) => call.method === "GET" && call.path === "/api/sidecar/sign-up-welcome")).toBe(
+      true,
+    );
+    expect(fixture.calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);
+  });
+
+  it("abandons a sign-up welcome read that does not answer within its timeout", async () => {
+    const hung = (async (_input: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      })) as typeof fetch;
+    const client = new PlayerOneAdminClient(config, hung);
+
+    const started = Date.now();
+    await expect(client.getSignUpWelcome({ timeoutMs: 20 })).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+});
