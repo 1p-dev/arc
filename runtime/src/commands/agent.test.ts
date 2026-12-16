@@ -93,6 +93,7 @@ import {
   peekSystemEvents,
   resetSystemEventsForTest,
 } from "../infra/system-events.js";
+import * as memorySystemsModule from "../knowledge/memory-systems.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
@@ -4794,6 +4795,169 @@ describe("agentCommand", () => {
       vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
       db.close();
     }
+  });
+
+  describe("an Engram sleep is routed as its Memory Space's project", () => {
+    async function runSleep(params: {
+      slug: string;
+      space: { memory_id: string; space_kind: string; owner_agent_id: string | null } | null;
+      linkSpaceTo?: "north" | "none";
+    }): Promise<{ poolId?: string; sessionProjectId: string }> {
+      const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+      migratePlayerOneDb(db);
+      importLegacyEngramSettings(
+        [{ slug: params.slug, title: params.slug, sleepEnabled: true, thresholdFiles: 1, thresholdMinutes: 60 }],
+        db,
+      );
+      const leaseOwner = "coordinator:sleep-pool-test";
+      const queued = enqueueEngram({ slug: params.slug, triggerKind: "automatic", reason: "files", priority: 1 }, db);
+      const now = Date.now();
+      claimNextEngram(2, leaseOwner, 5 * 60_000, now, db);
+      const sessionKey = `agent:engram:sleep:${params.slug}:${queued.id}`;
+      const leaseExpiresAt = now + 5 * 60_000;
+      prepareEngramLaunch(
+        {
+          queueId: queued.id,
+          sessionKey,
+          targetBinding: {
+            memoryId: `memory:${params.slug}`,
+            bindingVersion: 1,
+            rootFingerprint: `root:${params.slug}`,
+            workspaceId: `workspace:${params.slug}`,
+            basePath: null,
+            foldSourceId: `fold:${params.slug}`,
+            foldProjectSlug: params.slug,
+            foldProjectId: `fold-project:${params.slug}`,
+            foldEndpointUrl: null,
+            layout: "two-zone",
+            indexedRoot: "memory",
+            excludedRoots: [],
+            zones: [{ path: "inbox", policy: "curated" }],
+          },
+          pendingSnapshot: ["inbox/note.md"],
+          leaseOwner,
+          leaseExpiresAt,
+        },
+        db,
+      );
+      const admission = createEngramLaunchAdmission(
+        { queueId: queued.id, sessionKey, leaseOwner, expiresAt: leaseExpiresAt },
+        db,
+      );
+      const spaceSpy = vi
+        .spyOn(memorySystemsModule, "getMemorySystem")
+        .mockImplementation((slug) =>
+          slug === params.slug && params.space ? (params.space as memorySystemsModule.MemorySystemRow) : null,
+        );
+      try {
+        return await withTempHome(async (home) => {
+          const stateDir = process.env.PLAYER_ONE_STATE_DIR ?? path.join(home, ".1p");
+          fs.mkdirSync(stateDir, { recursive: true });
+          setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
+          try {
+            const store = path.join(home, "sessions.json");
+            writeSessionStoreSeed(store, { [sessionKey]: { sessionId: `sleep-${params.slug}`, updatedAt: now } });
+            const cfg = mockConfig(home, store, undefined, undefined, [{ id: "engram" }]);
+            const g1Account = "anthropic:via:cliproxy:g1-test";
+            const authStore: authProfilesModule.AuthProfileStore = {
+              version: 1,
+              profiles: {
+                [g1Account]: { type: "api_key", provider: "anthropic", key: "g1-test-key" }, // secret-scan-ok: inert fixture
+              },
+              accountPlace: { [g1Account]: "routable" },
+              arcUse: { [g1Account]: { allowed: true, by: "operator", at: "2026-12-16T09:00:00Z" } },
+            };
+            vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+            authProfilesModule.saveAuthProfileStore(authStore);
+            authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "engram"));
+            writeAccountPool({
+              id: "g1",
+              name: "G1",
+              isDefault: false,
+              accountOrder: [g1Account],
+              strategy: { kind: "inherit" },
+            });
+            flushRouterCaches();
+            const north = createProject({ name: "Team North", defaultPoolId: "g1" });
+            if (params.space && params.linkSpaceTo === "north") {
+              const entity =
+                params.space.space_kind === "agent"
+                  ? { type: "agent", id: params.space.owner_agent_id ?? "" }
+                  : { type: "memory", id: params.space.memory_id };
+              getPlayerOneDb()
+                .prepare(
+                  "INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access) VALUES (?, ?, ?, ?, 'use')",
+                )
+                .run(north.id, entity.type, entity.id, new Date().toISOString());
+            }
+            let poolId: string | undefined;
+            vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (callParams) => {
+              poolId = callParams.poolId;
+              return {
+                payloads: [{ text: "slept" }],
+                meta: {
+                  durationMs: 1,
+                  agentMeta: { sessionId: `sleep-${params.slug}`, provider: "anthropic", model: "claude-test-opus-d" },
+                },
+              };
+            });
+            await agentCommand(
+              {
+                message: "Process the inbox.",
+                agentId: "engram",
+                sessionKey,
+                engramAdmission: admission,
+                deliver: false,
+              },
+              runtime,
+            );
+            const filed = getPlayerOneDb()
+              .prepare("SELECT project_id FROM session_projects WHERE session_key = ?")
+              .get(sessionKey) as { project_id?: unknown } | undefined;
+            return {
+              poolId,
+              sessionProjectId:
+                typeof filed?.project_id === "string" ? filed.project_id : "00000000-0000-0000-0000-000000000000",
+            };
+          } finally {
+            closePlayerOneDb();
+            setPlayerOneDbPathForTests(null);
+          }
+        });
+      } finally {
+        spaceSpy.mockRestore();
+        db.close();
+      }
+    }
+
+    it("pays a team agent's own space's sleep from Team North's pool", async () => {
+      const result = await runSleep({
+        slug: "team-agent-memory",
+        space: { memory_id: "mem-team-agent", space_kind: "agent", owner_agent_id: "team-agent" },
+        linkSpaceTo: "north",
+      });
+      expect(result.poolId).toBe("g1");
+      // Routing only: the Engram session itself stays in Default Project.
+      expect(result.sessionProjectId).toBe("00000000-0000-0000-0000-000000000000");
+    });
+
+    it("pays a shared space linked to Team North from Team North's pool", async () => {
+      const result = await runSleep({
+        slug: "north-memory",
+        space: { memory_id: "mem-north", space_kind: "shared", owner_agent_id: null },
+        linkSpaceTo: "north",
+      });
+      expect(result.poolId).toBe("g1");
+    });
+
+    it("keeps today's route for a space with no project", async () => {
+      const result = await runSleep({
+        slug: "loose-memory",
+        space: { memory_id: "mem-loose", space_kind: "shared", owner_agent_id: null },
+        linkSpaceTo: "none",
+      });
+      expect(result.poolId).not.toBe("g1");
+    });
   });
 
   it("fails closed before dispatching typed system-entry turns to CLI backends", async () => {

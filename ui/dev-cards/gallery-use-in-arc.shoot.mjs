@@ -20,7 +20,7 @@ const SANS =
 const CLAUDE_D1 = "anthropic:via:cliproxy:d1";
 const AGY_D1 = "google-antigravity:via:cliproxy:a2";
 const AGY_PAUSED = "google-antigravity:via:cliproxy:a3";
-const AGY_PC = "google-antigravity:node-host.example.com";
+const AGY_PC = "google-antigravity:node-workstation-1";
 const ROUTER_ID = "cliproxy:default";
 
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });

@@ -164,7 +164,7 @@ export function isInsideManagedBrowserRoots(managedRoots: readonly string[], can
 }
 
 const BROWSER_EXECUTABLE_PATTERN =
-  /^(?:chrome|chrome_crashpad_handler|chrome-headless-shell|chrome-wrapper|chromium|chromium-browser|google-chrome|google-chrome-stable|brave|brave-browser|msedge|microsoft-edge)$/;
+  /^(?:chrome|chrome_crashpad_handler|chrome-headless-shell|headless_shell|chrome-wrapper|chromium|chromium-browser|google-chrome|google-chrome-stable|brave|brave-browser|msedge|microsoft-edge)$/;
 
 function extractPackedExecutable(command: string): string {
   const trimmed = command.trimStart();

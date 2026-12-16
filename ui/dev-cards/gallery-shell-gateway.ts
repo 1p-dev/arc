@@ -306,7 +306,7 @@ function galleryQuestions(count: number) {
       token: "token-question-3", // secret-scan-ok: the fixture request's reply id
       question: "Send the updated draft to **Alex's team**?",
       context:
-        "**Recommendation:** send it, signed \"Mai (Frank's Assistant)\".\n\nWhat changed since 23 Nov:\n- two points dropped\n- a shorter introduction\n\nThe draft: https://github.com/example-org/private-repo/blob/main/company/drafts/dmitry.md\n\nWith no answer it stays a draft.",
+        "**Recommendation:** send it, signed \"Mai (Frank's Assistant)\".\n\nWhat changed since 23 Nov:\n- two points dropped\n- a shorter introduction\n\nThe draft: https://github.com/example-org/company-records/blob/main/company/drafts/review.md\n\nWith no answer it stays a draft.",
       // Five choices and the asker's recommendation (A-1126-29): it shows first, two more beside it, "2 more" the rest.
       options: ["Changes (I'll say)", "Hold it", "Send it", "Send to Alex only", "Ask Sam first"],
       recommendation: "Send it",

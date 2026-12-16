@@ -563,6 +563,7 @@ export async function runPreparedReply(
       senderE164: sessionCtx.SenderE164?.trim() || undefined,
       senderIsOwner: command.senderIsOwner,
       ownerAuthoritySource: command.ownerAuthoritySource,
+      primaryOperatorTurn: undefined as boolean | undefined,
       sessionFile,
       workspaceDir,
       config: cfg,
@@ -637,26 +638,35 @@ export async function runPreparedReply(
   // the outbound `OriginatingChannel`, so cron/sentry deliveries to Telegram or
   // webchat turns routed to a channel never misattribute participation.
   const inboundChannel = resolveInboundParticipationChannel(ctx, sessionCtx);
-  const inboundProvenanceKind = ctx.InputProvenance?.kind ?? sessionCtx.InputProvenance?.kind;
-  if (
-    shouldRecordInboundChannelParticipation({
-      sessionKey,
-      senderIsOwner: command.senderIsOwner,
-      ownerAuthoritySource: command.ownerAuthoritySource,
-      channel: inboundChannel,
-      surface: ctx.Surface ?? sessionCtx.Surface,
-      provenanceKind: inboundProvenanceKind,
-      isSentry: opts?.isSentry,
-      trustedRunAuthority: ctx.TrustedRunAuthority,
-      senderIsApp: appMessageIsOutside(ctx),
-      senderIsSoftware: ctx.SenderIsSoftware,
-    })
-  ) {
+  const inboundProvenanceKind =
+    ctx.InputProvenance?.kind ??
+    sessionCtx.InputProvenance?.kind ??
+    messageOriginFacts(ctx, sessionCtx).inputProvenance?.kind;
+  const isVerifiedInboundChannelOwnerTurn = shouldRecordInboundChannelParticipation({
+    sessionKey,
+    senderIsOwner: command.senderIsOwner,
+    ownerAuthoritySource: command.ownerAuthoritySource,
+    channel: inboundChannel,
+    surface: ctx.Surface ?? sessionCtx.Surface,
+    provenanceKind: inboundProvenanceKind,
+    isSentry: opts?.isSentry,
+    trustedRunAuthority: ctx.TrustedRunAuthority,
+    senderIsApp: appMessageIsOutside(ctx),
+    senderIsSoftware: ctx.SenderIsSoftware,
+  });
+  if (isVerifiedInboundChannelOwnerTurn) {
     void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
       logVerbose(
         `operator participation index failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
+  }
+  const primaryOperatorTurn =
+    !ctx.SenderIsSoftware &&
+    !appMessageIsOutside(ctx) &&
+    (ctx.PrimaryOperatorTurn === true || isVerifiedInboundChannelOwnerTurn);
+  if (primaryOperatorTurn) {
+    followupRun.run.primaryOperatorTurn = true;
   }
 
   const { runReplyAgent } = await loadAgentRunnerRuntime();

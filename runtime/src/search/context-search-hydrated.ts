@@ -32,6 +32,7 @@ import {
 import {
   buildRankedSearchLog,
   CHAT_RANKER_FLOOR,
+  plainRankingFailureReason,
   RANKER_THRESHOLDS,
   RAW_RETRY_AFTER_FAILURE_LINE,
   type RankedSearchLog,
@@ -143,7 +144,7 @@ function supportsRawRetry(params: ContextSearchParams): boolean {
 /** Decision 13 (D-594d31b8a648): return nothing when judging fails, and offer
  *  `raw: true` as an explicit option only when the same request supports it. */
 function renderJudgingFailure(reason: string, offerRaw: boolean): string {
-  const head = `context_search: judging failed (${reason}). Nothing returned.`;
+  const head = `context_search: judging failed (${plainRankingFailureReason(reason)}). Nothing returned.`;
   return offerRaw ? `${head}\n${RAW_RETRY_AFTER_FAILURE_LINE}` : head;
 }
 
@@ -237,7 +238,8 @@ export async function handleHydratedSearch(
 
   // Fetch what might inline, so the selector knows its size, then plan and
   // carry the plan out.
-  const thresholds = RANKER_THRESHOLDS[choice.kind];
+  const activeKind = merged.kind ?? choice.kind;
+  const thresholds = RANKER_THRESHOLDS[activeKind];
   const already = await orProblem(
     problems,
     "what this session already has could not be read, so an item may repeat",
@@ -317,7 +319,7 @@ export async function handleHydratedSearch(
   deps.log(
     buildLog({
       outcome: "ranked",
-      ranker: { ...rankerOf(choice), model: merged.model },
+      ranker: { ...rankerOf(choice), kind: activeKind, model: merged.model },
       latencyMs: merged.latencyMs,
       inputTokens: merged.inputTokens, // secret-scan-ok: a token count
       outputTokens: merged.outputTokens, // secret-scan-ok: a token count

@@ -40,6 +40,17 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Project-scoped operator inbox reads and file-signing helpers. This installation's own apps (Live arc, project apps)
+ * reach them pinned to their project (including inside a pretend project), because `PROJECT_SCOPED_METHODS` pins
+ * `projectId`; a downloaded app is refused them here as well as inside the handlers.
+ */
+export const APP_OPERATOR_PROJECT_METHODS: ReadonlySet<string> = new Set([
+  "operator.inboxList",
+  "operator.inboxThread",
+  "workspace.files.signUrl",
+]);
+
+/**
  * The operator inbox's answers, their "Explain more" and their action lease. This installation's apps answer as the
  * operator, marked as from that app (`appAnswerer`, `sender.ts`): "an answer from the org map app is Frank's own
  * answer, marked 'from the org app'" (Frank, 23 Nov 2026, 21:40-21:41; the Arc lead, 25 Nov 2026, 11:33). "Explain
@@ -48,6 +59,10 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
  */
 export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
   "operator.respondToRequest",
+  "operator.replyToRequest",
+  "operator.dismissRequest",
+  "operator.undoDismiss",
+  "operator.markNoticesRead",
   "operator.explainRequest",
   "operator.cancelRequest",
   "operator.claimAction",
@@ -98,6 +113,7 @@ export function appMethodRefusal(
     !isProjectScopedMethod(method) ||
     consentGroup ||
     APP_ANSWER_METHODS.has(method) ||
+    APP_OPERATOR_PROJECT_METHODS.has(method) ||
     APP_REFUSED_METHODS.has(method) ||
     APP_REFUSED_PREFIXES.some((prefix) => method.startsWith(prefix))
   ) {

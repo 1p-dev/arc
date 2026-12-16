@@ -16,7 +16,7 @@
  *
  * The rule, applied identically to streamed deltas and to the finished message
  * (an asymmetric transform between the preview and the durable row has caused a
- * crash here before -- engram/events/2026/07/11.md):
+ * crash here before, 2026-07-11):
  *
  *  1. A token whose immediate neighbours are backticks (`` `<|eos|>` ``) is
  *     quoted prose, not a leak. It is left exactly as written.

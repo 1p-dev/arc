@@ -76,7 +76,7 @@ describe("resolveFlowdownRuntimeJsDir", () => {
    * falls through to cwd -- same result in a tree whose cwd happens to sit
    * beside the runtime, by a weaker route. #584 is the same family of fault.
    */
-  it("reaches the repository runtime from the module's own location, not the working directory", () => {
+  it("reaches the repository runtime via the canon assets path, not the working directory", () => {
     const barren = nodePath.join(tmpDir, "barren");
     nodeFs.mkdirSync(barren, { recursive: true });
     delete process.env.FLOWDOWN_RUNTIME_JS_DIR;
@@ -87,6 +87,8 @@ describe("resolveFlowdownRuntimeJsDir", () => {
     expect(resolved).toBe(
       nodePath.resolve(
         nodeUrl.fileURLToPath(new URL("../../", import.meta.url)),
+        "runtime",
+        "assets",
         "flowdown",
         "runtime",
         "js",
@@ -98,62 +100,45 @@ describe("resolveFlowdownRuntimeJsDir", () => {
 describe("the runtime candidate ladder", () => {
   const ctx = { moduleDir: "/opt/gw/runtime/src/flowdown/runtime", home: "/home/op", cwd: "/srv" };
 
-  /**
-   * The rung that answers on mai bare metal, where the plugin is installed as
-   * an extension under the operator's home rather than laid out by the image.
-   * The module-relative rungs cannot reach it there, and neither can the
-   * container rung, so this one is the whole answer -- and nothing covered it
-   * until now.
-   */
-  it("probes the bare-metal extension directory under $HOME", () => {
-    expect(flowdownRuntimeJsCandidates(ctx)).toContain(
-      "/home/op/.1p/extensions/team-orchestration/flowdown/runtime/js",
-    );
+  it("puts the canon path first when provided, ahead of module-relative, image and cwd rungs", () => {
+    const rungs = flowdownRuntimeJsCandidates({ ...ctx, fromCanon: "/canon/assets/flowdown/runtime/js" });
+    expect(rungs[0]).toBe("/canon/assets/flowdown/runtime/js");
+    const moduleAsset = rungs.indexOf("/opt/gw/runtime/assets/flowdown/runtime/js");
+    const image = rungs.indexOf("/app/assets/flowdown/runtime/js");
+    const imageDist = rungs.indexOf("/app/dist/assets/flowdown/runtime/js");
+    const cwdRuntime = rungs.indexOf("/srv/runtime/assets/flowdown/runtime/js");
+    expect(moduleAsset).toBeGreaterThan(0);
+    expect(image).toBeGreaterThan(moduleAsset);
+    expect(imageDist).toBeGreaterThan(image);
+    expect(cwdRuntime).toBeGreaterThan(imageDist);
   });
 
-  it("puts the image layout ahead of the home layout, and both ahead of the working directory", () => {
+  it("retires the old plugin-era and repo-root guessing rungs", () => {
     const rungs = flowdownRuntimeJsCandidates(ctx);
-    const image = rungs.indexOf("/app/team-orchestration/flowdown/runtime/js");
-    const home = rungs.indexOf(
-      "/home/op/.1p/extensions/team-orchestration/flowdown/runtime/js",
-    );
-    const cwd = rungs.indexOf("/srv/flowdown/runtime/js");
-    expect(image).toBeGreaterThanOrEqual(0);
-    expect(home).toBeGreaterThan(image);
-    expect(cwd).toBeGreaterThan(home);
+    expect(rungs).not.toContain("/app/team-orchestration/flowdown/runtime/js");
+    expect(rungs).not.toContain("/home/op/.1p/extensions/team-orchestration/flowdown/runtime/js");
+    expect(rungs).not.toContain("/opt/gw/flowdown/runtime/js");
+    expect(rungs).not.toContain("/srv/flowdown/runtime/js");
   });
 
-  it("keeps the four module-relative rungs first, and drops them outside a module graph", () => {
-    expect(flowdownRuntimeJsCandidates(ctx).slice(0, 4)).toEqual([
-      "/opt/gw/runtime/src/flowdown/runtime/flowdown/runtime/js",
-      "/opt/gw/runtime/src/flowdown/flowdown/runtime/js",
-      "/opt/gw/runtime/src/flowdown/runtime/js",
-      "/opt/gw/flowdown/runtime/js",
+  it("keeps the three module-relative asset rungs first (without fromCanon), and drops them outside a module graph", () => {
+    expect(flowdownRuntimeJsCandidates(ctx).slice(0, 3)).toEqual([
+      "/opt/gw/runtime/src/flowdown/assets/flowdown/runtime/js",
+      "/opt/gw/runtime/src/assets/flowdown/runtime/js",
+      "/opt/gw/runtime/assets/flowdown/runtime/js",
     ]);
     expect(flowdownRuntimeJsCandidates({ ...ctx, moduleDir: null })[0]).toBe(
-      "/app/team-orchestration/flowdown/runtime/js",
+      "/app/assets/flowdown/runtime/js",
     );
   });
 
-  /**
-   * The ladder and the probe together, on a real tree where ONLY the
-   * bare-metal rung holds the runtime -- the mai case end to end.
-   */
-  it("resolves to the home rung when it is the only one that holds the runtime", () => {
-    const home = nodePath.join(tmpDir, "home");
-    const installed = nodePath.join(
-      home,
-      ".1p",
-      "extensions",
-      "team-orchestration",
-      "flowdown",
-      "runtime",
-      "js",
-    );
+  it("resolves to the dist asset rung when built into dist/", () => {
+    const distPkg = nodePath.join(tmpDir, "pkg", "dist");
+    const installed = nodePath.join(distPkg, "assets", "flowdown", "runtime", "js");
     makeRuntimeDir(installed);
     const rungs = flowdownRuntimeJsCandidates({
-      moduleDir: nodePath.join(tmpDir, "nowhere"),
-      home,
+      moduleDir: nodePath.join(distPkg, "plugin-sdk"),
+      home: nodePath.join(tmpDir, "home"),
       cwd: nodePath.join(tmpDir, "elsewhere"),
     });
     expect(rungs.find(flowdownRuntimeJsDirHoldsRuntime)).toBe(installed);

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { Copy, Loader2 } from "lucide-react";
+import { AlertCircle, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { HarnessConnect } from "@/components/mcp/HarnessSetup";
 import { HarnessKeyPicker } from "@/components/mcp/HarnessKeyPicker";
@@ -18,12 +18,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import type { AccountPool } from "@/gateway/accountPools";
 import { COMPLETIONS_OWNER_WARNING, MCP_OWNER_LABEL } from "@/lib/apiKeyScopes";
 import { copyText } from "@/lib/copy-text";
 import { MCP_PAGE_PATH } from "@/lib/harnessConnect";
 import { NEW_KEY_CHOICE, useHarnessKeyChoice, type HarnessKeyRecord } from "@/lib/harnessKeys";
+import { AllowedModelsField, ApiKeyPoolField, type ModelChoice } from "./ApiKeyScopeFields";
 import { hasCompletionsOwner, type ApiKeyRecord } from "./key-format";
 
 /**
@@ -46,17 +49,45 @@ function expiresAtFor(preset: ExpiryPreset, custom: string): number | null {
   return Date.now() + days * 24 * 60 * 60 * 1000;
 }
 
+export type CreateApiKeyInput = {
+  name: string;
+  expiresAt: number | null;
+  owner: boolean;
+  poolId: string | null;
+  allowedModels: string[] | null;
+};
+
+export type UpdateApiKeySettingsInput = {
+  poolId: string | null;
+  allowedModels: string[] | null;
+  owner: boolean;
+};
+
+function arraysEqual(a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean {
+  const left = a ?? null;
+  const right = b ?? null;
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  return left.every((val, idx) => val === right[idx]);
+}
+
 function CreateKeyForm({
+  pools,
+  models,
   onCancel,
   onCreate,
 }: {
+  pools: readonly AccountPool[];
+  models: readonly ModelChoice[];
   onCancel: () => void;
-  onCreate: (name: string, expiresAt: number | null, owner: boolean) => Promise<void>;
+  onCreate: (input: CreateApiKeyInput) => Promise<void>;
 }) {
   const ownerId = useId();
   const [keyName, setKeyName] = useState("");
   const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
   const [customExpiry, setCustomExpiry] = useState("");
+  const [poolId, setPoolId] = useState<string | null>(null);
+  const [allowedModels, setAllowedModels] = useState<string[] | null>(null);
   const [owner, setOwner] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -75,7 +106,7 @@ function CreateKeyForm({
     }
     setCreating(true);
     try {
-      await onCreate(name, expiresAt, owner);
+      await onCreate({ name, expiresAt, owner, poolId, allowedModels });
     } finally {
       setCreating(false);
     }
@@ -83,34 +114,37 @@ function CreateKeyForm({
 
   return (
     <>
-      <div className="space-y-4">
-        <label className="block space-y-1.5 text-sm">
-          <span className="font-medium">Name</span>
-          <Input
-            value={keyName}
-            onChange={(event) => setKeyName(event.target.value)}
-            autoComplete="off"
-            placeholder="e.g. My CLI tool"
-          />
-          <span className="block text-xs text-muted-foreground">So you recognise the key later: the app or device that uses it.</span>
-        </label>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9.5rem]">
+          <label className="block space-y-1.5 text-sm">
+            <span className="font-medium">Name</span>
+            <Input
+              value={keyName}
+              onChange={(event) => setKeyName(event.target.value)}
+              autoComplete="off"
+              placeholder="e.g. My CLI tool"
+              className="[@media(pointer:coarse)]:h-11"
+            />
+            <span className="block text-xs text-muted-foreground">The app or device that uses this key.</span>
+          </label>
 
-        <label className="block space-y-1.5 text-sm">
-          <span className="font-medium">Expires</span>
-          <Select value={expiryPreset} onValueChange={(value) => setExpiryPreset(value as ExpiryPreset)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="never">Never</SelectItem>
-              <SelectItem value="7d">7 days</SelectItem>
-              <SelectItem value="30d">30 days</SelectItem>
-              <SelectItem value="90d">90 days</SelectItem>
-              <SelectItem value="custom">Custom…</SelectItem>
-            </SelectContent>
-          </Select>
-          <span className="block text-xs text-muted-foreground">The shortest that works is safest.</span>
-        </label>
+          <label className="block space-y-1.5 text-sm">
+            <span className="font-medium">Expires</span>
+            <Select value={expiryPreset} onValueChange={(value) => setExpiryPreset(value as ExpiryPreset)}>
+              <SelectTrigger className="[@media(pointer:coarse)]:h-11">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="never">Never</SelectItem>
+                <SelectItem value="7d">7 days</SelectItem>
+                <SelectItem value="30d">30 days</SelectItem>
+                <SelectItem value="90d">90 days</SelectItem>
+                <SelectItem value="custom">Custom…</SelectItem>
+              </SelectContent>
+            </Select>
+            <span className="block text-xs text-muted-foreground">Shortest is safest.</span>
+          </label>
+        </div>
 
         {expiryPreset === "custom" && (
           <label className="block space-y-1.5 text-sm">
@@ -119,17 +153,23 @@ function CreateKeyForm({
           </label>
         )}
 
-        <div className="space-y-1.5 text-sm">
-          <span className="font-medium">Access</span>
-          <div>
-            <Badge variant="secondary" className="font-normal">
-              Calls models
-            </Badge>
+        {pools.length > 1 || poolId !== null ? (
+          <ApiKeyPoolField pools={pools} value={poolId} onChange={setPoolId} disabled={creating} />
+        ) : null}
+
+        <AllowedModelsField models={models} value={allowedModels} onChange={setAllowedModels} disabled={creating} />
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5 text-sm">
+          <div className="min-w-0">
+            <span className="font-medium">Access</span>
+            <p className="text-xs text-muted-foreground">Calls LLM endpoints and lists their models only.</p>
           </div>
-          <p className="text-xs text-muted-foreground">It can call the LLM endpoints and list their models. Nothing else.</p>
+          <Badge variant="secondary" className="shrink-0 font-normal">
+            Calls models
+          </Badge>
         </div>
 
-        <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+        <div className="space-y-1.5 rounded-xl border border-border p-3 text-sm">
           <div className="flex items-center justify-between gap-3">
             <label htmlFor={ownerId} className="font-medium">
               {MCP_OWNER_LABEL}
@@ -150,11 +190,11 @@ function CreateKeyForm({
         </div>
       </div>
 
-      <DialogFooter>
-        <Button variant="outline" onClick={onCancel} disabled={creating}>
+      <DialogFooter className="shrink-0 gap-2 border-t border-border/60 px-6 py-4 sm:gap-2">
+        <Button variant="outline" className="[@media(pointer:coarse)]:min-h-11" onClick={onCancel} disabled={creating}>
           Cancel
         </Button>
-        <Button onClick={() => void create()} disabled={creating || !keyName.trim()}>
+        <Button className="[@media(pointer:coarse)]:min-h-11" onClick={() => void create()} disabled={creating || !keyName.trim()}>
           {creating && <Loader2 className="animate-spin" />}
           Create key
         </Button>
@@ -165,22 +205,29 @@ function CreateKeyForm({
 
 export function CreateKeyDialog({
   open,
+  pools,
+  models,
   onOpenChange,
   onCreate,
 }: {
   open: boolean;
+  pools: readonly AccountPool[];
+  models: readonly ModelChoice[];
   onOpenChange: (open: boolean) => void;
   /** Makes the key; the page closes this dialog and shows the key once it has one. */
-  onCreate: (name: string, expiresAt: number | null, owner: boolean) => Promise<void>;
+  onCreate: (input: CreateApiKeyInput) => Promise<void>;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md" data-assist-surface="Admin › API keys › Create">
-        <DialogHeader>
+      <DialogContent
+        className="flex max-h-[min(46rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+        data-assist-surface="Admin › API keys › Create"
+      >
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 py-4 text-left">
           <DialogTitle>New API key</DialogTitle>
           <DialogDescription>A key an app or script uses to call your models through the LLM endpoints.</DialogDescription>
         </DialogHeader>
-        <CreateKeyForm onCancel={() => onOpenChange(false)} onCreate={onCreate} />
+        <CreateKeyForm pools={pools} models={models} onCancel={() => onOpenChange(false)} onCreate={onCreate} />
       </DialogContent>
     </Dialog>
   );
@@ -231,34 +278,47 @@ export function CreatedKeyDialog({ createdKey, onClose }: { createdKey: { name: 
   );
 }
 
-/** Settings for a live plain LLM-endpoint key: the operator's opt-in owner switch. */
-export function KeySettingsDialog({
+function KeySettingsForm({
   target,
+  pools,
+  models,
   saving,
+  saveError,
   onClose,
-  onSetOwner,
+  onSave,
 }: {
-  target: ApiKeyRecord | null;
+  target: ApiKeyRecord;
+  pools: readonly AccountPool[];
+  models: readonly ModelChoice[];
   saving: boolean;
+  saveError: string | null;
   onClose: () => void;
-  onSetOwner: (id: string, owner: boolean) => Promise<void>;
+  onSave: (id: string, patch: UpdateApiKeySettingsInput) => Promise<void>;
 }) {
   const ownerId = useId();
-  const owner = target ? hasCompletionsOwner(target) : false;
-  return (
-    <Dialog
-      open={target !== null}
-      onOpenChange={(open) => {
-        if (!open && !saving) onClose();
-      }}
-    >
-      <DialogContent className="sm:max-w-md" data-assist-surface="Admin › API keys › Settings">
-        <DialogHeader>
-          <DialogTitle>Key settings{target ? `: ${target.name}` : ""}</DialogTitle>
-          <DialogDescription>Control whether calls made with this key count as yours.</DialogDescription>
-        </DialogHeader>
+  const initialPoolId = target.poolId ?? null;
+  const initialModels = target.allowedModels && target.allowedModels.length > 0 ? target.allowedModels : null;
+  const initialOwner = hasCompletionsOwner(target);
 
-        <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+  const [poolId, setPoolId] = useState<string | null>(initialPoolId);
+  const [allowedModels, setAllowedModels] = useState<string[] | null>(initialModels);
+  const [owner, setOwner] = useState<boolean>(initialOwner);
+
+  const dirty =
+    poolId !== initialPoolId ||
+    !arraysEqual(allowedModels, initialModels) ||
+    owner !== initialOwner;
+
+  return (
+    <>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+        {pools.length > 1 || poolId !== null ? (
+          <ApiKeyPoolField pools={pools} value={poolId} onChange={setPoolId} disabled={saving} />
+        ) : null}
+
+        <AllowedModelsField models={models} value={allowedModels} onChange={setAllowedModels} disabled={saving} />
+
+        <div className="space-y-1.5 rounded-xl border border-border p-3 text-sm">
           <div className="flex items-center justify-between gap-3">
             <label htmlFor={ownerId} className="font-medium">
               {MCP_OWNER_LABEL}
@@ -266,11 +326,9 @@ export function KeySettingsDialog({
             <Switch
               id={ownerId}
               checked={owner}
-              disabled={saving || target === null}
+              disabled={saving}
               aria-describedby={`${ownerId}-warning`}
-              onCheckedChange={(checked) => {
-                if (target) void onSetOwner(target.id, checked);
-              }}
+              onCheckedChange={setOwner}
             />
           </div>
           <p
@@ -281,11 +339,80 @@ export function KeySettingsDialog({
           </p>
         </div>
 
-        <DialogFooter>
-          <Button onClick={onClose} disabled={saving}>
-            Done
-          </Button>
-        </DialogFooter>
+        {saveError ? (
+          <Notice tone="danger" accent role="alert" data-key-settings-error>
+            <AlertCircle aria-hidden="true" />
+            <NoticeTitle>Couldn&rsquo;t save key settings</NoticeTitle>
+            <NoticeText>{saveError}</NoticeText>
+          </Notice>
+        ) : null}
+      </div>
+
+      <DialogFooter className="shrink-0 gap-2 border-t border-border/60 px-6 py-4 sm:gap-2">
+        <Button variant="outline" className="[@media(pointer:coarse)]:min-h-11" onClick={onClose} disabled={saving}>
+          Cancel
+        </Button>
+        <Button
+          className="[@media(pointer:coarse)]:min-h-11"
+          disabled={saving || !dirty}
+          onClick={() => void onSave(target.id, { poolId, allowedModels, owner })}
+          data-key-settings-save
+        >
+          {saving && <Loader2 className="animate-spin" />}
+          Save changes
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** Settings for a live plain LLM-endpoint key: account pool, allowed models and owner switch. */
+export function KeySettingsDialog({
+  target,
+  pools,
+  models,
+  saving,
+  saveError,
+  onClose,
+  onSave,
+}: {
+  target: ApiKeyRecord | null;
+  pools: readonly AccountPool[];
+  models: readonly ModelChoice[];
+  saving: boolean;
+  saveError: string | null;
+  onClose: () => void;
+  onSave: (id: string, patch: UpdateApiKeySettingsInput) => Promise<void>;
+}) {
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+    >
+      <DialogContent
+        className="flex max-h-[min(46rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+        data-assist-surface="Admin › API keys › Settings"
+      >
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 py-4 text-left">
+          <DialogTitle>Key settings{target ? `: ${target.name}` : ""}</DialogTitle>
+          <DialogDescription>
+            Choose which account pool this key bills, which models it may call, and whether calls count as yours.
+          </DialogDescription>
+        </DialogHeader>
+        {target ? (
+          <KeySettingsForm
+            key={target.id}
+            target={target}
+            pools={pools}
+            models={models}
+            saving={saving}
+            saveError={saveError}
+            onClose={onClose}
+            onSave={onSave}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

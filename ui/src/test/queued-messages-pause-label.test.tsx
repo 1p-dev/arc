@@ -1,14 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueuedMessagesPanel } from "@/components/assistant-ui/thread/queued-messages";
-import { DELIVERY_RETRY_ISSUE } from "@/hooks/useChatQueueReconcile";
 import type { QueuedChatMessagePreview } from "@/hooks/useChatSync";
-import type { QueuePauseReason } from "@/lib/chat-queue-storage";
+import { describeSteerRejection, type QueuePauseReason } from "@/lib/server-composer-queue";
 
 const mocks = vi.hoisted(() => ({
   queuedMessages: [] as QueuedChatMessagePreview[],
   isQueuePaused: false,
   queuePauseReason: null as QueuePauseReason | null,
+  isQueueReconnecting: false,
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
@@ -19,11 +19,11 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     clearQueuedMessages: vi.fn(),
     isQueuePaused: mocks.isQueuePaused,
     queuePauseReason: mocks.queuePauseReason,
+    isQueueReconnecting: mocks.isQueueReconnecting,
     pauseQueue: vi.fn(),
     resumeQueue: vi.fn(),
     editingQueuedId: null,
     startEditingQueued: vi.fn(),
-    sendNowFromQueue: vi.fn(),
   }),
 }));
 vi.mock("@/contexts/ChatModelContext", () => ({
@@ -54,18 +54,18 @@ describe("the queue panel's hold label", () => {
     mocks.queuedMessages = [message("waiting-row", "send me later")];
     mocks.isQueuePaused = false;
     mocks.queuePauseReason = null;
+    mocks.isQueueReconnecting = false;
   });
 
-  it("reads Reconnecting, not Paused, while a send that got no answer holds the queue", () => {
-    mocks.isQueuePaused = true;
-    mocks.queuePauseReason = "transient";
+  it("reads Reconnecting, not Paused, while the connection is down", () => {
+    mocks.isQueueReconnecting = true;
     render(<QueuedMessagesPanel />);
 
     expect(screen.getByText("Reconnecting")).toBeInTheDocument();
     expect(screen.queryByText("Paused")).not.toBeInTheDocument();
   });
 
-  it.each(["user", "needs-person"] as const)("reads Paused while the queue is held for the person (%s)", (reason) => {
+  it.each(["user", "error"] as const)("reads Paused while the server holds the queue (%s)", (reason) => {
     mocks.isQueuePaused = true;
     mocks.queuePauseReason = reason;
     render(<QueuedMessagesPanel />);
@@ -74,14 +74,51 @@ describe("the queue panel's hold label", () => {
     expect(screen.queryByText("Reconnecting")).not.toBeInTheDocument();
   });
 
-  it("shows a message being sent again as delivering, with its note, not as held for the next turn", () => {
+  it("shows a row waiting for the next turn like any queued row: a grey Next turn, said once", () => {
+    const note = describeSteerRejection("origin_mismatch");
     mocks.queuedMessages = [
-      message("resent-row", "unconfirmed", { status: "delivering", deliveryIssue: DELIVERY_RETRY_ISSUE }),
+      message("next-turn-row", "wait for next turn", {
+        state: "next_turn",
+        editable: true,
+        waitNote: note,
+      }),
     ];
-    render(<QueuedMessagesPanel />);
+    const { container } = render(<QueuedMessagesPanel />);
 
-    expect(screen.getByRole("status")).toHaveTextContent(DELIVERY_RETRY_ISSUE);
-    expect(screen.getByText("Delivering…")).toBeInTheDocument();
-    expect(screen.queryByText("Next turn")).not.toBeInTheDocument();
+    const label = screen.getByText("Next turn");
+    expect(label.className).not.toMatch(/amber/);
+    expect(label).toHaveAttribute("title", "Sent next, after this reply");
+    // No visible sub-line: the note is screen-reader text only.
+    expect(screen.getByText("Sent next, after this reply")).toHaveClass("sr-only");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(container.querySelector(".lucide-triangle-alert")).toBeNull();
+    expect(container.querySelector("[class*='amber']")).toBeNull();
   });
+
+  it("keeps a real delivery issue in amber with its warning icon", () => {
+    const issue = "Voice note could not be transcribed.";
+    mocks.queuedMessages = [
+      message("failed-row", "a voice note", {
+        state: "failed",
+        editable: false,
+        deliveryIssue: issue,
+        waitNote: "Sent next, after this reply",
+      }),
+    ];
+    const { container } = render(<QueuedMessagesPanel />);
+
+    expect(screen.getByRole("status")).toHaveTextContent(issue);
+    expect(screen.getByRole("status").className).toMatch(/amber/);
+    expect(screen.queryByText("Sent next, after this reply")).not.toBeInTheDocument();
+    expect(container.querySelector(".lucide-triangle-alert")).not.toBeNull();
+  });
+});
+
+describe("describeSteerRejection", () => {
+  it.each(["no_active_run", "not_streaming", "compacting", "operator_waiting", "queue_cap", "origin_mismatch", "unknown"])(
+    "gives the one neutral wait note for %s",
+    (reason) => {
+      expect(describeSteerRejection(reason)).toBe("Sent next, after this reply");
+    },
+  );
 });

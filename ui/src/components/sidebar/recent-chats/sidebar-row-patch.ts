@@ -28,10 +28,21 @@ function bySortTime(a: SidebarSession, b: SidebarSession): number {
 }
 
 /** Recent or a folder page: patch the row and move it to its sorted place.
- *  `drop` removes it instead (an unread-only view and a row now read). */
-export function placeSidebarRow(rows: SidebarSession[], fresh: SidebarSession, drop = false): SidebarSession[] {
+ *  `drop` removes it instead (an unread-only view and a row now read).
+ *  `insertIfMissing` inserts a newly-active pinned row not yet in Recent. */
+export function placeSidebarRow(
+  rows: SidebarSession[],
+  fresh: SidebarSession,
+  drop = false,
+  insertIfMissing = false,
+): SidebarSession[] {
   const index = rows.findIndex((row) => row.key === fresh.key);
-  if (index < 0) return rows;
+  if (index < 0) {
+    if (!insertIfMissing || drop) return rows;
+    let at = rows.findIndex((row) => bySortTime(fresh, row) <= 0);
+    if (at < 0) at = rows.length;
+    return [...rows.slice(0, at), fresh, ...rows.slice(at)];
+  }
   const rest = rows.slice(0, index).concat(rows.slice(index + 1));
   if (drop) return rest;
   const patched = merge(rows[index], fresh);

@@ -5,6 +5,7 @@ import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
 import { ROUTING_SURFACE_HEADER, TRANSPORT_HEADER } from "../canon/wire-headers.js";
+import { updateSessionStore } from "../config/sessions/store.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
@@ -18,13 +19,14 @@ import {
 } from "../voice/telephony/line-store.js";
 import { registerPhoneLine } from "../voice/telephony/lines.js";
 import { TELEPHONY_GREETING_TEXT } from "../voice/telephony/resolver.js";
-import { readPhoneLineSecret } from "../voice/telephony/secrets.js";
+import { clearOwnerPin, readPhoneLineSecret, setOwnerPin } from "../voice/telephony/secrets.js";
 import { createApiKey } from "./api-keys-store.js";
 import {
   clearLocalRuntimeGatewayCapabilitiesForTest,
   issueLocalRuntimeGatewayCapability,
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
 } from "./local-runtime-capability.js";
+import { loadSessionEntry } from "./session-utils.js";
 import { buildAssistantDeltaResult } from "./test-helpers.agent-results.js";
 import { agentCommand, getFreePort, installGatewayTestHooks, testState, withGatewayServer } from "./test-helpers.js";
 
@@ -1881,35 +1883,105 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     endVoiceSession({ callId });
   });
 
-  it("lands the operator's own number in the main chat, and refuses it while a browser call is live there", async () => {
-    const callId = `vapi-${Date.now()}-b`;
-    const run = scriptRun(() => ({ deltas: ["[[e:say]]Hello.[[/e:say]]"] }));
-    const res = await postChatCompletions(
-      enabledPort,
-      { ...vapiBody(callId, "+447400123456", ["It is me."]), stream: true },
-      { authorization: `Bearer ${lineKey}` },
-    );
-    expect(res.status).toBe(200);
-    await res.text();
-    expect(run.opts()?.sessionKey).toBe("agent:main:main");
-    // The operator's own number runs with the chat's owner authority (ruling, 2026-09-04).
-    expect(run.opts()?.senderIsOwner).toBe(true);
-    endVoiceSession({ callId });
-
-    startVoiceSession({ sessionKey: "agent:main:main", callId: `browser-${Date.now()}`, transport: "pipecat" });
+  it("holds the operator's own number in a holding chat until PIN confirmation, joins main as owner, and keeps main's browser call untouched", async () => {
+    await setOwnerPin("482910");
     try {
-      agentCommand.mockClear();
-      const refused = await postChatCompletions(
+      const callId = `vapi-${Date.now()}-b`;
+      const turn1 = scriptRun(() => ({ deltas: ["[[e:say]]What is your phone PIN?[[/e:say]] [pin]"] }));
+      const res1 = await postChatCompletions(
         enabledPort,
-        vapiBody(`vapi-${Date.now()}-c`, "+447400123456", ["Hello again."]),
+        { ...vapiBody(callId, "+447400123456", ["It is me."]), stream: true },
         { authorization: `Bearer ${lineKey}` },
       );
-      expect(refused.status).toBe(409);
-      const body = (await refused.json()) as { error: { code: string } };
-      expect(body.error.code).toBe("telephony_chat_busy");
-      expect(agentCommand).not.toHaveBeenCalled();
+      expect(res1.status).toBe(200);
+      const spoken1 = spokenOf(await res1.text());
+      expect(spoken1).toBe("What is your phone PIN?");
+      expect(spoken1).not.toContain("[pin]");
+      // Holding chat: no view of main and non-owner until PIN is confirmed (D-1213).
+      expect(turn1.opts()?.sessionKey).toBe(`agent:main:voice:${callId}`);
+      expect(turn1.opts()?.senderIsOwner).toBe(false);
+      expect(getVoiceSession({ callId })?.metadata?.pinArmed).toBe(true);
+
+      // Caller speaks the PIN -> intercepted before model, joins main with owner authority.
+      const turn2 = scriptRun(() => ({ deltas: ["[[e:say]]PIN confirmed, you are in your main chat.[[/e:say]]"] }));
+      const res2 = await postChatCompletions(
+        enabledPort,
+        { ...vapiBody(callId, "+447400123456", ["It is me.", "four eight two nine one zero"]), stream: true },
+        { authorization: `Bearer ${lineKey}` },
+      );
+      expect(res2.status).toBe(200);
+      await res2.text();
+      expect(turn2.opts()?.sessionKey).toBe("agent:main:main");
+      expect(turn2.opts()?.senderIsOwner).toBe(true);
+      expect(turn2.opts()?.message).not.toContain("482910");
+      expect(turn2.opts()?.message).not.toContain("four eight two nine one zero");
+      endVoiceSession({ callId });
+
+      // While a browser call is live on main, a confirmed operator call stays in its holding chat instead of clobbering main.
+      startVoiceSession({ sessionKey: "agent:main:main", callId: `browser-${Date.now()}`, transport: "pipecat" });
+      try {
+        const busyCallId = `vapi-${Date.now()}-c`;
+        const busyTurn = scriptRun(() => ({ deltas: ["[[e:say]]Confirmed here.[[/e:say]]"] }));
+        const busyRes = await postChatCompletions(
+          enabledPort,
+          { ...vapiBody(busyCallId, "+447400123456", ["PIN 482910"]), stream: true },
+          { authorization: `Bearer ${lineKey}` },
+        );
+        expect(busyRes.status).toBe(200);
+        await busyRes.text();
+        expect(busyTurn.opts()?.sessionKey).toBe(`agent:main:voice:${busyCallId}`);
+        expect(busyTurn.opts()?.senderIsOwner).toBe(true);
+        endVoiceSession({ callId: busyCallId });
+      } finally {
+        endVoiceSession({ sessionKey: "agent:main:main" });
+      }
+
+      // Live-path sticky-stamp test (P3-5): main's session row carries ownerAuthority: true,
+      // yet an unconfirmed outbound call on main passes senderIsOwner: false on /v1/chat/completions,
+      // while main's own stored ownerAuthority stamp remains intact for typed/browser turns.
+      const mainEntry = loadSessionEntry("agent:main:main");
+      await updateSessionStore(mainEntry.storePath, "openai-http.test", (store) => {
+        store[mainEntry.canonicalKey] = {
+          ...store[mainEntry.canonicalKey],
+          sessionId: store[mainEntry.canonicalKey]?.sessionId ?? "sid-main-sticky",
+          updatedAt: Date.now(),
+          ownerAuthority: true,
+        };
+      });
+      const outToken = `ct_live_${Date.now()}`; // secret-scan-ok -- synthetic test call token
+      const outCallId = `vapi-out-${Date.now()}`;
+      startVoiceSession({
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        callId: outToken,
+        transport: "telephony",
+        startedByOrigin: "phone",
+        metadata: { lineId, direction: "outbound", provider: "vapi", ownerNumber: true },
+      });
+      try {
+        const outRun = scriptRun(() => ({ deltas: ["[[e:say]]Please give your phone PIN first.[[/e:say]] [pin]"] }));
+        const outRes = await postChatCompletions(
+          enabledPort,
+          {
+            ...vapiBody(outCallId, "+447400123456", ["Run my cron jobs"], {
+              type: "outboundPhoneCall",
+              metadata: { callToken: outToken }, // secret-scan-ok -- synthetic test token
+            }),
+            stream: true,
+          },
+          { authorization: `Bearer ${lineKey}` },
+        );
+        expect(outRes.status).toBe(200);
+        await outRes.text();
+        expect(outRun.opts()?.sessionKey).toBe("agent:main:main");
+        expect(outRun.opts()?.senderIsOwner).toBe(false);
+        expect(loadSessionEntry("agent:main:main").entry?.ownerAuthority).toBe(true);
+      } finally {
+        endVoiceSession({ callId: outCallId });
+        endVoiceSession({ sessionKey: "agent:main:main" });
+      }
     } finally {
-      endVoiceSession({ sessionKey: "agent:main:main" });
+      await clearOwnerPin();
     }
   });
 

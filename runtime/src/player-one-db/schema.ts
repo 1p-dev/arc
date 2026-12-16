@@ -311,7 +311,26 @@ const SESSION_OPERATOR_LAST_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION + 1;
  * chained after `session_operator_last`, never a literal.
  */
 const MACHINES_SEAT_LIMIT_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_SEAT_LIMIT_SCHEMA_VERSION;
+/**
+ * Server-held composer queue (T-1214 / D-1214): adds
+ * `session_composer_queue_state` (`session_key`, `paused`, `pause_reason`,
+ * `revision`, `updated_at`) and composer columns on `session_input_queue`
+ * (`composer_item`, `item_kind`, `order_key`, `steer_mode`, `display_text`,
+ * `attachments_json`, `patch_json`, `unset_fields_json`, `steer_reject_reason`,
+ * `delivery_issue`) in `ensureComposerQueueSchema`. Additive table and columns
+ * only; the version moves so `1p.db` is copied before the migration on first
+ * boot (D-687ad6f74548). Chained after `machines.seat_limit`, never a literal.
+ */
+const COMPOSER_QUEUE_SCHEMA_VERSION = MACHINES_SEAT_LIMIT_SCHEMA_VERSION + 1;
+/**
+ * Optional account-pool binding and model allowlist on scoped API keys:
+ * nullable `pool_id TEXT` and `allowed_models_json TEXT` columns on `api_keys`,
+ * plus a partial index on `pool_id` for per-pool bound-key counts. Additive
+ * columns only; unset/NULL preserves existing key behavior. Chained after
+ * `composer_queue`, never a literal.
+ */
+const API_KEY_POOL_AND_MODELS_SCHEMA_VERSION = COMPOSER_QUEUE_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -342,6 +361,64 @@ function foldSourceConfig(value: string): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+function ensureComposerQueueSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_composer_queue_state (
+      session_key TEXT PRIMARY KEY,
+      paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
+      pause_reason TEXT CHECK (pause_reason IS NULL OR pause_reason IN ('user', 'error')),
+      revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+      updated_at INTEGER NOT NULL
+    );
+  `);
+  const columns = db.prepare("PRAGMA table_info(session_input_queue)").all() as Array<{ name: string }>;
+  const has = (name: string) => columns.some((column) => column.name === name);
+  if (!has("composer_item")) {
+    db.exec(
+      "ALTER TABLE session_input_queue ADD COLUMN composer_item INTEGER NOT NULL DEFAULT 0 CHECK (composer_item IN (0, 1))",
+    );
+  }
+  if (!has("item_kind")) {
+    db.exec(
+      "ALTER TABLE session_input_queue ADD COLUMN item_kind TEXT NOT NULL DEFAULT 'message' CHECK (item_kind IN ('message', 'session-settings'))",
+    );
+  }
+  if (!has("order_key")) {
+    db.exec("ALTER TABLE session_input_queue ADD COLUMN order_key INTEGER");
+  }
+  if (!has("steer_mode")) {
+    db.exec("ALTER TABLE session_input_queue ADD COLUMN steer_mode TEXT");
+  }
+  if (!has("display_text")) {
+    db.exec("ALTER TABLE session_input_queue ADD COLUMN display_text TEXT");
+  }
+  if (!has("attachments_json")) {
+    db.exec(
+      "ALTER TABLE session_input_queue ADD COLUMN attachments_json TEXT CHECK (attachments_json IS NULL OR json_valid(attachments_json))",
+    );
+  }
+  if (!has("patch_json")) {
+    db.exec(
+      "ALTER TABLE session_input_queue ADD COLUMN patch_json TEXT CHECK (patch_json IS NULL OR json_valid(patch_json))",
+    );
+  }
+  if (!has("unset_fields_json")) {
+    db.exec(
+      "ALTER TABLE session_input_queue ADD COLUMN unset_fields_json TEXT CHECK (unset_fields_json IS NULL OR json_valid(unset_fields_json))",
+    );
+  }
+  if (!has("steer_reject_reason")) {
+    db.exec("ALTER TABLE session_input_queue ADD COLUMN steer_reject_reason TEXT");
+  }
+  if (!has("delivery_issue")) {
+    db.exec("ALTER TABLE session_input_queue ADD COLUMN delivery_issue TEXT");
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_session_input_queue_composer
+      ON session_input_queue(session_key, composer_item, order_key, delivery_id);
+  `);
 }
 
 function ensureFoldSourceIdentityColumns(db: DatabaseSync): void {
@@ -655,6 +732,21 @@ function ensureApiKeyContactColumn(db: DatabaseSync): void {
     // null for every key that is not a harness key (planning/player-one-mcp/README.md).
     db.exec("ALTER TABLE api_keys ADD COLUMN contact_id TEXT");
   }
+}
+
+function ensureApiKeyPoolAndModelsColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(api_keys)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "pool_id")) {
+    // Optional account pool id this model key bills exclusively (null = unset, default behavior).
+    db.exec("ALTER TABLE api_keys ADD COLUMN pool_id TEXT");
+  }
+  if (!columns.some((column) => column.name === "allowed_models_json")) {
+    // Optional JSON array of canonical `provider/model` ids this model key may call (null = unrestricted).
+    db.exec(
+      "ALTER TABLE api_keys ADD COLUMN allowed_models_json TEXT CHECK (allowed_models_json IS NULL OR json_valid(allowed_models_json))",
+    );
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS idx_api_keys_pool_id ON api_keys(pool_id) WHERE pool_id IS NOT NULL");
 }
 
 /**
@@ -1454,6 +1546,8 @@ function ensureEngramBaselineMaintenanceColumns(db: DatabaseSync): void {
   );
   ensureColumn("baseline_code", "TEXT");
   ensureColumn("baseline_reason", "TEXT");
+  ensureColumn("held_back_notes_json", "TEXT");
+  ensureColumn("sleep_disabled_by_fault", "INTEGER NOT NULL DEFAULT 0 CHECK (sleep_disabled_by_fault IN (0, 1))");
 }
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
@@ -1875,6 +1969,8 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       ),
       baseline_code TEXT,
       baseline_reason TEXT,
+      held_back_notes_json TEXT,
+      sleep_disabled_by_fault INTEGER NOT NULL DEFAULT 0 CHECK (sleep_disabled_by_fault IN (0, 1)),
       migrated_at       TEXT NOT NULL,
       updated_at        TEXT NOT NULL
     );
@@ -2325,6 +2421,16 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       last_error TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
+      composer_item INTEGER NOT NULL DEFAULT 0 CHECK (composer_item IN (0, 1)),
+      item_kind TEXT NOT NULL DEFAULT 'message' CHECK (item_kind IN ('message', 'session-settings')),
+      order_key INTEGER,
+      steer_mode TEXT,
+      display_text TEXT,
+      attachments_json TEXT CHECK (attachments_json IS NULL OR json_valid(attachments_json)),
+      patch_json TEXT CHECK (patch_json IS NULL OR json_valid(patch_json)),
+      unset_fields_json TEXT CHECK (unset_fields_json IS NULL OR json_valid(unset_fields_json)),
+      steer_reject_reason TEXT,
+      delivery_issue TEXT,
       UNIQUE (session_key, idempotency_key)
     );
 
@@ -2333,6 +2439,14 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_input_queue_session_order
       ON session_input_queue(session_key, created_at, delivery_id);
+
+    CREATE TABLE IF NOT EXISTS session_composer_queue_state (
+      session_key TEXT PRIMARY KEY,
+      paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
+      pause_reason TEXT CHECK (pause_reason IS NULL OR pause_reason IN ('user', 'error')),
+      revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+      updated_at INTEGER NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS session_input_receipts (
       session_key TEXT NOT NULL,
@@ -2842,6 +2956,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
     ON instance_transfer_sets(peer_id, purpose_kind, purpose_ref, ref) WHERE ref IS NOT NULL`);
   ensureApiKeyStorePreviewColumn(db);
   ensureApiKeyContactColumn(db);
+  ensureApiKeyPoolAndModelsColumns(db);
   ensureA2aPairingRequesterColumns(db);
   ensureA2aPairingCodeSaltColumn(db);
   ensureA2aPublicationProjectColumn(db);
@@ -2879,6 +2994,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureCompactionReportColumns(db);
   ensureSessionIndexMetadataColumns(db);
   ensureSessionOperatorLastSchema(db);
+  ensureComposerQueueSchema(db);
   rebuildChatFolderAssignments(db);
   ensureFoldSourceIdentityColumns(db);
   ensureFoldSourceAvailabilityColumns(db);

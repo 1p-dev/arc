@@ -35,6 +35,8 @@ export type AccountPool = {
   placement?: AccountPoolPlacement;
   readyCount?: number;
   accountCount: number;
+  /** Number of live non-seat model API keys currently bound to this pool. */
+  apiKeyCount?: number;
   /**
    * Who pays for this pool, in the runtime's own words (`describePoolPayer`): the one line the agent's `assign_pool`
    * card shows too, so the operator's dialog and the agent's card read the same. Absent from an older runtime.
@@ -47,6 +49,8 @@ export type AccountPoolsListResult = {
   defaultPoolId: string;
   /** Each agent's own default pool, by agent id (`agent_pools`); an agent with none is not in the map. */
   agentPools: Record<string, string>;
+  /** Eligible accounts currently in no pool (e.g. newly synced router accounts on multi-pool installs). */
+  unpooledProfileIds: string[];
   supported: boolean;
 };
 
@@ -146,6 +150,10 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
   const readyCount = typeof raw.readyCount === "number" && Number.isFinite(raw.readyCount) ? raw.readyCount : undefined;
   const accountCount =
     typeof raw.accountCount === "number" && Number.isFinite(raw.accountCount) ? raw.accountCount : accountOrder.length;
+  const apiKeyCount =
+    typeof raw.apiKeyCount === "number" && Number.isFinite(raw.apiKeyCount)
+      ? Math.max(0, Math.floor(raw.apiKeyCount))
+      : undefined;
   const payerSummary = typeof raw.payerSummary === "string" && raw.payerSummary.trim() ? raw.payerSummary.trim() : undefined;
   return {
     id,
@@ -157,6 +165,7 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     ...(placement ? { placement } : {}),
     ...(readyCount !== undefined ? { readyCount } : {}),
     accountCount,
+    ...(apiKeyCount !== undefined ? { apiKeyCount } : {}),
     ...(payerSummary ? { payerSummary } : {}),
   };
 }
@@ -167,6 +176,21 @@ export function parseAgentPools(raw: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [agentId, poolId] of Object.entries(raw)) {
     if (typeof poolId === "string" && poolId.trim()) out[agentId] = poolId.trim();
+  }
+  return out;
+}
+
+/** `unpooledProfileIds` from `pools.list`: deduplicated non-empty profile ids. */
+export function parseUnpooledProfileIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
   }
   return out;
 }
@@ -184,13 +208,27 @@ export async function listAccountPools(gw: PoolsGateway): Promise<AccountPoolsLi
     if (!res?.ok) {
       const msg = (res?.error as { message?: string } | undefined)?.message;
       if (!res || isUnsupportedRpc(msg)) {
-        return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
+        return {
+          pools: [createFallbackDefaultPool()],
+          defaultPoolId: DEFAULT_POOL_ID,
+          agentPools: {},
+          unpooledProfileIds: [],
+          supported: false,
+        };
       }
       throw new Error(msg ?? "pools.list failed");
     }
-    const payload = res.payload as { pools?: unknown; defaultPoolId?: unknown; agentPools?: unknown } | undefined;
+    const payload = res.payload as
+      | { pools?: unknown; defaultPoolId?: unknown; agentPools?: unknown; unpooledProfileIds?: unknown }
+      | undefined;
     if (!payload || !Array.isArray(payload.pools)) {
-      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
+      return {
+        pools: [createFallbackDefaultPool()],
+        defaultPoolId: DEFAULT_POOL_ID,
+        agentPools: {},
+        unpooledProfileIds: [],
+        supported: false,
+      };
     }
     const pools = payload.pools
       .map((entry) => parseAccountPool(entry))
@@ -204,11 +242,23 @@ export async function listAccountPools(gw: PoolsGateway): Promise<AccountPoolsLi
     }
     // Keep Default Pool first so selector tabs always lead with it.
     pools.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
-    return { pools, defaultPoolId, agentPools: parseAgentPools(payload.agentPools), supported: true };
+    return {
+      pools,
+      defaultPoolId,
+      agentPools: parseAgentPools(payload.agentPools),
+      unpooledProfileIds: parseUnpooledProfileIds(payload.unpooledProfileIds),
+      supported: true,
+    };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (isUnsupportedRpc(msg)) {
-      return { pools: [createFallbackDefaultPool()], defaultPoolId: DEFAULT_POOL_ID, agentPools: {}, supported: false };
+      return {
+        pools: [createFallbackDefaultPool()],
+        defaultPoolId: DEFAULT_POOL_ID,
+        agentPools: {},
+        unpooledProfileIds: [],
+        supported: false,
+      };
     }
     throw err;
   }
@@ -405,6 +455,8 @@ export type UseAccountPoolsState = {
   defaultPoolId: string;
   /** Each agent's own default pool, by agent id. */
   agentPools: Record<string, string>;
+  /** Eligible accounts currently in no pool. */
+  unpooledProfileIds: string[];
   supported: boolean;
   loading: boolean;
   error: string | null;
@@ -419,6 +471,7 @@ export function useAccountPools(): UseAccountPoolsState {
   const [pools, setPools] = useState<AccountPool[]>(() => [createFallbackDefaultPool()]);
   const [defaultPoolId, setDefaultPoolId] = useState<string>(DEFAULT_POOL_ID);
   const [agentPools, setAgentPools] = useState<Record<string, string>>({});
+  const [unpooledProfileIds, setUnpooledProfileIds] = useState<string[]>([]);
   const [supported, setSupported] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -433,6 +486,7 @@ export function useAccountPools(): UseAccountPoolsState {
       setPools(result.pools);
       setDefaultPoolId(result.defaultPoolId);
       setAgentPools(result.agentPools);
+      setUnpooledProfileIds(result.unpooledProfileIds);
       setSupported(result.supported);
       setError(null);
       return result;
@@ -459,5 +513,5 @@ export function useAccountPools(): UseAccountPoolsState {
     };
   }, [connected, gw, reload]);
 
-  return { pools, defaultPoolId, agentPools, supported, loading, error, reload, setPools };
+  return { pools, defaultPoolId, agentPools, unpooledProfileIds, supported, loading, error, reload, setPools };
 }

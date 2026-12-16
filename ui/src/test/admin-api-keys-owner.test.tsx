@@ -22,11 +22,26 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
 }));
 
-vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({
+vi.mock("@/hooks/use-mobile", () => ({
+  useIsMobile: () => false,
+}));
+
+vi.mock("@/gateway/hooks", () => {
+  const client = {
     request: vi.fn(async (method: string, params: Record<string, unknown>) => {
       state.calls.push({ method, params });
       if (method === "apikeys.list") return { ok: true, payload: { keys: state.keys } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            pools: [{ id: "default", name: "Default Pool", isDefault: true, accountOrder: [], accountCount: 1, readyCount: 1 }],
+            defaultPoolId: "default",
+            agentPools: {},
+          },
+        };
+      }
+      if (method === "models.list") return { ok: true, payload: { models: [] } };
       if (method === "apikeys.create") {
         const scopes = Array.isArray(params.scopes) ? params.scopes : ["completions"];
         const created = record({ id: "ak_created", name: String(params.name ?? "key"), scopes });
@@ -44,9 +59,12 @@ vi.mock("@/gateway/hooks", () => ({
       return { ok: true, payload: {} };
     }),
     on: () => () => undefined,
-  }),
-  useGatewayStatus: () => ({ status: "connected" }),
-}));
+  };
+  return {
+    useGateway: () => client,
+    useGatewayStatus: () => ({ status: "connected" }),
+  };
+});
 
 vi.mock("@/gateway/jobsApi", () => ({
   useApiKeyUsage: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),
@@ -123,7 +141,7 @@ describe("Admin > API keys: plain API key owner switch (T-1208)", () => {
     });
   });
 
-  it("toggles Owner on and off from a live completions key's settings and updates the row label", async () => {
+  it("saves Owner on and off with Save changes from a live completions key's settings and updates the row label", async () => {
     state.keys = [record({ id: "ak_live", name: "My script", scopes: ["completions"] })];
     render(
       <MemoryRouter>
@@ -135,26 +153,36 @@ describe("Admin > API keys: plain API key owner switch (T-1208)", () => {
     expect(within(row).getByText("Calls models")).toBeTruthy();
 
     fireEvent.click(within(row).getByRole("button", { name: "Settings for My script" }));
-    const dialog = await screen.findByRole("dialog");
+    let dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(COMPLETIONS_OWNER_WARNING)).toBeTruthy();
 
-    const ownerSwitch = within(dialog).getByRole("switch", { name: /^owner$/i });
+    let ownerSwitch = within(dialog).getByRole("switch", { name: /^owner$/i });
     expect(ownerSwitch.getAttribute("aria-checked")).toBe("false");
 
-    // Turn on -> immediate RPC call, no extra confirm.
+    // Turning Owner on does not send until Save changes is pressed.
     fireEvent.click(ownerSwitch);
+    expect(ownerSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(state.calls.filter((c) => c.method === "apikeys.setOwner")).toHaveLength(0);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /^save changes$/i }));
     await waitFor(() =>
       expect(state.calls).toContainEqual({ method: "apikeys.setOwner", params: { id: "ak_live", owner: true } }),
     );
-    await waitFor(() => expect(ownerSwitch.getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(row).getByText("Calls models, Owner")).toBeTruthy();
 
-    // Turn off -> immediate RPC call.
+    // Re-open settings and turn Owner off with Save changes.
+    fireEvent.click(within(row).getByRole("button", { name: "Settings for My script" }));
+    dialog = await screen.findByRole("dialog");
+    ownerSwitch = within(dialog).getByRole("switch", { name: /^owner$/i });
+    expect(ownerSwitch.getAttribute("aria-checked")).toBe("true");
+
     fireEvent.click(ownerSwitch);
+    fireEvent.click(within(dialog).getByRole("button", { name: /^save changes$/i }));
     await waitFor(() =>
       expect(state.calls).toContainEqual({ method: "apikeys.setOwner", params: { id: "ak_live", owner: false } }),
     );
-    await waitFor(() => expect(ownerSwitch.getAttribute("aria-checked")).toBe("false"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(row).getByText("Calls models")).toBeTruthy();
   });
 

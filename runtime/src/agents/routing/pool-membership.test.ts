@@ -169,14 +169,53 @@ describe("placing new accounts after the seed", () => {
     expect(order("g1")).toEqual([]);
   });
 
-  it("never gives the target to a router copy: a sync has no pool context", () => {
-    writeAccountAddTarget("g1", NOW);
+  it("honours a router-scoped Add target (cliproxy) for router copies without letting them steal direct targets (T-1215)", () => {
+    // Direct upstream target (`anthropic`) must never be consumed by a router copy.
+    writeAccountAddTarget("g1", NOW, "anthropic");
     reconcilePoolMembership({
-      candidates: [{ id: "anthropic:a" }, { id: "anthropic:via:cliproxy:a9", routerCopy: true }, { id: "openai:mine" }],
+      candidates: [
+        { id: "anthropic:a", provider: "anthropic" },
+        { id: "anthropic:via:cliproxy:a9", provider: "anthropic", routerCopy: true, routerAdapter: "cliproxy" },
+        { id: "openai-codex:via:cliproxy:a2", provider: "openai-codex", routerCopy: true, routerAdapter: "cliproxy" },
+        { id: "openai:mine", provider: "openai" },
+      ],
       now: NOW + 1,
     });
-    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "anthropic:via:cliproxy:a9"]);
-    expect(order("g1")).toEqual(["openai:mine"]);
+    expect(order("g1")).toEqual([]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "openai:mine"]);
+    expect(readAccountAddTarget(NOW + 2)?.providerId).toBe("anthropic");
+
+    // Router-scoped target (`cliproxy`) places matching newly synced router copies into G1 and consumes the target.
+    writeAccountAddTarget("g1", NOW + 10, "cliproxy", { excludeIds: ["openai-codex:via:cliproxy:a2"] });
+    reconcilePoolMembership({
+      candidates: [
+        { id: "anthropic:a", provider: "anthropic" },
+        { id: "openai:mine", provider: "openai" },
+        { id: "anthropic:via:cliproxy:a9", provider: "anthropic", routerCopy: true, routerAdapter: "cliproxy" },
+        { id: "openai-codex:via:cliproxy:a2", provider: "openai-codex", routerCopy: true, routerAdapter: "cliproxy" },
+      ],
+      now: NOW + 11,
+    });
+    expect(order("g1")).toEqual(["anthropic:via:cliproxy:a9"]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "openai:mine"]);
+    // Excluded pre-existing router copy stays unrouted (neither Default nor G1).
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).not.toContain("openai-codex:via:cliproxy:a2");
+    expect(order("g1")).not.toContain("openai-codex:via:cliproxy:a2");
+    expect(readAccountAddTarget(NOW + 12)).toBeUndefined();
+  });
+
+  it("keeps a pre-existing unrouted router copy excluded from a later router Add target via excludeIds (T-1215)", () => {
+    writeAccountAddTarget("g1", NOW, "cliproxy", { excludeIds: ["anthropic:via:cliproxy:a7"] });
+    reconcilePoolMembership({
+      candidates: [
+        { id: "anthropic:a", provider: "anthropic" },
+        { id: "anthropic:via:cliproxy:a7", provider: "anthropic", routerCopy: true, routerAdapter: "cliproxy" },
+        { id: "anthropic:via:cliproxy:a8", provider: "anthropic", routerCopy: true, routerAdapter: "cliproxy" },
+      ],
+      now: NOW + 1,
+    });
+    expect(order("g1")).toEqual(["anthropic:via:cliproxy:a8"]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a"]);
   });
 
   it("clears the target when its pool is deleted", () => {
@@ -327,7 +366,10 @@ describe("T-1208: add target matches every provider card whose id differs from i
   for (const [cardId, storedProvider] of CARD_TO_STORED) {
     it(`lands a ${storedProvider} account in G1 when started from card "${cardId}"`, () => {
       expect(normalizeAddTargetProviderId(cardId)).toBe(storedProvider);
-      const written = writeAccountAddTarget("g1", NOW, cardId);
+      // Pre-existing unrouted router copy is excluded from the new Add target (as `pools.setAddTarget` does) and
+      // stays unrouted on this multi-pool install; the newly connected account takes G1.
+      const preExistingRouterCopy = `${storedProvider}:via:cliproxy:a1`;
+      const written = writeAccountAddTarget("g1", NOW, cardId, { excludeIds: [preExistingRouterCopy] });
       expect(written?.providerId).toBe(storedProvider);
 
       const otherProvider = storedProvider === "openai" ? "xai" : "openai";
@@ -335,7 +377,7 @@ describe("T-1208: add target matches every provider card whose id differs from i
         candidates: [
           { id: "seed:existing", provider: "seed" },
           { id: `${otherProvider}:unrelated`, provider: otherProvider },
-          { id: `${storedProvider}:via:cliproxy:a1`, provider: storedProvider, routerCopy: true },
+          { id: preExistingRouterCopy, provider: storedProvider, routerCopy: true },
           { id: `${storedProvider}:plan-trial`, provider: storedProvider, platformOwned: true },
           { id: `${storedProvider}:new`, provider: storedProvider },
         ],
@@ -346,9 +388,9 @@ describe("T-1208: add target matches every provider card whose id differs from i
       expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual([
         "seed:existing",
         `${otherProvider}:unrelated`,
-        `${storedProvider}:via:cliproxy:a1`,
         `${storedProvider}:plan-trial`,
       ]);
+      expect(order(DEFAULT_ACCOUNT_POOL_ID)).not.toContain(preExistingRouterCopy);
       expect(readAccountAddTarget(NOW + 2)).toBeUndefined();
     });
   }

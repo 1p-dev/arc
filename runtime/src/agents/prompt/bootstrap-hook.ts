@@ -13,6 +13,7 @@ import {
 } from "../prompt-config/config.js";
 import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
+import { isUnconfirmedPinHoldingSession } from "./operator-section.js";
 
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.
@@ -47,6 +48,9 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
       // the only instruction file they ever see. Shared predicate so the two
       // call sites cannot disagree -- see instruction-files.ts.
       const jailed = isAgentJailed(ctx.agentId);
+      const omitMemoryFile = isUnconfirmedPinHoldingSession(
+        typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined,
+      );
       const rendersHierarchy = rendersInstructionHierarchy({
         agentId: ctx.agentId,
         sandboxed: jailed,
@@ -59,6 +63,9 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
           return false;
         }
         const name = typeof f.name === "string" ? f.name : "";
+        if (omitMemoryFile && /^memory\.md$/i.test(name)) {
+          return false;
+        }
         // The prompt builder renders AGENTS.md alongside ALL-AGENTS.md and
         // PROJECT-AGENTS.md so the three keep their locked order. Leaving it
         // here would inject it a second time under the native renderer.
@@ -99,6 +106,9 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
 
       for (const customPath of customPaths) {
         if (jailed && isSelfOnboardingPlaybook(nodePath.basename(customPath))) {
+          continue;
+        }
+        if (omitMemoryFile && /^memory\.md$/i.test(nodePath.basename(customPath))) {
           continue;
         }
         try {

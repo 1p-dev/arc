@@ -78,7 +78,10 @@ export type HarnessEndpointDeps = {
   ownSignInAccount?: (params: {
     harness: string;
     machine: string;
+    /** The sign-in's own home on that computer; none for the account's own home. */
+    home?: string;
     now: number;
+    pinnedModel?: string;
   }) => Promise<OwnSignInAccountFacts | undefined>;
   now?: () => number;
 };
@@ -115,6 +118,8 @@ type RouteHarnessSessionParams = {
   routingProfile?: string;
   /** The paired computer a harness agent's row names, where its session runs; none for this installation. */
   machine?: string;
+  /** Its own sign-in's home on that computer (`signInHome`); none for the account's own home. */
+  signInHome?: string;
 };
 
 /** Why a session does not go through the endpoint, and what to do about it, in words for the person. */
@@ -188,7 +193,13 @@ async function routeOwnSignInSession(params: RouteHarnessSessionParams): Promise
     const now = (deps.now ?? Date.now)();
     let facts: OwnSignInAccountFacts | undefined;
     try {
-      facts = await deps.ownSignInAccount({ harness: params.agent, machine: params.machine.trim(), now });
+      facts = await deps.ownSignInAccount({
+        harness: params.agent,
+        machine: params.machine.trim(),
+        ...(params.signInHome ? { home: params.signInHome } : {}),
+        now,
+        ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
+      });
     } catch (error) {
       // An account that cannot be read now refuses nothing: the computer is still the deciding setting.
       log.warn(

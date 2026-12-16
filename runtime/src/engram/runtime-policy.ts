@@ -159,7 +159,8 @@ export function isAdmittedEngramNativeToolTurn(params: {
     isEngramAgentId(params.agentId) &&
     params.lane?.trim() === "engram" &&
     (params.inputType === "engram-session-context" ||
-      (params.inputType === "system-notice" && params.inputDataKind === "engram-health-check")) &&
+      (params.inputType === "system-notice" &&
+        (params.inputDataKind === "engram-health-check" || params.inputDataKind === "engram-completion-nudge"))) &&
     params.admission !== undefined
   );
 }

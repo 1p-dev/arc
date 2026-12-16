@@ -27,8 +27,8 @@ const ACTIVE_BY_TILE_STATE: Record<HeaderTileState["kind"], boolean> = {
   tokens: true,
   balance: true,
   "no-limits": true,
-  // A sign-in whose provider shares no reading (Google Antigravity) is in use and available unless it is paused.
-  unshared: true,
+  // A paired-computer sign-in whose CLI has not reported quota yet (e.g. agy < 1.5.30) is still usable unless paused.
+  "not-reported": true,
   paused: false,
   waiting: false,
   idle: false,

@@ -11,7 +11,7 @@ import {
   loadFlowConfig,
   setStep,
   smokeOverrideTarget,
-} from "../../flowdown/runtime/js/helpers.mjs";
+} from "../../runtime/assets/flowdown/runtime/js/helpers.mjs";
 
 describe("loadFlowConfig", () => {
   let tmpDir: string;

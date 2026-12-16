@@ -1354,4 +1354,43 @@ describe("strict Anthropic endpoint: ProviderMessagesForward security invariants
       expect(sentBody(calls[0])).toBe(raw);
     }
   });
+
+  it("refuses upstream redirects on direct fetches so credentials stay on the configured origin", async () => {
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.init.redirect).toBe("error");
+  });
+
+  it("returns 502 when an upstream fetch rejects on a redirect", async () => {
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      if (init.redirect === "error") {
+        return Promise.reject(new TypeError("redirect mode is set to error"));
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        text: () => Promise.resolve(MESSAGE_REPLY),
+        body: (async function* () {
+          yield new TextEncoder().encode(MESSAGE_REPLY);
+        })(),
+      } as unknown as Response);
+    });
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.statusCode).toBe(502);
+  });
 });

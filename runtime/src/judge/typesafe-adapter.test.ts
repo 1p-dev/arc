@@ -170,12 +170,30 @@ describe("the envelope wire, read one way whoever serves it", () => {
     await expect(call(answering(402, { detail: { message: "Payment required" } }))).rejects.toMatchObject({
       kind: "account",
       status: 402,
+      billing: true,
       message: "TypeSafe: Payment required",
     });
     await expect(call(answering(404, { detail: { message: "Model not found" } }))).rejects.toMatchObject({
       kind: "bad_response",
       status: 404,
     });
+  });
+
+  it("classifies out-of-credits messages as billing account failures even on 400, 403 or 429", async () => {
+    const outOfCredits = {
+      detail: {
+        error_type: "insufficient_credits",
+        message:
+          "Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+      },
+    };
+    for (const status of [400, 402, 403, 429]) {
+      await expect(call(answering(status, outOfCredits)), `HTTP ${status}`).rejects.toMatchObject({
+        kind: "account",
+        status,
+        billing: true,
+      });
+    }
   });
 
   it("reads a refusal as the caller's to change, naming the question", async () => {

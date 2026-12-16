@@ -98,7 +98,9 @@ export async function servedFromHarnessList(params: {
     }
     throw new ProtocolRequestError(
       503,
-      `No account in this harness's list can serve ${resolved.model.provider} models now. Add one on Admin, Harnesses.`,
+      pool.caller
+        ? `No account in this harness's list can serve ${resolved.model.provider} models now. Add one on Admin, Harnesses.`
+        : `No account in this API key's bound pool can serve ${resolved.model.provider} models now.`,
     );
   }
   const targetProvider = normalizeProviderId(account.provider ?? resolved.model.provider);
@@ -123,7 +125,9 @@ export async function servedFromHarnessList(params: {
   } catch {
     throw new ProtocolRequestError(
       503,
-      `The ${targetProvider} account this harness's list chose was refused by the provider. Connect it again on Admin, Accounts.`,
+      pool.caller
+        ? `The ${targetProvider} account this harness's list chose was refused by the provider. Connect it again on Admin, Accounts.`
+        : `The ${targetProvider} account in this API key's bound pool was refused by the provider. Connect it again on Admin, Accounts.`,
     );
   }
   params.onPool?.(pool);

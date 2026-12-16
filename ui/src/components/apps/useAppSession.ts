@@ -4,6 +4,11 @@ import { appAddress, isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
 import { createAppOpener, pageOpenCheck, type AppOpenAsk } from "./app-open";
 import { mintAppSession, type AppSession, type UiRequest } from "./app-session";
+import {
+  createAppVoiceCaptureGate,
+  type AppVoiceCaptureAsk,
+} from "./app-voice-capture";
+import type { AppContext, AppVoiceCaptureResult } from "./app-frame-protocol";
 import { getApp, type ArcAppView } from "./apps-registry-api";
 import { useAppContext } from "./useAppContext";
 
@@ -35,12 +40,18 @@ export type AppSessionOptions = {
   appProjectId?: string | null;
   /** The chat the host opens the app beside or for (a tab's chat, a window's host chat, a page's `?chat=`), if any. */
   chat?: string | null;
+  /** Opened in a pretend project (D-1127): never enters All projects or opens across projects. */
+  pretend?: boolean;
+  /** Opened bare / from Dashboard: inherit `allProjects` from the shell even when `chat` is supplied for arc tabs. */
+  allowAllProjects?: boolean;
   /** Opens what the app asked for, once the page's own connection has allowed it. */
   onOpen: (ask: AppOpenAsk) => void;
   /** The app says what it shows now (`app-view.ts`). */
   onView?: (query: string) => void;
   /** The app asks for a window of its own: only a place that can give one passes this. */
   onPopout?: () => void;
+  /** Host-delegated voice capture: runs on Arc's own origin when the app asks via its MessagePort. */
+  onVoiceCapture?: (ask: AppVoiceCaptureAsk, context: AppContext) => Promise<AppVoiceCaptureResult | null>;
   /**
    * Whether the app's own frame has the page's focus (`AppView` holds the iframe): an open the app asks for is taken
    * only then, so a press elsewhere in Arc never opens what a hidden or idle app asks (5d06abdb's review of #404).
@@ -66,10 +77,18 @@ export type AppSessionOptions = {
 export function useAppSession(options: AppSessionOptions): { state: AppSessionState; reopen: () => void; reconnecting: boolean } {
   const { name, place, projectId } = options;
   const appProjectId = options.appProjectId ?? null;
+  const pretend = options.pretend === true;
+  const allowAllProjects = options.allowAllProjects === true;
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   // A project's own app stays in its own project when the person switches (A-1126-04); Arc's own follow the switch.
-  const context = useAppContext({ projectId, chat: options.chat ?? null, pinned: appProjectId !== null });
+  const context = useAppContext({
+    projectId,
+    chat: options.chat ?? null,
+    pinned: appProjectId !== null,
+    pretend,
+    allowAllProjects,
+  });
   const [everConnected, setEverConnected] = useState(status === "connected");
   if (status === "connected" && !everConnected) setEverConnected(true);
   const [attempt, setAttempt] = useState(0);
@@ -101,12 +120,24 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         const mintRef = address.source === "project" ? address : ({ source: "arc", name, projectId } as const);
         const session = await mintAppSession(uiRequest, mintRef);
         if (cancelled) return;
-        const openCheck = pageOpenCheck(uiRequest, () => latest.current.context.projectId);
+        const openCheck = pageOpenCheck(uiRequest, () => latest.current.context.projectId, {
+          // Cross-project opens only for Arc's own unpinned app while the host says `allProjects`, never pretend.
+          allowAllProjects: () => appProjectId === null && !pretend && latest.current.context.allProjects === true,
+        });
         const open = createAppOpener({
           check: openCheck,
           inFrame: () => latest.current.options.frameHasFocus?.() === true,
           open: (ask) => {
             if (!cancelled) latest.current.options.onOpen(ask);
+          },
+        });
+        const voiceCapture = createAppVoiceCaptureGate({
+          inFrame: () => latest.current.options.frameHasFocus?.() === true,
+          capture: async (ask) => {
+            if (cancelled) return null;
+            const handler = latest.current.options.onVoiceCapture;
+            if (!handler) throw new Error("Voice capture is not available in this host.");
+            return handler(ask, latest.current.context);
           },
         });
         host = createAppConnectionHost({
@@ -133,6 +164,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
             onPopout: () => {
               if (!cancelled) latest.current.options.onPopout?.();
             },
+            onVoiceCapture: voiceCapture,
           },
         });
         setState({ status: "ready", app, session, host });
@@ -144,7 +176,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
       cancelled = true;
       host?.dispose();
     };
-  }, [attempt, everConnected, gateway, name, place, projectId, appProjectId]);
+  }, [attempt, everConnected, gateway, name, place, projectId, appProjectId, pretend]);
 
   const host = state.status === "ready" ? state.host : null;
   useEffect(() => {

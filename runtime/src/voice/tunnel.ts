@@ -436,6 +436,7 @@ export class VoiceTunnelClient {
         turnEndSilenceMs: _peerTurnEnd,
         // Who started the call is the gateway door's to record (`voice.session.start`), never the peer's.
         startedByOrigin: _peerStartedBy,
+        startedByOperatorId: _peerStartedByOperatorId,
         ...peerBody
       } = body ?? {};
       const session = startVoiceSession({
