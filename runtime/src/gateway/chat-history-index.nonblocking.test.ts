@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
@@ -264,10 +265,9 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
 
     expect(extendRun.result.lineage).toBe(initialLineage);
     expect(extendRun.result.totalCount).toBe(messageCount + 1);
-    expect(prefixBytesAfter - prefixBytesBefore).toBe(fileSize);
+    expect(prefixBytesAfter - prefixBytesBefore).toBeLessThanOrEqual(64 * 1024);
     expect(extendRun.maxSliceCpuMs).toBeLessThan(MAX_SLICE_CPU_MS);
     expect(extendRun.maxSliceEluMs).toBeLessThan(MAX_SLICE_ELU_BACKSTOP_MS);
-    expect(extendRun.ticks).toBeGreaterThan(0);
 
     // 4. Rebuilding over an existing 50,001-row index (chunked DELETE + INSERT)
     //    yields across delete and insert batches and stays under the CPU slice cap.
@@ -322,6 +322,14 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     const initialLineage = initial.lineage;
     expect(initialLineage).toBeTruthy();
     expect(initial.totalCount).toBe(messageCount);
+
+    // Downgrade the persisted header to a legacy 64-hex SHA-256 prefixDigest so
+    // this test exercises the yielding full-prefix proof and mid-proof catch-up
+    // path, then verifies the header upgrades to sample-v1 on commit.
+    const legacyDigest = createHash("sha256").update(nodeFs.readFileSync(transcriptPath)).digest("hex");
+    getPlayerOneDb()
+      .prepare(`UPDATE chat_history_index SET prefixDigest = ? WHERE sessionId = ?`)
+      .run(legacyDigest, sessionId);
 
     // Simulate a gateway restart: clear in-memory hash states while keeping
     // persisted SQLite rows and lineage.
@@ -389,6 +397,10 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     expect(prefixBytesAfter - prefixBytesBefore).toBe(initialFileSize);
     expect(extendRun.maxSliceCpuMs).toBeLessThan(MAX_SLICE_CPU_MS);
     expect(extendRun.maxSliceEluMs).toBeLessThan(MAX_SLICE_ELU_BACKSTOP_MS);
+    const upgradedHeader = getPlayerOneDb()
+      .prepare(`SELECT prefixDigest FROM chat_history_index WHERE sessionId = ?`)
+      .get(sessionId) as { prefixDigest: string };
+    expect(upgradedHeader.prefixDigest).toMatch(/^sample-v1:[0-9a-f]{64}:[0-9a-f]{64}$/u);
   }, 60_000);
 
   it("catches up cleanly when an active chat appends while buildFullAsync is yielding", async () => {

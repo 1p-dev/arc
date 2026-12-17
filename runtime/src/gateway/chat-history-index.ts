@@ -15,10 +15,14 @@
  *    mtime/ctime/birthtime, device, and inode. Page reads validate the same
  *    descriptor and path identity before and after reading.
  *  - Growth preserves lineage only after either a trusted runtime certificate
- *    chain extends an exact cached SHA-256 state while its suffix bytes are
- *    verified, or the fallback hashes every byte of the complete old prefix.
- *    Shrink, rewrite, replacement, incomplete-line growth, or any ambiguous
- *    snapshot rotates lineage through a full rebuild.
+ *    chain extends an exact cached prefix state while its suffix bytes are
+ *    verified, or the cold fallback verifies the persisted `sample-v1` bounded
+ *    prefix fingerprint (file identity `dev`/`ino`/`birthtimeNs`, trailing `\n`
+ *    at the indexed boundary, head 4 KiB and boundary-tail 4 KiB SHA-256, and
+ *    stored `tailChecksum` SHA-1 of the last indexed line). Legacy 64-hex
+ *    full-file SHA-256 rows verify once with the full prefix scan and upgrade
+ *    to `sample-v1` on commit. Shrink, rewrite, replacement, incomplete-line
+ *    growth, or any ambiguous snapshot rotates lineage through a full rebuild.
  *  - Missing / stale / corrupt / schema-bumped index → rebuild on next access.
  *
  * What counts as a seq item is decided by the shared classifier in
@@ -29,7 +33,7 @@
  * resolvable when the UI hands them back. Fixture tests pin this equivalence.
  */
 
-import { createHash, randomUUID, type Hash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, fstatSync, readSync, statSync } from "node:fs";
 import { stat as statAsync, type FileHandle } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
@@ -106,9 +110,13 @@ const SCHEMA_VERSION = 7;
 const USAGE_LEDGER_VERSION = 1;
 const SNAPSHOT_RETRIES = 3;
 const DIGEST_ALGORITHM = "sha256";
+const PREFIX_SAMPLE_BYTES = 4096;
+const PREFIX_DIGEST_SAMPLE_V1_PREFIX = "sample-v1:";
+const SAMPLE_V1_PREFIX_DIGEST_RE = /^sample-v1:([0-9a-f]{64}):([0-9a-f]{64})$/u;
+const LEGACY_SHA256_HEX_RE = /^[0-9a-f]{64}$/u;
 const MAX_CERTIFICATES_PER_PATH = 256;
 const MAX_MUTATION_PATHS = 128;
-const MAX_HASH_STATES = 64;
+const MAX_HASH_STATES = 512;
 const MAX_HISTORY_PAGE_LIMIT = 1000;
 const MAX_TRUNCATION_RANGES_PER_PATH = 16;
 const MAX_LOCATOR_ALIAS_DEPTH = 16;
@@ -240,11 +248,83 @@ interface TranscriptMutationRing {
   certificates: SessionTranscriptAppendCertificate[];
 }
 
+type ParsedSampleV1PrefixDigest = {
+  headSha256: string;
+  tailSha256: string;
+};
+
+function parseSampleV1PrefixDigest(digest: string | null): ParsedSampleV1PrefixDigest | null {
+  if (!digest) {
+    return null;
+  }
+  const match = SAMPLE_V1_PREFIX_DIGEST_RE.exec(digest);
+  if (!match) {
+    return null;
+  }
+  return { headSha256: match[1], tailSha256: match[2] };
+}
+
+function formatSampleV1PrefixDigest(head: Buffer, tail: Buffer): string {
+  const headSha256 = createHash(DIGEST_ALGORITHM).update(head).digest("hex");
+  const tailSha256 = head === tail ? headSha256 : createHash(DIGEST_ALGORITHM).update(tail).digest("hex");
+  return `${PREFIX_DIGEST_SAMPLE_V1_PREFIX}${headSha256}:${tailSha256}`;
+}
+
+/**
+ * Tracks the head 4 KiB and boundary-tail 4 KiB byte windows of a transcript
+ * prefix in O(1) memory (at most 8 KiB) so `buildFull` and `appendExtend`
+ * compute `sample-v1:<head4kSha256>:<tail4kSha256>` without extra reads.
+ */
+class SampleWindowTracker {
+  private head: Buffer;
+  private tail: Buffer;
+
+  private constructor(head: Buffer, tail: Buffer) {
+    this.head = head;
+    this.tail = tail;
+  }
+
+  static empty(): SampleWindowTracker {
+    return new SampleWindowTracker(Buffer.alloc(0), Buffer.alloc(0));
+  }
+
+  static fromBoundarySamples(head: Buffer, tail: Buffer): SampleWindowTracker {
+    return new SampleWindowTracker(Buffer.from(head), Buffer.from(tail));
+  }
+
+  copy(): SampleWindowTracker {
+    return new SampleWindowTracker(Buffer.from(this.head), Buffer.from(this.tail));
+  }
+
+  update(slice: Buffer): void {
+    if (slice.length === 0) {
+      return;
+    }
+    if (this.head.length < PREFIX_SAMPLE_BYTES) {
+      const need = Math.min(PREFIX_SAMPLE_BYTES - this.head.length, slice.length);
+      const piece = slice.subarray(0, need);
+      this.head = this.head.length === 0 ? Buffer.from(piece) : Buffer.concat([this.head, piece]);
+    }
+    if (slice.length >= PREFIX_SAMPLE_BYTES) {
+      this.tail = Buffer.from(slice.subarray(slice.length - PREFIX_SAMPLE_BYTES));
+    } else if (this.tail.length + slice.length <= PREFIX_SAMPLE_BYTES) {
+      this.tail = this.tail.length === 0 ? Buffer.from(slice) : Buffer.concat([this.tail, slice]);
+    } else {
+      const keepFromTail = PREFIX_SAMPLE_BYTES - slice.length;
+      this.tail = Buffer.concat([this.tail.subarray(this.tail.length - keepFromTail), slice]);
+    }
+  }
+
+  digest(): string {
+    return formatSampleV1PrefixDigest(this.head, this.tail);
+  }
+}
+
 interface CachedHashState {
   key: string;
   sessionId: string;
   path: string;
-  state: Hash;
+  state: SampleWindowTracker;
 }
 
 interface MessageOffsetRuntimeCache {
@@ -1341,7 +1421,10 @@ function hashStateKey(header: IndexHeader): string | null {
   ]);
 }
 
-function rememberHashState(header: IndexHeader, hash: Hash): void {
+function rememberHashState(header: IndexHeader, tracker: SampleWindowTracker): void {
+  if (parseSampleV1PrefixDigest(header.prefixDigest) === null) {
+    return;
+  }
   const key = hashStateKey(header);
   if (key === null) {
     return;
@@ -1358,7 +1441,7 @@ function rememberHashState(header: IndexHeader, hash: Hash): void {
     key,
     sessionId: header.sessionId,
     path: transcriptPath,
-    state: hash.copy(),
+    state: tracker.copy(),
   });
   while (state.hashStates.size > MAX_HASH_STATES) {
     const oldestKey = state.hashStates.keys().next().value;
@@ -1369,7 +1452,7 @@ function rememberHashState(header: IndexHeader, hash: Hash): void {
   }
 }
 
-function cachedHashState(header: IndexHeader): Hash | null {
+function cachedHashState(header: IndexHeader): SampleWindowTracker | null {
   const key = hashStateKey(header);
   if (key === null) {
     return null;
@@ -1379,14 +1462,14 @@ function cachedHashState(header: IndexHeader): Hash | null {
   if (!entry) {
     return null;
   }
-  const hash = entry.state.copy();
-  if (hash.copy().digest("hex") !== header.prefixDigest) {
+  const tracker = entry.state.copy();
+  if (tracker.digest() !== header.prefixDigest) {
     state.hashStates.delete(key);
     return null;
   }
   state.hashStates.delete(key);
   state.hashStates.set(key, entry);
-  return hash;
+  return tracker;
 }
 
 function certifiedAppendChain(
@@ -1436,9 +1519,14 @@ function certifiedAppendChain(
   return null;
 }
 
-function tryCertifiedGrowthHash(header: IndexHeader, fd: number, snapshot: FileSnapshot, chunk: Buffer): Hash | null {
-  const cumulativeHash = cachedHashState(header);
-  if (!cumulativeHash) {
+function tryCertifiedGrowthHash(
+  header: IndexHeader,
+  fd: number,
+  snapshot: FileSnapshot,
+  chunk: Buffer,
+): SampleWindowTracker | null {
+  const cumulativeState = cachedHashState(header);
+  if (!cumulativeState) {
     return null;
   }
   const chain = certifiedAppendChain(header, snapshot);
@@ -1454,7 +1542,7 @@ function tryCertifiedGrowthHash(header: IndexHeader, fd: number, snapshot: FileS
       readExact(fd, chunk, 0, length, position);
       const slice = chunk.subarray(0, length);
       appendHash.update(slice);
-      cumulativeHash.update(slice);
+      cumulativeState.update(slice);
       position += length;
     }
     if (appendHash.digest("hex") !== certificate.appendSha256) {
@@ -1463,7 +1551,7 @@ function tryCertifiedGrowthHash(header: IndexHeader, fd: number, snapshot: FileS
     }
   }
 
-  return cumulativeHash;
+  return cumulativeState;
 }
 
 function assertStableSnapshot(fd: number, transcriptPath: string, expected: FileSnapshot): void {
@@ -1555,9 +1643,9 @@ async function tryCertifiedGrowthHashAsync(
   handle: FileHandle,
   snapshot: FileSnapshot,
   chunk: Buffer,
-): Promise<Hash | null> {
-  const cumulativeHash = cachedHashState(header);
-  if (!cumulativeHash) {
+): Promise<SampleWindowTracker | null> {
+  const cumulativeState = cachedHashState(header);
+  if (!cumulativeState) {
     return null;
   }
   const chain = certifiedAppendChain(header, snapshot);
@@ -1575,7 +1663,7 @@ async function tryCertifiedGrowthHashAsync(
       const workStart = performance.now();
       const slice = chunk.subarray(0, length);
       appendHash.update(slice);
-      cumulativeHash.update(slice);
+      cumulativeState.update(slice);
       position += length;
       syncAccumMs += performance.now() - workStart;
       if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
@@ -1596,7 +1684,193 @@ async function tryCertifiedGrowthHashAsync(
     recordLoopHolder("chat-history-index:append-extend:certified-slice", Math.round(syncAccumMs));
   }
 
-  return cumulativeHash;
+  return cumulativeState;
+}
+
+function getLastIndexedLineRange(sessionId: string, itemCount: number): { byteStart: number; byteLen: number } | null {
+  const row = getPlayerOneDb()
+    .prepare(`SELECT byteStart, byteLen FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`)
+    .get(sessionId, itemCount) as { byteStart?: unknown; byteLen?: unknown } | undefined;
+  if (!row || typeof row.byteStart !== "number" || typeof row.byteLen !== "number") {
+    return null;
+  }
+  if (
+    !Number.isSafeInteger(row.byteStart) ||
+    !Number.isSafeInteger(row.byteLen) ||
+    row.byteStart < 0 ||
+    row.byteLen < 0
+  ) {
+    return null;
+  }
+  return { byteStart: row.byteStart, byteLen: row.byteLen };
+}
+
+function verifySampleV1PrefixSync(
+  header: IndexHeader,
+  fd: number,
+  snapshot: FileSnapshot,
+  expected: ParsedSampleV1PrefixDigest,
+): SampleWindowTracker | null {
+  if (
+    header.fileDev !== snapshot.dev ||
+    header.fileIno !== snapshot.ino ||
+    header.birthtimeNs !== snapshot.birthtimeNs
+  ) {
+    return null;
+  }
+
+  const sampleBytes = Math.min(PREFIX_SAMPLE_BYTES, header.fileSize);
+  let head: Buffer;
+  let tail: Buffer;
+  if (sampleBytes === 0) {
+    head = Buffer.alloc(0);
+    tail = head;
+  } else {
+    head = Buffer.allocUnsafe(sampleBytes);
+    readExact(fd, head, 0, sampleBytes, 0);
+    runtimeCache().fallbackPrefixBytesHashed += sampleBytes;
+    if (sampleBytes === header.fileSize) {
+      tail = head;
+    } else {
+      tail = Buffer.allocUnsafe(sampleBytes);
+      readExact(fd, tail, 0, sampleBytes, header.fileSize - sampleBytes);
+      runtimeCache().fallbackPrefixBytesHashed += sampleBytes;
+    }
+    if (tail[tail.length - 1] !== NL) {
+      return null;
+    }
+  }
+
+  const headSha256 = createHash(DIGEST_ALGORITHM).update(head).digest("hex");
+  if (headSha256 !== expected.headSha256) {
+    return null;
+  }
+  const tailSha256 = tail === head ? headSha256 : createHash(DIGEST_ALGORITHM).update(tail).digest("hex");
+  if (tailSha256 !== expected.tailSha256) {
+    return null;
+  }
+
+  if (header.itemCount === 0) {
+    if (header.tailChecksum !== null) {
+      return null;
+    }
+  } else {
+    if (header.tailChecksum === null) {
+      return null;
+    }
+    const lastRange = getLastIndexedLineRange(header.sessionId, header.itemCount);
+    if (!lastRange || lastRange.byteStart + lastRange.byteLen > header.fileSize) {
+      return null;
+    }
+    const tailStart = header.fileSize - sampleBytes;
+    let lastLineBytes: Buffer;
+    if (lastRange.byteLen === 0) {
+      lastLineBytes = Buffer.alloc(0);
+    } else if (lastRange.byteStart >= tailStart) {
+      const localStart = lastRange.byteStart - tailStart;
+      lastLineBytes = tail.subarray(localStart, localStart + lastRange.byteLen);
+    } else {
+      lastLineBytes = Buffer.allocUnsafe(lastRange.byteLen);
+      readExact(fd, lastLineBytes, 0, lastRange.byteLen, lastRange.byteStart);
+      runtimeCache().fallbackPrefixBytesHashed += lastRange.byteLen;
+    }
+    if (createHash("sha1").update(lastLineBytes).digest("hex") !== header.tailChecksum) {
+      return null;
+    }
+  }
+
+  return SampleWindowTracker.fromBoundarySamples(head, tail);
+}
+
+async function verifySampleV1PrefixAsync(
+  header: IndexHeader,
+  handle: FileHandle,
+  snapshot: FileSnapshot,
+  expected: ParsedSampleV1PrefixDigest,
+): Promise<SampleWindowTracker | null> {
+  if (
+    header.fileDev !== snapshot.dev ||
+    header.fileIno !== snapshot.ino ||
+    header.birthtimeNs !== snapshot.birthtimeNs
+  ) {
+    return null;
+  }
+
+  const sampleBytes = Math.min(PREFIX_SAMPLE_BYTES, header.fileSize);
+  let head: Buffer;
+  let tail: Buffer;
+  if (sampleBytes === 0) {
+    head = Buffer.alloc(0);
+    tail = head;
+  } else {
+    head = Buffer.allocUnsafe(sampleBytes);
+    await readExactAsync(handle, head, 0, sampleBytes, 0);
+    runtimeCache().fallbackPrefixBytesHashed += sampleBytes;
+    if (sampleBytes === header.fileSize) {
+      tail = head;
+    } else {
+      tail = Buffer.allocUnsafe(sampleBytes);
+      await readExactAsync(handle, tail, 0, sampleBytes, header.fileSize - sampleBytes);
+      runtimeCache().fallbackPrefixBytesHashed += sampleBytes;
+    }
+    if (tail[tail.length - 1] !== NL) {
+      return null;
+    }
+  }
+
+  const hashStart = performance.now();
+  const headSha256 = createHash(DIGEST_ALGORITHM).update(head).digest("hex");
+  if (headSha256 !== expected.headSha256) {
+    recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(performance.now() - hashStart));
+    return null;
+  }
+  const tailSha256 = tail === head ? headSha256 : createHash(DIGEST_ALGORITHM).update(tail).digest("hex");
+  if (tailSha256 !== expected.tailSha256) {
+    recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(performance.now() - hashStart));
+    return null;
+  }
+  let syncAccumMs = performance.now() - hashStart;
+
+  if (header.itemCount === 0) {
+    if (header.tailChecksum !== null) {
+      recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
+      return null;
+    }
+  } else {
+    if (header.tailChecksum === null) {
+      recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
+      return null;
+    }
+    const dbStart = performance.now();
+    const lastRange = getLastIndexedLineRange(header.sessionId, header.itemCount);
+    syncAccumMs += performance.now() - dbStart;
+    if (!lastRange || lastRange.byteStart + lastRange.byteLen > header.fileSize) {
+      recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
+      return null;
+    }
+    const tailStart = header.fileSize - sampleBytes;
+    let lastLineBytes: Buffer;
+    if (lastRange.byteLen === 0) {
+      lastLineBytes = Buffer.alloc(0);
+    } else if (lastRange.byteStart >= tailStart) {
+      const localStart = lastRange.byteStart - tailStart;
+      lastLineBytes = tail.subarray(localStart, localStart + lastRange.byteLen);
+    } else {
+      lastLineBytes = Buffer.allocUnsafe(lastRange.byteLen);
+      await readExactAsync(handle, lastLineBytes, 0, lastRange.byteLen, lastRange.byteStart);
+      runtimeCache().fallbackPrefixBytesHashed += lastRange.byteLen;
+    }
+    const checksumStart = performance.now();
+    const checksumMatches = createHash("sha1").update(lastLineBytes).digest("hex") === header.tailChecksum;
+    syncAccumMs += performance.now() - checksumStart;
+    if (!checksumMatches) {
+      recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
+      return null;
+    }
+  }
+
+  recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
+  return SampleWindowTracker.fromBoundarySamples(head, tail);
 }
 
 async function withStableFileAsync<T>(
@@ -2152,7 +2426,7 @@ function buildFull(
     let playerOneSessionVersion: number | null = authoritativePlayerOneSessionVersion ?? null;
     let sessionHeaderInspected = authoritativePlayerOneSessionVersion !== undefined;
     const usageState = emptyUsageLedgerState();
-    const prefixHash = createHash(DIGEST_ALGORITHM);
+    const prefixSample = SampleWindowTracker.empty();
 
     const header = inTransaction(() => {
       db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
@@ -2215,7 +2489,7 @@ function buildFull(
         const length = Math.min(REBUILD_CHUNK_BYTES, snapshot.size - filePos);
         readExact(fd, chunk, 0, length, filePos);
         const slice = chunk.subarray(0, length);
-        prefixHash.update(slice);
+        prefixSample.update(slice);
         const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
         const bufStart = carry.length ? carryStart : filePos;
 
@@ -2241,7 +2515,7 @@ function buildFull(
         schemaVersion: SCHEMA_VERSION,
         lineage,
         ...snapshotFields(snapshot),
-        prefixDigest: prefixHash.copy().digest("hex"),
+        prefixDigest: prefixSample.digest(),
         tailChecksum,
         itemCount,
         playerOneSessionVersion,
@@ -2255,7 +2529,7 @@ function buildFull(
       return next;
     });
 
-    rememberHashState(header, prefixHash);
+    rememberHashState(header, prefixSample);
     repairSessionReportsAfterRebuildBestEffort(sessionId, transcriptPath, sessionKey);
     markLocatorReadyBestEffort(resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined, header.itemCount);
     return header;
@@ -2345,7 +2619,7 @@ async function buildFullAsync(
     let playerOneSessionVersion: number | null = authoritativePlayerOneSessionVersion ?? null;
     let sessionHeaderInspected = authoritativePlayerOneSessionVersion !== undefined;
     const usageState = emptyUsageLedgerState();
-    const prefixHash = createHash(DIGEST_ALGORITHM);
+    const prefixSample = SampleWindowTracker.empty();
 
     const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
     let carry: Buffer = Buffer.alloc(0);
@@ -2428,7 +2702,7 @@ async function buildFullAsync(
         await readExactAsync(handle, chunk, 0, length, filePos);
         const workStart = performance.now();
         const slice = chunk.subarray(0, length);
-        prefixHash.update(slice);
+        prefixSample.update(slice);
         const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
         const bufStart = carry.length ? carryStart : filePos;
 
@@ -2514,7 +2788,7 @@ async function buildFullAsync(
         schemaVersion: SCHEMA_VERSION,
         lineage,
         ...snapshotFields(currentSnapshot),
-        prefixDigest: prefixHash.copy().digest("hex"),
+        prefixDigest: prefixSample.digest(),
         tailChecksum,
         itemCount,
         playerOneSessionVersion,
@@ -2529,7 +2803,7 @@ async function buildFullAsync(
     });
     recordLoopHolder("chat-history-index:build-full-slice", Date.now() - finalTxStart);
 
-    rememberHashState(header, prefixHash);
+    rememberHashState(header, prefixSample);
     repairSessionReportsAfterRebuildBestEffort(sessionId, transcriptPath, sessionKey);
     markLocatorReadyBestEffort(resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined, header.itemCount);
     return { value: header, snapshot: currentSnapshot };
@@ -2551,10 +2825,11 @@ function appendExtend(
   }
 
   // The normal writer path presents a strict snapshot/range/hash certificate
-  // chain. When the exact old Hash state is still in the bounded LRU, verify
+  // chain. When the exact old prefix state is still in the bounded LRU, verify
   // only those appended ranges and extend a copy of that state. Any cache miss,
   // stream gap, restart, invalidation, or certificate mismatch falls back to
-  // the complete persisted SHA-256 prefix proof below.
+  // the bounded `sample-v1` prefix check (or legacy full SHA-256 once on older
+  // 64-hex rows, upgrading them to `sample-v1` on commit).
   const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
   if (header.fileSize > 0) {
     const lastPrefixByte = Buffer.alloc(1);
@@ -2569,24 +2844,38 @@ function appendExtend(
     return null;
   }
 
-  let prefixHash = tryCertifiedGrowthHash(header, fd, snapshot, chunk);
-  const suffixAlreadyHashed = prefixHash !== null;
-  if (!prefixHash) {
+  let prefixSample = tryCertifiedGrowthHash(header, fd, snapshot, chunk);
+  const suffixAlreadyHashed = prefixSample !== null;
+  if (!prefixSample) {
     const prefixStart = Date.now();
     try {
-      prefixHash = createHash(DIGEST_ALGORITHM);
-      let position = 0;
-      while (position < header.fileSize) {
-        const length = Math.min(REBUILD_CHUNK_BYTES, header.fileSize - position);
-        readExact(fd, chunk, 0, length, position);
-        prefixHash.update(chunk.subarray(0, length));
-        runtimeCache().fallbackPrefixBytesHashed += length;
-        position += length;
-      }
-      if (prefixHash.copy().digest("hex") !== header.prefixDigest) {
+      const parsedSample = parseSampleV1PrefixDigest(header.prefixDigest);
+      if (parsedSample) {
+        prefixSample = verifySampleV1PrefixSync(header, fd, snapshot, parsedSample);
+        if (!prefixSample) {
+          return null;
+        }
+        rememberHashState(header, prefixSample);
+      } else if (LEGACY_SHA256_HEX_RE.test(header.prefixDigest)) {
+        const legacyPrefixHash = createHash(DIGEST_ALGORITHM);
+        const legacySample = SampleWindowTracker.empty();
+        let position = 0;
+        while (position < header.fileSize) {
+          const length = Math.min(REBUILD_CHUNK_BYTES, header.fileSize - position);
+          readExact(fd, chunk, 0, length, position);
+          const slice = chunk.subarray(0, length);
+          legacyPrefixHash.update(slice);
+          legacySample.update(slice);
+          runtimeCache().fallbackPrefixBytesHashed += length;
+          position += length;
+        }
+        if (legacyPrefixHash.digest("hex") !== header.prefixDigest) {
+          return null;
+        }
+        prefixSample = legacySample;
+      } else {
         return null;
       }
-      rememberHashState(header, prefixHash);
     } finally {
       recordLoopHolder("chat-history-index:append-extend:prefix-hash", Date.now() - prefixStart);
     }
@@ -2665,7 +2954,7 @@ function appendExtend(
         readExact(fd, chunk, 0, length, filePos);
         const slice = chunk.subarray(0, length);
         if (!suffixAlreadyHashed) {
-          prefixHash.update(slice);
+          prefixSample.update(slice);
         }
         const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
         const bufStart = carry.length ? carryStart : filePos;
@@ -2689,7 +2978,7 @@ function appendExtend(
       next = {
         ...header,
         ...snapshotFields(snapshot),
-        prefixDigest: prefixHash.copy().digest("hex"),
+        prefixDigest: prefixSample.digest(),
         tailChecksum,
         itemCount,
         playerOneSessionVersion,
@@ -2708,7 +2997,7 @@ function appendExtend(
   if (next === null) {
     throw new Error("Append index transaction did not produce a header");
   }
-  rememberHashState(next, prefixHash);
+  rememberHashState(next, prefixSample);
   if (suffixAlreadyHashed) {
     runtimeCache().certifiedAppendHits += 1;
   }
@@ -2746,34 +3035,48 @@ async function appendExtendAsync(
     return null;
   }
 
-  let prefixHash = await tryCertifiedGrowthHashAsync(header, handle, initialSnapshot, chunk);
-  const suffixAlreadyHashed = prefixHash !== null;
+  let prefixSample = await tryCertifiedGrowthHashAsync(header, handle, initialSnapshot, chunk);
+  const suffixAlreadyHashed = prefixSample !== null;
   const hashedThroughOffset = suffixAlreadyHashed ? initialSnapshot.size : header.fileSize;
-  if (!prefixHash) {
-    prefixHash = createHash(DIGEST_ALGORITHM);
-    let position = 0;
-    let syncAccumMs = 0;
-    while (position < header.fileSize) {
-      const length = Math.min(REBUILD_CHUNK_BYTES, header.fileSize - position);
-      await readExactAsync(handle, chunk, 0, length, position);
-      const workStart = performance.now();
-      prefixHash.update(chunk.subarray(0, length));
-      runtimeCache().fallbackPrefixBytesHashed += length;
-      position += length;
-      syncAccumMs += performance.now() - workStart;
-      if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
-        recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
-        await yieldToEventLoop();
-        syncAccumMs = 0;
+  if (!prefixSample) {
+    const parsedSample = parseSampleV1PrefixDigest(header.prefixDigest);
+    if (parsedSample) {
+      prefixSample = await verifySampleV1PrefixAsync(header, handle, initialSnapshot, parsedSample);
+      if (!prefixSample) {
+        return null;
       }
-    }
-    if (syncAccumMs > 0) {
-      recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
-    }
-    if (prefixHash.copy().digest("hex") !== header.prefixDigest) {
+      rememberHashState(header, prefixSample);
+    } else if (LEGACY_SHA256_HEX_RE.test(header.prefixDigest)) {
+      const legacyPrefixHash = createHash(DIGEST_ALGORITHM);
+      const legacySample = SampleWindowTracker.empty();
+      let position = 0;
+      let syncAccumMs = 0;
+      while (position < header.fileSize) {
+        const length = Math.min(REBUILD_CHUNK_BYTES, header.fileSize - position);
+        await readExactAsync(handle, chunk, 0, length, position);
+        const workStart = performance.now();
+        const slice = chunk.subarray(0, length);
+        legacyPrefixHash.update(slice);
+        legacySample.update(slice);
+        runtimeCache().fallbackPrefixBytesHashed += length;
+        position += length;
+        syncAccumMs += performance.now() - workStart;
+        if (syncAccumMs >= ASYNC_INDEX_SLICE_BUDGET_MS) {
+          recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
+          await yieldToEventLoop();
+          syncAccumMs = 0;
+        }
+      }
+      if (syncAccumMs > 0) {
+        recordLoopHolder("chat-history-index:append-extend:prefix-hash-slice", Math.round(syncAccumMs));
+      }
+      if (legacyPrefixHash.digest("hex") !== header.prefixDigest) {
+        return null;
+      }
+      prefixSample = legacySample;
+    } else {
       return null;
     }
-    rememberHashState(header, prefixHash);
   }
 
   const db = getPlayerOneDb();
@@ -2917,7 +3220,7 @@ async function appendExtendAsync(
         const slice = chunk.subarray(0, length);
         if (filePos + length > hashedThroughOffset) {
           const unhashedStart = Math.max(0, hashedThroughOffset - filePos);
-          prefixHash.update(slice.subarray(unhashedStart));
+          prefixSample.update(slice.subarray(unhashedStart));
         }
         const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
         const bufStart = carry.length ? carryStart : filePos;
@@ -3006,7 +3309,7 @@ async function appendExtendAsync(
       const updated: IndexHeader = {
         ...header,
         ...snapshotFields(currentSnapshot),
-        prefixDigest: prefixHash.copy().digest("hex"),
+        prefixDigest: prefixSample.digest(),
         tailChecksum,
         itemCount,
         playerOneSessionVersion,
@@ -3021,7 +3324,7 @@ async function appendExtendAsync(
     });
     recordLoopHolder("chat-history-index:append-extend-slice", Date.now() - finalTxStart);
 
-    rememberHashState(next, prefixHash);
+    rememberHashState(next, prefixSample);
     if (suffixAlreadyHashed && growthPasses === 0) {
       runtimeCache().certifiedAppendHits += 1;
     }

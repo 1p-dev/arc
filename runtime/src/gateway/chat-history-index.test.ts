@@ -16,6 +16,7 @@ import {
   NOTHING_BELOW_MAX_BYTES,
   NOTHING_BELOW_MAX_ROWS,
   readHistoryPage,
+  readHistoryPageAsync,
   recordSessionTranscriptMutation,
 } from "./chat-history-index.js";
 import { CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES } from "./chat-history-policy.js";
@@ -1200,7 +1201,7 @@ describe("gateway chat history locator windows", () => {
     expect(headers[0].rev).toEqual(expect.any(String));
     // The revision must be the real one, not the degraded form the caller would
     // otherwise have computed for itself: that ends in an empty field.
-    expect(headers[0].rev.split(":")).toHaveLength(7);
+    expect(headers[0].rev).toContain(":sample-v1:");
     expect(headers[0].rev.endsWith(":")).toBe(false);
   });
 });
@@ -1363,7 +1364,13 @@ describe("gateway chat history index certified append fast path", () => {
     const persisted = getPlayerOneDb()
       .prepare(`SELECT prefixDigest FROM chat_history_index WHERE sessionId = ?`)
       .get(SESSION) as { prefixDigest: string };
-    expect(persisted.prefixDigest).toBe(createHash("sha256").update(nodeFs.readFileSync(transcriptPath)).digest("hex"));
+    const fullBytes = nodeFs.readFileSync(transcriptPath);
+    const sampleBytes = Math.min(4096, fullBytes.length);
+    const headSha = createHash("sha256").update(fullBytes.subarray(0, sampleBytes)).digest("hex");
+    const tailSha = createHash("sha256")
+      .update(fullBytes.subarray(fullBytes.length - sampleBytes))
+      .digest("hex");
+    expect(persisted.prefixDigest).toBe(`sample-v1:${headSha}:${tailSha}`);
   });
 
   it("carries the certified Hash state forward across separate reads", () => {
@@ -1587,7 +1594,7 @@ describe("gateway chat history index certified append fast path", () => {
     const initial = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     const initialSize = nodeFs.statSync(transcriptPath).size;
 
-    for (let index = 0; index < 65; index += 1) {
+    for (let index = 0; index < 513; index += 1) {
       const path = nodePath.join(tmpDir, `evict-hash-${index}.jsonl`);
       nodeFs.writeFileSync(path, `${JSON.stringify(msg(`evict-${index}`, null, "user", "one"))}\n`, "utf8");
       readHistoryPage(`evict-session-${index}`, path, { limit: 1 });
@@ -1629,12 +1636,12 @@ describe("gateway chat history index certified append fast path", () => {
   });
 
   it("bounds both the Hash-state LRU and mutation rings", () => {
-    for (let index = 0; index < 72; index += 1) {
+    for (let index = 0; index < 520; index += 1) {
       const path = nodePath.join(tmpDir, `hash-lru-${index}.jsonl`);
       nodeFs.writeFileSync(path, `${JSON.stringify(msg(`lru-${index}`, null, "user", "one"))}\n`, "utf8");
       readHistoryPage(`lru-session-${index}`, path, { limit: 1 });
     }
-    expect(getMessageOffsetIndexCacheStatsForTests().hashStates).toBeLessThanOrEqual(64);
+    expect(getMessageOffsetIndexCacheStatsForTests().hashStates).toBeLessThanOrEqual(512);
 
     const boundsEpoch = "gateway-chat-history-index-bounds-test";
     const ringPath = nodePath.join(tmpDir, "bounded-ring.jsonl");
@@ -2753,4 +2760,273 @@ describe("gateway chat history usage ledger", () => {
       appendedAfterCompactionLedger,
     );
   });
+});
+
+describe("gateway chat history index bounded sample-v1 cold prefix proof", () => {
+  function clearRuntimeCache(): void {
+    delete (globalThis as { __playerOneGatewayMessageOffsetRuntimeCache?: unknown })
+      .__playerOneGatewayMessageOffsetRuntimeCache;
+  }
+
+  function writeLargeSessionTranscript(filePath: string, messageCount: number, payloadBytes = 2_100): number {
+    const pad = "a".repeat(payloadBytes);
+    const fd = nodeFs.openSync(filePath, "w");
+    try {
+      nodeFs.writeSync(
+        fd,
+        `${JSON.stringify({
+          type: "session",
+          version: 3,
+          id: SESSION,
+          timestamp: "2026-12-17T10:00:00.000Z",
+          playerOneSessionVersion: 1,
+        })}\n`,
+      );
+      const chunks: string[] = [];
+      let buffered = 0;
+      const flush = () => {
+        if (chunks.length > 0) {
+          nodeFs.writeSync(fd, chunks.join(""));
+          chunks.length = 0;
+          buffered = 0;
+        }
+      };
+      for (let i = 1; i <= messageCount; i += 1) {
+        const line = `${JSON.stringify({
+          id: `large-${i}`,
+          parentId: i === 1 ? null : `large-${i - 1}`,
+          type: "message",
+          message: {
+            role: i % 2 === 1 ? "user" : "assistant",
+            content: [{ type: "text", text: `line-${i}:${pad}` }],
+            timestamp: new Date(1_765_256_400_000 + i * 1_000).toISOString(),
+          },
+        })}\n`;
+        chunks.push(line);
+        buffered += line.length;
+        if (buffered >= 1024 * 1024) {
+          flush();
+        }
+      }
+      flush();
+    } finally {
+      nodeFs.closeSync(fd);
+    }
+    return nodeFs.statSync(filePath).size;
+  }
+
+  function spyAsyncReadBytes(targetPath: string): { getBytesRead: () => number; restore: () => void } {
+    const resolvedTarget = nodePath.resolve(targetPath);
+    let bytesRead = 0;
+    const origOpen = nodeFs.promises.open;
+    const spy = vi.spyOn(nodeFs.promises, "open").mockImplementation(async (p, ...rest) => {
+      const handle = await origOpen(p, ...(rest as [number?, number?]));
+      if (typeof p === "string" && nodePath.resolve(p) === resolvedTarget) {
+        const origRead = handle.read.bind(handle);
+        handle.read = (async (...readArgs: Parameters<typeof handle.read>) => {
+          const result = await origRead(...readArgs);
+          bytesRead += result.bytesRead;
+          return result;
+        }) as typeof handle.read;
+      }
+      return handle;
+    });
+    return {
+      getBytesRead: () => bytesRead,
+      restore: () => spy.mockRestore(),
+    };
+  }
+
+  it("reads at most 64 KiB on a cold-restart append to a 10 MB+ indexed transcript while preserving lineage", async () => {
+    const messageCount = 5_000;
+    const initialSize = writeLargeSessionTranscript(transcriptPath, messageCount, 2_100);
+    expect(initialSize).toBeGreaterThan(10 * 1024 * 1024);
+
+    const initial = await readHistoryPageAsync(SESSION, transcriptPath, { limit: 5 });
+    expect(initial.lineage).toBeTruthy();
+    expect(initial.totalCount).toBe(messageCount);
+
+    const stored = getPlayerOneDb()
+      .prepare(`SELECT prefixDigest FROM chat_history_index WHERE sessionId = ?`)
+      .get(SESSION) as { prefixDigest: string };
+    expect(stored.prefixDigest).toMatch(/^sample-v1:[0-9a-f]{64}:[0-9a-f]{64}$/u);
+
+    clearRuntimeCache();
+    const appendedLine = `${JSON.stringify(msg("post-restart-1", `large-${messageCount}`, "user", "after cold restart"))}\n`;
+    nodeFs.appendFileSync(transcriptPath, appendedLine, "utf8");
+
+    const readSpy = spyAsyncReadBytes(transcriptPath);
+    try {
+      const delta = await readHistoryPageAsync(SESSION, transcriptPath, {
+        limit: 5,
+        after: initial.latestSeq,
+        afterLineage: initial.lineage!,
+      });
+      expect(delta.lineage).toBe(initial.lineage);
+      expect(delta.resetRequired).toBe(false);
+      expect(delta.totalCount).toBe(messageCount + 1);
+      expect(seqs(delta.messages)).toEqual([messageCount + 1]);
+      expect(readSpy.getBytesRead()).toBeLessThanOrEqual(64 * 1024);
+    } finally {
+      readSpy.restore();
+    }
+  }, 30_000);
+
+  it("rotates lineage when head 4 KiB, boundary-tail 4 KiB, or stored tailChecksum is tampered before an append", async () => {
+    const messageCount = 40;
+    const initialSize = writeLargeSessionTranscript(transcriptPath, messageCount, 2_100);
+    expect(initialSize).toBeGreaterThan(80 * 1024);
+
+    // 1. Tamper inside head 4 KiB + append.
+    const initialHead = await readHistoryPageAsync("tamper-head", transcriptPath, { limit: 5 });
+    clearRuntimeCache();
+    const headFd = nodeFs.openSync(transcriptPath, "r+");
+    try {
+      nodeFs.writeSync(headFd, Buffer.from("Z"), 0, 1, 512);
+    } finally {
+      nodeFs.closeSync(headFd);
+    }
+    nodeFs.appendFileSync(
+      transcriptPath,
+      `${JSON.stringify(msg("after-head-tamper", `large-${messageCount}`, "user", "next"))}\n`,
+      "utf8",
+    );
+    const headReset = await readHistoryPageAsync("tamper-head", transcriptPath, {
+      limit: 5,
+      after: initialHead.latestSeq,
+      afterLineage: initialHead.lineage!,
+    });
+    expect(headReset.resetRequired).toBe(true);
+    expect(headReset.resetReason).toBe("history_rewritten");
+    expect(headReset.lineage).not.toBe(initialHead.lineage);
+
+    // 2. Tamper inside boundary-tail 4 KiB + append.
+    const tailPath = nodePath.join(tmpDir, "tamper-tail.jsonl");
+    const tailInitialSize = writeLargeSessionTranscript(tailPath, messageCount, 2_100);
+    const initialTail = await readHistoryPageAsync("tamper-tail", tailPath, { limit: 5 });
+    clearRuntimeCache();
+    const tailFd = nodeFs.openSync(tailPath, "r+");
+    try {
+      nodeFs.writeSync(tailFd, Buffer.from("Q"), 0, 1, tailInitialSize - 128);
+    } finally {
+      nodeFs.closeSync(tailFd);
+    }
+    nodeFs.appendFileSync(
+      tailPath,
+      `${JSON.stringify(msg("after-tail-tamper", `large-${messageCount}`, "user", "next"))}\n`,
+      "utf8",
+    );
+    const tailReset = await readHistoryPageAsync("tamper-tail", tailPath, {
+      limit: 5,
+      after: initialTail.latestSeq,
+      afterLineage: initialTail.lineage!,
+    });
+    expect(tailReset.resetRequired).toBe(true);
+    expect(tailReset.resetReason).toBe("history_rewritten");
+    expect(tailReset.lineage).not.toBe(initialTail.lineage);
+
+    // 3. Tamper stored tailChecksum + append.
+    const checksumPath = nodePath.join(tmpDir, "tamper-checksum.jsonl");
+    writeLargeSessionTranscript(checksumPath, messageCount, 2_100);
+    const initialChecksum = await readHistoryPageAsync("tamper-checksum", checksumPath, { limit: 5 });
+    clearRuntimeCache();
+    getPlayerOneDb()
+      .prepare(`UPDATE chat_history_index SET tailChecksum = ? WHERE sessionId = ?`)
+      .run("0".repeat(40), "tamper-checksum");
+    nodeFs.appendFileSync(
+      checksumPath,
+      `${JSON.stringify(msg("after-checksum-tamper", `large-${messageCount}`, "user", "next"))}\n`,
+      "utf8",
+    );
+    const checksumReset = await readHistoryPageAsync("tamper-checksum", checksumPath, {
+      limit: 5,
+      after: initialChecksum.latestSeq,
+      afterLineage: initialChecksum.lineage!,
+    });
+    expect(checksumReset.resetRequired).toBe(true);
+    expect(checksumReset.resetReason).toBe("history_rewritten");
+    expect(checksumReset.lineage).not.toBe(initialChecksum.lineage);
+
+    // 4. Inode replacement with identical content + append rotates lineage.
+    const replacePath = nodePath.join(tmpDir, "tamper-inode.jsonl");
+    writeLargeSessionTranscript(replacePath, messageCount, 2_100);
+    const initialReplace = await readHistoryPageAsync("tamper-inode", replacePath, { limit: 5 });
+    clearRuntimeCache();
+    const swappedPath = nodePath.join(tmpDir, "tamper-inode-new.jsonl");
+    nodeFs.copyFileSync(replacePath, swappedPath);
+    nodeFs.appendFileSync(
+      swappedPath,
+      `${JSON.stringify(msg("after-inode-swap", `large-${messageCount}`, "user", "next"))}\n`,
+      "utf8",
+    );
+    nodeFs.renameSync(swappedPath, replacePath);
+    const replaceReset = await readHistoryPageAsync("tamper-inode", replacePath, {
+      limit: 5,
+      after: initialReplace.latestSeq,
+      afterLineage: initialReplace.lineage!,
+    });
+    expect(replaceReset.resetRequired).toBe(true);
+    expect(replaceReset.resetReason).toBe("history_rewritten");
+    expect(replaceReset.lineage).not.toBe(initialReplace.lineage);
+  }, 30_000);
+
+  it("proves a legacy 64-hex prefixDigest once, upgrades it to sample-v1, and bounds the next cold restart to <= 64 KiB", async () => {
+    const messageCount = 5_000;
+    const initialSize = writeLargeSessionTranscript(transcriptPath, messageCount, 2_100);
+    expect(initialSize).toBeGreaterThan(10 * 1024 * 1024);
+
+    const initial = await readHistoryPageAsync(SESSION, transcriptPath, { limit: 5 });
+    const legacyDigest = createHash("sha256").update(nodeFs.readFileSync(transcriptPath)).digest("hex");
+    getPlayerOneDb()
+      .prepare(`UPDATE chat_history_index SET prefixDigest = ? WHERE sessionId = ?`)
+      .run(legacyDigest, SESSION);
+
+    // First cold restart against legacy 64-hex row: full proof once, upgrades to sample-v1.
+    clearRuntimeCache();
+    nodeFs.appendFileSync(
+      transcriptPath,
+      `${JSON.stringify(msg("legacy-upgrade-1", `large-${messageCount}`, "user", "first after legacy"))}\n`,
+      "utf8",
+    );
+    const statsBeforeLegacy = getMessageOffsetIndexCacheStatsForTests();
+    const upgraded = await readHistoryPageAsync(SESSION, transcriptPath, {
+      limit: 5,
+      after: initial.latestSeq,
+      afterLineage: initial.lineage!,
+    });
+    const statsAfterLegacy = getMessageOffsetIndexCacheStatsForTests();
+
+    expect(upgraded.lineage).toBe(initial.lineage);
+    expect(upgraded.resetRequired).toBe(false);
+    expect(upgraded.totalCount).toBe(messageCount + 1);
+    expect(statsAfterLegacy.fallbackPrefixBytesHashed - statsBeforeLegacy.fallbackPrefixBytesHashed).toBe(initialSize);
+
+    const upgradedRow = getPlayerOneDb()
+      .prepare(`SELECT prefixDigest FROM chat_history_index WHERE sessionId = ?`)
+      .get(SESSION) as { prefixDigest: string };
+    expect(upgradedRow.prefixDigest).toMatch(/^sample-v1:[0-9a-f]{64}:[0-9a-f]{64}$/u);
+
+    // Second cold restart: now sample-v1, reads <= 64 KiB.
+    clearRuntimeCache();
+    nodeFs.appendFileSync(
+      transcriptPath,
+      `${JSON.stringify(msg("legacy-upgrade-2", "legacy-upgrade-1", "assistant", "second after upgrade"))}\n`,
+      "utf8",
+    );
+    const readSpy = spyAsyncReadBytes(transcriptPath);
+    try {
+      const second = await readHistoryPageAsync(SESSION, transcriptPath, {
+        limit: 5,
+        after: upgraded.latestSeq,
+        afterLineage: upgraded.lineage!,
+      });
+      expect(second.lineage).toBe(initial.lineage);
+      expect(second.resetRequired).toBe(false);
+      expect(second.totalCount).toBe(messageCount + 2);
+      expect(seqs(second.messages)).toEqual([messageCount + 2]);
+      expect(readSpy.getBytesRead()).toBeLessThanOrEqual(64 * 1024);
+    } finally {
+      readSpy.restore();
+    }
+  }, 30_000);
 });
