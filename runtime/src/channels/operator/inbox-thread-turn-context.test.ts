@@ -29,6 +29,7 @@ const operatorLine: RawTranscriptMessage = {
     data: { source: "operator-request", event: "reply", requestId: "op_entry_1", replyText: "we dont support gemini anymore!" },
   },
   idempotencyKey: REPLY_ID,
+  provenance: { kind: "internal_system" },
   playerOneTurnStart: TURN_START,
   __playerOne: { clientMessageId: REPLY_ID, id: "c30e33eb", seq: 74318 },
 };
@@ -37,6 +38,7 @@ const turnContext: RawTranscriptMessage = {
   role: "user",
   content: "[system] ## Component versions\n- Gateway: v12.17.1423\n\n[Open tabs beside the chat]\n- t247 \"Plan\" (file, visible)",
   timestamp: T + 8,
+  provenance: { kind: "internal_system" },
   playerOneSystem: { type: "agent-turn-context" },
   playerOneTurnStart: TURN_START,
   __playerOne: { clientMessageId: REPLY_ID, id: "dde18dc9", seq: 74319 },
