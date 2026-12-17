@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
-import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatComposer, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useChatModel } from "@/contexts/ChatModelContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
@@ -110,6 +110,15 @@ export function useQueueComposerDraft() {
     }
     blurComposerFocus();
   }, [aui, composerIsEmpty, editingQueuedId, updateQueuedMessage, stopEditingQueued]);
+}
+
+/**
+ * Why the queue waits while a reply runs: the chat tidying its memory (compacting) first, or the reply itself. Its own
+ * component, so the compaction flag is read only while the queue shows a waiting state.
+ */
+function QueueWaitReason() {
+  const isCompacting = useChatIsCompacting();
+  return <>{isCompacting ? "Tidying memory first" : "Waiting for this reply"}</>;
 }
 
 export const QueuedMessagesPanel = ({
@@ -209,11 +218,20 @@ export const QueuedMessagesPanel = ({
           {!reconnecting && !isQueuePaused && isRunning && (
             <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
               <Square className="h-2 w-2 fill-current" />
-              Waiting
+              <QueueWaitReason />
             </span>
           )}
         </div>
-        <div />
+        {/* Said once, here: the queue lives on the server, so leaving the page loses nothing. */}
+        <div className="min-w-0 text-right">
+          {/* Its grid cell stays on narrow screens, so the buttons keep their columns; only the words go. */}
+          <span
+            className="hidden whitespace-nowrap text-[10px] text-muted-foreground/70 sm:inline"
+            title="Your queued messages are kept on the server: they go out in order even if you close this page."
+          >
+            Kept on the server
+          </span>
+        </div>
         <button
           type="button"
           onClick={isQueuePaused ? resumeQueue : pauseQueue}
@@ -267,7 +285,14 @@ export const QueuedMessagesPanel = ({
         // Handed to the running reply, which takes it in at its next pause
         // between steps: a normal wait, which can last a whole long answer.
         const joinsAtPause = itemState === "steered" && !agentRead && !deliveryIssue;
-        const pauseNote = joinsAtPause ? "Queued safely. It joins this reply at its next pause." : undefined;
+        const pauseNote = joinsAtPause
+          ? "Queued safely. It joins this reply at its next pause. To have it sooner, press Stop, then Resume."
+          : undefined;
+        // Handed on while the chat is busy, but not in yet: its own turn waits for the running one, or it is held
+        // to join the turn once a compaction is done. "Delivering…" stays for the moment of handing to an idle chat.
+        const waitingItsTurn =
+          itemState === "delivering" && isRunning && !agentRead && !deliveryIssue && !isProcessingAudio;
+        const turnNote = waitingItsTurn ? "Queued safely. It goes in as soon as the agent can take it." : undefined;
         const isDragging = dragState?.id === queued.id;
 
         // Compute visual offset for non-dragged items that need to shift
@@ -371,13 +396,14 @@ export const QueuedMessagesPanel = ({
                   for screen readers and the label's tooltip only. */}
               {waitNote && <span className="sr-only">{waitNote}</span>}
               {pauseNote && <span className="sr-only">{pauseNote}</span>}
+              {turnNote && <span className="sr-only">{turnNote}</span>}
             </div>
             <div
               className={cn(
                 "text-right text-[10px] text-muted-foreground",
                 deliveryIssue && "font-medium text-amber-700 dark:text-amber-300",
               )}
-              title={deliveryIssue ?? waitNote ?? pauseNote}
+              title={deliveryIssue ?? waitNote ?? pauseNote ?? turnNote}
               role={isProcessingAudio ? "status" : undefined}
               aria-live={isProcessingAudio ? "polite" : undefined}
             >
@@ -391,6 +417,8 @@ export const QueuedMessagesPanel = ({
                       ? queued.status === "delivering" ? "Next turn" : "Paused"
                       : joinsAtPause
                         ? "Joins at next pause"
+                      : waitingItsTurn
+                        ? "Waiting its turn"
                       : queued.status === "delivering"
                         ? "Delivering…"
                         : queued.status === "applying"
