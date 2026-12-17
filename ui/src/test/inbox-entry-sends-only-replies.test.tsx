@@ -115,6 +115,8 @@ import { ENTRY_SEND_REFUSED, type InboxEntryRuntimeSource } from "@/components/a
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import type { RawChatMessage } from "@/lib/message-converter";
 import { toast } from "sonner";
+import { SendOrCancel } from "@/components/assistant-ui/thread/composer";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 type Handles = {
   aui: ReturnType<typeof useAui>;
@@ -396,6 +398,28 @@ function holdNextReply(answer: (params: Record<string, unknown>) => unknown) {
   });
   return () => release();
 }
+
+describe("an Inbox entry's composer after a send", () => {
+  it("offers no Stop: a reply is an answer, not a run, and the entry has nothing to stop", async () => {
+    const front = { current: null as Handles | null };
+    const view = render(
+      <TooltipProvider>
+        <AgentRuntimeProvider agentName="planner" inboxEntry={entry()}>
+          <Probe into={front} />
+          <SendOrCancel onSend={() => {}} />
+        </AgentRuntimeProvider>
+      </TooltipProvider>,
+    );
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await typeAndSend(front.current as Handles, "What comes first?");
+    await waitFor(() => expect(replies()).toHaveLength(1));
+    // The sent reply is the thread's last row, inside the window where a chat shows Stop before its run is adopted.
+    const rows = (front.current as Handles).aui.thread().getState().messages;
+    expect(rows.at(-1)?.role).toBe("user");
+    expect(view.queryByRole("button", { name: /stop reply/i })).toBeNull();
+    expect(view.container.querySelector("button[data-stop-disabled]")).toBeNull();
+  });
+});
 
 describe("moving from one entry to another never carries a send across", () => {
   it("a draft typed for A is gone after moving to B", async () => {
