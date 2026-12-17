@@ -1,5 +1,9 @@
 import { exec } from "node:child_process";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import {
+  PLACEMENT_STOP_AGENT_WRITE_REFUSAL,
+  changedOperatorOnlyPlacementStopPaths,
+} from "../../agents/auth-profiles/placement-stop-guard.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
@@ -305,7 +309,9 @@ function requireNoMailTrustedRelayHooks(params: {
  * section that names the pretend projects (`arc-live/pretend-guard.ts`), and
  * the two keys that decide which code the operator's browser runs
  * (`gateway/control-ui-agent-write-guard.ts`), and where phone notifications
- * go and what they may say (`push/config-write-guard.ts`). An agent's write
+ * go and what they may say (`push/config-write-guard.ts`), and how full a paid
+ * account may get before it takes no new session
+ * (`agents/auth-profiles/placement-stop-guard.ts`). An agent's write
  * that changes any of them is refused; the operator's is not.
  */
 function requireAgentLeavesOperatorOnlyConfig(params: {
@@ -323,12 +329,14 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
   const controlUi = changedOperatorOnlyControlUiPaths(params.currentSource, params.next);
   const push = changedOperatorOnlyPushPaths(params.currentSource, params.next);
   const outsideRelay = changedOperatorOnlyOutsideRelayPaths(params.currentSource, params.next);
+  const placementStop = changedOperatorOnlyPlacementStopPaths(params.currentSource, params.next);
   if (
     signed.length === 0 &&
     arc.length === 0 &&
     controlUi.length === 0 &&
     push.length === 0 &&
-    outsideRelay.length === 0
+    outsideRelay.length === 0 &&
+    placementStop.length === 0
   ) {
     return true;
   }
@@ -341,13 +349,15 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
           ? CONTROL_UI_AGENT_WRITE_REFUSAL
           : push.length > 0
             ? PUSH_AGENT_WRITE_REFUSAL
-            : OUTSIDE_RELAY_AGENT_WRITE_REFUSAL;
+            : outsideRelay.length > 0
+              ? OUTSIDE_RELAY_AGENT_WRITE_REFUSAL
+              : PLACEMENT_STOP_AGENT_WRITE_REFUSAL;
   params.respond(
     false,
     undefined,
     errorShape(
       ErrorCodes.INVALID_REQUEST,
-      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi, ...push, ...outsideRelay].join(", ")}).`,
+      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi, ...push, ...outsideRelay, ...placementStop].join(", ")}).`,
     ),
   );
   return false;
