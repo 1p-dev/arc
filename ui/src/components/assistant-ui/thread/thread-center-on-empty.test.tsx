@@ -82,6 +82,8 @@ function transcript(container: HTMLElement): Element {
 }
 
 beforeEach(() => {
+  // jsdom lays nothing out and has no scrollTo; the thread pins its end with it once rows come.
+  if (!HTMLElement.prototype.scrollTo) HTMLElement.prototype.scrollTo = () => {};
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.stubGlobal(
     "IntersectionObserver",
