@@ -18,7 +18,7 @@
 # self-hosted runners exist on 1p-dev/arc, and fork PRs from first-time
 # outside contributors require maintainer approval.
 #
-# Browser lane (T-1211): when check-landing selects a *.chromium.test.ts file
+# Browser lane: when check-landing selects a *.chromium.test.ts file
 # (`runner image: browser`), this workflow installs Playwright's Chromium and
 # headless shell with OS dependencies on ubuntu-24.04 and runs the full plan.
 name: Public CI
@@ -173,7 +173,7 @@ jobs:
         if: env.NOTHING_CORE == '1' && env.CHECK_UI == '1'
         run: npm --prefix ui ci
 
-      # Browser lane (T-1211): install Playwright's Chromium and headless shell
+      # Browser lane: install Playwright's Chromium and headless shell
       # with OS dependencies only when check-landing selects *.chromium.test.ts.
       - name: Install Chromium for browser lane
         if: env.NOTHING_CORE != '1' && env.NEEDS_BROWSER == '1'
