@@ -510,7 +510,7 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
           run: (provider, model, runOptions) =>
             runEmbeddedPiAgent({
               sessionId: "sess-g1-wait",
-              sessionKey: "agent:local-ops:subagent:a2a-runner-host",
+              sessionKey: "agent:local-ops:subagent:a2a-worker1",
               sessionFile,
               workspaceDir,
               agentDir: tmpDir,

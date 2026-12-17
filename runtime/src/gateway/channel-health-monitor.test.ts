@@ -908,7 +908,7 @@ describe("channel-health-monitor", () => {
 
   describe("the restart budget only parks what an operator has to fix", () => {
     // The rule 970d9ecd4 set at the IMAP layer, enforced here too: on mai on
-    // 2026-09-13 the email account operator-slug went through three restarts in
+    // 2026-09-13 the email account primaryMail went through three restarts in
     // forty minutes and was parked as restart-exhausted at 01:02:43, while the
     // channel's own ladder would still have been retrying a day later.
     function disconnectedWith(failureKind: string | null | undefined): Partial<ChannelAccountSnapshot> {
@@ -924,7 +924,7 @@ describe("channel-health-monitor", () => {
 
     it("parks an account whose failure is an authentication one", async () => {
       const manager = createSnapshotManager({
-        email: { operator-slug: disconnectedWith("authentication") },
+        email: { primaryMail: disconnectedWith("authentication") },
       });
       const monitor = startDefaultMonitor(manager, {
         checkIntervalMs: 1_000,
@@ -938,7 +938,7 @@ describe("channel-health-monitor", () => {
 
     it("never parks an account whose failure is transient, and keeps restarting it", async () => {
       const manager = createSnapshotManager({
-        email: { operator-slug: disconnectedWith("transient") },
+        email: { primaryMail: disconnectedWith("transient") },
       });
       const monitor = startDefaultMonitor(manager, {
         checkIntervalMs: 1_000,
@@ -953,7 +953,7 @@ describe("channel-health-monitor", () => {
 
     it("never parks an account the channel says has no classified failure", async () => {
       const manager = createSnapshotManager({
-        email: { operator-slug: disconnectedWith(null) },
+        email: { primaryMail: disconnectedWith(null) },
       });
       const monitor = startDefaultMonitor(manager, {
         checkIntervalMs: 1_000,
@@ -981,7 +981,7 @@ describe("channel-health-monitor", () => {
 
     it("says once that it is backing off rather than parking, and names the failure kind", async () => {
       const manager = createSnapshotManager({
-        email: { operator-slug: disconnectedWith("transient") },
+        email: { primaryMail: disconnectedWith("transient") },
       });
       const monitor = startDefaultMonitor(manager, {
         checkIntervalMs: 1_000,
@@ -993,7 +993,7 @@ describe("channel-health-monitor", () => {
         .map(([message]) => String(message))
         .filter((message) => message.includes("rather than parking"));
       expect(backoffLogs).toHaveLength(1);
-      expect(backoffLogs[0]).toContain("[email:operator-slug]");
+      expect(backoffLogs[0]).toContain("[email:primaryMail]");
       expect(backoffLogs[0]).toContain("failure kind: transient");
       expect(backoffLogs[0]).toContain("connection failed");
       monitor.stop();
@@ -1001,7 +1001,7 @@ describe("channel-health-monitor", () => {
 
     it("names the account's own cause on the restart line", async () => {
       const manager = createSnapshotManager({
-        email: { operator-slug: disconnectedWith("transient") },
+        email: { primaryMail: disconnectedWith("transient") },
       });
       const monitor = await startAndRunCheck(manager);
       const restartLogs = logger.info.mock.calls
@@ -1015,7 +1015,7 @@ describe("channel-health-monitor", () => {
     it("clears the backing-off notice once the account recovers, so a later episode says it again", async () => {
       let status: Partial<ChannelAccountSnapshot> = disconnectedWith("transient");
       const manager = createMockChannelManager({
-        getRuntimeSnapshot: vi.fn(() => snapshotWith({ email: { operator-slug: status } })),
+        getRuntimeSnapshot: vi.fn(() => snapshotWith({ email: { primaryMail: status } })),
       });
       const monitor = startDefaultMonitor(manager, {
         checkIntervalMs: 1_000,

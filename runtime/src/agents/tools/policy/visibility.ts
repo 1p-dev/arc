@@ -16,6 +16,7 @@
  */
 
 import { TOOLS_LOAD_NAME } from "../../../canon/tools-load-call.js";
+import { isToolAllowedByPolicyName } from "../../tool-policy-match.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
 import { holdsTeammateSendInstead, TEAMMATE_TOOL_NAME } from "./teammate-tools.js";
 import { isToolHardExcluded } from "./tool-hard-exclusions.js";
@@ -205,6 +206,13 @@ export interface ToolVisibilityInputs {
    * registry for the session) passes the snapshot here.
    */
   ownerOnlyToolNames?: readonly string[];
+  /**
+   * Session-level subagent tool policy (`resolveSubagentToolPolicyForSession`).
+   * Tools disallowed here are stripped at construction (`pi-tools.ts`), so
+   * excluding them here keeps the kernel, deferred universe and session loads
+   * aligned with what the run actually builds.
+   */
+  subagentToolPolicy?: { allow?: string[]; deny?: string[] };
 }
 
 /**
@@ -239,8 +247,12 @@ export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): R
     (name === TOOLS_LOAD_NAME && requiresToolLoader(agentId, isSandbox, toolPolicy)) ||
     (name === TEAMMATE_TOOL_NAME && requiresTeammateTool(agentId, isSandbox, toolPolicy)) ||
     (name === OPERATOR_NOTIFY_TOOL_NAME && requiresOperatorNotifyTool(agentId, isSandbox, toolPolicy));
+  const isSubagentAllowed = inputs.subagentToolPolicy
+    ? (name: string) => isToolAllowedByPolicyName(name, inputs.subagentToolPolicy)
+    : () => true;
   const isAllowed = (name: string) =>
-    !isHardExcludedVaultTool(name) && (isRequiredRuntimeTool(name) || !allowlist || allowlist.has(name));
+    !isHardExcludedVaultTool(name) &&
+    (isRequiredRuntimeTool(name) || ((!allowlist || allowlist.has(name)) && isSubagentAllowed(name)));
   const loaded = inputs.loadedTools.filter(isAllowed);
 
   // `"*"` sentinel is retained only as a defensive reader for stale configs.

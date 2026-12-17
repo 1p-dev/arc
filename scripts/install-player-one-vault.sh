@@ -100,7 +100,7 @@ fi
   || fail "container runtime not found: $CONTAINER_RUNTIME"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-UNIT_SOURCE="${SCRIPT_DIR}/../ops/deploy/systemd/player-one-vault.service"
+UNIT_SOURCE="${SCRIPT_DIR}/../deploy/systemd/player-one-vault.service"
 [[ -f "$UNIT_SOURCE" ]] || fail "systemd unit is missing: $UNIT_SOURCE"
 
 TMP_DIR="$(mktemp -d)"

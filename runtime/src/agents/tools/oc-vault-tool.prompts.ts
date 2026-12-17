@@ -164,7 +164,7 @@ function harnessFileOf(input: HarnessFileTextInput): string {
 }
 
 /** A flow webhook as the operator reads it: whose webhook, not its principal string. */
-function flowWebhookDisplayName(principalId: string | undefined): string {
+export function flowWebhookDisplayName(principalId: string | undefined): string {
   const parsed = parseFlowWebhookPrincipalId(principalId);
   return parsed
     ? `the webhook ${quotedDisplayText(parsed.trigger, "webhook")} of the flow ${quotedDisplayText(parsed.flowName, "flow")}`

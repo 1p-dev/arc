@@ -118,7 +118,7 @@
     },
   };
   /** The pages beside Now, by tab, and the global each one's file sets. A page whose file is not loaded has no tab. */
-  var PAGES = { inbox: "ArcLiveInbox", organization: "ArcLiveOrg", activity: "ArcLiveActivity", tasks: "ArcLiveTasks", decisions: "ArcLiveDecisions", chats: "ArcLiveChats" };
+  var PAGES = { inbox: "ArcLiveInbox", organization: "ArcLiveOrg", activity: "ArcLiveActivity", tasks: "ArcLiveTasks", decisions: "ArcLiveDecisions" };
   var pages = {};
   Object.keys(PAGES).forEach(function (id) {
     var page = window[PAGES[id]];
@@ -194,22 +194,15 @@
 
   /**
    * The numbers on the row, from the last read and the pages as drawn: Inbox counts actionable waiting entries,
-   * Tasks counts the tasks under way, Decisions the questions waiting, Chats the chats (arc or project/all-projects).
+   * Tasks counts the tasks under way, Decisions the questions waiting.
    */
   function recount() {
     var inboxCount = pages.inbox && typeof pages.inbox.count === "function" ? pages.inbox.count() : 0;
     var runningCount = last ? model.runningOf(last.tree, last.entries).length : 0;
-    var chatsCount =
-      pages.chats && typeof pages.chats.count === "function"
-        ? pages.chats.count()
-        : last
-          ? last.tree.sessions.length
-          : 0;
     tabs.counts({
       inbox: inboxCount,
       tasks: hasArc && last ? (pages.tasks && pages.tasks.count ? pages.tasks.count() : runningCount) : 0,
       decisions: hasArc && last && last.needs ? model.needsOf(last.tree, last.needs.items, Date.now()).length : 0,
-      chats: chatsCount,
     });
   }
 
@@ -365,9 +358,6 @@
     ) {
       pages.activity.onChanged(change);
     }
-    if (change && change.what === "session" && (!hasArc || allProjects) && pages.chats && typeof pages.chats.onChanged === "function") {
-      pages.chats.onChanged(change);
-    }
     // If an arc starts writing in a project currently in no-arc mode, re-check once debounced so arc tabs appear.
     if (change && change.what === "journal" && !hasArc && !timer) {
       timer = window.setTimeout(function () {
@@ -383,7 +373,7 @@
     }, REREAD_DELAY_MS);
   }
 
-  /** Enters no-arc mode cleanly: hides arc-only tabs and Now's arc controls, clears stale arc state, loads project Chats. */
+  /** Enters no-arc mode cleanly: hides arc-only tabs and Now's arc controls, clears stale arc state. */
   function enterNoArc() {
     var now = Date.now();
     last = null;
@@ -403,9 +393,6 @@
     if (tabs.current() === "activity" && pages.activity && typeof pages.activity.shown === "function") {
       pages.activity.shown();
     }
-    if (pages.chats && typeof pages.chats.loadScope === "function") {
-      pages.chats.loadScope({ hasArc: false, allProjects: allProjects });
-    }
     recount();
   }
 
@@ -422,9 +409,6 @@
         return;
       }
       applyHasArc(true);
-      if (allProjects && pages.chats && typeof pages.chats.loadScope === "function") {
-        pages.chats.loadScope({ hasArc: true, allProjects: true });
-      }
       readArc();
     });
   }

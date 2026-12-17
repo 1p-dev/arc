@@ -29,11 +29,23 @@ export type AcpLaunch = {
    */
   relay?: AcpLaunchRelay;
   /**
+   * Optional pre-spawn Vault key files staged by Sidekick before the process starts (`sidekick.process:open-keys`).
+   * Transports zero `data` buffers in `finally` across all paths, including refusals and retries.
+   */
+  keys?: readonly AcpLaunchKey[];
+  /**
    * Who the process is for, where the transport counts it against a cap (a paired computer's process streams,
    * `infra/node-process-streams.ts`): named when the cap refuses a start, and let go while idle for a start that hit
    * it. A transport with no cap ignores it.
    */
   holder?: NodeProcessStreamHolder;
+};
+
+/** One pre-spawn Vault key file passed on `AcpLaunch.keys`. */
+export type AcpLaunchKey = {
+  name: string;
+  env: string;
+  data: Uint8Array;
 };
 
 /**
@@ -86,6 +98,8 @@ export type AcpChannel = {
   keyFiles?: AcpChannelKeyFiles;
   /** The relay socket's path on the process's machine, when the launch asked for one. */
   relayPath?: string;
+  /** Paths answered by the transport for pre-spawn `launch.keys`, keyed by each key's `name`. */
+  openKeyPaths?: Readonly<Record<string, string>>;
 };
 
 export type AcpChannelKeyFiles = {

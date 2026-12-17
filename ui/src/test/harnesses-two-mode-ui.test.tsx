@@ -221,11 +221,20 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(within(pcRow).getByText("Online")).toBeInTheDocument();
     expect(within(pcRow).getByText("Signed in")).toBeInTheDocument();
     expect(within(pcRow).getByText("Quota healthy")).toBeInTheDocument();
-    expect(pcRow.textContent).toContain("2 active sessions");
+    expect(pcRow.textContent).toContain("2 running");
+    expect(pcRow.textContent).not.toContain("active session");
     expect(pcRow.textContent).toContain("1 stale session");
 
+    // An offline computer with nothing running folds away, and opens in place.
+    expect(container.querySelector('[data-harness-machine="node-mac-2"]')).toBeNull();
+    const fold = container.querySelector("[data-harness-machines-folded]") as HTMLElement;
+    const toggle = within(fold).getByRole("button", { name: /1 offline computer/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(fold).getByRole("link", { name: "Remove in Devices" })).toHaveAttribute("href", "/admin/devices");
+    fireEvent.click(toggle);
     const macRow = container.querySelector('[data-harness-machine="node-mac-2"]') as HTMLElement;
-    expect(within(macRow).getByText("Offline")).toBeInTheDocument();
+    expect(macRow).not.toBeNull();
+    expect(within(macRow).getByText("Signed in")).toBeInTheDocument();
     expect(within(macRow).getByText("Quota exhausted")).toBeInTheDocument();
   });
 
@@ -289,7 +298,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     await screen.findByText("Claude Work");
     fireEvent.click(container.querySelector("[data-harness-edit-pool]")!);
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
-    expect(screen.getByText(/Pool settings — Default Pool/)).toBeInTheDocument();
+    expect(screen.getByText(/Pool settings: Default Pool/)).toBeInTheDocument();
   });
 
   it("shows a plain-English warning notice when an endpoint-routed harness references a deleted pool ID (P3-1)", async () => {

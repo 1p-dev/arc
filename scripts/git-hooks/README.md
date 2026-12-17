@@ -45,7 +45,7 @@ The secret scan runs only here, on commit: a commit that fails it is blocked. Th
 
 ## Whitelisting a false positive
 
-For secrets, edit [`.secret-scan.json`](../../.secret-scan.json) at the repo root, or use an inline pragma. For identity hits, edit [`.identity-scan.json`](../../.identity-scan.json) (every allowlist entry requires a `reason` of at least 8 characters, and `allowlist.patterns` must scope to named `rules`), or add `identity-scan-ok: <reason>` (at least 8 characters; clears public structural rules only and never bypasses external private rules). Text-based scanning guards against accidental leaks; deliberate evasion (Unicode look-alikes, base64 encoding, cross-line splits) is out of scope. Four layers for secrets, in order of preference:
+For secrets, edit [`.secret-scan.json`](../../.secret-scan.json) at the repo root, or use an inline pragma. For identity hits, edit [`.identity-scan.json`](../../.identity-scan.json) (every allowlist entry requires a `reason` of at least 8 characters, and `allowlist.patterns` must scope to named `rules`), or add `identity-scan-ok: <reason>` (at least 8 characters; clears only public rules that allow inline pragmas and never bypasses external private rules or rules with `pragmaBypass: false`). Text-based scanning guards against accidental leaks; deliberate evasion (Unicode look-alikes, base64 encoding, cross-line splits) is out of scope. Four layers for secrets, in order of preference:
 
 1. **Inline pragma** for a one-off: add `secret-scan-ok` (or `pii-ok` for an
    email) anywhere on the same line.

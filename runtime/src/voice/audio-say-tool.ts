@@ -192,7 +192,7 @@ function slugify(text: string, maxLen = 40): string {
  *
  * A NAME, not a path: the parameter is "filename (without extension)" and the
  * clip always lands in `audio/`, which is what keeps clips browsable. It used
- * to be joined unchecked, so `../engram/inbox/x` wrote `engram/inbox/x.mp3`
+ * to be joined unchecked, so `../engram/inbox/x` wrote `engram/inbox/x.mp3` (identity-scan-ok: traversal example)
  * for any agent, past every guard the workspace file tools ask. A separator of
  * either kind and a name that is only dots are refused, which leaves
  * `audio/<name>.mp3` as the only file a call can name.

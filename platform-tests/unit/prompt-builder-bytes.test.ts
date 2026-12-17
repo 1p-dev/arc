@@ -282,6 +282,7 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   getActiveSurfaces: vi.fn(() => []),
   recordSurfaceChange: vi.fn(),
   hasDynamicSurface: (sessionKey: string, surface: string) => state.dynamicSurfaces.has(`${sessionKey}|${surface}`),
+  hasReadingSurface: vi.fn(() => false),
   buildSurfaceContext: () => state.surfaceContext,
 }));
 vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => {

@@ -84,7 +84,7 @@ describe("describeAdapterFetchFailure", () => {
   });
 
   it("never blames a CLI on PATH, and ignores other failures", () => {
-    expect(describeAdapterFetchFailure({ harness: "gemini", command: "gemini --acp", text: ACPX_ECONNREFUSED })).toBe(
+    expect(describeAdapterFetchFailure({ harness: "kimi", command: "kimi acp", text: ACPX_ECONNREFUSED })).toBe(
       undefined,
     );
     expect(describeAdapterFetchFailure({ harness: "codex", command: pinned, text: "spawn ENOENT" })).toBeUndefined();

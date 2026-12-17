@@ -2,6 +2,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isOptionalAddonId } from "../canon/optional-addons.js";
 import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 import { FIELD_HELP } from "./schema.help.js";
 import type { ConfigSchemaResponse } from "./schema.js";
@@ -450,7 +451,8 @@ async function loadBundledConfigSchemaResponseFrom(
   return buildConfigSchema({
     cache: false,
     plugins: manifestRegistry.plugins
-      .filter((plugin) => plugin.origin === "bundled")
+      // The optional add-ons are left out so the baseline reads the same with their folders and without.
+      .filter((plugin) => plugin.origin === "bundled" && !isOptionalAddonId(plugin.id))
       .map((plugin) => ({
         id: plugin.id,
         name: plugin.name,

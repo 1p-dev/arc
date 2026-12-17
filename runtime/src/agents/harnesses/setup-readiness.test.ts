@@ -3,9 +3,13 @@
 // are set.. so there's not 100 places for people to go before its working for them"; the operator's own step is adding
 // the account on Accounts).
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { HARNESS_IDS, HARNESSES, type HarnessId } from "../../canon/harnesses/index.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
+import { createHarnessCliInstaller } from "./cli-install.js";
 import { harnessSetupOptions } from "./setup-options.js";
 import {
   type ArcAccountFacts,
@@ -279,6 +283,89 @@ describe("the checks before the account", () => {
       arc: arc({ provider: "kimi", model: "kimi/k3", listed: [plan("kimi:me", "kimi")] }),
     });
     expect(failing(result)?.id).toBe("agent");
+  });
+});
+
+// A Kimi Code older than 2.0.1 drops the `api_key_env` Arc's config names, so its first session fails "Authentication
+// required" before any request; setup found such a CLI already installed and said ready (16 Dec 2026).
+describe("a CLI found already installed, against the definition's minimum version", () => {
+  /** A CLI laid out as `npm i -g` leaves it: `bin/<binary>` linked to the package's own file. */
+  function installedCli(version: string): { dir: string; bin: string } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-cli-version-"));
+    const pkg = path.join(dir, "lib", "node_modules", "@moonshot-ai", "kimi-code");
+    fs.mkdirSync(path.join(pkg, "dist"), { recursive: true });
+    fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "@moonshot-ai/kimi-code", version }));
+    fs.writeFileSync(path.join(pkg, "dist", "main.mjs"), "");
+    fs.mkdirSync(path.join(dir, "bin"));
+    const bin = path.join(dir, "bin", "kimi");
+    fs.symlinkSync(path.join(pkg, "dist", "main.mjs"), bin);
+    return { dir, bin };
+  }
+
+  async function setupWith(version: string) {
+    const { dir, bin } = installedCli(version);
+    try {
+      const installer = createHarnessCliInstaller({
+        find: () => bin,
+        npm: async () => ({ code: 0, timedOut: false }),
+        prefix: () => path.join(dir, "tools"),
+        now: () => 0,
+      });
+      const cli = await installer.ensure(HARNESSES.kimi);
+      return { bin, result: decide("kimi", { cli }) };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("is not ready on a Kimi Code older than its minimum, and names the version, the minimum, Node and the fix", async () => {
+    const { bin, result } = await setupWith("0.36.1");
+    expect(result.ready).toBe(false);
+    const cli = failing(result);
+    expect(cli?.id).toBe("cli");
+    expect(cli?.says).toContain(bin);
+    expect(cli?.says).toContain("0.36.1");
+    expect(cli?.says).toContain(`${HARNESSES.kimi.install.minVersion} or later`);
+    expect(result.nextStep?.by).toBe("operator");
+    expect(result.nextStep?.step).toContain(`@moonshot-ai/kimi-code@${HARNESSES.kimi.install.version}`);
+    expect(result.nextStep?.step).toContain(`Node ${HARNESSES.kimi.install.node} or later`);
+  });
+
+  it("passes the minimum itself and the pinned version", async () => {
+    const { minVersion, version: pinned } = HARNESSES.kimi.install;
+    expect(typeof minVersion).toBe("string");
+    expect(typeof pinned).toBe("string");
+    if (typeof minVersion !== "string" || typeof pinned !== "string") {
+      throw new Error("Kimi Code's definition names no minimum or no pin");
+    }
+    for (const version of [minVersion, pinned]) {
+      const { result } = await setupWith(version);
+      expect(
+        result.checks.find((check) => check.id === "cli"),
+        version,
+      ).toMatchObject({ ok: true });
+    }
+  });
+
+  it("holds a pre-release of the minimum below it", async () => {
+    const { result } = await setupWith(`${HARNESSES.kimi.install.minVersion}-canary.1`);
+    expect(failing(result)?.id).toBe("cli");
+  });
+
+  it("passes a CLI whose version could not be read, and says it was not checked", () => {
+    const result = decide("kimi", {
+      cli: { needed: true, path: "/usr/local/bin/kimi", installed: "already", version: null },
+    });
+    const cli = result.checks.find((check) => check.id === "cli");
+    expect(cli).toMatchObject({ ok: true });
+    expect(cli?.says).toContain("could not be read");
+  });
+
+  it("says nothing of a version for a harness that names no minimum", () => {
+    const result = decide("copilot", { cli: { needed: true, path: "/usr/local/bin/copilot", installed: "already" } });
+    const cli = result.checks.find((check) => check.id === "cli");
+    expect(cli).toMatchObject({ ok: true });
+    expect(cli?.says).not.toMatch(/version/u);
   });
 });
 

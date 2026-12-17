@@ -26,6 +26,14 @@ import {
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
+import { getJournalDb, runJournalDbWrite } from "../../journal/database.js";
+import {
+  clearOpenWaitEscalatedMarks,
+  clearOpenWaitToldMarks,
+  clearStaleWaitFlags,
+  filterStillLatestOpenWaitEntryIds,
+} from "../../journal/open-waits.js";
+import { inWriteTransaction } from "../../journal/write-entry.js";
 import { lockGrantClaimId } from "../../locks/notice.js";
 import { isLockClaimHeld } from "../../locks/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -51,8 +59,10 @@ import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { onHaltFenceLifted } from "../halt-fence.js";
+import { openWaitNoticeMeta, type OpenWaitNoticeMeta } from "../open-wait-check.js";
 import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
+import type { SessionEndRow } from "../session-end-notice.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
@@ -75,6 +85,7 @@ import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callba
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type ComposerQueuePauseReason,
+  type ComposerRowAuthor,
   type ComposerRowEditor,
   type QueueSnapshot,
   type SessionInputRouting,
@@ -692,6 +703,12 @@ export function createGatewaySessionInputDeliveryService(params: {
   onComposerQueueSnapshot?: (snapshot: QueueSnapshot) => void;
   /** Test seam for checking whether a queued `lock` `granted` notice's claim is still held. */
   isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
+  /** Test seam for checking which queued `open-wait` notice entry IDs are still their task's latest open wait. */
+  filterStillOpenWaits?: (entryIds: readonly number[]) => readonly number[];
+  /** Test seam for clearing journal marks after a queued `open-wait` notice is dropped before delivery. */
+  clearDroppedOpenWaitMarks?: (meta: OpenWaitNoticeMeta, stillOpenIds: readonly number[]) => Promise<void> | void;
+  /** Test seam for re-running open-wait checks after a superseded `open-wait` notice is dropped from the queue. */
+  recheckOpenWaits?: (params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number }) => Promise<void>;
 }) {
   const now = params.now ?? Date.now;
   const processStartedAt = params.processStartedAt ?? PROCESS_STARTED_AT;
@@ -806,10 +823,78 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     shouldDropBeforeDelivery: (item) => {
       const claimId = lockGrantClaimId(item.payload.input);
-      if (!claimId) {
+      if (claimId) {
+        return (params.isLockClaimHeld ?? isLockClaimHeld)(claimId, now()) ? null : "stale-lock-grant";
+      }
+      const openWait = openWaitNoticeMeta(item.payload.input);
+      if (!openWait) {
         return null;
       }
-      return (params.isLockClaimHeld ?? isLockClaimHeld)(claimId, now()) ? null : "stale-lock-grant";
+      const stillOpen = (
+        params.filterStillOpenWaits ?? ((entryIds) => filterStillLatestOpenWaitEntryIds(getJournalDb(), entryIds))
+      )(openWait.entryIds);
+      const stillSet = new Set(stillOpen);
+      return openWait.entryIds.every((id) => stillSet.has(id)) ? null : "superseded-open-wait";
+    },
+    onDroppedBeforeDelivery: async (item, reason) => {
+      if (reason !== "superseded-open-wait") {
+        return;
+      }
+      const openWait = openWaitNoticeMeta(item.payload.input);
+      if (!openWait) {
+        return;
+      }
+      const stillOpen = (
+        params.filterStillOpenWaits ?? ((entryIds) => filterStillLatestOpenWaitEntryIds(getJournalDb(), entryIds))
+      )(openWait.entryIds);
+      const clearMarks =
+        params.clearDroppedOpenWaitMarks ??
+        (async (meta: OpenWaitNoticeMeta, remaining: readonly number[]) => {
+          await runJournalDbWrite(() =>
+            inWriteTransaction(getJournalDb(), (db) => {
+              if (meta.staleWait) {
+                if (remaining.length > 0) {
+                  clearStaleWaitFlags(db, remaining);
+                }
+                return;
+              }
+              if (meta.to === "self") {
+                clearOpenWaitToldMarks(db, meta.entryIds);
+              } else if (meta.to === "manager") {
+                clearOpenWaitEscalatedMarks(db, meta.entryIds);
+              }
+            }),
+          );
+        });
+      await clearMarks(openWait, stillOpen);
+      if (openWait.staleWait) {
+        return;
+      }
+      const recheck =
+        params.recheckOpenWaits ??
+        (async (recheckParams: { sessionKey: string; row: SessionEndRow; runStartedAt?: number }) => {
+          const { checkOpenWaitsAtRunEnd } = await import("../../gateway/open-wait-check.runtime.js");
+          await checkOpenWaitsAtRunEnd(recheckParams);
+        });
+      // A newer stale wait or still-open sibling may have had its run-end check
+      // silenced while this dropped notice was still queued. Re-check now that
+      // the dropped row is gone from the queue and its undelivered marks are cleared.
+      if (openWait.to === "self") {
+        const loaded = loadSessionEntry(item.sessionKey);
+        if (loaded.entry && typeof loaded.entry.haltedAt !== "number") {
+          // Omit `runStartedAt` so a post-drop re-check tells only and never escalates.
+          await recheck({ sessionKey: loaded.canonicalKey, row: loaded.entry });
+        }
+      } else if (openWait.to === "manager" && stillOpen.length > 0 && openWait.sourceSessionKey) {
+        const loaded = loadSessionEntry(openWait.sourceSessionKey);
+        if (loaded.entry && typeof loaded.entry.haltedAt !== "number") {
+          await recheck({
+            sessionKey: loaded.canonicalKey,
+            row: loaded.entry,
+            ...(typeof loaded.entry.startedAt === "number" ? { runStartedAt: loaded.entry.startedAt } : {}),
+          });
+        }
+      }
     },
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
@@ -1359,6 +1444,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       idempotencyKey: string;
       patch: Record<string, unknown>;
       unsetFields?: readonly string[];
+      author: ComposerRowAuthor;
     }) {
       const canonicalKey = loadSessionEntry(upsertParams.sessionKey).canonicalKey;
       return service.upsertComposerSessionSettings({
@@ -1380,12 +1466,13 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: canonicalKey,
       });
     },
-    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string }) {
+    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }) {
       const canonicalKey = loadSessionEntry(removeParams.sessionKey).canonicalKey;
       const existing = store.findComposerItemByKey(canonicalKey, removeParams.idempotencyKey);
       const result = service.removeComposerItem({
         sessionKey: canonicalKey,
         idempotencyKey: removeParams.idempotencyKey,
+        editor: removeParams.editor,
       });
       if (result.cancelled && existing?.payload.input.kind === "user" && existing.payload.input.attachments?.length) {
         await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
@@ -1398,9 +1485,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
       return result;
     },
-    clearComposerQueue(clearParams: { sessionKey: string }) {
+    clearComposerQueue(clearParams: { sessionKey: string; editor: ComposerRowEditor }) {
       const canonicalKey = loadSessionEntry(clearParams.sessionKey).canonicalKey;
-      return service.clearComposerQueue({ sessionKey: canonicalKey });
+      return service.clearComposerQueue({ sessionKey: canonicalKey, editor: clearParams.editor });
     },
     pauseComposerQueue(pauseParams: {
       sessionKey: string;
@@ -1418,11 +1505,16 @@ export function createGatewaySessionInputDeliveryService(params: {
       const canonicalKey = loadSessionEntry(resumeParams.sessionKey).canonicalKey;
       return service.resumeComposerQueue({ sessionKey: canonicalKey });
     },
-    reorderComposerQueue(reorderParams: { sessionKey: string; orderedIds: readonly string[] }) {
+    reorderComposerQueue(reorderParams: {
+      sessionKey: string;
+      orderedIds: readonly string[];
+      editor: ComposerRowEditor;
+    }) {
       const canonicalKey = loadSessionEntry(reorderParams.sessionKey).canonicalKey;
       return service.reorderComposerQueue({
         sessionKey: canonicalKey,
         orderedIds: reorderParams.orderedIds,
+        editor: reorderParams.editor,
       });
     },
     notifySessionTurnEnded(sessionKey: string) {

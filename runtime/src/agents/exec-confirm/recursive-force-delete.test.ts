@@ -133,6 +133,27 @@ const MUST_NOT_FLAG = [
   'rm -f "/tmp/x-${T}.sh"',
   'rm "/tmp/x-$T.sh"',
   'rm -f "/tmp/boh-$$.sh"',
+  // Read-only listings with `find ... -printf` inside `$(...)`, loops, and `python3 -c` (T-f4873d700b4d).
+  'cd /home/user/.1p; sqlite3 -readonly 1p.db "pragma table_info(memory_accounts);" | cut -d\'|\' -f2 | paste -sd\' \'; sqlite3 -readonly 1p.db "select * from memory_accounts;" | cut -c1-200 | head; echo ---; for d in workspaces/main/fold workspaces/main-mem workspaces/mem-main workspaces/main/memories/shared-notes; do echo "$d -> $(readlink -f $d) files=$(find -L $d -type f 2>/dev/null | wc -l) bytes=$(du -sbL $d 2>/dev/null | cut -f1) newest=$(find -L $d -type f -printf \'%TF\\n\' 2>/dev/null | sort | tail -1)"; done; ls workspaces/main/.1p; cat workspaces/main/.1p/workspace-state.json 2>/dev/null | python3 -c \'import json,sys; d=json.load(sys.stdin); print({k:v for k,v in d.items() if "mem" in k.lower() or "engram" in k.lower()})\' 2>&1 | head -5',
+  "cd /home/user/backups; echo '== exact apparent bytes per set'; tot=0; for d in roll-*; do b=$(find \"$d\" -type f -printf '%s\\n' | awk '{s+=$1}END{print s}'); echo \"$d $b\"; tot=$((tot+b)); done; echo \"TOTAL_8_sets_bytes=$tot\"; echo '== tools'; for t in sqlite3 python3 rsync jq sha256sum flock lsof findmnt; do printf '%s=%s ' $t \"$(command -v $t || echo MISSING)\"; done; echo; python3 -c 'import sqlite3;print(\"py-sqlite\",sqlite3.sqlite_version)'; echo '== deploy lock'; ls -l --time-style=long-iso /tmp/player-one-deploy-host.lock; (command -v lsof >/dev/null && sudo -n lsof /tmp/player-one-deploy-host.lock 2>/dev/null | head -3); echo '== smb.conf share paths'; sudo -n grep -nE '^\\[|^\\s*path' /etc/samba/smb.conf 2>&1 | head -20; echo '== exports'; sudo -n cat /etc/exports 2>&1 | grep -v '^#' | head -3",
+  'for d in a b; do echo "a=$(date) b=$(curl -fsS https://example.invalid) c=$(jq -r .x)"; done',
+  'for d in a b; do $tool "$(ls -r "$d")" "$(grep -f pats "$d")"; done',
+  'for d in a b; do b=$(find "$d" -type f -printf \'%s\\n\'); $tool "$b"; done',
+  "$tool \"$d\" -type f -printf '%s\\n'",
+  // Plain non-recursive `rm -f` on a home-relative literal path (T-1210).
+  "rm -f ~/run-logs/hold-check.marker",
+  "rm -f ~/x",
+  "bash -c 'rm -f ~/run-logs/hold-check.marker'",
+  "(rm -f ~/run-logs/hold-check.marker)",
+  'rm -f ~/"my file.txt"',
+  "id=check; rm -f ~/run-logs/hold-$id.marker",
+  "rm -f ~/run-logs/hold-check.marker /tmp/.sk-*.md",
+  // Escaped `\$` inside single quotes, quoted heredocs, or triple-escaped in double quotes stays literal in bash (T-1215-delete-guard-loose-scan-escaped-dollar).
+  "bash -c 'rm -f /tmp/\\$X zz'",
+  "bash <<'EOF'\nrm -f /tmp/\\$X zz\nEOF",
+  'bash -c "rm -f /tmp/\\\\\\$X zz"',
+  'echo "rm -f /tmp/safe.txt" | bash',
+  'echo "rm -f ~/safe.txt" | bash',
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -231,6 +252,59 @@ const MUST_FLAG = [
   "eval 'I''FS=0123456789'; rm -f /tmp/$$-r zz",
   "rm -rf /tmp/boh-$$.sh",
   'rm -rf "/tmp/x-$T.sh"',
+  // Real `rm -rf <dir>` hidden inside `$(...)`, a loop, or `bash -c` alongside read-only `find -printf` stays held (T-f4873d700b4d).
+  'for d in a b; do echo "$d -> $(readlink -f $d) $(rm -rf /tmp/victim)"; done',
+  "for d in a b; do echo \"$d -> $(find -L $d -type f -printf '%TF\\n') $(rm -rf $d)\"; done",
+  "for d in roll-*; do b=$(find \"$d\" -type f -printf '%s\\n'); rm -rf /tmp/victim; done",
+  'for d in a b; do bash -c "rm -rf /tmp/victim"; done',
+  "echo \"x $(bash -c 'rm -rf /tmp/victim')\"",
+  "echo 'rm -rf /tmp/victim' | sh",
+  "(echo 'rm -rf /tmp/victim'; echo ok) | sh",
+  "(echo 'rm -rf /tmp/victim') 2>&1 | sh",
+  "{ echo 'rm -rf /tmp/victim'; } | sh",
+  "for d in a; do echo 'rm -rf /tmp/victim'; done | sh",
+  "c=rm; f=-rf; $c $f $(echo /tmp/victim)",
+  // Code printed by `echo`/`printf` inside `$(...)` whose output runs as code for sh/bash/eval/ssh stays held (PR #1369 F1).
+  "bash -c \"$(echo 'r=rm; $r -rf /tmp/victim')\"",
+  "sh -c \"$(printf '%s' 'r=rm; $r -rf /tmp/victim')\"",
+  "eval \"$(echo 'r=rm; $r -rf /tmp/victim')\"",
+  "eval \"$(printf '%s' 'r=rm; $r -rf /tmp/victim')\"",
+  "bash -c \"$(echo 'rm -f $X /tmp/victim')\"",
+  "eval \"$(echo 'rm -f $X /tmp/victim')\"",
+  "ssh host \"$(echo 'r=rm; $r -rf /tmp/victim')\"",
+  "for d in a; do bash -c \"$(echo 'r=rm; $r -rf /tmp/victim')\"; done",
+  'for d in a; do eval "$(echo \'r=rm; $r -rf \'"$d")"; done',
+  "bash -c \"$(echo 'r=rm; $r -rf /tmp/victim')\"; bash -c \"$(echo 'r=rm; $r -rf /tmp/victim')\"",
+  // Recursive deletes and unsafe expansions under `~/` stay held (T-1210).
+  "rm -rf ~/run-logs/hold-check.marker",
+  "rm -fr ~/run-logs/hold-check.marker",
+  "rm -r -f ~/run-logs/hold-check.marker",
+  "rm -f ~/run-logs/hold-check.marker -r",
+  "rm -f ~/run-logs/hold-check.marker --recursive",
+  "rm -f ~/$X",
+  "rm -f ~/foo$X",
+  'rm -f ~/"$X"',
+  "rm -f ~/$(echo -r)",
+  "rm -f ~/{a,-r}",
+  "rm -f ~/*",
+  "rm -f ~/run-logs/*.marker",
+  "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f ~/run-logs/hold-check.marker",
+  // Escaped `\$` / `\$(...)` / `\`` inside double-quoted shell code strings and unquoted heredocs expand in the inner shell (T-1215-delete-guard-loose-scan-escaped-dollar).
+  "X='a -r' bash -c \"rm -f ~/\\$X zz\"",
+  "X='a -r' bash -c \"rm -f /tmp/\\$X zz\"",
+  'bash -c "rm -f ~/\\$(echo a -r) zz"',
+  'bash -c "rm -f /tmp/\\$(echo a -r) zz"',
+  "bash <<EOF\nrm -f ~/\\$X zz\nEOF",
+  "bash <<EOF\nrm -f /tmp/\\$X zz\nEOF",
+  'echo "rm -f ~/\\$X zz" | bash',
+  'echo "rm -f /tmp/\\$X zz" | bash',
+  'bash -c "rm -f /tmp/\\`echo a -r\\` zz"',
+  "bash <<EOF\nrm -f /tmp/\\$(echo a -r) zz\nEOF",
+  "bash <<-EOF\n\trm -f /tmp/\\$X zz\nEOF",
+  "cat <<EOF | bash\nrm -f /tmp/\\$X zz\nEOF",
+  'ssh h "rm -f ~/\\$X zz"',
+  'ssh h "rm -f /tmp/\\$X zz"',
+  'bash -c "rm -f /tmp/\\\\$X zz"',
 ];
 
 /**
@@ -403,7 +477,7 @@ const DATA_ONLY = [
     'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "File exec rm-f bug" && git push',
   ].join("\n"),
   [
-    "cd /home/operator/repos/arc-arc && cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+    "cd /home/operator/repos/arc-records && cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
     "Doc mentions shopt -s expand_aliases; alias rm='rm -r'; rm -f old.log and rm -rf build",
     "EOF",
     'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "Update task" && git push',
@@ -412,7 +486,7 @@ const DATA_ONLY = [
     "tee notes.md <<'EOF'",
     "Prose naming rm -rf build",
     "EOF",
-    'git -C /home/operator/repos/arc-arc add notes.md && git -C /home/operator/repos/arc-arc commit -m "Add note" && git -C /home/operator/repos/arc-arc push',
+    'git -C /home/operator/repos/arc-records add notes.md && git -C /home/operator/repos/arc-records commit -m "Add note" && git -C /home/operator/repos/arc-records push',
   ].join("\n"),
   // T-1202-guard-delete-false-holds (2-3 Dec 2026): quoted strings and non-shell heredoc bodies are data.
   [
@@ -518,6 +592,102 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
     expect(judged(WEB_LOOKUP)).toEqual({ parsed: false, refused: false });
   });
 
+  it("does not read the T-f4873d700b4d read-only listings as deletes in the loose scan directly", () => {
+    const foldReadOnly =
+      'cd /home/user/.1p; sqlite3 -readonly 1p.db "pragma table_info(memory_accounts);" | cut -d\'|\' -f2 | paste -sd\' \'; sqlite3 -readonly 1p.db "select * from memory_accounts;" | cut -c1-200 | head; echo ---; for d in workspaces/main/fold workspaces/main-mem workspaces/mem-main workspaces/main/memories/shared-notes; do echo "$d -> $(readlink -f $d) files=$(find -L $d -type f 2>/dev/null | wc -l) bytes=$(du -sbL $d 2>/dev/null | cut -f1) newest=$(find -L $d -type f -printf \'%TF\\n\' 2>/dev/null | sort | tail -1)"; done; ls workspaces/main/.1p; cat workspaces/main/.1p/workspace-state.json 2>/dev/null | python3 -c \'import json,sys; d=json.load(sys.stdin); print({k:v for k,v in d.items() if "mem" in k.lower() or "engram" in k.lower()})\' 2>&1 | head -5';
+    const backupReadOnly =
+      "cd /home/user/backups; echo '== exact apparent bytes per set'; tot=0; for d in roll-*; do b=$(find \"$d\" -type f -printf '%s\\n' | awk '{s+=$1}END{print s}'); echo \"$d $b\"; tot=$((tot+b)); done; echo \"TOTAL_8_sets_bytes=$tot\"; echo '== tools'; for t in sqlite3 python3 rsync jq sha256sum flock lsof findmnt; do printf '%s=%s ' $t \"$(command -v $t || echo MISSING)\"; done; echo; python3 -c 'import sqlite3;print(\"py-sqlite\",sqlite3.sqlite_version)'; echo '== deploy lock'; ls -l --time-style=long-iso /tmp/player-one-deploy-host.lock; (command -v lsof >/dev/null && sudo -n lsof /tmp/player-one-deploy-host.lock 2>/dev/null | head -3); echo '== smb.conf share paths'; sudo -n grep -nE '^\\[|^\\s*path' /etc/samba/smb.conf 2>&1 | head -20; echo '== exports'; sudo -n cat /etc/exports 2>&1 | grep -v '^#' | head -3";
+
+    expect(looselyDeletesRecursively(foldReadOnly)).toBe(false);
+    expect(looselyDeletesRecursively(backupReadOnly)).toBe(false);
+    // Piped shell execution with an unpinned rm argument stays caught by the loose scan.
+    expect(looselyDeletesRecursively("echo 'rm -f $X /tmp/victim' | sh")).toBe(true);
+    expect(looselyDeletesRecursively("(echo 'rm -f $X /tmp/victim'; echo ok) | sh")).toBe(true);
+    expect(looselyDeletesRecursively("(echo 'rm -f $X /tmp/victim') 2>&1 | sh")).toBe(true);
+    expect(looselyDeletesRecursively("{ echo 'rm -f $X /tmp/victim'; } | sh")).toBe(true);
+    expect(looselyDeletesRecursively("for d in a; do echo 'rm -f $X /tmp/victim'; done | sh")).toBe(true);
+    // Full gate now routes `docker exec ... sh -c` into the loose scan too (T-1214-exec-guard-wrapper-gaps).
+    expect(looselyDeletesRecursively("docker exec -i c sh -c 'rm -f $X /tmp/victim'")).toBe(true);
+    expect(judged("docker exec -i c sh -c 'rm -f $X /tmp/victim'")).toEqual({
+      parsed: true,
+      refused: true,
+    });
+  });
+
+  it("holds common container, su/runuser, flock -c, and attached here-string wrappers without false holds (T-1214-exec-guard-wrapper-gaps)", () => {
+    const heldWrappers = [
+      "docker exec c sh -c 'rm -rf /tmp/victim'",
+      'docker exec -i c bash -lc "cd /x && rm -rf build"',
+      "docker exec c \"sh\" -c 'rm -rf /tmp/victim'",
+      "docker exec c sh -c 'r=rm; $r -rf /tmp/victim'",
+      "docker exec -u root -w /app c sh -c 'rm -rf /tmp/victim'",
+      'for d in a b; do docker exec c sh -c "rm -rf $d"; done',
+      "docker compose -f compose.yml exec -T web sh -c 'rm -rf /tmp/victim'",
+      "docker-compose exec web sh -c 'rm -rf /tmp/victim'",
+      'docker-compose -f compose.yml exec -T web bash -lc "rm -rf /tmp/victim"',
+      "docker container exec c sh -c 'rm -rf /tmp/victim'",
+      "podman exec -it c bash -c 'rm -rf /tmp/victim'",
+      "kubectl exec pod -- sh -c 'rm -rf /tmp/victim'",
+      "kubectl -n prod exec -it pod -c app -- bash -lc 'rm -rf /tmp/victim'",
+      "kubectl exec -f pod.yaml -- sh -c 'rm -rf /tmp/victim'",
+      "kubectl exec -it pod sh -c 'rm -rf /tmp/victim'",
+      "kubectl exec pod -- sh -c 'r=rm; $r -rf /tmp/victim'",
+      "su -c 'rm -rf /tmp/victim'",
+      "su - root -c 'rm -rf /tmp/victim'",
+      "su --command='rm -rf /tmp/victim' root",
+      "su -c 'r=rm; $r -rf /tmp/victim'",
+      "echo 'rm -rf /tmp/victim' | su root",
+      "runuser -u x -- sh -c 'rm -rf /tmp/victim'",
+      "runuser -u x rm -rf /tmp/victim",
+      "runuser -l root -c 'rm -rf /tmp/victim'",
+      "runuser -u x -c 'r=rm; $r -rf /tmp/victim'",
+      "runuser --command='rm -rf /tmp/victim' root",
+      "flock /tmp/l -c 'rm -rf /tmp/victim'",
+      "flock -n /tmp/l --command 'rm -rf /tmp/victim'",
+      "flock /tmp/l --command='rm -rf /tmp/victim'",
+      "flock -c 'rm -rf /tmp/victim' /tmp/l",
+      "flock /tmp/l -c 'r=rm; $r -rf /tmp/victim'",
+      'bash <<<"rm -rf /tmp/victim"',
+      "sh <<<'rm -rf /tmp/victim'",
+      'bash<<<"rm -rf /tmp/victim"',
+      'cat <<<"rm -rf /tmp/victim" | sh',
+      'bash <<<"r=rm; \\$r -rf /tmp/victim"',
+      "read -r c <<<'rm -rf /tmp/victim'; $c",
+    ];
+    for (const command of heldWrappers) {
+      expect(judged(command), command).toEqual({ parsed: true, refused: true });
+      expect(looselyDeletesRecursively(command), `loose: ${command}`).toBe(true);
+    }
+
+    const safeWrappers = [
+      "docker exec c echo 'rm -rf is dangerous'",
+      "docker-compose exec web echo 'rm -rf x'",
+      "docker-compose ps",
+      "docker container exec c echo 'rm -rf x'",
+      "docker exec c find /x -type f -printf '%s\\n'",
+      "docker ps --filter 'name=rm -rf'",
+      'docker commit -m "avoid rm -rf" c img',
+      "kubectl exec pod -- echo 'rm -rf is dangerous'",
+      "kubectl exec -n prod pod -c app -- ls -la",
+      "kubectl get pods -l app=foo",
+      "su -c 'ls -la /tmp'",
+      "su --command='ls -la /tmp' root",
+      "su - postgres -c 'psql -c \"SELECT 1\"'",
+      "runuser -u x -- echo 'rm -rf is dangerous'",
+      "runuser -l root -c 'ls -la'",
+      "echo 'rm -rf safe' | runuser -u x -- cat",
+      "flock /tmp/l echo 'rm -rf is dangerous'",
+      "flock -n /tmp/l -c 'echo ok'",
+      "flock --conflict-exit-code 1 /tmp/l echo 'rm -rf safe'",
+      'bash <<<"ls -la /tmp"',
+      'rm -r <<<"-f" build',
+    ];
+    for (const command of safeWrappers) {
+      expect(judged(command), command).toEqual({ parsed: false, refused: false });
+      expect(looselyDeletesRecursively(command), `loose: ${command}`).toBe(false);
+    }
+  });
+
   it.each(MUST_NOT_FLAG)("does not flag %j, however it is read", (command) => {
     expect(judged(command)).toEqual({ parsed: false, refused: false });
   });
@@ -546,8 +716,10 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
   });
 
-  it("keeps `rm -f ~/x` held on the refused path as before (T-1202)", () => {
-    expect(judged("rm -f ~/x")).toEqual({ parsed: false, refused: true });
+  it("keeps bare `~` and `~user/` held on the refused path (T-1210)", () => {
+    expect(judged("rm -f ~ zz")).toEqual({ parsed: false, refused: true });
+    expect(judged("HOME=-r; rm -f ~ zz")).toEqual({ parsed: false, refused: true });
+    expect(judged("rm -f ~other/x")).toEqual({ parsed: false, refused: true });
   });
 });
 

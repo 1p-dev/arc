@@ -501,14 +501,21 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) =>
-    createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx), undefined, {
-      messageChannel: ctx.messageChannel,
-      senderIsOwner: ctx.senderIsOwner,
-      ownerAuthoritySource: ctx.ownerAuthoritySource,
-      primaryOperatorTurn: ctx.primaryOperatorTurn,
-      inputProvenanceKind: ctx.inputProvenanceKind,
-      telephonyTurn: ctx.telephonyTurn,
-    }),
+    createQuestionsTool(
+      ctx.agentId,
+      ctx.sessionKey,
+      workspaceCallerContext(ctx),
+      undefined,
+      {
+        messageChannel: ctx.messageChannel,
+        senderIsOwner: ctx.senderIsOwner,
+        ownerAuthoritySource: ctx.ownerAuthoritySource,
+        primaryOperatorTurn: ctx.primaryOperatorTurn,
+        inputProvenanceKind: ctx.inputProvenanceKind,
+        telephonyTurn: ctx.telephonyTurn,
+      },
+      { runId: ctx.runId },
+    ),
   );
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
@@ -899,6 +906,7 @@ export function installCoreAgentTools(): void {
         to: ctx.messageTo,
         threadId: ctx.messageThreadId,
         teamChat: ctx.teamChat,
+        config: ctx.config,
       },
       {
         // A tool's guide skill arrives with it (agents/skills/pairings/).

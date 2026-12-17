@@ -196,6 +196,10 @@ function AgentDetailContent({
   agentsState: AgentsState;
 }) {
   const detailAccess = agentDetailAccess(agentId);
+  const effectiveAccess = useMemo(
+    () => (agent.unavailableHarnessNotice ? { ...detailAccess, showChat: false } : detailAccess),
+    [agent.unavailableHarnessNotice, detailAccess],
+  );
   const isEngram = detailAccess.reserved;
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
@@ -222,8 +226,8 @@ function AgentDetailContent({
   // page loads; this authoritative update persists it only after the agent
   // resolves, so a mistyped URL never becomes shared state.
   useEffect(() => {
-    if (detailAccess.showChat && agent?.id) setSelectedAgentId(agent.id);
-  }, [agent?.id, detailAccess.showChat, setSelectedAgentId]);
+    if (effectiveAccess.showChat && agent?.id) setSelectedAgentId(agent.id);
+  }, [agent?.id, effectiveAccess.showChat, setSelectedAgentId]);
   // An agent shared by another installation keeps Info and Projects and loses
   // the tabs whose whole content is a control its host owns. Filtered here
   // rather than returned as a fixed list, so the project gate above still
@@ -609,7 +613,7 @@ function AgentDetailContent({
           color={color}
           gw={gw}
           isEngram={isEngram}
-          access={detailAccess}
+          access={effectiveAccess}
           harnessNote={harnessControls?.note ?? null}
           nameEdit={{
             editing: editingName,
@@ -631,6 +635,25 @@ function AgentDetailContent({
       ) : undefined}
     >
       <div className="space-y-6">
+        {agent.unavailableHarnessNotice ? (
+          <Notice
+            tone="warning"
+            accent
+            role="status"
+            data-unavailable-harness-notice="true"
+          >
+            <AlertTriangle aria-hidden="true" />
+            <NoticeText>{agent.unavailableHarnessNotice}</NoticeText>
+            {!isEngram ? (
+              <NoticeEnd>
+                <Button variant="outline" size="sm" onClick={() => setDeleteStep(1)}>
+                  Delete this agent
+                </Button>
+              </NoticeEnd>
+            ) : null}
+          </Notice>
+        ) : null}
+
         {remoteControls.reason ? (
           <Notice
             tone="info"

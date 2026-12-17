@@ -83,7 +83,7 @@ show_status() {
 
 resolve_dist_dir() {
   # ExecStart is "/usr/bin/node <entry> runtime ..." on mai and
-  # "node ~/player-one-g1/1p.mjs gateway ..." on host.example.com; take the first
+  # "node ~/arc/1p.mjs gateway ..." on a bare-metal host; take the first
   # argument that looks like a JS entry and search its dist tree.
   local exec entry
   exec="$(systemctl --user show "$UNIT" -p ExecStart --value 2>/dev/null || true)"

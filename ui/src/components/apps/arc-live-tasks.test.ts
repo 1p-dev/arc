@@ -170,7 +170,7 @@ function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?:
  * The page's own scripts, in its order, without the other pages beside Now and the org chart the runtime serves
  * (`__ui/`, not a file of the app): these tests are about Tasks and Decisions alone.
  */
-const OTHER_PAGES = ["org.js", "activity.js", "chats.js"];
+const OTHER_PAGES = ["org.js", "activity.js"];
 const scripts = () => arcLiveScripts().filter((name) => !name.startsWith("__ui/") && !OTHER_PAGES.includes(name));
 
 function start(gw = fakeGateway()) {
@@ -349,7 +349,6 @@ describe("the Tasks tab", () => {
     // Running 1, Waiting 1 and Blocked 2, from the sections above: open and done tasks are not under way.
     const count = (id: string) => document.querySelector(`#tab-${id} .count`) as HTMLElement;
     expect([count("tasks").textContent, count("tasks").hidden, count("tasks").classList.contains("quiet")]).toEqual(["4", false, true]);
-    expect(count("chats")?.classList.contains("quiet") ?? true).toBe(true);
     // Its words say what it counts, so "4" does not read as four running.
     expect(count("tasks").title).toBe("4 under way: running, waiting or blocked");
     expect(document.querySelector("#tab-tasks")?.getAttribute("aria-label")).toBe("Tasks, 4 under way: running, waiting or blocked");

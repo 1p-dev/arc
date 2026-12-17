@@ -388,6 +388,39 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     }
   });
 
+  it("uses env-var key wording in the first-prompt fallback when an own-process session's remote sink supports open-keys", async () => {
+    const codexKey = "agent:codex:acp:55555555-5555-4555-8555-555555555557";
+    hoisted.store.set(codexKey, {
+      spawnedBy: STARTER,
+      harnessKeys: [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }],
+    });
+    const unregister = registerHarnessKeyFileSink({
+      sessionKey: codexKey,
+      recipient: "codex",
+      sink: { putKey: async () => "/tmp/k", removeKey: async () => true, supportsOpenKeys: () => true },
+    });
+    try {
+      const { sent } = createRuntime();
+      const manager = new AcpSessionManager();
+      await manager.initializeSession({ cfg, sessionKey: codexKey, agent: "codex", mode: "persistent" });
+      await manager.runTurn({
+        cfg,
+        sessionKey: codexKey,
+        text: "fix the test",
+        mode: "prompt",
+        requestId: "req-remote-open-keys",
+      });
+
+      expect(sent[0]).toContain(
+        "The environment variable below holds the path of each file: P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+      );
+      expect(sent[0]).not.toContain("No environment variable is set");
+    } finally {
+      unregister();
+      resetHarnessKeyFileSinksForTests();
+    }
+  });
+
   it("asks for the session's key files before every turn, and adds what the gateway says about a withdrawn key to that turn only", async () => {
     keyFiles.ensure.mockResolvedValueOnce({
       notice: "Arc: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token): the operator has withdrawn it.",

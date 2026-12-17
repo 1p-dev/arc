@@ -635,6 +635,8 @@ function migrate(db: DatabaseSync): void {
         ON vault_use_requests(status, project_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_vault_access_requests_status
         ON vault_access_requests(status, requester_project_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_vault_access_requests_grant
+        ON vault_access_requests(grant_id);
       CREATE INDEX IF NOT EXISTS idx_vault_access_events_item
         ON vault_access_events(item_id, timestamp DESC);
       CREATE INDEX IF NOT EXISTS idx_vault_item_redirects_target
@@ -1913,6 +1915,21 @@ export class VaultStore {
          ORDER BY created_at DESC, id DESC`,
       )
       .all(...values) as AccessRequestRow[];
+    return rows.map((row) => this.#accessRequestFromRow(row));
+  }
+
+  listApprovedAccessRequestsForGrant(grantId: string): VaultAccessRequest[] {
+    const normalized = grantId.trim();
+    if (!normalized) {
+      return [];
+    }
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM vault_access_requests
+         WHERE grant_id = ? AND status = 'approved'
+         ORDER BY created_at DESC, id DESC`,
+      )
+      .all(normalized) as AccessRequestRow[];
     return rows.map((row) => this.#accessRequestFromRow(row));
   }
 

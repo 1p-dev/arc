@@ -9,7 +9,7 @@
  * dir) that are not this fact.
  *
  * The one copy that cannot import this module is pinned by a source-reading
- * parity test in config-path.test.ts: `ops/deploy/docker-setup.mjs`, a boot
+ * parity test in config-path.test.ts: `deploy/docker-setup.mjs`, a boot
  * script that runs before any TypeScript exists. It reaches the config
  * filename through the `player-one/plugin-sdk/state-paths` seam, and its own
  * `/data/state` default is pinned AS a divergence. The plugin's former copy is

@@ -41,7 +41,7 @@ beforeEach(() => {
   logged.warn.mockClear();
   listTesting.clearCache();
   workspace = tempDir("arc-records-handler-");
-  makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"));
+  makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"));
 });
 
 afterEach(() => {

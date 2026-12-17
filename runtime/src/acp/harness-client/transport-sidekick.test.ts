@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { deliverNodeProcessStreamEvent, resetNodeProcessStreamsForTests } from "../../infra/node-process-streams.js";
 import {
+  SIDEKICK_PROCESS_OPEN_KEYS_CAP,
   SIDEKICK_PROCESS_STREAM_CAP,
   SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
   SIDEKICK_PROCESS_STREAM_RELAY_CAP,
@@ -34,6 +35,10 @@ function deps(
         });
       }
       const relay = command === "process.stream.open" && (params as { relay?: unknown }).relay !== undefined;
+      const openKeys =
+        command === "process.stream.open"
+          ? ((params as { keys?: Array<{ name: string }> }).keys ?? undefined)
+          : undefined;
       return {
         ok: true,
         payload: {
@@ -42,6 +47,11 @@ function deps(
           ended: true,
           offset: 0,
           ...(relay ? { relayPath } : {}),
+          ...(openKeys && openKeys.length > 0
+            ? {
+                keyPaths: Object.fromEntries(openKeys.map((k) => [k.name, `/var/lib/sidekick/keys/t/${k.name}`])),
+              }
+            : {}),
         },
       };
     },
@@ -177,5 +187,37 @@ describe("SidekickTransport", () => {
     await expect(new SidekickTransport("n", badPosix.value).open(relayLaunch)).rejects.toMatchObject({
       code: "SIDEKICK_STREAM_RELAY_FAILED",
     });
+  });
+
+  it("refuses launch.keys before sending anything when the node lacks sidekick.process:open-keys, and zeroes buffers", async () => {
+    const { value, invoked } = deps(fullAccess);
+    const buf = Buffer.from("secret-no-open-keys", "utf8");
+    await expect(
+      new SidekickTransport("n", value).open({
+        ...launch,
+        keys: [{ name: "aaaa1111bbbb.p1_key_file_gh", env: "P1_KEY_FILE_GH", data: buf }],
+      }),
+    ).rejects.toMatchObject({ code: "NO_OPEN_KEYS" });
+    expect(invoked).toEqual([]);
+    expect(buf.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it("opens with launch.keys when sidekick.process:open-keys is advertised, returns openKeyPaths, and zeroes buffers", async () => {
+    const withOpenKeys: SidekickTransportNode = {
+      ...fullAccess,
+      caps: [...(fullAccess.caps ?? []), SIDEKICK_PROCESS_OPEN_KEYS_CAP],
+    };
+    const { value, invoked } = deps(withOpenKeys);
+    const buf = Buffer.from("secret-open-keys-ok", "utf8");
+    const opened = await new SidekickTransport("n", value).open({
+      ...launch,
+      keys: [{ name: "aaaa1111bbbb.p1_key_file_gh", env: "P1_KEY_FILE_GH", data: buf }],
+    });
+    expect(invoked).toEqual(["process.stream.open"]);
+    expect(opened.openKeyPaths).toEqual({
+      "aaaa1111bbbb.p1_key_file_gh": "/var/lib/sidekick/keys/t/aaaa1111bbbb.p1_key_file_gh",
+    });
+    expect(buf.every((byte) => byte === 0)).toBe(true);
+    await opened.stop();
   });
 });

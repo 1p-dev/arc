@@ -113,7 +113,7 @@ function foldSource(id: string, slug: string, extraConfig: Record<string, unknow
 const SOURCES = [
   foldSource("fold:player-one", "player-one"),
   foldSource("fold:secret-team", "secret-team"),
-  foldSource("fold:mai", "mai"),
+  foldSource("fold:main", "main"),
   foldSource("fold:engram", "engram"),
   foldSource("fold:zz-mem", "zz-mem"),
 ];
@@ -239,7 +239,7 @@ describe("access follows the search's source policy", () => {
 
 describe("a guessed source whose file this chat can reach under another (#868)", () => {
   // Live: a memory row showed /workspaces/main/fold/engram/concepts/...; the
-  // agent guessed fold:engram, while the file is main's own memory, fold:mai.
+  // agent guessed fold:engram, while the file is main's own memory, fold:main.
   let root: string;
   beforeEach(async () => {
     const fs = await import("node:fs");
@@ -247,18 +247,18 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     const nodePath = await import("node:path");
     root = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-guess-"));
     fs.mkdirSync(nodePath.join(root, "concepts", "people"), { recursive: true });
-    fs.writeFileSync(nodePath.join(root, "concepts", "people", "frank.md"), "Frank\nprefers short answers\n");
-    stubs.allowed = new Set(["fold:mai"]);
-    stubs.provenance = new Map([["mai", { slug: "mai", indexedRoot: root }]]);
+    fs.writeFileSync(nodePath.join(root, "concepts", "people", "alex.md"), "Alex\nprefers short answers\n");
+    stubs.allowed = new Set(["fold:main"]);
+    stubs.provenance = new Map([["main", { slug: "main", indexedRoot: root }]]);
   });
 
   it("reads it from the source that holds it, and says which", async () => {
-    const out = await read({ source: "fold:engram", path: "concepts/people/frank.md" });
+    const out = await read({ source: "fold:engram", path: "concepts/people/alex.md" });
     expect(out).toBe(
       [
-        "fold:engram isn't searchable from this chat; concepts/people/frank.md is read from fold:mai, which holds it. A row with a local path opens with the read tool.",
-        "fold:mai concepts/people/frank.md:1-2 (2 lines)",
-        "1  Frank",
+        "fold:engram isn't searchable from this chat; concepts/people/alex.md is read from fold:main, which holds it. A row with a local path opens with the read tool.",
+        "fold:main concepts/people/alex.md:1-2 (2 lines)",
+        "1  Alex",
         "2  prefers short answers",
       ].join("\n"),
     );
@@ -267,22 +267,22 @@ describe("a guessed source whose file this chat can reach under another (#868)",
   });
 
   it("finds the file under a folder named for the guessed source, the one the guess dropped", async () => {
-    // Live, mai: the agent read fold:engram concepts/content/last-train-to-utopia.md;
-    // the file is <fold:mai root>/engram/concepts/content/last-train-to-utopia.md.
+    // Live shape: the agent read fold:engram concepts/content/sample-note.md;
+    // the file sits under <fold:main root>/engram/concepts/content/sample-note.md. (identity-scan-ok: synthetic test path)
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
     fs.mkdirSync(nodePath.join(root, "engram", "concepts", "content"), { recursive: true });
     fs.writeFileSync(
-      nodePath.join(root, "engram", "concepts", "content", "last-train-to-utopia.md"),
-      "Last Train to Utopia\nA novel.\n",
+      nodePath.join(root, "engram", "concepts", "content", "sample-note.md"),
+      "Sample Note\nA short note.\n",
     );
-    const out = await read({ source: "fold:engram", path: "concepts/content/last-train-to-utopia.md" });
+    const out = await read({ source: "fold:engram", path: "concepts/content/sample-note.md" });
     expect(out).toBe(
       [
-        "fold:engram isn't searchable from this chat; engram/concepts/content/last-train-to-utopia.md is read from fold:mai, which holds it. A row with a local path opens with the read tool.",
-        "fold:mai engram/concepts/content/last-train-to-utopia.md:1-2 (2 lines)",
-        "1  Last Train to Utopia",
-        "2  A novel.",
+        "fold:engram isn't searchable from this chat; engram/concepts/content/sample-note.md is read from fold:main, which holds it. A row with a local path opens with the read tool.", // identity-scan-ok: synthetic guessed-source engram fixture
+        "fold:main engram/concepts/content/sample-note.md:1-2 (2 lines)", // identity-scan-ok: synthetic guessed-source engram fixture
+        "1  Sample Note",
+        "2  A short note.",
       ].join("\n"),
     );
     expect(stubs.reads).toEqual([]);
@@ -301,18 +301,18 @@ describe("a guessed source whose file this chat can reach under another (#868)",
   });
 
   it("reads an absolute path from the reachable root that contains it, and from no other", async () => {
-    const out = await read({ source: "fold:engram", path: `${root}/concepts/people/frank.md` });
+    const out = await read({ source: "fold:engram", path: `${root}/concepts/people/alex.md` });
     expect(out.split("\n")[0]).toBe(
-      "fold:engram isn't searchable from this chat; concepts/people/frank.md is read from fold:mai, which holds it. A row with a local path opens with the read tool.",
+      "fold:engram isn't searchable from this chat; concepts/people/alex.md is read from fold:main, which holds it. A row with a local path opens with the read tool.",
     );
     const fs = await import("node:fs");
     const os = await import("node:os");
     const nodePath = await import("node:path");
     const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
     fs.mkdirSync(nodePath.join(outside, "concepts", "people"), { recursive: true });
-    fs.writeFileSync(nodePath.join(outside, "concepts", "people", "frank.md"), "not this one\n");
+    fs.writeFileSync(nodePath.join(outside, "concepts", "people", "alex.md"), "not this one\n");
     expect(
-      await read({ source: "fold:engram", path: nodePath.join(outside, "concepts", "people", "frank.md") }),
+      await read({ source: "fold:engram", path: nodePath.join(outside, "concepts", "people", "alex.md") }),
     ).toMatch(/^context_search: error \| fold:engram isn't searchable from this chat\. /);
     expect(stubs.reads).toEqual([]);
   });
@@ -320,8 +320,8 @@ describe("a guessed source whose file this chat can reach under another (#868)",
   // Live, mai, 2026-11-17: a memory row showed main's own note at its path on
   // the host, with no source, and the read of that path alone was refused.
   it("reads a memory row's absolute path with no source from the reachable root that holds it", async () => {
-    const out = await read({ path: `${root}/concepts/people/frank.md`, lines: "2" });
-    expect(out).toBe(["fold:mai concepts/people/frank.md:2-2 (2 lines)", "2  prefers short answers"].join("\n"));
+    const out = await read({ path: `${root}/concepts/people/alex.md`, lines: "2" });
+    expect(out).toBe(["fold:main concepts/people/alex.md:2-2 (2 lines)", "2  prefers short answers"].join("\n"));
     expect(stubs.reads).toEqual([]);
   });
 
@@ -334,7 +334,7 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     const needsSource =
       'context_search: error | read needs `source`, the "fold:<slug>" a row names, and `path`. A row that shows a local path and no source opens with the read tool.';
     for (const path of [
-      "concepts/people/frank.md",
+      "concepts/people/alex.md",
       nodePath.join(outside, "secret.md"),
       `${root}/../${nodePath.basename(outside)}/secret.md`,
       "/etc/passwd",
@@ -359,14 +359,14 @@ describe("a guessed source whose file this chat can reach under another (#868)",
 
     const gone = await read({ path: `${root}/concepts/people/gone.md` });
     expect(gone).toBe(
-      `context_search: error | ${root}/concepts/people/gone.md is in fold:mai, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:mai".`,
+      `context_search: error | ${root}/concepts/people/gone.md is in fold:main, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:main".`,
     );
     expect(stubs.reads).toEqual([]);
   });
 
   it("refuses as before when no reachable root holds the path", async () => {
     expect(await read({ source: "fold:engram", path: "concepts/people/nobody.md" })).toBe(
-      "context_search: error | fold:engram isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:mai.",
+      "context_search: error | fold:engram isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:main.",
     );
   });
 });
@@ -525,7 +525,7 @@ describe("a local Memory Space reads from disk across layouts and root spellings
   it("reads an unindexed or edited note from disk in the canonical memory/ layout without asking Fold", async () => {
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
-    const space = nodePath.join(tmpBase, "div-arc-runtime");
+    const space = nodePath.join(tmpBase, "div-example-runtime");
     const indexedRoot = nodePath.join(space, "memory");
     fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
     fs.writeFileSync(nodePath.join(indexedRoot, "inbox", "fresh.md"), "line one\nupdated after index\n");
@@ -564,7 +564,12 @@ describe("a local Memory Space reads from disk across layouts and root spellings
     fs.mkdirSync(nodePath.join(engramRoot, "inbox"), { recursive: true });
     fs.writeFileSync(nodePath.join(engramRoot, "inbox", "note.md"), "engram layout\n");
     stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: engramRoot }]]);
-    for (const input of ["inbox/note.md", "engram/inbox/note.md", nodePath.join(engramRoot, "inbox", "note.md")]) {
+    const legacyInputs = [
+      "inbox/note.md",
+      "engram/inbox/note.md", // identity-scan-ok: tests legacy engram/inbox read layout
+      nodePath.join(engramRoot, "inbox", "note.md"),
+    ];
+    for (const input of legacyInputs) {
       expect(await read({ source: "fold:zz-mem", path: input }), input).toBe(
         ["fold:zz-mem inbox/note.md:1-1 (1 lines)", "1  engram layout"].join("\n"),
       );
@@ -625,7 +630,7 @@ describe("a local Memory Space reads from disk across layouts and root spellings
   it("tells the caller plainly when a local note was moved or deleted after indexing", async () => {
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
-    const indexedRoot = nodePath.join(tmpBase, "div-arc-runtime", "memory");
+    const indexedRoot = nodePath.join(tmpBase, "div-example-runtime", "memory");
     fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
     stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot }]]);
 
@@ -866,7 +871,7 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
     const os = await import("node:os");
     const nodePath = await import("node:path");
     tmpDir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-local-t1202-"));
-    spaceDir = nodePath.join(tmpDir, "div-arc-runtime");
+    spaceDir = nodePath.join(tmpDir, "div-example-runtime");
     root = nodePath.join(spaceDir, "memory");
     outsideDir = nodePath.join(tmpDir, "outside");
     fs.mkdirSync(nodePath.join(root, "gateway"), { recursive: true });
@@ -967,8 +972,8 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
     const nodePath = await import("node:path");
     const realHome = nodePath.join(tmpDir, ".1p");
     const aliasHome = nodePath.join(tmpDir, ".openclaw");
-    const realRoot = nodePath.join(realHome, "workspaces", "div-arc-runtime", "memory");
-    const aliasRoot = nodePath.join(aliasHome, "workspaces", "div-arc-runtime", "memory");
+    const realRoot = nodePath.join(realHome, "workspaces", "div-example-runtime", "memory");
+    const aliasRoot = nodePath.join(aliasHome, "workspaces", "div-example-runtime", "memory");
     fs.mkdirSync(nodePath.join(realRoot, "gateway"), { recursive: true });
     fs.symlinkSync(realHome, aliasHome);
     fs.writeFileSync(nodePath.join(realRoot, "gateway", "aliased.md"), "opened through alias\n");

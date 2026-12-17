@@ -13,9 +13,13 @@
  * `core/crates/core/tests/contract.rs` pins the verbs and the cap. Both sides
  * change together.
  *
- * - `process.stream.open { streamId, command, args, env, cwd }` answers
- *   `{ streamId, pid }`. The gateway names the stream and registers it before
- *   it asks, because the first output can arrive before the answer does.
+ * - `process.stream.open { streamId, command, args, env, cwd, relay?, keys? }`
+ *   answers `{ streamId, pid, relayPath?, keyPaths? }`. The gateway names the
+ *   stream and registers it before it asks, because the first output can arrive
+ *   before the answer does. When the companion advertises
+ *   `sidekick.process:open-keys`, `keys: [{ name, env, data }]` writes initial
+ *   Vault key files in the stream's key folder before the process spawns, sets
+ *   each `env` variable in the child's environment, and answers `keyPaths`.
  * - `process.stream.write { streamId, offset, data }`: `data` is base64 and
  *   `offset` is the input bytes already acknowledged, so a resend lands once;
  *   answers the offset the input reached. An empty write renews the lease.
@@ -109,6 +113,13 @@ export const SIDEKICK_PROCESS_STREAM_CAP = "sidekick.process:stream";
  */
 export const SIDEKICK_PROCESS_STREAM_RELAY_CAP = "sidekick.process:relay";
 
+/**
+ * `sidekick.process:open-keys`: this build accepts optional `keys: [{ name, env, data }]` on `process.stream.open`,
+ * writes them into the stream's private key folder before spawning the child process, sets each `env` variable in the
+ * child's environment, and answers `keyPaths: { [name]: path }`. Sent in every mode because it describes the build.
+ */
+export const SIDEKICK_PROCESS_OPEN_KEYS_CAP = "sidekick.process:open-keys";
+
 export const SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT = "process.stream.output";
 export const SIDEKICK_PROCESS_STREAM_EXIT_EVENT = "process.stream.exit";
 export const SIDEKICK_PROCESS_STREAM_RELAY_EVENT = "process.stream.relay";
@@ -167,6 +178,10 @@ export const SIDEKICK_PROCESS_STREAM_MAX_KEYS = 16;
 export const SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN =
   /^(?!\.)(?!.*\.$)(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$))[a-z0-9._-]{1,64}$/;
 /**
+ * An environment variable name for a pre-spawn key (`valid_env_name` in Sidekick's `crates/stream/src/params.rs`).
+ */
+export const SIDEKICK_PROCESS_STREAM_KEY_ENV_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+/**
  * A stream id: what both sides accept. Lowercase only, so a case-insensitive
  * file system never takes two for one; `randomUUID` is lowercase.
  */
@@ -195,4 +210,12 @@ export function sidekickNodeServesProcessStreamRelay(node: {
     (node.caps ?? []).includes(SIDEKICK_PROCESS_STREAM_RELAY_CAP) &&
     SIDEKICK_PROCESS_STREAM_RELAY_VERBS.every((verb) => commands.includes(verb))
   );
+}
+
+/** Does this computer's Sidekick accept pre-spawn keys on `process.stream.open`, from what it declared at connect? */
+export function sidekickNodeServesProcessStreamOpenKeys(node: {
+  caps?: readonly string[];
+  commands?: readonly string[];
+}): boolean {
+  return sidekickNodeServesProcessStreams(node) && (node.caps ?? []).includes(SIDEKICK_PROCESS_OPEN_KEYS_CAP);
 }

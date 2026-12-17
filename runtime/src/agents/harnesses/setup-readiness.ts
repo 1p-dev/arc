@@ -12,6 +12,7 @@
 
 import { type HarnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
+import { satisfiesSemverRange } from "../../infra/semver-range.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import type { HarnessCliState } from "./cli-install.js";
 import { accountCheck } from "./setup-account-check.js";
@@ -109,10 +110,29 @@ function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetu
       },
     };
   }
+  const { minVersion, npmPackage, version: pinned, node } = harness.install;
+  if (minVersion && cli.version && !satisfiesSemverRange(cli.version, `>=${minVersion}`)) {
+    // A CLI found already installed, older than Arc's config for it needs: it starts, then fails its first session.
+    const install =
+      npmPackage && pinned ? `${npmPackage}@${pinned}` : `${harness.install.binary} ${minVersion} or later`;
+    return {
+      id: "cli",
+      ok: false,
+      says: `${harness.install.binary} at ${cli.path} is version ${cli.version}, and ${harness.displayName} through Arc needs ${minVersion} or later: an older one fails its first session.`,
+      fix: {
+        by: "operator",
+        step: `Install ${install} over it${node ? ` (it needs Node ${node} or later)` : ""}, then run harness_setup again. Arc does not replace a CLI it did not install.`,
+      },
+    };
+  }
+  const unread =
+    minVersion && cli.version === null
+      ? ` Its version could not be read, so it was not checked against ${minVersion}.`
+      : "";
   return {
     id: "cli",
     ok: true,
-    says: `${harness.install.binary} is ${cli.installed === "now" ? "installed now" : "installed"} at ${cli.path}.`,
+    says: `${harness.install.binary} is ${cli.installed === "now" ? "installed now" : "installed"} at ${cli.path}.${unread}`,
   };
 }
 

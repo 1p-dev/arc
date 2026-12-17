@@ -1,0 +1,95 @@
+/**
+ * A fake `useInboxList` for the unified Inbox's tests: the Waiting rows a test sets, built by the real
+ * `waitingRowOf`. Kept apart from the render harness: a `vi.mock` factory imports this file, and must not import the
+ * components that import `useInboxList` (the import would wait on itself).
+ *
+ *   vi.mock("@/lib/inbox/useInboxList", async () => ({
+ *     useInboxList: (await import("./helpers/inbox-fake-list")).useFakeInboxList,
+ *   }));
+ */
+import { useSyncExternalStore } from "react";
+import { vi } from "vitest";
+import { waitingRowOf, type WaitingRow } from "@/lib/inbox/inbox-model";
+
+type Request = Record<string, unknown> & { id: string };
+
+let waitingRows: WaitingRow[] = [];
+let othersRows: WaitingRow[] = [];
+const listeners = new Set<() => void>();
+const setView = vi.fn();
+const refresh = vi.fn();
+const loadMore = vi.fn(async () => undefined);
+
+function build() {
+  const rows = waitingRows;
+  return {
+    view: "waiting" as const,
+    setView,
+    rows,
+    tags: [] as string[],
+    selectedTag: null,
+    setSelectedTag: vi.fn(),
+    newCount: 0,
+    showNew: vi.fn(),
+    hasMore: false,
+    loadMore,
+    loading: false,
+    loadingMore: false,
+    error: "",
+    refresh,
+    reopen: vi.fn(),
+    counts: { waiting: rows.length, others: othersRows.length, history: 0, unread: 0 },
+    dismiss: vi.fn(),
+    undo: null,
+    undoDismiss: vi.fn(),
+    clearUndo: vi.fn(),
+    findRow: (id: string) => {
+      const row = rows.find((r) => r.id === id);
+      if (row) return { row, from: "waiting" as const };
+      const other = othersRows.find((r) => r.id === id);
+      return other ? { row: other, from: "others" as const } : null;
+    },
+    now: Date.now(),
+    loaded: true,
+    waitingRows: rows,
+    othersRows,
+    historyRows: [],
+  };
+}
+
+let state = build();
+
+/** Sets the Inbox's Waiting entries (operator requests, as the gateway sends them). */
+export function setInboxEntries(requests: Request[]): void {
+  waitingRows = requests.map((req) => waitingRowOf(req as never, Date.now()));
+  state = build();
+  for (const listener of listeners) listener();
+}
+
+/** Sets the Waiting on others entries: asks to someone else, read only. */
+export function setInboxOthers(requests: Request[]): void {
+  othersRows = requests.map((req) => waitingRowOf(req as never, Date.now(), { forOthers: true }));
+  state = build();
+  for (const listener of listeners) listener();
+}
+
+export function resetFakeInboxList(): void {
+  waitingRows = [];
+  othersRows = [];
+  state = build();
+  setView.mockClear();
+  refresh.mockClear();
+}
+
+/** Stands in for `useInboxList`: the same object until a test sets new entries. */
+export function useFakeInboxList() {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => state,
+    () => state,
+  ) as unknown as import("@/lib/inbox/useInboxList").InboxListState;
+}
+

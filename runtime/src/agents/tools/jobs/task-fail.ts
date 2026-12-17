@@ -4,6 +4,7 @@ import {
   type SessionInputDeliverFn,
   wakeCoordinatorForTaskEvent,
 } from "../../../jobs/orchestrator/coordinator-wake.js";
+import { postJobInboxEntrySafely } from "../../../jobs/orchestrator/job-inbox-entry.js";
 import { readReleasedAttemptResult } from "../../../jobs/orchestrator/task-attempt-terminal.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
@@ -186,6 +187,16 @@ export function createTaskFailTool(
         };
         messages.push(msg);
         await saveMessages(jobId, messages);
+        // The inbox gets it too, one entry per task however often it fails.
+        await postJobInboxEntrySafely({
+          jobId,
+          taskId,
+          ...(task.runId ? { runId: task.runId } : {}),
+          title: `Task failed: ${task.title}`,
+          context: `Task "${task.title}" in job "${job.title}" failed.\n\nReason: ${reason.slice(0, 500)}`,
+          kind: "inform",
+          urgency: "low",
+        });
       }
 
       return {

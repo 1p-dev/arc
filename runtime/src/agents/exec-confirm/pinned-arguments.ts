@@ -145,6 +145,21 @@ function isSafePidWord(command: string, word: string): boolean {
   );
 }
 
+/**
+ * Whether `word` is a home-relative path (`~/...`) whose tail after `~`
+ * resolves to a single literal path under `variable` (e.g.
+ * `~/run-logs/hold-check.marker`, `~/"my file.txt"`, or `~/run-logs/$ID` when
+ * `ID` is pinned). Tilde expansion does not word-split or glob and the leading
+ * `/` after `~` keeps the word from becoming an `rm` option. Bare `~`,
+ * `~user/...`, globs, `$$`, brace lists, and unpinned expansions stay rejected.
+ */
+function isSafeHomeRelativePath(word: string, variable: (name: string) => string | undefined | null): boolean {
+  if (!word.startsWith("~/")) {
+    return false;
+  }
+  return resolveShellWord(word.slice(1), { variable }).kind === "literal";
+}
+
 function bare(word: string): string {
   return word.replace(/['"\\]/gu, "");
 }
@@ -243,6 +258,7 @@ export function linePinsNames(
 export function plainDelete(command: string, rmStart: number, args: readonly string[], pins: boolean): boolean {
   const argv = ["rm"];
   let afterDoubleDash = false;
+  const variable = (name: string) => (pins && rmStart >= 0 ? pinnedValue(command, rmStart, name) : null);
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index] ?? "";
     if (BARE_REDIRECT.test(word)) {
@@ -255,9 +271,7 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
     if (CUT_IN_WORD.test(word.replace(/'[^']*'|"(?:[^"\\]|\\.)*"|\\./gsu, ""))) {
       return false;
     }
-    const resolved = resolveShellWord(word, {
-      variable: (name) => (pins && rmStart >= 0 ? pinnedValue(command, rmStart, name) : null),
-    });
+    const resolved = resolveShellWord(word, { variable });
     if (resolved.kind === "literal") {
       argv.push(resolved.value);
       if (resolved.value === "--") {
@@ -266,10 +280,12 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
     } else if (
       (resolved.kind === "glob" && (afterDoubleDash || NON_FLAG_GLOB_START.test(resolved.pattern))) ||
       isSafeQuotedNonFlagWord(word) ||
-      (pins && isSafePidWord(command, word))
+      (pins && isSafePidWord(command, word)) ||
+      isSafeHomeRelativePath(word, variable)
     ) {
-      // Every match of this pattern (or any glob after `--`), or a quoted / `$$`
-      // word starting with a literal non-`-` that cannot split, is a filename, never a flag.
+      // Every match of this pattern (or any glob after `--`), a quoted / `$$`
+      // word starting with a literal non-`-` that cannot split, or a literal
+      // `~/...` home-relative path, is a filename, never a flag.
       continue;
     } else if (resolved.kind !== "none") {
       return false;

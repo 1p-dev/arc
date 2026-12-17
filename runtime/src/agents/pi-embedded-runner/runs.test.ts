@@ -288,7 +288,7 @@ describe("pi-embedded runner run registry", () => {
       to: "telegram:123",
     };
     const handle = createRunHandle({ origin: activeOrigin });
-    setActiveEmbeddedRun("session-browser-steer", handle, "agent:main:telegram:groupREDACTED");
+    setActiveEmbeddedRun("session-browser-steer", handle, "agent:main:telegram:group:-1000000001");
 
     expect(
       steerCustomEmbeddedPiMessage(
@@ -296,7 +296,7 @@ describe("pi-embedded runner run registry", () => {
         { customType: "test", content: "change direction" },
         {
           origin: { provider: "webchat" },
-          sessionKey: "agent:main:telegram:groupREDACTED",
+          sessionKey: "agent:main:telegram:group:-1000000001",
         },
       ),
     ).not.toBeNull();

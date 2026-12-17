@@ -5,7 +5,7 @@
 // kept the `false` that startAccount seeds before the transport is up, and the
 // monitor restarted it every ten minutes and then parked it as
 // restart-exhausted. Both accounts on mai were hit on 2026-09-13: "probe"
-// (webhook mode) and "operator-slug", whose IMAP block had been removed from the
+// (webhook mode) and "primaryMail", whose IMAP block had been removed from the
 // config, leaving it send-only.
 
 import { mkdtempSync } from "node:fs";
@@ -118,9 +118,9 @@ function webhookConfig(): EmailChannelConfig {
 
 function sendOnlyConfig(): EmailChannelConfig {
   return {
-    defaultAccount: "operator-slug",
+    defaultAccount: "primaryMail",
     accounts: {
-      operator-slug: accountShell(),
+      primaryMail: accountShell(),
     },
   } as unknown as EmailChannelConfig;
 }
@@ -185,8 +185,8 @@ describe("an account with no IMAP monitor reports its own health", () => {
   it("reports a send-only account connected: there is no connection to lose", async () => {
     await withEnv(async () => {
       const rt = createRuntime(sendOnlyConfig());
-      await rt.startAccount("operator-slug");
-      const status = rt.getAccountStatus("operator-slug");
+      await rt.startAccount("primaryMail");
+      const status = rt.getAccountStatus("primaryMail");
       expect(status.running).toBe(true);
       expect(status.connected).toBe(true);
       expect(status.healthState).toBe("connected");
@@ -239,8 +239,8 @@ describe("the notice when the gateway parks the account", () => {
     await withEnv(async () => {
       const notices: ImapFailureNotice[] = [];
       const rt = createNoticedRuntime(notices);
-      await rt.startAccount("operator-slug");
-      await rt.noticeRestartExhausted("operator-slug", "health monitor exhausted 3 consecutive restart attempts", 0);
+      await rt.startAccount("primaryMail");
+      await rt.noticeRestartExhausted("primaryMail", "health monitor exhausted 3 consecutive restart attempts", 0);
 
       expect(notices).toHaveLength(1);
       expect(notices[0]!.parked).toBe(true);
@@ -258,9 +258,9 @@ describe("the notice when the gateway parks the account", () => {
     await withEnv(async () => {
       const notices: ImapFailureNotice[] = [];
       const rt = createNoticedRuntime(notices);
-      await rt.startAccount("operator-slug");
-      await rt.noticeRestartExhausted("operator-slug", "gave up", 0);
-      await rt.noticeRestartExhausted("operator-slug", "gave up", 0);
+      await rt.startAccount("primaryMail");
+      await rt.noticeRestartExhausted("primaryMail", "gave up", 0);
+      await rt.noticeRestartExhausted("primaryMail", "gave up", 0);
       expect(notices).toHaveLength(1);
       await rt.stop();
     });
@@ -270,9 +270,9 @@ describe("the notice when the gateway parks the account", () => {
     await withEnv(async () => {
       const notices: ImapFailureNotice[] = [];
       const rt = createNoticedRuntime(notices);
-      await rt.startAccount("operator-slug");
-      await rt.noticeRestartExhausted("operator-slug", "gave up", 0);
-      await rt.noticeRestartExhausted("operator-slug", "gave up again", 10 * 60_000);
+      await rt.startAccount("primaryMail");
+      await rt.noticeRestartExhausted("primaryMail", "gave up", 0);
+      await rt.noticeRestartExhausted("primaryMail", "gave up again", 10 * 60_000);
       expect(notices).toHaveLength(2);
       await rt.stop();
     });
@@ -295,9 +295,9 @@ describe("the notice when the gateway parks the account", () => {
           throw new Error("chat unavailable");
         },
       });
-      await rt.startAccount("operator-slug");
-      await rt.noticeRestartExhausted("operator-slug", "gave up", 0);
-      await rt.noticeRestartExhausted("operator-slug", "gave up", 0);
+      await rt.startAccount("primaryMail");
+      await rt.noticeRestartExhausted("primaryMail", "gave up", 0);
+      await rt.noticeRestartExhausted("primaryMail", "gave up", 0);
       expect(attempts).toBe(2);
       expect(errors.map((err) => err.message)).toEqual(["chat unavailable", "chat unavailable"]);
       await rt.stop();
@@ -307,8 +307,8 @@ describe("the notice when the gateway parks the account", () => {
   it("stays silent when the notice is switched off", async () => {
     await withEnv(async () => {
       const rt = createRuntime(sendOnlyConfig());
-      await rt.startAccount("operator-slug");
-      await expect(rt.noticeRestartExhausted("operator-slug", "gave up", 0)).resolves.toBeUndefined();
+      await rt.startAccount("primaryMail");
+      await expect(rt.noticeRestartExhausted("primaryMail", "gave up", 0)).resolves.toBeUndefined();
       await rt.stop();
     });
   });

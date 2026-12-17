@@ -289,4 +289,75 @@ describe("journal.db schema v9 and stale-wait indexing", () => {
     insertRow({ at: NOW - 15 * 60_000, sessionKey: worker, status: "blocked", taskId: "T-7" });
     expect(countSessionJournalTasks(db, worker)).toBe(3);
   });
+
+  it("reads only each task's latest entry when row A is superseded by row B (waiting, active, or completed), even on clock step-back", () => {
+    const worker = "agent:agy-pc:acp:w-latest";
+    // Waiting row A (>4h) superseded by newer active row B -> nothing returned.
+    insertRow({
+      at: NOW - 5 * HOUR,
+      sessionKey: worker,
+      status: "waiting",
+      taskId: "T-to-active",
+      waitKind: "session",
+      waitRef: "agent:arc-coder:acp:c1",
+    });
+    insertRow({ at: NOW - 10_000, sessionKey: worker, status: "active", taskId: "T-to-active" });
+
+    // Waiting row A (>4h) superseded by newer completed row B -> nothing returned.
+    insertRow({
+      at: NOW - 5 * HOUR,
+      sessionKey: worker,
+      status: "waiting",
+      taskId: "T-to-completed",
+      waitKind: "session",
+      waitRef: "agent:arc-coder:acp:c1",
+    });
+    insertRow({ at: NOW - 10_000, sessionKey: worker, status: "completed", taskId: "T-to-completed" });
+
+    // Waiting row A (>4h) superseded by fresh waiting row B (<4h) -> nothing returned.
+    insertRow({
+      at: NOW - 5 * HOUR,
+      sessionKey: worker,
+      status: "waiting",
+      taskId: "T-to-fresh-wait",
+      waitKind: "session",
+      waitRef: "agent:arc-coder:acp:c1",
+    });
+    insertRow({
+      at: NOW - HOUR,
+      sessionKey: worker,
+      status: "waiting",
+      taskId: "T-to-fresh-wait",
+      waitKind: "session",
+      waitRef: "agent:arc-coder:acp:c2",
+    });
+
+    // Waiting row A (>4h) superseded by newer aged waiting row B whose clock stepped back -> ONLY B returned.
+    insertRow({
+      at: NOW - 5 * HOUR,
+      sessionKey: worker,
+      status: "waiting",
+      taskId: "T-clock-step",
+      waitKind: "session",
+      waitRef: "agent:arc-coder:acp:c1",
+    });
+    const newerAgedB = insertRow({
+      at: NOW - 5 * HOUR - 5_000,
+      sessionKey: worker,
+      status: "waiting",
+      taskId: "T-clock-step",
+      waitKind: "session",
+      waitRef: "agent:arc-coder:acp:c2",
+    });
+
+    const found = readAgedSessionOrTaskWaits(db, {
+      nowMs: NOW,
+      minAgeMs: 4 * HOUR,
+      maxAgeMs: 7 * DAY,
+      limit: 50,
+    });
+    expect(found.map((row) => [row.entryId, row.taskId, row.waitsOn.ref])).toEqual([
+      [newerAgedB, "T-clock-step", "agent:arc-coder:acp:c2"],
+    ]);
+  });
 });

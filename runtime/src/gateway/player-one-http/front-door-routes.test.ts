@@ -8,7 +8,7 @@
  * the runtime itself -- the routes the gateway registers, read back from the
  * core route registry after the real registrars have run, plus the
  * protocol-proxy table and the few paths its own HTTP server answers -- and the
- * shipped Compose front door (`ops/deploy/docker-compose.yml` Traefik labels on
+ * shipped Compose front door (`deploy/docker-compose.yml` Traefik labels on
  * the gateway service) is held to it. Bare-metal deploy scripts in the private
  * companion repository check parity against `docker-compose.yml`.
  */
@@ -44,7 +44,7 @@ const covers = (prefix: string, path: string): boolean => path === prefix || pat
 
 /** Every path a Traefik label on the Compose gateway service sends to it. */
 function composePrefixes(): string[] {
-  const compose = readFileSync(join(repoRoot, "ops", "deploy", "docker-compose.yml"), "utf8");
+  const compose = readFileSync(join(repoRoot, "deploy", "docker-compose.yml"), "utf8");
   const routers = [...compose.matchAll(/traefik\.http\.routers\.([\w-]+)\.service=gateway"/g)].map((m) => m[1]);
   const prefixes: string[] = [];
   for (const router of routers) {

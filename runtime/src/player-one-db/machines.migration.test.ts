@@ -12,8 +12,11 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { USER_NAME_CASES } from "../machines/user-names.test-helpers.js";
+import { MACHINES_USER_CHECK } from "./machines-schema.js";
 import {
   MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION,
+  MACHINES_USER_RULE_SCHEMA_VERSION,
   PLAYER_ONE_DB_SCHEMA_VERSION,
   migratePlayerOneDb,
 } from "./schema.js";
@@ -80,7 +83,7 @@ describe("the character sets the table holds an address to", () => {
       for (const [i, host] of hosts.entries()) {
         expect(() => insertMachine(db, { name: `h${i}`, host }), JSON.stringify(host)).toThrow(/CHECK/);
       }
-      const users = ["x'y", "1abc", "a b", "a;b", "x$", "-x", "a@b", ".a", "é", "a\nb", "u".repeat(65)];
+      const users = ["x'y", "a b", "a;b", "x$", "-x", "a@b", ".a", "é", "a\nb", "u".repeat(65)];
       for (const [i, user] of users.entries()) {
         expect(() => insertMachine(db, { name: `u${i}`, user }), JSON.stringify(user)).toThrow(/CHECK/);
       }
@@ -319,6 +322,170 @@ describe("paired computers in the machines table", () => {
       migratePlayerOneDb(db);
       expect(db.prepare("SELECT COUNT(*) AS count FROM machines").get()).toEqual({ count: 4 });
       expect(schemaVersion(db)).toEqual({ value: String(PLAYER_ONE_DB_SCHEMA_VERSION) });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+/** The user CHECK before a login could begin with a digit, as every table made before then stores it. */
+const USER_CHECK_BEFORE_DIGITS = `user IS NULL OR (
+          length(user) BETWEEN 1 AND 64
+          AND user GLOB '[A-Za-z_]*'
+          AND user NOT GLOB '*[^A-Za-z0-9_.-]*'
+        )`;
+
+function machinesSql(db: DatabaseSync): string {
+  return (
+    db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'machines'").get() as { sql: string }
+  ).sql;
+}
+
+function machinesRootPage(db: DatabaseSync): number {
+  return (
+    db.prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'machines'").get() as {
+      rootpage: number;
+    }
+  ).rootpage;
+}
+
+function indexNames(db: DatabaseSync): string[] {
+  return (
+    db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'machines' AND sql IS NOT NULL ORDER BY name",
+      )
+      .all() as Array<{ name: string }>
+  ).map((row) => row.name);
+}
+
+/** Today's table with only its user CHECK put back as it was: a table running at the previous version. */
+function withOldUserCheck(db: DatabaseSync): void {
+  const sql = machinesSql(db);
+  expect(sql).toContain(MACHINES_USER_CHECK);
+  db.exec("DROP TABLE machines");
+  db.exec(sql.replace(MACHINES_USER_CHECK, USER_CHECK_BEFORE_DIGITS));
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_machines_node ON machines(node_id) WHERE node_id IS NOT NULL");
+  db.prepare("UPDATE player_one_meta SET value = ? WHERE key = 'schema_version'").run(
+    String(MACHINES_USER_RULE_SCHEMA_VERSION - 1),
+  );
+}
+
+describe("a machine's ssh user in the table", () => {
+  // The same table drives `readUser` (`machines/validate.hostile.test.ts`), so the boundary and the CHECK agree.
+  it("admits exactly the users the boundary admits", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      for (const [i, { user, ok }] of USER_NAME_CASES.entries()) {
+        const insert = () => insertMachine(db, { name: `u${i}`, user });
+        if (ok) {
+          expect(insert, JSON.stringify(user)).not.toThrow();
+        } else {
+          expect(insert, JSON.stringify(user)).toThrow(/CHECK/);
+        }
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it("is its own schema version, chained after the API key pool columns, never a literal", () => {
+    const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
+    expect(source).toMatch(
+      /export const MACHINES_USER_RULE_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_VERSION \+ 1;/,
+    );
+  });
+
+  it("rebuilds a table with the old rule once, keeping every row, column, row number and index, then takes 1p", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      withOldUserCheck(db);
+      expect(() => insertMachine(db, { name: "digit", user: "1p" })).toThrow(/CHECK/);
+      insertMachine(db, { name: "runner-host", notes: "kept", setup_json: '["node 22"]', room_json: '{"disk":1}' });
+      insertMachine(db, { name: "local", kind: "local", host: null, port: null, user: null, key_ref: null });
+      insertMachine(db, {
+        name: "studio",
+        kind: "sidekick",
+        host: null,
+        port: null,
+        user: null,
+        key_ref: null,
+        node_id: "n".repeat(64),
+        seat_limit: 3,
+      });
+      db.exec("DELETE FROM machines WHERE name = 'runner-host'");
+      // A gap in the row numbers: a damaged record is named by its number, so the rebuild must keep each one.
+      insertMachine(db, { name: "spare", host: "spare.example.com", user: "_apt", created_by: "ops", updated_at: 9 });
+      const before = db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all();
+      const indexesBefore = indexNames(db);
+      expect(indexesBefore).toContain("idx_machines_node");
+
+      migratePlayerOneDb(db);
+      expect(db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all()).toEqual(before);
+      expect(indexNames(db)).toEqual(indexesBefore);
+      expect(machinesSql(db)).toContain(MACHINES_USER_CHECK);
+      expect(machinesSql(db)).not.toContain("GLOB '[A-Za-z_]*'");
+      expect(tableNames(db)).not.toContain("machines_next");
+      expect(schemaVersion(db)).toEqual({ value: String(PLAYER_ONE_DB_SCHEMA_VERSION) });
+      insertMachine(db, { name: "digit", user: "1p" });
+      expect(() => insertMachine(db, { name: "uid", user: "0" })).toThrow(/CHECK/);
+      expect(() =>
+        insertMachine(db, {
+          name: "studio-2",
+          kind: "sidekick",
+          host: null,
+          port: null,
+          user: null,
+          key_ref: null,
+          node_id: "n".repeat(64),
+        }),
+      ).toThrow(/UNIQUE/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("leaves a table with today's rule alone on a second boot", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      withOldUserCheck(db);
+      insertMachine(db, { name: "runner-host" });
+      migratePlayerOneDb(db);
+      const rebuilt = { sql: machinesSql(db), root: machinesRootPage(db) };
+      const rows = db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all();
+
+      migratePlayerOneDb(db);
+      expect({ sql: machinesSql(db), root: machinesRootPage(db) }).toEqual(rebuilt);
+      expect(db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all()).toEqual(rows);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("rolls back and leaves the old table as it was when the rebuild fails part way", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      withOldUserCheck(db);
+      insertMachine(db, { name: "runner-host" });
+      insertMachine(db, { name: "spare", host: "spare.example.com" });
+      const before = {
+        sql: machinesSql(db),
+        rows: db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all(),
+        indexes: indexNames(db),
+      };
+      // A view by the scratch table's name makes the rebuild's first step fail inside its transaction.
+      db.exec("CREATE VIEW machines_next AS SELECT 1 AS x");
+
+      expect(() => migratePlayerOneDb(db)).toThrow();
+      expect({
+        sql: machinesSql(db),
+        rows: db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all(),
+        indexes: indexNames(db),
+      }).toEqual(before);
     } finally {
       db.close();
     }

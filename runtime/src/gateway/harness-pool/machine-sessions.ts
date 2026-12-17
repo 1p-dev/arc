@@ -41,13 +41,18 @@ export type HarnessMachineSummary = {
   nodeId: string;
   /** The sign-in's own home on the computer; absent for the account's own home. */
   home?: string;
+  /** The computer as the machines list names it; its device name only for a computer outside the list. Never the home. */
+  name: string;
+  /** The computer's device name as Sidekick reports it, with the home when the sign-in is in one of its own. */
   displayName: string;
   online: boolean;
   signedIn: boolean;
   quotaState: MachineSignedInQuotaState;
   /** Per-group remaining quota and reset times read on the machine (`agy usage --json`, 1.5.30+). */
   quota?: MachineQuotaSnapshot;
+  /** Sessions on this sign-in with a turn running in this gateway now (the page's "Working"). */
   activeSessions: number;
+  /** Sessions not stopped, started before the sign-in's last renewal after an outage, which hold its old quota state. */
   staleSessions: number;
 };
 
@@ -301,6 +306,28 @@ function targetOf(value: string | MachineSignInTarget): MachineSignInTarget {
   return typeof value === "string" ? { nodeId: value } : value;
 }
 
+/**
+ * The sign-in a session runs on: the computer its row names, else its agent's (`resolver`). The home is always the
+ * agent's, so it comes from the resolver even when the session names its node itself.
+ */
+export function sessionMachineTarget(params: {
+  sessionKey: string;
+  entry: SessionEntry;
+  acp: SessionAcpMeta;
+  resolver?: (sessionKey: string) => string | MachineSignInTarget | undefined;
+}): MachineSignInTarget | undefined {
+  const fromSession = sessionNodeId(params.entry, params.acp);
+  const resolved = params.resolver?.(params.sessionKey);
+  const resolvedTarget = resolved ? targetOf(resolved) : undefined;
+  if (!fromSession) {
+    return resolvedTarget;
+  }
+  return {
+    nodeId: fromSession,
+    ...(resolvedTarget?.home && resolvedTarget.nodeId === fromSession ? { home: resolvedTarget.home } : {}),
+  };
+}
+
 /** The computer as a row names it: with its home, when the sign-in is in one of its own. */
 function shownName(computerName: string, home: string | undefined): string {
   return home ? `${computerName} (~/${home})` : computerName;
@@ -315,6 +342,11 @@ export function buildHarnessMachinesSummary(params: {
   store: AuthProfileStore | undefined;
   nodes: readonly NodeListNode[];
   sessions: ReadonlyArray<{ sessionKey: string; entry: SessionEntry; acp: SessionAcpMeta }>;
+  /**
+   * A turn is running for this session in this gateway now. Only these count as active: a stored row whose last state
+   * says `running` with no live turn is one a restart cut off, and an idle row is one nothing is running.
+   */
+  hasLiveTurn: (sessionKey: string) => boolean;
   now: number;
   /** Hold threshold (%) for evaluating `quota.startHold` and `"low"` badge state. */
   quotaHoldPercent?: number;
@@ -325,6 +357,8 @@ export function buildHarnessMachinesSummary(params: {
   sessionNodeIdResolver?: (sessionKey: string) => string | MachineSignInTarget | undefined;
   /** The homes of their own that agents on this harness use, by computer (`agent_harness.sign_in_home`). */
   homesInUse?: readonly MachineSignInTarget[];
+  /** The machines list's name for a paired computer, by its `nodeId`; undefined when the list has none. */
+  machineNameOf?: (nodeId: string) => string | undefined;
 }): HarnessMachineSummary[] {
   const provider = ownSignInProviderOf(params.harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
   const byTarget = new Map<string, { target: MachineSignInTarget; displayName: string; online: boolean }>();
@@ -371,21 +405,21 @@ export function buildHarnessMachinesSummary(params: {
 
   const sessionCounts = new Map<string, { active: number; stale: number }>();
   for (const { sessionKey, entry, acp } of params.sessions) {
-    const fromSession = sessionNodeId(entry, acp);
-    const resolved = params.sessionNodeIdResolver?.(sessionKey);
-    // The row's home is the agent's, so it comes from the resolver even when the session names its node itself.
-    const resolvedTarget = resolved ? targetOf(resolved) : undefined;
-    const target: MachineSignInTarget | undefined = fromSession
-      ? {
-          nodeId: fromSession,
-          ...(resolvedTarget?.home && resolvedTarget.nodeId === fromSession ? { home: resolvedTarget.home } : {}),
-        }
-      : resolvedTarget;
+    const target = sessionMachineTarget({ sessionKey, entry, acp, resolver: params.sessionNodeIdResolver });
     if (!target) {
       continue;
     }
     const key = machineSignInTargetKey(target);
     const counts = sessionCounts.get(key) ?? { active: 0, stale: 0 };
+    if (params.hasLiveTurn(sessionKey)) {
+      counts.active += 1;
+      sessionCounts.set(key, counts);
+      continue;
+    }
+    // A stopped session never acts again, so it holds no quota state worth replacing.
+    if (typeof entry.haltedAt === "number") {
+      continue;
+    }
     const stale = isSessionStaleOnMachine({
       provider,
       nodeId: target.nodeId,
@@ -394,10 +428,8 @@ export function buildHarnessMachinesSummary(params: {
     });
     if (stale) {
       counts.stale += 1;
-    } else {
-      counts.active += 1;
+      sessionCounts.set(key, counts);
     }
-    sessionCounts.set(key, counts);
   }
 
   const thresholdPercent = params.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
@@ -443,6 +475,7 @@ export function buildHarnessMachinesSummary(params: {
       return {
         nodeId,
         ...(home ? { home } : {}),
+        name: params.machineNameOf?.(nodeId)?.trim() || info.displayName,
         displayName: shownName(info.displayName, home),
         online: info.online,
         signedIn,

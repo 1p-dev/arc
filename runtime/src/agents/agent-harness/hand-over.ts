@@ -20,6 +20,7 @@
  * the agent's part alone (`harnessAgentFirstPromptBrief`).
  */
 
+import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { harnessDefinition, harnessKeyFileDelivery, type HarnessKeyFileDelivery } from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
@@ -84,6 +85,8 @@ export type HarnessHandOverDeps = {
   hasArcMcp: (params: { sessionKey: string }) => boolean;
   /** The agent's name, as every reader shows it (`agents/agent-name.ts`); the agent's own unless a test gives one. */
   agentName?: (agentId: string) => string;
+  /** Whether a paired computer advertises `sidekick.process:open-keys`; the live ACP backend's lookup when left out. */
+  computerSupportsOpenKeys?: (nodeId: string) => boolean;
 };
 
 const DEFAULT_DEPS: HarnessHandOverDeps = {
@@ -100,6 +103,8 @@ const DEFAULT_DEPS: HarnessHandOverDeps = {
   hostRules: (prompt) => prependHostRules(prompt, getOperatorExtensions().packages),
   hasArcMcp: ({ sessionKey }) => harnessSessionHasArcMcp({ sessionKey }),
   agentName: (agentId) => resolveAgentName({}, agentId),
+  computerSupportsOpenKeys: (nodeId) =>
+    getAcpRuntimeBackend("arc")?.runtime.computerSupportsOpenKeys?.(nodeId) === true,
 };
 
 /** The whole hand-over, for a session's system prompt. */
@@ -109,7 +114,15 @@ export async function buildHarnessHandOver(
 ): Promise<HarnessHandOver> {
   const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
   const connected = deps.hasArcMcp({ sessionKey: input.sessionKey });
-  const keyFileDelivery = harnessKeyFileDelivery({ harness: target.harness, onComputer: target.machine !== null });
+  const openKeys =
+    target.machine !== null
+      ? (deps.computerSupportsOpenKeys ?? DEFAULT_DEPS.computerSupportsOpenKeys)?.(target.machine.nodeId) === true
+      : false;
+  const keyFileDelivery = harnessKeyFileDelivery({
+    harness: target.harness,
+    onComputer: target.machine !== null,
+    openKeys,
+  });
   const [agentPart, sessionDetails] = await Promise.all([
     buildHarnessAgentBrief(target, input.sessionKey, deps, connected),
     deps.sessionPart === harnessSessionBrief

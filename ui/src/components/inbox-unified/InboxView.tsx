@@ -1,0 +1,406 @@
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ExternalLink } from "lucide-react";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
+import { requestCardFromView } from "@/components/sharing/share-request-data";
+import type { OperatorRequest } from "@/gateway/jobsApi";
+import type { InboxView as InboxTab } from "@/lib/inbox/useInboxList";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { ApprovalDetail } from "./ApprovalDetail";
+import { backspaceGoesBack, scrollerOf } from "./inbox-back";
+import { InboxControls, InboxList, InboxPlainList, InboxTopBar } from "./InboxParts";
+import { useInboxSources } from "./inbox-sources-context";
+import type { InboxEntryForm, InboxEntryViewProps } from "./inbox-entry-seam";
+import { entryAction, vaultRequestIdOf, type InboxListItem } from "./inbox-items";
+import { VaultRequestDetail } from "./VaultRequestDetail";
+
+/**
+ * The entry view, loaded when an entry first opens: it carries the chat's Thread and composer, which the Inbox's
+ * always-mounted panel must not pull into the app's first load.
+ */
+const InboxEntryView = lazyWithRetry(() => import("./InboxEntryView").then((m) => ({ default: m.InboxEntryView })));
+
+/**
+ * Where an open entry is drawn: the entry view, under the Inbox's top bar.
+ */
+function renderEntry(props: InboxEntryViewProps): ReactNode {
+  // Keyed by the entry: a new entry gets a fresh runtime, so nothing sent from one can land on another.
+  return (
+    <Suspense fallback={null}>
+      <InboxEntryView key={props.entryId} {...props} />
+    </Suspense>
+  );
+}
+
+/** An item opened in place that is not an entry: the bell's own controls for it, under the Inbox's top bar. */
+type Detail =
+  | { kind: "approval"; itemId: string }
+  | { kind: "share"; itemId: string }
+  | { kind: "vault"; requestId: string; title: string };
+
+const HOLD_AFTER_MS = 400;
+
+function typingOnPage(): boolean {
+  const el = typeof document !== "undefined" ? document.activeElement : null;
+  return !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !(el as HTMLInputElement).readOnly));
+}
+
+/**
+ * The one Inbox, in every form: the panel (about 80% of the window), the phone's sheet and the page. It never reads
+ * the router: the page maps `tab` and `entryId` to its path, the panel keeps them in its own state.
+ */
+export function InboxView({
+  form,
+  tab,
+  onTab,
+  entryId,
+  entryFrom,
+  markedId,
+  onOpenEntry,
+  onBack,
+  onOpenPage,
+  onClose,
+  frame,
+}: {
+  form: InboxEntryForm;
+  tab: InboxTab;
+  onTab: (tab: InboxTab) => void;
+  /** The open entry, if any. */
+  entryId: string | null;
+  entryFrom?: InboxTab;
+  /** The row `openInbox(id)` named, shown selected. */
+  markedId?: string | null;
+  onOpenEntry: (entryId: string, from: InboxTab) => void;
+  onBack: () => void;
+  onOpenPage?: () => void;
+  onClose?: () => void;
+  /** The page's own frame (PageShell, its tabs and PageHeader) around the list, in place of the top bar. */
+  frame?: (parts: { controls: ReactNode; tabs: ReactNode; list: ReactNode }) => ReactNode;
+}) {
+  const sources = useInboxSources();
+  const { list } = sources;
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [entryTitle, setEntryTitle] = useState("");
+  // The list as it was left for an entry: its scroll, and the row opened, shown selected on the way back.
+  const [lastOpenedId, setLastOpenedId] = useState<string | null>(null);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const savedScroll = useRef<number | null>(null);
+
+  // The hook's tab follows the view's.
+  const setListView = list.setView;
+  useEffect(() => {
+    setListView(tab);
+  }, [setListView, tab]);
+
+  // --- Held rows: the screen never moves under the pointer, focus or typing (Frank, 23 Nov 2026) ---
+  const live = useMemo(() => ({ needsYou: sources.needsYou, updates: sources.updates }), [sources.needsYou, sources.updates]);
+  const [held, setHeld] = useState(live);
+  const [busy, setBusy] = useState(false);
+  const releaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  // The phone's sheet scrolls the list itself, and the page's frame scrolls it there; the panel has its own scroller.
+  const listScroller = () => (form === "phone" ? null : listScrollRef.current) ?? scrollerOf(boxRef.current);
+  const holding = busy && (held.needsYou.length > 0 || held.updates.length > 0);
+  if (!holding && held !== live) setHeld(live);
+  const shown = holding ? held : live;
+  const newCount = useMemo(() => {
+    if (!holding) return 0;
+    const seen = new Set([...held.needsYou, ...held.updates].map((i) => i.id));
+    return [...live.needsYou, ...live.updates].filter((i) => !seen.has(i.id)).length;
+  }, [held, holding, live]);
+  const hold = useCallback(() => {
+    if (releaseTimer.current) clearTimeout(releaseTimer.current);
+    setBusy(true);
+  }, []);
+  const release = useCallback(() => {
+    if (releaseTimer.current) clearTimeout(releaseTimer.current);
+    const check = () => {
+      const box = boxRef.current;
+      const still = !!box && (box.matches(":hover") || box.contains(document.activeElement) || typingOnPage());
+      if (still) releaseTimer.current = setTimeout(check, HOLD_AFTER_MS);
+      else setBusy(false);
+    };
+    releaseTimer.current = setTimeout(check, HOLD_AFTER_MS);
+  }, []);
+  useEffect(() => () => {
+    if (releaseTimer.current) clearTimeout(releaseTimer.current);
+  }, []);
+
+  const tabItems: InboxListItem[] = useMemo(
+    () => (tab === "history" ? sources.historyItems : tab === "others" ? sources.othersItems : [...live.needsYou, ...live.updates]),
+    [live, sources.historyItems, sources.othersItems, tab],
+  );
+
+  const open = useCallback(
+    (id: string) => {
+      const item = tabItems.find((i) => i.id === id);
+      if (!item) return;
+      const s = item.source;
+      // Only a row that opens an entry is left for: one that runs its action or opens in place is not.
+      const leaveFor = (entryId: string, from: InboxTab) => {
+        setLastOpenedId(id);
+        savedScroll.current = listScroller()?.scrollTop ?? null;
+        onOpenEntry(entryId, from);
+      };
+      if (s.type === "entry") {
+        const raw = s.row.raw as OperatorRequest | null | undefined;
+        if (raw && tab !== "others" && entryAction(raw)) {
+          void sources.runAction(raw);
+          return;
+        }
+        const vaultId = tab !== "others" ? vaultRequestIdOf(raw) : null;
+        if (vaultId) {
+          setDetail({ kind: "vault", requestId: vaultId, title: s.row.subject });
+          return;
+        }
+        leaveFor(s.row.id, tab);
+        return;
+      }
+      if (s.type === "history") {
+        leaveFor(s.row.id, "history");
+        return;
+      }
+      if (s.type === "approval") setDetail({ kind: "approval", itemId: id });
+      else if (s.type === "share") setDetail({ kind: "share", itemId: id });
+      else if (s.type === "mail") void sources.openMail(s.message);
+      else if (s.type === "reply") sources.openReply(s.alert);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
+    [onOpenEntry, sources, tab, tabItems],
+  );
+
+  // Back on the list: the scroll it was left at comes back before the first paint (the marked row's own
+  // scrollIntoView runs earlier in the same commit, and "nearest" keeps a row already in view where it is).
+  useLayoutEffect(() => {
+    if (entryId || savedScroll.current === null) return;
+    const scroller = listScroller();
+    if (scroller) scroller.scrollTop = savedScroll.current;
+    savedScroll.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
+  }, [entryId]);
+
+  // Backspace from an open entry goes back to the list, as the back arrow does, unless text is being edited.
+  const backRef = useRef(onBack);
+  backRef.current = onBack;
+  useEffect(() => {
+    if (!entryId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!backspaceGoesBack(event, rootRef.current)) return;
+      event.preventDefault();
+      backRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [entryId]);
+  const shownMarkedId = markedId ?? lastOpenedId;
+
+  const controls = (
+    <InboxControls
+      sound={sources.sound}
+      onSound={sources.setSound}
+      mode={sources.mode}
+      onMode={(modeId) => void sources.switchMode(modeId)}
+      onOpenAlertSettings={() => sources.goTo("/admin/alerts")}
+      compact={form === "phone"}
+    />
+  );
+
+  const othersCount = list.counts.others;
+  const tabs = (
+    // On the panel and the sheet the tabs sit flat in the top bar, with no strip of their own (no box in a box); on the
+    // page they are the page's own strip above its header.
+    <ResponsiveTabHeader
+      overflowLabel="More views"
+      // In the panel and the sheet the controls ride in the tab strip, so tabs and controls that don't fit share its one
+      // overflow menu; the strip is flat, with no fill of its own behind the overflow button.
+      actions={form === "page" ? undefined : controls}
+      className={form === "page" ? undefined : "border-b-0 bg-transparent pl-0 pr-0 [&_.sticky]:bg-transparent"}
+    >
+      <ResponsiveTab active={tab === "waiting"} onClick={() => onTab("waiting")}>
+        Inbox
+      </ResponsiveTab>
+      <ResponsiveTab active={tab === "history"} onClick={() => onTab("history")}>
+        History
+      </ResponsiveTab>
+      {othersCount > 0 || tab === "others" ? (
+        <ResponsiveTab active={tab === "others"} onClick={() => onTab("others")} count={othersCount}>
+          Waiting on others
+        </ResponsiveTab>
+      ) : null}
+    </ResponsiveTabHeader>
+  );
+
+  const backFromDetail = () => {
+    setDetail(null);
+    list.refresh(false);
+  };
+
+  // --- An open entry, or an item opened in place ---
+  if (entryId) {
+    const found = list.findRow(entryId);
+    return (
+      <div ref={rootRef} className="flex h-full min-h-0 flex-col">
+        <InboxTopBar
+          title={entryTitle || found?.row.subject || ""}
+          onBack={onBack}
+          controls={form === "phone" ? null : controls}
+          onOpenPage={onOpenPage}
+          onClose={onClose}
+        />
+        {renderEntry({
+          entryId,
+          allProjects: sources.scope.allProjects,
+          from: entryFrom ?? found?.from ?? "waiting",
+          row: found?.row ?? null,
+          form,
+          onBack,
+          onChanged: () => list.refresh(false),
+          onTitle: setEntryTitle,
+        })}
+      </div>
+    );
+  }
+  if (detail) {
+    const item = detail.kind === "vault" ? null : tabItems.find((i) => i.id === detail.itemId) ?? null;
+    let body: ReactNode = (
+      <p className="mx-auto w-full max-w-[795px] px-4 py-4 text-sm text-muted-foreground">This is no longer waiting.</p>
+    );
+    let title = detail.kind === "vault" ? detail.title : item?.title ?? "";
+    if (detail.kind === "vault") {
+      body = (
+        <VaultRequestDetail requestId={detail.requestId} onDecided={() => list.refresh(false)} onOpenVault={sources.goTo} />
+      );
+    } else if (item?.source.type === "approval") {
+      const { approval, expired } = item.source;
+      body = (
+        <ApprovalDetail
+          approval={approval}
+          expired={expired}
+          agentName={sources.agentNameOf(approval.request.agentId)}
+          resolving={sources.approvals.resolvingId === approval.id}
+          resolve={sources.approvals.resolve}
+          onOpenChat={(key) => sources.openChat(key)}
+        />
+      );
+    } else if (item?.source.type === "share") {
+      const request = item.source.request;
+      title = item.title;
+      body = (
+        <div className="mx-auto w-full max-w-[795px] space-y-2 px-4 py-4" data-inbox-share-request={request.requestId}>
+          <ShareRequestCard card={requestCardFromView(request)} onAnswered={sources.refreshShares} />
+          {request.sessionKey ? (
+            <button
+              type="button"
+              onClick={() => sources.openChat(request.sessionKey as string)}
+              className="inline-flex items-center gap-1 rounded-xl px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              Open chat
+            </button>
+          ) : null}
+        </div>
+      );
+    }
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <InboxTopBar title={title} onBack={backFromDetail} controls={form === "phone" ? null : controls} onOpenPage={onOpenPage} onClose={onClose} />
+        <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
+      </div>
+    );
+  }
+
+  // --- The list ---
+  const failed = Boolean(list.error) && tabItems.length === 0;
+  const loading = !list.loaded && !list.error;
+  const listBody =
+    tab === "waiting" ? (
+      <InboxList
+        needsYou={shown.needsYou}
+        updates={shown.updates}
+        onOpen={open}
+        markedId={shownMarkedId}
+        failed={failed}
+        onRetry={() => list.refresh(true)}
+        loading={loading}
+        className="flex min-h-full flex-col"
+      />
+    ) : (
+      <InboxPlainList
+        title={tab === "history" ? "History" : "Waiting on others"}
+        items={tabItems}
+        onOpen={open}
+        markedId={shownMarkedId}
+        emptyText={tab === "history" ? "Nothing settled yet." : "Nothing is waiting on anyone else."}
+        failed={failed}
+        onRetry={() => list.refresh(true)}
+        loading={list.loading}
+        hasMore={list.hasMore}
+        onLoadMore={() => void list.loadMore()}
+      />
+    );
+
+  const scroller = (
+    <div
+      ref={boxRef}
+      className={form === "phone" ? "relative" : "relative min-h-0 flex-1"}
+      onPointerEnter={hold}
+      onPointerLeave={release}
+      onFocus={hold}
+      onBlur={release}
+    >
+      {newCount > 0 ? (
+        <button
+          type="button"
+          onClick={() => setHeld(live)}
+          className="absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-full bg-foreground px-3 py-1 text-xs font-medium text-background shadow-floating"
+        >
+          {newCount} new
+        </button>
+      ) : null}
+      {/* On the phone the sheet scrolls the list with its readouts below, so the list has no scroller of its own. */}
+      <div ref={listScrollRef} className={form === "phone" ? "px-2" : "h-full overflow-y-auto px-2 scrollbar-none"}>
+        {listBody}
+      </div>
+      {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers). */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-background to-transparent" />
+    </div>
+  );
+
+  if (frame) {
+    return frame({
+      controls,
+      tabs,
+      list: (
+        <div ref={boxRef} onPointerEnter={hold} onPointerLeave={release} onFocus={hold} onBlur={release} className="relative">
+          {newCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setHeld(live)}
+              className="mb-2 rounded-full bg-foreground px-3 py-1 text-xs font-medium text-background"
+            >
+              {newCount} new
+            </button>
+          ) : null}
+          {listBody}
+        </div>
+      ),
+    });
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {form === "phone" ? (
+        // The sheet scrolls the list: the top bar stays at its top, as on the panel, and rows thin out under it through
+        // the scroll-edge fade (ui-surfaces, Edges and dividers).
+        <div className="sticky top-0 z-20 bg-background" data-inbox-top-bar="">
+          <InboxTopBar tabs={tabs} onOpenPage={onOpenPage} onClose={onClose} />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full h-6 bg-gradient-to-b from-background to-transparent" />
+        </div>
+      ) : (
+        <InboxTopBar tabs={tabs} onOpenPage={onOpenPage} onClose={onClose} />
+      )}
+      {scroller}
+    </div>
+  );
+}

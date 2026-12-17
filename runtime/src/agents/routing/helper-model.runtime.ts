@@ -116,6 +116,12 @@ function chainOf(job: JobModel): RoutedChain {
 
 export type HelperModelChooser = {
   choose: () => HelperChoice | null;
+  /**
+   * The chat fallback below the decision-model step (fast pick, else session
+   * model), honouring the same pool, account-terms and unattended-work gates.
+   * Used when an automatic decision-model pick fails at runtime.
+   */
+  chooseChatFallback?: () => HelperChoice | null;
   /** Why `choose` found nothing, when the account's terms are the reason. */
   noModelReason: () => string | undefined;
 };
@@ -160,6 +166,30 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
     }
     return { provider: found.account.provider, model: found.account.model };
   };
+  const fastPick = () => {
+    const found = account();
+    if (!found) {
+      return null;
+    }
+    try {
+      const scope = poolScope();
+      const pick = resolveModelForJob({
+        cfg: cfg(),
+        agentId: ctx.agentId,
+        scope: job.scope,
+        need: "fast",
+        account: found.account,
+        attended: found.attended,
+        pickOnly: true,
+        ...(scope.poolId ? { poolId: scope.poolId } : {}),
+        ...(scope.projectId ? { projectId: scope.projectId } : {}),
+      });
+      return pick?.ref && pick.needSource !== "session-model" ? chainOf(pick) : null;
+    } catch {
+      // No pick: the turn's own model below.
+      return null;
+    }
+  };
   return {
     choose: () => {
       refusedReason = undefined;
@@ -197,39 +227,33 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
           }
         },
         isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
-        judgementTarget: () =>
-          job.judgement === false ? null : resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
+        judgementTarget: () => {
+          if (job.judgement === false) {
+            return null;
+          }
+          const scope = poolScope();
+          return resolveJudgementTarget({
+            cfg: ctx.config,
+            agentDir: ctx.agentDir,
+            ...(scope.poolId ? { poolId: scope.poolId } : {}),
+          });
+        },
         // The fast pick on the job's own account (`fastestFor` through
         // resolveModelForJob; operator ruling), with the rest of that
         // account's fast chain for the chat route to fall through to. A pick
         // that fell back to the session's model is the step below.
-        fastPick: () => {
-          const found = account();
-          if (!found) {
-            return null;
-          }
-          try {
-            const scope = poolScope();
-            const pick = resolveModelForJob({
-              cfg: cfg(),
-              agentId: ctx.agentId,
-              scope: job.scope,
-              need: "fast",
-              account: found.account,
-              attended: found.attended,
-              pickOnly: true,
-              ...(scope.poolId ? { poolId: scope.poolId } : {}),
-              ...(scope.projectId ? { projectId: scope.projectId } : {}),
-            });
-            return pick?.ref && pick.needSource !== "session-model" ? chainOf(pick) : null;
-          } catch {
-            // No pick: the turn's own model below.
-            return null;
-          }
-        },
+        fastPick,
         sessionModel: turnModel,
       });
     },
+    chooseChatFallback: () =>
+      chooseHelperModel({
+        ruleModel: () => null,
+        isJudgementModel: () => false,
+        judgementTarget: () => null,
+        fastPick,
+        sessionModel: turnModel,
+      }),
     noModelReason: () => refusedReason,
   };
 }

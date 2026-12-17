@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { USER_NAME_CASES } from "./user-names.test-helpers.js";
 import {
   isMachineRefusal,
   MACHINE_LIMITS,
@@ -204,7 +205,6 @@ describe("a user", () => {
     'us"er',
     "us\\er",
     "us/er",
-    "1user",
     ".user",
     "u".repeat(65),
     "us​er",
@@ -213,6 +213,22 @@ describe("a user", () => {
     " ",
   ])("refuses %j", (user) => {
     expect(refused(readUser(user))).toBe(true);
+  });
+
+  // The same table drives the machines table's user CHECK (`player-one-db/machines.migration.test.ts`).
+  it.each(USER_NAME_CASES)("decides $user as the table's CHECK does (ok: $ok)", ({ user, ok }) => {
+    const read = readUser(user);
+    if (ok) {
+      expect(read).toBe(user);
+    } else {
+      expect(refused(read)).toBe(true);
+    }
+  });
+
+  it("says the rule a refused user broke", () => {
+    const read = readUser("0");
+    expect(refused(read)).toBe(true);
+    expect(JSON.stringify(read)).toContain("beginning with a letter, digit or underscore, and not only digits");
   });
 
   it("refuses what is not text", () => {

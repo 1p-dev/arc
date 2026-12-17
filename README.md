@@ -5,14 +5,40 @@
 <br><br>
 
 [![Checks](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml/badge.svg?branch=main)](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml)
-[![Runtime image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/1p-dev/arc/actions/workflows/gateway-build.yml)
-[![UI image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/ui-build.yml?event=push&label=ui%20image)](https://github.com/1p-dev/arc/actions/workflows/ui-build.yml)
+[![Runtime image](https://img.shields.io/badge/ghcr.io-arc%2Fgateway-0f766e?logo=docker&logoColor=white)](https://github.com/1p-dev/arc/pkgs/container/arc%2Fgateway)
+[![UI image](https://img.shields.io/badge/ghcr.io-arc%2Fui-0f766e?logo=docker&logoColor=white)](https://github.com/1p-dev/arc/pkgs/container/arc%2Fui)
 [![Release](https://img.shields.io/github/v/tag/1p-dev/arc?filter=v*&label=release&color=0f766e)](https://github.com/1p-dev/arc/tags)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](.nvmrc)
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](https://docs.1p.dev/)
 
 > Player One is a UI-first self-hosted agentic platform based on proto-holographic memory. Its self-healing, self-learning runtime turns language models into a working team of agents with durable memory, tools, skills, channels and scheduled work. It also runs flows: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs.
+
+## Quick start
+
+Install Arc (with optional Fold Community memory) on Linux, macOS, or Windows (WSL2) with one command:
+
+```bash
+curl -fsSL https://1p.dev/install | bash
+```
+
+The installer fetches the latest release at install time and pins that exact version in `.env` (it never tracks `latest`).
+
+What it does:
+
+- Checks memory (8 GB or more) and free disk space first.
+- Offers to install Docker (or Homebrew and Colima on macOS) if it is missing, asking before it installs anything.
+- Downloads only the `deploy/` files for that release (no git required), asks for your sign-in details, address, and optional services (Fold Community semantic memory and voice calls), generates your secrets, starts the stack, and runs a smoke check.
+- Sends no telemetry.
+
+To upgrade later to a newer release (with a backup offered first):
+
+```bash
+cd ~/arc
+./upgrade.sh v4.2.0
+```
+
+Prefer to configure Docker Compose by hand, or build from source? See [deploy/README.md](deploy/README.md) for the manual five-step setup.
 
 ## Why?
 
@@ -89,5 +115,7 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 The Player One name and logo are trademarks of Player One and are not covered by the Apache License 2.0, which says so itself (section 6). [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
 
 Player One is its own project and tracks no upstream. [Heritage](docs/technical/heritage.md) tells the story.
+
+PR and issue numbers in commit messages before this repository became public refer to the private repository its history was imported from.
 
 Every agent turn executes on an embedded, reduced and modified build of the [Pi](https://github.com/earendil-works/pi) coding agent: Pi's agent loop and tools, with Player One's own routing, failover, compaction, tool policy and session storage in place of Pi's. Player One is released under the Apache License 2.0 (`LICENSE`). Code derived from other open-source projects keeps its original licence and copyright notices, which travel with the code, and Pi is credited in `NOTICE`. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.

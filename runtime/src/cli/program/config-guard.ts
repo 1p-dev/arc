@@ -12,7 +12,7 @@ import { shouldMigrateStateFromPath } from "../argv.js";
 //
 // It must NOT key on the subcommand. Issue #221 let the bare `runtime` through
 // and the container still died, because the shipped argv is
-// `runtime --bind lan --port 18789` (ops/deploy/start.sh) and
+// `runtime --bind lan --port 18789` (deploy/start.sh) and
 // `getCommandPathWithRootOptions` knows only the ROOT options -- it reads `lan`
 // as the subcommand. Every other command stays fail-closed, and strict config
 // reads and writes are unchanged.

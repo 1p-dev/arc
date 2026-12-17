@@ -87,8 +87,8 @@ describe("a custom routing profile", () => {
       lists: { codex: { models: ["anthropic/claude-opus-5-5"] }, mine: { models: ["openrouter/z-ai/glm-5"] } },
     };
     const ids = readRoutingProfiles().map((profile) => profile.id);
-    expect(ids.slice(0, 6)).toEqual(["claude-code", "codex", "kimi-code", "opencode", "gemini-cli", "copilot-cli"]);
-    expect(ids.slice(6)).toEqual(["mine"]);
+    expect(ids.slice(0, 5)).toEqual(["claude-code", "codex", "kimi-code", "opencode", "copilot-cli"]);
+    expect(ids.slice(5)).toEqual(["mine"]);
     expect(readRoutingProfile("codex")?.harness).toBe("codex");
   });
 });

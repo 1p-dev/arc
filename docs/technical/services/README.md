@@ -66,7 +66,7 @@ It stores nothing on disk. The encrypted vault and the keyring belong to the run
 | Environment | `PLAYER_ONE_VAULT_KEY_FILE` and `PLAYER_ONE_VAULT_AUTO_INIT` on the runtime side; the broker itself takes flags, not environment |
 | Volumes | None of its own |
 
-Unlike the other two services it is not a separate container. The runtime image copies the binary from a prebuilt artefact image chosen by the `PLAYER_ONE_VAULT_SHA` build argument, and `ops/deploy/start.sh` starts and supervises it inside the runtime container under a dropped identity. On a systemd host it is a unit of its own, `ops/deploy/systemd/player-one-vault.service`, hardened with no capabilities and no writable system paths.
+Unlike the other two services it is not a separate container. The runtime image compiles the static binary from `services/vault/` in its `player-one-vault-bin` build stage and copies only the binary and its checksum into the final image, and `deploy/start.sh` starts and supervises it inside the runtime container under a dropped identity. On a systemd host it is a unit of its own, `deploy/systemd/player-one-vault.service`, hardened with no capabilities and no writable system paths.
 
 State: shipped and on by default. If it fails to start the runtime keeps serving and credential operations report unavailable. The mechanism is in [Vault](../subsystems/vault.md).
 
@@ -91,7 +91,7 @@ State: shipped, part of the standard runtime image. A bare-metal host installs t
 
 ## Other containers in the deployment
 
-`ops/deploy/docker-compose.yml` wires four more containers that are not part of `services/`: Traefik, routing by path prefix to the UI or the runtime; the built static web UI; and Fold, the memory store ([Fold](../memory/fold.md)), with its Qdrant vector store, separate images the runtime reaches over HTTP using `FOLD_URL` and `FOLD_TOKEN`. Fold is pointed back at the runtime's `/v1` endpoint as its model provider, so its indexing runs on the installation's own accounts. Without `FOLD_URL` the features that use it report themselves not configured.
+`deploy/docker-compose.yml` wires four more containers that are not part of `services/`: Traefik, routing by path prefix to the UI or the runtime; the built static web UI; and optional Fold (`--profile fold`), the memory store ([Fold](../memory/fold.md)), with its Qdrant vector store, separate images the runtime reaches over HTTP using `FOLD_URL` and `FOLD_TOKEN`. Fold is pointed back at the runtime's `/v1` endpoint as its model provider, so its indexing runs on the installation's own accounts. Without `FOLD_URL` the features that use it report themselves not configured.
 
 ## What a complete installation runs
 

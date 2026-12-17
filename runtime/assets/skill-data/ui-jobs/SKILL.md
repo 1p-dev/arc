@@ -17,6 +17,8 @@ Background work that runs itself: a coordinator plans the work, dispatches worke
 
 The job's own actions menu carries **Stop**, **Resume** and **Close** beside Archive and Delete, each offered only where it will be accepted: a live job can be stopped or closed, a stopped or parked one resumed, and a job waiting on an operator answer offers no Resume. Stop confirms first and says it is reversible, and a Stop pressed here names the operator in what the workers receive and on the cancelled card in the chat. Delete refuses a job that still has an active run, naming the run to cancel first.
 
+On the **Tasks** board, a run that has not started yet carries **Start** in its header. When the runtime refuses the start, its reason shows in an error notice and the run stays as it was, so Start can be pressed again.
+
 ## Acting on this area
 
 - **Start a job.** The `work-router` skill decides whether a request is a quick answer, a scheduled task, or a job; when it is a job, the `job_create` tool starts one, with the full brief in `description` (that is what the coordinator is given to work from). Create first rather than searching for an earlier one: an open job with the same name is refused and named, with its id, its status and how to follow it up, and a finished one only means the new job takes the next numbered name. Frame it for the operator as "I'll set a team on this and report back".

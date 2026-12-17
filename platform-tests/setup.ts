@@ -1,13 +1,90 @@
 /**
  * Vitest setup, run in every test file's worker before the file itself:
- * loads .env.test for connection config, and takes the event loop through a
- * poll phase after every test.
+ * loads .env.test for connection config, isolates HOME/state/config to a fresh
+ * temp directory so the host's ~/.1p/1p.json never affects a test, and takes
+ * the event loop through a poll phase after every test.
  */
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { config } from "dotenv";
-import { afterEach } from "vitest";
+import { afterAll, afterEach } from "vitest";
 
 config({ path: resolve(import.meta.dirname, ".env.test") });
+
+// Isolate state, config and home before any test file's imports run.
+// Mirrors runtime/test/test-env.ts: point HOME/USERPROFILE/XDG_* at a fresh
+// temp directory and scrub PLAYER_ONE_HOME, PLAYER_ONE_STATE_DIR and
+// PLAYER_ONE_CONFIG_PATH so a developer's or build box's own ~/.1p/1p.json
+// (or exported env overrides) cannot affect a test, while tests that set only
+// HOME, PLAYER_ONE_HOME, PLAYER_ONE_STATE_DIR, or PLAYER_ONE_CONFIG_PATH keep
+// working without being shadowed by a higher-precedence setup override.
+const ISOLATED_ENV_KEYS = [
+  "HOME",
+  "USERPROFILE",
+  "PLAYER_ONE_TEST_HOME",
+  "PLAYER_ONE_HOME",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+  "XDG_CACHE_HOME",
+] as const;
+
+function installIsolatedTestHome(): { cleanup: () => void; tempHome: string } {
+  const live =
+    process.env.LIVE === "1" ||
+    process.env.PLAYER_ONE_LIVE_TEST === "1" ||
+    process.env.PLAYER_ONE_LIVE_GATEWAY === "1";
+
+  if (live) {
+    return { cleanup: () => {}, tempHome: process.env.HOME ?? "" };
+  }
+
+  const saved = ISOLATED_ENV_KEYS.map((key) => ({ key, value: process.env[key] }));
+  const tempHome = mkdtempSync(join(tmpdir(), "player-one-platform-tests-home-"));
+
+  process.env.HOME = tempHome;
+  process.env.USERPROFILE = tempHome;
+  process.env.PLAYER_ONE_TEST_HOME = tempHome;
+
+  delete process.env.PLAYER_ONE_HOME;
+  delete process.env.PLAYER_ONE_STATE_DIR;
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
+
+  if (process.platform === "win32") {
+    process.env.PLAYER_ONE_STATE_DIR = join(tempHome, ".1p");
+  }
+
+  process.env.XDG_CONFIG_HOME = join(tempHome, ".config");
+  process.env.XDG_DATA_HOME = join(tempHome, ".local", "share");
+  process.env.XDG_STATE_HOME = join(tempHome, ".local", "state");
+  process.env.XDG_CACHE_HOME = join(tempHome, ".cache");
+
+  const cleanup = () => {
+    for (const { key, value } of saved) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    try {
+      rmSync(tempHome, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup errors
+    }
+  };
+
+  return { cleanup, tempHome };
+}
+
+const isolatedHome = installIsolatedTestHome();
+
+afterAll(() => {
+  isolatedHome.cleanup();
+});
 
 // Captured before any test can fake or stub it. vi.useFakeTimers() replaces
 // setImmediate on globalThis and in node:timers by default, and a file that

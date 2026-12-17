@@ -1120,6 +1120,49 @@ describe("a ranked search", () => {
     expect(recorded.logs[0]).toMatchObject({ outcome: "failed", reason });
   });
 
+  it("still says Nothing ranked with a plain-words cause when every ranker fails on credits (D-594d31b8a648)", async () => {
+    fakeDeps({
+      runRanker: async () => ({
+        ok: false,
+        reason: "the decision model's account is out of credits",
+        latencyMs: 310,
+      }),
+    });
+    const out = await search({ brief: BRIEF, query: "set up telegram voice notes" });
+    expect(out).toBe(
+      [
+        "context_search: ranking failed (the decision model's account is out of credits). Nothing ranked.",
+        "To search without ranking: the same call with raw: true.",
+      ].join("\n"),
+    );
+    expect(out).not.toContain("telegram-connect");
+  });
+
+  it("honours a chat-ranker failover empty JSON answer without misreading it as unanswered", async () => {
+    const { recorded } = fakeDeps({
+      runRanker: async () => ({
+        ok: true,
+        kind: "chat",
+        step: "fast",
+        provider: "anthropic",
+        model: "claude-haiku",
+        scores: new Map(),
+        latencyMs: 900,
+      }),
+    });
+    const out = await search({ brief: BRIEF, query: "unrelated topic" });
+    expect(out).toContain("Ranked by claude-haiku: 0 of ");
+    expect(out).toContain("None of them scored high enough to show.");
+    expect(out).not.toContain("ranking failed");
+    expect(recorded.logs[0]).toMatchObject({
+      outcome: "ranked",
+      ranker: "chat",
+      step: "fast",
+      provider: "anthropic",
+      model: "claude-haiku",
+    });
+  });
+
   it("chat ranker: shows what it listed, and logs what it left out as below 0.3", async () => {
     const { recorded } = fakeDeps({
       chooseRanker: () => ({

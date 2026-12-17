@@ -28,7 +28,7 @@ You are replying through Microsoft Teams. Teams is not the web chat: it renders 
 
 ## Operator questions and approvals
 
-`operator_ask` with `options`, sent to the operator's Teams, arrives as a card with one button per choice, and a command approval asked in a Teams chat carries Once, Always and No. A press answers exactly that question or approval while it is open, and only from the operator's own conversation. Once it is answered anywhere (the button, the web, the bell, expiry) the card is replaced by the question and its outcome. A press on one that closed in between changes nothing.
+`operator_ask` with `options`, sent to the operator's Teams, arrives as a card with one button per choice, and a command approval asked in a Teams chat carries Once, Always and No. A press answers exactly that question or approval while it is open, and only from the operator's own conversation. Once it is answered anywhere (the button, the web, the Inbox, expiry) the card is replaced by the question and its outcome. A press on one that closed in between changes nothing.
 
 ## Files
 

@@ -1,6 +1,6 @@
 /**
  * Copying files into a fold space (section 07, "Migrating a space to Fold"),
- * by Fold's own rules for a Player One memory space (fold-enterprise
+ * by Fold's own rules for a Player One memory space (the Fold repo
  * skills/migrate-to-fold): Fold's three folders sit at the space's root, the
  * notes of the curated folders go to `inbox/` for Fold's sleep to file, and
  * everything else to `reference/` with its folders and names. The guidance

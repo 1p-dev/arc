@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, Check, Layers, X } from "lucide-react";
+import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
+import { openInbox } from "@/lib/inbox/inbox-open";
+import { ArrowUpRight, Check, ChevronRight, Inbox as InboxIcon, Layers, X } from "lucide-react";
 import { useOpenFullMap } from "@/components/apps/useOpenFullMap";
 import { Button } from "@/components/ui/button";
 import { useGatewayStatus } from "@/gateway/hooks";
@@ -191,6 +193,7 @@ export default function OrgPopupBody({
   const { status } = useGatewayStatus();
   const agents = useAgentList();
   const actions = useOrgActions(onClose);
+  const waitingOnYou = useInboxSourcesOptional()?.needsYouCount ?? 0;
   const openFullMap = useOpenFullMap(sessionKey);
   const [over, setOver] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -249,6 +252,30 @@ export default function OrgPopupBody({
           <X className="h-4 w-4" aria-hidden />
         </Button>
       </div>
+
+      {waitingOnYou > 0 ? (
+        // One line into the Inbox: what needs the operator lives there, not in a list of its own here.
+        <div className="shrink-0 px-1.5 pb-1.5">
+          <button
+            type="button"
+            data-testid="org-popup-waiting-on-you"
+            onClick={() => {
+              onClose();
+              openInbox();
+            }}
+            className="flex h-9 w-full items-center justify-between rounded-[9px] px-2.5 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="flex items-center gap-2">
+              <InboxIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-destructive-foreground [corner-shape:round]">
+                {waitingOnYou}
+              </span>
+              <span>waiting on you</span>
+            </span>
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+          </button>
+        </div>
+      ) : null}
 
       <div
         data-testid="org-popup-body"

@@ -26,7 +26,7 @@ import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance
 const START_TIMEOUT_MS = 10 * 60 * 1000;
 const FAKE_KEY = "inert-test-key-onboarding"; // secret-scan-ok: inert fixture
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "ops", "deploy", "templates", "BOOTSTRAP.md");
+const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "deploy", "templates", "BOOTSTRAP.md");
 
 export type OnboardingReloadVaultDescriptor = {
   name: string;

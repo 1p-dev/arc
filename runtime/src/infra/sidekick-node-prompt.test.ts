@@ -47,8 +47,8 @@ describe("buildSidekickNodeFragment", () => {
 
   it("says only the name when a computer is Off", () => {
     // Off admits nothing, so there is nothing to list under it.
-    expect(buildSidekickNodeFragment({ nodeId: "n-1", displayName: "host.example.com", caps: ["sidekick.mode:off"] })).toBe(
-      "[Sidekick on host.example.com: Off]",
+    expect(buildSidekickNodeFragment({ nodeId: "n-1", displayName: "WORKSTATION1", caps: ["sidekick.mode:off"] })).toBe(
+      "[Sidekick on WORKSTATION1: Off]",
     );
   });
 
@@ -186,7 +186,7 @@ describe("the ticked access line", () => {
     expect(
       buildSidekickNodeFragment({
         nodeId: "n-1",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         caps: [
           "sidekick.mode:control",
           "sidekick.tool:screen",
@@ -196,14 +196,14 @@ describe("the ticked access line", () => {
           "sidekick.files:r:Projects",
         ],
       }),
-    ).toBe("[Sidekick on host.example.com: Change things: screen, act, files (Documents rw, Projects r)]");
+    ).toBe("[Sidekick on WORKSTATION1: Change things: screen, act, files (Documents rw, Projects r)]");
   });
 
   it("reads the same ticks under Observe only, where every grant is read-only", () => {
     expect(
       buildSidekickNodeFragment({
         nodeId: "n-1",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         caps: [
           "sidekick.mode:observe",
           "sidekick.tool:screen",
@@ -212,14 +212,14 @@ describe("the ticked access line", () => {
           "sidekick.files:r:Projects",
         ],
       }),
-    ).toBe("[Sidekick on host.example.com: Observe only: screen, files (Documents r, Projects r)]");
+    ).toBe("[Sidekick on WORKSTATION1: Observe only: screen, files (Documents r, Projects r)]");
   });
 
   it("puts the shell after the ticks when Run commands is on", () => {
     expect(
       buildSidekickNodeFragment({
         nodeId: "n-1",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         caps: [
           "sidekick.mode:control",
           "sidekick.tool:screen",
@@ -228,7 +228,7 @@ describe("the ticked access line", () => {
           "sidekick.shell:PowerShell 7",
         ],
       }),
-    ).toBe("[Sidekick on host.example.com: Change things: screen, act, shell, PowerShell 7]");
+    ).toBe("[Sidekick on WORKSTATION1: Change things: screen, act, shell, PowerShell 7]");
   });
 
   it("renders the ticks in the contract's order whatever order they arrived in", () => {
@@ -270,10 +270,10 @@ describe("the ticked access line", () => {
     expect(
       buildSidekickNodeFragment({
         nodeId: "n-1",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         caps: ["sidekick.mode:full-access", "sidekick.files:rw:Documents", "sidekick.shell:PowerShell 7"],
       }),
-    ).toBe("[Sidekick on host.example.com: Full access, PowerShell 7]");
+    ).toBe("[Sidekick on WORKSTATION1: Full access, PowerShell 7]");
   });
 
   it("stays the bare label when Full access advertises the whole machine", () => {
@@ -287,10 +287,10 @@ describe("the ticked access line", () => {
     expect(
       buildSidekickNodeFragment({
         nodeId: "n-1",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         caps: ["sidekick.mode:full-access", "sidekick.files.all:rw", "sidekick.shell:PowerShell 7"],
       }),
-    ).toBe("[Sidekick on host.example.com: Full access, PowerShell 7]");
+    ).toBe("[Sidekick on WORKSTATION1: Full access, PowerShell 7]");
   });
 
   it("reads a companion from before the four-choice picker as Change things", () => {
@@ -621,7 +621,7 @@ function nodeClient(params: { connId: string; deviceId: string; caps: string[] }
     connect: {
       role: "node",
       device: { id: params.deviceId },
-      client: { id: "node-host", displayName: "host.example.com", platform: "windows" },
+      client: { id: "node-host", displayName: "WORKSTATION1", platform: "windows" },
       caps: params.caps,
     } as never,
   };
@@ -638,12 +638,12 @@ describe("the standing line's lifecycle over a real registry", () => {
     const registry = new NodeRegistry();
     setSidekickPromptNodeSource(registry);
     registry.register(
-      nodeClient({ connId: "conn-1", deviceId: "host.example.com", caps: ["sidekick.mode:full-access"] }),
+      nodeClient({ connId: "conn-1", deviceId: "workstation1", caps: ["sidekick.mode:full-access"] }),
       {},
     );
-    expect(buildSidekickNodeContext()).toBe("[Sidekick on host.example.com: Full access]");
+    expect(buildSidekickNodeContext()).toBe("[Sidekick on WORKSTATION1: Full access]");
 
-    expect(registry.unregister("conn-1")).toBe("host.example.com");
+    expect(registry.unregister("conn-1")).toBe("workstation1");
     expect(buildSidekickNodeContext()).toBe("");
 
     // The mode a computer comes back in is the mode the line must show: a
@@ -652,12 +652,12 @@ describe("the standing line's lifecycle over a real registry", () => {
     registry.register(
       nodeClient({
         connId: "conn-2",
-        deviceId: "host.example.com",
+        deviceId: "workstation1",
         caps: ["sidekick.mode:observe", "sidekick.shell:pwsh"],
       }),
       {},
     );
-    expect(buildSidekickNodeContext()).toBe("[Sidekick on host.example.com: Observe only, pwsh]");
+    expect(buildSidekickNodeContext()).toBe("[Sidekick on WORKSTATION1: Observe only, pwsh]");
   });
 
   it("keeps the line when a superseded connection closes late", () => {
@@ -669,28 +669,28 @@ describe("the standing line's lifecycle over a real registry", () => {
     const registry = new NodeRegistry();
     setSidekickPromptNodeSource(registry);
     registry.register(
-      nodeClient({ connId: "conn-old", deviceId: "host.example.com", caps: ["sidekick.mode:full-access"] }),
+      nodeClient({ connId: "conn-old", deviceId: "workstation1", caps: ["sidekick.mode:full-access"] }),
       {},
     );
     registry.register(
-      nodeClient({ connId: "conn-new", deviceId: "host.example.com", caps: ["sidekick.mode:control"] }),
+      nodeClient({ connId: "conn-new", deviceId: "workstation1", caps: ["sidekick.mode:control"] }),
       {},
     );
 
     expect(registry.unregister("conn-old")).toBeNull();
 
-    expect(buildSidekickNodeContext()).toBe("[Sidekick on host.example.com: Change things]");
+    expect(buildSidekickNodeContext()).toBe("[Sidekick on WORKSTATION1: Change things]");
   });
 });
 
 describe("the name the model reads", () => {
   it("calls a computer what its owner called it", () => {
-    // Two PCs both report host.example.com. The label is the only thing that tells
+    // Two PCs both report WORKSTATION1. The label is the only thing that tells
     // the model which one it is planning on.
     expect(
       buildSidekickNodeFragment({
         nodeId: "n-1",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         label: "Studio PC",
         caps: ["sidekick.mode:full-access"],
       }),
@@ -699,8 +699,8 @@ describe("the name the model reads", () => {
 
   it("falls back to the machine's own name when nobody has named it", () => {
     expect(
-      buildSidekickNodeFragment({ nodeId: "n-1", displayName: "host.example.com", caps: ["sidekick.mode:full-access"] }),
-    ).toBe("[Sidekick on host.example.com: Full access]");
+      buildSidekickNodeFragment({ nodeId: "n-1", displayName: "WORKSTATION1", caps: ["sidekick.mode:full-access"] }),
+    ).toBe("[Sidekick on WORKSTATION1: Full access]");
   });
 
   it("orders the standing lines by the name shown", () => {
@@ -720,7 +720,7 @@ describe("the name the model reads", () => {
     expect(
       buildSidekickNodeFragment({
         nodeId: "n-1",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         label: "Studio PC",
         hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
         caps: ["sidekick.mode:full-access"],

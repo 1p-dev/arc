@@ -242,7 +242,8 @@ export async function startHarnessMachineSignInReauth(
       };
     }
 
-    let env: Record<string, string> = { ...storeSpec.env };
+    // The harness's flags for every start (`spawnEnv`, agy's auto-update off) first, then the store's own.
+    let env: Record<string, string> = { ...definition.spawnEnv, ...storeSpec.env };
     if (home) {
       if (!place.home || !place.paths) {
         return { ok: false, code: "spawn_failed", message: `Could not read the account's home on ${record.name}.` };
@@ -358,6 +359,7 @@ export async function startHarnessMachineSignInReauth(
     machine: record.name,
     nodeId: record.nodeId,
     storeId: storeSpec.storeId,
-    message: `Opened browser sign-in for ${definition.displayName} (${storeSpec.storeId}) on ${record.name}. Complete sign-in there to refresh status.`,
+    // A home is named by where it is (`~/<home>`), not by its store id.
+    message: `Opened browser sign-in for ${definition.displayName} (${home ? `~/${home}` : storeSpec.storeId}) on ${record.name}. Complete sign-in there to refresh status.`,
   };
 }

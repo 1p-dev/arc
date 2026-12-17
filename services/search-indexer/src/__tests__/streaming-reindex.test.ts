@@ -510,7 +510,7 @@ describe("gateway-backed streaming reindex", () => {
   });
 
   it("finishes a full reindex past a session whose history the gateway cannot serve", async () => {
-    // host.example.com, 0.3.162 to 0.3.245: the catalogue listed `agent:team-miles`, the
+    // Live host, 0.3.162 to 0.3.245: the catalogue listed `agent:team-miles`, the
     // history route answered 404 for it, and every full run died there, so the
     // index never converged. The gone session is named in the run summary and
     // the sweep carries on.

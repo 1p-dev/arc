@@ -175,7 +175,7 @@ describe("tool-policy-pipeline", () => {
         },
       ],
       ownerOnlyToolsDropped: true,
-      // A coding harness's session MCP, built at every request (host.example.com, 21 Nov 2026).
+      // A coding harness's session MCP, built at every request (21 Nov 2026).
       ownerOnlyExpected: true,
     });
     expect(warnings).toHaveLength(1);

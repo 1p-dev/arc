@@ -23,7 +23,7 @@ Establish it read-only: `exec` -> `which <cli>` for the binary, then `harness_po
 
 **`harness_setup` is not part of this.** Its answer reads like a status report, but it turns on the `acp` config block through the config writer, so it mutates the instance. It belongs to setting a harness up, never to testing one. If a harness turns out to be uninstalled or disabled, report the `skip` and leave it that way; enabling it is a change the operator asks for separately.
 
-Then run the group below once per eligible harness: `claude`, `codex`, `opencode`, `kimi`. A harness runs as a harness agent: `claude` and `codex` are on every installation, and for Kimi Code and OpenCode use one made on it, or report `skip` with that reason when there is none. Gemini CLI does not run on Arc until Arc's model endpoint serves Gemini's wire (`gemini-setup`): report it `skip` with that reason.
+Then run the group below once per eligible harness: `claude`, `codex`, `opencode`, `kimi`. A harness runs as a harness agent: `claude` and `codex` are on every installation, and for Kimi Code and OpenCode use one made on it, or report `skip` with that reason when there is none.
 
 ## The harness turn
 

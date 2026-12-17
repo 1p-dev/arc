@@ -349,14 +349,14 @@ describe("hosting tool actions", () => {
   });
 
   it("returns the full content-origin URL from mount and list when a content host is configured", async () => {
-    vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "https://host.example.com");
-    vi.stubEnv("PLAYER_ONE_CONTENT_URL", "https://mai.1p-ugc.link");
+    vi.stubEnv("PLAYER_ONE_PUBLIC_URL", "https://app.example.com");
+    vi.stubEnv("PLAYER_ONE_CONTENT_URL", "https://content.example.com");
     await freshState();
     const tool = makeTool();
 
     const mounted = await run(tool, { action: "mount", workspaceId: "ws1" });
     const id = String(mounted.id);
-    expect(mounted.url).toBe(`https://mai.1p-ugc.link/__files__/${id}/`);
+    expect(mounted.url).toBe(`https://content.example.com/__files__/${id}/`);
     expect(mounted.sandboxed).toBeUndefined();
     // Panel hint keeps the relative /__files__/ path so PanelHost's sameOriginPath tracking works.
     expect(String(mounted.hint)).toContain(`url: "/__files__/${id}/"`);
@@ -364,7 +364,7 @@ describe("hosting tool actions", () => {
     const listed = await run(tool, { action: "list" });
     const mounts = listed.mounts as Array<Record<string, unknown>>;
     expect(mounts).toHaveLength(1);
-    expect(mounts[0]?.url).toBe(`https://mai.1p-ugc.link/__files__/${id}/`);
+    expect(mounts[0]?.url).toBe(`https://content.example.com/__files__/${id}/`);
   });
 
   it("falls back to the public origin when no content host is set, and to a relative path when neither is set", async () => {

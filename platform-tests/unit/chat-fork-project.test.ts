@@ -56,6 +56,7 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   buildSurfaceContext: vi.fn(() => undefined),
   RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "sidekick", "forge"]),
   hasDynamicSurface: vi.fn(() => false),
+  hasReadingSurface: vi.fn(() => false),
 }));
 
 vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({

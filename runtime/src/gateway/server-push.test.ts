@@ -173,7 +173,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mappedQuestion).toEqual({
       requestId: "op_42",
       itemId: "op_42",
-      webPath: "/dashboard?entry=op_42",
+      webPath: "/apps/arc/arc-live?entry=op_42",
       kind: "question",
       level: "urgent",
       reason: "Deploy stalled",
@@ -201,7 +201,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mappedApproval).toEqual({
       requestId: "op_44",
       itemId: "op_44",
-      webPath: "/dashboard?entry=op_44",
+      webPath: "/apps/arc/arc-live?entry=op_44",
       kind: "approval",
       level: "normal",
       title: "Ready",
@@ -230,7 +230,7 @@ describe("mapping a notification delivery to a phone push request", () => {
       expect(mapped).toEqual({
         requestId: `op_${kind}`,
         itemId: `op_${kind}`,
-        webPath: `/dashboard?entry=op_${kind}`,
+        webPath: `/apps/arc/arc-live?entry=op_${kind}`,
         kind,
         level: "low",
         title: "Ready",
@@ -245,7 +245,7 @@ describe("mapping a notification delivery to a phone push request", () => {
       expect(apns.payload).toMatchObject({
         requestId: `op_${kind}`,
         itemId: `op_${kind}`,
-        webPath: `/dashboard?entry=op_${kind}`,
+        webPath: `/apps/arc/arc-live?entry=op_${kind}`,
         kind,
       });
       const fcm = buildFcmPushMessage(
@@ -256,7 +256,7 @@ describe("mapping a notification delivery to a phone push request", () => {
       expect(fcm.message.data).toMatchObject({
         requestId: `op_${kind}`,
         itemId: `op_${kind}`,
-        webPath: `/dashboard?entry=op_${kind}`,
+        webPath: `/apps/arc/arc-live?entry=op_${kind}`,
         kind,
       });
     }
@@ -324,7 +324,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mapped).toEqual({
       requestId: "op_43",
       itemId: "op_43",
-      webPath: "/dashboard?entry=op_43",
+      webPath: "/apps/arc/arc-live?entry=op_43",
       kind: "notice",
       level: "urgent",
       title: PRODUCT_NAME,

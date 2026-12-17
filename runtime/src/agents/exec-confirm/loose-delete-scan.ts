@@ -1,7 +1,13 @@
-import { isDynamicProgramWord, isRecursiveForceDelete, programNameOf } from "../../canon/exec-permission-modes.js";
+import {
+  isDynamicProgramWord,
+  isRecursiveForceDelete,
+  programNameOf,
+  runsCode,
+  SHELL_PROGRAMS,
+} from "../../canon/exec-permission-modes.js";
 import { linePinsNames, plainDelete } from "./pinned-arguments.js";
-import { COMPOUND_KEYWORDS, programPlaces } from "./program-places.js";
-import { lexShellWords, scanBacktick, scanBalanced, scanSingle } from "./shell-lex.js";
+import { COMPOUND_KEYWORDS, programPlaces, wordsWithoutRedirects } from "./program-places.js";
+import { lexShellPieces, scanBacktick, scanBalanced, scanSingle, type ShellPiece } from "./shell-lex.js";
 
 /**
  * The loose reading of a line for a recursive forced delete, for the shapes the
@@ -37,6 +43,7 @@ import { lexShellWords, scanBacktick, scanBalanced, scanSingle } from "./shell-l
 
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=(.*)$/su;
 const DECLARATIONS = new Set(["export", "local", "declare", "typeset", "readonly"]);
+const CODE_ARG_PROGRAMS = new Set(["eval", "flock", "runuser", "ssh", "su"]);
 const REDIRECT = /^\d*(?:>>?|<<?<?|>\||&>>?|>&|<&)/u;
 const VARIABLE = /\$\{([A-Za-z_]\w*)(?::?[-=+?]([^{}]*))?\}|\$([A-Za-z_]\w*)/gu;
 /** Bounds the combinations one word can expand to. */
@@ -148,11 +155,17 @@ function collectValues(pieces: readonly (readonly string[])[]): Values {
     }
     const start = DECLARATIONS.has(first) ? at + 1 : at;
     for (const word of words.slice(start)) {
-      const assignment = ASSIGNMENT.exec(bare(word));
+      // Strip `$(...)` and backtick spans so inner command tokens (e.g. `find -printf`)
+      // are not stored as literal values of the assigned variable.
+      const stripped = stripSubstitutions(word);
+      const assignment = ASSIGNMENT.exec(bare(stripped));
       if (!assignment) {
         break;
       }
       const [, name = "", append, value = ""] = assignment;
+      if (stripped !== word && value === "") {
+        continue;
+      }
       // `f+=r` adds to whatever `f` held, or to nothing.
       const prefixes = append ? ["", ...(values.get(name) ?? [])] : [""];
       for (const prefix of prefixes) {
@@ -175,7 +188,13 @@ function argumentsAfter(words: readonly string[], from: number, values: Values):
       }
       continue;
     }
-    args.push(...expand(word, values).flatMap((value) => value.split(/\s+/u).filter(Boolean)));
+    // Inner `$(...)` and backtick commands are scanned on their own; their source
+    // tokens (e.g. `find -printf`, `ls -r`, `grep -f`) are not arguments to this command.
+    const literal = stripSubstitutions(word);
+    if (literal === "") {
+      continue;
+    }
+    args.push(...expand(literal, values).flatMap((value) => value.split(/\s+/u).filter(Boolean)));
   }
   return args;
 }
@@ -211,6 +230,81 @@ function pieceDeletes(words: readonly string[], values: Values, pinning: Pinning
     const names = expand(word, values).map((value) => programNameOf(value.trim().split(/\s+/u)[0] ?? ""));
     return names.includes("rm") || forcesRecursively(argumentsAfter(words, program + 1, values));
   });
+}
+
+/** Remove `$(...)` and backtick spans from a word so inner command tokens are not read as outer arguments or values. */
+function stripSubstitutions(word: string): string {
+  let out = "";
+  let quoted = false;
+  for (let index = 0; index < word.length; index += 1) {
+    const ch = word[index] ?? "";
+    if (ch === "\\") {
+      out += word.slice(index, index + 2);
+      index += 1;
+    } else if (ch === "$" && word[index + 1] === "'" && !quoted) {
+      let end = index + 2;
+      while (end < word.length && word[end] !== "'") {
+        end += word[end] === "\\" ? 2 : 1;
+      }
+      out += word.slice(index, Math.min(end + 1, word.length));
+      index = end;
+    } else if (ch === "'" && !quoted) {
+      const end = scanSingle(word, index);
+      out += word.slice(index, end + 1);
+      index = end;
+    } else if (ch === '"') {
+      quoted = !quoted;
+      out += ch;
+    } else if (ch === "$" && word[index + 1] === "(") {
+      index = scanBalanced(word, index + 1, "(", ")");
+    } else if (ch === "`") {
+      index = scanBacktick(word, index);
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/** Whether a simple command may execute a quoted string argument as code. */
+function pieceRunsCodeOrShell(words: readonly string[], places: readonly number[]): boolean {
+  if (places.length === 0) {
+    return true;
+  }
+  if (
+    places.some((place) => {
+      const word = words[place] ?? "";
+      if (isDynamicProgramWord(word)) {
+        return true;
+      }
+      const name = programNameOf(bare(word));
+      return runsCode(name) || CODE_ARG_PROGRAMS.has(name);
+    })
+  ) {
+    return true;
+  }
+  // Container/remote wrappers such as `docker exec -i c sh -c '...'` or `kubectl exec ... -- sh -c '...'`.
+  return wordsWithoutRedirects(words).some((idx) => {
+    const word = words[idx] ?? "";
+    if (/^\$?['"]/u.test(word)) {
+      return false;
+    }
+    const name = programNameOf(bare(word));
+    return SHELL_PROGRAMS.has(name) || name === "pwsh" || name === "powershell" || name === "eval" || name === "ssh";
+  });
+}
+
+/** Whether a piece's stdout flows through pipes into a shell, code runner, or dynamic program. */
+function pipedToCodeRunner(pieces: readonly ShellPiece[], index: number): boolean {
+  let at = index;
+  while (pieces[at]?.pipedTo && at + 1 < pieces.length) {
+    at += 1;
+    const downstream = pieces[at];
+    if (downstream && pieceRunsCodeOrShell(downstream.words, programPlaces(downstream.words))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The code inside each `$(...)` and backquote of a word. */
@@ -255,9 +349,113 @@ function pieceStarts(text: string, pieces: readonly (readonly string[])[]): numb
   });
 }
 
-function scan(text: string, outer: Values, depth: number): boolean {
+/** The inner code string of a quoted argument (`'...'`, `"..."`, `--command='...'`, `-c'...'`), or null. */
+function quotedCodeBody(word: string): { body: string; doubleQuoted: boolean } | null {
+  let quoted = word;
+  if (!/^\$?['"]/u.test(word)) {
+    const attached = /^(?:--[a-z-]+=|-[a-zA-Z]*c)(\$?['"][\s\S]*['"])$/u.exec(word);
+    if (!attached) {
+      return null;
+    }
+    quoted = attached[1] ?? "";
+  }
+  if (!/\s/u.test(quoted)) {
+    return null;
+  }
+  return {
+    body: quoted.replace(/^\$?['"]|['"]$/gu, ""),
+    doubleQuoted: /^\$?"/u.test(quoted),
+  };
+}
+
+/**
+ * Unescape the four characters bash unescapes inside `"..."` (`\$`, `` \` ``,
+ * `\"`, `\\`), so code handed to an inner shell (`bash -c "rm -f ~/\$X zz"`,
+ * `echo "rm -f /tmp/\$X zz" | bash`, `ssh h "rm -f ~/\$X zz"`) is also scanned
+ * as the inner shell receives it.
+ */
+function unescapeDoubleQuoted(body: string): string {
+  return body.replace(/\\([$`"\\])/gu, "$1");
+}
+
+/**
+ * Extract unescaped bodies of unquoted heredocs (`<<EOF`, `<<-EOF`) feeding a
+ * shell or code runner. In bash, an unquoted heredoc unescapes `\$`, `` \` ``,
+ * and `\\` before passing the body to the command (unlike `<<'EOF'`, `<<"EOF"`,
+ * or `<<\EOF`). Only bodies whose unescaping actually changes the text are
+ * returned, since the raw body is already scanned at the top level.
+ */
+function unescapedUnquotedHeredocBodies(text: string): string[] {
+  if (!text.includes("<<")) {
+    return [];
+  }
+  const lines = text.split(/\r?\n/u);
+  const found: string[] = [];
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex] ?? "";
+    if (!line.includes("<<")) {
+      continue;
+    }
+    const linePieces = lexShellPieces(line);
+    const pending: Array<{ delimiter: string; strip: boolean; unquoted: boolean; runsAsCode: boolean }> = [];
+    for (const [pieceIndex, piece] of linePieces.entries()) {
+      const runsAsCode =
+        pieceRunsCodeOrShell(piece.words, programPlaces(piece.words)) || pipedToCodeRunner(linePieces, pieceIndex);
+      for (let wordIndex = 0; wordIndex < piece.words.length; wordIndex += 1) {
+        const word = piece.words[wordIndex] ?? "";
+        // Skip here-strings (`<<<`).
+        const match = /^(?:\d*)<<(-?)(.*)$/u.exec(word);
+        if (!match || (match[1] === "" && (match[2] ?? "").startsWith("<"))) {
+          continue;
+        }
+        const strip = match[1] === "-";
+        let rawDelim = match[2] ?? "";
+        if (!rawDelim) {
+          wordIndex += 1;
+          rawDelim = piece.words[wordIndex] ?? "";
+        }
+        // Strip any trailing unquoted redirection glued to the delimiter (e.g. `<<EOF>out.txt`).
+        const redirAt = rawDelim.search(/[<>]/u);
+        if (redirAt >= 0) {
+          rawDelim = rawDelim.slice(0, redirAt);
+        }
+        if (!rawDelim) {
+          continue;
+        }
+        const unquoted = !/['"\\$]/u.test(rawDelim);
+        const delimiter = bare(rawDelim);
+        if (delimiter) {
+          pending.push({ delimiter, strip, unquoted, runsAsCode });
+        }
+      }
+    }
+    for (const heredoc of pending) {
+      const bodyLines: string[] = [];
+      lineIndex += 1;
+      while (lineIndex < lines.length) {
+        const bodyLine = lines[lineIndex] ?? "";
+        if ((heredoc.strip ? bodyLine.replace(/^\t+/u, "") : bodyLine) === heredoc.delimiter) {
+          break;
+        }
+        bodyLines.push(bodyLine);
+        lineIndex += 1;
+      }
+      if (heredoc.unquoted && heredoc.runsAsCode && bodyLines.length > 0) {
+        const body = bodyLines.join("\n");
+        const unescaped = body.replace(/\\([$`\\])/gu, "$1");
+        if (unescaped !== body) {
+          found.push(unescaped);
+        }
+      }
+    }
+  }
+  return found;
+}
+
+function scan(text: string, outer: Values, depth: number, outputRunsAsCode = false): boolean {
   const joined = text.replace(/\\\r?\n/gu, "");
-  const pieces = lexShellWords(joined, { pieces: true });
+  const shellPieces = lexShellPieces(joined);
+  const pieces = shellPieces.map((piece) => piece.words);
   // Code inside a string sees the line's values and its own.
   const known = collectValues(pieces);
   for (const [name, values] of outer) {
@@ -280,12 +478,37 @@ function scan(text: string, outer: Values, depth: number): boolean {
       return true;
     }
     if (depth < MAX_DEPTH) {
-      for (const word of words) {
-        const quoted = /^\$?['"]/u.test(word) && /\s/u.test(word);
-        const code = [...substitutions(word), ...(quoted ? [word.replace(/^\$?['"]|['"]$/gu, "")] : [])];
-        if (code.some((inner) => scan(inner, known, depth + 1))) {
+      const places = programPlaces(words);
+      const rescanQuotedArgs =
+        outputRunsAsCode || pieceRunsCodeOrShell(words, places) || pipedToCodeRunner(shellPieces, index);
+      for (const [wordIndex, word] of words.entries()) {
+        const quotedBody = quotedCodeBody(word);
+        const atProgramPlace = places.includes(wordIndex);
+        const scanWordAsCode = quotedBody !== null && (rescanQuotedArgs || atProgramPlace);
+        // When a `$(...)` or backtick feeds a code runner, dynamic program, or program position,
+        // its stdout runs as code (like `echo '...' | sh`), so quoted args inside it are rescanned.
+        const subOutputRunsAsCode = rescanQuotedArgs || atProgramPlace;
+        if (substitutions(word).some((inner) => scan(inner, known, depth + 1, subOutputRunsAsCode))) {
           return true;
         }
+        if (scanWordAsCode) {
+          if (scan(quotedBody.body, known, depth + 1, false)) {
+            return true;
+          }
+          if (quotedBody.doubleQuoted) {
+            const unescaped = unescapeDoubleQuoted(quotedBody.body);
+            if (unescaped !== quotedBody.body && scan(unescaped, known, depth + 1, false)) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (depth < MAX_DEPTH) {
+    for (const body of unescapedUnquotedHeredocBodies(joined)) {
+      if (scan(body, known, depth + 1, false)) {
+        return true;
       }
     }
   }

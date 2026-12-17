@@ -1,4 +1,5 @@
 import {
+  Inbox as InboxIcon,
   Activity,
   Archive,
   BarChart3,
@@ -102,7 +103,7 @@ export interface NavNode {
    */
   keywords?: readonly string[];
   /** Named live count rendered as a pill; resolved by the sidebar, not here. */
-  badge?: "activeFlowRuns";
+  badge?: "activeFlowRuns" | "inboxNeedsYou";
   /** Desktop-only rows. The mobile drawer drops these (the bottom bar has them). */
   hideInDrawer?: boolean;
   /**
@@ -124,6 +125,8 @@ export interface NavGates {
 
 export const MAIN_NAV: NavNode[] = [
   { key: "new-chat", to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true, gate: "concreteProject" },
+  // The Inbox page; its count is what needs the operator (Needs you), the corner's tray icon's number.
+  { key: "inbox", to: "/inbox", label: "Inbox", icon: InboxIcon, badge: "inboxNeedsYou" },
   // Dashboard is a link and a section: the row opens /dashboard, and its
   // chevron zone holds the pages for work that runs by itself and the agents
   // running now (private-repo/1p/plans/ui-shell/ B65, which folded Automations in here).

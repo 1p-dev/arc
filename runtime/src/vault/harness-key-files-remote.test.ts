@@ -8,7 +8,11 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerHarnessKeyFileSink, resetHarnessKeyFileSinksForTests } from "./harness-key-files-remote.js";
+import {
+  registerHarnessKeyFileSink,
+  remoteHarnessKeyFileSinkSupportsOpenKeys,
+  resetHarnessKeyFileSinksForTests,
+} from "./harness-key-files-remote.js";
 import {
   ensureHarnessKeyFiles,
   releaseHarnessKeyFiles,
@@ -162,5 +166,151 @@ describe("key files for a harness on a paired computer", () => {
     await ensureHarnessKeyFiles({ sessionKey: SESSION, harness: "claude", workdir: "/w" }, deps);
     expect(other.written).toEqual([]);
     expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it("stages multiple keys in one openWithKeys call with zero putKey calls and zeroes every buffer", async () => {
+    const key2: HarnessKeyRef = { itemId: "item-2", env: "P1_KEY_FILE_NPM_TOKEN", label: "NPM token" };
+    const handed: Buffer[] = [];
+    const openedBatches: Array<Array<{ env: string; value: string }>> = [];
+    const putKey = vi.fn(async () => "/unexpected");
+    const service = {
+      harnessHoldsUse: async () => true,
+      harnessGrantRevokedBy: () => undefined,
+      resolveForRemoteHarnessKeyFile: async (_ctx: unknown, itemId: string) => {
+        const material = Buffer.from(`secret-for-${itemId}`, "utf8");
+        handed.push(material);
+        return material;
+      },
+    };
+    registerHarnessKeyFileSink({
+      sessionKey: SESSION,
+      recipient: "robin",
+      sink: {
+        putKey,
+        removeKey: async () => true,
+        supportsOpenKeys: () => true,
+        openWithKeys: async (keys) => {
+          openedBatches.push(keys.map((k) => ({ env: k.env, value: Buffer.from(k.data).toString("utf8") })));
+          return Object.fromEntries(keys.map((k) => [k.env, `${STREAM_DIR}/${k.env}`]));
+        },
+      },
+    });
+    expect(remoteHarnessKeyFileSinkSupportsOpenKeys(SESSION)).toBe(true);
+
+    const files = await ensureHarnessKeyFiles(
+      { sessionKey: SESSION, harness: "codex", workdir: "/w" },
+      {
+        getService: async () => service as never,
+        readKeys: () => [KEY, key2],
+        projectOf: () => "project-a",
+        runtimeIdentity: () => "uid:gateway",
+        revalidateEveryMs: 0,
+      },
+    );
+
+    expect(openedBatches).toEqual([
+      [
+        { env: KEY.env, value: "secret-for-item-1" },
+        { env: key2.env, value: "secret-for-item-2" },
+      ],
+    ]);
+    expect(putKey).not.toHaveBeenCalled();
+    expect(files?.environment).toEqual({
+      [KEY.env]: `${STREAM_DIR}/${KEY.env}`,
+      [key2.env]: `${STREAM_DIR}/${key2.env}`,
+    });
+    expect(handed).toHaveLength(2);
+    expect(handed.every((buf) => buf.every((byte) => byte === 0))).toBe(true);
+  });
+
+  it("zeroes key #1's resolved buffer when resolving key #2 fails during batch staging", async () => {
+    const key2: HarnessKeyRef = { itemId: "item-2", env: "P1_KEY_FILE_NPM_TOKEN", label: "NPM token" };
+    const handed: Buffer[] = [];
+    const openWithKeys = vi.fn();
+    const service = {
+      harnessHoldsUse: async () => true,
+      harnessGrantRevokedBy: () => undefined,
+      resolveForRemoteHarnessKeyFile: async (_ctx: unknown, itemId: string) => {
+        if (itemId === "item-2") {
+          throw new Error("vault read failed");
+        }
+        const material = Buffer.from("secret-key-one", "utf8");
+        handed.push(material);
+        return material;
+      },
+    };
+    registerHarnessKeyFileSink({
+      sessionKey: SESSION,
+      recipient: "robin",
+      sink: { putKey: vi.fn(), removeKey: async () => true, openWithKeys },
+    });
+
+    await expect(
+      ensureHarnessKeyFiles(
+        { sessionKey: SESSION, harness: "codex", workdir: "/w" },
+        {
+          getService: async () => service as never,
+          readKeys: () => [KEY, key2],
+          projectOf: () => "project-a",
+          runtimeIdentity: () => "uid:gateway",
+          revalidateEveryMs: 0,
+        },
+      ),
+    ).rejects.toThrow("could not be prepared");
+
+    expect(openWithKeys).not.toHaveBeenCalled();
+    expect(handed).toHaveLength(1);
+    expect(handed[0]?.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it("falls back to per-key putKey when openWithKeys returns null and zeroes all resolved buffers", async () => {
+    const key2: HarnessKeyRef = { itemId: "item-2", env: "P1_KEY_FILE_NPM_TOKEN", label: "NPM token" };
+    const handed: Buffer[] = [];
+    const written: Array<{ name: string; value: string }> = [];
+    const service = {
+      harnessHoldsUse: async () => true,
+      harnessGrantRevokedBy: () => undefined,
+      resolveForRemoteHarnessKeyFile: async (_ctx: unknown, itemId: string) => {
+        const material = Buffer.from(`fallback-secret-${itemId}`, "utf8");
+        handed.push(material);
+        return material;
+      },
+    };
+    registerHarnessKeyFileSink({
+      sessionKey: SESSION,
+      recipient: "robin",
+      sink: {
+        putKey: async (name, data) => {
+          written.push({ name, value: Buffer.from(data).toString("utf8") });
+          return `${STREAM_DIR}/${name}`;
+        },
+        removeKey: async () => true,
+        supportsOpenKeys: () => false,
+        openWithKeys: async () => null,
+      },
+    });
+    expect(remoteHarnessKeyFileSinkSupportsOpenKeys(SESSION)).toBe(false);
+
+    const files = await ensureHarnessKeyFiles(
+      { sessionKey: SESSION, harness: "codex", workdir: "/w" },
+      {
+        getService: async () => service as never,
+        readKeys: () => [KEY, key2],
+        projectOf: () => "project-a",
+        runtimeIdentity: () => "uid:gateway",
+        revalidateEveryMs: 0,
+      },
+    );
+
+    expect(written).toEqual([
+      { name: KEY.env, value: "fallback-secret-item-1" },
+      { name: key2.env, value: "fallback-secret-item-2" },
+    ]);
+    expect(files?.environment).toEqual({
+      [KEY.env]: `${STREAM_DIR}/${KEY.env}`,
+      [key2.env]: `${STREAM_DIR}/${key2.env}`,
+    });
+    expect(handed).toHaveLength(2);
+    expect(handed.every((buf) => buf.every((byte) => byte === 0))).toBe(true);
   });
 });

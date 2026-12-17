@@ -20,6 +20,7 @@ import type {
   EngramFailureClassification,
   EngramFailurePermanence,
   EngramFailureScope,
+  EngramHeldBackNote,
   EngramLeaseRecovery,
   EngramMemoryDeletion,
   EngramLegacyMemorySpace,
@@ -95,6 +96,8 @@ type MemorySettingsRow = {
   baseline_status: EngramBaselineMaintenanceStatus | null;
   baseline_code: string | null;
   baseline_reason: string | null;
+  held_back_notes_json: string | null;
+  sleep_disabled_by_fault: number;
   migrated_at: string;
   updated_at: string;
 };
@@ -461,6 +464,59 @@ function coordinatorSettingsFromRow(row: CoordinatorSettingsRow): EngramCoordina
   };
 }
 
+function parseHeldBackNotes(value: string | null | undefined): EngramHeldBackNote[] {
+  if (!value) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const notes: EngramHeldBackNote[] = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        continue;
+      }
+      const record = entry as Record<string, unknown>;
+      if (
+        typeof record.name === "string" &&
+        record.name.trim() &&
+        typeof record.path === "string" &&
+        record.path.trim() &&
+        typeof record.reason === "string" &&
+        record.reason.trim() &&
+        typeof record.heldAt === "string" &&
+        record.heldAt.trim()
+      ) {
+        notes.push({
+          name: record.name.trim(),
+          path: record.path.trim(),
+          reason: record.reason.trim(),
+          heldAt: record.heldAt.trim(),
+        });
+      }
+    }
+    return notes;
+  } catch {
+    return [];
+  }
+}
+
+function mergeHeldBackNotes(
+  existing: readonly EngramHeldBackNote[],
+  incoming: readonly EngramHeldBackNote[],
+): EngramHeldBackNote[] {
+  const byPath = new Map<string, EngramHeldBackNote>();
+  for (const note of existing) {
+    byPath.set(note.path, note);
+  }
+  for (const note of incoming) {
+    byPath.set(note.path, note);
+  }
+  return [...byPath.values()];
+}
+
 function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
   return {
     slug: row.slug,
@@ -495,6 +551,8 @@ function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
     baselineStatus: row.baseline_status,
     baselineCode: row.baseline_code,
     baselineReason: row.baseline_reason,
+    heldBackNotes: parseHeldBackNotes(row.held_back_notes_json),
+    sleepDisabledByFault: row.sleep_disabled_by_fault === 1,
     migratedAt: row.migrated_at,
     updatedAt: row.updated_at,
   };
@@ -1338,14 +1396,23 @@ export function updateEngramMemorySettings(
     5_256_000,
   );
   const sleepEnabled = patch.sleepEnabled ?? current.sleepEnabled;
+  const sleepDisabledByFault = patch.sleepEnabled !== undefined ? false : current.sleepDisabledByFault;
   const baselineNextCheckAt = sleepEnabled && !current.sleepEnabled ? null : current.baselineNextCheckAt;
   const updatedAt = nowIso();
   db.prepare(
     `UPDATE engram_memory_settings
-        SET sleep_enabled = ?, threshold_files = ?, threshold_minutes = ?,
+        SET sleep_enabled = ?, sleep_disabled_by_fault = ?, threshold_files = ?, threshold_minutes = ?,
             baseline_next_check_at = ?, updated_at = ?
       WHERE slug = ?`,
-  ).run(sleepEnabled ? 1 : 0, thresholdFiles, thresholdMinutes, baselineNextCheckAt, updatedAt, current.slug);
+  ).run(
+    sleepEnabled ? 1 : 0,
+    sleepDisabledByFault ? 1 : 0,
+    thresholdFiles,
+    thresholdMinutes,
+    baselineNextCheckAt,
+    updatedAt,
+    current.slug,
+  );
   return getEngramMemorySettings(current.slug, db)!;
 }
 
@@ -1378,7 +1445,7 @@ export function disableEngramMemoryAfterScanFailure(
       const updated = db
         .prepare(
           `UPDATE engram_memory_settings
-              SET sleep_enabled = 0, fault_at = ?, fault_reason = ?,
+              SET sleep_enabled = 0, sleep_disabled_by_fault = 1, fault_at = ?, fault_reason = ?,
                   fault_scope = ?, fault_permanence = ?, fault_category = ?, fault_code = ?,
                   updated_at = ?
             WHERE slug = ?`,
@@ -2315,6 +2382,7 @@ export function finishEngramRun(
     summary?: Record<string, unknown>;
     error?: string;
     failure?: EngramFailureClassification;
+    heldBackNotes?: readonly EngramHeldBackNote[];
     disableSpace?: boolean;
     now?: number;
   },
@@ -2427,11 +2495,21 @@ export function finishEngramRun(
     }
     const faulted = params.disableSpace === true || params.status === "faulted";
     const recordsFault = faulted || params.status === "failed" || params.status === "timed_out";
+    const incomingHeldBack = params.heldBackNotes ?? [];
+    let nextHeldBackJson: string | null | undefined;
+    if (incomingHeldBack.length > 0) {
+      const existingRow = db
+        .prepare("SELECT held_back_notes_json FROM engram_memory_settings WHERE slug = ?")
+        .get(run.slug) as { held_back_notes_json: string | null } | undefined;
+      const merged = mergeHeldBackNotes(parseHeldBackNotes(existingRow?.held_back_notes_json), incomingHeldBack);
+      nextHeldBackJson = merged.length > 0 ? JSON.stringify(merged) : null;
+    }
     const memoryUpdated = db
       .prepare(
         `UPDATE engram_memory_settings
           SET last_sleep_at = CASE WHEN ? = 1 THEN ? ELSE last_sleep_at END,
               sleep_enabled = CASE WHEN ? = 1 THEN 0 ELSE sleep_enabled END,
+              sleep_disabled_by_fault = CASE WHEN ? = 1 THEN 1 WHEN ? = 1 THEN 0 ELSE sleep_disabled_by_fault END,
               fault_at = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_at END,
               fault_reason = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_reason END,
               fault_scope = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_scope END,
@@ -2452,6 +2530,9 @@ export function finishEngramRun(
               initial_cleanup_pending = CASE
                 WHEN ? = 1 THEN 0 ELSE initial_cleanup_pending
               END,
+              held_back_notes_json = CASE
+                WHEN ? = 1 THEN ? ELSE held_back_notes_json
+              END,
               updated_at = ?
         WHERE slug = ?`,
       )
@@ -2459,6 +2540,8 @@ export function finishEngramRun(
         advancesLastSleep ? 1 : 0,
         finishedIso,
         faulted ? 1 : 0,
+        faulted ? 1 : 0,
+        advancesLastSleep ? 1 : 0,
         recordsFault ? 1 : 0,
         finishedIso,
         advancesLastSleep ? 1 : 0,
@@ -2488,6 +2571,8 @@ export function finishEngramRun(
         cleanupSucceeded ? 1 : 0,
         finishedIso,
         initialCleanupSucceeded ? 1 : 0,
+        nextHeldBackJson !== undefined ? 1 : 0,
+        nextHeldBackJson ?? null,
         finishedIso,
         run.slug,
       );
@@ -2633,12 +2718,14 @@ function faultQueueRowInTransaction(
     .prepare(
       `UPDATE engram_memory_settings
         SET sleep_enabled = CASE WHEN ? = 1 THEN 0 ELSE sleep_enabled END,
+            sleep_disabled_by_fault = CASE WHEN ? = 1 THEN 1 ELSE sleep_disabled_by_fault END,
             fault_at = ?, fault_reason = ?,
             fault_scope = ?, fault_permanence = ?, fault_category = ?, fault_code = ?,
             updated_at = ?
       WHERE slug = ?`,
     )
     .run(
+      disableSpace ? 1 : 0,
       disableSpace ? 1 : 0,
       nowText,
       reason.slice(0, 1000),
@@ -2996,6 +3083,38 @@ export function clearEngramMemorySpaceCooldown(
       )
       .run(updatedAt, normalized);
     if (Number(cleared.changes) !== 1) {
+      throw new Error("engram_memory_space_not_found");
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  const memory = getEngramMemorySettings(normalized, db);
+  if (!memory) {
+    throw new Error("engram_memory_space_not_found");
+  }
+  return memory;
+}
+
+export function setEngramMemoryHeldBackNotes(
+  slug: string,
+  notes: readonly EngramHeldBackNote[],
+  now = Date.now(),
+  db: DatabaseSync = getPlayerOneDb(),
+): EngramMemorySettings {
+  const normalized = requireNonEmpty(slug, "slug");
+  const updatedAt = new Date(requireTimestamp(now, "now")).toISOString();
+  const payload = notes.length > 0 ? JSON.stringify(notes) : null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const updated = db
+      .prepare(
+        `UPDATE engram_memory_settings
+            SET held_back_notes_json = ?, updated_at = ?
+          WHERE slug = ?`,
+      )
+      .run(payload, updatedAt, normalized);
+    if (Number(updated.changes) !== 1) {
       throw new Error("engram_memory_space_not_found");
     }
     db.exec("COMMIT");

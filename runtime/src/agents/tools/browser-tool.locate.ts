@@ -207,6 +207,10 @@ export type SnapshotPlace = {
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
   targetId?: string;
+  /** Scopes the snapshot to one element (CSS selector), as a snapshot's own `selector` does. */
+  selector?: string;
+  /** Scopes the snapshot to one iframe (CSS selector), as a snapshot's own `frame` does. */
+  frame?: string;
   /**
    * Asks which fields are secret, so their values are masked in the snapshot: a prefilled password never
    * reaches a side model, and never the agent in a candidate's label or a stop's snapshot.
@@ -218,12 +222,14 @@ export type SnapshotPlace = {
 export async function takeSnapshot(
   place: SnapshotPlace,
 ): Promise<{ snapshot: string; url: string; targetId?: string }> {
-  const { baseUrl, profile, proxyRequest, targetId, secretProbe } = place;
+  const { baseUrl, profile, proxyRequest, targetId, secretProbe, selector, frame } = place;
   const query = {
     format: "ai" as const,
     refs: "aria" as const,
     maxChars: LOCATE_SNAPSHOT_MAX_CHARS,
     ...(targetId ? { targetId } : {}),
+    ...(selector ? { selector } : {}),
+    ...(frame ? { frame } : {}),
   };
   const taken = proxyRequest
     ? ((await proxyRequest({ method: "GET", path: "/snapshot", profile, query })) as Awaited<

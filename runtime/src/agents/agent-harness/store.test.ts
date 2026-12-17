@@ -6,6 +6,7 @@ import {
   getAgentHarness,
   getAgentHarnessOrUnavailable,
   listAgentHarnesses,
+  listUnavailableAgentHarnesses,
   removeAgentHarness,
   setAgentHarness,
 } from "./store.js";
@@ -67,6 +68,7 @@ describe("agent_harness store", () => {
       effort: "xhigh",
       modelSetBy: "agent",
       routingProfile: "gpt-coding",
+      signInHome: null,
     };
     await setAgentHarness(robin);
     expect(getAgentHarness("robin")).toEqual(robin);
@@ -84,6 +86,7 @@ describe("agent_harness store", () => {
       effort: null,
       modelSetBy: null,
       routingProfile: null,
+      signInHome: null,
     });
     expect(listAgentHarnesses()).toHaveLength(1);
   });
@@ -119,13 +122,21 @@ describe("agent_harness store", () => {
     expect(stored.harness).toBe("some-future-harness");
   });
 
-  // Frank, 22 Nov 2026: Pi is no harness any more. An agent stored on it reads as no harness row, so nothing runs it as a
-  // harness, and as an unavailable harness agent to the doors that say why it cannot start; never a crash.
+  // Frank, 22 Nov 2026: Pi is no harness any more; Frank, 15 Dec 2026 (D-1215): Gemini CLI is removed too. An agent
+  // stored on either reads as no harness row, so nothing runs it as a harness, and as an unavailable harness agent to
+  // the doors that say why it cannot start; never a crash.
   it("reads a row on a harness this image no longer runs as unavailable, naming what it stored", () => {
     plant({ agentId: "pip", harness: "pi" });
+    plant({ agentId: "gemini-code", harness: "gemini" });
     expect(getAgentHarness("pip")).toBeUndefined();
+    expect(getAgentHarness("gemini-code")).toBeUndefined();
     expect(listAgentHarnesses()).toEqual([]);
+    expect(listUnavailableAgentHarnesses()).toEqual([
+      { agentId: "gemini-code", harness: "gemini" },
+      { agentId: "pip", harness: "pi" },
+    ]);
     expect(getAgentHarnessOrUnavailable("pip")).toEqual({ unavailable: "pi" });
+    expect(getAgentHarnessOrUnavailable("gemini-code")).toEqual({ unavailable: "gemini" });
     expect(getAgentHarnessOrUnavailable("scout")).toBeUndefined();
     plant({ agentId: "robin", harness: "codex" });
     expect(getAgentHarnessOrUnavailable("robin")).toMatchObject({

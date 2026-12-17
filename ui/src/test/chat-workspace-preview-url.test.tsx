@@ -58,6 +58,7 @@ const mocks = vi.hoisted(() => ({
     onVoiceEnd: vi.fn(),
   },
   threadProps: [] as Record<string, unknown>[],
+  runtimeProps: [] as Record<string, unknown>[],
   panelsOpen: vi.fn(async () => ({ ok: true })),
   panelsLoaded: true,
 }));
@@ -88,7 +89,10 @@ vi.mock("@/components/assistant-ui/thread", () => ({
 vi.mock("@/components/assistant-ui/thread/ChatHeaderControls", () => ({ ChatHeaderControls: () => null }));
 vi.mock("@/components/chat/AgentSlider", () => ({ AgentSlider: () => null }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
-  AgentRuntimeProvider: ({ children }: { children: ReactNode }) => children,
+  AgentRuntimeProvider: ({ children, ...props }: { children: ReactNode } & Record<string, unknown>) => {
+    mocks.runtimeProps.push(props);
+    return children;
+  },
 }));
 vi.mock("@/contexts/ChatModelContext", () => ({
   ChatModelProvider: ({ children }: { children: ReactNode }) => children,
@@ -217,5 +221,38 @@ describe("preview-url wiring in the chat workspace (#645)", () => {
     } finally {
       mocks.panelsLoaded = true;
     }
+  });
+});
+
+describe("an agent's page.navigate in the chat workspace", () => {
+  beforeEach(() => {
+    mocks.threadProps.length = 0;
+    mocks.runtimeProps.length = 0;
+    mocks.api.getSessionIndexEntry.mockReset();
+    mocks.api.getSessionIndexEntry.mockImplementation(async () => ({}));
+  });
+
+  async function navigateTo(path: string) {
+    const onPageNavigate = vi.fn();
+    render(
+      <MemoryRouter>
+        <ChatArtifactWorkspace agentName="main" sessionKey={CHAT} onPageNavigate={onPageNavigate} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(mocks.runtimeProps.length).toBeGreaterThan(0));
+    const onToolComplete = mocks.runtimeProps.at(-1)?.onToolComplete as (info: Record<string, unknown>) => void;
+    act(() => onToolComplete({ toolName: "panel_command", isError: false, args: { command: "page.navigate", path } }));
+    return onPageNavigate;
+  }
+
+  // The path is agent-written: one the browser reads as another site goes nowhere.
+  for (const path of ["/\\evil.example/x", "/\t/evil.example/x", "/x/..//evil.example/x", "//evil.example/x"]) {
+    it(`refuses ${JSON.stringify(path)}`, async () => {
+      expect(await navigateTo(path)).not.toHaveBeenCalled();
+    });
+  }
+
+  it("moves to an app path as the browser resolves it", async () => {
+    expect(await navigateTo("/x/../manage/vault?tab=items")).toHaveBeenCalledWith("/manage/vault?tab=items");
   });
 });

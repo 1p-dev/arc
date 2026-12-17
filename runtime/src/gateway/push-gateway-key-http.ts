@@ -7,7 +7,7 @@
  * SHA-256 of the raw key, `infra/device-identity.ts`). The relay reads the key
  * here, at an origin the platform knows this instance by, and takes it only
  * when it hashes to that id, rather than trust the first key a sender shows
- * (1p-platform decision D-7f83c16205ea). The answer is
+ * (the platform repo decision D-7f83c16205ea). The answer is
  * `{ "publicKey": "<raw 32 bytes, base64url>" }`.
  *
  * Unauthenticated, as a public key is: it says nothing a signed send does not,

@@ -1,3 +1,4 @@
+import { isBillingErrorMessage } from "../agents/pi-embedded-helpers/failover-matches.js";
 import type { JudgementAnswer } from "../canon/judgement-contract.js";
 import { fetchDecisions } from "./decisions-fetch.js";
 import { decisionsUrl } from "./decisions-url.js";
@@ -191,12 +192,14 @@ export function typeSafeEnvelopeAdapter(spec: JudgementWireSpec): JudgementAdapt
 
       if (!response.ok) {
         const message = `${vendor}: ${describeFailure(response.status, body)}`;
+        // Billing is checked before auth and rate limits (D-dc7429a35127): an
+        // out-of-credits refusal on 402, 403, 429 or 400 is the account's to fix,
+        // and the chain moves on to the next decision model.
+        if (response.status === 402 || isBillingErrorMessage(message)) {
+          throw new JudgementError("account", message, response.status, { billing: true });
+        }
         if (response.status === 401 || response.status === 403) {
           throw new JudgementError("auth", message, response.status);
-        }
-        if (response.status === 402) {
-          // Out of credits: the account's to fix, and the chain moves on to the next decision model.
-          throw new JudgementError("account", message, response.status);
         }
         if (response.status === 404) {
           // The model is gone or the path moved: another decision model can cover it (as the other wires read it).

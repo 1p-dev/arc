@@ -41,7 +41,7 @@ import {
 // The OpenAI plugin through vitest's own import, not the plugin loader: the model-list check calls
 // listProtocolProxyModels -> carriesNonApiKeyCredential -> resolveProviderCarriesSignIn, which would otherwise
 // jiti-transpile extensions/openai/index.ts and the runtime source graph behind it on one core (50-70 s alone on
-// runner-host, tipping past the 120 s timeout on a busy shard; test/helpers/bundled-provider-plugins.ts).
+// CI runner, tipping past the 120 s timeout on a busy shard; test/helpers/bundled-provider-plugins.ts).
 vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
     await importOriginal<typeof import("../plugins/providers.runtime.js")>(),

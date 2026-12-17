@@ -107,14 +107,15 @@ describe("harness_setup", () => {
   it("knows every harness Arc defines, and names them all when asked for one it does not", async () => {
     const result = await run("no-such-harness");
     expect(result.status).toBe("error");
-    for (const harness of ["claude", "codex", "gemini", "kimi", "opencode", "copilot"]) {
+    for (const harness of ["claude", "codex", "kimi", "opencode", "copilot"]) {
       expect(result.message).toContain(harness);
     }
+    expect(result.message).not.toContain("gemini");
   });
 
-  // Lane O, 22 Nov 2026 (Frank: every harness talks only to Arc's endpoint): GitHub Copilot CLI and Gemini CLI have no
-  // sign-in of their own in Arc, so there is no Vault token to name and their readiness is their account list's.
-  describe("a harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI)", () => {
+  // Lane O, 22 Nov 2026 (Frank: every harness talks only to Arc's endpoint): GitHub Copilot CLI has no
+  // sign-in of its own in Arc, so there is no Vault token to name and its readiness is its account list's.
+  describe("a harness with no sign-in of its own (GitHub Copilot CLI)", () => {
     it("is read through Arc's endpoint, and offers no way but Arc's", async () => {
       reads.route = "no-account";
       written.logins = undefined;
@@ -146,12 +147,9 @@ describe("harness_setup", () => {
       written.logins = undefined;
     });
 
-    it("never offers Gemini CLI its own login as the way out when it cannot start", async () => {
-      reads.route = "no-account";
+    it("refuses retired gemini as an unknown harness", async () => {
       const result = await run("gemini");
-      const account = result.checks.find((check: { id: string }) => check.id === "account");
-      expect(account.ok).toBe(false);
-      expect(JSON.stringify(result)).not.toMatch(/own (sign-in|login)/u);
+      expect(result).toMatchObject({ status: "error", error: "unknown_harness" });
     });
   });
 

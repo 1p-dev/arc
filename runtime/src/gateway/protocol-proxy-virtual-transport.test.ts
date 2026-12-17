@@ -22,8 +22,6 @@ import { createAccountWalk } from "./protocol-proxy-account-walk.js";
 import {
   buildVirtualAnthropicHeaders,
   buildVirtualAnthropicUrl,
-  buildVirtualGoogleHeaders,
-  buildVirtualGoogleUrl,
   buildVirtualResponsesHeaders,
   buildVirtualResponsesUrl,
   virtualTransportNetworkRefusal,
@@ -79,7 +77,7 @@ function inactivePool(store: AuthProfileStore, listed?: string[]): HarnessPool {
   };
 }
 
-describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /proxy/responses, /proxy/google)", () => {
+describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /proxy/responses)", () => {
   let tempAgentDir: string;
 
   beforeEach(() => {
@@ -287,83 +285,6 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     const firstCandidate = await secondWalk.next();
     expect(firstCandidate?.profileId).toBe("openai:direct");
     expect(secondWalk.routerUnreachable?.()).toBe(true);
-  });
-
-  it("wires /proxy/google via accounts onto /v1beta/models/<prefix>/<model>:<method> and records 429 Retry-After cooldowns", async () => {
-    const now = Date.now();
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: CLIENT_KEY },
-        "google:via:cliproxy:a4": makeViaProfile({
-          provider: "google",
-          prefix: "a4",
-          ref: "auth-g4",
-          servedModels: ["gemini-3.1-pro"],
-        }),
-        "google:direct": {
-          type: "api_key",
-          provider: "google",
-          key: "direct-google-key",
-        },
-      },
-      order: { google: ["google:via:cliproxy:a4", "google:direct"] },
-    };
-    saveAuthProfileStore(store, tempAgentDir);
-
-    const walk = createAccountWalk({
-      provider: "google",
-      model: {
-        provider: "google",
-        api: "google-generative-ai",
-        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      },
-      modelId: "gemini-3.1-pro",
-      api: "google-generative-ai",
-      apiKeyOnly: true,
-      cfg: ROUTER_CFG,
-      agentDir: tempAgentDir,
-      store,
-      now: () => now,
-    });
-
-    const seenUrls: string[] = [];
-    const result = await attemptAccounts<string>({
-      provider: "google",
-      modelId: "gemini-3.1-pro",
-      cfg: ROUTER_CFG,
-      pool: inactivePool(store),
-      walk,
-      modelCall: true,
-      now: () => now,
-      attempt: async (account) => {
-        if (account.virtualTransport) {
-          const url = buildVirtualGoogleUrl(
-            account.virtualTransport.baseUrl,
-            account.virtualTransport.wireModelId,
-            "streamGenerateContent",
-          );
-          expect(url).toBe("http://127.0.0.1:8317/v1beta/models/a4/gemini-3.1-pro:streamGenerateContent?alt=sse");
-          const headers = buildVirtualGoogleHeaders(true, account.virtualTransport);
-          expect(headers["x-goog-api-key"]).toBe(CLIENT_KEY);
-          seenUrls.push(url!);
-          return {
-            refusal: {
-              status: 429,
-              headers: new Headers({ "retry-after": "90" }),
-              body: JSON.stringify({ error: { message: "RESOURCE_EXHAUSTED" } }),
-            },
-          };
-        }
-        return { served: "ok-from-google-direct" };
-      },
-    });
-
-    expect(result).toEqual({ served: "ok-from-google-direct", profileId: "google:direct" });
-    expect(seenUrls).toHaveLength(1);
-    const cd = getActiveModelCooldown(store, "google:via:cliproxy:a4", "gemini-3.1-pro", now);
-    expect(cd?.until).toBe(now + 90_000);
-    expect(cd?.reason).toBe("rate_limit");
   });
 
   it("skips not_serving virtual accounts in the proxy walk and falls through", async () => {

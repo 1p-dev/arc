@@ -1,6 +1,6 @@
 # Memory providers
 
-A memory provider is a service that keeps memory and searches it: the instance's chat index, Fold Community (bundled with the instance, or a server the tenant runs) and Fold (1p's cloud service, whose spaces are fold spaces). Search is common to all of them, through `context_search`; each saves its own way, and `save_memory` only says where and how. The design is [private-repo/1p/plans/memory-space-providers/PLAN.md](https://github.com/example-org/private-repo/blob/main/1p/plans/memory-space-providers/PLAN.md).
+A memory provider is a service that keeps memory and searches it: the instance's chat index, Fold Community (bundled with the instance, or a server the tenant runs) and Fold (1p's cloud service, whose spaces are fold spaces). Search is common to all of them, through `context_search`; each saves its own way, and `save_memory` only says where and how.
 
 ## The registry
 

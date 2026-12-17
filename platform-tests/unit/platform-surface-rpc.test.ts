@@ -306,7 +306,7 @@ describe("surface.presence environment", () => {
     appVersion: "1.2.0",
     os: "Windows",
     osVersion: "11",
-    device: "host.example.com",
+    device: "WORKSTATION1",
   };
 
   it("renders the env line under the surface fragment, with the device as the label meta", async () => {
@@ -319,8 +319,8 @@ describe("surface.presence environment", () => {
       env,
     });
     expect(buildSurfaceContext(sessionKey, false)).toBe(
-      "[Active surfaces: sidekick-desktop (native chat window on host.example.com)]\n" +
-        "[Sidekick desktop 1.2.0 on Windows 11, host.example.com]",
+      "[Active surfaces: sidekick-desktop (native chat window on WORKSTATION1)]\n" +
+        "[Sidekick desktop 1.2.0 on Windows 11, WORKSTATION1]",
     );
     detachSurface(sessionKey, "sidekick-desktop", "win-1");
   });
@@ -375,11 +375,11 @@ describe("surface.presence environment", () => {
       instanceId: "panel-1",
       event: "attach",
       meta: "https://news.example.com",
-      env: { browser: "Chrome", browserVersion: "140", device: "host.example.com" },
+      env: { browser: "Chrome", browserVersion: "140", device: "WORKSTATION1" },
     });
     expect(buildSurfaceContext(sessionKey, false)).toBe(
       "[Active surfaces: sidekick-browser (Sidekick extension, attached to https://news.example.com)]\n" +
-        "[Chrome 140, host.example.com]",
+        "[Chrome 140, WORKSTATION1]",
     );
     detachSurface(sessionKey, "sidekick-browser", "panel-1");
   });
@@ -396,7 +396,7 @@ describe("surface.presence environment", () => {
   it("keeps the env line across the refresh heartbeat that re-registers it", async () => {
     const sessionKey = nextKey();
     await presence({ sessionKey, surface: "sidekick-desktop", instanceId: "win-1", event: "refresh", env });
-    expect(buildSurfaceContext(sessionKey, false)).toContain("[Sidekick desktop 1.2.0 on Windows 11, host.example.com]");
+    expect(buildSurfaceContext(sessionKey, false)).toContain("[Sidekick desktop 1.2.0 on Windows 11, WORKSTATION1]");
     detachSurface(sessionKey, "sidekick-desktop", "win-1");
   });
 });

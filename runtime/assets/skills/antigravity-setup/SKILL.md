@@ -68,6 +68,8 @@ Create the agent with `agent_create`, giving it an id of its own such as `agy-<c
 
 Its models and thinking levels are the ones its sign-in serves, listed by its session, not by Arc. Google scopes ACP clients such as Arc to the Gemini models in the person's plan.
 
+A second Google account on the same computer: sign it in by hand in its own folder with `HOME=~/<home> agy login --no-browser` (a lower-case folder name), then set the coder's `signInHome` to `<home>`. Setup or a Refresh on Harnesses › Machines records its account, and it shows as `<computer> (~/<home>)`. Its 'Let my agents use it' starts the same as that computer's own sign-in.
+
 ## 4. Check
 
 `harness_setup({ agent: "antigravity", agentId: "agy-<computer>" })`: `agent` is the harness by its routing name, and `agentId` is the harness agent to check. It installs nothing; it says whether that agent is set to a computer. Then start a one-line session of the agent with teammate. An error that says it runs only on its paired computer means the agent has no computer set.

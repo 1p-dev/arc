@@ -161,7 +161,7 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
     clearComposerQueue: (params) => {
       const res = store.clearComposerQueue(params);
       const queue = res.removedCount > 0 ? publish(params.sessionKey) : store.readComposerSnapshot(params.sessionKey);
-      return { removedCount: res.removedCount, queue };
+      return { removedCount: res.removedCount, keptNotAuthorCount: res.keptNotAuthorCount, queue };
     },
     pauseComposerQueue: (params) => {
       if (params.revertUnread) {
@@ -381,7 +381,8 @@ function composerStatedProvenance(
 }
 
 /**
- * Who is editing a queued row (`composerRowEditableBy`): owner authority, and the provenance a row this connection
+ * Who is editing, removing, reordering or clearing queued rows (`composerRowEditableBy`, `composerRowTouchableBy`),
+ * and who queued a session-settings row (`settingsAuthor`): owner authority, and the provenance a row this connection
  * queued would state. Owner authority is the same connection arm that stamps a row's steer, plus this installation's own
  * apps that act as the owner (`appSenderFields(...).ownerConnection.ownerApp`): an install's own app is trusted (Frank;
  * Arc lead, 16 Dec 2026). So the operator's other tabs and devices on an admin connection and the operator's own apps
@@ -405,6 +406,14 @@ function composerRowEditor(
 }
 
 export const COMPOSER_QUEUE_NOT_AUTHOR_REASON = "not_author";
+
+function notAuthorError(action: "edit" | "remove") {
+  return errorShape(
+    ErrorCodes.INVALID_REQUEST,
+    `only the operator or the kind of connection that queued this ${action === "edit" ? "message" : "item"} may ${action} it`,
+    { details: { reason: COMPOSER_QUEUE_NOT_AUTHOR_REASON } },
+  );
+}
 
 /**
  * Shared composer message enqueue core used by both `chat.queue.enqueue` and
@@ -703,6 +712,8 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
         idempotencyKey: p.idempotencyKey,
         patch,
         unsetFields,
+        // A settings row has no text or provenance of its own: record who queued it, as an editor is judged.
+        author: composerRowEditor(client, canonicalKey).editor,
       });
       if (res.status === "duplicate" || res.status === "processed" || res.status === "dropped") {
         respond(false, undefined, duplicateMessageIdError());
@@ -812,15 +823,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       editor,
     });
     if (!res.ok && res.reason === COMPOSER_QUEUE_NOT_AUTHOR_REASON) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "only the operator or the kind of connection that queued this message may edit it",
-          { details: { reason: COMPOSER_QUEUE_NOT_AUTHOR_REASON } },
-        ),
-      );
+      respond(false, undefined, notAuthorError("edit"));
       return;
     }
     respond(true, res, undefined);
@@ -855,6 +858,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     const res = await service.removeComposerItem({
       sessionKey: canonicalKey,
       idempotencyKey: p.idempotencyKey,
+      editor: composerRowEditor(client, canonicalKey).editor,
     });
     if (res.cancelled) {
       respond(
@@ -867,6 +871,10 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
         },
         undefined,
       );
+      return;
+    }
+    if (res.reason === COMPOSER_QUEUE_NOT_AUTHOR_REASON) {
+      respond(false, undefined, notAuthorError("remove"));
       return;
     }
     respond(true, { cancelled: false, reason: res.reason, queue: res.queue }, undefined);
@@ -898,7 +906,11 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       return;
     }
     const service = resolveComposerQueueService();
-    const res = service.clearComposerQueue({ sessionKey: canonicalKey });
+    // Only the rows this connection may touch; `keptNotAuthorCount` says how many waiting rows were someone else's.
+    const res = service.clearComposerQueue({
+      sessionKey: canonicalKey,
+      editor: composerRowEditor(client, canonicalKey).editor,
+    });
     respond(true, res, undefined);
   },
 
@@ -995,6 +1007,8 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     const res = service.reorderComposerQueue({
       sessionKey: canonicalKey,
       orderedIds: p.orderedIds,
+      // Rows this connection may not touch stay where they are, as barriers: no error, as for in-flight rows.
+      editor: composerRowEditor(client, canonicalKey).editor,
     });
     respond(true, res, undefined);
   },

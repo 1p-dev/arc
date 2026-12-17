@@ -70,6 +70,7 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   detachSurface: vi.fn(),
   getActiveSurfaces: vi.fn(() => []),
   hasDynamicSurface: vi.fn(() => false),
+  hasReadingSurface: vi.fn(() => false),
   recordSurfaceChange: vi.fn(),
   buildSurfaceContext: vi.fn(() => undefined),
   RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "sidekick", "forge"]),
