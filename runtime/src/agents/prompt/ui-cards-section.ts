@@ -38,6 +38,7 @@
  * save result gives the agent its size and asks for under 6,000.
  */
 
+import { getAgentRunContext } from "../../infra/agent-events.js";
 import type { TurnSurface } from "../../routing/turn-surface.js";
 import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { CARD_PROJECTION_CHANNELS } from "../../ui-cards/channels/projection-channels.js";
@@ -243,13 +244,41 @@ export function renderUiCardsSection(params: { sandboxed: boolean; projectId?: s
  * carry none. Decided from the surface the prompt build resolved
  * (`routing/turn-surface.ts`), the one the channel skill follows.
  */
-export function turnShowsCards(sessionKey: string, surface: TurnSurface): boolean {
+export function turnShowsCards(
+  sessionKey: string,
+  surface: TurnSurface,
+  turn: { inputSystemEntry?: { type?: unknown; data?: unknown } } = {},
+): boolean {
   return (
+    isInboxReplyEntry(turn.inputSystemEntry) ||
     surface.promptSource === "webchat" ||
     surface.chatSource === "webchat" ||
     (surface.gatewayChannel !== undefined && CARD_PROJECTION_CHANNELS.has(surface.gatewayChannel)) ||
     isA2aSessionKeyShape(sessionKey)
   );
+}
+
+/** The system entry type the Inbox reply bridge starts an operator's reply turn with (`OPERATOR_REQUEST_ENTRY_TYPE`). */
+const OPERATOR_REQUEST_ENTRY = "operator-request";
+
+/**
+ * An operator's reply in an Inbox entry, as the reply bridge delivers it: the turn's own `operator-request` entry with
+ * `event: "reply"`. Its answer is read in the entry, which draws cards, whatever chat the reply ran in (a helper's
+ * chat nobody wrote in, the bridge's own fresh dashboard chat), so the turn carries the Cards section. Told by the
+ * turn's input, not by the session key, so no other turn of those chats gains it; the turn's surface (its channel and
+ * the chat's person-written mark) is untouched, and the section is prompt text only.
+ */
+export function isInboxReplyEntry(entry: { type?: unknown; data?: unknown } | undefined): boolean {
+  if (!entry || entry.type !== OPERATOR_REQUEST_ENTRY) {
+    return false;
+  }
+  const data = entry.data;
+  return Boolean(data && typeof data === "object" && (data as { event?: unknown }).event === "reply");
+}
+
+/** The system entry the run `runId` answers, from its registered run context (`registerAgentRunContext`). */
+export function turnInputSystemEntry(runId: string | undefined): { type?: unknown; data?: unknown } | undefined {
+  return runId ? getAgentRunContext(runId)?.inputSystemEntry : undefined;
 }
 
 /**
@@ -265,8 +294,13 @@ export async function buildUiCardsSection(params: {
   tools: ToolTiers;
   surface: TurnSurface;
   projectId?: string;
+  /** The system entry this turn answers, when it is one (an Inbox reply shows cards; see `isInboxReplyEntry`). */
+  inputSystemEntry?: { type?: unknown; data?: unknown };
 }): Promise<string> {
-  if (!holdsUiShow(params.tools) || !turnShowsCards(params.sessionKey, params.surface)) {
+  if (
+    !holdsUiShow(params.tools) ||
+    !turnShowsCards(params.sessionKey, params.surface, { inputSystemEntry: params.inputSystemEntry })
+  ) {
     return "";
   }
   return renderUiCardsSection({ sandboxed: params.sandboxed, projectId: params.projectId });
