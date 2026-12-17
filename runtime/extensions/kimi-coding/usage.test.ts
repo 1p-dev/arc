@@ -3,7 +3,56 @@ import { createProviderUsageFetch, makeResponse } from "../../test/helpers/exten
 import { fetchKimiCodeUsage, resolveKimiCodeUsageEndpoint } from "./usage.js";
 
 describe("fetchKimiCodeUsage", () => {
-  it("reads the official weekly and five-hour windows plus Extra Usage balance", async () => {
+  it("reads the current usages reply: five-hour, weekly and monthly ratios plus Extra Usage", async () => {
+    // The shape Kimi Code's own client parses (MoonshotAI/kimi-code,
+    // packages/account/src/managed-usage.ts and its test fixture).
+    const mockFetch = createProviderUsageFetch(async (url) => {
+      expect(url).toBe("https://api.kimi.ai/coding/v1/usages");
+      return makeResponse(200, {
+        goods_version: 2,
+        usages: {
+          limit_5h: { used_ratio: 0.3, reset_time: "2026-09-11T18:00:00Z" },
+          limit_7d: { used_ratio: 0.2, reset_time: "2026-09-17T00:00:00Z" },
+          limit_month_total: { used_ratio: 0.4, reset_time: "2026-10-01T00:00:00Z" },
+          limit_month_code: { used_ratio: 0.25, reset_time: "2026-10-01T00:00:00Z" },
+        },
+        boosterWallet: {
+          balance: { type: "BOOSTER", amount: "2000000000", amountLeft: "1250000000" },
+          monthlyChargeLimit: { priceInCents: "5000", currency: "usd" },
+        },
+      });
+    });
+
+    await expect(fetchKimiCodeUsage("kimi-code-key", "https://api.kimi.ai/coding/", 5000, mockFetch)).resolves.toEqual({
+      provider: "kimi",
+      displayName: "Kimi Code",
+      windows: [
+        { label: "5h", usedPercent: 30, resetAt: Date.parse("2026-09-11T18:00:00Z") },
+        { label: "Week", usedPercent: 20, resetAt: Date.parse("2026-09-17T00:00:00Z") },
+        { label: "Month", usedPercent: 40, resetAt: Date.parse("2026-10-01T00:00:00Z") },
+      ],
+      balance: { label: "Extra Usage", amount: "12.50", currency: "USD" },
+    });
+  });
+
+  it("takes string ratios, keeps a window with no reset, and drops entries with no ratio", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        usages: {
+          limit_5h: { used_ratio: "0.125" },
+          limit_7d: { reset_time: "2026-09-17T00:00:00Z" },
+          limit_month_total: "half",
+          limit_month_code: { used_ratio: 0.25 },
+        },
+      }),
+    );
+
+    const result = await fetchKimiCodeUsage("key", undefined, 5000, mockFetch);
+    expect(result.error).toBeUndefined();
+    expect(result.windows).toEqual([{ label: "5h", usedPercent: 12.5 }]);
+  });
+
+  it("reads the older weekly and five-hour windows plus Extra Usage balance", async () => {
     const mockFetch = createProviderUsageFetch(async (url, init) => {
       expect(url).toBe("https://api.kimi.com/coding/v1/usages");
       expect(init?.method).toBe("GET");
@@ -95,9 +144,34 @@ describe("fetchKimiCodeUsage", () => {
     });
     await expect(fetchKimiCodeUsage("key", undefined, 5000, malformedFetch)).resolves.toMatchObject({
       provider: "kimi",
-      error: "Unsupported response shape",
+      error:
+        "Unsupported response shape: no usable window; expected usages.limit_5h/limit_7d with used_ratio, " +
+        "or usage/limits[] with used and limit; top-level keys: usage, limits",
       windows: [],
     });
+  });
+
+  it("names what an unknown reply lacked, by its key names and never its values", async () => {
+    const unknownFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, { quota: { fiveHour: "secret-looking-value" }, plan: "pro" }),
+    );
+    const listFetch = createProviderUsageFetch(async () => makeResponse(200, [{ used_ratio: 0.5 }]));
+    const textFetch = createProviderUsageFetch(async () => makeResponse(200, "not json"));
+
+    const unknown = await fetchKimiCodeUsage("key", undefined, 5000, unknownFetch);
+    expect(unknown).toMatchObject({ provider: "kimi", windows: [] });
+    expect(unknown.error).toContain("no usable window");
+    expect(unknown.error).toContain("expected usages.limit_5h/limit_7d with used_ratio");
+    expect(unknown.error).toContain("top-level keys: quota, plan");
+    expect(unknown.error).not.toContain("secret-looking-value");
+    expect(unknown.error).not.toMatch(/\bpro\b/);
+
+    expect((await fetchKimiCodeUsage("key", undefined, 5000, listFetch)).error).toContain(
+      "the reply is an array, not an object",
+    );
+    expect((await fetchKimiCodeUsage("key", undefined, 5000, textFetch)).error).toContain(
+      "the reply is null, not an object",
+    );
   });
 
   it("never sends a custom-host key to the official Kimi usage endpoint", async () => {

@@ -137,6 +137,63 @@ function extraUsageBalance(value: unknown): ProviderUsageBalance | undefined {
   };
 }
 
+// The current reply: `usages` holds one entry per window, each a used ratio
+// (0 to 1) and an ISO reset time, as Kimi Code's own client reads it
+// (MoonshotAI/kimi-code, packages/account/src/managed-usage.ts).
+// `limit_month_code` is a share of `limit_month_total`, so it is not a window.
+const RATIO_WINDOWS: ReadonlyArray<readonly [key: string, label: string]> = [
+  ["limit_5h", "5h"],
+  ["limit_7d", "Week"],
+  ["limit_month_total", "Month"],
+];
+
+function ratioWindow(value: unknown, label: string): UsageWindow | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const ratio = finiteNumber(value.used_ratio);
+  if (ratio === undefined) {
+    return undefined;
+  }
+  const resetAt = parseResetAt(value.reset_time);
+  return {
+    label,
+    usedPercent: clampPercent(ratio * 100),
+    ...(resetAt !== undefined ? { resetAt } : {}),
+  };
+}
+
+function ratioWindows(value: unknown): UsageWindow[] {
+  if (!isRecord(value)) {
+    return [];
+  }
+  const windows: UsageWindow[] = [];
+  for (const [key, label] of RATIO_WINDOWS) {
+    const window = ratioWindow(value[key], label);
+    if (window) {
+      windows.push(window);
+    }
+  }
+  return windows;
+}
+
+// Names what a reply that gave no window lacked, with its top-level keys (names
+// only, never values), so a new shape can be read from the error alone.
+function unsupportedShapeError(value: unknown): string {
+  const expected = "expected usages.limit_5h/limit_7d with used_ratio, or usage/limits[] with used and limit";
+  if (!isRecord(value)) {
+    const kind = value === null ? "null" : Array.isArray(value) ? "an array" : typeof value;
+    return `Unsupported response shape: the reply is ${kind}, not an object; ${expected}`;
+  }
+  const keys = Object.keys(value);
+  const shown = keys
+    .slice(0, 12)
+    .map((key) => key.slice(0, 40))
+    .join(", ");
+  const more = keys.length > 12 ? `, and ${keys.length - 12} more` : "";
+  return `Unsupported response shape: no usable window; ${expected}; top-level keys: ${shown || "none"}${more}`;
+}
+
 function parseKimiCodeUsage(value: unknown): {
   windows: UsageWindow[];
   balance?: ProviderUsageBalance;
@@ -144,7 +201,8 @@ function parseKimiCodeUsage(value: unknown): {
   if (!isRecord(value)) {
     return { windows: [] };
   }
-  const windows: UsageWindow[] = [];
+  const windows: UsageWindow[] = ratioWindows(value.usages);
+  // The older reply: a weekly `usage` summary plus `limits[]` by duration.
   const summary = usageWindow(value.usage, "Week");
   if (summary) {
     windows.push(summary);
@@ -221,7 +279,7 @@ async function readKimiCodeUsage(
   const payload = await res.json().catch(() => null);
   const parsed = parseKimiCodeUsage(payload);
   if (parsed.windows.length === 0 && !parsed.balance) {
-    return buildUsageErrorSnapshot("kimi", "Unsupported response shape");
+    return buildUsageErrorSnapshot("kimi", unsupportedShapeError(payload));
   }
   return {
     provider: "kimi",
