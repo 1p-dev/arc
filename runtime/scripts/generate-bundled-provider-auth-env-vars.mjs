@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { absentOptionalMetadataEntries } from "./lib/optional-addons.mjs";
 import { resolvePluginManifestPathIn } from "./lib/plugin-manifest-filenames.mjs";
 import { writeTextFileIfChanged } from "./runtime-postbuild-shared.mjs";
 
@@ -43,17 +44,24 @@ export function collectBundledProviderAuthEnvVars(params = {}) {
   }
 
   const entries = new Map();
-  const manifests = fs
+  const folderManifests = fs
     .readdirSync(extensionsRoot, { withFileTypes: true })
     .filter((dirent) => dirent.isDirectory())
-    .toSorted((left, right) => left.name.localeCompare(right.name))
     .flatMap((dirent) => {
       const manifestPath = resolvePluginManifestPathIn(path.join(extensionsRoot, dirent.name));
       if (!fs.existsSync(manifestPath)) {
         return [];
       }
-      return [JSON.parse(fs.readFileSync(manifestPath, "utf8"))];
+      return [{ name: dirent.name, manifest: JSON.parse(fs.readFileSync(manifestPath, "utf8")) }];
     });
+  // An optional add-on whose folder this tree lacks (the public tree) still counts, from its committed metadata.
+  const carriedManifests = absentOptionalMetadataEntries(repoRoot).map((entry) => ({
+    name: entry.dirName,
+    manifest: entry.manifest,
+  }));
+  const manifests = [...folderManifests, ...carriedManifests]
+    .toSorted((left, right) => left.name.localeCompare(right.name))
+    .map((entry) => entry.manifest);
 
   // Attachment manifests (e.g. anthropic-subscription declaring ANTHROPIC_OAUTH_TOKEN)
   // merge ahead of their base manifest so subscription tokens keep precedence over API keys.
