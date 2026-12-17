@@ -2676,7 +2676,11 @@ export async function finaliseOperatorRequestAction(params: {
     return { ok: false, error: "claim_lost" };
   }
 
-  await runCancelAdapters(rowToRequest(row), "cancelled");
+  const opened = rowToRequest(row);
+  if (!row.heldUntil) {
+    announceQuestionChange(opened);
+  }
+  await runCancelAdapters(opened, "cancelled");
   return { ok: true };
 }
 
@@ -4332,6 +4336,9 @@ export async function cancelPromptsForFlowRun(runId: string, reason: string): Pr
     toNotify.push(rowToRequest(row));
   }
   for (const req of toNotify) {
+    if (!req.heldUntil) {
+      announceQuestionChange(req);
+    }
     await runCancelAdapters(req, "cancelled");
   }
   return { cancelled: count };
