@@ -47,6 +47,9 @@ export type InboxRequest = {
   replyTurnAt?: string | number | null;
   agentRepliedAt?: string | number | null;
   conversationState?: string | null;
+  /** The server's mark (`toRequest` in the runtime's registry): revised in place and not yet read. */
+  updated?: boolean | null;
+  /** The stored column's name, as older shapes and some readers carry it. */
   updatedMark?: boolean | number | null;
   unread?: boolean | null;
   replyTo?: string | null;
@@ -340,13 +343,19 @@ export function conversationStateOf(req: Req, now?: number): ConversationState {
   return "";
 }
 
+/** Revised in place and not yet read: the server sends `updated: true`; older shapes carry `updatedMark`. */
+export function isUpdatedEntry(req: Pick<InboxRequest, "updated" | "updatedMark"> | null | undefined): boolean {
+  if (!req) return false;
+  return req.updated === true || req.updatedMark === true || req.updatedMark === 1;
+}
+
 /**
  * Fixed one-word row state slot for Waiting rows:
  *   "info" | "updated" | "replied" | "answering" | "no_reply" | "waiting"
  */
 export function waitingStateOf(req: Req, now?: number): WaitingState {
   if (isInfoEntry(req)) return "info";
-  if (req && (req.updatedMark === true || req.updatedMark === 1)) return "updated";
+  if (isUpdatedEntry(req)) return "updated";
   const conv = conversationStateOf(req, now);
   if (conv) return conv;
   return "waiting";
@@ -594,7 +603,7 @@ export function waitingRowOf(req: Req, now?: number, opts?: InboxRowOptions | nu
     urgentReason: urgency === "urgent" && req && typeof req.reason === "string" ? req.reason.trim() : "",
     unread: isUnreadRow(req, state),
     isInfo: info,
-    updatedMark: Boolean(req && (req.updatedMark === true || req.updatedMark === 1)),
+    updatedMark: isUpdatedEntry(req),
     dueSoon: dueSoon,
     deadlineMs: hasFutureDeadline ? deadlineMs : null,
     createdMs: createdMs,

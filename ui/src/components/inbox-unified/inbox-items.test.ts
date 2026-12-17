@@ -98,6 +98,16 @@ describe("Inbox rows", () => {
     expect(updated(new Date(2026, 11, 17, 10, 46)).stateMark).toBeUndefined();
   });
 
+  it("reads the server's own mark: an edited entry as the runtime sends it says Updated with its time", () => {
+    // `toRequest` sends `updated: true` and never `updatedMark` (that is the stored column's name).
+    const now = new Date(2026, 11, 17, 15, 0).getTime();
+    const item = itemFromEntry(
+      waitingRowOf(req("w1", { updated: true, updatedAt: new Date(2026, 11, 17, 14, 57).toISOString(), createdAt: new Date(2026, 11, 17, 14, 50).toISOString() }), now),
+      now,
+    );
+    expect(item.kindWord).toBe("Updated 14:57");
+  });
+
   it("puts information and unread notices in Updates, and asks to someone else nowhere in Needs you", () => {
     const info = itemFromEntry(waitingRowOf(req("i1", { inboxKind: "info", expectReply: false }), NOW), NOW);
     const notice = itemFromEntry(waitingRowOf(req("n1", { status: "answered", inboxKind: "notice", noticeUnread: 1 }), NOW), NOW);
