@@ -1284,7 +1284,10 @@ const Thread = ({
   // re-releases the latch and stops the loop at once, so it never fights a
   // fresh deliberate scroll-up.
   const scrollToBottom = useCallback(() => {
+    // A send follows the end from here: set now, not on the scroll event the jump fires a frame later, so rows that
+    // grow in between are followed too (an open-at-top thread is not stuck until this point).
     topHoldRef.current = false;
+    stickToBottomRef.current = true;
     lockReleasedRef.current = false;
     readerAnchorRef.current = null;
     let stableFrames = 0;
