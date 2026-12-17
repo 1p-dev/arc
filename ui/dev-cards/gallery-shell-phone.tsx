@@ -14,7 +14,7 @@
  * - `call=1`: a telephone call live on the chat, so the "Live call" badge leads the controls in the lane's middle.
  * - `shared=1`: the chat shares, so the ⋮ wears Share's red mark; `&requests=<n>` gives it n join requests waiting.
  * - `readonly=1`: the chat is a transcript nobody can write in (its note in place of the composer).
- * - `model=<provider/id>`: the replies' model (default `anthropic/claude-opus-4-6`), for a footer with a long name.
+ * - `model=<provider/id>`: the replies' model (default `anthropic/claude-opus-5-5`), for a footer with a long name.
  * - `when=old`: every message three days old, so a footer's time carries its date ("9:41 AM (Oct 9)") and leaves the
  *   model and usage a narrower line.
  * - The corner is the real one (ShellCorner, the bell alone on a phone: mobile shell section 04), read from the shell

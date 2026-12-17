@@ -41,7 +41,7 @@ export function gallerySharing(params: URLSearchParams): GallerySharing | null {
 }
 
 /** The replies' model unless a gallery names another (`?model=`). */
-const DEFAULT_MODEL = "anthropic/claude-opus-4-6";
+const DEFAULT_MODEL = "anthropic/claude-opus-5-5";
 const USAGE = {
   input: 1180,
   output: 227,
