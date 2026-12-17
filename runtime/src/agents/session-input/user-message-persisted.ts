@@ -14,7 +14,7 @@ export type PersistedUserMessage = {
 export function onUserMessagePersisted(listener: (message: PersistedUserMessage) => void): () => void {
   return onSessionTranscriptUpdate((update) => {
     const message = update.message;
-    if (!message || typeof message !== "object" || (message as { role?: unknown }).role !== "user") {
+    if (!message || typeof message !== "object" || !("role" in message) || message.role !== "user") {
       return;
     }
     const clientMessageId = readClientMessageId(message);

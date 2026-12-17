@@ -229,7 +229,7 @@ describe("who may touch a row being delivered or just retired (#1471, #1473)", (
     service.start();
     await started;
 
-    const removed = await service.removeComposerItem({
+    const removed = service.removeComposerItem({
       sessionKey: SESSION,
       idempotencyKey: "pic-1",
       editor: NOT_AUTHOR,
@@ -262,7 +262,7 @@ describe("who may touch a row being delivered or just retired (#1471, #1473)", (
     expect(listed(service)).toEqual(["typed-2:queued"]);
 
     for (const editor of [NOT_AUTHOR, OWNER]) {
-      const removed = await service.removeComposerItem({ sessionKey: SESSION, idempotencyKey: "pic-1", editor });
+      const removed = service.removeComposerItem({ sessionKey: SESSION, idempotencyKey: "pic-1", editor });
       expect(removed.cancelled).toBe(false);
       expect(!removed.cancelled && removed.reason).toBe(editor.ownerAuthority ? "read" : "not_author");
       const edited = service.editComposerItem({ sessionKey: SESSION, idempotencyKey: "pic-1", text: "late", editor });
