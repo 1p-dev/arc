@@ -4,8 +4,8 @@ import { runnableAction } from "@/hooks/useOperatorActionRunner";
 import type { ShareRequestView } from "@/components/sharing/share-types";
 import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
-import type { HistoryRow, WaitingRow } from "@/lib/inbox/inbox-model";
-import type { InboxAvatar, InboxItem } from "./InboxParts";
+import { deadlineLabel, type HistoryRow, type WaitingRow } from "@/lib/inbox/inbox-model";
+import type { InboxAvatar, InboxItem, InboxStateMark } from "./InboxParts";
 
 /**
  * Everything the Inbox lists, as one row shape (`InboxItem`), so every kind is the same flat row, mixed by time (the
@@ -66,28 +66,36 @@ export function updateWord(raw: unknown): string {
   return kind === "notice" ? "Notice" : "Update";
 }
 
+/**
+ * An ask's one state word, from where its conversation stands (the entry's `state`, from `updatedMark` and
+ * `conversationState`): it waits on the operator's answer, he replied and the agent is on it (or hasn't answered in
+ * ten minutes), the agent replied, or the agent changed the ask. A Vault request or an action prompt waits the same way.
+ */
+export const ASK_STATE: Readonly<Record<Exclude<WaitingRow["state"], "info">, { word: string; mark?: InboxStateMark }>> = Object.freeze({
+  waiting: { word: "Needs your answer", mark: "ask" },
+  answering: { word: "You replied · working", mark: "working" },
+  no_reply: { word: "You replied · no reply yet" },
+  replied: { word: "New reply", mark: "new" },
+  updated: { word: "Updated" },
+});
+
 export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf): InboxListItem {
   const vault = vaultRequestIdOf(row.raw) !== null;
   // How long ago it was asked or last updated: never its deadline, which is in the future while the entry waits.
   const atMs = row.updatedMs ?? row.createdMs ?? now;
-  const needsYou = entryNeedsYou(row);
-  // An ask's one state word (Replied, Updated, Answering, No reply yet) when it has one, else its kind; an update says
-  // what happened.
-  const word = !needsYou
-    ? updateWord(row.raw)
-    : row.state && row.state !== "waiting" && row.state !== "info"
-      ? row.stateLabel
-      : vault
-        ? "Vault"
-        : "Question";
+  // An ask says where it stands; an update (a notice, information, an entry settled but unread) says what happened.
+  const state = entryNeedsYou(row) ? (ASK_STATE[row.state as keyof typeof ASK_STATE] ?? ASK_STATE.waiting) : { word: updateWord(row.raw) };
   const avatar = avatarOf?.(row.agent.agentId);
   return {
     id: `entry:${row.id}`,
     kind: vault ? "vault" : "question",
-    kindWord: word,
+    kindWord: state.word,
+    ...(state.mark ? { stateMark: state.mark } : {}),
     from: avatar?.name || row.agent.name || "Agent",
     ...(avatar ? { avatar } : {}),
     project: row.project,
+    ...(row.tag ? { tag: row.tag } : {}),
+    ...(row.deadlineMs !== null ? { due: deadlineLabel(row.deadlineMs, now) } : {}),
     title: row.subject,
     preview: row.tagline,
     ago: minutesAgo(atMs, now),
@@ -107,6 +115,7 @@ export function itemFromHistory(row: HistoryRow, now: number, avatarOf?: AvatarO
     kindWord: row.outcomeLabel,
     from: avatar?.name || row.agent.name || "Agent",
     project: row.project,
+    ...(row.tag ? { tag: row.tag } : {}),
     title: row.subject,
     preview: row.outcomeSummary,
     ago: minutesAgo(atMs, now),
