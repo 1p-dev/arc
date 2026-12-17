@@ -1,10 +1,10 @@
 import { vi, type Mock } from "vitest";
-import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import ollamaPlugin from "../../extensions/ollama/index.js";
 import openaiPlugin from "../../extensions/openai/index.js";
 import openrouterPlugin from "../../extensions/openrouter/index.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
+import { loadOptionalAddonPlugin } from "../../test/helpers/optional-addons.js";
 
 export const runEmbeddedPiAgentMock: Mock = vi.fn();
 
@@ -31,4 +31,13 @@ vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, ollamaPlugin, openaiPlugin, openrouterPlugin]);
+// The Claude subscription add-on joins them when its folder is in the tree (the public tree has none).
+const anthropicSubscriptionPlugin =
+  await loadOptionalAddonPlugin<Parameters<typeof useBundledProviderPlugins>[0][number]>("anthropic-subscription");
+useBundledProviderPlugins([
+  anthropicPlugin,
+  ...(anthropicSubscriptionPlugin ? [anthropicSubscriptionPlugin] : []),
+  ollamaPlugin,
+  openaiPlugin,
+  openrouterPlugin,
+]);

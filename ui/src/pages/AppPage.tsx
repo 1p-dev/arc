@@ -109,7 +109,7 @@ function withChat(search: string, chat: string): string {
 }
 
 /**
- * Live arc opened bare (from Dashboard or `/apps/arc/arc-live` with no `?chat=`): asks the runtime first so pretend
+ * Live arc opened bare (`/apps/arc/arc-live` with no `?chat=`): asks the runtime first so pretend
  * projects stay isolated and a dropped pretend setting opens nothing (D-1127). Live arc serves every
  * project with or without an arc:
  * - pretend project (never on All projects): opens on its own pretend chat with `pretend` pinned;
@@ -178,19 +178,6 @@ function AppPageAt({
   if (bare) return <BareLiveArc key={switches} name={name} search={search} navigateKey={navigateKey} entryHeld={entryHeld} />;
   return (
     <AppPageBody key={switches} name={name} search={search} navigateKey={navigateKey} appProjectId={appProjectId} entryHeld={entryHeld} />
-  );
-}
-
-/** Live arc mounted directly at `/dashboard`: identical to `/apps/arc/arc-live`, keeping the Dashboard nav active. */
-export function LiveArcPage() {
-  const { search, key } = useLocation();
-  return (
-    <AppPageAt
-      key={appPageMountKey(undefined, ARC_LIVE_APP_NAME, search)}
-      name={ARC_LIVE_APP_NAME}
-      search={search}
-      navigateKey={key}
-    />
   );
 }
 

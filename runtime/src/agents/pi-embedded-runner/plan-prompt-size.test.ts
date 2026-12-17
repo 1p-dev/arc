@@ -109,7 +109,7 @@ const DEFERRED_COUNT = 219;
 const DEFERRED_NAMES = Array.from({ length: DEFERRED_COUNT }, (_, i) => `tool_deferred_${String(i).padStart(3, "0")}`);
 const ALL_NAMES = [...KERNEL, ...DEFERRED_NAMES];
 
-// Realistic sizes matching the main agent's fresh webchat prompt measured on runner-host:
+// Realistic sizes matching the main agent's fresh webchat prompt measured on a test runner:
 // ~48 KB shared prefix + ~24 KB terminal block (~28.9k tokens), and ~1.9 KB per tool schema.
 const SHARED_SYSTEM_PROMPT = `## Shared nano skills\n${"Shared operator guidance line for prompt assembly. ".repeat(940)}`;
 const TERMINAL_SYSTEM_PROMPT = `## Role and agent context\n${"Role and channel guidance line for fresh webchat. ".repeat(480)}`;
@@ -324,7 +324,7 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
 
   it("keeps deferred tool loading and 1h caching intact on Player One Provider's own rows", async () => {
     const p1Models = buildPlayerOneProvider().models;
-    const sonnetRow = p1Models.find((m) => m.id === "claude-sonnet-5-5");
+    const sonnetRow = p1Models.find((m: { id: string }) => m.id === "claude-sonnet-5-5");
     expect(sonnetRow?.compat?.supportsDeferredToolUniverse).toBe(true);
 
     const unmasked = await captureAnthropicWirePayload({

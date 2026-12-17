@@ -78,7 +78,7 @@ Lane eligibility is a fact about this instance, not an assumption. Run these fir
 |---|---|---|
 | Who you are, your model, provider account and context window | `whoami` | -- |
 | Connected providers and accounts | `providers`, `routing`, `models` | `models-providers` |
-| Installed coding-harness CLIs | `exec` -> `which claude codex gemini opencode kimi` | -- |
+| Installed coding-harness CLIs | `exec` -> `which claude codex opencode kimi` | -- |
 | Agent roster and who is dispatchable | `oc_agents_list` | `teammates` |
 | Channels configured | `connections` | owner-facing; driver only |
 | Memory systems | `memory_system_list` | -- |

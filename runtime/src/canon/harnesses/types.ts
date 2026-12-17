@@ -13,7 +13,7 @@ import type { MachineSignInProvider } from "../machine-sign-in.js";
  */
 
 /** Every built-in harness, by its routing name, in the order the pages list them. */
-export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini", "copilot", "antigravity"] as const;
+export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "copilot", "antigravity"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
@@ -43,11 +43,10 @@ export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "none", "
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
 
 /**
- * The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there:
- * `generate-content` is the Gemini API's own (`/proxy/google`, Gemini CLI's).
+ * The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there.
  */
-export type HarnessEndpointSurface = "anthropic" | "openai" | "google";
-export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-completions" | "generate-content";
+export type HarnessEndpointSurface = "anthropic" | "openai";
+export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-completions";
 
 /**
  * Where a harness's request to Arc's endpoint names its own conversation, so the endpoint holds the session's key plus
@@ -334,6 +333,14 @@ export type HarnessDefinition = {
      * and that names none is never installed by Arc, since an unpinned install takes whatever the registry serves.
      */
     version?: string;
+    /**
+     * The oldest version of its CLI that works with what Arc gives it, where one already installed may be older than
+     * that. `harness_setup` reads the found CLI's version from its own package's `package.json` (never by running it)
+     * and says not ready below it (`agents/harnesses/setup-readiness.ts`); a version it cannot read passes with a note.
+     */
+    minVersion?: string;
+    /** The oldest Node the pinned `version` runs on (its package's `engines.node`), named in that not-ready answer. */
+    node?: string;
     /**
      * For a harness set up by hand on the computer it runs on: its maker's pinned build for each platform, as its
      * maker's release manifest lists it (`manifest`, with `<platform>` in it), for the setup skill and the person to

@@ -29,7 +29,7 @@ const readAll = () => withRoot(checkout, collect);
 
 beforeEach(() => {
   root = tempDir("arc-records-omit-");
-  checkout = makeCheckout(path.join(root, "arc-arc"), { files: {} });
+  checkout = makeCheckout(path.join(root, "example-plan-repo"), { files: {} });
   write(path.join(checkout, DIVISION, "tasks", "T-38349ddb27c2-real.md"), TASK_OPEN);
   outside = write(path.join(tempDir("arc-records-outside-"), "secret.txt"), "not a record");
 });
@@ -231,6 +231,6 @@ describe("a checkout's .git that cannot be read in full is not a failure", () =>
   it("a HEAD naming a ref whose file name is too long for the system", async () => {
     fs.writeFileSync(path.join(checkout, ".git", "HEAD"), `ref: refs/heads/${"a".repeat(300)}\n`);
     const facts = await withRoot(checkout, (folder) => readCheckoutFacts(folder));
-    expect(facts).toMatchObject({ origin: { owner: "1p-dev", repo: "arc-arc" }, head: null });
+    expect(facts).toMatchObject({ origin: { owner: "example-org", repo: "arc-records" }, head: null });
   });
 });

@@ -39,8 +39,8 @@ function holdStrayKey(harness: string): void {
     harness,
     access: {
       token: "ek_stray_token_value", // secret-scan-ok: a test fixture
-      endpoints: { google: "http://127.0.0.1:1/proxy/google" },
-      models: { main: "gemini-3-pro", provider: "google", served: [{ id: "gemini-3-pro", names: {} }] },
+      endpoints: { openai: "http://127.0.0.1:1/proxy/openai/v1" },
+      models: { main: "gpt-6.2-sol", provider: "openai-codex", served: [{ id: "gpt-6.2-sol", names: {} }] },
     },
   });
 }
@@ -57,7 +57,7 @@ const facts = (definition = antigravity, remote = false) =>
     ...(remote
       ? {
           remote: {
-            endpoints: { google: "https://arc.example.com/proxy/google" },
+            endpoints: { openai: "https://arc.example.com/proxy/openai/v1" },
             keyFiles: {},
             harnessesRoot: "/home/sam/.player-one/harnesses",
           },
@@ -86,11 +86,11 @@ describe("Antigravity CLI's process environment", () => {
     },
   );
 
-  it("differs from Gemini CLI's, which the same held key does point at the endpoint", () => {
-    holdStrayKey("gemini");
-    const read = facts(HARNESSES.gemini);
+  it("differs from Copilot CLI's, which the same held key does point at the endpoint", () => {
+    holdStrayKey("copilot");
+    const read = facts(HARNESSES.copilot);
     expect(read.keyed).toBe(true);
-    expect(read.facts.env.GEMINI_API_KEY).toBe("ek_stray_token_value");
+    expect(read.facts.env.COPILOT_PROVIDER_API_KEY).toBe("ek_stray_token_value");
   });
 
   it("is never signed in by a Vault binding, and has no endpoint and no home Arc moves", () => {
@@ -147,9 +147,9 @@ describe("Arc's client never opens Antigravity CLI on this installation", () => 
     expect(d.arcMcp).not.toHaveBeenCalled();
   });
 
-  it("keeps refusing a keyless Gemini CLI here for the endpoint's reason", async () => {
+  it("keeps refusing a keyless Copilot CLI here for the endpoint's reason", async () => {
     await expect(
-      prepareHarnessOpen({ plan: plan(HARNESSES.gemini), deps: deps(), computerSide: undefined, arcMcp: undefined }),
+      prepareHarnessOpen({ plan: plan(HARNESSES.copilot), deps: deps(), computerSide: undefined, arcMcp: undefined }),
     ).rejects.toThrow(/runs only through Arc's endpoint/u);
   });
 });

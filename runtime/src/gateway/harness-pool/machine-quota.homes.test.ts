@@ -221,9 +221,9 @@ describe("machine quota per sign-in home", () => {
     expect(runs).toHaveLength(2);
     expect(runs[0]?.args).toEqual(["usage", "--json"]);
     expect(runs[0]?.env?.HOME).toBeUndefined();
-    expect(runs[0]?.env).toEqual({});
+    expect(runs[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
     expect(runs[1]?.args).toEqual(["usage", "--json"]);
-    expect(runs[1]?.env).toEqual(HOME_ENV);
+    expect(runs[1]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", ...HOME_ENV });
 
     const ownEntry = getCachedMachineQuotaEntry("antigravity", "node-wsl");
     const homeEntry = getCachedMachineQuotaEntry("antigravity", { nodeId: "node-wsl", home: HOME_DIR });

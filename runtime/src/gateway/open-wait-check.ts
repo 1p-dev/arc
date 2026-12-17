@@ -15,6 +15,7 @@ import type { DeliverSessionInputParams } from "../agents/session-input/types.js
 import type { PendingReason } from "../agents/session-pending-work.js";
 import { getJournalDb, runJournalDbWrite } from "../journal/database.js";
 import {
+  filterStillLatestOpenWaitEntryIds,
   markOpenWaitsEscalated,
   markOpenWaitsTold,
   readOpenWaitMarks,
@@ -78,6 +79,8 @@ export type OpenWaitCheckDeps = {
     sourceSessionKeys?: readonly string[];
     runId?: string;
   }) => Promise<OpenWaitNoticeOrigin>;
+  /** Re-checks which candidate `entryIds` are still their task's latest open wait right before delivery. */
+  filterStillOpen?: (entryIds: readonly number[]) => readonly number[];
 };
 
 function readSafely<T>(read: () => T, fallback: T): T {
@@ -156,6 +159,7 @@ export function gatewayOpenWaitDeps(): OpenWaitCheckDeps {
         ...(runId ? { runId } : {}),
       });
     },
+    filterStillOpen: (entryIds) => filterStillLatestOpenWaitEntryIds(getJournalDb(), entryIds),
   };
 }
 
@@ -211,11 +215,23 @@ export async function checkOpenWaitsAtRunEnd(
     const decision = decideOpenWaitCheck({
       waits,
       marks,
-      pending: await deps.pendingWork(sessionKey, row),
+      // Use the ended run's own `startedAt` so a newer turn that already updated `row.startedAt`
+      // does not hide its own queued input from `countWaitingSessionInputsForSession`.
+      pending: await deps.pendingWork(
+        sessionKey,
+        params.runStartedAt === undefined ? row : { ...row, startedAt: params.runStartedAt },
+      ),
       runStartedAt: params.runStartedAt,
       // A manager that is gone or halted is told nothing: it reads nothing until it is sent on.
       hasManager: Boolean(leadKey && leadRow && typeof leadRow.haltedAt !== "number"),
     });
+    const keepStillOpen = (items: readonly CheckedWait[]): CheckedWait[] => {
+      if (!deps.filterStillOpen || items.length === 0) {
+        return [...items];
+      }
+      const stillOpen = new Set(deps.filterStillOpen(items.map((wait) => wait.entryId)));
+      return items.filter((wait) => stillOpen.has(wait.entryId));
+    };
     const resolveStamp = async (
       targetSessionKey: string,
       sourceSessionKeys: readonly string[],
@@ -234,75 +250,85 @@ export async function checkOpenWaitsAtRunEnd(
         return { originRecorded: true };
       }
     };
+    let deliveredTell: CheckedWait[] = [];
     if (decision.tell.length > 0) {
       const selfStamp = await resolveStamp(sessionKey, [sessionKey]);
-      await deps.deliver({
-        sessionKey,
-        idempotencyKey: keyOf("open-wait", sessionKey, decision.tell),
-        input: {
-          kind: "system",
-          type: OPEN_WAIT_TYPE,
-          ...(selfStamp?.origin ? { origin: selfStamp.origin } : {}),
-          ...(selfStamp?.scheduledJobs ? { scheduledJobs: selfStamp.scheduledJobs } : {}),
-          ...(selfStamp?.scheduledJobMakers ? { scheduledJobMakers: selfStamp.scheduledJobMakers } : {}),
-          text: buildOpenWaitText(decision.tell),
-          rollupKey: `open-wait:${sessionKey}`,
-          modelContextLimit: 1,
-          data: {
-            ...dataOf(sessionKey, decision.tell, "self"),
-            ...(selfStamp?.originRecorded ? { originRecorded: true } : {}),
+      const tell = keepStillOpen(decision.tell);
+      if (tell.length > 0) {
+        await deps.deliver({
+          sessionKey,
+          idempotencyKey: keyOf("open-wait", sessionKey, tell),
+          input: {
+            kind: "system",
+            type: OPEN_WAIT_TYPE,
+            ...(selfStamp?.origin ? { origin: selfStamp.origin } : {}),
+            ...(selfStamp?.scheduledJobs ? { scheduledJobs: selfStamp.scheduledJobs } : {}),
+            ...(selfStamp?.scheduledJobMakers ? { scheduledJobMakers: selfStamp.scheduledJobMakers } : {}),
+            text: buildOpenWaitText(tell),
+            rollupKey: `open-wait:${sessionKey}`,
+            modelContextLimit: 1,
+            data: {
+              ...dataOf(sessionKey, tell, "self"),
+              ...(selfStamp?.originRecorded ? { originRecorded: true } : {}),
+            },
           },
-        },
-      });
-      // Stamped with the time before the turn was given, so the run it starts reads as begun after it.
-      await deps.markTold(
-        sessionKey,
-        decision.tell.map((wait) => wait.entryId),
-        nowMs,
-      );
-      log().info(
-        { evt: OPEN_WAIT_EVENTS.told, session: sessionKey, waits: decision.tell.length },
-        "turned open waits that nothing will wake back to their session",
-      );
+        });
+        // Stamped with the time before the turn was given, so the run it starts reads as begun after it.
+        await deps.markTold(
+          sessionKey,
+          tell.map((wait) => wait.entryId),
+          nowMs,
+        );
+        deliveredTell = tell;
+        log().info(
+          { evt: OPEN_WAIT_EVENTS.told, session: sessionKey, waits: tell.length },
+          "turned open waits that nothing will wake back to their session",
+        );
+      }
     }
+    let deliveredEscalate: CheckedWait[] = [];
     if (decision.escalate.length > 0 && leadKey) {
-      const toldAt = Math.min(...decision.escalate.map((wait) => marks.get(wait.entryId)?.toldAt ?? nowMs));
       const leadStamp = await resolveStamp(leadKey, [sessionKey]);
-      await deps.deliver({
-        sessionKey: leadKey,
-        idempotencyKey: keyOf("open-wait-up", sessionKey, decision.escalate),
-        input: {
-          kind: "system",
-          type: OPEN_WAIT_TYPE,
-          ...(leadStamp?.origin ? { origin: leadStamp.origin } : {}),
-          ...(leadStamp?.scheduledJobs ? { scheduledJobs: leadStamp.scheduledJobs } : {}),
-          ...(leadStamp?.scheduledJobMakers ? { scheduledJobMakers: leadStamp.scheduledJobMakers } : {}),
-          text: buildOpenWaitEscalationText({
-            sessionKey,
-            ...(row.label ? { label: row.label } : {}),
-            toldAt,
-            waits: decision.escalate,
-          }),
-          // One line per session below in the manager's context: a newer one about it supersedes the older.
-          rollupKey: `open-wait-up:${sessionKey}`,
-          modelContextLimit: 1,
-          data: {
-            ...dataOf(sessionKey, decision.escalate, "manager"),
-            ...(leadStamp?.originRecorded ? { originRecorded: true } : {}),
+      const escalate = keepStillOpen(decision.escalate);
+      if (escalate.length > 0) {
+        const toldAt = Math.min(...escalate.map((wait) => marks.get(wait.entryId)?.toldAt ?? nowMs));
+        await deps.deliver({
+          sessionKey: leadKey,
+          idempotencyKey: keyOf("open-wait-up", sessionKey, escalate),
+          input: {
+            kind: "system",
+            type: OPEN_WAIT_TYPE,
+            ...(leadStamp?.origin ? { origin: leadStamp.origin } : {}),
+            ...(leadStamp?.scheduledJobs ? { scheduledJobs: leadStamp.scheduledJobs } : {}),
+            ...(leadStamp?.scheduledJobMakers ? { scheduledJobMakers: leadStamp.scheduledJobMakers } : {}),
+            text: buildOpenWaitEscalationText({
+              sessionKey,
+              ...(row.label ? { label: row.label } : {}),
+              toldAt,
+              waits: escalate,
+            }),
+            // One line per session below in the manager's context: a newer one about it supersedes the older.
+            rollupKey: `open-wait-up:${sessionKey}`,
+            modelContextLimit: 1,
+            data: {
+              ...dataOf(sessionKey, escalate, "manager"),
+              ...(leadStamp?.originRecorded ? { originRecorded: true } : {}),
+            },
           },
-        },
-      });
-      await deps.markEscalated(
-        sessionKey,
-        decision.escalate.map((wait) => wait.entryId),
-        nowMs,
-      );
-      log().info(
-        { evt: OPEN_WAIT_EVENTS.escalated, session: sessionKey, lead: leadKey, waits: decision.escalate.length },
-        "told a manager of open waits its session did not settle",
-      );
+        });
+        await deps.markEscalated(
+          sessionKey,
+          escalate.map((wait) => wait.entryId),
+          nowMs,
+        );
+        deliveredEscalate = escalate;
+        log().info(
+          { evt: OPEN_WAIT_EVENTS.escalated, session: sessionKey, lead: leadKey, waits: escalate.length },
+          "told a manager of open waits its session did not settle",
+        );
+      }
     }
-    return decision;
+    return { tell: deliveredTell, escalate: deliveredEscalate };
   } catch (error) {
     log().warn(
       { evt: OPEN_WAIT_EVENTS.failed, session: sessionKey, error: String(error) },

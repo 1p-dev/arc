@@ -81,7 +81,7 @@ if (existsSync(packsDir)) {
 // re-encoded), so hash matching alone can't bridge them: exclude by content
 // hash AND by same-name slug.
 // HISTORICAL core faces: assets that were removed from assets/avatars/ in
-// later releases but are still worn by agents on older installs (host.example.com's
+// later releases but are still worn by agents on older installs (an older host's
 // `designer` agent wears the long-gone designer.webp, as a different-byte
 // copy the runtime guard can't hash-match). Reserved by name forever.
 const HISTORICAL_CORE_SLUGS = ["designer", "creative", "main"];

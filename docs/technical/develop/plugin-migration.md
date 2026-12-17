@@ -42,11 +42,11 @@ The pin began as a capture of the plugin's own registration order. That capture 
 
 ## Where the plugin directory went
 
-There is no `plugin/` directory. Its TypeScript moved into `runtime/src/` with the flip, its content into `runtime/assets/` with ruling R4, its container pre-flight into `ops/deploy/` beside `start.sh` (shipped to `/app/deploy`, with a guard test stopping it resolving a path outside the runtime package), and the sandbox shell helpers the image copies into `runtime/scripts/`. The four `skills-lanonly` skills, which needed the operator's own local network and which nothing scanned, synced or indexed, went with it by the ruling of 2026-08-31. A pin refuses a tracked file under `plugin/` and refuses a build file that names one.
+There is no `plugin/` directory. Its TypeScript moved into `runtime/src/` with the flip, its content into `runtime/assets/` with ruling R4, its container pre-flight into `deploy/` beside `start.sh` (shipped to `/app/deploy`, with a guard test stopping it resolving a path outside the runtime package), and the sandbox shell helpers the image copies into `runtime/scripts/`. The four `skills-lanonly` skills, which needed the operator's own local network and which nothing scanned, synced or indexed, went with it by the ruling of 2026-08-31. A pin refuses a tracked file under `plugin/` and refuses a build file that names one.
 
 The retired plugin id outlives the directory in one place on purpose: the retirement scrub in `runtime/src/config/container-bootstrap.ts` still removes `team-orchestration` load paths, entries, installs and allow entries from a tenant's persisted configuration. It acts on config a 171-era volume carries, not on a folder in this repository, so it stays.
 
-One migration seam outlived the move: `player-one/plugin-sdk/player-one-filesystem-migrations`, kept because `ops/deploy/docker-setup.mjs` resolves it by bare specifier at container pre-flight. The rest of the plugin SDK under `runtime/src/plugin-sdk/` is the extension surface, not migration scaffolding: see [Plugin SDK and extensions](../runtime/plugins-and-extensions.md).
+One migration seam outlived the move: `player-one/plugin-sdk/player-one-filesystem-migrations`, kept because `deploy/docker-setup.mjs` resolves it by bare specifier at container pre-flight. The rest of the plugin SDK under `runtime/src/plugin-sdk/` is the extension surface, not migration scaffolding: see [Plugin SDK and extensions](../runtime/plugins-and-extensions.md).
 
 ## Meeting a stale reference
 

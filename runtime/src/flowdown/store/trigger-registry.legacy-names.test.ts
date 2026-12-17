@@ -8,7 +8,7 @@ describe("the paths a trigger id stored before the rename may be a digest of", (
     expect(legacyStateDirSpellings(moved)).toEqual(
       LEGACY_STATE_DIRNAMES.map((name) => `/home/operator/${name}/workspaces/main/flows/subscription-nudge/FLOW.md`),
     );
-    // mai's real config home was `.easy` and host.example.com's `.openclaw`: both are tried.
+    // Real config homes used `.easy` and `.openclaw`: both are tried.
     expect(LEGACY_STATE_DIRNAMES).toEqual([".easy", ".openclaw"]);
   });
 

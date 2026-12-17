@@ -3,8 +3,8 @@
 # The container pre-flight, imported by vitest (docker-setup-*, filesystem-
 # migrations). vite-node fails to parse a CRLF .mjs, so keep these LF on every
 # checkout (Windows included).
-ops/deploy/docker-setup.mjs text eol=lf
-ops/deploy/pin-bundled-plugins.mjs text eol=lf
+deploy/docker-setup.mjs text eol=lf
+deploy/pin-bundled-plugins.mjs text eol=lf
 
 # added: normalise all text to LF
 * text=auto eol=lf

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useState } from "react";
-import { Copy, FolderOpen } from "lucide-react";
+import { Copy, FolderOpen, Info, TriangleAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { SectionHeader } from "@/components/SectionHeader";
@@ -7,6 +7,7 @@ import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { OutsideRelayTargetsSection } from "@/components/permissions/OutsideRelayTargetsSection";
 import { ApplyDiscardBar } from "@/components/settings/ApplyDiscardBar";
 import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { GatewayContext } from "@/gateway/store";
 import { copyText } from "@/lib/copy-text";
@@ -24,7 +25,35 @@ const OWN_COMPUTER = "__arc__";
 
 type ComputerDraft = { machine: string | null; mayChange: HarnessAccess };
 
+type ScopeNarrowedNotice = {
+  from: HarnessAccess;
+  to: HarnessAccess;
+  machine: string;
+  reason: string;
+  message: string;
+};
+
 const draftOf = (harness: AgentHarness): ComputerDraft => ({ machine: harness.machine, mayChange: harness.mayChange });
+
+function isHarnessAccess(value: unknown): value is HarnessAccess {
+  return value === "nothing" || value === "folder" || value === "anything";
+}
+
+function parseScopeNarrowed(payload: unknown): ScopeNarrowedNotice | null {
+  if (!payload || typeof payload !== "object") return null;
+  const raw = (payload as { scopeNarrowed?: unknown }).scopeNarrowed;
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  const machine = typeof rec.machine === "string" && rec.machine.trim() ? rec.machine.trim() : null;
+  if (!isHarnessAccess(rec.from) || !isHarnessAccess(rec.to) || !machine) return null;
+  return {
+    from: rec.from,
+    to: rec.to,
+    machine,
+    reason: typeof rec.reason === "string" ? rec.reason : "",
+    message: typeof rec.message === "string" ? rec.message : "",
+  };
+}
 
 /**
  * Settings > Computer on a harness agent's page: the computer its sessions run on (Arc's own or one paired through
@@ -48,11 +77,19 @@ export function HarnessComputerSection({
   const { choices } = useHarnessChoices(agentId, harness);
   const [draft, setDraft] = useState<ComputerDraft>(() => draftOf(harness));
   const [saving, setSaving] = useState(false);
+  const [savedNarrowed, setSavedNarrowed] = useState<ScopeNarrowedNotice | null>(null);
   const hintId = useId();
 
   // What is saved moved (a save landed, or another page changed it): the draft starts again from it.
+  // Keep the post-save narrowing notice when the refresh matches that save; clear it if something else changed.
   const savedKey = JSON.stringify(draftOf(harness));
-  useEffect(() => setDraft(JSON.parse(savedKey) as ComputerDraft), [savedKey]);
+  useEffect(() => {
+    const next = JSON.parse(savedKey) as ComputerDraft;
+    setDraft(next);
+    setSavedNarrowed((current) =>
+      current && (next.machine !== current.machine || next.mayChange !== current.to) ? null : current,
+    );
+  }, [savedKey]);
 
   const readOnlyOffered = choices?.readOnly[harness.id] !== false;
   const offered = (value: HarnessAccess) => (choices?.mayChange ? choices.mayChange.includes(value) : true);
@@ -72,25 +109,47 @@ export function HarnessComputerSection({
       ...(draft.mayChange !== harness.mayChange ? accessColumns(draft.mayChange) : {}),
     });
 
+  const movingToPaired = draft.machine !== null && draft.machine !== harness.machine;
+  // Moving a coder saved with "Anything" to another paired computer narrows it to "Its folder" unless kept.
+  const willNarrowScope = harness.mayChange === "anything" && movingToPaired && draft.mayChange === "folder";
+
   const chooseComputer = (value: string) => {
     const machine = value === OWN_COMPUTER ? null : value;
-    // Moving to another computer drops anything to its folder (the runtime's rule), so the draft says so at once;
-    // the person chooses Anything again if they want it there.
-    setDraft((current) => ({
-      machine,
-      mayChange: machine !== current.machine && current.mayChange === "anything" ? "folder" : current.mayChange,
-    }));
+    setSavedNarrowed(null);
+    setDraft((current) => {
+      const targetIsOtherPaired = machine !== null && machine !== harness.machine;
+      if (targetIsOtherPaired && harness.mayChange === "anything" && current.mayChange === "anything") {
+        return { machine, mayChange: "folder" };
+      }
+      if (
+        !targetIsOtherPaired &&
+        harness.mayChange === "anything" &&
+        current.mayChange === "folder" &&
+        current.machine !== harness.machine
+      ) {
+        return { machine, mayChange: "anything" };
+      }
+      return { ...current, machine };
+    });
   };
 
   const apply = async () => {
     if (!gw || !patch) return;
     setSaving(true);
     try {
-      const res = await gw.request("agent.harness.set", { agentId, harness: patch });
+      // Omit `mayChange` when accepting a move's automatic narrowing so the runtime narrows it and returns
+      // `scopeNarrowed`; send `mayChange: "anything"` explicitly when the person chose to keep Anything on the move.
+      const wirePatch = willNarrowScope
+        ? { machine: draft.machine }
+        : harness.mayChange === "anything" && movingToPaired && draft.mayChange === "anything"
+          ? { ...patch, mayChange: "anything" as const }
+          : patch;
+      const res = await gw.request("agent.harness.set", { agentId, harness: wirePatch });
       if (!res.ok) {
         const refusal = (res.payload as { message?: string } | undefined)?.message ?? res.error?.message;
         throw new Error(refusal ?? "The settings were not saved.");
       }
+      setSavedNarrowed(parseScopeNarrowed(res.payload));
       agentsMonitor.refresh();
       toast.success("Computer settings saved");
     } catch (err) {
@@ -178,7 +237,10 @@ export function HarnessComputerSection({
             <SegmentedFilter
               label="What it may change"
               value={draft.mayChange}
-              onChange={(mayChange) => setDraft((current) => ({ ...current, mayChange }))}
+              onChange={(mayChange) => {
+                setSavedNarrowed(null);
+                setDraft((current) => ({ ...current, mayChange }));
+              }}
               describedBy={hintId}
               options={options}
               disabled={saving}
@@ -194,16 +256,64 @@ export function HarnessComputerSection({
           <span className="text-sm font-medium text-foreground">Approvals</span>
           <p className="text-sm text-muted-foreground">Its harness&apos;s own permission prompts are approved automatically.</p>
         </div>
-      </div>
 
-      {patch ? (
-        <ApplyDiscardBar
-          onApply={() => void apply()}
-          onDiscard={() => setDraft(draftOf(harness))}
-          saving={saving}
-          note={restarts ? HARNESS_RESTART_NOTE : undefined}
-        />
-      ) : null}
+        {willNarrowScope && !savedNarrowed ? (
+          <Notice tone="warning" accent data-move-scope-notice="before-save">
+            <TriangleAlert aria-hidden="true" />
+            <NoticeText>
+              Moving it to {draft.machine} limits it to its folder. You can set it back after.
+            </NoticeText>
+            <NoticeEnd>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={saving}
+                onClick={() => setDraft((current) => ({ ...current, mayChange: "anything" }))}
+              >
+                Keep Anything
+              </Button>
+            </NoticeEnd>
+          </Notice>
+        ) : null}
+
+        {savedNarrowed ? (
+          <Notice tone="info" accent data-move-scope-notice="after-save">
+            <Info aria-hidden="true" />
+            <NoticeText>
+              Moved to {savedNarrowed.machine}. Limited to its folder.
+            </NoticeText>
+            <NoticeEnd>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={saving}
+                onClick={() => {
+                  setSavedNarrowed(null);
+                  setDraft((current) => ({ ...current, mayChange: "anything" }));
+                }}
+              >
+                Set to Anything
+              </Button>
+            </NoticeEnd>
+          </Notice>
+        ) : null}
+
+        {patch && !savedNarrowed ? (
+          <ApplyDiscardBar
+            onApply={() => void apply()}
+            onDiscard={() => {
+              setSavedNarrowed(null);
+              setDraft(draftOf(harness));
+            }}
+            saving={saving}
+            note={restarts ? HARNESS_RESTART_NOTE : undefined}
+          />
+        ) : null}
+      </div>
 
       <div className="pt-4">
         <OutsideRelayTargetsSection agentId={agentId} agentName={agentName?.trim() || agentId} />

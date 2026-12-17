@@ -277,31 +277,40 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
     });
     fs.writeFileSync(path.join(repo, ".identity-scan.json"), JSON.stringify(cfg, null, 2));
 
-    // Line 1: stale-engram-path (allowed by rule-scoped allowlist)
-    // Line 2: linux-home-path (NOT allowed by rule-scoped allowlist!)
-    // Line 3: linux-home-path with inline pragma (allowed)
-    // Line 4: arc-division-id on next line (NOT cleared by line 3's pragma!)
-    const content = [
+    // docs/scoped.md:
+    //   Line 1: stale-engram-path (allowed by rule-scoped file allowlist)
+    //   Line 2: linux-home-path (NOT allowed by rule-scoped allowlist!)
+    //   Line 3: arc-division-id (NOT allowed by rule-scoped allowlist!)
+    const scopedContent = [
       "see " + "engram/" + "concepts/a.md",
       "bad " + "/home/" + "jdoe/one",
-      "ok " + "/home/" + "jdoe/two // identity-scan-ok: synthetic example",
       "div " + "arc-" + "a1b2c3d4e5f6",
       "",
     ].join("\n");
-    writeRel(repo, "docs/scoped.md", content);
-    git(repo, ["add", "docs/scoped.md"]);
+    // docs/inline-pragma.md:
+    //   Line 1: stale-engram-path with inline pragma (allowed on its own line)
+    //   Line 2: stale-engram-path on next line (NOT cleared by line 1's pragma!)
+    const pragmaContent = [
+      "ok " + "engram/" + "concepts/synthetic-a.md // identity-scan-ok: synthetic example",
+      "bad " + "engram/" + "concepts/synthetic-b.md",
+      "",
+    ].join("\n");
+    writeRel(repo, "docs/scoped.md", scopedContent);
+    writeRel(repo, "docs/inline-pragma.md", pragmaContent);
+    git(repo, ["add", "docs/scoped.md", "docs/inline-pragma.md"]);
 
     const res = runScan(repo, ["--staged", "--json"]);
     expect(res.status).toBe(1);
     const parsed = JSON.parse(res.stdout) as {
-      findings: Array<{ lineNo: number; ruleId: string; fp: string }>;
+      findings: Array<{ rel: string; lineNo: number; ruleId: string; fp: string }>;
     };
-    expect(parsed.findings.map((f) => [f.lineNo, f.ruleId])).toEqual([
-      [2, "linux-home-path"],
-      [4, "arc-division-id"],
+    expect(parsed.findings.map((f) => [f.rel, f.lineNo, f.ruleId])).toEqual([
+      ["docs/inline-pragma.md", 2, "stale-engram-path"],
+      ["docs/scoped.md", 2, "linux-home-path"],
+      ["docs/scoped.md", 3, "arc-division-id"],
     ]);
 
-    // Adding the two exact fingerprints with reasons clears them cleanly.
+    // Adding the exact fingerprints with reasons clears them cleanly.
     for (const f of parsed.findings) {
       cfg.allowlist.fingerprints.push({
         fingerprint: f.fp,
@@ -313,13 +322,160 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
     expect(afterFp.status, afterFp.out).toBe(0);
   });
 
-  it("allows the generated SDK baseline's lock-path record only in that file and only for that rule and text", () => {
+  it("allows generic Engram folder layout shapes while still failing concrete dated, named, or task-id note paths", () => {
+    const genericLines = [
+      "Default folders: `engram/inbox/`, `engram/concepts/`, `engram/events/`, `engram/library/`.",
+      "Bare prefixes without trailing slash: `engram/inbox`, `engram/concepts`, `engram/events`, `engram/library`.",
+      "Placeholders: `engram/concepts/<area>/<topic>.md`, `engram/events/YYYY/MM/DD.md`, `engram/inbox/<YYYY-MM-DD>-<slug>.md`, `engram/inbox/YYYY-MM-DD-short-slug.md`.",
+      "Contract files: `engram/README.md` and `engram/memory.md`.",
+      "",
+    ].join("\n");
+    writeRel(repo, "runtime/assets/skill-data/repository-memory/SKILL.md", genericLines);
+    writeRel(repo, "docs/engram-layout.md", genericLines);
+    git(repo, ["add", "runtime/assets/skill-data/repository-memory/SKILL.md", "docs/engram-layout.md"]);
+    const clean = runScan(repo, ["--staged", "--public-only"]);
+    expect(clean.status, clean.out).toBe(0);
+
+    // Concrete paths must fail everywhere, including inside repository-memory/SKILL.md and on lines
+    // that also contain a generic folder prefix.
+    const concreteCases: Array<{ name: string; rel: string; line: string }> = [
+      {
+        name: "dated inbox note",
+        rel: "docs/note.md",
+        line: ["see ", "engram/", "inbox/2026-12-14-release-notes.md\n"].join(""),
+      },
+      {
+        name: "concrete concept topic slug",
+        rel: "runtime/src/sample.ts",
+        line: ["// ", "engram/", "concepts/tools/tool-policy-layering.md\n"].join(""),
+      },
+      {
+        name: "task-id path in inbox",
+        rel: "docs/task.md",
+        line: ["see ", "engram/", "inbox/T-934961ddbbd1-notes.md\n"].join(""),
+      },
+      {
+        name: "task-id path in concepts",
+        rel: "runtime/assets/skill-data/repository-memory/SKILL.md",
+        line: ["example: ", "engram/", "concepts/T-1214-plan.md\n"].join(""),
+      },
+      {
+        name: "generic prefix mixed with concrete note on the same line",
+        rel: "runtime/assets/skill-data/repository-memory/SKILL.md",
+        line: ["from `engram/inbox/` to `", "engram/", "concepts/tools/tool-policy-layering.md`\n"].join(""),
+      },
+    ];
+
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    for (const tc of concreteCases) {
+      git(repo, ["reset", "-q", "--hard", base]);
+      writeRel(repo, tc.rel, tc.line);
+      git(repo, ["add", tc.rel]);
+      const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+      expect(res.status, `${tc.name}: ${res.out}`).toBe(1);
+      const parsed = JSON.parse(res.stdout) as { findings: Array<{ ruleId: string }> };
+      expect(
+        parsed.findings.map((f) => f.ruleId),
+        tc.name,
+      ).toEqual(["stale-engram-path"]);
+    }
+  });
+
+  it("flags concrete Engram paths split across 4096-char and second window edges", () => {
+    const firstEdge = `${"a".repeat(4096 - 16)} ${"engram/"}concepts/arc-runner-traps.md`;
+    const secondEdge = `${"b".repeat(7936 - 16)} ${"engram/"}concepts/arc-runner-traps.md`;
+    writeRel(repo, "docs/window-edge.md", `${firstEdge}\n${secondEdge}\n`);
+    git(repo, ["add", "docs/window-edge.md"]);
+
+    const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+    expect(res.status, res.out).toBe(1);
+    const parsed = JSON.parse(res.stdout) as {
+      findings: Array<{ lineNo: number; ruleId: string }>;
+    };
+    expect(parsed.findings.map((f) => [f.lineNo, f.ruleId])).toEqual([
+      [1, "stale-engram-path"],
+      [2, "stale-engram-path"],
+    ]);
+  });
+
+  it("refuses identity-scan-ok pragmas on private-category public rules", () => {
+    const lines = [
+      `path = ${"/home/"}jdoe/x // identity-scan-ok: attempting machine-path bypass`,
+      `const div = "${"arc-"}a1b2c3d4e5f6"; // identity-scan-ok: attempting division-id bypass`,
+      `cd ${"~/git/"}internal-repo // identity-scan-ok: attempting checkout-path bypass`,
+      `const ws = "${"websites-workspace-"}12ab34cd"; // identity-scan-ok: attempting workspace-id bypass`,
+      "",
+    ].join("\n");
+    writeRel(repo, "docs/no-pragma-bypass.md", lines);
+    git(repo, ["add", "docs/no-pragma-bypass.md"]);
+
+    const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+    expect(res.status, res.out).toBe(1);
+    const parsed = JSON.parse(res.stdout) as {
+      findings: Array<{ lineNo: number; ruleId: string }>;
+    };
+    expect(parsed.findings.map((f) => [f.lineNo, f.ruleId])).toEqual([
+      [1, "linux-home-path"],
+      [2, "arc-division-id"],
+      [3, "operator-git-checkout-path"],
+      [4, "internal-workspace-id"],
+    ]);
+  });
+
+  it("allows only known angle-bracket Engram placeholders and flags arbitrary words", () => {
+    const allowedPlaceholders = [
+      "Placeholders: `engram/concepts/<topic>.md`, `engram/concepts/<area>/<topic>.md`, `engram/concepts/<path>`, `engram/inbox/<YYYY-MM-DD>-<slug>.md`.",
+      "",
+    ].join("\n");
+    writeRel(repo, "docs/placeholders-ok.md", allowedPlaceholders);
+    git(repo, ["add", "docs/placeholders-ok.md"]);
+    const okRes = runScan(repo, ["--staged", "--public-only"]);
+    expect(okRes.status, okRes.out).toBe(0);
+
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    const disallowedCases: Array<{ name: string; line: string }> = [
+      {
+        name: "arbitrary concept placeholder word",
+        line: `see ${"engram/"}concepts/<arc-runner-traps>.md\n`,
+      },
+      {
+        name: "arbitrary nested concept placeholder word",
+        line: `see ${"engram/"}concepts/<area>/<arc-runner-traps>.md\n`,
+      },
+      {
+        name: "arbitrary inbox placeholder word",
+        line: `see ${"engram/"}inbox/<YYYY-MM-DD>-<arc-runner-traps>.md\n`,
+      },
+    ];
+    for (const tc of disallowedCases) {
+      git(repo, ["reset", "-q", "--hard", base]);
+      writeRel(repo, "docs/placeholders-bad.md", tc.line);
+      git(repo, ["add", "docs/placeholders-bad.md"]);
+      const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+      expect(res.status, `${tc.name}: ${res.out}`).toBe(1);
+      const parsed = JSON.parse(res.stdout) as { findings: Array<{ ruleId: string }> };
+      expect(
+        parsed.findings.map((f) => f.ruleId),
+        tc.name,
+      ).toEqual(["stale-engram-path"]);
+    }
+  });
+
+  it("allows the generated SDK baseline's bare lock-path record through the generic Engram pattern alone", () => {
     const baselineRel = "runtime/.generated/plugin-sdk-api-baseline.jsonl";
     const lockPath = ["engram", "inbox"].join("/");
     const record = (name: string, value: string) =>
       JSON.stringify({ declaration: `export const ${name}: readonly ["${value}"];`, sourceLine: 71 }) + "\n";
 
-    // The shipped config allows the record's exact finding with no other help.
+    // The shipped config has no fingerprint or file entry for the baseline, so the generic Engram
+    // layout pattern is the only thing that can allow the bare record.
+    const shipped = JSON.parse(fs.readFileSync(path.join(repo, ".identity-scan.json"), "utf8")) as {
+      allowlist: { files: unknown[]; fingerprints: Array<{ reason: string }> };
+    };
+    expect(JSON.stringify(shipped.allowlist.files)).not.toContain("plugin-sdk-api-baseline");
+    expect(shipped.allowlist.fingerprints.map((f) => f.reason).join("\n")).not.toContain("SDK baseline");
+
+    // (a) The bare record passes.
     writeRel(repo, baselineRel, record("MEMORY_SPACE_BASELINE_LOCK_PATHS", lockPath));
     git(repo, ["add", baselineRel]);
     const allowed = runScan(repo, ["--staged", "--public-only"]);
@@ -336,19 +492,29 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
       return parsed.findings.map((f) => [f.rel, f.ruleId, f.value]);
     };
 
-    // The same text in any other file is still flagged.
-    for (const rel of ["runtime/.generated/other-api-baseline.jsonl", "runtime/src/memory-spaces/baseline.ts"]) {
-      expect(findingsFor(rel, record("LOCK_PATHS", lockPath))).toEqual([[rel, "stale-engram-path", lockPath]]);
-    }
-
-    // In the baseline file, another value of the same rule and another rule are still flagged.
+    // (b) In the baseline file, a dated inbox note, a concrete concept note and another rule are still
+    // flagged beside the allowed bare record. The finding's value is the rule's match (the folder
+    // prefix); the whole token is what the pattern refuses.
+    const concreteNote = ["engram", "inbox", "2026-12-15-some-note.md"].join("/");
     const otherEngram = ["engram", "concepts"].join("/");
+    const otherEngramNote = [otherEngram, "some-topic.md"].join("/");
     const homePath = ["/home", "jdoe", "work"].join("/");
-    expect(findingsFor(baselineRel, record("A", lockPath) + record("B", otherEngram) + record("C", homePath))).toEqual([
+    expect(
+      findingsFor(
+        baselineRel,
+        record("A", lockPath) + record("B", concreteNote) + record("C", otherEngramNote) + record("D", homePath),
+      ),
+    ).toEqual([
+      [baselineRel, "stale-engram-path", lockPath],
       [baselineRel, "stale-engram-path", otherEngram],
       // Home-path values are masked in output.
       [baselineRel, "linux-home-path", expect.any(String)],
     ]);
+
+    // (c) A concrete note path in any other file is still flagged.
+    for (const rel of ["runtime/.generated/other-api-baseline.jsonl", "runtime/src/memory-spaces/baseline.ts"]) {
+      expect(findingsFor(rel, record("LOCK_PATHS", concreteNote))).toEqual([[rel, "stale-engram-path", lockPath]]);
+    }
   });
 });
 

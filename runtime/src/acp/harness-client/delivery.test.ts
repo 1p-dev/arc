@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
-  GEMINI_HARNESS,
   type HarnessDefinition,
   KIMI_HARNESS,
   OPENCODE_HARNESS,
@@ -79,8 +78,7 @@ describe("deliverHarnessSession", () => {
   });
 
   it("refuses a read-only session of a harness with no read-only it can be held to, with a sentence", () => {
-    // Gemini CLI has a read-only plan mode now; one with none stands in beside Codex.
-    const noReadOnly: HarnessDefinition = { ...GEMINI_HARNESS, reach: {} };
+    const noReadOnly: HarnessDefinition = { ...OPENCODE_HARNESS, reach: {} };
     for (const definition of [CODEX_HARNESS, noReadOnly]) {
       const result = deliverHarnessSession({ definition, facts: { ...FACTS, readOnly: true }, support: SUPPORT });
       expect(result.ok).toBe(false);

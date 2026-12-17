@@ -121,8 +121,8 @@ describe("flowdown.deleteFlow", () => {
   });
 
   it("keeps a filesystem error's host path out of the answer", async () => {
-    workspaces.get.mockResolvedValue({ id: "w", localPath: "/srv/secret/home/ws" });
-    flows.list.mockRejectedValue(new Error("EACCES: permission denied, scandir '/srv/secret/home/ws/flows'"));
+    workspaces.get.mockResolvedValue({ id: "w", localPath: "/srv/secret/data/ws" });
+    flows.list.mockRejectedValue(new Error("EACCES: permission denied, scandir '/srv/secret/data/ws/flows'"));
     const { ok, data } = await call("flowdown.deleteFlow", { workspaceId: "w", flowName: "f" });
     expect(ok).toBe(false);
     expect(data.error).toBe("delete_flow_failed");

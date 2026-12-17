@@ -119,7 +119,7 @@ export const CLAUDE_HARNESS = {
     foreignModels: { windowEnv: "CLAUDE_CODE_MAX_CONTEXT_TOKENS", behavesAsAlias: "sonnet" },
     // Its session id, which is the ACP session's: the same across a resume, `/compact` and auto-compact, and sent by
     // its Agent subagents and title calls too, with the subagent's own `x-claude-code-agent-id` beside it (the live
-    // check of 23 Nov 2026 on Claude Code 2.1.328, fold:div-arc-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`).
+    // check of 23 Nov 2026 on Claude Code 2.1.328, fold:div-example-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`).
     sessionId: [
       { from: "body-json", field: ["metadata", "user_id"], key: "session_id" },
       { from: "header", name: "x-claude-code-session-id" },

@@ -25,11 +25,14 @@ const KEEP_QUOTED_ARGS = new Set([
   "declare",
   "eval",
   "export",
+  "flock",
   "local",
   "read",
   "readonly",
   "rm",
+  "runuser",
   "ssh",
+  "su",
   "typeset",
 ]);
 
@@ -272,6 +275,19 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
   let wordQuotes: QuotedSpan[] = [];
   let pending: Array<{ heredoc: Omit<Heredoc, "body" | "closed">; owner: Piece }> = [];
   let expectDelimiter: { strip: boolean } | null = null;
+  const subshellStarts: number[] = [];
+  const blockStarts: number[] = [];
+  let lastClosedSubshell: [number, number] | null = null;
+  const blockOpeners = new Set(["{", "for", "while", "until", "if"]);
+  const blockClosers = new Set(["}", "done", "fi"]);
+  const markRangePiped = (from: number, to: number) => {
+    for (let at = from; at <= to; at += 1) {
+      const item = pieces[at];
+      if (item) {
+        item.pipedTo = true;
+      }
+    }
+  };
 
   const endWord = () => {
     if (wordStart >= 0) {
@@ -299,9 +315,46 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
     endWord();
     expectDelimiter = null;
     if (piece.words.length > 0 || piece.heredocs.length > 0 || piece.substitutions.length > 0) {
+      const pieceIndex = pieces.length;
       piece.pipedTo = pipe;
       pieces.push(piece);
+      const texts = piece.words.map((entry) => entry.text);
+      const kept = wordsWithoutRedirects(texts).map((at) => texts[at] ?? "");
+      if (lastClosedSubshell && kept.length === 0 && piece.heredocs.length === 0 && piece.substitutions.length === 0) {
+        // Trailing redirections on a closed subshell, e.g. `(echo '...') 2>&1 | sh`.
+        if (pipe) {
+          markRangePiped(lastClosedSubshell[0], lastClosedSubshell[1]);
+        }
+        lastClosedSubshell = null;
+      } else {
+        lastClosedSubshell = null;
+        for (const token of kept) {
+          if (blockOpeners.has(token)) {
+            blockStarts.push(pieceIndex);
+          } else {
+            break;
+          }
+        }
+        if (kept.length === 1 && blockClosers.has(kept[0] ?? "")) {
+          const start = blockStarts.pop();
+          if (start !== undefined && pipe) {
+            markRangePiped(start, pieceIndex);
+          }
+        }
+      }
       piece = { words: [], heredocs: [], pipedTo: false, substitutions: [] };
+    } else if (pipe) {
+      if (lastClosedSubshell) {
+        markRangePiped(lastClosedSubshell[0], lastClosedSubshell[1]);
+        lastClosedSubshell = null;
+      } else if (pieces.length > 0) {
+        const last = pieces[pieces.length - 1];
+        if (last) {
+          last.pipedTo = true;
+        }
+      }
+    } else {
+      lastClosedSubshell = null;
     }
   };
 
@@ -531,6 +584,21 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
     }
 
     if (";&|()".includes(ch)) {
+      if (ch === "(") {
+        endPiece(false);
+        subshellStarts.push(pieces.length);
+        index += 1;
+        continue;
+      }
+      if (ch === ")") {
+        endPiece(false);
+        const start = subshellStarts.pop();
+        if (start !== undefined && pieces.length > start) {
+          lastClosedSubshell = [start, pieces.length - 1];
+        }
+        index += 1;
+        continue;
+      }
       endPiece(ch === "|" && next !== "|");
       index += ch === next && (ch === "|" || ch === "&" || ch === ";") ? 2 : 1;
       continue;
@@ -557,7 +625,7 @@ function pieceRunsShell(piece: Piece): boolean {
   if (
     pieceProgramWords(piece).words.some((word) => {
       const name = programNameOf(bare(word));
-      return isShellProgram(name) || name === "eval" || name === "ssh";
+      return isShellProgram(name) || name === "eval" || name === "ssh" || name === "su" || name === "runuser";
     })
   ) {
     return true;

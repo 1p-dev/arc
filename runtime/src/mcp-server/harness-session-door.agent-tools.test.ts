@@ -336,7 +336,7 @@ describe("a harness session's credential with its agent's own tools", () => {
       name: "workspace_write_file",
       arguments: {
         workspace: "69780ccc-348e-49f4-8e66-7ed5ec5c8c71",
-        path: "memories/div-arc-ui/memory/inbox/note.md",
+        path: "memories/div-example-ui/memory/inbox/note.md",
         content: "hello",
       },
     });

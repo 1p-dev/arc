@@ -1123,8 +1123,41 @@ describe("browser tool snapshot maxChars", () => {
       "node.invoke",
       { timeoutMs: 70_000 },
       expect.objectContaining({
+        timeoutMs: 67_500,
         params: expect.objectContaining({
           timeoutMs: 65_000,
+        }),
+      }),
+    );
+  });
+
+  it("forwards a matching timeoutMs on node.invoke so navigate is not cut off at the 30s registry default", async () => {
+    mockSingleBrowserProxyNode();
+    gatewayMocks.callGatewayTool.mockResolvedValueOnce({
+      ok: true,
+      payload: {
+        result: { ok: true, running: true },
+      },
+    });
+    const tool = createBrowserTool();
+    await tool.execute?.("call-1", {
+      action: "navigate",
+      node: "Browser Node",
+      targetUrl: "https://example.test/settings",
+      timeoutMs: 90_000,
+    });
+
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      { timeoutMs: 100_000 },
+      expect.objectContaining({
+        nodeId: "node-1",
+        command: "browser.proxy",
+        timeoutMs: 97_500,
+        params: expect.objectContaining({
+          method: "POST",
+          path: "/navigate",
+          timeoutMs: 95_000,
         }),
       }),
     );
@@ -2099,6 +2132,47 @@ describe("browser tool upload reads which file input to set", () => {
     expect(await refused({ selector: "#f", element: "#g" })).toBe(
       "upload: selector and element name different file inputs; pass one",
     );
+  });
+
+  it("finds selector inside the frame it names; a ref or inputRef keeps its own frame", async () => {
+    await upload({ selector: "#myfile", frame: "#iframeResult" });
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ element: "#myfile", frame: "#iframeResult" }),
+    );
+
+    await upload({ inputRef: "e9", frame: "#iframeResult" });
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ inputRef: "e9", frame: undefined }),
+    );
+  });
+
+  it("refuses frame with no file input to find in it", async () => {
+    expect(await refused({ frame: "#iframeResult" })).toBe(
+      "upload: frame needs selector, the file input to find inside that frame",
+    );
+  });
+
+  it("refuses frame on the person's own browser, and sends it to a node-hosted one", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE, HEADLESS_NODE]);
+    const send = (node: string) =>
+      createBrowserTool().execute?.("call-1", {
+        action: "upload",
+        node,
+        paths: ["/tmp/player-one/uploads/r140-audio.webm"],
+        selector: "#myfile",
+        frame: "#iframeResult",
+      });
+    const calls = gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][];
+
+    await expect(send("Brave on Windows")).rejects.toThrow(
+      "upload: frame is not supported in your own browser through the Sidekick extension",
+    );
+    expect(calls.some((call) => JSON.stringify(call).includes("/hooks/file-chooser"))).toBe(false);
+
+    await send("Headless Host");
+    expect(calls.some((call) => JSON.stringify(call).includes('"frame":"#iframeResult"'))).toBe(true);
   });
 
   it("passes the route's armed answer through to the agent", async () => {

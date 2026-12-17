@@ -850,7 +850,7 @@ export const CALL_CONFIRM_PROPERTIES = {
 const NEW_AGENT_HARNESS_PARAM = {
   type: "object",
   description:
-    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, gemini, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
+    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
   properties: {
     name: { type: "string", enum: [...CREATABLE_HARNESSES] },
     routingProfile: { type: "string" },
@@ -1063,7 +1063,7 @@ export const WorkspaceReadFileInput = {
     memorySpace: {
       type: "string",
       description:
-        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
+        "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
     },
     basePath: {
       type: "string",
@@ -1089,7 +1089,7 @@ export const WorkspaceWriteFileInput = {
     memorySpace: {
       type: "string",
       description:
-        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId, basePath, and temp.",
+        "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId, basePath, and temp.",
     },
     basePath: {
       type: "string",
@@ -1129,7 +1129,7 @@ export const WorkspaceEditFileInput = {
     memorySpace: {
       type: "string",
       description:
-        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
+        "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
     },
     basePath: {
       type: "string",

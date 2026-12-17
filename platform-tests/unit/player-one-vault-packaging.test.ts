@@ -20,38 +20,33 @@ if (!repoRoot) {
 const read = (path: string): string => readFileSync(resolve(repoRoot, path), "utf8");
 
 describe("player-one-vault packaging contract", () => {
-  it("builds a static broker from services/vault/ per target arch without leaking Go into final-runtime", () => {
-    const vaultWorkflow = read(".github/workflows/player-one-vault-build.yml");
+  it("verifies the static vault broker in gateway-build.yml and builds it from services/vault/ per target arch without leaking Go into final-runtime", () => {
     const gatewayWorkflow = read(".github/workflows/gateway-build.yml");
     const dockerfile = read("Dockerfile");
     const finalStageIndex = dockerfile.lastIndexOf("\nFROM ");
     const finalStage = finalStageIndex >= 0 ? dockerfile.slice(finalStageIndex) : dockerfile;
 
-    // Pin the toolchain against the module's own requirement rather than a
-    // literal, so a deliberate Go bump updates one file instead of two.
-    const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultWorkflow)?.[1];
+    const vaultVerifyStart = gatewayWorkflow.indexOf("\n  vault-verify:\n");
+    expect(vaultVerifyStart, "gateway-build.yml must define a vault-verify job").toBeGreaterThan(-1);
+    const nextJobOffset = gatewayWorkflow.slice(vaultVerifyStart + 16).search(/\n  [a-zA-Z0-9_-]+:\n/u);
+    const vaultVerify =
+      nextJobOffset >= 0
+        ? gatewayWorkflow.slice(vaultVerifyStart, vaultVerifyStart + 16 + nextJobOffset)
+        : gatewayWorkflow.slice(vaultVerifyStart);
+
+    // Pin the toolchain against the module's own requirement across go.mod,
+    // the Dockerfile builder stage, and CI so a Go bump updates one source of truth.
+    const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultVerify)?.[1];
     const dockerfileGo = /^ARG GO_IMAGE="golang:([\d.]+)-bookworm@sha256:[a-f0-9]{64}"$/mu.exec(dockerfile)?.[1];
     const moduleGo = /^go (\S+)$/mu.exec(read("services/vault/go.mod"))?.[1];
     expect(moduleGo).toBeDefined();
     expect(workflowGo).toBe(moduleGo);
     expect(dockerfileGo).toBe(moduleGo);
-    expect(vaultWorkflow).toContain("CGO_ENABLED: '0'");
-    expect(vaultWorkflow).toContain("-trimpath");
-    expect(vaultWorkflow).toContain("go test -mod=readonly ./...");
-    expect(vaultWorkflow).toContain("govulncheck ./...");
-    expect(vaultWorkflow).toContain("player-one-vault.spdx.json");
-    expect(vaultWorkflow).toContain("actions/attest-build-provenance@v2");
-    expect(vaultWorkflow).toContain("git log -1 --format=%H -- services/vault");
-    expect(vaultWorkflow).toContain("FROM scratch");
-
-    expect(gatewayWorkflow).toContain("uses: ./.github/workflows/player-one-vault-build.yml");
-    // The gateway takes the tag the vault build published, or, for a verify
-    // build that skips it, the same immutable tag worked out the same way.
-    expect(gatewayWorkflow).toContain("PUBLISHED: ${{ needs.player_one_vault.outputs.image_tag }}");
-    expect(gatewayWorkflow).toContain('SOURCE_SHA="$(git log -1 --format=%H HEAD -- services/vault)"');
-    expect(vaultWorkflow).toContain('echo "image_tag=${SOURCE_SHA::12}"');
-    expect(gatewayWorkflow).toContain('TAG="${SOURCE_SHA::12}"');
-    expect(gatewayWorkflow).toContain("PLAYER_ONE_VAULT_SHA=${{ steps.vault.outputs.image_tag }}");
+    expect(vaultVerify).toContain("go test -mod=readonly ./...");
+    expect(vaultVerify).toContain("govulncheck ./...");
+    expect(vaultVerify).toContain("go-licenses check ./...");
+    expect(gatewayWorkflow).toContain("needs: [release_on_main, vault-verify]");
+    expect(gatewayWorkflow).not.toContain("PLAYER_ONE_VAULT_SHA");
 
     // Gateway Dockerfile builds the static broker in its own builder stage so
     // multi-arch public builds require no private vault-bin image.
@@ -66,6 +61,7 @@ describe("player-one-vault packaging contract", () => {
     expect(dockerfile).not.toMatch(/readelf -l \/player-one-vault\s*\|/u);
     expect(dockerfile).toContain("sha256sum player-one-vault > /player-one-vault.sha256");
     expect(dockerfile).not.toContain("FROM ghcr.io/1p-dev/1p/vault-bin:");
+    expect(dockerfile).not.toContain("PLAYER_ONE_VAULT_SHA");
     expect(finalStage).toContain(
       "COPY --from=player-one-vault-bin /player-one-vault /usr/local/bin/player-one-vault",
     );
@@ -80,11 +76,12 @@ describe("player-one-vault packaging contract", () => {
     expect(finalStage).not.toMatch(/go\s+build/);
     expect(finalStage).not.toMatch(/COPY\s+services\/vault/);
     expect(dockerfile).not.toMatch(/COPY\s+native\/player-one-vault/);
+    expect(finalStage).not.toContain("services/vault");
   });
 
   it("keeps broker and gateway identities and lifecycles separate", () => {
     const dockerfile = read("Dockerfile");
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
     const nativeApp = read("services/vault/internal/app/run.go");
 
     expect(dockerfile).toContain("groupadd --system player-one-vault-control");
@@ -110,7 +107,7 @@ describe("player-one-vault packaging contract", () => {
   // stays: sandboxed oc-* agents are reached over it.
   it("ships no runtime principal helper, and still supervises local SSH", () => {
     const dockerfile = read("Dockerfile");
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     expect(existsSync(resolve(repoRoot, "runtime/scripts/runtime-principal.sh"))).toBe(false);
     for (const text of [dockerfile, start]) {
@@ -140,7 +137,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("does not reclaim broker or sandbox files", () => {
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     expect(start).toContain('PLAYER_ONE_VAULT_UID="$(id -u player-one-vault');
     // uid >= 20000 is excluded, which covers the sandbox users and the files
@@ -163,7 +160,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("limits historical path recovery to proven durable-path changes", () => {
-    const setup = read("ops/deploy/docker-setup.mjs");
+    const setup = read("deploy/docker-setup.mjs");
     const recovery = setup.slice(
       setup.indexOf("const HISTORICAL_PATH_RECOVERY_MARKER"),
       setup.indexOf("// One-time recovery of the plugin's orchestration.db"),
@@ -185,7 +182,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("forwards container shutdown signals directly to the gateway", () => {
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     // The contract is that `su` runs the runtime via `exec`, so util-linux su
     // forwards TERM to the runtime itself instead of an intermediary shell that
@@ -207,7 +204,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("installs a root-owned system service without coupling gateway availability", () => {
-    const unit = read("ops/deploy/systemd/player-one-vault.service");
+    const unit = read("deploy/systemd/player-one-vault.service");
     const installer = read("scripts/install-player-one-vault.sh");
 
     expect(unit).toContain("User=player-one-vault");
@@ -238,12 +235,12 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("keeps compatibility ports while allowing a pinned local artefact", () => {
-    const start = read("ops/deploy/start.sh");
-    const compose = read("ops/deploy/docker-compose.yml");
+    const start = read("deploy/start.sh");
+    const compose = read("deploy/docker-compose.yml");
 
     expect(start).toContain("SIDECAR_PUBLIC_PORT:-8080");
     expect(start).toContain("SIDECAR_INTERNAL_PORT:-8081");
-    expect(compose).toContain("PLAYER_ONE_VAULT_SHA: ${PLAYER_ONE_VAULT_SHA:-latest}");
+    expect(compose).not.toContain("PLAYER_ONE_VAULT_SHA");
     expect(compose).toContain("traefik.http.services.gateway.loadbalancer.server.port=18789");
   });
 });

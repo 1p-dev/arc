@@ -75,7 +75,7 @@ describe("the disconnect a conversation is told about", () => {
 
   /** A live session as the registry holds it; only the fields teardown reads. */
   function session(caps: string[]) {
-    return { nodeId: "node-1", connId: "conn-1", displayName: "host.example.com", caps };
+    return { nodeId: "node-1", connId: "conn-1", displayName: "WORKSTATION1", caps };
   }
 
   it("announces the real disconnect once, with the mode the computer was in", () => {
@@ -90,7 +90,7 @@ describe("the disconnect a conversation is told about", () => {
     expect(mocks.announceSidekickConnectionChange).toHaveBeenCalledWith({
       nodeId: "node-1",
       connected: false,
-      computer: "host.example.com",
+      computer: "WORKSTATION1",
       mode: "full-access",
     });
     // The moment is recorded here because nothing else records one: every
@@ -126,7 +126,7 @@ describe("the disconnect a conversation is told about", () => {
     expect(mocks.announceSidekickConnectionChange).toHaveBeenCalledWith({
       nodeId: "node-1",
       connected: false,
-      computer: "host.example.com",
+      computer: "WORKSTATION1",
     });
   });
 });

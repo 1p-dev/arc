@@ -1,7 +1,7 @@
 /**
  * An app tab's source: an app of this installation, shown live beside the chat in its sandboxed frame (the org view's
  * part 1, T-e88024a710e7): one of Arc's own by its name alone (`appName`), or a project's by its name and project
- * (`projectId`), which opens as Arc's own do, with no approval step (A-1126-04; Frank's ruling, arc-arc
+ * (`projectId`), which opens as Arc's own do, with no approval step (A-1126-04; Frank's ruling, the plan repo
  * D-1125-app-reach-in-org-view).
  *
  * The tab only names the app. The page that draws it opens the app itself, on its own connection

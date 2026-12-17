@@ -242,7 +242,8 @@ export async function startHarnessMachineSignInReauth(
       };
     }
 
-    let env: Record<string, string> = { ...storeSpec.env };
+    // The harness's flags for every start (`spawnEnv`, agy's auto-update off) first, then the store's own.
+    let env: Record<string, string> = { ...definition.spawnEnv, ...storeSpec.env };
     if (home) {
       if (!place.home || !place.paths) {
         return { ok: false, code: "spawn_failed", message: `Could not read the account's home on ${record.name}.` };

@@ -66,6 +66,7 @@ const BrokeredFinish = lazyWithRetry(() => import("./pages/BrokeredFinish"));
 const ConnectDevice = lazyWithRetry(() => import("./pages/ConnectDevice"));
 const ConnectPhone = lazyWithRetry(() => import("./pages/ConnectPhone"));
 const DashboardPage = lazyWithRetry(() => import("./pages/Dashboard"));
+const InboxPage = lazyWithRetry(() => import("./pages/Inbox"));
 const Index = lazyWithRetry(() => import("./pages/Index"));
 const JobSelector = lazyWithRetry(() => import("./pages/JobSelector"));
 const Jobs = lazyWithRetry(() => import("./pages/Jobs"));
@@ -193,6 +194,9 @@ export const appRoutes = (
         <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
       </Route>
       <Route path="/dashboard" element={<DashboardPage />} />
+      {/* The Inbox: its list, /inbox/history, /inbox/others and /inbox/<entry id>; the corner's panel is the same. */}
+      <Route path="/inbox" element={<InboxPage />} />
+      <Route path="/inbox/:segment" element={<InboxPage />} />
       <Route path={NEW_CHAT_PROJECT_ROUTE} element={<NewChatProject />} />
       <Route path="/agents" element={<Agents />} />
       {/* Static before the :name splat so `all` is the site-wide

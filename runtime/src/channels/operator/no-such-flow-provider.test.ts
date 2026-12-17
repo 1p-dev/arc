@@ -7,7 +7,7 @@ describe("isNoSuchFlowProvider", () => {
   // inbound webchat message, because no flow subscribes to webchat.
   it("recognises the dispatcher's refusal for an unsubscribed channel", () => {
     expect(isNoSuchFlowProvider("provider not found: channel-message-webchat-default")).toBe(true);
-    expect(isNoSuchFlowProvider("provider not found: channel-message-telegram-operator-slug")).toBe(true);
+    expect(isNoSuchFlowProvider("provider not found: channel-message-telegram-primary")).toBe(true);
   });
 
   it("leaves a genuine dispatch failure loud", () => {

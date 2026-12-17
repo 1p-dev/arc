@@ -56,9 +56,7 @@ describe("checkMediaSource: web addresses", () => {
       src: "https://cdn.example.org/a.jpg?w=200&h=100",
     });
     // A PNG rendering of an SVG (Wikimedia's thumbnails) is a PNG.
-    accepted(
-      "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Brave_logo_2022.svg/1200px-Brave_logo_2022.svg.png",
-    );
+    accepted("https://cdn.example.org/thumb/0/0c/Sample_logo.svg/1200px-Sample_logo.svg.png");
     // An SVG named only in the fragment is not what the server sends.
     accepted("https://cdn.example.org/a.png#.svg");
     // A sound has no file name to go by.

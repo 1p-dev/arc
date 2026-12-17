@@ -92,6 +92,8 @@ export type HarnessPoolListEntry = {
  */
 export type HarnessSignedInMachine = {
   nodeId: string;
+  /** The machines list's name for this computer; the device name only for a computer outside the list. */
+  name?: string;
   /** The sign-in home on the machine (`~/<home>`); absent for the account's own home. */
   home?: string;
   displayName: string;
@@ -106,6 +108,15 @@ export type HarnessSignedInMachine = {
 
 export type HarnessSessionState = "idle" | "running" | "error";
 
+/** Where a session runs: its computer by the machines list's name, and the sign-in it uses on a machine-signed-in harness. */
+export type HarnessSessionMachine = {
+  nodeId?: string;
+  home?: string;
+  name: string;
+  profileId?: string;
+  account?: string;
+};
+
 export type HarnessPoolSession = {
   sessionKey: string;
   label?: string;
@@ -116,6 +127,7 @@ export type HarnessPoolSession = {
   lastActivityAt: number;
   accounts: Array<{ provider: string; profileId: string }>;
   waiting?: { until: number; since: number; reason: "all-accounts-resting" };
+  machine?: HarnessSessionMachine;
 };
 
 export type HarnessSettingSource = "chosen" | "default";
@@ -159,6 +171,8 @@ export type HarnessPoolView = {
   list: HarnessPoolListEntry[];
   pools: HarnessPoolProvider[];
   sessions: HarnessPoolSession[];
+  /** Sessions outside `sessions` (stopped, or idle over a day): the count, and a page when asked with `older`. */
+  olderSessions?: { total: number; sessions?: HarnessPoolSession[]; nextCursor?: string };
   settings?: HarnessSettingsView;
   now: number;
 };

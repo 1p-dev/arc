@@ -61,6 +61,7 @@ import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
+import { type HelperStarterAuthority, stampHelperOwnerAuthority } from "../helper-owner-authority.js";
 import { resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
@@ -128,6 +129,8 @@ export type TeamChatRuntimeDeps = {
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
+  /** The owner flag a start carries to the chat it creates (`helper-owner-authority.ts`); the store's when left out. */
+  stampHelperOwnerAuthority?: typeof stampHelperOwnerAuthority;
   /**
    * A label `start` names, taken from an ended session below the starter
    * (`label-takeover.ts`), and what comes with it (`position-takeover.ts`):
@@ -710,6 +713,8 @@ async function createTeamChatSession(params: {
   origin: MessageOrigin | undefined;
   /** The scheduled jobs the starting turn descends from, with their maker stamps, recorded beside its origin (G1). */
   scheduledJobs?: ScheduledJobsCarrier;
+  /** The starting run's owner authority and origin: the new chat carries the owner flag when they are the operator's. */
+  starterAuthority: HelperStarterAuthority;
   /** The model and effort `action=start` named for this new session, already checked. */
   pin?: TeamChatSessionPin;
   /** Its own compaction settings, already checked; written as the agent's with its parentage. */
@@ -965,6 +970,24 @@ async function createTeamChatSession(params: {
     const refused = patched?.modelRefused;
     if (refused) {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
+    }
+    // The operator's owner flag, when the turn starting it is the operator's own (`helper-owner-authority.ts`):
+    // before its tools are handed over, so the hand-over and its first turn both see it. A failed write leaves the
+    // new chat without it, never the start undone.
+    try {
+      const carried = await (params.deps.stampHelperOwnerAuthority ?? stampHelperOwnerAuthority)({
+        helperSessionKey: params.oriented.recipientSessionKey,
+        starter: params.starterAuthority,
+      });
+      if (carried) {
+        log.info(
+          `evt=helper-owner-authority-carried session=${params.oriented.recipientSessionKey} from=${params.oriented.senderSessionKey}`,
+        );
+      }
+    } catch (error) {
+      log.warn(
+        `team chat: owner flag not carried to ${params.oriented.recipientSessionKey}: ${formatErrorMessage(error)}`,
+      );
     }
     // Its files, texts, skills and tools, once its row and project exist, so
     // every file is checked against the workspace it will be read from and
@@ -1375,6 +1398,14 @@ export async function startTeamChatExchange(params: {
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),
             scheduledJobs: params.senderOrigin,
+            // Only a run the starter holds speaks for the origin, never its session's latest turn alone.
+            starterAuthority: {
+              senderIsOwner: params.options.senderIsOwner,
+              ownerAuthoritySource: params.options.ownerAuthoritySource,
+              origin: (params.options.operatorDeviceTurn?.runId ?? params.options.runId)?.trim()
+                ? params.senderOrigin
+                : undefined,
+            },
             reach: resolveSubagentReach({
               sessionKey: oriented.senderSessionKey,
               sandboxed: params.options.sandboxed,

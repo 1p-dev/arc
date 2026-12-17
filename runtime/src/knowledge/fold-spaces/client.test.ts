@@ -130,7 +130,7 @@ describe("a limit or a busy Fold that names a wait", () => {
   });
 
   it.each(["identity-unavailable", "access-unavailable"])(
-    "does not ask again on Fold's %s: Fold already waited for 1p-platform twice inside the call",
+    "does not ask again on Fold's %s: Fold already waited for the platform twice inside the call",
     async (code) => {
       const { client, calls } = clientOver([
         { status: 503, body: { error: code, detail: "" }, headers: { "retry-after": "0" } },

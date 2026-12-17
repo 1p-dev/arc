@@ -132,8 +132,8 @@ describe("resolveFlowPath: turning a caller's path into one on disk", () => {
    * that contains its own prefix twice is collapsed rather than refused.
    */
   it("collapses a path that repeats its own prefix", async () => {
-    expect(await resolveFlowPath("/home/hh/main/home/hh/main/flow.md", undefined)).toBe(
-      "/home/hh/main/flow.md",
+    expect(await resolveFlowPath("/home/user/main/home/user/main/flow.md", undefined)).toBe(
+      "/home/user/main/flow.md",
     );
   });
 

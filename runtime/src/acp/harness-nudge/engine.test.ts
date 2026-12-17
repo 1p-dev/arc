@@ -398,7 +398,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       kind: "other",
       rawInput: { query: "start", repos: ["1p-dev/arc"] },
     });
-    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    nudges.heard(call("git -C ~/dev/git/1p/arc/.worktrees/T-1212 diff", "execute"));
     await nudges.atSeam();
     expect(sent).toEqual([]);
 
@@ -456,7 +456,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     expect(sent).toEqual([]);
 
     // Subsequent calls on 1p-dev/arc are already in the observer's set and don't call the fallback again.
-    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    nudges.heard(call("git -C ~/dev/git/1p/arc/.worktrees/T-1212 diff", "execute"));
     await nudges.atSeam();
     expect(readSearchedRepos).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([]);
@@ -570,7 +570,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
         "execute",
       ),
     );
-    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212-welcome-before-router-save diff", "execute"));
+    nudges.heard(call("git -C ~/dev/git/1p/arc/.worktrees/T-1212-welcome-before-router-save diff", "execute"));
     nudges.heard(call("gh pr diff 1274 -R 1p-dev/arc", "execute"));
     nudges.heard(
       call(
@@ -621,7 +621,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     const { nudges, sent } = r2Engine({ harness: "antigravity", readConnectedRepos });
 
     // Never called on heard().
-    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    nudges.heard(call("git -C ~/dev/git/1p/arc/.worktrees/T-1212 diff", "execute"));
     nudges.heard(call("Push-Location C:\\repos\\Acme.Shops.Coop; git diff", "execute"));
     nudges.heard(call("git -C ~/repos/fold diff", "execute"));
     expect(readConnectedRepos).not.toHaveBeenCalled();
@@ -643,7 +643,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
         throw new Error("registry unavailable");
       },
     });
-    failing.nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    failing.nudges.heard(call("git -C ~/dev/git/1p/arc/.worktrees/T-1212 diff", "execute"));
     await failing.nudges.atSeam();
     expect(failing.sent).toHaveLength(1);
     expect(failing.sent[0]?.chatText).toBe(
@@ -791,7 +791,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     // Simulate a restarted session that compacts before any search in the new generation.
     nudges.heard({ sessionUpdate: "usage_update", used: 400_000, size: 1_048_576 });
     nudges.heard({ sessionUpdate: "usage_update", used: 30_000, size: 1_048_576 });
-    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    nudges.heard(call("git -C ~/dev/git/1p/arc/.worktrees/T-1212 diff", "execute"));
     await nudges.atSeam();
     expect(readSearchedRepos).toHaveBeenCalledTimes(1);
     expect(sent).toHaveLength(1);

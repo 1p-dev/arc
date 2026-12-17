@@ -191,7 +191,7 @@ describe("flowdown_scan_scripts: the four detectors", () => {
     expect(findings[0].suggestion).toContain("$HOME");
   });
 
-  it.each([["<home>/x"], ["/root/x"], ["/var/lib/thing/x"]])(
+  it.each([["/Users/user/x"], ["/root/x"], ["/var/lib/thing/x"]])(
     "flags %s as a user-home path too",
     async (path) => {
       const findings = await only(`cat ${path}\n`);

@@ -57,7 +57,7 @@ describe("project tools and parents", () => {
     const g1 = createProject({ name: "Northwind Holding" });
     const europe = createProject({ name: "Europe" });
 
-    expect(await run(admin, { action: "update", project: "Europe", parent: "g1 holding" })).toMatchObject({
+    expect(await run(admin, { action: "update", project: "Europe", parent: "northwind holding" })).toMatchObject({
       projects: [{ id: europe.id, parentId: g1.id }],
     });
     expect(await run(admin, { action: "update", project: europe.id, parent: "" })).toMatchObject({

@@ -45,7 +45,7 @@ describe("a hostile .git/config cannot stall the checkout search", () => {
   });
 
   it("remoteOwnerRepo refuses a URL past 2,048 characters, and trims slashes in linear time", async () => {
-    const hostile = `https://github.com/1p-dev${"/".repeat(50_000)}arc-arc`;
+    const hostile = `https://github.com/1p-dev${"/".repeat(50_000)}example-plan-repo`;
     const { value, ms } = await timed(() => remoteOwnerRepo(hostile));
     expect(value).toBeNull();
     expect(ms).toBeLessThan(100);

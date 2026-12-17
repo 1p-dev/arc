@@ -309,6 +309,9 @@ export interface AcpRuntime {
    */
   removeAgentHomes?(input: { agentId: string; computer: { name: string; nodeId: string } }): Promise<string[]>;
 
+  /** Whether the paired computer `nodeId` advertises `sidekick.process:open-keys` right now. */
+  computerSupportsOpenKeys?(nodeId: string): boolean;
+
   /**
    * Whether the backend hands `agent` a system prompt per session (`AcpRuntimeEnsureInput.systemPrompt`). Absent or
    * false, the hand-over goes at the head of the session's first prompt instead.

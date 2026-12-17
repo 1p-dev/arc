@@ -695,6 +695,50 @@ describe("the proxy path, unchanged", () => {
     expect(node.proxyRoutes).toEqual(["POST /stop", "GET /"]);
     expect(node.cdpActions).toEqual([]);
   });
+
+  it("detaches a person's browser on stop without escalating to open a new CDP relay when only browser.proxy was used", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    // Simulate a prior browser.proxy call, then stop — no relay endpoint is open yet.
+    await tool.execute?.("call-1", { action: "snapshot", node: BROWSER });
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "This is your own browser: Arc cannot stop it.");
+
+    const result = await tool.execute?.("call-2", { action: "stop", node: BROWSER });
+
+    expect(result?.details).toMatchObject({ ok: true, nodeId: NODE_ID, detached: true });
+    expect(node.cdpActions, "stop detaches directly and never attaches a new CDP relay").toEqual(["detach"]);
+    expect(node.proxyRoutes, "POST /stop is never sent to a person's browser").toEqual(["GET /snapshot"]);
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBeUndefined();
+  });
+
+  it("does not attach a CDP relay on stop when Observe-only mode refuses browser.cdp detach", async () => {
+    const observeNode = {
+      ...EXTENSION_NODE,
+      caps: ["sidekick.surface:browser", "sidekick.mode:observe", "sidekick.tool:page"],
+    };
+    const node = installFakeNode([observeNode]);
+    const tool = relayTool();
+    // Install a node whose browser.cdp detach refuses with SIDEKICK_MODE_REFUSED.
+    const baseDeps = {
+      loadConfig: (() => ({ browser: {} })) as never,
+      listNodes: (async () => [observeNode]) as never,
+      callGatewayTool: vi.fn(async (_method: string, _opts: unknown, params?: unknown) => {
+        const invoke = params as { command: string; params: Record<string, unknown> };
+        if (invoke.command === "browser.cdp") {
+          node.cdpActions.push(String(invoke.params.action));
+          throw nodeRefusal("SIDEKICK_MODE_REFUSED", "Choose Change things to use this.");
+        }
+        throw new Error(`unexpected command ${invoke.command}`);
+      }) as never,
+    };
+    browserToolTesting.setDepsForTest(baseDeps);
+
+    const result = await tool.execute?.("call-1", { action: "stop", node: BROWSER });
+
+    expect(result?.details).toMatchObject({ ok: true, nodeId: NODE_ID, detached: false });
+    expect(node.cdpActions).toEqual(["detach"]);
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBeUndefined();
+  });
 });
 
 // 2026-10-02, an agent's own note on mai: "A scoped oc_browser snapshot of an

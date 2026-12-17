@@ -63,7 +63,7 @@ describe("the container pre-flight", () => {
     // so Node answers the bare specifier through /app/package.json's own
     // exports map -- self-reference.
     const dockerfile = read("Dockerfile");
-    expect(dockerfile).toContain("COPY --chown=node:node ops/deploy /app/deploy");
+    expect(dockerfile).toContain("COPY --chown=node:node deploy /app/deploy");
     expect(dockerfile).not.toMatch(/ln -sfn \/app node_modules\/player-one/u);
 
     // Self-reference, proven rather than assumed, on the layout the image has:

@@ -2,14 +2,20 @@ import { describe, expect, it } from "vitest";
 import { HARNESS_IDS, HARNESSES } from "../canon/harnesses/index.js";
 import { harnessSessionSeatRowFor } from "../seat-keys/harness-session-seat.js";
 import type { SeatKeyRow } from "../seat-keys/types.js";
-import { PROTOCOL_PROXY_ENDPOINTS, protocolProxyEndpointById } from "./protocol-proxy-endpoints.js";
+import {
+  PROTOCOL_PROXY_ENDPOINTS,
+  protocolProxyEndpointById,
+  type ProtocolProxyEndpoint,
+} from "./protocol-proxy-endpoints.js";
 import { keyMayCallSurface } from "./protocol-proxy-surface-callers.js";
 
-// The Gemini surface serves Arc's own Gemini CLI sessions and no one else: the key's seat says which harness it was
-// made for, and only a live one of a harness that speaks that surface may call it. Every other surface takes any key
-// with the scope, as before.
+// An endpoint marked `callers: "own-harness"` takes only a live harness session's key whose harness speaks that
+// surface, read from the key's seat. Every other surface takes any key with the scope.
 
-const GOOGLE = protocolProxyEndpointById("google");
+const OWN_HARNESS_ANTHROPIC: Pick<ProtocolProxyEndpoint, "id" | "callers"> = {
+  id: "anthropic",
+  callers: "own-harness",
+};
 const OPENAI = protocolProxyEndpointById("openai");
 
 function seat(harness: string, over: Partial<SeatKeyRow> = {}): SeatKeyRow {
@@ -27,39 +33,40 @@ function seat(harness: string, over: Partial<SeatKeyRow> = {}): SeatKeyRow {
 
 const reading = (row: SeatKeyRow | undefined) => () => row;
 
-describe("who may call the Gemini surface", () => {
-  it("is a live Gemini CLI session's key", () => {
-    expect(GOOGLE.callers).toBe("own-harness");
-    expect(keyMayCallSurface(GOOGLE, "key-1", reading(seat("gemini")))).toBe(true);
+describe("who may call an own-harness surface", () => {
+  it("is a live session's key for a harness that speaks that surface", () => {
+    expect(keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", reading(seat("claude")))).toBe(true);
   });
 
   it("is never an ordinary API key, which has no seat", () => {
-    expect(keyMayCallSurface(GOOGLE, "key-1", reading(undefined))).toBe(false);
+    expect(keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", reading(undefined))).toBe(false);
   });
 
   it("is never a key minted for a harness that speaks another surface", () => {
-    for (const harness of ["claude", "codex", "kimi", "opencode", "copilot"]) {
-      expect(keyMayCallSurface(GOOGLE, "key-1", reading(seat(harness))), harness).toBe(false);
+    for (const harness of ["codex", "kimi", "opencode", "copilot"]) {
+      expect(keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", reading(seat(harness))), harness).toBe(false);
     }
   });
 
   it("is never a key whose seat ended, or an older build's machine seat key", () => {
-    expect(keyMayCallSurface(GOOGLE, "key-1", reading(seat("gemini", { endedAt: 5, endReason: "released" })))).toBe(
-      false,
-    );
-    expect(keyMayCallSurface(GOOGLE, "key-1", reading(seat("gemini", { resource: "machine:box" })))).toBe(false);
+    expect(
+      keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", reading(seat("claude", { endedAt: 5, endReason: "released" }))),
+    ).toBe(false);
+    expect(
+      keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", reading(seat("claude", { resource: "machine:box" }))),
+    ).toBe(false);
   });
 
   it("refuses when the seat store cannot be read", () => {
     const failing = () => {
       throw new Error("database is locked");
     };
-    expect(keyMayCallSurface(GOOGLE, "key-1", failing)).toBe(false);
+    expect(keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", failing)).toBe(false);
   });
 
   it("leaves every surface that names no callers open to any key with the scope", () => {
     expect(keyMayCallSurface(OPENAI, "key-1", reading(undefined))).toBe(true);
-    expect(keyMayCallSurface(OPENAI, "key-1", reading(seat("gemini")))).toBe(true);
+    expect(keyMayCallSurface(OPENAI, "key-1", reading(seat("codex")))).toBe(true);
   });
 });
 
@@ -72,6 +79,6 @@ describe("the surfaces harnesses speak", () => {
         expect(ids, id).toContain(surface);
       }
     }
-    expect(HARNESS_IDS.filter((id) => HARNESSES[id].endpoint?.surface === "google")).toEqual(["gemini"]);
+    expect(ids).toEqual(["openai", "anthropic", "anthropic-any"]);
   });
 });

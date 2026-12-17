@@ -1,6 +1,6 @@
 // Unlocking an agent's encrypted import with the code the user gave: typed in
 // chat, or better, as a Vault item the agent names (decision D-1207: "give the
-// unlock code if needed"; plan arc-arc plans/agent-backup-move/03-unlock.md).
+// unlock code if needed"; plan repo plans/agent-backup-move/03-unlock.md).
 //
 // The page's own unlock does the work (`unlockImport`: the same wrong-code
 // limit, header check, 24-hour hold and forget on discard), so there is one

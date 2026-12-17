@@ -6,7 +6,8 @@ import { openContext, closeContext, log } from "./concierge-helpers.mjs";
 const [flow, key, valueJson] = process.argv.slice(2);
 if (!flow || !key) { console.error("usage: node evals/drivers/_camp-patch-test.mjs <flow> <validKey> <valueJSON>"); process.exit(2); }
 const value = valueJson ? JSON.parse(valueJson) : 259200000;
-const DIR = `/home/operator/.1p/workspaces/main/flows/${flow}`;
+const FLOWS_ROOT = process.env.EVAL_FLOWS_ROOT ?? "~/.1p/workspaces/main/flows";
+const DIR = `${FLOWS_ROOT}/${flow}`;
 
 async function patch(ctx, set, note) {
   try {

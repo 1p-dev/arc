@@ -328,7 +328,8 @@ async function runStoreProbe(params: {
       return entry;
     }
 
-    let env: Readonly<Record<string, string>> = store.env;
+    // The harness's flags for every start (`spawnEnv`, agy's auto-update off) first, then the store's own.
+    let env: Readonly<Record<string, string>> = { ...definition.spawnEnv, ...store.env };
     if (home) {
       // Never in the account's own store by mistake: without that account's home, nothing runs.
       if (place.facts.os === "windows" || !place.home || !place.paths) {
@@ -345,7 +346,7 @@ async function runStoreProbe(params: {
         return entry;
       }
       try {
-        env = { ...store.env, ...signInHomeEnv({ accountHome: await place.home(), home }, place.paths) };
+        env = { ...env, ...signInHomeEnv({ accountHome: await place.home(), home }, place.paths) };
       } catch (err) {
         log.warn(
           `evt=sign-in-probe-home-unread harness=${harness} machine=${machineName} store=${store.storeId} err=${String(err)}`,

@@ -11,7 +11,7 @@ import { isWaitSessionLive, wakeWaiters, type WakeWaitersParams, type WakeWaiter
 
 /**
  * Gateway-side handler called after `infra/steady-block-profiler.ts` writes a
- * private steady-block report (`arc-arc` open-work-surfaces plan, slice S4).
+ * private steady-block report (`example-plan-repo` open-work-surfaces plan, slice S4).
  *
  * 1. Wakes every open `report:steady-block` wait via `wakeWaiters` with ONLY
  *    the file's basename, byte size and block count (never a directory path or

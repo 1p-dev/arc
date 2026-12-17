@@ -66,7 +66,7 @@ describe("whether a decision is open", () => {
 
 describe("arc.records.list's open decisions and plain newest first, one repo", () => {
   beforeEach(() => {
-    makeCheckout(path.join(workspace, "arc-arc"), {
+    makeCheckout(path.join(workspace, "example-plan-repo"), {
       url: scpOrigin("example-org/arc-records.git"),
       files: {
         [`${OTHER}/decisions/D-aaaa00000001-newest-settled.md`]: decision("Newest settled", "2026-11-26"),
@@ -118,7 +118,7 @@ describe("arc.records.list's open decisions and plain newest first, one repo", (
   });
 
   it("stamps no task, and keeps no task when asked for open or settled decisions", async () => {
-    makeCheckout(path.join(workspace, "arc-arc"), { url: scpOrigin("example-org/arc-records.git") });
+    makeCheckout(path.join(workspace, "example-plan-repo"), { url: scpOrigin("example-org/arc-records.git") });
     const tasks = okOf(await ask({ kind: "task" }));
     expect(tasks.items.length).toBeGreaterThan(0);
     expect(tasks.items.every((item) => !("open" in item))).toBe(true);
@@ -137,7 +137,7 @@ describe("arc.records.list's open decisions over several repos", () => {
         "",
       ].join("\n"),
     );
-    makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), {
+    makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"), {
       url: scpOrigin("example-org/arc-records.git"),
       files: {
         [`${OWN}/decisions/D-bbbb00000001-arc-a.md`]: decision("Arc A", "2026-11-26"),
@@ -145,7 +145,7 @@ describe("arc.records.list's open decisions over several repos", () => {
         [`${OWN}/decisions/D-bbbb00000003-arc-q.md`]: decision("Arc question", "2026-11-23", "pending"),
       },
     });
-    makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
+    makeCheckout(path.join(workspace, "arc", "arc-repos", "example-other-repo"), {
       url: scpOrigin("example-org/company-records.git"),
       files: { ["decisions/D-cccc00000001-co.md"]: decision("Company", "2026-11-25") },
     });

@@ -1,6 +1,7 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { activeNavRoute, navPathMatches, type NavNode } from "./nav-tree";
 
@@ -264,7 +265,13 @@ export default function NavMenu({
                   // The run count on an opaque fill (ruling 4: no
                   // translucent tint under text), the primary tone the
                   // corner's running-jobs count wears (B67).
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full [corner-shape:round] bg-primary text-primary-foreground text-[10px] font-semibold tabular-nums">
+                  // The Inbox's count wears the alerts' red, as the corner's tray icon does (one way to show each fact).
+                  <span
+                    className={cn(
+                      "inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full [corner-shape:round] text-[10px] font-semibold tabular-nums",
+                      node.badge === "inboxNeedsYou" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
+                    )}
+                  >
                     {badge}
                   </span>
                 )}

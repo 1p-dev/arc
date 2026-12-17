@@ -1,6 +1,6 @@
 /**
  * Fold's control part, where every change goes: a space's members, making a
- * space and writing its files (fold-enterprise docs/agents-and-mcp.md, "The
+ * space and writing its files (the Fold repo docs/agents-and-mcp.md, "The
  * HTTP API"). Reads stay on the query part (`knowledge/fold-spaces/client.ts`).
  * One call at a time with a deadline, the account's token read for each call
  * and never kept, and Fold's own code in every refusal.

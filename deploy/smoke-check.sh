@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# First-run smoke check for a self-hosted Arc (Player One) installation.
+#
+# Runs anywhere with bash and curl (and optionally docker for container status).
+#
+# Usage:
+#   ./smoke-check.sh [BASE_URL]
+#
+# Environment:
+#   BASE_URL             Target URL (default: http://localhost:${HTTP_PORT:-8080})
+#   SMOKE_TIMEOUT_S      Seconds to wait for /health to report ready (default: 180)
+#   SMOKE_CHECK_DOCKER   1 to verify compose container health if docker is present (default: 1)
+#   SMOKE_CHECK_FOLD     1 to also verify Fold /health via docker compose exec (default: auto)
+#   SMOKE_CHECK_VOICE    1 to also verify /voice-bot/health through Traefik (default: auto)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+
+# Load HTTP_PORT / optional flags from deploy/.env when present (without clobbering
+# variables already set in the caller's environment).
+if [[ -f "$SCRIPT_DIR/.env" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      val="${val#\"}" ; val="${val%\"}"
+      val="${val#\'}" ; val="${val%\'}"
+      if [[ -z "${!key+x}" ]]; then
+        export "$key=$val"
+      fi
+    fi
+  done < "$SCRIPT_DIR/.env"
+fi
+
+BASE_URL="${1:-${BASE_URL:-http://localhost:${HTTP_PORT:-8080}}}"
+BASE_URL="${BASE_URL%/}"
+TIMEOUT_S="${SMOKE_TIMEOUT_S:-180}"
+CHECK_DOCKER="${SMOKE_CHECK_DOCKER:-1}"
+
+PASS=0
+FAIL=0
+
+ok() {
+  PASS=$((PASS + 1))
+  printf '[PASS] %s\n' "$1"
+}
+
+fail() {
+  FAIL=$((FAIL + 1))
+  printf '[FAIL] %s\n' "$1" >&2
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || { echo "FATAL: missing required command: $1" >&2; exit 2; }
+}
+
+require_cmd curl
+
+echo "Arc self-host smoke check -> $BASE_URL (timeout ${TIMEOUT_S}s)"
+
+# 1. Wait for /health through Traefik to return 200 with JSON body.
+deadline=$((SECONDS + TIMEOUT_S))
+health_code="000"
+health_body=""
+while :; do
+  tmp_body="$(mktemp)"
+  health_code="$(curl -sS --max-time 5 -o "$tmp_body" -w '%{http_code}' "$BASE_URL/health" 2>/dev/null || echo 000)"
+  health_body="$(cat "$tmp_body" 2>/dev/null || true)"
+  rm -f "$tmp_body"
+  if [[ "$health_code" == "200" ]]; then
+    break
+  fi
+  if (( SECONDS >= deadline )); then
+    break
+  fi
+  sleep 2
+done
+
+if [[ "$health_code" == "200" ]]; then
+  ok "GET /health returned HTTP 200 ($health_body)"
+else
+  fail "GET /health returned HTTP $health_code after ${TIMEOUT_S}s (body: ${health_body:-<empty>})"
+fi
+
+# 2. Check the Web UI index page + core security headers.
+ui_headers="$(mktemp)"
+ui_body="$(mktemp)"
+trap 'rm -f "$ui_headers" "$ui_body"' EXIT
+ui_code="$(curl -sS --max-time 10 -D "$ui_headers" -o "$ui_body" -w '%{http_code}' "$BASE_URL/" 2>/dev/null || echo 000)"
+if [[ "$ui_code" == "200" ]] && grep -q '<div id="root"' "$ui_body"; then
+  ok "GET / served Web UI HTML (HTTP 200)"
+else
+  fail "GET / did not serve expected Web UI HTML (HTTP $ui_code)"
+fi
+
+if grep -qi '^content-security-policy:' "$ui_headers" && grep -qi '^x-content-type-options:.*nosniff' "$ui_headers"; then
+  ok "Web UI sends Content-Security-Policy and X-Content-Type-Options: nosniff"
+else
+  fail "Web UI missing expected security headers (CSP / X-Content-Type-Options)"
+fi
+
+# 3. Verify gateway-owned paths are routed to the runtime, not swallowed by the UI SPA.
+#    An unauthenticated POST to /mcp or GET to /api/auth/session must return a
+#    non-HTML response (never the SPA index page).
+for route in "/api/auth/status" "/mcp"; do
+  route_ct="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{content_type}' "$BASE_URL$route" 2>/dev/null || echo '000 ')"
+  route_code="${route_ct%% *}"
+  route_mime="${route_ct#* }"
+  if [[ "$route_code" != "000" && "$route_mime" != text/html* ]]; then
+    ok "Route $route reached gateway (HTTP $route_code, content-type: ${route_mime:-<none>})"
+  else
+    fail "Route $route appears unrouted or returned HTML (HTTP $route_code, content-type: ${route_mime:-<none>})"
+  fi
+done
+
+# 4. Verify Traefik's insecure dashboard is not exposed on port 8081 by default.
+if curl -sS --max-time 2 "http://127.0.0.1:8081/api/rawdata" >/dev/null 2>&1; then
+  fail "Traefik insecure dashboard appears reachable on 127.0.0.1:8081"
+else
+  ok "Traefik insecure dashboard is not exposed on 8081"
+fi
+
+# 5. Optional Docker Compose container checks when running beside docker-compose.yml.
+if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/docker-compose.yml" ]]; then
+  if docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running >/dev/null 2>&1; then
+    running_services="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running 2>/dev/null || true)"
+    for svc in traefik ui gateway search-indexer; do
+      if grep -qx "$svc" <<<"$running_services"; then
+        ok "Compose service '$svc' is running"
+      else
+        fail "Compose service '$svc' is not running"
+      fi
+    done
+
+    # Check optional voice-bot profile when running or requested.
+    if [[ "${SMOKE_CHECK_VOICE:-auto}" == "1" ]] || grep -qx "voice-bot" <<<"$running_services"; then
+      vb_code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$BASE_URL/voice-bot/health" 2>/dev/null || echo 000)"
+      if [[ "$vb_code" == "200" ]]; then
+        ok "Voice bot reachable through proxy at /voice-bot/health (HTTP 200)"
+      else
+        fail "Voice bot /voice-bot/health returned HTTP $vb_code"
+      fi
+    fi
+
+    # Check optional fold profile when running or requested.
+    if [[ "${SMOKE_CHECK_FOLD:-auto}" == "1" ]] || grep -qx "fold" <<<"$running_services"; then
+      if docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -sf http://127.0.0.1:3030/health >/dev/null 2>&1; then
+        ok "Fold container /health returned 200"
+      else
+        fail "Fold container /health check failed"
+      fi
+    fi
+  fi
+fi
+
+echo
+echo "Summary: $PASS passed, $FAIL failed"
+if (( FAIL > 0 )); then
+  exit 1
+fi
+echo "Arc is up at $BASE_URL"

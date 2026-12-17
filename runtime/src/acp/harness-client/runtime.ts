@@ -230,6 +230,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
       reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
       now: this.now,
+      ensureKeyFiles: this.ensureKeyFiles,
     };
   }
 
@@ -799,6 +800,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
       throw new Error(`${input.computer.name} is not connected`);
     }
     return await sidekickPlace(input.computer, computer).removeAgentHomes(input.agentId);
+  }
+
+  computerSupportsOpenKeys(nodeId: string): boolean {
+    return this.deps.computer?.facts(nodeId).openKeys === true;
   }
 
   deliversSystemPrompt(input: { agent: string }): boolean {

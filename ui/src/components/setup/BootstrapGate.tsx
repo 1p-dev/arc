@@ -13,7 +13,7 @@ import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useReadiness } from "@/components/setup/OnboardingGate";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
-import { isSafeUiPath } from "@/lib/safe-ui-path";
+import { safeAppPath } from "@/lib/safe-app-path";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { browserLanguage } from "@/components/BrowserLanguageHint";
 import { browserTimeZone } from "@/lib/timezones";
@@ -178,8 +178,9 @@ function BootstrapGateInner({ children, pathname }: { children: ReactNode; pathn
     // page.navigate). Set it before flipping so the app's router mounts there
     // -- resuming this chat in full-access mode, no reload, no reconnect. If no
     // path came through, leave the URL as-is (it's already this session).
-    if (path && isSafeUiPath(path)) {
-      try { window.history.replaceState(null, "", path); } catch { /* best-effort */ }
+    const target = safeAppPath(path);
+    if (target) {
+      try { window.history.replaceState(null, "", target); } catch { /* best-effort */ }
     }
     setOnboarded(true);
   }, []);

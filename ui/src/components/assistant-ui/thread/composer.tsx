@@ -793,7 +793,7 @@ function SpeakBackSavingIcon({ className }: { className?: string }) {
   return <Loader2 className={cn(className, "animate-spin")} />;
 }
 
-export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; footnote?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
+export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, hideModelControls, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; footnote?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; hideModelControls?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   // Which of the three surfaces this is (hooks/use-surface.ts). The Player One
   // Sidekick side panel is narrower than the tablet breakpoint and is not a
   // phone: it is a desktop area with a mouse and a keyboard, so it takes the
@@ -1983,8 +1983,10 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                       its harness's models and the effort levels each takes
                       there (none where its harness takes no effort), once
                       they are read, and no context gauge: a harness reports
-                      no usage of its own here. */}
-                  {harnessChat ? (
+                      no usage of its own here. An Inbox entry's reply runs in
+                      the entry's own reply session, so a pick here would
+                      change nothing: it shows none (hideModelControls). */}
+                  {hideModelControls ? null : harnessChat ? (
                     harnessModels && (harnessModels.models.length > 0 || modelState?.effectiveModel) ? (
                       <ComposerModelControlsReveal ready={modelControlsReady}>
                         <div data-composer-model className="flex min-w-0 shrink items-center">

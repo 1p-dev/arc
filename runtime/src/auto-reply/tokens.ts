@@ -14,6 +14,10 @@ export const LEGACY_SENTRY_TOKEN = "HEARTBEAT_OK";
  */
 export const SENTRY_ACK_TOKEN = "SENTRY_ACK";
 export const SILENT_REPLY_TOKEN = "NO_REPLY";
+/** A2A ping-pong skip token suppressed by the runtime and webchat. */
+export const A2A_REPLY_SKIP_TOKEN = "REPLY_SKIP"; // secret-scan-ok (protocol control token, not a secret)
+/** Subagent announce skip token suppressed by the runtime and webchat. */
+export const ANNOUNCE_SKIP_TOKEN = "ANNOUNCE_SKIP"; // secret-scan-ok (protocol control token, not a secret)
 
 const silentExactRegexByToken = new Map<string, RegExp>();
 const silentTrailingRegexByToken = new Map<string, RegExp>();

@@ -16,7 +16,7 @@ import {
 
 describe("resolveExecHostRouting", () => {
   describe("#386: sandbox configured as policy, but no runtime for the session", () => {
-    // The shape reported on tenant.example.com: tools.exec.host="sandbox" globally, and
+    // The shape reported on a hosted tenant: tools.exec.host="sandbox" globally, and
     // a session that sandbox mode does not cover (mode "non-main" on the main
     // session, or "off" everywhere).
     const contradiction = {

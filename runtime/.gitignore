@@ -71,8 +71,8 @@ apps/ios/*.xcfilelist
 # Vendor build artifacts
 .bundle.hash
 
-# Generated at build from the canonical ops/deploy/templates/BOOTSTRAP.md
-# (scripts/sync-bootstrap-template.mjs). Not a source file -- edit ops/deploy/templates.
+# Generated at build from the canonical deploy/templates/BOOTSTRAP.md
+# (scripts/sync-bootstrap-template.mjs). Not a source file -- edit deploy/templates.
 src/agents/bootstrap-templates/BOOTSTRAP.md
 
 # fastlane (iOS)

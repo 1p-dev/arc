@@ -42,7 +42,7 @@ export const OPENCODE_HARNESS = {
     models: { kind: "qualified", prefixed: true },
     // Its `x-session-id` header is the ACP session id (`ses_…`, also sent as `x-opencode-session-id` and
     // `x-session-affinity`): the same across a resume, its title call and its compaction (round 2 of the live check,
-    // 24 Nov 2026, OpenCode 1.19.6, fold:div-arc-runtime `inbox/2026-11-24-harness-session-ids-round-2.md`).
+    // 24 Nov 2026, OpenCode 1.19.6, fold:div-example-runtime `inbox/2026-11-24-harness-session-ids-round-2.md`).
     sessionId: [{ from: "header", name: "x-session-id" }],
   },
   models: { control: { kind: "bare" } },

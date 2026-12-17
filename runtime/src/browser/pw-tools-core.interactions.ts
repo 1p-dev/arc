@@ -749,6 +749,8 @@ export async function setInputFilesViaPlaywright(opts: {
   targetId?: string;
   inputRef?: string;
   element?: string;
+  /** The iframe (CSS selector) to find `element` in; an inputRef already carries its frame. */
+  frame?: string;
   paths: string[];
 }): Promise<void> {
   const page = await getPageForTargetId(opts);
@@ -766,7 +768,8 @@ export async function setInputFilesViaPlaywright(opts: {
     throw new Error("inputRef or element is required");
   }
 
-  const locator = inputRef ? refLocator(page, inputRef) : page.locator(element).first();
+  const scope = opts.frame ? page.frameLocator(opts.frame) : page;
+  const locator = inputRef ? refLocator(page, inputRef) : scope.locator(element).first();
   const uploadPathsResult = await resolveStrictExistingPathsWithinRoot({
     rootDir: DEFAULT_UPLOAD_DIR,
     requestedPaths: opts.paths,
