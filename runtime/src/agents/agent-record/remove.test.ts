@@ -57,12 +57,12 @@ import {
 import { getTeam } from "../../teams/read.js";
 import { createTeam } from "../../teams/write.js";
 import { readAgentProfileRow } from "../agent-profiles/store.js";
+import { harnessAgentHomes } from "../harnesses/agent-homes.js";
 import { loadAgentTitleCache } from "../registry/title.js";
 import { loadAgentOwnershipCache } from "../sandbox/ownership.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
 import { PLUGIN_STATE_BASENAME } from "./plugin-state-file.js";
 import { describeRemovalFailures, removeAgentRecord, type RemovalReport, STORED_PLACES } from "./remove.js";
-import { harnessAgentHomes } from "../harnesses/agent-homes.js";
 import { pluginStateSectionsNaming, seedStoredRecord, storedRecordLeftovers } from "./stored-record.test-helpers.js";
 
 const IN_THE_ORCHESTRATION_STORE = [
