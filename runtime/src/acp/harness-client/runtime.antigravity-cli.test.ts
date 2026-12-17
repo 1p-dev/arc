@@ -200,8 +200,8 @@ describe("Antigravity CLI started on the computer by the path Arc found", () => 
     const agyLinux = linux.launches.filter((launch) => launch.command === "/home/sam/.local/bin/agy");
     expect(agyWin).toHaveLength(1);
     expect(agyLinux).toHaveLength(1);
-    expect(agyWin[0]?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("1");
-    expect(agyLinux[0]?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("1");
+    expect(agyWin[0]?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("true");
+    expect(agyLinux[0]?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("true");
   });
 
   it("looks again once when the path no longer starts, and starts it by the new path", async () => {
