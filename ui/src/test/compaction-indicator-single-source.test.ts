@@ -84,7 +84,8 @@ describe("a live compaction is the same card, and the chat is not working for it
 
   it("Stop reads Compacting, disabled, whether or not a turn runs with the compaction", () => {
     const composer = read("components/assistant-ui/thread/composer.tsx");
-    expect(composer).toContain("(isRunning || waitingForRemoteReply || isCompacting) && (");
+    // Compacting stands on its own in the condition: the disabled Stop shows for it even where the runtime can't cancel.
+    expect(composer).toContain("(((isRunning || waitingForRemoteReply) && canCancel) || isCompacting) && (");
   });
 
   it("a /compact left as the last message is no reply on its way: no Stop and no queue chip once it is over", () => {
