@@ -245,6 +245,8 @@ export function editHarnessPool(params: {
       ...(record?.poolId ? { poolId: record.poolId } : {}),
       ...(record?.routingProfile ? { routingProfile: record.routingProfile } : {}),
       ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
+      // 0 is a hold the operator set (off), not an absent one: kept as set.
+      ...(record?.quotaHoldPercent !== undefined ? { quotaHoldPercent: record.quotaHoldPercent } : {}),
     });
   }
   return { ok: true, changed, list: read(changed ? kept : record) };

@@ -261,6 +261,8 @@ export function resolveHarnessBoundPool(
           ...(record?.reporting ? { reporting: record.reporting } : {}),
           ...(record?.connectors ? { connectors: record.connectors } : {}),
           ...(record?.routingProfile ? { routingProfile: record.routingProfile } : {}),
+          ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
+          ...(record?.quotaHoldPercent !== undefined ? { quotaHoldPercent: record.quotaHoldPercent } : {}),
           poolId: DEFAULT_ACCOUNT_POOL_ID,
         });
       } catch (err) {
@@ -318,6 +320,8 @@ export function resolveHarnessBoundPool(
         ...(record?.reporting ? { reporting: record.reporting } : {}),
         ...(record?.connectors ? { connectors: record.connectors } : {}),
         ...(record?.routingProfile ? { routingProfile: record.routingProfile } : {}),
+        ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
+        ...(record?.quotaHoldPercent !== undefined ? { quotaHoldPercent: record.quotaHoldPercent } : {}),
         poolId: persisted.id,
       });
       log.info(

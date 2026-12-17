@@ -127,6 +127,20 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
     expect(listAccountPools().length).toBe(countBefore);
   });
 
+  it("keeps a set quota hold and default machine when it migrates a record, to Default or to a named pool", () => {
+    writeHarnessPoolRecord("claude", { accounts: [], quotaHoldPercent: 0, defaultMachineId: "node-pc" });
+    expect(resolveHarnessBoundPool({ harness: "claude", store }).migrated).toBe(true);
+    expect(readHarnessPoolRecord("claude")).toMatchObject({
+      poolId: "default",
+      quotaHoldPercent: 0,
+      defaultMachineId: "node-pc",
+    });
+
+    writeHarnessPoolRecord("codex", { accounts: [], out: ["anthropic:sub-1"], quotaHoldPercent: 7 });
+    expect(resolveHarnessBoundPool({ harness: "codex", store }).migrated).toBe(true);
+    expect(readHarnessPoolRecord("codex")?.quotaHoldPercent).toBe(7);
+  });
+
   it("persists poolId, routingProfile, and Mode 2 defaultMachineId via writeHarnessBinding", () => {
     writeHarnessBinding("codex", { poolId: "default", routingProfile: "codex-fast" });
     expect(readHarnessPoolRecord("codex")).toMatchObject({

@@ -203,6 +203,29 @@ describe("editing a harness's list", () => {
     });
   });
 
+  it("keeps a quota hold the operator set, 0 (off) included, across add, remove and order, and adds none unset", () => {
+    for (const quotaHoldPercent of [0, 12]) {
+      const w = world();
+      w.records.set("claude", {
+        accounts: [{ profileId: "anthropic:work" }, { profileId: "anthropic:home" }],
+        quotaHoldPercent,
+        defaultMachineId: "node-pc",
+      });
+
+      expect(w.edit({ action: "order", order: ["anthropic:home"] }).ok).toBe(true);
+      expect(w.records.get("claude")).toMatchObject({ quotaHoldPercent, defaultMachineId: "node-pc" });
+      expect(w.edit({ action: "remove", profileId: "anthropic:work" }).ok).toBe(true);
+      expect(w.records.get("claude")?.quotaHoldPercent).toBe(quotaHoldPercent);
+      expect(w.edit({ action: "add", profileId: "anthropic:work" }).ok).toBe(true);
+      expect(w.records.get("claude")?.quotaHoldPercent).toBe(quotaHoldPercent);
+    }
+
+    const unset = world();
+    unset.records.set("claude", { accounts: [{ profileId: "anthropic:work" }, { profileId: "anthropic:home" }] });
+    expect(unset.edit({ action: "order", order: ["anthropic:home"] }).ok).toBe(true);
+    expect(unset.records.get("claude")).not.toHaveProperty("quotaHoldPercent");
+  });
+
   it("throws and writes nothing when readStrict reports unavailable or malformed (Fable P1)", () => {
     const w = world();
     const writeSpy = vi.fn();
