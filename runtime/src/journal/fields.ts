@@ -50,7 +50,7 @@ export type JournalUrgency = (typeof JOURNAL_URGENCIES)[number];
 /**
  * What a `waiting` or `blocked` status entry waits on (`waitsOn`), so the
  * runtime can wake its writer when that thing produces its result or ends,
- * and can tell an open wait that names nothing (arc-arc,
+ * and can tell an open wait that names nothing (the plan repo,
  * open-work-surfaces plan; Frank, 1 Dec 2026: "the
  * stall recorder's report sat unread for hours"). `session`: a session key;
  * `task`: another session's journal task id; `run`: a run-notice endpoint id;

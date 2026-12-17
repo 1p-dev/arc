@@ -1220,7 +1220,7 @@ describe("a Codex session's account: pinned by its key alone (Frank, 24 Nov 00:2
 });
 
 /**
- * The live check's stand-in (23 Nov 2026, fold:div-arc-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`)
+ * The live check's stand-in (23 Nov 2026, fold:div-example-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`)
  * behind Arc's own strict endpoint, both on real HTTP listeners on 127.0.0.1: the stand-in is the upstream every
  * account's request reaches, and logs as the live check did, the credential only as a short sha256 tag and the ids it
  * carries. Arc's endpoint takes the seat key as Claude Code sends it, a bearer token. The requests replay the shapes

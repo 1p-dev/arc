@@ -41,7 +41,7 @@ const names = (files: Array<{ file: string }>) => files.map((file) => file.file)
 
 beforeEach(() => {
   root = tempDir("arc-records-walk-");
-  checkout = makeCheckout(path.join(root, "arc-arc"), { files: {} });
+  checkout = makeCheckout(path.join(root, "example-plan-repo"), { files: {} });
   write(path.join(checkout, DIVISION, "tasks", "T-38349ddb27c2-real.md"), TASK_OPEN);
   stateDir = tempDir("arc-records-state-");
   configFile = write(path.join(stateDir, "1p.json"), CONFIG_TEXT);
@@ -140,7 +140,7 @@ describe("finding the checkout never goes through a link", () => {
   it("does not take a checkout reached through a link", async () => {
     const outside = makeCheckout(path.join(stateDir, "elsewhere"));
     fs.rmSync(checkout, { recursive: true, force: true });
-    fs.symlinkSync(outside, path.join(root, "arc-arc"));
+    fs.symlinkSync(outside, path.join(root, "example-plan-repo"));
     expect(await withRoot(root, (folder) => findCheckout(folder, [ARC_ARC], root))).toBeNull();
   });
 

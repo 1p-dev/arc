@@ -1,4 +1,4 @@
-// The export half of the `import-export` toolset (plan arc-arc
+// The export half of the `import-export` toolset (plan repo
 // plans/agent-backup-move/05-export.md, decision D-1207):
 //
 //   backup_export          starts a whole-set backup for a move or a workspace folder,

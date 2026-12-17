@@ -382,7 +382,7 @@ describe("extractTouchedReposFromCommand", () => {
       "test -f ~/dev/git/1p/sample-repo/scripts/nas-cargo",
       "ls -la ~/dev/git/1p/sample-repo/scripts",
       "git -C ~/dev/git/1p/sample-repo status",
-      "cat ~/dev/git/1p/arc-arc/arc-abcdef012345/tasks/T-1213-r2-misses-pc-clone-root-paths.md",
+      "cat ~/dev/git/1p/example-arc/arc-abcdef012345/tasks/T-1213-r2-misses-pc-clone-root-paths.md",
       "cat /tmp/git/1p/sample-repo/scripts/nas-cargo",
     ]) {
       expect(extractTouchedReposFromCommand(metadataCmd)).toEqual([]);
@@ -407,19 +407,19 @@ describe("extractTouchedReposFromCommand", () => {
   });
 
   it("excludes *-arc record repos and private-repo (matching repo-check.md)", () => {
-    expect(isExcludedRecordRepo({ bare: "arc-arc" })).toBe(true);
+    expect(isExcludedRecordRepo({ bare: "example-arc" })).toBe(true);
     expect(isExcludedRecordRepo({ bare: "local-arc" })).toBe(true);
-    expect(isExcludedRecordRepo({ bare: "ops-arc" })).toBe(true);
+    expect(isExcludedRecordRepo({ bare: "example-ops-arc" })).toBe(true);
     expect(isExcludedRecordRepo({ bare: "private-repo" })).toBe(true);
     expect(isExcludedRecordRepo({ bare: "arc" })).toBe(false);
 
-    expect(extractTouchedReposFromCommand("cd /home/operator/repos/arc-arc && timeout 60 git pull")).toEqual([]);
+    expect(extractTouchedReposFromCommand("cd /home/operator/repos/example-arc && timeout 60 git pull")).toEqual([]);
     expect(
       extractTouchedReposFromCommand(
         'gh api "repos/example-org/records-arc/contents/arc-abcdef012345/tasks/T-1212.md"',
       ),
     ).toEqual([]);
-    expect(extractTouchedReposFromCommand("gh pr diff 10 -R example-org/ops-arc")).toEqual([]);
+    expect(extractTouchedReposFromCommand("gh pr diff 10 -R example-org/example-ops-arc")).toEqual([]);
     expect(extractTouchedReposFromCommand("git -C ~/repos/private-repo log -p -1")).toEqual([]);
     expect(extractTouchedReposFromCommand("cat ~/repos/local-arc/example-division-0a1b2c3d4e5f/tasks/T-1212.md")).toEqual([]);
   });

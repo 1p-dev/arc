@@ -1,5 +1,5 @@
 // Pulling a backup from another Arc by move code (typed or Vault ref) for an
-// agent (decision D-1207; plan arc-arc plans/agent-backup-move/06-pull-and-stage.md).
+// agent (decision D-1207; plan repo plans/agent-backup-move/06-pull-and-stage.md).
 //
 // Security invariants:
 // - The tool layer (`import-tools.ts`) enforces `ownerOnly: true` plus the

@@ -22,9 +22,9 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
       { owner: "example-org", repo: "arc-records" },
     ],
     ["https://gitlab.com/group/sub/repo.git", { owner: "group/sub", repo: "repo" }],
-    ["file:///srv/arc-arc", null],
-    ["/srv/arc-arc", null],
-    ["https://github.com/arc-arc", null],
+    ["file:///srv/example-plan-repo", null],
+    ["/srv/example-plan-repo", null],
+    ["https://github.com/example-plan-repo", null],
     ["not a url", null],
   ])("%s", (url, expected) => {
     expect(remoteOwnerRepo(url)).toEqual(expected);
@@ -38,7 +38,7 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
     ["a slash straight after the colon", scpOrigin("/example-org/arc-records.git"), null],
     ["an empty path", scpOrigin(""), null],
     ["an empty host", ["git", ":example-org/arc-records.git"].join("@"), null],
-    ["a space in the path", scpOrigin("1p dev/arc-arc.git"), null],
+    ["a space in the path", scpOrigin("1p dev/example-plan-repo.git"), null],
     [
       "a trailing slash",
       "https://github.com/example-org/arc-records.git/",
@@ -48,7 +48,7 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
     ["a port", "ssh://git@github.com:22/example-org/arc-records.git", { owner: "example-org", repo: "arc-records" }], // pii-ok -- a git remote URL in a fixture, not an address
     ["an upper-case host", "HTTPS://GITHUB.COM/example-org/arc-records", { owner: "example-org", repo: "arc-records" }],
     ["no user, so not scp", "github.com:example-org/arc-records", { owner: "example-org", repo: "arc-records" }],
-    ["a dot-dot owner", "https://github.com/../arc-arc", null],
+    ["a dot-dot owner", "https://github.com/../example-plan-repo", null],
     ["a dot repo", "https://github.com/1p-dev/.", null],
   ])("%s", (_what, url, expected) => {
     expect(remoteOwnerRepo(url)).toEqual(expected);

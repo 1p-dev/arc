@@ -3,7 +3,7 @@ import { HARNESS_IDS, HARNESSES } from "../../canon/harnesses/index.js";
 import { harnessConversationOf } from "./conversation.js";
 
 // What each harness's request names as its own conversation, read the way the live check of 23 Nov 2026 saw it
-// (fold:div-arc-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`): Claude Code 2.1.328 sends
+// (fold:div-example-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`): Claude Code 2.1.328 sends
 // `metadata.user_id` as a JSON string holding `session_id`, and the same id in `x-claude-code-session-id`. Codex sends a
 // stable `prompt_cache_key` and `session-id`, but its title calls start new ids, so it is pinned by its key alone
 // (Frank, 24 Nov 00:28). Every other harness is pinned by its key alone until its id is proven (Frank, 24 Nov 00:33).

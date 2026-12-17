@@ -5,7 +5,7 @@ import type { DeliverSessionInputParams } from "./session-input/types.js";
 import type { PendingReason } from "./session-pending-work.js";
 
 /**
- * A wait nothing will wake, told when a run ends (arc-arc
+ * A wait nothing will wake, told when a run ends (the plan repo
  * open-work-surfaces plan, S2). Overnight on 1 Dec
  * 2026 a coding harness wrote "waiting: standing by for mai's first aimed
  * report" and ended its turn; the report landed an hour later and nothing told

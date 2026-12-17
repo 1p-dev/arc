@@ -202,7 +202,7 @@ describe("findDirectPermissionFileWrite", () => {
       ["write to unrelated repo PROJECT-AGENTS.md", `echo hi > ${workDir}/PROJECT-AGENTS.md`],
       [
         "git log and git grep mentioning orchestration.db and usage.db (T-f4873d700b4d Case 2)",
-        "cd /home/user/repos/ops-arc; git log --oneline -6 origin/ops/nas-sweep-and-backup-prune | cat; git log --oneline -3 origin/ops/review-nas-sweep-and-backup-prune | cat; echo '--- writer search (ops-arc main + branch)'; git grep -n -E 'orchestration\\.db|usage\\.db' origin/ops/nas-sweep-and-backup-prune -- ops-abcdef012345 | grep -v 'reviews/' | cut -c1-240 | head -10; echo '--- 1p repo'; cd /home/user/repos/1p; git grep -n -E 'orchestration\\.db' origin/main -- scripts docs ':!*.test.ts' 2>/dev/null | cut -c1-200 | head -8; ls scripts/deploy/remote | head -30",
+        "cd /home/user/repos/example-ops-arc; git log --oneline -6 origin/ops/nas-sweep-and-backup-prune | cat; git log --oneline -3 origin/ops/review-nas-sweep-and-backup-prune | cat; echo '--- writer search (example-ops-arc main + branch)'; git grep -n -E 'orchestration\\.db|usage\\.db' origin/ops/nas-sweep-and-backup-prune -- ops-abcdef012345 | grep -v 'reviews/' | cut -c1-240 | head -10; echo '--- 1p repo'; cd /home/user/repos/1p; git grep -n -E 'orchestration\\.db' origin/main -- scripts docs ':!*.test.ts' 2>/dev/null | cut -c1-200 | head -8; ls scripts/deploy/remote | head -30",
       ],
     ])("%s", (_name, command) => {
       expect(check(command)).toBeNull();

@@ -10,7 +10,7 @@ import type { RecordsSources } from "./sources.js";
 
 /**
  * A record repo checked out in a workspace, as on a host: the Websites
- * workspace holds `arc/arc-repos/arc-arc`, a git checkout whose origin is
+ * workspace holds `arc/arc-repos/example-plan-repo`, a git checkout whose origin is
  * `example-org/arc-records`, with one division's tasks and decisions.
  */
 

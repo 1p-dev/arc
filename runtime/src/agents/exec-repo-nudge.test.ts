@@ -241,7 +241,7 @@ describe("createNativeExecRepoNudgeHook (R2 behaviour, cost, compaction, fail-op
       { command: "cd ~/repos/widget && git fetch" },
       { command: "cd ~/repos/widget && git status | head -n 20" },
       { command: "git status", workdir: "~/repos/widget" },
-      { command: "cd ~/repos/ops-arc && cat tasks/T-1.md" },
+      { command: "cd ~/repos/example-ops-arc && cat tasks/T-1.md" },
     ]) {
       await hook!.onToolExecuted({
         toolName: "exec",
