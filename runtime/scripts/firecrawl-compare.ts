@@ -103,8 +103,7 @@ async function run() {
         const firecrawl = await fetchFirecrawlContent({
           url,
           extractMode: "markdown",
-          apiKey,
-          baseUrl,
+          connection: { apiKey, baseUrl },
           onlyMainContent: true,
           maxAgeMs: 172_800_000,
           proxy: "auto",
