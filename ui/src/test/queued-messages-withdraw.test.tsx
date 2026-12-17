@@ -127,4 +127,38 @@ describe("the queue panel's Remove on delivering messages", () => {
     // The message still waiting in the queue keeps its ordinary Remove.
     expect(screen.getByTitle("Remove")).toBeEnabled();
   });
+
+  it("shows a message the moment it is sent, with nothing to act on until the server's row takes its place", () => {
+    // As useChatSync draws a send the server has not listed yet: state queued, not editable or removable.
+    const pending = message("sent-row", "after this, the kiln", {
+      state: "queued",
+      editable: false,
+      cancellable: false,
+      pending: true,
+    });
+    mocks.queuedMessages = [pending];
+    const { rerender } = render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("1 queued")).toBeInTheDocument();
+    const row = screen.getByText("after this, the kiln").closest("div.grid");
+    expect(row).not.toBeNull();
+    const [edit, remove] = screen.getAllByTitle("Sending…").filter((el) => el.tagName === "BUTTON");
+    expect(edit).toBeDisabled();
+    expect(remove).toBeDisabled();
+    fireEvent.click(remove!);
+    expect(mocks.removeQueuedMessage).not.toHaveBeenCalled();
+    expect(screen.getByTitle("No queued messages to clear")).toBeDisabled();
+    expect(screen.queryByText("Delivering…")).toBeNull();
+    expect(screen.queryByText("Waiting its turn")).toBeNull();
+
+    // The server lists it under the same id: the same row, now with its ordinary Remove.
+    mocks.queuedMessages = [
+      message("sent-row", "after this, the kiln", { state: "queued", editable: true, cancellable: true }),
+    ];
+    rerender(<QueuedMessagesPanel />);
+    expect(screen.getByText("after this, the kiln").closest("div.grid")).toBe(row);
+    expect(screen.queryAllByTitle("Sending…")).toHaveLength(0);
+    expect(screen.getByTitle("Remove")).toBeEnabled();
+    expect(screen.getByTitle("Edit")).toBeEnabled();
+  });
 });

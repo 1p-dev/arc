@@ -1055,3 +1055,268 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
     expect(result.current.queuedMessages).toHaveLength(1);
   });
 });
+
+// What the runtime sends for a message typed while the chat is busy, printed at main be19c86df9 by the runtime's own
+// queue store and delivery service (`createSessionInputQueueStore` + `enqueueComposerMessage`, the code
+// `chat.queue.enqueue` calls): the answer's item, and the same row in the `chat.queue` pushes that follow it while the
+// running reply takes the steer (`queued`, then `delivering`, then `steered`, about 2 ms apart). Only the ids and the
+// text are each test's own.
+const RUNTIME_QUEUED_ROW = {
+  deliveryId: "eadd97c8-2881-4041-bf42-7a2f489cefb5",
+  idempotencyKey: "4f7d2c1e-9a3b-4c8e-b2d1-6e5f4a3b2c1d",
+  kind: "message",
+  state: "queued",
+  text: "Also, move the Thursday glazing class to Studio A if it is free.",
+  displayText: "Also, move the Thursday glazing class to Studio A if it is free.",
+  cancellable: true,
+  editable: true,
+  agentRead: false,
+  createdAt: 1797518031853,
+  updatedAt: 1797518031853,
+} satisfies MockServerQueueItem;
+const RUNTIME_STEERED_ROW = {
+  ...RUNTIME_QUEUED_ROW,
+  state: "steered",
+  editable: false,
+  updatedAt: 1797518031855,
+} satisfies MockServerQueueItem;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("a message sent while the chat is busy shows in the queue at once", () => {
+  const SESSION = "agent:main:server-queue";
+  const TYPED = "Also, move the Thursday glazing class to Studio A if it is free.";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  function enqueueCalls(gw: ServerQueueMockGateway) {
+    return gw.requests.filter((r) => r.method === "chat.queue.enqueue");
+  }
+
+  /** The runtime's row for a send, with the send's own id and text. */
+  function runtimeRow(base: MockServerQueueItem, id: string, text: string, deliveryId = `del-${id}`): MockServerQueueItem {
+    return { ...base, deliveryId, idempotencyKey: id, text, displayText: text };
+  }
+
+  function snapshotOf(revision: number, items: MockServerQueueItem[]): MockQueueSnapshot {
+    return { sessionKey: SESSION, paused: false, pauseReason: null, revision, items };
+  }
+
+  async function busyChat(gw: ServerQueueMockGateway) {
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-busy";
+    const hook = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(hook.result.current.isRunning).toBe(true));
+    return hook;
+  }
+
+  it("draws the row before the server answers, and the server's row takes its place unchanged", async () => {
+    const gw = new ServerQueueMockGateway();
+    const answer = deferred<{ ok: boolean; payload?: unknown }>();
+    gw.handlers.set("chat.queue.enqueue", async () => answer.promise);
+    const { result } = await busyChat(gw);
+
+    let sent!: Promise<void>;
+    await act(async () => {
+      sent = result.current.sendMessage(TYPED, undefined, undefined, TYPED);
+    });
+
+    // Nothing has come back from the server, and the row is already there.
+    await waitFor(() => expect(enqueueCalls(gw)).toHaveLength(1));
+    const id = String(enqueueCalls(gw)[0]!.params.idempotencyKey);
+    expect(result.current.queuedMessages).toHaveLength(1);
+    const pendingRow = result.current.queuedMessages[0]!;
+    expect(pendingRow).toMatchObject({
+      kind: "message",
+      id,
+      pending: true,
+      state: "queued",
+      editable: false,
+      cancellable: false,
+    });
+    expect(result.current.messages.some((m) => JSON.stringify(m.content).includes(TYPED))).toBe(false);
+
+    // The runtime publishes its snapshot before it answers: the server's row takes the pending row's place.
+    const queued = runtimeRow(RUNTIME_QUEUED_ROW, id, TYPED);
+    await act(async () => {
+      gw.composerQueue = snapshotOf(1, [queued]);
+      gw.emit("chat.queue", gw.composerQueue);
+    });
+    expect(result.current.queuedMessages).toHaveLength(1);
+    const serverRow = result.current.queuedMessages[0]!;
+    expect(serverRow).toMatchObject({ kind: "message", id, state: "queued", editable: true, cancellable: true });
+    expect(serverRow).not.toHaveProperty("pending");
+    if (pendingRow.kind !== "message" || serverRow.kind !== "message") throw new Error("expected message rows");
+    // Drawn the same: the summary comes from the same text, and the label from the same state.
+    expect(serverRow.preview.content).toEqual(pendingRow.preview.content);
+    expect(serverRow.editText).toBe(pendingRow.editText);
+    expect(serverRow.status).toBe(pendingRow.status);
+
+    await act(async () => {
+      answer.resolve({ ok: true, payload: { ok: true, item: queued, queue: snapshotOf(1, [queued]) } });
+      await sent;
+    });
+    await act(async () => {
+      gw.composerQueue = snapshotOf(3, [runtimeRow(RUNTIME_STEERED_ROW, id, TYPED)]);
+      gw.emit("chat.queue", gw.composerQueue);
+    });
+    expect(result.current.queuedMessages.map((row) => [row.id, row.kind === "message" ? row.state : null])).toEqual([
+      [id, "steered"],
+    ]);
+    expect(enqueueCalls(gw)).toHaveLength(1);
+  });
+
+  it("takes the row away when the server refuses, and rejects so the composer gets the text back", async () => {
+    const gw = new ServerQueueMockGateway();
+    const answer = deferred<{ ok: boolean; payload?: unknown }>();
+    gw.handlers.set("chat.queue.enqueue", async () => answer.promise);
+    const { result } = await busyChat(gw);
+
+    let sent!: Promise<void>;
+    await act(async () => {
+      sent = result.current.sendMessage(TYPED, undefined, undefined, TYPED);
+      sent.catch(() => {});
+    });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+    expect(result.current.queuedMessages[0]).toMatchObject({ pending: true });
+
+    await act(async () => {
+      answer.reject(new GatewayRequestError("Not connected", "not_connected"));
+      await sent.catch(() => {});
+    });
+    await expect(sent).rejects.toBeInstanceOf(SendPreAcceptError);
+    expect(result.current.queuedMessages).toHaveLength(0);
+    expect(mocks.toastError).toHaveBeenCalledTimes(1);
+    expect(enqueueCalls(gw)).toHaveLength(1);
+  });
+
+  it("keeps two quick sends in the order they were typed, each sent once", async () => {
+    const gw = new ServerQueueMockGateway();
+    const firstStored = deferred<void>();
+    let stored: MockServerQueueItem[] = [];
+    let revision = 0;
+    // Like the gateway, each request runs on its own: the first takes longer to store than the second.
+    gw.handlers.set("chat.queue.enqueue", async (params) => {
+      const id = String(params.idempotencyKey);
+      if (enqueueCalls(gw).length === 1) await firstStored.promise;
+      const row = runtimeRow(RUNTIME_QUEUED_ROW, id, String(params.text));
+      stored = [...stored, row];
+      revision += 1;
+      gw.composerQueue = snapshotOf(revision, stored);
+      gw.emit("chat.queue", gw.composerQueue);
+      return { ok: true, payload: { ok: true, item: row, queue: gw.composerQueue } };
+    });
+    const { result } = await busyChat(gw);
+
+    const first = "First: book the kiln for Friday.";
+    const second = "Second: then tell the Tuesday class.";
+    let sentFirst!: Promise<void>;
+    let sentSecond!: Promise<void>;
+    await act(async () => {
+      sentFirst = result.current.sendMessage(first, undefined, undefined, first);
+    });
+    await waitFor(() => expect(enqueueCalls(gw)).toHaveLength(1));
+    await act(async () => {
+      sentSecond = result.current.sendMessage(second, undefined, undefined, second);
+    });
+
+    // Both show at once, in the order typed; the second waits for the first to be stored before it goes out.
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(2));
+    expect(result.current.queuedMessages.map((row) => row.kind === "message" && row.editText)).toEqual([first, second]);
+    expect(enqueueCalls(gw)).toHaveLength(1);
+
+    await act(async () => {
+      firstStored.resolve();
+      await sentFirst;
+      await sentSecond;
+    });
+
+    const ids = enqueueCalls(gw).map((call) => String(call.params.idempotencyKey));
+    expect(enqueueCalls(gw).map((call) => call.params.text)).toEqual([first, second]);
+    expect(new Set(ids).size).toBe(2);
+    expect(stored.map((row) => row.text)).toEqual([first, second]);
+    expect(result.current.queuedMessages.map((row) => [row.id, "pending" in row])).toEqual([
+      [ids[0], false],
+      [ids[1], false],
+    ]);
+  });
+
+  it("sends a message typed while an earlier one is still on its way to the queue behind it, not to the agent", async () => {
+    const gw = new ServerQueueMockGateway();
+    const firstStored = deferred<void>();
+    let stored: MockServerQueueItem[] = [];
+    gw.handlers.set("chat.queue.enqueue", async (params) => {
+      if (enqueueCalls(gw).length === 1) await firstStored.promise;
+      const row = runtimeRow(RUNTIME_QUEUED_ROW, String(params.idempotencyKey), String(params.text));
+      stored = [...stored, row];
+      gw.composerQueue = snapshotOf(stored.length, stored);
+      return { ok: true, payload: { ok: true, item: row, queue: gw.composerQueue } };
+    });
+    // An idle chat: a long recorded voice note still goes to the server queue (a durable reference send).
+    const { result } = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(result.current.initialHistoryReady).toBe(true));
+    expect(result.current.isRunning).toBe(false);
+
+    let sentVoice!: Promise<void>;
+    let sentTyped!: Promise<void>;
+    await act(async () => {
+      sentVoice = result.current.sendMessage("Voice note", undefined, [{
+        mimeType: "audio/webm",
+        origin: "voice-recorder",
+        workspaceId: "ws-main",
+        path: "attachments/2026/dec/17/note.webm",
+        fileName: "note.webm",
+        size: 50 * 1024 * 1024,
+      }], "Voice note");
+    });
+    await waitFor(() => expect(enqueueCalls(gw)).toHaveLength(1));
+    await act(async () => {
+      sentTyped = result.current.sendMessage("And the typed follow-up");
+    });
+
+    expect(gw.requests.some((r) => r.method === "agent" || r.method === "chat.send")).toBe(false);
+    await act(async () => {
+      firstStored.resolve();
+      await sentVoice;
+      await sentTyped;
+    });
+    expect(gw.requests.some((r) => r.method === "agent" || r.method === "chat.send")).toBe(false);
+    expect(stored.map((row) => row.text)).toEqual(["Voice note", "And the typed follow-up"]);
+  });
+
+  it("gives a typed stop no row: the runtime stops the reply and never lists it", async () => {
+    const gw = new ServerQueueMockGateway();
+    let answer = deferred<{ ok: boolean; payload?: unknown }>();
+    gw.handlers.set("chat.queue.enqueue", async () => answer.promise);
+    const { result } = await busyChat(gw);
+
+    for (const stop of ["stop", "/stop", "Please stop!"]) {
+      answer = deferred<{ ok: boolean; payload?: unknown }>();
+      let sent!: Promise<void>;
+      await act(async () => {
+        sent = result.current.sendMessage(stop, undefined, undefined, stop);
+      });
+      await waitFor(() => expect(enqueueCalls(gw).some((call) => call.params.text === stop)).toBe(true));
+      expect(result.current.queuedMessages).toHaveLength(0);
+      await act(async () => {
+        answer.resolve({
+          ok: true,
+          payload: { ok: true, stopped: true, aborted: true, runIds: ["run-busy"], queue: snapshotOf(0, []) },
+        });
+        await sent;
+      });
+    }
+    expect(result.current.queuedMessages).toHaveLength(0);
+  });
+});
