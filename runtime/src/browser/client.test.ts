@@ -306,4 +306,26 @@ describe("browser client", () => {
     const screenshot = calls.find((c) => c.url.endsWith("/screenshot"));
     expect(screenshot?.init?.method).toBe("POST");
   });
+
+  it("sends an upload's file input with the frame to find it in", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (typeof init?.body !== "string") {
+          throw new Error("expected a JSON string body");
+        }
+        bodies.push(JSON.parse(init.body));
+        return { ok: true, json: async () => ({ ok: true }) } as unknown as Response;
+      }),
+    );
+
+    await browserArmFileChooser("http://127.0.0.1:18791", {
+      paths: ["/tmp/a.txt"],
+      element: "#myfile",
+      frame: "#iframeResult",
+    });
+
+    expect(bodies).toEqual([expect.objectContaining({ element: "#myfile", frame: "#iframeResult" })]);
+  });
 });
