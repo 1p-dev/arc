@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UsageWindow } from "../../infra/provider-usage.types.js";
-import { DEFAULT_PLACEMENT_PROFILE, placeAccount, type PlacementCandidate } from "./placer.js";
+import { DEFAULT_PLACEMENT_PROFILE, isPastStopPoint, placeAccount, type PlacementCandidate } from "./placer.js";
 
 // The placer (account placement, part 4): one pure choice of the account a
 // session starts on. These pin its rules; the wiring is in
@@ -318,5 +318,148 @@ describe("an account with no usable reading never looks emptiest", () => {
       6,
     );
     expect(placed).toEqual(["a:d2", "a:d4", "a:d1", "a:d2", "a:d4", "a:d1"]);
+  });
+});
+
+// D-1217 (Frank, 17 Dec 2026): a Max names no stop of its
+// own, so the operator's stop applies (`auth.placement.stopPercentLeft`, 3% left by default), and room that resets
+// soon is used first.
+describe("the operator's stop", () => {
+  const OPERATOR_MAX = { weight: 1, windows: ["5h", "Week"] } as const;
+  const maxAt = (id: string, fiveHour: number, week = 0) =>
+    candidate(id, { profile: OPERATOR_MAX, windows: windows(fiveHour, week) });
+
+  it("by default lets a Max take sessions up to 97% used, and stops it at 97%", () => {
+    expect(placeAccount({ strategy: "spread", candidates: [maxAt("a:x", 97), maxAt("a:y", 96)] })).toEqual({
+      profileId: "a:y",
+      allPastStop: false,
+    });
+    // A weekly window at 95% no longer keeps the account out (it did at the old 90%).
+    expect(
+      placeAccount({ strategy: "spread", candidates: [maxAt("a:week-95", 0, 95), maxAt("a:other", 50)] }).profileId,
+    ).toBe("a:week-95");
+    expect(placeAccount({ strategy: "spread", candidates: [maxAt("a:x", 97), maxAt("a:y", 98)] })).toEqual({
+      profileId: "a:x",
+      allPastStop: true,
+    });
+  });
+
+  it("follows the operator's setting: 0 uses an account to its limit, 10 stops it at 90%", () => {
+    const accounts = [maxAt("a:full", 99), maxAt("a:fuller", 100)];
+    expect(placeAccount({ strategy: "spread", candidates: accounts, stopPercentLeft: 0 })).toEqual({
+      profileId: "a:full",
+      allPastStop: false,
+    });
+    expect(
+      placeAccount({ strategy: "spread", candidates: [maxAt("a:x", 91), maxAt("a:y", 95)], stopPercentLeft: 10 }),
+    ).toEqual({ profileId: "a:x", allPastStop: true });
+  });
+
+  it("takes the default for a setting out of bounds or not an integer", () => {
+    for (const stopPercentLeft of [-1, 51, 2.5, Number.NaN]) {
+      // At the default 3% left, 96% is open and 98% is not.
+      expect(
+        placeAccount({ strategy: "spread", candidates: [maxAt("a:x", 98), maxAt("a:y", 96)], stopPercentLeft }),
+      ).toEqual({ profileId: "a:y", allPastStop: false });
+    }
+  });
+
+  it("keeps a provider's own earlier stop whatever the setting: a Pro still stops at 75%", () => {
+    const pro = candidate("a:pro", { profile: { ...PRO, weight: 1 }, windows: windows(80) });
+    const max = maxAt("a:max", 85);
+    expect(placeAccount({ strategy: "spread", candidates: [pro, max], stopPercentLeft: 0 }).profileId).toBe("a:max");
+  });
+});
+
+describe("room about to reset is used first", () => {
+  const NOW = Date.UTC(2026, 11, 17, 11, 0, 0);
+  const HOUR = 60 * 60 * 1000;
+  const OPERATOR_MAX = { weight: 1, windows: ["5h", "Week"] } as const;
+  function account(
+    id: string,
+    use: { fiveHour: number; week: number; weekResetsIn: number },
+    over: Partial<PlacementCandidate> = {},
+  ): PlacementCandidate {
+    return candidate(id, {
+      profile: OPERATOR_MAX,
+      windows: [
+        { label: "5h", usedPercent: use.fiveHour, resetAt: NOW + 2 * HOUR, accountWide: true },
+        { label: "Week", usedPercent: use.week, resetAt: NOW + use.weekResetsIn, accountWide: true },
+      ],
+      ...over,
+    });
+  }
+
+  it("sends the new session to D3 (91% of its week, resetting in 17 h), not D1 (60%, resetting in 4 days)", () => {
+    const d1 = account("a:d1", { fiveHour: 10, week: 60, weekResetsIn: 4 * 24 * HOUR });
+    const d3 = account("a:d3", { fiveHour: 40, week: 91, weekResetsIn: 17 * HOUR });
+    expect(placeAccount({ strategy: "spread", candidates: [d1, d3], now: NOW })).toEqual({
+      profileId: "a:d3",
+      allPastStop: false,
+    });
+  });
+
+  it("counts a week only within a day of its reset: at 25 h the most room wins again", () => {
+    const d1 = account("a:d1", { fiveHour: 10, week: 60, weekResetsIn: 4 * 24 * HOUR });
+    const d3 = account("a:d3", { fiveHour: 40, week: 91, weekResetsIn: 25 * HOUR });
+    expect(placeAccount({ strategy: "spread", candidates: [d1, d3], now: NOW }).profileId).toBe("a:d1");
+  });
+
+  it("never counts the primary window's reset, which comes within hours on every account", () => {
+    // Both 5h windows reset in 2 h (the fixture); neither week does soon, so the most room wins.
+    const a = account("a:a", { fiveHour: 50, week: 10, weekResetsIn: 5 * 24 * HOUR });
+    const b = account("a:b", { fiveHour: 20, week: 10, weekResetsIn: 5 * 24 * HOUR });
+    expect(placeAccount({ strategy: "spread", candidates: [a, b], now: NOW }).profileId).toBe("a:b");
+  });
+
+  it("skips an account about to reset once it is past the stop", () => {
+    const d1 = account("a:d1", { fiveHour: 10, week: 60, weekResetsIn: 4 * 24 * HOUR });
+    const d3 = account("a:d3", { fiveHour: 10, week: 98, weekResetsIn: 17 * HOUR });
+    expect(placeAccount({ strategy: "spread", candidates: [d1, d3], now: NOW }).profileId).toBe("a:d1");
+  });
+
+  it("spreads among accounts that reset soon by their room and recent placements", () => {
+    const d1 = account("a:d1", { fiveHour: 0, week: 10, weekResetsIn: 4 * 24 * HOUR });
+    const d2 = account("a:d2", { fiveHour: 30, week: 80, weekResetsIn: 10 * HOUR });
+    const d3 = account("a:d3", { fiveHour: 20, week: 91, weekResetsIn: 17 * HOUR });
+    expect(placeAccount({ strategy: "spread", candidates: [d1, d2, d3], now: NOW }).profileId).toBe("a:d3");
+    const d3Busy = { ...d3, recentPlacements: 3 };
+    expect(placeAccount({ strategy: "spread", candidates: [d1, d2, d3Busy], now: NOW }).profileId).toBe("a:d2");
+  });
+
+  it("never lets a stale or unread account jump ahead on its reset (Otto's ruling on #198)", () => {
+    const d1 = account("a:d1", { fiveHour: 10, week: 60, weekResetsIn: 4 * 24 * HOUR });
+    const stale = account("a:stale", { fiveHour: 0, week: 50, weekResetsIn: 17 * HOUR }, { fresh: false });
+    expect(placeAccount({ strategy: "spread", candidates: [d1, stale], now: NOW }).profileId).toBe("a:d1");
+  });
+
+  it("never lets a plan its provider stops early (a Pro) jump ahead on its reset", () => {
+    const d1 = account("a:d1", { fiveHour: 10, week: 60, weekResetsIn: 4 * 24 * HOUR });
+    const pro = account(
+      "a:pro",
+      { fiveHour: 20, week: 50, weekResetsIn: 17 * HOUR },
+      { profile: { ...PRO, weight: 1 } },
+    );
+    expect(placeAccount({ strategy: "spread", candidates: [d1, pro], now: NOW }).profileId).toBe("a:d1");
+  });
+
+  it("leaves fill alone: the first in order takes the session", () => {
+    const d1 = account("a:d1", { fiveHour: 10, week: 60, weekResetsIn: 4 * 24 * HOUR });
+    const d3 = account("a:d3", { fiveHour: 40, week: 91, weekResetsIn: 17 * HOUR });
+    expect(placeAccount({ strategy: "fill", candidates: [d1, d3], now: NOW }).profileId).toBe("a:d1");
+  });
+});
+
+describe("isPastStopPoint (part 6's quiet-session move) follows the operator's stop", () => {
+  const OPERATOR_MAX = { weight: 1, windows: ["5h", "Week"] } as const;
+  it("is not past it at 95% by default, and is at 97%; at a 10% setting 91% is past it", () => {
+    expect(isPastStopPoint(candidate("a:x", { profile: OPERATOR_MAX, windows: windows(95) }))).toBe(false);
+    expect(isPastStopPoint(candidate("a:x", { profile: OPERATOR_MAX, windows: windows(0, 97) }))).toBe(true);
+    expect(isPastStopPoint(candidate("a:x", { profile: OPERATOR_MAX, windows: windows(91) }), 10)).toBe(true);
+    expect(isPastStopPoint(candidate("a:x", { profile: OPERATOR_MAX, windows: windows(99) }), 0)).toBe(false);
+  });
+
+  it("keeps a Pro's 75% stop", () => {
+    expect(isPastStopPoint(candidate("a:pro", { profile: PRO, windows: windows(80) }), 0)).toBe(true);
   });
 });

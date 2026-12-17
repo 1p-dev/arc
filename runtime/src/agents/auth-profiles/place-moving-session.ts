@@ -11,6 +11,7 @@ import {
   candidateOf,
   liveDeps,
   placeAmong,
+  placementStopPercentLeft,
   resolvePlacementStrategy,
   type SessionPlacementDeps,
   settleSessionAccount,
@@ -77,7 +78,10 @@ export function moveColdSessionAccount(params: {
   }
   const deps = params.deps ?? liveDeps(cfg);
   const strategy = resolvePlacementStrategy(cfg, params.poolId ? { poolId: params.poolId } : undefined);
-  if (strategy !== "fill" && !isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }))) {
+  if (
+    strategy !== "fill" &&
+    !isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }), placementStopPercentLeft(cfg))
+  ) {
     return undefined;
   }
   const order = resolveAuthProfileOrder({

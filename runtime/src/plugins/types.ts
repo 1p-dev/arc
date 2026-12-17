@@ -597,12 +597,13 @@ export type ProviderPlacementProfileContext = {
 /**
  * What one of the provider's plans is worth to the placer (`agents/auth-profiles/placer.ts`), which knows nothing about
  * any provider in particular: its capacity relative to the provider's largest plan (`weight`, that one is 1), the
- * percent of a counted window at which the account takes no new session (`stopNewAt`), and the usage window labels
- * that count, the primary first (`windows`, as the provider's usage snapshot labels them).
+ * percent of a counted window at which the account takes no new session (`stopNewAt`; leave it out for the operator's
+ * stop, `auth.placement.stopPercentLeft`, and name one only for a plan that must stop earlier), and the usage window
+ * labels that count, the primary first (`windows`, as the provider's usage snapshot labels them).
  */
 export type ProviderPlacementProfile = {
   weight: number;
-  stopNewAt: number;
+  stopNewAt?: number;
   windows: readonly string[];
 };
 

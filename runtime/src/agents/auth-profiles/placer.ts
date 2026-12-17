@@ -11,7 +11,10 @@
  *
  * - `spread` (the default) takes the account with the most room left in its
  *   primary window, weighted by its plan; an account past its stop point takes
- *   no new session while another has room.
+ *   no new session while another has room. Room about to reset is used first:
+ *   an open account whose later counted window (a week) resets within
+ *   `RESET_SOON_MS` is placed before any account whose does not, since that
+ *   room is lost at the reset if no session uses it (D-1217).
  * - `fill` takes the first account in the operator's order, as before.
  * - `reserve` is spread over every account but one, which only sessions that
  *   may use it take while the others have room. Off unless configured.
@@ -19,6 +22,7 @@
  * The operator's order breaks every tie.
  */
 
+import { placementStopUsedPercent } from "../../canon/placement-stop.js";
 import type { UsageWindow } from "../../infra/provider-usage.types.js";
 
 export const PLACEMENT_STRATEGIES = ["spread", "fill", "reserve"] as const;
@@ -29,14 +33,17 @@ export const DEFAULT_PLACEMENT_STRATEGY: PlacementStrategy = "spread";
 export type PlacementProfile = {
   /** Relative capacity: the provider's largest plan is 1. */
   weight: number;
-  /** Percent of a counted window at which the account takes no new session. */
-  stopNewAt: number;
+  /**
+   * Percent of a counted window at which the account takes no new session. Undefined: the operator's stop
+   * (`auth.placement.stopPercentLeft`, 3% left by default). A provider names one only for a plan that must stop earlier.
+   */
+  stopNewAt?: number;
   /** The usage window labels that count, the primary first. Empty: the snapshot's first account-wide window only. */
   windows: readonly string[];
 };
 
 /** A provider with no `placementProfile`, or an account it gives none for. */
-export const DEFAULT_PLACEMENT_PROFILE: PlacementProfile = { weight: 1, stopNewAt: 90, windows: [] };
+export const DEFAULT_PLACEMENT_PROFILE: PlacementProfile = { weight: 1, windows: [] };
 
 /**
  * Percent of a weight-1 account's primary window one recent placement is
@@ -44,6 +51,13 @@ export const DEFAULT_PLACEMENT_PROFILE: PlacementProfile = { weight: 1, stopNewA
  * starts would all pick the same emptiest account.
  */
 export const RECENT_PLACEMENT_PERCENT = 5;
+
+/**
+ * How near its reset an account's later counted window (the week, not the primary 5-hour one, which always resets
+ * within hours) must be for its room to count as about to expire: a day. An open account with such a window is placed
+ * before every account without one, whatever their room; spread decides within each group.
+ */
+export const RESET_SOON_MS = 24 * 60 * 60 * 1000;
 
 export type PlacementCandidate = {
   profileId: string;
@@ -62,6 +76,10 @@ export type PlaceAccountParams = {
   candidates: readonly PlacementCandidate[];
   /** Reserve only: the kept account, and whether this session may take it. */
   reserve?: { profileId: string; mayUse: boolean };
+  /** The operator's stop (`auth.placement.stopPercentLeft`): percent left at which an account takes no new session. */
+  stopPercentLeft?: number;
+  /** For the reset-soon rule; default now. */
+  now?: number;
 };
 
 export type Placement = {
@@ -137,8 +155,32 @@ function weigh(candidates: readonly PlacementCandidate[]): Weighed[] {
   });
 }
 
-function isPastStop(weighed: Weighed): boolean {
-  return weighed.windows.some((w) => w.usedPercent >= weighed.candidate.profile.stopNewAt);
+/** The operator's stop and the clock, as one placement reads them. */
+type Rules = { stopUsedPercent: number; now: number };
+
+function rulesOf(params: { stopPercentLeft?: number; now?: number }): Rules {
+  return { stopUsedPercent: placementStopUsedPercent(params.stopPercentLeft), now: params.now ?? Date.now() };
+}
+
+function isPastStop(weighed: Weighed, rules: Rules): boolean {
+  const stopAt = weighed.candidate.profile.stopNewAt ?? rules.stopUsedPercent;
+  return weighed.windows.some((w) => w.usedPercent >= stopAt);
+}
+
+/**
+ * Its room is about to expire: a later counted window (not the primary) of a current reading resets within
+ * `RESET_SOON_MS`. Only a fresh reading counts, so an unread or stale account never jumps ahead (Otto's ruling on #198).
+ * A plan its provider stops early (a Claude Pro at 75%) is held back on purpose and never jumps ahead either: it takes
+ * sessions only by its weighted room, as before.
+ */
+function resetsSoon(weighed: Weighed, rules: Rules): boolean {
+  return (
+    weighed.known &&
+    weighed.candidate.profile.stopNewAt === undefined &&
+    weighed.windows
+      .slice(1)
+      .some((w) => typeof w.resetAt === "number" && w.resetAt > rules.now && w.resetAt - rules.now <= RESET_SOON_MS)
+  );
 }
 
 /** True when a candidate has a fresh counted window reading at or past 100% (real limit reached). */
@@ -161,17 +203,19 @@ function mostRoom(weighed: readonly Weighed[]): string | undefined {
     ?.candidate.profileId;
 }
 
-function spread(candidates: readonly PlacementCandidate[]): Placement {
+function spread(candidates: readonly PlacementCandidate[], rules: Rules): Placement {
   const weighed = weigh(candidates);
-  const open = weighed.filter((w) => !isPastStop(w));
+  const open = weighed.filter((w) => !isPastStop(w, rules));
   if (open.length > 0) {
-    return { profileId: mostRoom(open), allPastStop: false };
+    const expiring = open.filter((w) => resetsSoon(w, rules));
+    return { profileId: mostRoom(expiring.length > 0 ? expiring : open), allPastStop: false };
   }
   return { profileId: mostRoom(weighed), allPastStop: weighed.length > 0 };
 }
 
 export function placeAccount(params: PlaceAccountParams): Placement {
   const { strategy, candidates } = params;
+  const rules = rulesOf(params);
   if (candidates.length === 0) {
     return { profileId: undefined, allPastStop: false };
   }
@@ -186,19 +230,21 @@ export function placeAccount(params: PlaceAccountParams): Placement {
   if (reserve && !reserve.mayUse) {
     const others = candidates.filter((c) => c.profileId !== reserve.profileId);
     // Weighed among all candidates, so the fullest fresh reading is the same one the reserved account counts in.
-    const othersOpen = weigh(candidates).some((w) => w.candidate.profileId !== reserve.profileId && !isPastStop(w));
+    const othersOpen = weigh(candidates).some(
+      (w) => w.candidate.profileId !== reserve.profileId && !isPastStop(w, rules),
+    );
     if (othersOpen) {
-      return spread(others);
+      return spread(others, rules);
     }
   }
-  return spread(candidates);
+  return spread(candidates, rules);
 }
 
 /**
  * Whether the account is past its stop point on a reading of its own (part 6: a quiet session on it may then move for
  * free). An account with no current reading is never taken as past it here: a move is made only on what was read.
  */
-export function isPastStopPoint(candidate: PlacementCandidate): boolean {
+export function isPastStopPoint(candidate: PlacementCandidate, stopPercentLeft?: number): boolean {
   const [weighed] = weigh([candidate]);
-  return weighed !== undefined && weighed.known && isPastStop(weighed);
+  return weighed !== undefined && weighed.known && isPastStop(weighed, rulesOf({ stopPercentLeft }));
 }

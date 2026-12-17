@@ -11,6 +11,7 @@
  * written back at the turn's end (`run/session-last-turn-store.ts`).
  */
 
+import { normalizePlacementStopPercentLeft } from "../../canon/placement-stop.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
@@ -71,6 +72,11 @@ export function liveDeps(cfg?: PlayerOneConfig): SessionPlacementDeps {
     recent: sessionPlacements,
     requestRead: (provider) => requestUsageRead(provider, cfg),
   };
+}
+
+/** The operator's stop (`auth.placement.stopPercentLeft`); undefined (the default) when unset or out of bounds. */
+export function placementStopPercentLeft(cfg?: PlayerOneConfig): number | undefined {
+  return normalizePlacementStopPercentLeft(cfg?.auth?.placement?.stopPercentLeft);
 }
 
 /**
@@ -198,6 +204,8 @@ export function placeAmong(params: {
     }),
     candidates,
     ...(reserved ? { reserve: { profileId: reserved, mayUse: params.mayUseReserved === true } } : {}),
+    stopPercentLeft: placementStopPercentLeft(cfg),
+    now,
   });
   if (placement.profileId && params.record !== false) {
     deps.recent.record(placement.profileId, now);
