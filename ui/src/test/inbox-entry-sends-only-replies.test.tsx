@@ -113,6 +113,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), succe
 import { AgentRuntimeProvider, useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { ENTRY_SEND_REFUSED, type InboxEntryRuntimeSource } from "@/components/assistant-ui/InboxEntryRuntime";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
+import type { RawChatMessage } from "@/lib/message-converter";
 import { toast } from "sonner";
 
 type Handles = {
@@ -469,5 +470,110 @@ describe("moving from one entry to another never carries a send across", () => {
     });
     await waitFor(() => expect(replies()).toHaveLength(1));
     expect(replies()[0].params.requestId).toBe(ENTRY_ID);
+  });
+});
+
+/**
+ * A sent reply stays on screen until the entry's own thread carries it (17 Dec): the thread holds a reply only once its
+ * queued turn is written, so a re-read before then must not take the row away, and the row the thread then brings
+ * replaces it with no gap and no second copy.
+ */
+describe("a sent reply stays until the entry's thread carries it", () => {
+  /** One view whose entry source (its thread's rows) the test re-reads, as a live arc.changed re-read does. */
+  function mountReadable(rows: RawChatMessage[] = []) {
+    const front = { current: null as Handles | null };
+    let current = entry({ messages: rows });
+    const view = () => (
+      <AgentRuntimeProvider agentName="planner" inboxEntry={current}>
+        <Probe into={front} />
+      </AgentRuntimeProvider>
+    );
+    const r = render(view());
+    // Every read hands a new array, as useInboxEntry does, whether or not anything changed.
+    const reread = (next: RawChatMessage[]) => {
+      current = { ...current, messages: [...next] };
+      r.rerender(view());
+    };
+    return { front, reread };
+  }
+  const agentRow = (id: string, text: string): RawChatMessage => ({ role: "assistant", content: text, messageId: `inbox-thread:${id}` });
+  const operatorRow = (id: string, text: string): RawChatMessage => ({ role: "user", content: text, messageId: `inbox-thread:${id}` });
+  const count = (handles: Handles, text: string) => threadTexts(handles).filter((t) => t === text).length;
+
+  it("keeps a sent reply through re-reads that do not carry it yet, then swaps in the thread's row with no second copy", async () => {
+    const base = [agentRow("a1", "Merge or hold?")];
+    const { front, reread } = mountReadable(base);
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await typeAndSend(front.current as Handles, "Hold it for now.");
+    await waitFor(() => expect(replies()).toHaveLength(1));
+    const sentId = String((await gateway.request.mock.results.at(-1)?.value)?.payload?.userMessageId);
+    expect(count(front.current as Handles, "Hold it for now.")).toBe(1);
+
+    // The agent is busy: three reads come back without the reply's turn, one with a new agent row.
+    await act(async () => reread(base));
+    await act(async () => reread(base));
+    await act(async () => reread([...base, agentRow("a2", "Still checking.")]));
+    expect(count(front.current as Handles, "Hold it for now.")).toBe(1);
+
+    // The turn is written: the thread's own row replaces the shown one.
+    await act(async () => reread([...base, agentRow("a2", "Still checking."), operatorRow(sentId, "Hold it for now.")]));
+    expect(count(front.current as Handles, "Hold it for now.")).toBe(1);
+    await act(async () => reread([...base, agentRow("a2", "Still checking."), operatorRow(sentId, "Hold it for now.")]));
+    expect(count(front.current as Handles, "Hold it for now.")).toBe(1);
+  });
+
+  it("shows a reply from the moment it is sent, before the server answers", async () => {
+    const release = holdNextReply((params) => ({
+      ok: true,
+      payload: { ok: true, requestId: params.requestId, runId: "run-1", userMessageId: "m-1", sessionKey: "s", replyTurnAt: "t", request: { id: params.requestId } },
+    }));
+    const { front } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      (front.current as Handles).aui.composer().setText("Where is it?");
+      void (front.current as Handles).aui.composer().send();
+    });
+    await waitFor(() => expect(count(front.current as Handles, "Where is it?")).toBe(1));
+    await act(async () => release());
+    expect(count(front.current as Handles, "Where is it?")).toBe(1);
+  });
+
+  it("takes a refused reply's row back and puts the words back in the box", async () => {
+    gateway.request.mockImplementationOnce(async (method: string, params: Record<string, unknown>) => {
+      state.calls.push({ method, params });
+      return { ok: false, error: { code: "not_pending", message: "This entry is no longer waiting." } } as never;
+    });
+    const { front } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await typeAndSend(front.current as Handles, "Too late?");
+    await waitFor(() => expect((front.current as Handles).aui.composer().getState().text).toBe("Too late?"));
+    expect(count(front.current as Handles, "Too late?")).toBe(0);
+  });
+
+  it("keeps two quick replies, in order, until each is carried", async () => {
+    const { front, reread } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await typeAndSend(front.current as Handles, "First.");
+    await waitFor(() => expect(replies()).toHaveLength(1));
+    await typeAndSend(front.current as Handles, "Second.");
+    await waitFor(() => expect(replies()).toHaveLength(2));
+    await act(async () => reread([]));
+    expect(threadTexts(front.current as Handles)).toEqual(["First.", "Second."]);
+    const firstId = String(replies()[0] && (await gateway.request.mock.results[0]?.value)?.payload?.userMessageId);
+    await act(async () => reread([operatorRow(firstId, "First.")]));
+    expect(threadTexts(front.current as Handles)).toEqual(["First.", "Second."]);
+  });
+
+  it("drops a reply the server gave no id for at the next read, since only a read can show it", async () => {
+    gateway.request.mockImplementationOnce(async (method: string, params: Record<string, unknown>) => {
+      state.calls.push({ method, params });
+      return { ok: true, payload: { ok: true, requestId: params.requestId, runId: "r", sessionKey: "s", replyTurnAt: "t", request: { id: params.requestId } } } as never;
+    });
+    const { front, reread } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await typeAndSend(front.current as Handles, "No id.");
+    await waitFor(() => expect(count(front.current as Handles, "No id.")).toBe(1));
+    await act(async () => reread([]));
+    expect(count(front.current as Handles, "No id.")).toBe(0);
   });
 });

@@ -103,7 +103,18 @@ export function InboxView({
   const listScroller = () => (form === "phone" ? null : listScrollRef.current) ?? scrollerOf(boxRef.current);
   const holding = busy && (held.needsYou.length > 0 || held.updates.length > 0);
   if (!holding && held !== live) setHeld(live);
-  const shown = holding ? held : live;
+  // While held, nothing new comes in and nothing moves; but an entry settled or closed elsewhere leaves at once (Frank,
+  // 17 Dec 2026), and a row that stays shows its latest words.
+  const shown = useMemo(() => {
+    if (!holding) return live;
+    const latest = new Map([...live.needsYou, ...live.updates].map((item) => [item.id, item]));
+    const keep = (items: readonly InboxListItem[]) =>
+      items.flatMap((item) => {
+        const now = latest.get(item.id);
+        return now ? [now] : [];
+      });
+    return { needsYou: keep(held.needsYou), updates: keep(held.updates) };
+  }, [held, holding, live]);
   const newCount = useMemo(() => {
     if (!holding) return 0;
     const seen = new Set([...held.needsYou, ...held.updates].map((i) => i.id));

@@ -545,7 +545,7 @@
         title: title,
         detail: detailParts.join(" · "),
         kind: kind,
-        open: linkedNeed ? { kind: "needs" } : filed ? { kind: "task", key: filed.key } : { kind: "chat", sessionKey: transition.sessionKey },
+        open: linkedNeed ? { kind: "needs", id: linkedNeed.id } : filed ? { kind: "task", key: filed.key } : { kind: "chat", sessionKey: transition.sessionKey },
       });
     });
 
@@ -565,7 +565,7 @@
         title: questionTitle(item.question),
         detail: "Waiting on you",
         kind: "normal",
-        open: { kind: "needs" },
+        open: { kind: "needs", id: item.id },
       });
     });
 

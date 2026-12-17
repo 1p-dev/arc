@@ -5,7 +5,7 @@ import type { ShareRequestView } from "@/components/sharing/share-types";
 import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import type { HistoryRow, WaitingRow } from "@/lib/inbox/inbox-model";
-import type { InboxAvatar, InboxItem } from "./InboxParts";
+import type { InboxAvatar, InboxItem, InboxStateMark } from "./InboxParts";
 
 /**
  * Everything the Inbox lists, as one row shape (`InboxItem`), so every kind is the same flat row, mixed by time (the
@@ -66,27 +66,71 @@ export function updateWord(raw: unknown): string {
   return kind === "notice" ? "Notice" : "Update";
 }
 
+/**
+ * An ask's one state word, from where its conversation stands (the entry's `state`, from `updatedMark` and
+ * `conversationState`): it waits on the operator's answer, he replied and the agent is on it (or hasn't answered in
+ * ten minutes), the agent replied, or the agent changed the ask. A Vault request or an action prompt waits the same way.
+ */
+export const ASK_STATE: Readonly<Record<Exclude<WaitingRow["state"], "info">, { word: string; mark?: InboxStateMark }>> = Object.freeze({
+  waiting: { word: "Needs your answer", mark: "ask" },
+  answering: { word: "You replied · working", mark: "working" },
+  no_reply: { word: "You replied · no reply yet" },
+  replied: { word: "New reply", mark: "new" },
+  updated: { word: "Updated" },
+});
+
+const DAY_MS = 86_400_000;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function twoDigits(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+/**
+ * When a moment falls, for a row, in the viewer's own 24-hour clock: "10:46" today, "tomorrow 01:32" or
+ * "yesterday 21:56", "Mon 09:31" within the week either side, else "18 Dec". It counts calendar days, never 24-hour
+ * spans, so a time after midnight never reads like one earlier today. Live arc's `deadlineLabel` (a bare clock for
+ * anything within 18 hours) stays as it is: the inbox model is held to the script's results.
+ */
+export function whenLabel(atMs: number, now: number): string {
+  const at = new Date(atMs);
+  const today = new Date(now);
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  // Rounded, so a day that daylight saving makes 23 or 25 hours long still counts as one.
+  const days = Math.round((startOf(at) - startOf(today)) / DAY_MS);
+  const clock = `${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
+  if (days === 0) return clock;
+  if (days === 1) return `tomorrow ${clock}`;
+  if (days === -1) return `yesterday ${clock}`;
+  if (Math.abs(days) < 7) return `${WEEKDAYS[at.getDay()]} ${clock}`;
+  return `${at.getDate()} ${MONTHS[at.getMonth()]}`;
+}
+
+/** An ask's word, with the time of the agent's change on "Updated" (the entry's `updatedAt`). */
+function askStateOf(row: WaitingRow, now: number): { word: string; mark?: InboxStateMark } {
+  const state = ASK_STATE[row.state as keyof typeof ASK_STATE] ?? ASK_STATE.waiting;
+  if (row.state === "updated" && row.updatedMs !== null) return { ...state, word: `Updated ${whenLabel(row.updatedMs, now)}` };
+  return state;
+}
+
 export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf): InboxListItem {
   const vault = vaultRequestIdOf(row.raw) !== null;
-  const atMs = row.timeMs ?? row.updatedMs ?? row.createdMs ?? now;
-  const needsYou = entryNeedsYou(row);
-  // An ask's one state word (Replied, Updated, Answering, No reply yet) when it has one, else its kind; an update says
-  // what happened.
-  const word = !needsYou
-    ? updateWord(row.raw)
-    : row.state && row.state !== "waiting" && row.state !== "info"
-      ? row.stateLabel
-      : vault
-        ? "Vault"
-        : "Question";
+  // How long ago it was asked or last updated: never its deadline, which is in the future while the entry waits.
+  const atMs = row.updatedMs ?? row.createdMs ?? now;
+  // An ask says where it stands; an update (a notice, information, an entry settled but unread) says what happened.
+  const state = entryNeedsYou(row) ? askStateOf(row, now) : { word: updateWord(row.raw) };
   const avatar = avatarOf?.(row.agent.agentId);
   return {
     id: `entry:${row.id}`,
     kind: vault ? "vault" : "question",
-    kindWord: word,
+    kindWord: state.word,
+    ...(state.mark ? { stateMark: state.mark } : {}),
     from: avatar?.name || row.agent.name || "Agent",
     ...(avatar ? { avatar } : {}),
     project: row.project,
+    ...(row.tag ? { tag: row.tag } : {}),
+    ...(row.deadlineMs !== null ? { due: `Due ${whenLabel(row.deadlineMs, now)}` } : {}),
     title: row.subject,
     preview: row.tagline,
     ago: minutesAgo(atMs, now),
@@ -106,6 +150,7 @@ export function itemFromHistory(row: HistoryRow, now: number, avatarOf?: AvatarO
     kindWord: row.outcomeLabel,
     from: avatar?.name || row.agent.name || "Agent",
     project: row.project,
+    ...(row.tag ? { tag: row.tag } : {}),
     title: row.subject,
     preview: row.outcomeSummary,
     ago: minutesAgo(atMs, now),

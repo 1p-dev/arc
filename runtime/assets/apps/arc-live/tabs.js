@@ -17,9 +17,6 @@
 
   /** What a tab's number counts, in words, for its hover and its name read aloud. */
   var COUNTED = {
-    inbox: function (n) {
-      return n + " unread";
-    },
     tasks: function (n) {
       return n + " under way: running, waiting or blocked";
     },
@@ -27,7 +24,6 @@
 
   /** Every tab, in order. `count` names a number the page keeps on it; `arcOnly` hides when the scope has no arc. */
   var TABS = [
-    { id: "inbox", name: "Inbox", count: "inbox" },
     { id: "now", name: "Now" },
     { id: "organization", name: "Organization", arcOnly: true },
     { id: "activity", name: "Activity" },
@@ -36,10 +32,10 @@
   ];
 
   /**
-   * `nowPanel` is Now's page; `built` holds the other pages that are built, by tab id (each `{ el }`). When `built.inbox`
-   * is present, Inbox is tab 0 and Now follows as tab 1; otherwise Now stays tab 0. `onSelect(id)` hears each change of
-   * tab. `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the row (hidden when fewer
-   * than two tabs are visible), the extra panels (excluding `nowPanel`), `counts({ inbox, tasks, decisions })`,
+   * `nowPanel` is Now's page, tab 0; `built` holds the other pages that are built, by tab id (each `{ el }`). What waits
+   * on the operator is on the Inbox page of the main app, not a tab here. `onSelect(id)` hears each change of tab.
+   * `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the row (hidden when fewer
+   * than two tabs are visible), the extra panels (excluding `nowPanel`), `counts({ tasks, decisions })`,
    * `setHasArc(flag)`, `hasArc()`, `show(id)`, `current()`, `defaultId` and `single`.
    */
   function mount(nowPanel, onSelect, built, opts) {
@@ -123,7 +119,7 @@
       select(visible[nextPos], true);
     });
 
-    /** The numbers on Inbox, Tasks and Decisions, where those tabs are built. */
+    /** The numbers on Tasks and Decisions, where those tabs are built. */
     function counts(numbers) {
       tabs.forEach(function (button) {
         if (!button._count) return;
@@ -136,10 +132,8 @@
           if (n === 0) button.removeAttribute("aria-label");
           else button.setAttribute("aria-label", button.querySelector(".tab-name").textContent + ", " + said(n));
         }
-        var isInbox = button._kind === "inbox" && n > 0;
         var isDecisions = button._kind === "decisions" && n > 0;
-        button._count.classList.toggle("primary", isInbox);
-        button._count.classList.toggle("quiet", !(isInbox || isDecisions));
+        button._count.classList.toggle("quiet", !isDecisions);
       });
     }
 
