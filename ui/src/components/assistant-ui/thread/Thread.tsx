@@ -1001,7 +1001,8 @@ const Thread = ({
   // bottom). Read off scroll position only (a resize fires no scroll event), so
   // on a resize it still reflects the pre-change state -- a growing composer or
   // slider never spuriously releases the lock.
-  const stickToBottomRef = useRef(true);
+  // Opening at the top starts unstuck: the first growth of the rows must not pin the end. A scroll to the end sticks.
+  const stickToBottomRef = useRef(!openAtTop);
   // A deliberate scroll-UP releases the lock at once, even inside the band:
   // otherwise the next streamed chunk re-pins and drags the operator back down
   // while they're trying to read up. The 300px band keeps a fast reply followed,
