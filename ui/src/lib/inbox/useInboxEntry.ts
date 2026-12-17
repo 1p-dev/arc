@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { useInboxApi, type InboxApi } from "@/gateway/inboxApi";
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
+import { isUpdatedEntry } from "./inbox-model";
 import { INBOX_REREAD_DELAY_MS } from "./useInboxList";
 
 export type InboxEntrySources = {
@@ -85,8 +86,8 @@ export function useInboxEntryFrom(
     const thread = res.payload;
     setState((prev) => (prev.key === key ? { key, thread, loading: false, error: "" } : prev));
     // Opening an unread or updated entry reads it, once per open.
-    const request = (thread.request ?? {}) as { unread?: unknown; updatedMark?: unknown };
-    if (markedRead.current !== key && (thread.unread || request.unread === true || Boolean(request.updatedMark))) {
+    const request = (thread.request ?? {}) as { unread?: unknown; updated?: boolean | null; updatedMark?: boolean | number | null };
+    if (markedRead.current !== key && (thread.unread || request.unread === true || isUpdatedEntry(request))) {
       markedRead.current = key;
       void api.markRead(entryId);
     }

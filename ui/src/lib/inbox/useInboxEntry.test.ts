@@ -53,6 +53,15 @@ describe("useInboxEntry", () => {
     await waitFor(() => expect(r.reads().at(-1)?.method).toBe("operator.inboxThread"));
   });
 
+  it("marks an edited entry read on open, from the server's own mark (`updated: true`)", async () => {
+    const r = rig({ id: "req-2", status: "pending", unread: false, updated: true });
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-2", allProjects: false }));
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-2"));
+    expect(r.calls.filter((c) => c.method === "operator.markNoticesRead")).toEqual([
+      { method: "operator.markNoticesRead", params: { requestIds: ["req-2"] } },
+    ]);
+  });
+
   it("reads again on a question change and on its reply run's end, not on others", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
