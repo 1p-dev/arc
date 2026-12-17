@@ -1849,7 +1849,8 @@ const Thread = ({
         <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
-        {leading}
+        {/* Only above rows: an empty thread draws its empty content instead, so nothing shows twice. */}
+        {messageCount > 0 ? leading : null}
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
         {/* After the list, so the rows' own layout effects have run when the hold measures. */}
