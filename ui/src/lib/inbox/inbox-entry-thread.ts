@@ -5,61 +5,17 @@
  */
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
+import { questionPlain } from "@/lib/question-text";
 import { historyRowOf, isForOthers, isInfoEntry, waitingRowOf, type HistoryRow, type InboxRequest, type WaitingRow } from "./inbox-model";
 
-/** The entry's opening body as the first agent row: its words, then its cards, drawn by the chat's own card. */
-export function bodyRowOf(thread: OperatorInboxThreadResult, request: InboxRequest | null): RawChatMessage | null {
-  const body = thread.body;
-  const markdown = typeof body?.markdown === "string" ? body.markdown.trim() : "";
-  const uiIds = Array.isArray(body?.uiIds) ? body.uiIds.filter((id): id is string => typeof id === "string" && id.startsWith("ui_")) : [];
-  if (!markdown && uiIds.length === 0) return null;
-  const content: ChatContentBlock[] = [];
-  if (markdown) content.push({ type: "text", text: markdown } as ChatContentBlock);
-  for (const uiId of uiIds) {
-    const callId = `inbox-body:${uiId}`;
-    content.push({ type: "toolCall", id: callId, name: "ui_show", arguments: { uiId } } as unknown as ChatContentBlock);
-    content.push({ type: "tool_result", tool_use_id: callId, content: JSON.stringify({ uiId }) } as unknown as ChatContentBlock);
-  }
-  const created = request?.createdAt;
-  const createdAt = typeof created === "string" || typeof created === "number" ? new Date(created) : undefined;
-  return {
-    role: "assistant",
-    content,
-    ...(createdAt && !Number.isNaN(createdAt.getTime()) ? { createdAt } : {}),
-    messageId: `inbox-body:${thread.id}`,
-  };
-}
-
 /**
- * An entry with no body opens on its own words: its question, as its title, and its one-liner, as the agent's first
- * row, drawn as a body would be. The body is optional for the agent ("when the description is enough, write no body"),
- * so without this an entry could open on an empty thread.
+ * The entry's conversation as chat rows: only what the operator and the agent said about it. The entry itself (its
+ * title, description, body and choices) is drawn once, in its own card above the conversation (`entryCardOf`), never
+ * as a chat row, so nothing said in the conversation can look like it changes the entry.
  */
-export function askRowOf(request: InboxRequest | null, entryId: string): RawChatMessage | null {
-  const question = typeof request?.question === "string" ? request.question.trim() : "";
-  const tagline = typeof request?.tagline === "string" ? request.tagline.trim() : "";
-  if (!question && !tagline) return null;
-  const text = [question ? `**${question}**` : "", tagline].filter(Boolean).join("\n\n");
-  const created = request?.createdAt;
-  const createdAt = typeof created === "string" || typeof created === "number" ? new Date(created) : undefined;
-  return {
-    role: "assistant",
-    content: [{ type: "text", text } as ChatContentBlock],
-    ...(createdAt && !Number.isNaN(createdAt.getTime()) ? { createdAt } : {}),
-    messageId: `inbox-ask:${entryId}`,
-  };
-}
-
-/**
- * The entry's thread as chat rows: the body first (or, with no body, the entry's question and one-liner), then what
- * the operator and the agent said about it. `given` is the list's copy of the entry, for when the thread has none.
- */
-export function entryThreadRows(thread: OperatorInboxThreadResult | null, given: InboxRequest | null = null): RawChatMessage[] {
+export function entryThreadRows(thread: OperatorInboxThreadResult | null): RawChatMessage[] {
   if (!thread) return [];
-  const request = ((thread.request ?? given) ?? null) as InboxRequest | null;
   const rows: RawChatMessage[] = [];
-  const body = bodyRowOf(thread, request) ?? askRowOf(request, thread.id);
-  if (body) rows.push(body);
   for (const message of thread.messages ?? []) {
     if (!message || !Array.isArray(message.parts)) continue;
     const at = new Date(message.at);
@@ -71,6 +27,117 @@ export function entryThreadRows(thread: OperatorInboxThreadResult | null, given:
     });
   }
   return rows;
+}
+
+const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+const sameWords = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+const msOf = (value: unknown): number | null => {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+};
+
+export type EntryCardOption = {
+  /** What a press answers with, and what the button says. */
+  label: string;
+  /** What this choice does, drawn beside its own button. */
+  effect?: string;
+  /** A lucide icon name the agent gave the choice. */
+  icon?: string;
+};
+
+export type EntryCardPrevious = { question?: string; oneLiner?: string; description?: string; body?: string };
+
+/** Everything the entry's card draws, from the entry as stored. */
+export type EntryCard = {
+  question: string;
+  /** The one-liner, when it says more than the title. */
+  oneLiner: string;
+  /** The description (stored as `context`), in full, when it says more than the one-liner. */
+  description: string;
+  /** The body's words and its cards. */
+  body: { markdown: string; uiIds: string[] };
+  askedMs: number | null;
+  /** The agent changed the entry: `revisions` holds the earlier versions, newest first. */
+  updated: { ms: number | null; previous: EntryCardPrevious } | null;
+  /** The choices, the recommended one first, each with its own effect. */
+  options: EntryCardOption[];
+  recommendation: string;
+};
+
+/** The effect of each choice, from `optionDetails` (the server's per-option list) or `optionEffects` (label to effect). */
+function effectsOf(request: InboxRequest): Map<string, { effect?: string; icon?: string }> {
+  const out = new Map<string, { effect?: string; icon?: string }>();
+  const effects = request.optionEffects;
+  if (effects && typeof effects === "object") {
+    for (const [label, effect] of Object.entries(effects as Record<string, unknown>)) {
+      if (text(effect)) out.set(label.trim(), { effect: text(effect) });
+    }
+  }
+  const meta = request.optionMeta;
+  if (meta && typeof meta === "object") {
+    for (const [label, m] of Object.entries(meta as Record<string, unknown>)) {
+      const icon = text((m as { icon?: unknown } | null)?.icon);
+      if (icon) out.set(label.trim(), { ...out.get(label.trim()), icon });
+    }
+  }
+  if (Array.isArray(request.optionDetails)) {
+    for (const detail of request.optionDetails as Array<{ label?: unknown; effect?: unknown; icon?: unknown }>) {
+      const label = text(detail?.label);
+      if (!label) continue;
+      const known = out.get(label) ?? {};
+      out.set(label, { effect: text(detail.effect) || known.effect, icon: text(detail.icon) || known.icon });
+    }
+  }
+  return out;
+}
+
+/**
+ * The entry's card: the title once, the one-liner, the description in full, the body in full, each choice with its
+ * own effect, and an edit shown as an edit (from `revisions`, never from `updatedAt`, which a body-only edit leaves
+ * alone). `thread` is the entry's own read; `request` the entry as stored (the thread's copy, else the list's).
+ */
+export function entryCardOf(thread: OperatorInboxThreadResult | null, request: InboxRequest | null): EntryCard {
+  const req = (request ?? {}) as InboxRequest;
+  const question = questionPlain(text(req.question)) || text(req.question);
+  const tagline = text(req.tagline);
+  const oneLiner = tagline && !sameWords(tagline, question) ? tagline : "";
+  const context = text(req.context);
+  const description = context && !sameWords(context, oneLiner) && !sameWords(context, question) ? context : "";
+  const bodySource = thread?.body ?? (req.body && typeof req.body === "object" ? (req.body as { markdown?: unknown; uiIds?: unknown }) : null);
+  const markdown = text(bodySource?.markdown);
+  const uiIds = Array.isArray(bodySource?.uiIds)
+    ? (bodySource.uiIds as unknown[]).filter((id): id is string => typeof id === "string" && id.startsWith("ui_"))
+    : [];
+
+  const revisions = Array.isArray(req.revisions) ? (req.revisions as Array<Record<string, unknown>>) : [];
+  const latest = revisions[0];
+  let updated: EntryCard["updated"] = null;
+  if (latest && typeof latest === "object") {
+    const before = {
+      question: text(latest.question),
+      oneLiner: text(latest.tagline),
+      description: text(latest.context),
+      body: text((latest.body as { markdown?: unknown } | undefined)?.markdown),
+    };
+    const previous: EntryCardPrevious = {};
+    if (before.question && !sameWords(before.question, question)) previous.question = before.question;
+    if (before.oneLiner && !sameWords(before.oneLiner, tagline)) previous.oneLiner = before.oneLiner;
+    if (before.description && !sameWords(before.description, context)) previous.description = before.description;
+    if (before.body !== markdown && (before.body || markdown)) previous.body = before.body;
+    // When the change was made is only known when the entry's own time moved past the earlier version's.
+    const now = msOf(req.updatedAt);
+    const then = msOf(latest.updatedAt);
+    updated = { ms: now !== null && then !== null && now > then ? now : null, previous };
+  }
+
+  const recommendation = text(req.recommendation);
+  const details = effectsOf(req);
+  const labels = entryOptions(req);
+  const ordered = recommendation && labels.includes(recommendation) ? [recommendation, ...labels.filter((l) => l !== recommendation)] : labels;
+  const options = ordered.map((label) => ({ label, ...details.get(label) }));
+
+  return { question, oneLiner, description, body: { markdown, uiIds }, askedMs: msOf(req.createdAt), updated, options, recommendation };
 }
 
 /** Settled (in History): any status but pending, or an answer or dismissal already stamped. Live arc's own rule. */
@@ -134,4 +201,15 @@ export function entryRowOf(
   }
   if (isEntrySettled(request)) return { waiting: null, history: historyRowOf(request, now) };
   return { waiting: waitingRowOf(request, now, isForOthers(request) ? { forOthers: true } : null), history: null };
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "22:46", with "(16 Dec)" when not today: the entry's own times, as the card says them. */
+export function entryTimeLabel(ms: number, now: number = Date.now()): string {
+  const at = new Date(ms);
+  const today = new Date(now);
+  const hhmm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  const sameDay = at.getFullYear() === today.getFullYear() && at.getMonth() === today.getMonth() && at.getDate() === today.getDate();
+  return sameDay ? hhmm : `${hhmm} (${at.getDate()} ${MONTHS[at.getMonth()]})`;
 }

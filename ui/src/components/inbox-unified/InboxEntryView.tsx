@@ -1,30 +1,31 @@
 /**
- * One Inbox entry, in the area under the Inbox's top bar (panel, page or phone sheet): the real Thread and the real
- * composer over the entry's own thread, with its header scrolled at the top, its body as the agent's opening message,
- * and the answer bar docked over the composer: the chat's own components, never a copy.
+ * One Inbox entry, in the area under the Inbox's top bar (panel, page or phone sheet). The entry is one card
+ * (InboxEntryCard): who asks, the title once, the description and body in full, each choice with its own effect, an
+ * edit shown as an edit. Before any reply there is no conversation, and the real composer sits right under the card.
+ * Once there is one, a "Conversation" line follows the card and the real Thread holds the replies, with the composer
+ * under them. A reply never changes the card. Settled, the card shows the outcome and the conversation folds.
  *
  * Every send from here answers this entry: the runtime's entry mode (AgentRuntimeProvider `inboxEntry`) routes the
  * composer, dictation, attachments, voice notes and card presses to `operator.replyToRequest` and nowhere else. An
  * entry the operator can't reply to gets no sender, so nothing it shows can send.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
 import Thread from "@/components/assistant-ui/thread";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
-import { InboxPriorityMarker } from "@/components/operator/InboxPriorityMarker";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useGateway } from "@/gateway/hooks";
 import { useInboxApi } from "@/gateway/inboxApi";
 import { explainRequest } from "@/lib/operator-explain";
-import { senderOf, type HistoryRow, type InboxRequest, type WaitingRow } from "@/lib/inbox/inbox-model";
-import { entryOfferOf, entryRowOf, entryThreadRows } from "@/lib/inbox/inbox-entry-thread";
+import { senderOf, type InboxRequest } from "@/lib/inbox/inbox-model";
+import { entryCardOf, entryOfferOf, entryRowOf, entryThreadRows, entryTimeLabel } from "@/lib/inbox/inbox-entry-thread";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { useAgentList } from "@/monitors/hooks";
 import { useInboxEntry } from "@/lib/inbox/useInboxEntry";
 import { runnableAction, useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
 import type { OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
-import { AnswerBar } from "./AnswerBar";
+import { InboxEntryCard, InboxEntryLeading } from "./InboxEntryCard";
 import { HiddenCardActionsContext, collectHiddenCardActions } from "@/components/ui-cards/chat/lifted-actions";
 import type { InboxEntryViewProps } from "./inbox-entry-seam";
 
@@ -43,85 +44,6 @@ function isoMs(value: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-/** What the choices do, in one line, from the entry's own effect lines. */
-function choicesNote(request: InboxRequest | null): string {
-  const details = Array.isArray(request?.optionDetails) ? (request?.optionDetails as Array<{ label?: unknown; effect?: unknown }>) : [];
-  const effects = details
-    .map((detail) => (typeof detail?.effect === "string" ? detail.effect.trim() : ""))
-    .filter((effect) => effect.length > 0);
-  if (effects.length > 0) return effects.map((effect) => (/[.!?]$/.test(effect) ? effect : `${effect}.`)).join(" ");
-  const tagline = typeof request?.tagline === "string" ? request.tagline.trim() : "";
-  return tagline;
-}
-
-/** The entry's header, scrolled with the thread: who and where from, its marks, then its outcome once settled. */
-function EntryHeader({
-  waiting,
-  history,
-  agentName,
-  canDismiss,
-  canMarkUnread,
-  busy,
-  onDismiss,
-  onMarkUnread,
-}: {
-  waiting: WaitingRow | null;
-  history: HistoryRow | null;
-  agentName: string;
-  canDismiss: boolean;
-  canMarkUnread: boolean;
-  busy: boolean;
-  onDismiss: () => void;
-  onMarkUnread: () => void;
-}) {
-  const row = waiting ?? history;
-  if (!row) return null;
-  const project = row.project;
-  return (
-    <header data-testid="inbox-entry-header" className="px-1 pb-2 pt-1">
-      <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate">
-          <span className="font-medium text-foreground">{agentName}</span>
-          {project ? <span> · {project}</span> : null}
-          {waiting?.timeLabel ? <span> · {waiting.timeLabel}</span> : history?.timeLabel ? <span> · {history.timeLabel}</span> : null}
-        </span>
-        {waiting ? (
-          <InboxPriorityMarker urgency={waiting.urgency} priority={waiting.priority} isInfo={waiting.isInfo} variant="chip" />
-        ) : null}
-        {row.freeTags.map((tag) => (
-          <span key={tag} className="shrink-0">#{tag}</span>
-        ))}
-        <span className="ml-auto flex shrink-0 items-center gap-1">
-          {canDismiss ? (
-            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={busy} onClick={onDismiss}>
-              Dismiss
-            </Button>
-          ) : null}
-          {canMarkUnread ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="More for this entry" disabled={busy}>
-                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={onMarkUnread}>Mark unread</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </span>
-      </div>
-      {waiting?.urgentReason ? <p className="mt-1 text-xs text-muted-foreground">Urgent · {waiting.urgentReason}</p> : null}
-      {history ? (
-        <p data-testid="inbox-entry-outcome" className="mt-1 text-sm text-foreground">
-          <span className="font-medium">{history.outcomeLabel}</span>
-          {history.outcomeSummary ? <span className="text-muted-foreground"> · {history.outcomeSummary}</span> : null}
-        </p>
-      ) : null}
-    </header>
-  );
-}
-
 export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, onChanged, onTitle }: InboxEntryViewProps) {
   const gateway = useGateway();
   const api = useInboxApi();
@@ -130,21 +52,28 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const request = ((thread?.request ?? row?.raw) ?? null) as InboxRequest | null;
   const offer = entryOfferOf(thread, request);
   const { waiting, history } = entryRowOf(thread, row);
-  const subject = (waiting ?? history)?.subject ?? "";
   const [busy, setBusy] = useState(false);
   const [barError, setBarError] = useState("");
 
+  // The title is drawn once, in the card; the top bar says where you are.
   useEffect(() => {
-    if (subject) onTitle(subject);
-  }, [onTitle, subject]);
+    onTitle("Inbox");
+  }, [onTitle]);
 
   const sender = request ? senderOf(request) : null;
   const agentId = thread?.replyTarget?.agentId || sender?.agentId || "";
   const agentName = thread?.replyTarget?.agentName || sender?.name || "Agent";
+  const roster = useAgentList();
+  const agent = roster.find((candidate) => candidate.id === agentId);
   // Waiting on others is read-only, and so is an entry with no one to reply to: neither has a sender.
   const readOnly = from === "others" || !offer.canReply;
-  const messages = useMemo(() => entryThreadRows(thread, (row?.raw ?? null) as InboxRequest | null), [thread, row?.raw]);
-  // A card action the entry lifted into its bar shows there only, never also in the body's card.
+  const [conversationOpen, setConversationOpen] = useState(false);
+  const allMessages = useMemo(() => entryThreadRows(thread), [thread]);
+  // A settled entry's conversation is folded behind its count until opened.
+  const folded = offer.settled && allMessages.length > 0 && !conversationOpen;
+  const messages = useMemo(() => (folded ? [] : allMessages), [allMessages, folded]);
+  const card = useMemo(() => entryCardOf(thread, request), [thread, request]);
+  // A card action the entry lifted into its choices shows there only, never also in the body's card.
   const optionDetails = request?.optionDetails;
   const optionFromCard = request?.optionFromCard;
   const hiddenCardActions = useMemo(
@@ -250,32 +179,61 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     : offer.isInfo && offer.options.length === 0
       ? { label: "Done", onPress: () => void dismiss() }
       : null;
+  const decides = (offer.showBar || Boolean(action)) && from !== "others";
 
-  const bar = (offer.showBar || action) && from !== "others" ? (
-    <AnswerBar
-      ask={(typeof request?.question === "string" && request.question.trim()) || subject}
-      note={choicesNote(request)}
-      options={offer.options}
-      recommendation={typeof request?.recommendation === "string" ? request.recommendation : null}
-      onAnswer={(choice) => void answer(choice)}
-      explain={explain}
-      disabled={busy || actions.openingRequestId === entryId}
-      error={barError}
-      single={single}
-    />
-  ) : null;
-
-  const header = (
-    <EntryHeader
-      waiting={waiting}
-      history={history}
-      agentName={agentName}
+  const compact = form === "phone";
+  const now = Date.now();
+  const cardNode = (
+    <InboxEntryCard
+      card={card}
+      who={{ name: agentName, avatarUrl: getAgentAvatarUrl(agent ?? { id: agentId, name: agentName }), project: (waiting ?? history)?.project ?? "" }}
+      marks={{
+        due: waiting?.deadlineMs ? `Due ${entryTimeLabel(waiting.deadlineMs, now)}` : undefined,
+        urgency: waiting?.urgency,
+        priority: waiting?.priority,
+        isInfo: waiting?.isInfo,
+        tags: (waiting ?? history)?.freeTags ?? [],
+        urgentReason: waiting?.urgentReason,
+      }}
+      times={{
+        asked: card.askedMs !== null ? `Asked ${entryTimeLabel(card.askedMs, now)}` : "",
+        updated: card.updated?.ms ? `Updated ${entryTimeLabel(card.updated.ms, now)}` : undefined,
+      }}
+      outcome={history ? { label: history.outcomeLabel, summary: history.outcomeSummary } : null}
+      decide={
+        decides && !offer.settled
+          ? {
+              onAnswer: (choice) => void answer(choice),
+              explain,
+              single,
+              busy: busy || actions.openingRequestId === entryId,
+              error: barError,
+            }
+          : null
+      }
       canDismiss={!offer.settled}
       canMarkUnread={!offer.settled && from !== "others"}
-      busy={busy}
       onDismiss={() => void dismiss()}
       onMarkUnread={() => void markUnread()}
+      compact={compact}
     />
+  );
+  // Before anything is said: the card alone, with the composer right under it. After: the card, then the
+  // conversation's line, then the replies (Thread shows one or the other by whether it has rows).
+  const beforeReply = (
+    <InboxEntryLeading
+      conversation={folded ? "folded" : "none"}
+      messages={allMessages.length}
+      onToggle={() => setConversationOpen(true)}
+      compact={compact}
+    >
+      {cardNode}
+    </InboxEntryLeading>
+  );
+  const withReplies = (
+    <InboxEntryLeading conversation="open" messages={allMessages.length} compact={compact}>
+      {cardNode}
+    </InboxEntryLeading>
   );
 
   if (entry.error && !thread) {
@@ -294,24 +252,33 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       <ChatModelProvider agentId={agentId || undefined}>
         <AgentRuntimeProvider agentName={agentId} inboxEntry={inboxEntry} presenceSurface={null}>
           <HiddenCardActionsContext.Provider value={hiddenCardActions}>
-          <Thread
-            compact={form === "phone"}
-            agentName={agentId}
-            placeholder={`Write to ${agentName}...`}
-            leading={header}
-            aboveComposer={readOnly ? undefined : bar}
-            readOnly={readOnly}
-            // An entry is not a chat session: none of the chat's empty texts ever shows in it.
-            emptyNotice={null}
-            readOnlyNotice={offer.settled ? "This entry is settled." : from === "others" ? "Waiting on someone else. Nothing to answer here." : bar ? "This entry takes a choice, not a reply." : "This entry takes no reply."}
-            hideModelControls
-            hideVoiceCall
-            hideSpeakBack
-          />
+            <Thread
+              compact={compact}
+              agentName={agentId}
+              placeholder={`Ask ${agentName} about this...`}
+              centerOnEmpty
+              // An entry is not a chat session: none of the chat's empty texts ever shows in it. With nothing said yet,
+              // its empty thread is the card, and the composer sits right under it.
+              emptyNotice={beforeReply}
+              leading={withReplies}
+              readOnly={readOnly}
+              readOnlyNotice={
+                offer.settled
+                  ? "This entry is settled."
+                  : from === "others"
+                    ? "Waiting on someone else. Nothing to answer here."
+                    : decides
+                      ? "This entry takes a choice, not a reply."
+                      : "This entry takes no reply."
+              }
+              hideModelControls
+              hideVoiceCall
+              hideSpeakBack
+              hideQuickActions
+            />
           </HiddenCardActionsContext.Provider>
         </AgentRuntimeProvider>
       </ChatModelProvider>
-      {readOnly ? bar : null}
     </div>
   );
 }

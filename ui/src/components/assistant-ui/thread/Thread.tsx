@@ -393,6 +393,8 @@ interface ThreadProps {
   /** Hide the composer's model picker, account pool chip and context gauge (an Inbox entry, whose reply runs in the
    *  entry's own reply session, has none to set). */
   hideModelControls?: boolean;
+  /** No new-chat quick actions (Photo, Dictate) on an empty thread: an Inbox entry is not a new chat. */
+  hideQuickActions?: boolean;
   /** Drawn at the top of the transcript, above the first message, and scrolled with it (an Inbox entry's header). */
   leading?: ReactNode;
 }
@@ -726,6 +728,7 @@ const Thread = ({
   hideVoiceMessage,
   hideVoiceCall,
   hideModelControls,
+  hideQuickActions,
   leading,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
@@ -801,7 +804,9 @@ const Thread = ({
   // the live transcript) exactly like sending a first message.
   const [threadEmpty, setThreadEmpty] = useState(!!centerOnEmpty);
   const handleEmptyChange = useCallback((empty: boolean) => setThreadEmpty(empty), []);
-  const centered = !!(centerOnEmpty && threadEmpty && !voiceMode);
+  // Rows count too: a thread that opens with rows never mounts its empty branch, so the tracker alone would keep it
+  // centred, with the rows hidden.
+  const centered = !!(centerOnEmpty && threadEmpty && messageCount === 0 && !voiceMode);
 
   // Message window (progressive loading for large threads)
   const {
@@ -1846,7 +1851,8 @@ const Thread = ({
         <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
-        {leading}
+        {/* Only above rows: an empty thread draws its empty content instead, so nothing shows twice. */}
+        {messageCount > 0 ? leading : null}
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
         {/* After the list, so the rows' own layout effects have run when the hold measures. */}
@@ -1970,7 +1976,7 @@ const Thread = ({
                 <VoiceSetupCard need={voiceSetupNeed} onDone={() => setVoiceSetupNeed(null)} />
               </div>
             )}
-            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey && !hideQuickActions} keyboardOpen={keyboardOpen} />
           </div>
         )}
         {/* The strip's place beside the input's right edge, laid over the composer's column (or the read-only note's,

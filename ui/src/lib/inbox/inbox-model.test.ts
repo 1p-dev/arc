@@ -89,6 +89,9 @@ describe("inbox model", () => {
 
     const updated = model.waitingRowOf(makeRequest("u", { updatedMark: true }), NOW);
     expect([updated.state, updated.stateLabel, updated.unread]).toEqual(["updated", "Updated", true]);
+    // The server's own shape (`toRequest`): `updated: true`, no `updatedMark`.
+    const fromServer = model.waitingRowOf(makeRequest("s", { updated: true }), NOW);
+    expect([fromServer.state, fromServer.stateLabel, fromServer.unread, fromServer.updatedMark]).toEqual(["updated", "Updated", true, true]);
 
     const answeringReq = makeRequest("a", { replyTurnAt: new Date(NOW - 4 * MIN).toISOString() });
     const answering = model.waitingRowOf(answeringReq, NOW);

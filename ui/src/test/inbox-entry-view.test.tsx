@@ -1,10 +1,11 @@
 /** @vitest-environment jsdom */
 
 /**
- * The Inbox entry view around the real Thread: what it hands the runtime (a sender only when the operator can reply),
- * the answer bar on the real QuestionActions, Explain more, Dismiss with Undo, Mark unread, an action prompt through
- * the shared runner, and the read-only forms (Waiting on others, settled). Thread and the runtime are stubbed to
- * what they receive; their own sends are covered by inbox-entry-sends-only-replies.test.tsx.
+ * The Inbox entry view around the real Thread: the entry as one card (the title once, the description and body in
+ * full, each choice with its own effect, an edit shown as an edit, the outcome once settled), the conversation only
+ * once there is one, what it hands the runtime (a sender only when the operator can reply), Explain more, Dismiss with
+ * Undo, Mark unread, an action prompt through the shared runner, and the read-only forms. Thread and the runtime are
+ * stubbed to what they receive; their own sends are covered by inbox-entry-sends-only-replies.test.tsx.
  */
 
 import type { ReactNode } from "react";
@@ -46,10 +47,13 @@ vi.mock("@/components/assistant-ui/thread", async () => {
   function StubThread(props: Record<string, unknown>) {
     state.threadProps = props;
     state.hiddenCardActions = useContext(HiddenCardActionsContext);
+    // As the real Thread: its empty content while it has no rows, else `leading` above the rows.
+    const empty = (state.inboxEntry?.messages ?? []).length === 0;
     return (
       <div data-testid="thread" data-read-only={String(Boolean(props.readOnly))}>
-        {props.leading as ReactNode}
-        {props.readOnly ? <p>{props.readOnlyNotice as ReactNode}</p> : (props.aboveComposer as ReactNode)}
+        {empty ? (props.emptyNotice as ReactNode) : (props.leading as ReactNode)}
+        {!empty ? <div data-testid="thread-rows">{(state.inboxEntry?.messages ?? []).length} rows</div> : null}
+        {props.readOnly ? <p>{props.readOnlyNotice as ReactNode}</p> : <div data-testid="composer" />}
       </div>
     );
   }
@@ -59,6 +63,8 @@ vi.mock("@/hooks/useOperatorActionRunner", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useOperatorActionRunner")>()),
   useOperatorActionRunner: () => ({ runAction: state.runAction, openingRequestId: null, canRun: () => true }),
 }));
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "planner", name: "Lumi", identity: { avatarUrl: "https://example.test/lumi.png" } }] }));
+vi.mock("@/components/ui-cards/chat/UiCardEntry", () => ({ UiCardEntry: ({ args }: { args: { uiId: string } }) => <div data-testid={`body-card-${args.uiId}`} /> }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
 import { toast } from "sonner";
@@ -119,24 +125,89 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
+const card = () => screen.getByTestId("inbox-entry-card");
+
 describe("the Inbox entry view", () => {
-  it("gives the runtime this entry as its sender, with the bar over the composer and no model picker", async () => {
-    state.thread = threadOf(OPEN);
+  it("draws the entry as one card: who asks, the title once, the one-liner, the description and the body in full", async () => {
+    state.thread = threadOf({
+      ...OPEN,
+      tagline: "Merge lands it in the next roll.",
+      context: "It stops a queued message being sent twice after a reconnect. Hawk found nothing blocking.",
+    });
     const props = mount();
-    await waitFor(() => expect(screen.getByTestId("inbox-answer-bar")).toBeTruthy());
-    expect(state.inboxEntry?.requestId).toBe("req-1");
-    expect(state.threadProps).toMatchObject({ readOnly: false, hideModelControls: true, hideSpeakBack: true, placeholder: "Write to Lumi..." });
-    expect(props.onTitle).toHaveBeenCalledWith("Merge the composer queue fix into main?");
-    expect(screen.getByText("Merge lands it in the next roll. Hold keeps it on its branch until you say.")).toBeTruthy();
-    expect(screen.getByTestId("inbox-entry-header").textContent).toContain("Lumi");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(card().querySelector("img")?.getAttribute("src")).toBe("https://example.test/lumi.png");
+    expect(card().textContent).toContain("Lumi");
+    expect(screen.getAllByText("Merge the composer queue fix into main?")).toHaveLength(1);
+    expect(screen.getByText("Merge lands it in the next roll.")).toBeTruthy();
+    expect(screen.getByTestId("inbox-entry-description").textContent).toContain("It stops a queued message being sent twice");
+    expect(screen.getByTestId("inbox-entry-body").textContent).toContain("I recommend Merge.");
+    // The top bar says where you are; the title is the card's alone.
+    expect(props.onTitle).toHaveBeenCalledWith("Inbox");
+    expect(props.onTitle).not.toHaveBeenCalledWith("Merge the composer queue fix into main?");
+  });
+
+  it("gives each choice its own effect beside its button, the recommended one first", async () => {
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+    const rows = [...screen.getByTestId("inbox-entry-choices").querySelectorAll("li")].map((li) => li.textContent);
+    expect(rows).toEqual(["MergeMerge lands it in the next roll", "HoldHold keeps it on its branch until you say"]);
+    expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy();
+  });
+
+  it("before any reply: no conversation, the card as the empty thread, the composer right under it", async () => {
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(state.inboxEntry?.messages).toEqual([]);
+    expect(state.threadProps).toMatchObject({ centerOnEmpty: true, readOnly: false, hideModelControls: true, hideSpeakBack: true, hideQuickActions: true, placeholder: "Ask Lumi about this..." });
+    expect(screen.queryByTestId("inbox-entry-conversation")).toBeNull();
+    expect(screen.getByTestId("composer")).toBeTruthy();
+  });
+
+  it("after a reply: the card, then the Conversation line, then only the replies; the body is never a bubble", async () => {
+    state.thread = threadOf(OPEN, {
+      messages: [
+        { id: "m1", role: "operator", at: "2026-12-16T12:05:00.000Z", parts: [{ type: "text", text: "Does it change typing?" }] },
+        { id: "m2", role: "agent", at: "2026-12-16T12:06:00.000Z", parts: [{ type: "text", text: "No." }] },
+      ],
+    });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation")).toBeTruthy());
+    expect(state.inboxEntry?.messages?.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(screen.getByTestId("inbox-entry-card")).toBeTruthy();
+    expect(screen.getByTestId("inbox-entry-body").textContent).toContain("I recommend Merge.");
+  });
+
+  it("shows an agent's edit as an edit, with the earlier version on a press", async () => {
+    state.thread = threadOf({
+      ...OPEN,
+      updatedAt: new Date(new Date().setHours(10, 46, 0, 0)).toISOString(),
+      revisions: [{ revision: 2, updatedAt: "2026-12-16T21:56:00.000Z", question: OPEN.question, body: { markdown: "The brief is ready. (No link.)" } }],
+    });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-updated").textContent).toBe("Updated 10:46"));
+    expect(screen.queryByTestId("inbox-entry-earlier")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "See the earlier version" }));
+    });
+    expect(screen.getByTestId("inbox-entry-earlier").textContent).toContain("The brief is ready. (No link.)");
+    expect(screen.getByRole("button", { name: "Hide the earlier version" })).toBeTruthy();
+  });
+
+  it("gives the runtime this entry as its sender", async () => {
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.requestId).toBe("req-1"));
   });
 
   it("answers by button with the entry's revision, then the list reads again", async () => {
     state.thread = threadOf(OPEN);
     const props = mount();
-    await waitFor(() => expect(screen.getByRole("button", { name: /Merge/ })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Merge/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Recommended: Merge" }));
     });
     await waitFor(() => expect(sent("operator.respondToRequest")).toHaveLength(1));
     expect(sent("operator.respondToRequest")[0].params).toEqual({ requestId: "req-1", answer: "Merge", revision: 3 });
@@ -184,35 +255,58 @@ describe("the Inbox entry view", () => {
     await waitFor(() => expect(sent("operator.undoDismiss")).toEqual([{ method: "operator.undoDismiss", params: { requestId: "req-1" } }]));
   });
 
-  it("is read-only when waiting on others: no sender, no bar, no composer, Dismiss kept", async () => {
+  it("is read-only when waiting on others: no sender, no choices, no composer, Dismiss kept", async () => {
     state.thread = threadOf({ ...OPEN, tags: ["recipient:other"] });
     mount("others");
-    await waitFor(() => expect(screen.getByTestId("inbox-entry-header")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
     expect(state.inboxEntry?.requestId).toBe("");
     expect(state.threadProps?.readOnly).toBe(true);
-    expect(screen.queryByTestId("inbox-answer-bar")).toBeNull();
+    expect(screen.queryByTestId("inbox-entry-choices")).toBeNull();
+    expect(screen.queryByTestId("composer")).toBeNull();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "More for this entry" })).toBeNull();
   });
 
-  it("shows a settled entry's outcome, read-only and with nothing to press", async () => {
+  it("shows a settled entry's outcome in the card, read-only, with nothing to press", async () => {
     state.thread = threadOf({ ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z" });
     mount("history");
     await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(card().contains(screen.getByTestId("inbox-entry-outcome"))).toBe(true);
     expect(state.inboxEntry?.requestId).toBe("");
-    expect(screen.queryByTestId("inbox-answer-bar")).toBeNull();
+    expect(screen.queryByTestId("inbox-entry-choices")).toBeNull();
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("folds a settled entry's conversation behind its count, and opens it on a press", async () => {
+    state.thread = threadOf(
+      { ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z" },
+      {
+        messages: [
+          { id: "m1", role: "operator", at: "2026-12-16T12:05:00.000Z", parts: [{ type: "text", text: "Which tests?" }] },
+          { id: "m2", role: "agent", at: "2026-12-16T12:06:00.000Z", parts: [{ type: "text", text: "All 41." }] },
+        ],
+      },
+    );
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation-folded").textContent).toContain("Conversation · 2 messages"));
+    expect(state.inboxEntry?.messages).toEqual([]);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("inbox-entry-conversation-folded"));
+    });
+    await waitFor(() => expect(state.inboxEntry?.messages).toHaveLength(2));
+    expect(screen.getByTestId("inbox-entry-conversation")).toBeTruthy();
   });
 
   it("offers choices but no composer when the entry has no one to reply to", async () => {
     state.thread = threadOf(OPEN, { replyTarget: undefined });
     mount();
-    await waitFor(() => expect(screen.getByTestId("inbox-answer-bar")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+    expect(screen.queryByTestId("composer")).toBeNull();
     expect(state.inboxEntry?.requestId).toBe("");
     expect(state.threadProps?.readOnly).toBe(true);
   });
 
-  it("runs an action prompt from the bar through the shared runner", async () => {
+  it("runs an action prompt from the card through the shared runner", async () => {
     state.thread = threadOf({ ...OPEN, options: [], action: { kind: "open_path", path: "/settings", label: "Open settings" } });
     const props = mount();
     await waitFor(() => expect(screen.getByRole("button", { name: "Open settings" })).toBeTruthy());
@@ -223,7 +317,7 @@ describe("the Inbox entry view", () => {
     await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
   });
 
-  it("hides in the body's cards only the actions the entry lifted into its bar", async () => {
+  it("hides in the body's cards only the actions the entry lifted into its choices", async () => {
     state.thread = threadOf({
       ...OPEN,
       optionDetails: [
@@ -238,8 +332,8 @@ describe("the Inbox entry view", () => {
 });
 
 describe("an Inbox entry with no body", () => {
-  // The body is optional for the agent ("when the description is enough, write no body"): such an entry opens on its
-  // own question and one-liner as the agent's first row, never on a chat's empty state.
+  // The body is optional for the agent ("when the description is enough, write no body"): the card still says what
+  // the entry is, from its title and one-liner, and no chat empty text shows.
   const INFO = {
     status: "pending",
     question: "Nightly memory upkeep finished",
@@ -249,44 +343,23 @@ describe("an Inbox entry with no body", () => {
     source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
     createdAt: "2026-12-16T12:00:00.000Z",
   };
-  const firstRowText = () => {
-    const first = state.inboxEntry?.messages?.[0];
-    return { role: first?.role, text: (first?.content ?? []).map((part) => part.text ?? "").join("") };
-  };
 
-  it("an information entry with no body and no thread opens on its question and one-liner", async () => {
+  it("an information entry with no body is its card: title, one-liner and Done", async () => {
     state.thread = threadOf(INFO, { body: null, messages: [], replyTarget: undefined });
     mount();
-    await waitFor(() => expect(state.inboxEntry?.messages?.length).toBe(1));
-    expect(firstRowText()).toEqual({ role: "assistant", text: "**Nightly memory upkeep finished**\n\n212 notes merged, 9 removed as duplicates." });
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(screen.getByTestId("inbox-entry-title").textContent).toBe("Nightly memory upkeep finished");
+    expect(screen.getByText("212 notes merged, 9 removed as duplicates.")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-entry-body")).toBeNull();
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(state.inboxEntry?.messages).toEqual([]);
     expect(state.threadProps?.readOnly).toBe(true);
-    // The chat's empty texts are switched off in an entry: the Thread is told to draw nothing when empty.
-    expect(state.threadProps).toHaveProperty("emptyNotice", null);
   });
 
-  it("a settled entry with no body does too", async () => {
+  it("a settled entry with no body shows its card and outcome", async () => {
     state.thread = threadOf({ ...INFO, status: "answered", answeredAt: "2026-12-16T12:20:00.000Z" }, { body: null, messages: [] });
     mount("history");
-    await waitFor(() => expect(state.inboxEntry?.messages?.length).toBe(1));
-    expect(firstRowText().text).toContain("Nightly memory upkeep finished");
-    expect(firstRowText().text).toContain("212 notes merged, 9 removed as duplicates.");
-    expect(state.threadProps).toHaveProperty("emptyNotice", null);
-  });
-
-  it("an answerable entry with no body shows them above the composer, its own words first", async () => {
-    state.thread = threadOf({ ...OPEN, tagline: "Hawk checked it and all 41 files pass." }, { body: null, messages: [{ id: "m1", role: "operator", at: "2026-12-16T12:05:00.000Z", parts: [{ type: "text", text: "Which tests?" }] }] });
-    mount();
-    await waitFor(() => expect(state.inboxEntry?.messages?.length).toBe(2));
-    expect(firstRowText()).toEqual({ role: "assistant", text: "**Merge the composer queue fix into main?**\n\nHawk checked it and all 41 files pass." });
-    expect(state.inboxEntry?.messages?.[1].role).toBe("user");
-    expect(state.threadProps).toMatchObject({ readOnly: false, emptyNotice: null });
-    expect(screen.getByTestId("inbox-answer-bar")).toBeTruthy();
-  });
-
-  it("an entry with a body keeps the body as its first row, with no question row added", async () => {
-    state.thread = threadOf({ ...OPEN, tagline: "One line." });
-    mount();
-    await waitFor(() => expect(state.inboxEntry?.messages?.length).toBe(1));
-    expect(firstRowText().text).toBe("I recommend Merge.");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(screen.getByTestId("inbox-entry-title").textContent).toBe("Nightly memory upkeep finished");
   });
 });
