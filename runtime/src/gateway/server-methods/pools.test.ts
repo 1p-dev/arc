@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { describePoolPayer } from "../../agents/routing/active-pool.js";
 import { setRouteEventSink } from "../../agents/routing/events.js";
 import {
@@ -117,28 +118,31 @@ describe("pools.* RPC handlers", () => {
     rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("lists Default Pool with accountCount and readyCount excluding machine & disabled accounts", async () => {
-    const res = await invoke("pools.list");
-    expect(res.ok).toBe(true);
-    expect(res.payload?.defaultPoolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
-    const pools = res.payload?.pools as Array<{
-      id: string;
-      name: string;
-      isDefault: boolean;
-      accountCount: number;
-      readyCount: number;
-      accountOrder: string[];
-    }>;
-    expect(pools).toHaveLength(1);
-    expect(pools[0]).toMatchObject({
-      id: "default",
-      name: "Default Pool",
-      isDefault: true,
-      accountCount: 2,
-      readyCount: 1,
-    });
-    expect(pools[0]?.accountOrder).not.toContain("google-antigravity:pc-1");
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "lists Default Pool with accountCount and readyCount excluding machine & disabled accounts",
+    async () => {
+      const res = await invoke("pools.list");
+      expect(res.ok).toBe(true);
+      expect(res.payload?.defaultPoolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      const pools = res.payload?.pools as Array<{
+        id: string;
+        name: string;
+        isDefault: boolean;
+        accountCount: number;
+        readyCount: number;
+        accountOrder: string[];
+      }>;
+      expect(pools).toHaveLength(1);
+      expect(pools[0]).toMatchObject({
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountCount: 2,
+        readyCount: 1,
+      });
+      expect(pools[0]?.accountOrder).not.toContain("google-antigravity:pc-1");
+    },
+  );
 
   it("leaves an account whose extension is not installed out of readyCount but keeps it in accountCount", async () => {
     // The Claude subscription attachment is unmounted: its API-key mode stays, its sign-in mode is gone.

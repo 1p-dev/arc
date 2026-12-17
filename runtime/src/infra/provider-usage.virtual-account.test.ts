@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   replaceRuntimeAuthProfileStoreSnapshots,
@@ -311,62 +312,65 @@ describe("provider-usage via virtual account delegation", () => {
     expect(mocks.usageAuthWithPlugin).not.toHaveBeenCalled();
   });
 
-  it("coexists cleanly with direct OAuth accounts on the same provider without cross-talk", async () => {
-    mocks.usageKey.mockResolvedValue({
-      ok: true,
-      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
-      routerRoot: "https://router.example.test",
-    });
-    mocks.snapshotWithPlugin.mockResolvedValueOnce({
-      provider: "anthropic",
-      displayName: "Claude",
-      windows: [{ label: "5h", usedPercent: 40 }],
-    });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "coexists cleanly with direct OAuth accounts on the same provider without cross-talk",
+    async () => {
+      mocks.usageKey.mockResolvedValue({
+        ok: true,
+        secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+        routerRoot: "https://router.example.test",
+      });
+      mocks.snapshotWithPlugin.mockResolvedValueOnce({
+        provider: "anthropic",
+        displayName: "Claude",
+        windows: [{ label: "5h", usedPercent: 40 }],
+      });
 
-    replaceRuntimeAuthProfileStoreSnapshots([
-      {
-        store: {
-          version: 1,
-          profiles: {
-            "anthropic:default": {
-              type: "token",
-              provider: "anthropic",
-              token: DIRECT_OAUTH_TOKEN,
+      replaceRuntimeAuthProfileStoreSnapshots([
+        {
+          store: {
+            version: 1,
+            profiles: {
+              "anthropic:default": {
+                type: "token",
+                provider: "anthropic",
+                token: DIRECT_OAUTH_TOKEN,
+              },
+              "anthropic:via:cliproxy:a1": makeVirtualProfile(),
             },
-            "anthropic:via:cliproxy:a1": makeVirtualProfile(),
-          },
-        } as AuthProfileStore,
-      },
-    ]);
+          } as AuthProfileStore,
+        },
+      ]);
 
-    registerVirtualAccountAdapter(
-      makeStubAdapter(async () => ({
-        provider: "anthropic",
-        displayName: "Claude via CLIProxyAPI",
-        windows: [{ label: "5h", usedPercent: 8 }],
-      })),
-    );
+      registerVirtualAccountAdapter(
+        makeStubAdapter(async () => ({
+          provider: "anthropic",
+          displayName: "Claude via CLIProxyAPI",
+          windows: [{ label: "5h", usedPercent: 8 }],
+        })),
+      );
 
-    const summary = await loadProviderUsageSummary({
-      providers: ["anthropic"],
-      config: {},
-      now: Date.parse("2026-12-04T00:00:00Z"),
-      fetch: (async () => new Response("{}")) as typeof fetch,
-    });
+      const summary = await loadProviderUsageSummary({
+        providers: ["anthropic"],
+        config: {},
+        now: Date.parse("2026-12-04T00:00:00Z"),
+        fetch: (async () => new Response("{}")) as typeof fetch,
+      });
 
-    expect(mocks.snapshotWithPlugin).toHaveBeenCalledTimes(1);
-    expect(mocks.snapshotWithPlugin).toHaveBeenCalledWith(
-      expect.objectContaining({
-        provider: "anthropic",
-        context: expect.objectContaining({ token: DIRECT_OAUTH_TOKEN }),
-      }),
-    );
+      expect(mocks.snapshotWithPlugin).toHaveBeenCalledTimes(1);
+      expect(mocks.snapshotWithPlugin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "anthropic",
+          context: expect.objectContaining({ token: DIRECT_OAUTH_TOKEN }),
+        }),
+      );
 
-    const directSnap = summary.providers.find((p) => p.profileId === "anthropic:default");
-    const viaSnap = summary.providers.find((p) => p.profileId === "anthropic:via:cliproxy:a1");
-    expect(directSnap?.windows).toEqual([{ label: "5h", usedPercent: 40 }]);
-    expect(viaSnap?.windows).toEqual([{ label: "5h", usedPercent: 8 }]);
-  });
+      const directSnap = summary.providers.find((p) => p.profileId === "anthropic:default");
+      const viaSnap = summary.providers.find((p) => p.profileId === "anthropic:via:cliproxy:a1");
+      expect(directSnap?.windows).toEqual([{ label: "5h", usedPercent: 40 }]);
+      expect(viaSnap?.windows).toEqual([{ label: "5h", usedPercent: 8 }]);
+    },
+  );
 
   it("wraps adapter.fetchAccountUsage managementFetch with guardRouterManagementFetch (zero retries on 401)", async () => {
     const t0 = Date.parse("2026-12-04T00:00:00Z");

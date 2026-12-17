@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import "../cron/isolated-agent.mocks.js";
 import { __testing as acpManagerTesting } from "../acp/control-plane/manager.js";
@@ -4328,38 +4329,41 @@ describe("agentCommand", () => {
       authProfileOverrideCompactionCount?: number;
     };
 
-    it("places a session with no account once, as the placer's own, and keeps that account on the next turn", async () => {
-      await withTempHome(async (home) => {
-        await withPlacementStore(async () => {
-          const store = path.join(home, "sessions.json");
-          const sessionKey = "agent:main:subagent:placed-helper";
-          writeSessionStoreSeed(store, {
-            [sessionKey]: { sessionId: "session-placed-helper", updatedAt: Date.now() },
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+      "places a session with no account once, as the placer's own, and keeps that account on the next turn",
+      async () => {
+        await withTempHome(async (home) => {
+          await withPlacementStore(async () => {
+            const store = path.join(home, "sessions.json");
+            const sessionKey = "agent:main:subagent:placed-helper";
+            writeSessionStoreSeed(store, {
+              [sessionKey]: { sessionId: "session-placed-helper", updatedAt: Date.now() },
+            });
+            mockConfig(home, store);
+
+            placementSeam.deps = placementDeps({ "anthropic:one": 10, "anthropic:two": 70 });
+            await agentCommand({ message: "first turn", sessionKey }, runtime);
+
+            const placed = readSessionStore<PlacedRow>(store)[sessionKey];
+            expect(placed?.authProfileOverride).toBe("anthropic:one");
+            expect(placed?.authProfileOverrideSource).toBe("auto");
+            expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
+
+            // The room has turned round: a fresh placement now would take the other account.
+            placementSeam.deps = placementDeps({ "anthropic:one": 70, "anthropic:two": 10 });
+            await agentCommand({ message: "second turn", sessionKey }, runtime);
+
+            expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
+            const kept = readSessionStore<PlacedRow>(store)[sessionKey];
+            expect(kept?.authProfileOverride).toBe("anthropic:one");
+            expect(kept?.authProfileOverrideSource).toBe("auto");
+            expect(kept?.authProfileOverrideCompactionCount).toBe(placed?.authProfileOverrideCompactionCount);
+            const ensured = vi.mocked(placeSessionAccountModule.settleSessionAccount).mock.results;
+            expect(ensured.map((result) => result.value)).toEqual(["anthropic:one", undefined]);
           });
-          mockConfig(home, store);
-
-          placementSeam.deps = placementDeps({ "anthropic:one": 10, "anthropic:two": 70 });
-          await agentCommand({ message: "first turn", sessionKey }, runtime);
-
-          const placed = readSessionStore<PlacedRow>(store)[sessionKey];
-          expect(placed?.authProfileOverride).toBe("anthropic:one");
-          expect(placed?.authProfileOverrideSource).toBe("auto");
-          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
-
-          // The room has turned round: a fresh placement now would take the other account.
-          placementSeam.deps = placementDeps({ "anthropic:one": 70, "anthropic:two": 10 });
-          await agentCommand({ message: "second turn", sessionKey }, runtime);
-
-          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
-          const kept = readSessionStore<PlacedRow>(store)[sessionKey];
-          expect(kept?.authProfileOverride).toBe("anthropic:one");
-          expect(kept?.authProfileOverrideSource).toBe("auto");
-          expect(kept?.authProfileOverrideCompactionCount).toBe(placed?.authProfileOverrideCompactionCount);
-          const ensured = vi.mocked(placeSessionAccountModule.settleSessionAccount).mock.results;
-          expect(ensured.map((result) => result.value)).toEqual(["anthropic:one", undefined]);
         });
-      });
-    });
+      },
+    );
 
     it("keeps a placed account after a compaction, as the chat path does", async () => {
       await withTempHome(async (home) => {
@@ -4387,42 +4391,45 @@ describe("agentCommand", () => {
       });
     });
 
-    it("places a session again when its placed account is at a limit, and writes the move", async () => {
-      await withTempHome(async (home) => {
-        const ensureStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
-        const previous = ensureStore.getMockImplementation();
-        const limited = placementStore() as unknown as { usageStats?: Record<string, unknown> };
-        limited.usageStats = { "anthropic:two": { usageCooldownUntil: Date.now() + 60 * 60 * 1000 } };
-        ensureStore.mockReturnValue(limited as never);
-        try {
-          const store = path.join(home, "sessions.json");
-          const sessionKey = "agent:main:subagent:limited-helper";
-          writeSessionStoreSeed(store, {
-            [sessionKey]: {
-              sessionId: "session-limited-helper",
-              updatedAt: Date.now(),
-              authProfileOverride: "anthropic:two",
-              authProfileOverrideSource: "auto",
-              authProfileOverrideCompactionCount: 0,
-            },
-          });
-          mockConfig(home, store);
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+      "places a session again when its placed account is at a limit, and writes the move",
+      async () => {
+        await withTempHome(async (home) => {
+          const ensureStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
+          const previous = ensureStore.getMockImplementation();
+          const limited = placementStore() as unknown as { usageStats?: Record<string, unknown> };
+          limited.usageStats = { "anthropic:two": { usageCooldownUntil: Date.now() + 60 * 60 * 1000 } };
+          ensureStore.mockReturnValue(limited as never);
+          try {
+            const store = path.join(home, "sessions.json");
+            const sessionKey = "agent:main:subagent:limited-helper";
+            writeSessionStoreSeed(store, {
+              [sessionKey]: {
+                sessionId: "session-limited-helper",
+                updatedAt: Date.now(),
+                authProfileOverride: "anthropic:two",
+                authProfileOverrideSource: "auto",
+                authProfileOverrideCompactionCount: 0,
+              },
+            });
+            mockConfig(home, store);
 
-          placementSeam.deps = placementDeps({ "anthropic:one": 20, "anthropic:two": 20 });
-          await agentCommand({ message: "limited", sessionKey }, runtime);
+            placementSeam.deps = placementDeps({ "anthropic:one": 20, "anthropic:two": 20 });
+            await agentCommand({ message: "limited", sessionKey }, runtime);
 
-          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
-          const row = readSessionStore<PlacedRow>(store)[sessionKey];
-          expect(row?.authProfileOverride).toBe("anthropic:one");
-          expect(row?.authProfileOverrideSource).toBe("auto");
-        } finally {
-          placementSeam.deps = undefined;
-          if (previous) {
-            ensureStore.mockImplementation(previous);
+            expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:one");
+            const row = readSessionStore<PlacedRow>(store)[sessionKey];
+            expect(row?.authProfileOverride).toBe("anthropic:one");
+            expect(row?.authProfileOverrideSource).toBe("auto");
+          } finally {
+            placementSeam.deps = undefined;
+            if (previous) {
+              ensureStore.mockImplementation(previous);
+            }
           }
-        }
-      });
-    });
+        });
+      },
+    );
 
     // Part 6: a quiet session moves for free once its cache is cold on an account past its stop point.
     function placedRowWithLastRequest(sessionId: string, startedAt: number) {
@@ -4447,31 +4454,34 @@ describe("agentCommand", () => {
       };
     }
 
-    it("moves a quiet session whose cache is cold off an account past its stop point, and writes the move", async () => {
-      await withTempHome(async (home) => {
-        await withPlacementStore(async () => {
-          const store = path.join(home, "sessions.json");
-          const sessionKey = "agent:main:subagent:cold-helper";
-          writeSessionStoreSeed(store, {
-            [sessionKey]: placedRowWithLastRequest("session-cold-helper", Date.now() - 2 * 60 * 60 * 1000),
-          });
-          mockConfig(home, store);
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+      "moves a quiet session whose cache is cold off an account past its stop point, and writes the move",
+      async () => {
+        await withTempHome(async (home) => {
+          await withPlacementStore(async () => {
+            const store = path.join(home, "sessions.json");
+            const sessionKey = "agent:main:subagent:cold-helper";
+            writeSessionStoreSeed(store, {
+              [sessionKey]: placedRowWithLastRequest("session-cold-helper", Date.now() - 2 * 60 * 60 * 1000),
+            });
+            mockConfig(home, store);
 
-          placementSeam.deps = placementDeps({ "anthropic:one": 95, "anthropic:two": 10 });
-          await agentCommand({ message: "back after a while", sessionKey }, runtime);
+            placementSeam.deps = placementDeps({ "anthropic:one": 95, "anthropic:two": 10 });
+            await agentCommand({ message: "back after a while", sessionKey }, runtime);
 
-          expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:two");
-          const row = readSessionStore<PlacedRow & { authProfileMove?: unknown }>(store)[sessionKey];
-          expect(row?.authProfileOverride).toBe("anthropic:two");
-          expect(row?.authProfileOverrideSource).toBe("auto");
-          expect(row?.authProfileMove).toMatchObject({
-            from: "anthropic:one",
-            to: "anthropic:two",
-            cause: "cache_cold",
+            expect(getLastEmbeddedCall()?.authProfileId).toBe("anthropic:two");
+            const row = readSessionStore<PlacedRow & { authProfileMove?: unknown }>(store)[sessionKey];
+            expect(row?.authProfileOverride).toBe("anthropic:two");
+            expect(row?.authProfileOverrideSource).toBe("auto");
+            expect(row?.authProfileMove).toMatchObject({
+              from: "anthropic:one",
+              to: "anthropic:two",
+              cause: "cache_cold",
+            });
           });
         });
-      });
-    });
+      },
+    );
 
     it("keeps a busy session whose cache is warm on its account, however full", async () => {
       await withTempHome(async (home) => {

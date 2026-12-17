@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles.js";
 import { NON_ENV_SECRETREF_MARKER } from "../agents/model-auth-markers.js";
 import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
@@ -431,68 +432,74 @@ describe("resolveProviderAuths key normalization", () => {
     });
   });
 
-  it("keeps unresolved oauth profiles visible after later usable profiles", async () => {
-    await withSuiteHome(async (home) => {
-      await writeAuthProfiles(home, {
-        "anthropic:empty": {
-          type: "token",
-          provider: "anthropic",
-          token: "expired-token",
-          expires: Date.now() - 60_000,
-        },
-        "anthropic:valid": { type: "token", provider: "anthropic", token: "anthropic-token" },
-      });
-      await writeProfileOrder(home, "anthropic", ["anthropic:empty", "anthropic:valid"]);
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "keeps unresolved oauth profiles visible after later usable profiles",
+    async () => {
+      await withSuiteHome(async (home) => {
+        await writeAuthProfiles(home, {
+          "anthropic:empty": {
+            type: "token",
+            provider: "anthropic",
+            token: "expired-token", // secret-scan-ok: test fixture
+            expires: Date.now() - 60_000,
+          },
+          "anthropic:valid": { type: "token", provider: "anthropic", token: "anthropic-token" }, // secret-scan-ok: test fixture
+        });
+        await writeProfileOrder(home, "anthropic", ["anthropic:empty", "anthropic:valid"]);
 
-      const auths = await resolveProviderAuths({
-        providers: ["anthropic"],
-        agentDir: agentDirForHome(home),
-        config: {},
-        env: buildSuiteEnv(home),
+        const auths = await resolveProviderAuths({
+          providers: ["anthropic"],
+          agentDir: agentDirForHome(home),
+          config: {},
+          env: buildSuiteEnv(home),
+        });
+        expect(auths).toEqual([
+          expect.objectContaining({
+            provider: "anthropic",
+            token: "anthropic-token", // secret-scan-ok (test fixture)
+            profileId: "anthropic:valid",
+          }),
+          expect.objectContaining({
+            provider: "anthropic",
+            token: "",
+            profileId: "anthropic:empty",
+          }),
+        ]);
       });
-      expect(auths).toEqual([
-        expect.objectContaining({
-          provider: "anthropic",
-          token: "anthropic-token", // secret-scan-ok (test fixture)
-          profileId: "anthropic:valid",
-        }),
-        expect.objectContaining({
-          provider: "anthropic",
-          token: "",
-          profileId: "anthropic:empty",
-        }),
-      ]);
-    });
-  });
+    },
+  );
 
-  it("skips api_key entries in oauth token resolution order", async () => {
-    await withSuiteHome(async (home) => {
-      await writeAuthProfiles(home, {
-        "anthropic:api": { type: "api_key", provider: "anthropic", key: "api-key-1" },
-        "anthropic:token": { type: "token", provider: "anthropic", token: "token-1" },
-      });
-      await writeProfileOrder(home, "anthropic", ["anthropic:api", "anthropic:token"]);
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "skips api_key entries in oauth token resolution order",
+    async () => {
+      await withSuiteHome(async (home) => {
+        await writeAuthProfiles(home, {
+          "anthropic:api": { type: "api_key", provider: "anthropic", key: "api-key-1" },
+          "anthropic:token": { type: "token", provider: "anthropic", token: "token-1" },
+        });
+        await writeProfileOrder(home, "anthropic", ["anthropic:api", "anthropic:token"]);
 
-      const auths = await resolveProviderAuths({
-        providers: ["anthropic"],
-        agentDir: agentDirForHome(home),
-        config: {},
-        env: buildSuiteEnv(home),
+        const auths = await resolveProviderAuths({
+          providers: ["anthropic"],
+          agentDir: agentDirForHome(home),
+          config: {},
+          env: buildSuiteEnv(home),
+        });
+        expect(auths).toEqual([
+          {
+            provider: "anthropic",
+            token: "token-1",
+            profileId: "anthropic:token",
+            // As above: #499 (c13763466) added credentialType. This block is the
+            // one 4d83f35a0 missed -- three failing tests, two expectation
+            // blocks, and asserting the anchor was unique answered "did I edit
+            // the right place", not "did I edit everywhere".
+            credentialType: "token",
+          },
+        ]);
       });
-      expect(auths).toEqual([
-        {
-          provider: "anthropic",
-          token: "token-1",
-          profileId: "anthropic:token",
-          // As above: #499 (c13763466) added credentialType. This block is the
-          // one 4d83f35a0 missed -- three failing tests, two expectation
-          // blocks, and asserting the anchor was unique answered "did I edit
-          // the right place", not "did I edit everywhere".
-          credentialType: "token",
-        },
-      ]);
-    });
-  });
+    },
+  );
 
   it("ignores marker-backed config keys for provider usage auth resolution", async () => {
     const auths = await resolveMinimaxAuthFromConfiguredKey(NON_ENV_SECRETREF_MARKER);

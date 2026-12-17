@@ -3,6 +3,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import {
@@ -20,6 +21,9 @@ import {
   readJsonFile,
   type NonInteractiveRuntime,
 } from "./onboard-non-interactive.test-helpers.js";
+
+// The `token` choice (Anthropic setup-token) comes from the Claude sign-in add-on, which a public tree leaves out.
+const CLAUDE_SIGN_IN_PRESENT = isOptionalAddonPresent("anthropic-subscription");
 
 // The providers' defaults are their recommended catalogue rows, read by role.
 const OPENAI_DEFAULT_MODEL = realCatalogue.recommended("openai").ref;
@@ -467,7 +471,7 @@ describe("onboard (non-interactive): provider auth", () => {
     });
   });
 
-  it("stores token auth profile", async () => {
+  it.skipIf(!CLAUDE_SIGN_IN_PRESENT)("stores token auth profile", async () => {
     await withOnboardEnv("player-one-onboard-token-", async ({ configPath, runtime }) => {
       const cleanToken = `sk-ant-oat01-${"a".repeat(80)}`;
       const token = `${cleanToken.slice(0, 30)}\r${cleanToken.slice(30)}`;
@@ -497,6 +501,47 @@ describe("onboard (non-interactive): provider auth", () => {
           }),
         ).toBe(cleanToken);
       }
+    });
+  });
+
+  it("refuses the token choice when no enabled plugin offers it, storing nothing", async () => {
+    await withOnboardEnv("player-one-onboard-token-absent-", async ({ configPath, runtime }) => {
+      // Where the add-on is installed, deny it, so this runs on both trees.
+      if (CLAUDE_SIGN_IN_PRESENT) {
+        await fs.writeFile(configPath, JSON.stringify({ plugins: { deny: ["anthropic-subscription"] } }));
+      }
+      await expect(
+        runNonInteractiveSetupWithDefaults(runtime, {
+          authChoice: "token",
+          tokenProvider: "anthropic",
+          token: `sk-ant-oat01-${"a".repeat(80)}`, // secret-scan-ok: test fixture
+          tokenProfileId: "anthropic:default",
+        }),
+      ).rejects.toThrow(
+        [
+          'Auth choice "token" (Anthropic setup-token) is not available.',
+          "The Claude sign-in add-on, which offers it, is not installed or not enabled.",
+          'Use "--auth-choice apiKey" with --anthropic-api-key.',
+        ].join("\n"),
+      );
+      const cfg = await readJsonFile<ProviderAuthConfigSnapshot>(configPath).catch(() => undefined);
+      expect(cfg?.auth?.profiles?.["anthropic:default"]).toBeUndefined();
+      expect(ensureAuthProfileStore().profiles["anthropic:default"]).toBeUndefined();
+    });
+  });
+
+  it.each([
+    [
+      "claude-cli",
+      'Use "--auth-choice token" (Anthropic setup-token)',
+      'Use "--auth-choice apiKey" with --anthropic-api-key.',
+    ],
+    ["setup-token", 'Use "--auth-choice token" with --token', 'Use "--auth-choice apiKey" with --anthropic-api-key.'],
+  ])("points %s at the token choice only when a plugin offers it", async (authChoice, withAddon, withoutAddon) => {
+    await withOnboardEnv(`player-one-onboard-${authChoice}-hint-`, async ({ runtime }) => {
+      await expect(runNonInteractiveSetupWithDefaults(runtime, { authChoice })).rejects.toThrow(
+        CLAUDE_SIGN_IN_PRESENT ? withAddon : withoutAddon,
+      );
     });
   });
 

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { saveAuthProfileStore } from "../auth-profiles.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { autoModelChoices } from "../auto-model/candidates.js";
@@ -124,12 +125,15 @@ describe("the router reads which accounts may be picked by themselves", () => {
     expect(route.dropped).toEqual([{ ref: "google/flag-g", reason: "account_not_routable", wasPrimary: true }]);
   });
 
-  it("keeps a provider that has a routable account even when its key was placed out", () => {
-    arrange(store({ accountPlace: { "anthropic:work": "not_routable" } }), {
-      default: { models: ["openai/flag-o", "anthropic/flag-a"] },
-    });
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["openai/flag-o", "anthropic/flag-a"]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "keeps a provider that has a routable account even when its key was placed out",
+    () => {
+      arrange(store({ accountPlace: { "anthropic:work": "not_routable" } }), {
+        default: { models: ["openai/flag-o", "anthropic/flag-a"] },
+      });
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["openai/flag-o", "anthropic/flag-a"]);
+    },
+  );
 
   it("names no model when every provider was placed out, and does not fall back to one", () => {
     arrange(
@@ -149,38 +153,41 @@ describe("the router reads which accounts may be picked by themselves", () => {
     expect(route.dropped).toHaveLength(3);
   });
 
-  it("still routes an instance whose accounts are only in the credential store (4.0.26), with the rule on top", () => {
-    // No providers-store row and no config registration: the store is the connection.
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-routable-store-only-"));
-    setProvidersDbPathForTests(path.join(dir, "providers.db"));
-    arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
-    const route = resolveRoute({ cfg: {}, context: {} });
-    expect(route.source).not.toBe("none");
-    expect(chainOf(route)).toEqual(["anthropic/flag-a"]);
-    // Only a sign-in in the store: it is routed.
-    arrange({
-      version: 1,
-      profiles: {
-        "anthropic:max": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "a",
-          refresh: "r",
-          expires: Date.now() + HOUR,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "still routes an instance whose accounts are only in the credential store (4.0.26), with the rule on top",
+    () => {
+      // No providers-store row and no config registration: the store is the connection.
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-routable-store-only-"));
+      setProvidersDbPathForTests(path.join(dir, "providers.db"));
+      arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
+      const route = resolveRoute({ cfg: {}, context: {} });
+      expect(route.source).not.toBe("none");
+      expect(chainOf(route)).toEqual(["anthropic/flag-a"]);
+      // Only a sign-in in the store: it is routed.
+      arrange({
+        version: 1,
+        profiles: {
+          "anthropic:max": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "a",
+            refresh: "r",
+            expires: Date.now() + HOUR,
+          },
         },
-      },
-    });
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a"]);
-    // Only keys in the store, no place stored: every key's provider is routed, as before.
-    arrange({
-      version: 1,
-      profiles: {
-        "anthropic:work": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
-        "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
-      },
-    });
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "openai/flag-o"]);
-  });
+      });
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a"]);
+      // Only keys in the store, no place stored: every key's provider is routed, as before.
+      arrange({
+        version: 1,
+        profiles: {
+          "anthropic:work": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+          "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
+        },
+      });
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "openai/flag-o"]);
+    },
+  );
 
   it("offers Auto the same providers the implicit default would, and none when none is routable", () => {
     // Auto's rows, as the router hands it the providers and the rule: one row per provider.

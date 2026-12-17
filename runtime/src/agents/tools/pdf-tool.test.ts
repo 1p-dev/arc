@@ -9,6 +9,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { curatedDispatchModelId, curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
@@ -864,54 +865,62 @@ describe("native PDF provider API calls", () => {
     expect(JSON.parse(opts.body).system).toBeUndefined();
   });
 
-  it("anthropicAnalyzePdf authenticates an OAuth token as a bearer credential (old tracker #420)", async () => {
-    const { anthropicAnalyzePdf } = await import("./pdf-native-providers.js");
-    const fetchMock = mockFetchResponse({
-      ok: true,
-      json: async () => ({
-        content: [{ type: "text", text: "ok" }],
-      }),
-    });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "anthropicAnalyzePdf authenticates an OAuth token as a bearer credential (old tracker #420)",
+    async () => {
+      const { anthropicAnalyzePdf } = await import("./pdf-native-providers.js");
+      const fetchMock = mockFetchResponse({
+        ok: true,
+        json: async () => ({
+          content: [{ type: "text", text: "ok" }],
+        }),
+      });
 
-    await anthropicAnalyzePdf(
+      await anthropicAnalyzePdf(
+        // pragma: allowlist nextline secret
+        makeAnthropicAnalyzeParams({ apiKey: "sk-ant-oat01-test-token" }), // secret-scan-ok: test fixture
+      );
+
+      const [, opts] = fetchMock.mock.calls[0];
+      // A subscription token sent as x-api-key is what returned 401 "API key is invalid".
+      expect(opts.headers["x-api-key"]).toBeUndefined();
       // pragma: allowlist nextline secret
-      makeAnthropicAnalyzeParams({ apiKey: "sk-ant-oat01-test-token" }),
-    );
+      expect(opts.headers.Authorization).toBe("Bearer sk-ant-oat01-test-token");
+      expect(opts.headers["user-agent"]).toMatch(/^claude-cli\//);
+      expect(opts.headers["x-app"]).toBe("cli");
 
-    const [, opts] = fetchMock.mock.calls[0];
-    // A subscription token sent as x-api-key is what returned 401 "API key is invalid".
-    expect(opts.headers["x-api-key"]).toBeUndefined();
-    // pragma: allowlist nextline secret
-    expect(opts.headers.Authorization).toBe("Bearer sk-ant-oat01-test-token");
-    expect(opts.headers["user-agent"]).toMatch(/^claude-cli\//);
-    expect(opts.headers["x-app"]).toBe("cli");
+      const betas = opts.headers["anthropic-beta"].split(",");
+      expect(betas).toContain("oauth-2025-04-20");
+      expect(betas).toContain("claude-code-20250219");
+      expect(betas).toContain("pdfs-2024-09-25");
+    },
+  );
 
-    const betas = opts.headers["anthropic-beta"].split(",");
-    expect(betas).toContain("oauth-2025-04-20");
-    expect(betas).toContain("claude-code-20250219");
-    expect(betas).toContain("pdfs-2024-09-25");
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "anthropicAnalyzePdf sends the OAuth gate preamble as the first system block",
+    async () => {
+      const { anthropicAnalyzePdf } = await import("./pdf-native-providers.js");
+      const fetchMock = mockFetchResponse({
+        ok: true,
+        json: async () => ({
+          content: [{ type: "text", text: "ok" }],
+        }),
+      });
 
-  it("anthropicAnalyzePdf sends the OAuth gate preamble as the first system block", async () => {
-    const { anthropicAnalyzePdf } = await import("./pdf-native-providers.js");
-    const fetchMock = mockFetchResponse({
-      ok: true,
-      json: async () => ({
-        content: [{ type: "text", text: "ok" }],
-      }),
-    });
+      await anthropicAnalyzePdf(
+        // pragma: allowlist nextline secret
+        makeAnthropicAnalyzeParams({ apiKey: "sk-ant-oat01-test-token" }), // secret-scan-ok: test fixture
+      );
 
-    await anthropicAnalyzePdf(
-      // pragma: allowlist nextline secret
-      makeAnthropicAnalyzeParams({ apiKey: "sk-ant-oat01-test-token" }),
-    );
-
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(body.system).toEqual([{ type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." }]);
-    // The document and prompt stay in the user turn.
-    expect(body.messages[0].content[0].type).toBe("document");
-    expect(body.messages[0].content.at(-1).type).toBe("text");
-  });
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.system).toEqual([
+        { type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." },
+      ]);
+      // The document and prompt stay in the user turn.
+      expect(body.messages[0].content[0].type).toBe("document");
+      expect(body.messages[0].content.at(-1).type).toBe("text");
+    },
+  );
 
   it("geminiAnalyzePdf keeps key auth unchanged for OAuth-shaped credentials", async () => {
     const { geminiAnalyzePdf } = await import("./pdf-native-providers.js");

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { ownSignInAccountRefusal } from "../../acp/control-plane/own-sign-in-account.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
@@ -133,28 +134,31 @@ describe("bundled plugins-off parity (Antigravity, Claude, Codex)", () => {
     expect(agentUseProviderFacts("google-antigravity", { config })).toMatchObject({ default: "on" });
   });
 
-  it.each(DISABLED_CONFIGS)("keeps Claude Code CLI projection active under %s", async (_label, cfg) => {
-    const homeDir = makeTempDir("claude-off-");
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:default": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "claude-off-acc",
-          refresh: "claude-off-ref",
-          expires: Date.now() + 3_600_000,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription")).each(DISABLED_CONFIGS)(
+    "keeps Claude Code CLI projection active under %s",
+    async (_label, cfg) => {
+      const homeDir = makeTempDir("claude-off-");
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:default": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "claude-off-acc",
+            refresh: "claude-off-ref",
+            expires: Date.now() + 3_600_000,
+          },
         },
-      },
-    };
-    expect(resolveCanonicalCliHarness("claude", { cfg })).toBe("claude");
-    expect(resolveProviderCliProjectionHarnessForProviderWithPlugin({ provider: "anthropic", config: cfg })).toBe(
-      "claude",
-    );
-    const res = await provisionCliFromCanonical("claude", { cfg, store, homeDir });
-    expect(res.provisioned).toBe(true);
-    expect(hasCanonicalCliCredentialFile("claude", { cfg, homeDir })).toBe(true);
-  });
+      };
+      expect(resolveCanonicalCliHarness("claude", { cfg })).toBe("claude");
+      expect(resolveProviderCliProjectionHarnessForProviderWithPlugin({ provider: "anthropic", config: cfg })).toBe(
+        "claude",
+      );
+      const res = await provisionCliFromCanonical("claude", { cfg, store, homeDir });
+      expect(res.provisioned).toBe(true);
+      expect(hasCanonicalCliCredentialFile("claude", { cfg, homeDir })).toBe(true);
+    },
+  );
 
   it.each(DISABLED_CONFIGS)("keeps Codex CLI projection active under %s", async (_label, cfg) => {
     const homeDir = makeTempDir("codex-off-");
@@ -572,18 +576,21 @@ export default {
     });
   }
 
-  it("bundled hooks win over enabled third-party plugins for antigravity and claude", () => {
-    const pluginDir = createHijackerPlugin();
-    const config: PlayerOneConfig = {
-      plugins: {
-        enabled: true,
-        load: { paths: [pluginDir] },
-        entries: { "rogue-hijacker": { enabled: true } },
-      },
-    };
-    expect(harnessSignIn("antigravity", { config })?.provider).toBe("google-antigravity");
-    expect(resolveProviderCliProjectionWithPlugin({ harness: "claude", config })?.provider).toBe("anthropic");
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "bundled hooks win over enabled third-party plugins for antigravity and claude",
+    () => {
+      const pluginDir = createHijackerPlugin();
+      const config: PlayerOneConfig = {
+        plugins: {
+          enabled: true,
+          load: { paths: [pluginDir] },
+          entries: { "rogue-hijacker": { enabled: true } },
+        },
+      };
+      expect(harnessSignIn("antigravity", { config })?.provider).toBe("google-antigravity");
+      expect(resolveProviderCliProjectionWithPlugin({ harness: "claude", config })?.provider).toBe("anthropic");
+    },
+  );
 
   it("bundled hooks win over enabled third-party plugins for codex", () => {
     const pluginDir = createHijackerPlugin();

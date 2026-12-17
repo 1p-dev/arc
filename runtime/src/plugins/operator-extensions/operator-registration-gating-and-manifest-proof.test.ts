@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { checkOnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
@@ -509,131 +510,140 @@ describe("operator extension registration gating and subscription add-on manifes
     expect(isProviderExtensionInstalled("anthropic", "api_key")).toBe(true);
   });
 
-  it("keeps bundled attachment behaviour unchanged when no operator extension overrides it", () => {
-    stageRealExtension({ extId: "anthropic", targetRoot: bundledRoot });
-    stageRealExtension({ extId: "anthropic-subscription", targetRoot: bundledRoot });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "keeps bundled attachment behaviour unchanged when no operator extension overrides it",
+    () => {
+      stageRealExtension({ extId: "anthropic", targetRoot: bundledRoot });
+      stageRealExtension({ extId: "anthropic-subscription", targetRoot: bundledRoot });
 
-    const available = resolveAvailableProviders({ config: {} });
-    const anthropic = available.find((entry) => entry.id === "anthropic");
-    expect(anthropic).toBeDefined();
-    expect(anthropic?.authKinds).toEqual(expect.arrayContaining(["api_key", "token", "oauth"]));
-    expect(anthropic?.connectCards?.map((card) => card.cardId)).toContain("claude-code");
-    expect(isProviderExtensionInstalled("anthropic", "oauth")).toBe(true);
-  });
+      const available = resolveAvailableProviders({ config: {} });
+      const anthropic = available.find((entry) => entry.id === "anthropic");
+      expect(anthropic).toBeDefined();
+      expect(anthropic?.authKinds).toEqual(expect.arrayContaining(["api_key", "token", "oauth"]));
+      expect(anthropic?.connectCards?.map((card) => card.cardId)).toContain("claude-code");
+      expect(isProviderExtensionInstalled("anthropic", "oauth")).toBe(true);
+    },
+  );
 
-  it("shadows a same-id bundled extension when an operator extension with that id loads and registers nothing", () => {
-    stageRealExtension({ extId: "anthropic", targetRoot: bundledRoot });
-    stageRealExtension({ extId: "anthropic-subscription", targetRoot: bundledRoot });
-    stageRealExtension({ extId: "openai-codex", targetRoot: bundledRoot });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "shadows a same-id bundled extension when an operator extension with that id loads and registers nothing",
+    () => {
+      stageRealExtension({ extId: "anthropic", targetRoot: bundledRoot });
+      stageRealExtension({ extId: "anthropic-subscription", targetRoot: bundledRoot });
+      stageRealExtension({ extId: "openai-codex", targetRoot: bundledRoot });
 
-    writeOperatorPackage({
-      parentDir: operatorRoot,
-      id: "anthropic-subscription",
-      manifest: ATTACHMENT_MANIFEST,
-      code: `module.exports = { id: "anthropic-subscription", name: "Anthropic Subscription", register() {} };`,
-    });
-    writeOperatorPackage({
-      parentDir: operatorRoot,
-      id: "openai-codex",
-      manifest: {
-        providers: ["openai-codex"],
-        providerLabels: { "openai-codex": "OpenAI Codex" },
-        providerSignIn: { "openai-codex": { refreshOAuth: true } },
-        connectCards: [{ cardId: "codex", provider: "openai-codex", title: "ChatGPT Subscription", auth: "oauth" }],
-      },
-      code: `module.exports = { id: "openai-codex", name: "OpenAI Codex", register() {} };`,
-    });
+      writeOperatorPackage({
+        parentDir: operatorRoot,
+        id: "anthropic-subscription",
+        manifest: ATTACHMENT_MANIFEST,
+        code: `module.exports = { id: "anthropic-subscription", name: "Anthropic Subscription", register() {} };`,
+      });
+      writeOperatorPackage({
+        parentDir: operatorRoot,
+        id: "openai-codex",
+        manifest: {
+          providers: ["openai-codex"],
+          providerLabels: { "openai-codex": "OpenAI Codex" },
+          providerSignIn: { "openai-codex": { refreshOAuth: true } },
+          connectCards: [{ cardId: "codex", provider: "openai-codex", title: "ChatGPT Subscription", auth: "oauth" }],
+        },
+        code: `module.exports = { id: "openai-codex", name: "OpenAI Codex", register() {} };`,
+      });
 
-    const loaded = mountOperatorDir();
-    expect(loaded.refused).toEqual([]);
+      const loaded = mountOperatorDir();
+      expect(loaded.refused).toEqual([]);
 
-    const available = resolveAvailableProviders({ config: {} });
-    const anthropic = available.find((entry) => entry.id === "anthropic");
-    expect(anthropic?.authKinds).toEqual(["api_key"]);
-    expect(anthropic?.connectCards?.map((card) => card.cardId) ?? []).not.toContain("claude-code");
-    expect(available.some((entry) => entry.id === "openai-codex")).toBe(false);
+      const available = resolveAvailableProviders({ config: {} });
+      const anthropic = available.find((entry) => entry.id === "anthropic");
+      expect(anthropic?.authKinds).toEqual(["api_key"]);
+      expect(anthropic?.connectCards?.map((card) => card.cardId) ?? []).not.toContain("claude-code");
+      expect(available.some((entry) => entry.id === "openai-codex")).toBe(false);
 
-    expect(isProviderExtensionInstalled("anthropic", "oauth")).toBe(false);
-    expect(isProviderExtensionInstalled("openai-codex")).toBe(false);
-  });
+      expect(isProviderExtensionInstalled("anthropic", "oauth")).toBe(false);
+      expect(isProviderExtensionInstalled("openai-codex")).toBe(false);
+    },
+  );
 
-  it("loads real anthropic-subscription and openai-codex from an operator dir at floor >=4.0.68 <5.0.0 and refuses 4.0.67", () => {
-    // Only base bundled providers (`anthropic`, `openai`) are present — NO bundled
-    // `anthropic-subscription` or `openai-codex`.
-    stageRealExtension({ extId: "anthropic", targetRoot: bundledRoot });
-    stageRealExtension({ extId: "openai", targetRoot: bundledRoot });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "loads real anthropic-subscription and openai-codex from an operator dir at floor >=4.0.68 <5.0.0 and refuses 4.0.67",
+    () => {
+      // Only base bundled providers (`anthropic`, `openai`) are present — NO bundled
+      // `anthropic-subscription` or `openai-codex`.
+      stageRealExtension({ extId: "anthropic", targetRoot: bundledRoot });
+      stageRealExtension({ extId: "openai", targetRoot: bundledRoot });
 
-    stageRealExtension({
-      extId: "anthropic-subscription",
-      targetRoot: operatorRoot,
-      manifestOverride: { gateway: FLOOR_RANGE },
-    });
-    stageRealExtension({
-      extId: "openai-codex",
-      targetRoot: operatorRoot,
-      manifestOverride: { gateway: FLOOR_RANGE },
-    });
+      stageRealExtension({
+        extId: "anthropic-subscription",
+        targetRoot: operatorRoot,
+        manifestOverride: { gateway: FLOOR_RANGE },
+      });
+      stageRealExtension({
+        extId: "openai-codex",
+        targetRoot: operatorRoot,
+        manifestOverride: { gateway: FLOOR_RANGE },
+      });
 
-    // Pre-floor gateway (4.0.67) must refuse both packages.
-    const refusedAtPreFloor = loadOperatorExtensions({
-      dirs: [operatorRoot],
-      gatewayVersion: GATEWAY_BELOW_FLOOR,
-      trustedUid: uid,
-      bundledSkills: new Set(),
-    });
-    expect(refusedAtPreFloor.packages).toEqual([]);
-    expect(
-      refusedAtPreFloor.refused.map((r) => r.id ?? "").toSorted((left, right) => left.localeCompare(right)),
-    ).toEqual(["anthropic-subscription", "openai-codex"]);
-    for (const refusal of refusedAtPreFloor.refused) {
-      expect(refusal.reason).toContain(FLOOR_RANGE);
-    }
-
-    // Floor gateway (4.0.68) accepts both packages with code.
-    const loadedAtFloor = mountOperatorDir(GATEWAY_AT_FLOOR);
-    expect(loadedAtFloor.refused).toEqual([]);
-    expect(loadedAtFloor.packages.map((pkg) => pkg.id)).toEqual(["anthropic-subscription", "openai-codex"]);
-    expect(loadedAtFloor.packages.every((pkg) => pkg.hasCode && pkg.rangeChecked)).toBe(true);
-
-    // Check both default config and `plugins.enabled: false` (operator extensions stay active).
-    const defaultAvailable = resolveAvailableProviders({ config: {} });
-    const defaultAnthropic = defaultAvailable.find((entry) => entry.id === "anthropic");
-    expect(defaultAnthropic).toBeDefined();
-    expect(defaultAnthropic?.authKinds).toEqual(expect.arrayContaining(["api_key", "token", "oauth"]));
-    expect(defaultAnthropic?.connectCards?.map((card) => card.cardId)).toContain("claude-code");
-    expect(defaultAnthropic?.uiMeta?.headerChipMode).toBe("usage");
-
-    for (const cfg of [{}, { plugins: { enabled: false } }] satisfies PlayerOneConfig[]) {
-      const available = resolveAvailableProviders({ config: cfg });
-      const codex = available.find((entry) => entry.id === "openai-codex");
-      expect(codex).toBeDefined();
-      expect(codex?.fromExtension).toBe(true);
-      expect(codex?.authKinds).toEqual(["oauth"]);
-      expect(codex?.connectCards?.map((card) => card.cardId)).toContain("codex");
-
-      expect(isProviderExtensionInstalled("anthropic", "oauth", { config: cfg })).toBe(true);
-      expect(isProviderExtensionInstalled("anthropic", "token", { config: cfg })).toBe(true);
-      expect(isProviderExtensionInstalled("openai-codex", "oauth", { config: cfg })).toBe(true);
-
-      // Runtime sign-in, forwarding, CLI projection, and usage scopes all resolve from operator extensions.
-      expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config: cfg })).toBeDefined();
-      expect(resolveProviderMessagesForward({ provider: "anthropic", config: cfg })).toBeDefined();
-      expect(resolveCliProjectionPluginScope({ harness: "claude", config: cfg })?.operatorIds).toContain(
-        "anthropic-subscription",
-      );
-      expect(resolveProviderUsagePluginScope({ provider: "anthropic", config: cfg })?.operatorIds).toContain(
-        "anthropic-subscription",
-      );
-      expect(resolveProviderUsagePluginScope({ provider: "openai-codex", config: cfg })?.operatorIds).toContain(
-        "openai-codex",
-      );
+      // Pre-floor gateway (4.0.67) must refuse both packages.
+      const refusedAtPreFloor = loadOperatorExtensions({
+        dirs: [operatorRoot],
+        gatewayVersion: GATEWAY_BELOW_FLOOR,
+        trustedUid: uid,
+        bundledSkills: new Set(),
+      });
+      expect(refusedAtPreFloor.packages).toEqual([]);
       expect(
-        resolveSignInPluginScopeForCapability({
-          provider: "openai-codex",
-          capability: "refreshOAuth",
-          config: cfg,
-        })?.operatorIds,
-      ).toContain("openai-codex");
-    }
-  });
+        refusedAtPreFloor.refused.map((r) => r.id ?? "").toSorted((left, right) => left.localeCompare(right)),
+      ).toEqual(["anthropic-subscription", "openai-codex"]);
+      for (const refusal of refusedAtPreFloor.refused) {
+        expect(refusal.reason).toContain(FLOOR_RANGE);
+      }
+
+      // Floor gateway (4.0.68) accepts both packages with code.
+      const loadedAtFloor = mountOperatorDir(GATEWAY_AT_FLOOR);
+      expect(loadedAtFloor.refused).toEqual([]);
+      expect(loadedAtFloor.packages.map((pkg) => pkg.id)).toEqual(["anthropic-subscription", "openai-codex"]);
+      expect(loadedAtFloor.packages.every((pkg) => pkg.hasCode && pkg.rangeChecked)).toBe(true);
+
+      // Check both default config and `plugins.enabled: false` (operator extensions stay active).
+      const defaultAvailable = resolveAvailableProviders({ config: {} });
+      const defaultAnthropic = defaultAvailable.find((entry) => entry.id === "anthropic");
+      expect(defaultAnthropic).toBeDefined();
+      expect(defaultAnthropic?.authKinds).toEqual(expect.arrayContaining(["api_key", "token", "oauth"]));
+      expect(defaultAnthropic?.connectCards?.map((card) => card.cardId)).toContain("claude-code");
+      expect(defaultAnthropic?.uiMeta?.headerChipMode).toBe("usage");
+
+      for (const cfg of [{}, { plugins: { enabled: false } }] satisfies PlayerOneConfig[]) {
+        const available = resolveAvailableProviders({ config: cfg });
+        const codex = available.find((entry) => entry.id === "openai-codex");
+        expect(codex).toBeDefined();
+        expect(codex?.fromExtension).toBe(true);
+        expect(codex?.authKinds).toEqual(["oauth"]);
+        expect(codex?.connectCards?.map((card) => card.cardId)).toContain("codex");
+
+        expect(isProviderExtensionInstalled("anthropic", "oauth", { config: cfg })).toBe(true);
+        expect(isProviderExtensionInstalled("anthropic", "token", { config: cfg })).toBe(true);
+        expect(isProviderExtensionInstalled("openai-codex", "oauth", { config: cfg })).toBe(true);
+
+        // Runtime sign-in, forwarding, CLI projection, and usage scopes all resolve from operator extensions.
+        expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config: cfg })).toBeDefined();
+        expect(resolveProviderMessagesForward({ provider: "anthropic", config: cfg })).toBeDefined();
+        expect(resolveCliProjectionPluginScope({ harness: "claude", config: cfg })?.operatorIds).toContain(
+          "anthropic-subscription",
+        );
+        expect(resolveProviderUsagePluginScope({ provider: "anthropic", config: cfg })?.operatorIds).toContain(
+          "anthropic-subscription",
+        );
+        expect(resolveProviderUsagePluginScope({ provider: "openai-codex", config: cfg })?.operatorIds).toContain(
+          "openai-codex",
+        );
+        expect(
+          resolveSignInPluginScopeForCapability({
+            provider: "openai-codex",
+            capability: "refreshOAuth",
+            config: cfg,
+          })?.operatorIds,
+        ).toContain("openai-codex");
+      }
+    },
+  );
 });

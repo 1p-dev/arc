@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { ensurePiAuthJsonFromAuthProfiles } from "./pi-auth-json.js";
 
@@ -75,28 +76,31 @@ describe("ensurePiAuthJsonFromAuthProfiles", () => {
     });
   });
 
-  it("writes token credentials as api_key into auth.json", async () => {
-    const agentDir = await createAgentDir();
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "writes token credentials as api_key into auth.json",
+    async () => {
+      const agentDir = await createAgentDir();
 
-    writeProfiles(agentDir, {
-      "anthropic:default": {
-        type: "token",
-        provider: "anthropic",
-        token: "sk-ant-test-token",
-      },
-    });
+      writeProfiles(agentDir, {
+        "anthropic:default": {
+          type: "token",
+          provider: "anthropic",
+          token: "sk-ant-test-token",
+        },
+      });
 
-    const result = await ensurePiAuthJsonFromAuthProfiles(agentDir);
-    expect(result.wrote).toBe(true);
+      const result = await ensurePiAuthJsonFromAuthProfiles(agentDir);
+      expect(result.wrote).toBe(true);
 
-    const auth = await readAuthJson(agentDir);
-    expect(auth["anthropic"]).toMatchObject({
-      type: "api_key",
-      key: "sk-ant-test-token",
-    });
-  });
+      const auth = await readAuthJson(agentDir);
+      expect(auth["anthropic"]).toMatchObject({
+        type: "api_key",
+        key: "sk-ant-test-token",
+      });
+    },
+  );
 
-  it("syncs multiple providers at once", async () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("syncs multiple providers at once", async () => {
     const agentDir = await createAgentDir();
 
     writeProfiles(agentDir, {

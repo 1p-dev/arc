@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import chutesPlugin from "../../extensions/chutes/index.js";
 import cloudflareAiGatewayPlugin from "../../extensions/cloudflare-ai-gateway/index.js";
@@ -29,6 +28,7 @@ import xiaomiPlugin from "../../extensions/xiaomi/index.js";
 import { setDetectZaiEndpointForTesting } from "../../extensions/zai/detect.js";
 import zaiPlugin from "../../extensions/zai/index.js";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { loadOptionalAddonPlugin } from "../../test/helpers/optional-addons.js";
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
@@ -51,6 +51,9 @@ import {
   requirePlayerOneCodingAgentDir,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
+
+// The Claude sign-in add-on, which a public tree leaves out: its tests skip themselves without it.
+const anthropicSubscriptionPlugin = await loadOptionalAddonPlugin<typeof anthropicPlugin>("anthropic-subscription");
 
 // The providers' defaults are their recommended catalogue rows, read by role.
 const GOOGLE_GEMINI_DEFAULT_MODEL = realCatalogue.recommended("google").ref;
@@ -168,7 +171,7 @@ async function resolveStoredOAuth(profileId: string, profile: StoredAuthProfile 
 function createDefaultProviderPlugins() {
   return registerProviderPlugins(
     anthropicPlugin,
-    anthropicSubscriptionPlugin,
+    ...(anthropicSubscriptionPlugin ? [anthropicSubscriptionPlugin] : []),
     chutesPlugin,
     cloudflareAiGatewayPlugin,
     googlePlugin,

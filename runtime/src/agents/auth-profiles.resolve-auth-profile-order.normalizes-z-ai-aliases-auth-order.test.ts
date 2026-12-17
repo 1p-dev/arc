@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { type AuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
 
 function makeApiKeyStore(provider: string, profileIds: string[]): AuthProfileStore {
@@ -73,7 +74,7 @@ describe("resolveAuthProfileOrder", () => {
     });
     expect(order).toEqual(["zai:default", "zai:work"]);
   });
-  it("prioritizes oauth profiles when order missing", () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("prioritizes oauth profiles when order missing", () => {
     const mixedStore: AuthProfileStore = {
       version: 1,
       profiles: {

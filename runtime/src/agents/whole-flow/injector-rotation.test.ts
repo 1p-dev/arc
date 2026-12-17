@@ -19,6 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import {
   clearAllFaults,
   installAvailabilityFaultHook,
@@ -318,60 +319,66 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
     return { result, events, bindings };
   }
 
-  it("lie shape: one rescue, the SAME account serves on the refreshed credential, nothing benches", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-rotation-"));
-    arrangeOAuthStore(agentDir);
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "lie shape: one rescue, the SAME account serves on the refreshed credential, nothing benches",
+    async () => {
+      const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-rotation-"));
+      arrangeOAuthStore(agentDir);
 
-    rescueTesting.setRefreshForTest((async (params: { profileId?: string }) => {
-      // The exchange succeeds: same store shape with a fresh access token.
-      const storePath = resolveAuthStorePath(agentDir);
-      const fresh = JSON.parse(fs.readFileSync(storePath, "utf8"));
-      fresh.profiles[`${OAUTH_PROVIDER}:a`].access = "fresh-a";
-      return {
-        status: "updated",
-        store: fresh,
-        credential: fresh.profiles[params.profileId ?? `${OAUTH_PROVIDER}:a`], // secret-scan-ok: a fixture's lookup
-      };
-    }) as never);
+      rescueTesting.setRefreshForTest((async (params: { profileId?: string }) => {
+        // The exchange succeeds: same store shape with a fresh access token.
+        const storePath = resolveAuthStorePath(agentDir);
+        const fresh = JSON.parse(fs.readFileSync(storePath, "utf8"));
+        fresh.profiles[`${OAUTH_PROVIDER}:a`].access = "fresh-a";
+        return {
+          status: "updated",
+          store: fresh,
+          credential: fresh.profiles[params.profileId ?? `${OAUTH_PROVIDER}:a`], // secret-scan-ok: a fixture's lookup
+        };
+      }) as never);
 
-    const { result, events, bindings } = await driveWith401(agentDir);
+      const { result, events, bindings } = await driveWith401(agentDir);
 
-    expect(result).toBe("served");
-    // Rescue, not rotation: the same profile twice -- and the second attempt
-    // ran on the REFRESHED credential, which is the flow-level proof the
-    // retry resolved against the post-refresh snapshot.
-    expect(bindings.map((b) => b.profileId)).toEqual([`${OAUTH_PROVIDER}:a`, `${OAUTH_PROVIDER}:a`]);
-    expect(bindings[0]?.apiKey).toBe("stale-a");
-    expect(bindings[1]?.apiKey).toBe("fresh-a");
-    expect(events).toEqual([{ kind: "refresh_rescue", profileId: `${OAUTH_PROVIDER}:a`, outcome: "refreshed" }]);
-  });
+      expect(result).toBe("served");
+      // Rescue, not rotation: the same profile twice -- and the second attempt
+      // ran on the REFRESHED credential, which is the flow-level proof the
+      // retry resolved against the post-refresh snapshot.
+      expect(bindings.map((b) => b.profileId)).toEqual([`${OAUTH_PROVIDER}:a`, `${OAUTH_PROVIDER}:a`]);
+      expect(bindings[0]?.apiKey).toBe("stale-a");
+      expect(bindings[1]?.apiKey).toBe("fresh-a");
+      expect(events).toEqual([{ kind: "refresh_rescue", profileId: `${OAUTH_PROVIDER}:a`, outcome: "refreshed" }]);
+    },
+  );
 
-  it("terminal half: a failed refresh benches and rotates, exactly as pre-rescue", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-rotation-"));
-    arrangeOAuthStore(agentDir);
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "terminal half: a failed refresh benches and rotates, exactly as pre-rescue",
+    async () => {
+      const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-rotation-"));
+      arrangeOAuthStore(agentDir);
 
-    rescueTesting.setRefreshForTest((async () => ({
-      status: "exchange_failed",
-      diagnostic: { code: "invalid_refresh_token" },
-      message: "OAuth refresh returned an invalid response (code invalid_refresh_token)",
-    })) as never);
+      rescueTesting.setRefreshForTest((async () => ({
+        status: "exchange_failed",
+        diagnostic: { code: "invalid_refresh_token" },
+        message: "OAuth refresh returned an invalid response (code invalid_refresh_token)",
+      })) as never);
 
-    const { result, events, bindings } = await driveWith401(agentDir);
+      const { result, events, bindings } = await driveWith401(agentDir);
 
-    expect(result).toBe("served");
-    // Rotation: a failed, b served.
-    expect(bindings.map((b) => b.profileId)).toEqual([`${OAUTH_PROVIDER}:a`, `${OAUTH_PROVIDER}:b`]);
-    // The real composition reports BOTH halves: the failed rescue, then the
-    // rotation it earned -- richer than the seam test's mocked wiring, and
-    // exactly what "bench and rotate" should tell the operator.
-    expect(events[0]).toEqual({
-      kind: "refresh_rescue",
-      profileId: `${OAUTH_PROVIDER}:a`,
-      outcome: "refresh_failed",
-    });
-    expect(events[1]).toEqual(expect.objectContaining({ from: `${OAUTH_PROVIDER}:a` }));
-    expect(events).toHaveLength(2);
-  });
+      expect(result).toBe("served");
+      // Rotation: a failed, b served.
+      expect(bindings.map((b) => b.profileId)).toEqual([`${OAUTH_PROVIDER}:a`, `${OAUTH_PROVIDER}:b`]);
+      // The real composition reports BOTH halves: the failed rescue, then the
+      // rotation it earned -- richer than the seam test's mocked wiring, and
+      // exactly what "bench and rotate" should tell the operator.
+      expect(events[0]).toEqual({
+        kind: "refresh_rescue",
+        profileId: `${OAUTH_PROVIDER}:a`,
+        outcome: "refresh_failed",
+      });
+      expect(events[1]).toEqual(expect.objectContaining({ from: `${OAUTH_PROVIDER}:a` }));
+      expect(events).toHaveLength(2);
+    },
+  );
 });
 
 describe("combination C2: group exhaustion tells its story", () => {

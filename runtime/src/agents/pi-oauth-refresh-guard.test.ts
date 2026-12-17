@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 
 // Proof for #14 that pi's own `auth.oauth.refresh` is unreachable for every
@@ -90,34 +91,42 @@ afterEach(() => {
 });
 
 describe.each(RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS)("%s OAuth refresh is runtime-owned (#14)", (provider) => {
-  it("dispatches to the runtime's own exchange and never reaches pi", async () => {
-    fetchSpy.mockImplementation(async () => acceptAnyHandler());
+  it.skipIf(provider === "anthropic" && !isOptionalAddonPresent("anthropic-subscription"))(
+    "dispatches to the runtime's own exchange and never reaches pi",
+    async () => {
+      fetchSpy.mockImplementation(async () => acceptAnyHandler());
 
-    const input = expiredCredential(provider);
-    const refreshed = await exchangeProviderOAuthCredential({ credential: input });
+      const input = expiredCredential(provider);
+      const refreshed = await exchangeProviderOAuthCredential({ credential: input });
 
-    // OpenRouter's key needs no exchange and makes no request; every other
-    // handler answers from the stubbed endpoint. Every handler returns only the
-    // new token fields (never spreading pre-exchange metadata) so the locked
-    // store merge preserves concurrent metadata updates.
-    if (provider === "openrouter") {
-      expect(refreshed).toEqual({ access: input.access, refresh: input.refresh, expires: input.expires });
-      expect(fetchSpy).not.toHaveBeenCalled();
-    } else {
-      expect(refreshed.access).toBe("fresh-access");
-      expect(refreshed).not.toHaveProperty("metadata");
-      expect(fetchSpy).toHaveBeenCalled();
-    }
-    expect(pi.refreshPiOAuthCredential).not.toHaveBeenCalled(); // secret-scan-ok: mock assertion
-  });
+      // OpenRouter's key needs no exchange and makes no request; every other
+      // handler answers from the stubbed endpoint. Every handler returns only the
+      // new token fields (never spreading pre-exchange metadata) so the locked
+      // store merge preserves concurrent metadata updates.
+      if (provider === "openrouter") {
+        expect(refreshed).toEqual({ access: input.access, refresh: input.refresh, expires: input.expires });
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } else {
+        expect(refreshed.access).toBe("fresh-access");
+        expect(refreshed).not.toHaveProperty("metadata");
+        expect(fetchSpy).toHaveBeenCalled();
+      }
+      expect(pi.refreshPiOAuthCredential).not.toHaveBeenCalled(); // secret-scan-ok: mock assertion
+    },
+  );
 
-  it("is backed by either the core radius fallback or a bundled plugin refreshOAuth manifest entry", () => {
-    if (provider === "radius") {
-      return;
-    }
-    const scope = resolveSignInPluginScopeForCapability({ provider, capability: "refreshOAuth" });
-    expect(scope?.bundledIds.length, `missing bundled refreshOAuth manifest entry for ${provider}`).toBeGreaterThan(0);
-  });
+  it.skipIf(provider === "anthropic" && !isOptionalAddonPresent("anthropic-subscription"))(
+    "is backed by either the core radius fallback or a bundled plugin refreshOAuth manifest entry",
+    () => {
+      if (provider === "radius") {
+        return;
+      }
+      const scope = resolveSignInPluginScopeForCapability({ provider, capability: "refreshOAuth" });
+      expect(scope?.bundledIds.length, `missing bundled refreshOAuth manifest entry for ${provider}`).toBeGreaterThan(
+        0,
+      );
+    },
+  );
 
   it("refuses pi's own refresh on the provider object the loader hands out", async () => {
     const loaded = await loadPiNativeOAuthProvider(provider);

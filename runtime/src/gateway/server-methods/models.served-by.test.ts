@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
@@ -272,33 +273,38 @@ describe("T-1207: models.list and models.get name the serving account from the #
     expect(inKeyPool.billing).toBe("pay_per_use");
   });
 
-  it("never falls back to a raw UUID profile id in servedBy.label for unlabelled accounts", async () => {
-    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
-    const uuidId = "anthropic:5eed0002-7e57-4a22-8b0b-c0ffee000002";
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        [uuidId]: {
-          type: "oauth",
-          provider: "anthropic",
-          access: "tok-claude", // secret-scan-ok
-          refresh: "ref-claude", // secret-scan-ok
-          expires: Date.now() + HOUR,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "never falls back to a raw UUID profile id in servedBy.label for unlabelled accounts",
+    async () => {
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+      const uuidId = "anthropic:5eed0002-7e57-4a22-8b0b-c0ffee000002";
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [uuidId]: {
+            type: "oauth",
+            provider: "anthropic",
+            access: "tok-claude", // secret-scan-ok
+            refresh: "ref-claude", // secret-scan-ok
+            expires: Date.now() + HOUR,
+          },
         },
-      },
-      accountPlace: { [uuidId]: "routable" },
-      usageStats: {},
-    };
-    saveAuthProfileStore(store, tempDir);
+        accountPlace: { [uuidId]: "routable" },
+        usageStats: {},
+      };
+      saveAuthProfileStore(store, tempDir);
 
-    const [listed] = await listModels([{ id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "anthropic" }]);
-    expect(listed.servedBy).toEqual({
-      profileId: uuidId,
-      label: "Claude (sign-in)",
-      billing: "in_your_plan",
-    });
-    expect(listed.servedBy?.label).not.toContain("5eed0002");
-  });
+      const [listed] = await listModels([
+        { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "anthropic" },
+      ]);
+      expect(listed.servedBy).toEqual({
+        profileId: uuidId,
+        label: "Claude (sign-in)",
+        billing: "in_your_plan",
+      });
+      expect(listed.servedBy?.label).not.toContain("5eed0002");
+    },
+  );
 
   it("refuses fallback when placed sign-in is disabled or cooling beside an only-when-picked key", async () => {
     upsertProvider({ id: "xai", type: "xai", enabled: true, discovery: false }, "operator");

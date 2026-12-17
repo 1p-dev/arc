@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { discoverAuthStorage } from "./pi-model-discovery.js";
 
@@ -52,59 +53,62 @@ async function readLegacyAuthJson(agentDir: string): Promise<Record<string, unkn
 }
 
 describe("discoverAuthStorage", () => {
-  it("loads runtime credentials from auth-profiles without writing auth.json", async () => {
-    await withAgentDir(async (agentDir) => {
-      saveAuthProfileStore(
-        {
-          version: 1,
-          profiles: {
-            "openrouter:default": {
-              type: "api_key",
-              provider: "openrouter",
-              key: "sk-or-v1-runtime",
-            },
-            "anthropic:default": {
-              type: "token",
-              provider: "anthropic",
-              token: "sk-ant-runtime",
-            },
-            "openai-codex:default": {
-              type: "oauth",
-              provider: "openai-codex",
-              access: "oauth-access",
-              refresh: "oauth-refresh",
-              expires: Date.now() + 60_000,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "loads runtime credentials from auth-profiles without writing auth.json",
+    async () => {
+      await withAgentDir(async (agentDir) => {
+        saveAuthProfileStore(
+          {
+            version: 1,
+            profiles: {
+              "openrouter:default": {
+                type: "api_key",
+                provider: "openrouter",
+                key: "sk-or-v1-runtime",
+              },
+              "anthropic:default": {
+                type: "token",
+                provider: "anthropic",
+                token: "sk-ant-runtime", // secret-scan-ok: test fixture
+              },
+              "openai-codex:default": {
+                type: "oauth",
+                provider: "openai-codex",
+                access: "oauth-access",
+                refresh: "oauth-refresh",
+                expires: Date.now() + 60_000,
+              },
             },
           },
-        },
-        agentDir,
-      );
+          agentDir,
+        );
 
-      const authStorage = discoverAuthStorage(agentDir);
+        const authStorage = discoverAuthStorage(agentDir);
 
-      await expect(authStorage.list()).resolves.toEqual(
-        expect.arrayContaining([
-          { providerId: "openrouter", type: "api_key" },
-          { providerId: "anthropic", type: "api_key" },
-          { providerId: "openai-codex", type: "oauth" },
-        ]),
-      );
-      await expect(authStorage.read("openrouter")).resolves.toMatchObject({
-        type: "api_key",
-        key: "sk-or-v1-runtime",
-      });
-      await expect(authStorage.read("anthropic")).resolves.toMatchObject({
-        type: "api_key",
-        key: "sk-ant-runtime",
-      });
-      await expect(authStorage.read("openai-codex")).resolves.toMatchObject({
-        type: "oauth",
-        access: "oauth-access",
-      });
+        await expect(authStorage.list()).resolves.toEqual(
+          expect.arrayContaining([
+            { providerId: "openrouter", type: "api_key" },
+            { providerId: "anthropic", type: "api_key" },
+            { providerId: "openai-codex", type: "oauth" },
+          ]),
+        );
+        await expect(authStorage.read("openrouter")).resolves.toMatchObject({
+          type: "api_key",
+          key: "sk-or-v1-runtime",
+        });
+        await expect(authStorage.read("anthropic")).resolves.toMatchObject({
+          type: "api_key",
+          key: "sk-ant-runtime",
+        });
+        await expect(authStorage.read("openai-codex")).resolves.toMatchObject({
+          type: "oauth",
+          access: "oauth-access",
+        });
 
-      expect(await pathExists(path.join(agentDir, "auth.json"))).toBe(false);
-    });
-  });
+        expect(await pathExists(path.join(agentDir, "auth.json"))).toBe(false);
+      });
+    },
+  );
 
   it("scrubs static api_key entries from legacy auth.json and keeps oauth entries", async () => {
     await withAgentDir(async (agentDir) => {
