@@ -98,7 +98,7 @@ function Chat({ children, running }: { children: ReactNode; running: boolean }) 
   );
 }
 
-function tree(queryClient: QueryClient, running: boolean) {
+function tree(queryClient: QueryClient, running: boolean, openAtTop = false, sendSignal = 0) {
   return (
     <QueryClientProvider client={queryClient}>
       <VoiceSettingsProvider>
@@ -108,7 +108,7 @@ function tree(queryClient: QueryClient, running: boolean) {
               <SessionProvider>
                 <ChatModelProvider agentId="main">
                   <Chat running={running}>
-                    <Thread placeholder="Write to Mai..." />
+                    <Thread placeholder="Write to Mai..." openAtTop={openAtTop} scrollToBottomSignal={sendSignal} />
                   </Chat>
                 </ChatModelProvider>
               </SessionProvider>
@@ -151,11 +151,14 @@ const VIEW = 600;
  * The opened chat: the transcript viewport 600 px tall at the top of the page over `height` px of content, and a
  * card in the reply (the latest turn) that has drawn its placeholder. The scroll range clamps as a browser's does.
  */
-async function openChat({ running = false } = {}) {
+async function openChat({ running = false, openAtTop = false } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(tree(queryClient, running));
+  const view = render(tree(queryClient, running, openAtTop));
   /** The thread's run state changes, as the runtime reports it. */
-  const runs = (next: boolean) => view.rerender(tree(queryClient, next));
+  const runs = (next: boolean) => view.rerender(tree(queryClient, next, openAtTop));
+  /** A send: the composer's onSend and the host's scrollToBottomSignal both run the thread's scrollToBottom. */
+  let sends = 0;
+  const send = () => view.rerender(tree(queryClient, false, openAtTop, (sends += 1)));
   const spacer = view.container.querySelector<HTMLElement>("[data-thread-spacer]");
   const viewport = spacer?.parentElement;
   const content = spacer?.previousElementSibling;
@@ -185,7 +188,7 @@ async function openChat({ running = false } = {}) {
 
   // The settle loop pins the bottom and reveals the transcript once its height holds still.
   await waitFor(() => expect(content.className).toContain("chat-thread-reveal"));
-  expect(viewport.scrollTop).toBe(layout.height - VIEW);
+  expect(viewport.scrollTop).toBe(openAtTop ? 0 : layout.height - VIEW);
   // The follow's first look at the card: its placeholder, which is not growth.
   resized(content);
 
@@ -196,7 +199,7 @@ async function openChat({ running = false } = {}) {
     resized(content);
   };
   const gap = () => layout.height - layout.top - VIEW;
-  return { viewport, content, cardDraws, gap, runs };
+  return { viewport, content, cardDraws, gap, runs, layout, send };
 }
 
 beforeEach(() => {
@@ -263,5 +266,36 @@ describe("opening a chat", () => {
     fireEvent.wheel(viewport, { deltaY: 40 });
     cardDraws(1_000);
     expect(gap()).toBe(1_000);
+  });
+});
+
+describe("opening at the top (an Inbox entry: its card leads the rows)", () => {
+  it("opens on the top and stays there while the transcript grows", async () => {
+    const { cardDraws, viewport } = await openChat({ openAtTop: true });
+    cardDraws(1_000);
+    expect(viewport.scrollTop).toBe(0);
+  });
+
+  it("follows new rows once the reader has scrolled to the end", async () => {
+    const { cardDraws, gap, viewport, layout } = await openChat({ openAtTop: true });
+    // The reader turns the wheel down to the end, as in the browser: the wheel first, then the scroll it makes.
+    fireEvent.wheel(viewport, { deltaY: 400 });
+    viewport.scrollTop = layout.height - VIEW;
+    fireEvent.scroll(viewport);
+    // A growth small enough to keep the reply's start in view (a taller one is held there, as in any chat).
+    cardDraws(50);
+    expect(gap()).toBe(0);
+  });
+
+  it("goes to the end on a send while still held at the top, and follows what comes after", async () => {
+    const { cardDraws, gap, viewport, send } = await openChat({ openAtTop: true });
+    expect(viewport.scrollTop).toBe(0);
+    send();
+    await waitFor(() => expect(gap()).toBe(0));
+    // The scroll event the browser fires for the jump: it must not put the hold back.
+    fireEvent.scroll(viewport);
+    // The reply coming in under the send is followed.
+    cardDraws(50);
+    expect(gap()).toBe(0);
   });
 });
