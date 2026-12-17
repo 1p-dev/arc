@@ -23,6 +23,7 @@ vi.mock("player-one/plugin-sdk/runtime-env", async (importOriginal) => ({
 
 const { fetchKimiCodeUsage, resetKimiUsageFailureLogForTest, resolveKimiCodeUsageEndpoint } =
   await import("./usage.js");
+const { buildKimiCodingProvider, KIMI_BASE_URL } = await import("./provider-catalog.js");
 
 beforeEach(() => {
   resetKimiUsageFailureLogForTest();
@@ -282,6 +283,13 @@ describe("fetchKimiCodeUsage", () => {
     expect(resolveKimiCodeUsageEndpoint("https://api.kimi.ai/coding/v1")).toBe("https://api.kimi.ai/coding/v1/usages");
     expect(resolveKimiCodeUsageEndpoint("https://api.kimi.com/coding/")).toBe("https://api.kimi.com/coding/v1/usages");
     expect(resolveKimiCodeUsageEndpoint(undefined)).toBe("https://api.kimi.com/coding/v1/usages");
+  });
+
+  it("with no configured base URL, asks the same host chat's provider uses", () => {
+    const chatOrigin = new URL(buildKimiCodingProvider().baseUrl).origin;
+    expect(new URL(resolveKimiCodeUsageEndpoint(undefined) ?? "").origin).toBe(chatOrigin);
+    expect(new URL(resolveKimiCodeUsageEndpoint("") ?? "").origin).toBe(chatOrigin);
+    expect(new URL(resolveKimiCodeUsageEndpoint(KIMI_BASE_URL) ?? "").origin).toBe(chatOrigin);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
 import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import { KIMI_BASE_URL } from "./provider-catalog.js";
 
 const log = createSubsystemLogger("provider-usage/kimi");
 
@@ -62,7 +63,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function resolveKimiCodeUsageEndpoint(configuredBaseUrl?: string): string | undefined {
-  const candidate = configuredBaseUrl?.trim() || "https://api.kimi.com/coding/";
+  // With no configured base URL (config or a stored connection, both in
+  // `models.providers` once loadConfig has merged the providers store), usage
+  // asks the host chat's own provider uses with no connection.
+  const candidate = configuredBaseUrl?.trim() || KIMI_BASE_URL;
   try {
     const url = new URL(candidate);
     const path = url.pathname.replace(/\/+$/, "");
