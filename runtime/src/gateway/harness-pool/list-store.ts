@@ -114,6 +114,12 @@ export function readHarnessPoolList(params: {
   cfg?: PlayerOneConfig;
   familyHarnessesOf?: HarnessFamilyReader;
   record?: HarnessPoolRecord | null;
+  /**
+   * Every family sign-in of the harness, whatever pool holds it: for the readers that ask which accounts any of the
+   * harness's sessions could reach through some pool (a project's included), such as the "Let my agents use it" rows,
+   * never for what the harness's own list serves.
+   */
+  anyPool?: true;
 }): HarnessListedAccount[] {
   const record = params.record === undefined ? readHarnessPoolRecord(params.harness) : (params.record ?? undefined);
   return harnessPoolList({
@@ -122,6 +128,6 @@ export function readHarnessPoolList(params: {
     store: params.store,
     ...(params.cfg ? { cfg: params.cfg } : {}),
     familyHarnessesOf: params.familyHarnessesOf ?? pluginFamilyReader(params.cfg),
-    belongsElsewhere: readAccountsOfOtherPools(record?.poolId),
+    ...(params.anyPool ? {} : { belongsElsewhere: readAccountsOfOtherPools(record?.poolId) }),
   });
 }

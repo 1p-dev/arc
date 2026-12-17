@@ -48,7 +48,8 @@ export async function readHarnessAgentUseFacts(agentId: string): Promise<Harness
   const store = loadAuthProfileStore();
   let listed: string[];
   try {
-    listed = readHarnessPoolList({ harness: row.harness, store, cfg: loadConfig() })
+    // Whatever pool holds them: the session's pool may be its project's, and the pool checks the switch there too.
+    listed = readHarnessPoolList({ harness: row.harness, store, cfg: loadConfig(), anyPool: true })
       .filter((account) => !account.needsOk)
       .map((account) => account.profileId);
   } catch {
