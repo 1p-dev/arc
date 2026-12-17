@@ -79,9 +79,27 @@ function isDividerOrMetaRecord(msg: RawTranscriptMessage): boolean {
   return kind === "compaction" || kind === "model_change" || kind === "thinking_level_change";
 }
 
-/** True when `msg` opens the next turn, ending the one before it (see {@link extractPointedTurnMessages}). */
+/** The system entry type of a turn's own context copy (`buildAgentTurnContextEntry`). */
+const AGENT_TURN_CONTEXT_TYPE = "agent-turn-context";
+
+/**
+ * The turn's own context copy: a hidden `agent-turn-context` entry the run writes after the turn's input and before
+ * its first model call, whenever the context changed (open tabs, todo count, versions, surfaces). It is stored as a
+ * `user` row, but it is part of the turn it follows, never the start of another. Told by its own marker, not by
+ * sharing the operator line's client id, so a real later row that reuses an id still ends the turn.
+ */
+function isTurnContextRecord(msg: RawTranscriptMessage): boolean {
+  const sys = msg.__playerOne?.system ?? msg.playerOneSystem;
+  return sys?.type === AGENT_TURN_CONTEXT_TYPE;
+}
+
+/**
+ * True when `msg` opens the next turn, ending the one before it (see {@link extractPointedTurnMessages}). Any other
+ * user row does, a steered operator message joining the running turn included: its words are its own, and the
+ * pointed turn's output stops there as before.
+ */
 export function isNextTurnBoundary(msg: RawTranscriptMessage): boolean {
-  if (isDividerOrMetaRecord(msg)) {
+  if (isDividerOrMetaRecord(msg) || isTurnContextRecord(msg)) {
     return false;
   }
   if (msg.role === "user") {
