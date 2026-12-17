@@ -59,6 +59,9 @@ export async function loadOptionalAddonPlugins<T extends { id: string }>(): Prom
  * from `src/plugins/contracts/registry.ts`, the account tests through the loader; the guard test cannot see either).
  */
 export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAddonId[]>> = {
+  "src/plugins/provider-composition.test.ts": ["anthropic-subscription"],
+  "src/plugins/operator-extensions/operator-registration-gating-and-manifest-proof.test.ts": ["anthropic-subscription"],
+  "src/agents/availability/router-accounts-real-manifest.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles.resolve-auth-profile-order.does-not-prioritize-lastgood-round-robin-ordering.test.ts": [
     "anthropic-subscription",
   ],
