@@ -51,6 +51,7 @@ import { loadSessionEntry } from "../session-utils.lookup.js";
 import { credentialIdentity } from "./credential-identity.js";
 import { readHarnessPoolList, readHarnessPoolRecordStrict } from "./list-store.js";
 import type { HarnessFamilyReader, HarnessListedAccount, HarnessPoolRecord } from "./list.js";
+import { legacyListOnDefaultSide } from "./other-pools.js";
 import { isLegacyHarnessListCustomized, resolveHarnessBoundPool } from "./pool-binding.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
@@ -498,13 +499,17 @@ export function readEffectiveHarnessListedAccounts(
     );
   }
   if (effective.source === "legacy") {
-    return readHarnessPoolList({
-      harness: params.harness,
-      store: params.store,
-      ...(params.cfg ? { cfg: params.cfg } : {}),
-      ...(params.familyHarnessesOf ? { familyHarnessesOf: params.familyHarnessesOf } : {}),
-      record: effective.record ?? null,
-    });
+    // The walk's own bound (`pool.ts`): an account it would never walk is never read as one that routes.
+    return legacyListOnDefaultSide(
+      readHarnessPoolList({
+        harness: params.harness,
+        store: params.store,
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+        ...(params.familyHarnessesOf ? { familyHarnessesOf: params.familyHarnessesOf } : {}),
+        record: effective.record ?? null,
+      }),
+      effective.record,
+    );
   }
   return listedAccountsFromPool({
     pool: effective.pool,

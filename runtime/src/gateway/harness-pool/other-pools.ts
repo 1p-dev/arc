@@ -9,8 +9,14 @@
  * list fails closed.
  */
 
-import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, listAccountPools } from "../../agents/routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isPoolListFenced,
+  listAccountPools,
+  readAccountPool,
+} from "../../agents/routing/pools-store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { HarnessListedAccount, HarnessPoolRecord } from "./list.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
@@ -42,4 +48,30 @@ export function readAccountsOfOtherPools(boundPoolId?: string): BelongsElsewhere
     log.warn(`evt=harness-pool-other-pools-unread error=${String(error)}`);
     return () => true;
   }
+}
+
+/**
+ * An unbound harness's own list as it may be walked (`source: "legacy"`): once pools fence, Default's side only. A stored
+ * entry that belongs to another pool is left out, and an account not stored in the list only when Default holds it.
+ * Before pools fence the list is walked as it reads. The pool's walk (`pool.ts`) and the readiness read
+ * (`effective-pool.ts`) both read it here, so a start is never called routable and then refused.
+ */
+export function legacyListOnDefaultSide<T extends Pick<HarnessListedAccount, "profileId">>(
+  list: readonly T[],
+  record: HarnessPoolRecord | undefined,
+): T[] {
+  if (!isPoolListFenced(undefined)) {
+    return [...list];
+  }
+  let defaultMembers: Set<string>;
+  try {
+    defaultMembers = new Set(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder ?? []);
+  } catch {
+    defaultMembers = new Set<string>();
+  }
+  const stored = new Set((record?.accounts ?? []).map((entry) => entry.profileId));
+  const belongsElsewhere = readAccountsOfOtherPools(undefined);
+  return list.filter((account) =>
+    stored.has(account.profileId) ? !belongsElsewhere(account.profileId) : defaultMembers.has(account.profileId),
+  );
 }
