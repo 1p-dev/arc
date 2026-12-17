@@ -425,6 +425,59 @@ describe("an Inbox entry's composer after a send", () => {
   });
 });
 
+describe("an Inbox entry while the agent works on a reply", () => {
+  function mountWorking(working: InboxEntryRuntimeSource["working"], messages: RawChatMessage[] = []) {
+    const front = { current: null as Handles | null };
+    const tree = (source: InboxEntryRuntimeSource) => (
+      <TooltipProvider>
+        <AgentRuntimeProvider agentName="planner" inboxEntry={source}>
+          <Probe into={front} />
+          <SendOrCancel onSend={() => {}} />
+        </AgentRuntimeProvider>
+      </TooltipProvider>
+    );
+    const view = render(tree(entry({ working, messages })));
+    return { front, view, rerender: (next: InboxEntryRuntimeSource) => view.rerender(tree(next)) };
+  }
+  const sent: RawChatMessage = { role: "user", content: "we dont support gemini anymore!", createdAt: new Date(), messageId: "inbox-thread:inbox-reply:req-entry-1:a" };
+
+  it("runs as a chat does, with the reply to come as a running row for the progress line, and still no Stop", async () => {
+    const { front, view } = mountWorking("waiting", [sent]);
+    await waitFor(() => expect(front.current).not.toBeNull());
+    const thread = (front.current as Handles).aui.thread().getState();
+    expect(thread.isRunning).toBe(true);
+    // The row the chat's progress line draws on: the reply to come, after the operator's own.
+    expect(thread.messages.at(-2)?.role).toBe("user");
+    expect(thread.messages.at(-1)).toMatchObject({ role: "assistant", status: { type: "running" } });
+    expect(view.queryByRole("button", { name: /stop reply/i })).toBeNull();
+  });
+
+  it("sends a second reply meanwhile to this entry only, as the chat's queue send", async () => {
+    const { front, view } = mountWorking("running", [sent]);
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      (front.current as Handles).aui.composer().setText("also check the side-by-side one");
+    });
+    expect(view.getByRole("button", { name: "Add to queue" })).toBeTruthy();
+    await act(async () => {
+      await (front.current as Handles).aui.composer().send();
+    });
+    await waitFor(() => expect(replies()).toHaveLength(1));
+    expect(replies()[0].params).toMatchObject({ requestId: ENTRY_ID, message: "also check the side-by-side one" });
+    expect(leaks()).toEqual([]);
+    expect(state.chatSend).not.toHaveBeenCalled();
+  });
+
+  it("stops running the moment the reply's work is over", async () => {
+    const { front, rerender } = mountWorking("running", [sent]);
+    await waitFor(() => expect(front.current).not.toBeNull());
+    expect((front.current as Handles).aui.thread().getState().isRunning).toBe(true);
+    rerender(entry({ working: null, messages: [sent] }));
+    await waitFor(() => expect((front.current as Handles).aui.thread().getState().isRunning).toBe(false));
+    expect((front.current as Handles).aui.thread().getState().messages.map((m) => m.role)).toEqual(["user"]);
+  });
+});
+
 describe("moving from one entry to another never carries a send across", () => {
   it("a draft typed for A is gone after moving to B", async () => {
     const { front, switchTo } = mountSwitchable(entry());

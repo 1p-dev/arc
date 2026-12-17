@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; params: Record<string, unknown> }>,
   thread: null as null | Record<string, unknown>,
-  inboxEntry: undefined as undefined | { requestId: string; messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }> },
+  inboxEntry: undefined as undefined | { requestId: string; working?: string | null; messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }> },
   threadProps: null as null | Record<string, unknown>,
   hiddenCardActions: null as null | Record<string, readonly string[]>,
   runAction: vi.fn(async () => undefined),
@@ -210,6 +210,31 @@ describe("the Inbox entry view", () => {
     state.thread = threadOf(OPEN);
     mount();
     await waitFor(() => expect(state.inboxEntry?.requestId).toBe("req-1"));
+  });
+
+  it("hands the runtime the working sign while a reply here is being answered, and none once settled or read-only", async () => {
+    // As operator.inboxThread answers after the operator's reply was accepted (registry.ts replyToRequest).
+    const answering = { conversationState: "answering", replyTurnRunId: "run-7", replyTurnAt: new Date().toISOString() };
+    state.thread = threadOf({ ...OPEN, ...answering }, { conversationState: "answering" });
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.working).toBe("running"));
+
+    cleanup();
+    state.inboxEntry = undefined;
+    state.thread = threadOf(
+      { ...OPEN, ...answering, status: "answered", answer: "Merge", answeredAt: new Date().toISOString() },
+      { conversationState: "answering" },
+    );
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(state.inboxEntry?.working ?? null).toBeNull();
+
+    cleanup();
+    state.inboxEntry = undefined;
+    state.thread = threadOf({ ...OPEN, ...answering, tags: ["recipient:other"] }, { conversationState: "answering" });
+    mount("others");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(state.inboxEntry?.working ?? null).toBeNull();
   });
 
   it("answers by button with the entry's revision, then the list reads again", async () => {

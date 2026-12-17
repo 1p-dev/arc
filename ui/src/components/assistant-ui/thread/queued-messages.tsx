@@ -30,6 +30,7 @@ import { useChatComposer, useChatIsCompacting } from "@/components/assistant-ui/
 import { useChatModel } from "@/contexts/ChatModelContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
+import { WAITING_ITS_TURN } from "@/lib/queue-wait-words";
 
 /**
  * After a send, put the on-screen keyboard away -- and only then. With a real
@@ -422,7 +423,7 @@ export const QueuedMessagesPanel = ({
                       : joinsAtPause
                         ? "Joins at next pause"
                       : waitingItsTurn
-                        ? "Waiting its turn"
+                        ? WAITING_ITS_TURN
                       : queued.status === "delivering"
                         ? "Delivering…"
                         : queued.status === "applying"
