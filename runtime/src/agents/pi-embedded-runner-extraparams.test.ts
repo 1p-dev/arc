@@ -1,7 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import cliproxyPlugin from "../../extensions/cliproxy/index.js";
 import googlePlugin from "../../extensions/google/index.js";
@@ -16,6 +15,7 @@ import xaiPlugin from "../../extensions/xai/index.js";
 import zaiPlugin from "../../extensions/zai/index.js";
 import { providersOf, useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
+import { isOptionalAddonPresent, loadOptionalAddonPlugin } from "../../test/helpers/optional-addons.js";
 import { normalizeProviderId } from "./model-selection.js";
 import { bindsThinkingToPrefixStopgap } from "./pi-embedded-runner/anthropic-stream-wrappers.js";
 import { __testing as extraParamsTesting } from "./pi-embedded-runner/extra-params.js";
@@ -44,6 +44,9 @@ import { applyExtraParamsToAgent, resolveExtraParams } from "./pi-embedded-runne
 import { log } from "./pi-embedded-runner/logger.js";
 import { createRunToolPlan } from "./pi-embedded-runner/run-tool-plan.js";
 
+// The Claude sign-in add-on, which a public tree leaves out: its tests skip themselves without it.
+const anthropicSubscriptionPlugin = await loadOptionalAddonPlugin<typeof anthropicPlugin>("anthropic-subscription");
+
 // Catalogue-derived fixture: behaviour tests must not hard-code current model
 // ids (the 4.6 rows these tests used left the catalogue in 269404a3e). Pick a
 // curated anthropic row that carries cache_control runtime defaults and assert
@@ -57,7 +60,7 @@ const anthropicCatalogueParams = anthropicCachedRow.params as Record<string, unk
 
 const bundledPlugins = [
   anthropicPlugin,
-  anthropicSubscriptionPlugin,
+  ...(anthropicSubscriptionPlugin ? [anthropicSubscriptionPlugin] : []),
   cliproxyPlugin,
   openaiPlugin,
   openaiCodexPlugin,
@@ -1722,51 +1725,54 @@ describe("applyExtraParamsToAgent", () => {
     expect(headers).toEqual({ "X-Custom": "1" });
   });
 
-  it("strips a configured 1M beta for OAuth tokens but preserves OAuth-required betas", () => {
-    const calls: Array<SimpleStreamOptions | undefined> = [];
-    const baseStreamFn: StreamFn = (_model, _context, options) => {
-      calls.push(options);
-      return {} as ReturnType<StreamFn>;
-    };
-    const agent = { streamFn: baseStreamFn };
-    // The operator's own anthropicBeta can still ask for the 1M beta; OAuth refuses it.
-    const row = realCatalogue.recommended("anthropic");
-    const cfg = {
-      agents: {
-        defaults: {
-          models: {
-            [row.ref]: {
-              params: {
-                anthropicBeta: "context-1m-2025-08-07",
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "strips a configured 1M beta for OAuth tokens but preserves OAuth-required betas",
+    () => {
+      const calls: Array<SimpleStreamOptions | undefined> = [];
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        calls.push(options);
+        return {} as ReturnType<StreamFn>;
+      };
+      const agent = { streamFn: baseStreamFn };
+      // The operator's own anthropicBeta can still ask for the 1M beta; OAuth refuses it.
+      const row = realCatalogue.recommended("anthropic");
+      const cfg = {
+        agents: {
+          defaults: {
+            models: {
+              [row.ref]: {
+                params: {
+                  anthropicBeta: "context-1m-2025-08-07",
+                },
               },
             },
           },
         },
-      },
-    };
+      };
 
-    applyExtraParamsToAgent(agent, cfg, "anthropic", row.id);
+      applyExtraParamsToAgent(agent, cfg, "anthropic", row.id);
 
-    const model = {
-      api: "anthropic-messages",
-      provider: "anthropic",
-      id: row.id,
-    } as Model<"anthropic-messages">;
-    const context: Context = { messages: [] };
+      const model = {
+        api: "anthropic-messages",
+        provider: "anthropic",
+        id: row.id,
+      } as Model<"anthropic-messages">;
+      const context: Context = { messages: [] };
 
-    // Simulate pi-agent-core passing an OAuth token (sk-ant-oat-*) as apiKey
-    void agent.streamFn?.(model, context, {
-      apiKey: "sk-ant-oat01-test-oauth-token", // pragma: allowlist secret
-      headers: { "X-Custom": "1" },
-    });
+      // Simulate pi-agent-core passing an OAuth token (sk-ant-oat-*) as apiKey
+      void agent.streamFn?.(model, context, {
+        apiKey: "sk-ant-oat01-test-oauth-token", // pragma: allowlist secret; secret-scan-ok: test fixture
+        headers: { "X-Custom": "1" },
+      });
 
-    expect(calls).toHaveLength(1);
-    const betaHeader = calls[0]?.headers?.["anthropic-beta"] as string;
-    // Must include the OAuth-required betas so they aren't stripped by pi-ai's mergeHeaders
-    expect(betaHeader).toContain("oauth-2025-04-20");
-    expect(betaHeader).toContain("claude-code-20250219");
-    expect(betaHeader).not.toContain("context-1m-2025-08-07");
-  });
+      expect(calls).toHaveLength(1);
+      const betaHeader = calls[0]?.headers?.["anthropic-beta"] as string;
+      // Must include the OAuth-required betas so they aren't stripped by pi-ai's mergeHeaders
+      expect(betaHeader).toContain("oauth-2025-04-20");
+      expect(betaHeader).toContain("claude-code-20250219");
+      expect(betaHeader).not.toContain("context-1m-2025-08-07");
+    },
+  );
 
   it("drops context-1m-2025-08-07 for current 1M-native Anthropic models even with an API key (A-1125-72)", () => {
     const row = realCatalogue.recommended("anthropic");

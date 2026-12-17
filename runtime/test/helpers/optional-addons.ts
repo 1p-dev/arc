@@ -54,9 +54,12 @@ export async function loadOptionalAddonPlugins<T extends { id: string }>(): Prom
 }
 
 /**
- * Runtime test files (paths from `runtime/`) that need an add-on, with the add-ons each needs. Add a file here when
- * it imports an add-on folder, reads its source, or can only pass with its plugin loaded (the contract tests read it
- * from `src/plugins/contracts/registry.ts`, the account tests through the loader; the guard test cannot see either).
+ * Runtime test files (paths from `runtime/`) left out whole while an add-on they need is absent, with the add-ons
+ * each needs. A file goes here only when it cannot load without the add-on (a static import of its folder), or when
+ * more than half its tests need it. Otherwise the tests that need it skip themselves with
+ * `it.skipIf(!isOptionalAddonPresent("<id>"))`, take the plugin from `loadOptionalAddonPlugin`, and the rest run on
+ * every tree. The guard test sees imports and paths, not a need that comes through the loader or a manifest (the
+ * contract tests read it from `src/plugins/contracts/registry.ts`); a run without the folders is the backstop.
  */
 export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAddonId[]>> = {
   "extensions/cliproxy/integration.test.ts": ["player-one-provider"],
@@ -67,7 +70,6 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/auth-profiles/order.player-one-plan.test.ts": ["player-one-provider", "player-one-trial"],
   "src/agents/auth-profiles/place-moving-session.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/place-session-account.pool-placement.test.ts": ["anthropic-subscription"],
-  "src/agents/auth-profiles/place-session-account.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/placement-reading.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/provider-refresh.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/session-override.test.ts": ["anthropic-subscription"],
@@ -78,7 +80,6 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/model-auth.player-one-plan.test.ts": ["player-one-provider", "player-one-trial"],
   "src/agents/model-catalog.per-key-live.test.ts": ["player-one-provider"],
   "src/agents/model-fallback.player-one-plan-used-up.test.ts": ["player-one-provider"],
-  "src/agents/pi-embedded-runner-extraparams.test.ts": ["anthropic-subscription"],
   "src/agents/pi-embedded-runner.auth-profile-live-update.test.ts": ["anthropic-subscription"],
   "src/agents/pi-embedded-runner/anthropic-message-cache-prefix.test.ts": ["anthropic-subscription"],
   "src/agents/pi-embedded-runner/deferred-universe-claude-signin.real-pi.test.ts": ["anthropic-subscription"],
@@ -100,7 +101,6 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/routing/router.removed-account.test.ts": ["anthropic-subscription"],
   "src/agents/routing/router.stored-accounts.test.ts": ["anthropic-subscription"],
   "src/auto-reply/reply.block-streaming.test.ts": ["anthropic-subscription"],
-  "src/commands/auth-choice.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/pool-binding.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/pool.project-pool.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/pool.strict.test.ts": ["anthropic-subscription"],
