@@ -59,6 +59,30 @@ describe("the queue panel's Remove on delivering messages", () => {
     expect(mocks.removeQueuedMessage).toHaveBeenCalledWith("delivering-row");
   });
 
+  it("says a message held by the running reply joins at its next pause, in grey, and keeps Remove open", () => {
+    mocks.queuedMessages = [
+      message("steered-row", "make the kiln a character", { status: "delivering", state: "steered" }),
+      message("handing-row", "and give it a name", { status: "delivering", state: "delivering" }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    const joins = screen.getByText("Joins at next pause");
+    expect(joins).toHaveAttribute("title", "Queued safely. It joins this reply at its next pause.");
+    expect(joins.className).not.toMatch(/amber/);
+    expect(screen.getByText("Queued safely. It joins this reply at its next pause.")).toHaveClass("sr-only");
+    // A message only being handed over still says so; it is not yet held by the reply.
+    expect(screen.getAllByText("Delivering…")).toHaveLength(1);
+    expect(screen.getAllByTitle("Remove before the agent reads it")).toHaveLength(2);
+  });
+
+  it("says Read, not that it joins at the next pause, once the reply has read a held message", () => {
+    mocks.queuedMessages = [message("read-steer", "already taken in", { status: "delivering", state: "steered", agentRead: true })];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Read")).toBeInTheDocument();
+    expect(screen.queryByText("Joins at next pause")).toBeNull();
+  });
+
   it("shows a message the agent has read as Read, with Remove closed", () => {
     mocks.queuedMessages = [
       message("read-row", "already read", { status: "delivering", agentRead: true }),

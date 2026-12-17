@@ -1,12 +1,12 @@
 import { useCallback, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { AppInProject, AppView } from "@/components/apps/AppView";
-import { appPageMountKey, parseEntryIdParam } from "@/components/apps/app-frame-protocol";
+import { appPageMountKey } from "@/components/apps/app-frame-protocol";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
 import { ARC_LIVE_APP_NAME, useArcTarget } from "@/components/apps/useArcTarget";
-import { useEntryProjectSwitch } from "@/components/apps/useEntryProject";
+import { inboxHrefForOldLink } from "@/components/dashboard/dashboard-links";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { useProject } from "@/contexts/ProjectContext";
 import { defineAssist } from "@/site-assist/schema";
@@ -48,18 +48,13 @@ const APP_PAGE_ASSIST_DEF = defineAssist({
 /** A project's app's page names its project (`/apps/project/<projectId>/<name>`, A-1126-04): null when that is not one. */
 type AppPageProject = { appProjectId?: string | null; pretend?: boolean; allowAllProjects?: boolean };
 
-/** Live arc's entry link waits while the shell moves to the entry's project (`useEntryProjectSwitch`). */
-type EntryHold = { entryHeld?: boolean };
-
 function AppPageBody({
   name,
   search,
-  navigateKey,
   appProjectId,
   pretend = false,
   allowAllProjects = false,
-  entryHeld = false,
-}: { name: string; search: string; navigateKey?: string } & AppPageProject & EntryHold) {
+}: { name: string; search: string } & AppPageProject) {
   const navigate = useNavigate();
   // One of Arc's own opens in the chat's project, else the selected one; a project's app in its own project.
   const chatProject = useAppProject(appProjectId === undefined ? new URLSearchParams(search).get("chat") : null);
@@ -88,8 +83,6 @@ function AppPageBody({
               pretend={pretend}
               allowAllProjects={allowAllProjects}
               initialQuery={search}
-              navigateEntryId={name === ARC_LIVE_APP_NAME && !entryHeld ? parseEntryIdParam(search) : null}
-              navigateKey={name === ARC_LIVE_APP_NAME ? navigateKey : undefined}
               onOpen={(ask) => openInThisWindow(ask, navigate)}
               onState={onState}
               menuInCorner
@@ -118,7 +111,7 @@ function withChat(search: string, chat: string): string {
  * - concrete non-pretend project: stays in the selected project with no cross-project `?chat=` so a project with no
  *   arc opens cleanly in no-arc mode rather than jumping to another project's arc.
  */
-function BareLiveArc({ name, search, navigateKey, entryHeld }: { name: string; search: string; navigateKey?: string } & EntryHold) {
+function BareLiveArc({ name, search }: { name: string; search: string }) {
   const { allProjects } = useProject();
   const target = useArcTarget();
   if (!target.settled) return null;
@@ -144,56 +137,34 @@ function BareLiveArc({ name, search, navigateKey, entryHeld }: { name: string; s
       <AppPageBody
         name={name}
         search={target.chat ? withChat(search, target.chat) : search}
-        navigateKey={navigateKey}
-        entryHeld={entryHeld}
         pretend
       />
     );
   }
   const chat = target.pretend ? null : target.chat;
   const nextSearch = inAllProjects && chat ? withChat(search, chat) : search;
-  return <AppPageBody name={name} search={nextSearch} navigateKey={navigateKey} entryHeld={entryHeld} allowAllProjects />;
+  return <AppPageBody name={name} search={nextSearch} allowAllProjects />;
 }
 
 /**
- * The page at one address: Live arc opened bare first finds its arc, then the app opens. A link to one of Live arc's
- * inbox entries (`?entry=<id>`) first moves the shell to the entry's own project, or to All projects when that project
- * cannot be resolved or seen (`useEntryProjectSwitch`). The app opens only once that is done. An app already open opens
- * again after a switch, in the new scope and on the entry: a pretend project's Live arc is held to that project and
- * would not follow the picker out of it, nor another into one.
+ * The page at one address: Live arc opened bare first finds its arc, then the app opens. An old link to Live arc's
+ * Inbox (`?tab=inbox`, `?entry=<id>`, from notifications, phone taps and the old bell) opens the Inbox page instead
+ * (`inboxHrefForOldLink`): what waits on the operator is there, not in Live arc.
  */
-function AppPageAt({
-  name,
-  search,
-  navigateKey,
-  appProjectId,
-}: { name: string; search: string; navigateKey?: string } & AppPageProject) {
+function AppPageAt({ name, search, appProjectId }: { name: string; search: string } & AppPageProject) {
   const liveArc = appProjectId === undefined && name === ARC_LIVE_APP_NAME;
-  const { ready: entryReady, switches } = useEntryProjectSwitch(liveArc ? parseEntryIdParam(search) : null, navigateKey);
-  const [opened, setOpened] = useState(entryReady);
-  if (entryReady && !opened) setOpened(true);
-  if (!opened) return null;
-  const entryHeld = !entryReady;
+  const inbox = liveArc ? inboxHrefForOldLink(search) : null;
+  if (inbox) return <Navigate to={inbox} replace />;
   const bare = liveArc && !new URLSearchParams(search).has("chat");
-  if (bare) return <BareLiveArc key={switches} name={name} search={search} navigateKey={navigateKey} entryHeld={entryHeld} />;
-  return (
-    <AppPageBody key={switches} name={name} search={search} navigateKey={navigateKey} appProjectId={appProjectId} entryHeld={entryHeld} />
-  );
+  if (bare) return <BareLiveArc name={name} search={search} />;
+  return <AppPageBody name={name} search={search} appProjectId={appProjectId} />;
 }
 
 export default function AppPage() {
   useAssistDefinition(APP_PAGE_ASSIST_DEF, "page");
   const { name = "", projectId } = useParams<{ name: string; projectId?: string }>();
-  const { search, key } = useLocation();
+  const { search } = useLocation();
   // `/apps/project/<projectId>/<name>`: a project's app; the id must be one the project store could hold.
   const appProjectId = projectId === undefined ? undefined : isAppProjectId(projectId) ? projectId : null;
-  return (
-    <AppPageAt
-      key={appPageMountKey(projectId, name, search)}
-      name={name}
-      search={search}
-      navigateKey={key}
-      appProjectId={appProjectId}
-    />
-  );
+  return <AppPageAt key={appPageMountKey(projectId, name, search)} name={name} search={search} appProjectId={appProjectId} />;
 }

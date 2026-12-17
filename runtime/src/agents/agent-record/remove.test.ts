@@ -57,6 +57,7 @@ import {
 import { getTeam } from "../../teams/read.js";
 import { createTeam } from "../../teams/write.js";
 import { readAgentProfileRow } from "../agent-profiles/store.js";
+import { harnessAgentHomes } from "../harnesses/agent-homes.js";
 import { loadAgentTitleCache } from "../registry/title.js";
 import { loadAgentOwnershipCache } from "../sandbox/ownership.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
@@ -119,7 +120,10 @@ describe("the one removal of everything stored about an agent", () => {
         "profile_row",
         "harness_row",
         "own_mcp_servers",
-        "harness_homes",
+        // A harness keeps a home per agent only when its behaviour names one. Since Gemini CLI's removal no built-in
+        // harness does, so the seed has none to write and this place is checked only when one exists
+        // (agent-homes.test.ts covers the removal itself with an explicit folder).
+        ...(harnessAgentHomes("scout").length > 0 ? ["harness_homes"] : []),
         "tags",
         "applied_updates",
         "project_links",
