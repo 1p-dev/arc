@@ -1,5 +1,4 @@
 import amazonBedrockPlugin from "../../../extensions/amazon-bedrock/index.js";
-import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import byteplusPlugin from "../../../extensions/byteplus/index.js";
 import chutesPlugin from "../../../extensions/chutes/index.js";
@@ -30,8 +29,6 @@ import opencodeGoPlugin from "../../../extensions/opencode-go/index.js";
 import opencodePlugin from "../../../extensions/opencode/index.js";
 import openrouterPlugin from "../../../extensions/openrouter/index.js";
 import perplexityPlugin from "../../../extensions/perplexity/index.js";
-import playerOneProviderPlugin from "../../../extensions/player-one-provider/index.js";
-import playerOneTrialPlugin from "../../../extensions/player-one-trial/index.js";
 import qianfanPlugin from "../../../extensions/qianfan/index.js";
 import sglangPlugin from "../../../extensions/sglang/index.js";
 import syntheticPlugin from "../../../extensions/synthetic/index.js";
@@ -44,6 +41,7 @@ import xaiSubscriptionPlugin from "../../../extensions/xai-subscription/index.js
 import xaiPlugin from "../../../extensions/xai/index.js";
 import xiaomiPlugin from "../../../extensions/xiaomi/index.js";
 import zaiPlugin from "../../../extensions/zai/index.js";
+import { loadOptionalAddonPlugin } from "../../../test/helpers/optional-addons.js";
 import { bundledWebSearchPluginRegistrations } from "../../bundled-web-search-registry.js";
 import { createCapturedPluginRegistration } from "../captured-registration.js";
 import { resolvePluginProviders } from "../provider-auth-choice.runtime.js";
@@ -87,6 +85,15 @@ type PluginRegistrationContractEntry = {
   webSearchProviderIds: string[];
   toolNames: string[];
 };
+
+// The optional add-ons load only when their folder is in the tree (the public tree has none).
+const [anthropicSubscriptionPlugin, playerOneProviderPlugin, playerOneTrialPlugin] = await Promise.all([
+  loadOptionalAddonPlugin<RegistrablePlugin>("anthropic-subscription"),
+  loadOptionalAddonPlugin<RegistrablePlugin>("player-one-provider"),
+  loadOptionalAddonPlugin<RegistrablePlugin>("player-one-trial"),
+]);
+const optionalPlugins = (...plugins: (RegistrablePlugin | undefined)[]): RegistrablePlugin[] =>
+  plugins.filter((plugin): plugin is RegistrablePlugin => plugin !== undefined);
 
 const bundledWebSearchPlugins: RegistrablePlugin[] = bundledWebSearchPluginRegistrations.map(({ plugin }) => plugin);
 const bundledSpeechPlugins: RegistrablePlugin[] = [elevenLabsPlugin, microsoftPlugin, openAIPlugin];
@@ -379,7 +386,7 @@ export const imageGenerationProviderContractRegistry: ImageGenerationProviderCon
 const bundledProviderPlugins = dedupePlugins([
   amazonBedrockPlugin,
   anthropicPlugin,
-  anthropicSubscriptionPlugin,
+  ...optionalPlugins(anthropicSubscriptionPlugin),
   byteplusPlugin,
   chutesPlugin,
   cliproxyPlugin,
@@ -405,8 +412,7 @@ const bundledProviderPlugins = dedupePlugins([
   opencodeGoPlugin,
   openrouterPlugin,
   perplexityPlugin,
-  playerOneProviderPlugin,
-  playerOneTrialPlugin,
+  ...optionalPlugins(playerOneProviderPlugin, playerOneTrialPlugin),
   qianfanPlugin,
   sglangPlugin,
   syntheticPlugin,
