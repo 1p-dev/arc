@@ -2,11 +2,14 @@ import {
   curatedCanonicalRef,
   curatedRowIdForSpelling,
   curatedRowsForProvider,
+  curatedSuccessor,
   isCuratedManualOnly,
   isCuratedModel,
   isCuratedProvider,
+  isDisabledModel,
   type CuratedModel,
 } from "../../catalog/curated-models.js";
+import { isRemovedModel } from "../../catalog/removed-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { playerOnePlanCanonicalRef } from "./player-one-plan-models.js";
@@ -222,6 +225,57 @@ export function resolveCuratedMakerRow(
     }
   }
   return undefined;
+}
+
+/**
+ * True when a router-served model id names a model the signed catalogue has retired (a `superseded` key, a `removed`
+ * entry or a paused `disabled` row) on its own provider or its maker's, and no current row. Upstream routers keep
+ * listing ids Arc has dropped (CLIProxyAPI's built-in Claude list still carries Opus 4 to 4.8), so router account
+ * lists leave these out. A current row (`claude-opus-4-6`, even when `manualOnly`) and an id the catalogue has never
+ * heard of are not retired.
+ */
+export function isRetiredCatalogueModel(provider: string, modelId: string): boolean {
+  const normProvider = normalizeProviderId(provider) || provider.trim().toLowerCase();
+  const trimmedId = modelId.trim();
+  if (!normProvider || !trimmedId || resolveCuratedMakerRow(normProvider, trimmedId)) {
+    return false;
+  }
+  const qualified = splitCanonicalRef(trimmedId);
+  const bareIds = new Set<string>();
+  for (const id of [trimmedId, qualified?.modelId]) {
+    if (!id) {
+      continue;
+    }
+    for (const candidate of [id, stripRouterAndVirtualSuffixes(id)]) {
+      bareIds.add(candidate);
+      const dashed = claudeDotNormalized(candidate);
+      if (dashed) {
+        bareIds.add(dashed);
+      }
+    }
+  }
+  const providers = new Set<string>([normProvider]);
+  if (qualified) {
+    providers.add(qualified.provider);
+  }
+  for (const id of bareIds) {
+    const maker = inferCuratedMakerProvider(id);
+    if (maker) {
+      providers.add(maker);
+      if (maker === "openai") {
+        providers.add("openai-codex");
+      }
+    }
+  }
+  for (const candidateProvider of providers) {
+    for (const id of bareIds) {
+      const ref = `${candidateProvider}/${id}`;
+      if (curatedSuccessor(candidateProvider, id) || isDisabledModel(ref) || isRemovedModel(ref)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**

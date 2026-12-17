@@ -10,6 +10,7 @@ import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fie
 import { normalizeProviderId } from "../provider-id.js";
 import {
   inferCuratedMakerProvider,
+  isRetiredCatalogueModel,
   resolveCuratedMakerRow,
   setDiscoveredModelMetadata,
 } from "./discovered-model-metadata.js";
@@ -289,6 +290,10 @@ export function synthesizeVirtualAccountProviderModels(params: {
         continue;
       }
       seen.add(key);
+      // An id the catalogue retired (superseded, removed or paused) is no model Arc offers, whatever the router lists.
+      if (isRetiredCatalogueModel(params.provider, modelId)) {
+        continue;
+      }
       const wireModelId = account.wireModelIds?.[modelId];
       const effortDefinition = lookupEffortDefinition({
         provider: params.provider,
