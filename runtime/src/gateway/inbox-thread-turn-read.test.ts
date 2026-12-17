@@ -51,6 +51,7 @@ const nextOperator: RawTranscriptMessage = {
   role: "user",
   content: "hello?",
   timestamp: T + 200,
+  provenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
   __playerOne: { clientMessageId: "client-next", seq: 14 },
 };
 

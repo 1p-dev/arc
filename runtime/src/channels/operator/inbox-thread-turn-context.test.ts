@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InboxThreadPointer } from "./inbox-conversation-contract.js";
-import { extractPointedTurnMessages, isNextTurnBoundary, type RawTranscriptMessage } from "./inbox-thread.js";
+import { extractPointedTurnMessages, isNextTurnBoundary, summarizeRecentThreadForPrompt, type RawTranscriptMessage } from "./inbox-thread.js";
 
 /**
  * An operator's reply in an Inbox entry, then the turn's own context copy, then the agent's work and answer: the rows
@@ -105,21 +105,25 @@ describe("an Inbox reply turn with its own context copy", () => {
     ).toBe(false);
   });
 
-  it("still ends the turn at the next real operator message, a steered one sharing the turn's start included", () => {
+  it("still ends the turn at the next real operator message with another client id, with or without a turn start", () => {
+    // What the operator types in the chat, steered into the running turn: told by its origin, not its role or text.
     const steered: RawTranscriptMessage = {
       role: "user",
       content: "hello?",
       timestamp: T + 40,
+      provenance: { kind: "external_user", sourceChannel: "webchat", origin: "operator" },
       playerOneTurnStart: TURN_START,
       __playerOne: { clientMessageId: "client-steer-2", id: "s2", seq: 74323 },
     };
+    const unstamped: RawTranscriptMessage = { ...steered, playerOneTurnStart: undefined };
     const later: RawTranscriptMessage = {
       role: "assistant",
       content: [{ type: "text", text: "Answer to hello" }],
       timestamp: T + 90,
     };
-    expect(isNextTurnBoundary(steered)).toBe(true);
-    expect(agentTexts([operatorLine, turnContext, answer, steered, later])).toEqual([ANSWER]);
+    for (const next of [steered, unstamped]) {
+      expect(agentTexts([operatorLine, turnContext, answer, next, later])).toEqual([ANSWER]);
+    }
   });
 
   it("still ends the turn at a later user row that reuses the operator line's id but is no context copy", () => {
@@ -176,7 +180,7 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
   };
 
   it("keeps the answer after the agent's own mirrored teammate send", () => {
-    expect(isNextTurnBoundary(ownSend, { sessionKey: pointer.sessionKey, turnStart: TURN_START })).toBe(false);
+    expect(isNextTurnBoundary(ownSend, { sessionKey: pointer.sessionKey, clientMessageId: REPLY_ID, turnStart: TURN_START })).toBe(false);
     expect(agentTexts([operatorLine, toolCall, ownSend, answer])).toEqual([ANSWER]);
   });
 
@@ -206,9 +210,32 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
     expect(agentTexts([operatorLine, ownSend, answer, incoming, later])).toEqual([ANSWER]);
   });
 
+  it("keeps the answer after the turn's own rows when they carry no turn start (older transcripts)", () => {
+    const strip = (m: RawTranscriptMessage): RawTranscriptMessage => ({ ...m, playerOneTurnStart: undefined });
+    const rows = [operatorLine, turnContext, steeredNotice, ownSend, toolCall, toolResult, answer].map(strip);
+    expect(agentTexts(rows)).toEqual([ANSWER]);
+  });
+
+  it("still ends at a following turn: a timer's or another agent's row with a new turn start", () => {
+    const timer: RawTranscriptMessage = {
+      role: "user",
+      content: "[system] Timer: check the release soak.",
+      timestamp: T + 60,
+      provenance: { kind: "internal_system" },
+      playerOneSystem: { type: "system-notice" },
+      playerOneTurnStart: "timer-turn",
+      __playerOne: { clientMessageId: "timer:1", id: "t1", seq: 74400 },
+    };
+    const later: RawTranscriptMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "Timer turn's answer" }],
+      timestamp: T + 90,
+    };
+    expect(agentTexts([operatorLine, answer, timer, later])).toEqual([ANSWER]);
+  });
+
   it("still ends at a notice that starts a turn of its own, and at another operator reply steered into this one", () => {
     const laterNotice: RawTranscriptMessage = { ...steeredNotice, playerOneTurnStart: "another-turn" };
-    const noStamp: RawTranscriptMessage = { ...steeredNotice, playerOneTurnStart: undefined };
     const anotherReply: RawTranscriptMessage = {
       ...operatorLine,
       content: "[system] Operator reply: hello?",
@@ -223,8 +250,16 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
       content: [{ type: "text", text: "Not this turn's" }],
       timestamp: T + 90,
     };
-    for (const ender of [laterNotice, noStamp, anotherReply]) {
+    const anotherUnstamped: RawTranscriptMessage = { ...anotherReply, playerOneTurnStart: undefined };
+    for (const ender of [laterNotice, anotherReply, anotherUnstamped]) {
       expect(agentTexts([operatorLine, answer, ender, later])).toEqual([ANSWER]);
     }
+  });
+});
+
+describe("the agent's own 'Recent inbox thread' lines", () => {
+  it("carry the answer that followed the turn's own rows", () => {
+    const turn = extractPointedTurnMessages({ pointer, transcriptMessages: [operatorLine, turnContext, toolCall, toolResult, answer] });
+    expect(summarizeRecentThreadForPrompt(turn)).toEqual(["Operator: we dont support gemini anymore!", `Agent: ${ANSWER}`]);
   });
 });

@@ -85,6 +85,8 @@ const AGENT_TURN_CONTEXT_TYPE = "agent-turn-context";
 /** The pointed turn, as far as its end is concerned: the session it ran in, and its operator line's turn start. */
 export type PointedTurnScope = {
   sessionKey: string;
+  /** The pointed operator line's client id. */
+  clientMessageId: string;
   /** `playerOneTurnStart` on the pointed operator line, when the transcript stamped one. */
   turnStart?: string;
 };
@@ -97,62 +99,77 @@ function readProvenance(msg: RawTranscriptMessage): { kind?: unknown; sourceSess
   return isPlainObject(msg.provenance) ? (msg.provenance as { kind?: unknown; sourceSessionKey?: unknown }) : undefined;
 }
 
-/**
- * A `user` row that is part of the running turn, not the start of another. The transcript stores more than the
- * turn's input as `user` rows; three kinds of them sit inside a reply turn, each told by its own marker:
- * - the turn's own context copy: a hidden `agent-turn-context` entry the run writes after the turn's input whenever
- *   the chat's context changed (open tabs, todo count, versions, surfaces);
- * - the agent's own teammate send, mirrored into its chat: an `inter_session` row from this very session (marked
- *   `teamChat.direction: "outgoing"` too). It is the agent's output, not someone else's input;
- * - a system notice steered into this same turn (an answer to another of its questions, a session ending, a reminder):
- *   an `internal_system` row stamped with the pointed line's own turn start. An operator's own entry reply is never
- *   one of these, and a notice with another turn start, or none, still ends the turn.
- * Sharing the operator line's client id or turn start is not enough on its own: a steered operator message carries the
- * running turn's start too, and its words are a new message, so it still ends the pointed turn's output.
- */
-function isWithinPointedTurn(msg: RawTranscriptMessage, scope: PointedTurnScope | undefined): boolean {
+/** A row the transcript stores as the running turn's own, never someone's new input (the three kinds below). */
+function isTurnOwnRow(msg: RawTranscriptMessage, scope: PointedTurnScope): boolean {
   const sys = systemMeta(msg);
+  // The turn's context copy: a hidden entry the run writes after the turn's input whenever the chat's context changed.
   if (sys?.type === AGENT_TURN_CONTEXT_TYPE) {
     return true;
   }
-  if (!scope) {
-    return false;
-  }
   const provenance = readProvenance(msg);
+  // The agent's own teammate send, mirrored into its chat: an `inter_session` row from this very session.
   const teamChat = isPlainObject(msg.teamChat) ? (msg.teamChat as { direction?: unknown }) : undefined;
-  if (
-    provenance?.kind === "inter_session" &&
-    (provenance.sourceSessionKey === scope.sessionKey || teamChat?.direction === "outgoing")
-  ) {
+  if (provenance?.kind === "inter_session" && (provenance.sourceSessionKey === scope.sessionKey || teamChat?.direction === "outgoing")) {
     return true;
   }
-  if (
-    provenance?.kind === "internal_system" &&
-    scope.turnStart &&
-    msg.playerOneTurnStart === scope.turnStart &&
-    !(sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && sys.data?.event === "reply")
-  ) {
-    return true;
-  }
-  return false;
+  // A system notice (another question answered, a session ended, a reminder), unless it carries an operator's reply.
+  return provenance?.kind === "internal_system" && !isOperatorMessage(msg);
 }
 
 /**
- * True when `msg` opens the next turn, ending the one before it (see {@link extractPointedTurnMessages}). Any `user`
- * row does, a steered operator message joining the running turn included, unless it is one of the pointed turn's own
- * rows ({@link isWithinPointedTurn}). Without `scope` only the context copy is told apart.
+ * A real operator message, told by its origin and sender marks, never by its text or role alone: what the operator
+ * typed in the chat (`external_user`, from the operator), or an operator's reply in an Inbox entry (the bridge's
+ * `operator-request` input carrying the reply). Never an `inter_session` row, whatever its origin.
  */
-export function isNextTurnBoundary(msg: RawTranscriptMessage, scope?: PointedTurnScope): boolean {
-  if (isDividerOrMetaRecord(msg) || isWithinPointedTurn(msg, scope)) {
+function isOperatorMessage(msg: RawTranscriptMessage): boolean {
+  const provenance = readProvenance(msg) as { kind?: unknown; origin?: unknown } | undefined;
+  if (provenance?.kind === "inter_session") {
     return false;
   }
-  if (msg.role === "user") {
+  if (provenance?.kind === "external_user" && provenance.origin === "operator") {
     return true;
   }
-  if (msg.role === "system" && msg.__playerOne?.kind === "system") {
-    return true;
+  const sys = systemMeta(msg);
+  return sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && sys.data?.event === "reply";
+}
+
+function turnStartOf(msg: RawTranscriptMessage): string | undefined {
+  return typeof msg.playerOneTurnStart === "string" && msg.playerOneTurnStart.trim() ? msg.playerOneTurnStart.trim() : undefined;
+}
+
+/**
+ * True when `msg` ends the pointed turn's output (see {@link extractPointedTurnMessages}). Without `scope` (no pointed
+ * turn known), any `user` row but a context copy does, as before.
+ *
+ * With it, the pointed turn ends at:
+ * - a new turn: a row stamped with another `playerOneTurnStart` than the pointed line's (a timer, another agent);
+ * - a real operator message with another client id ({@link isOperatorMessage}), stamped with the same turn start or
+ *   none: a steered message's words are its own.
+ * Its own rows never end it ({@link isTurnOwnRow}): its context copy, the agent's mirrored teammate sends, and system
+ * notices steered into it. A row with no turn start, or a pointed line without one (older transcripts, and paths that
+ * do not stamp yet), falls back to kinds: the operator message ends it, the turn's own rows do not, and any other
+ * `user` row does. A missing turn start is never read as the same turn.
+ */
+export function isNextTurnBoundary(msg: RawTranscriptMessage, scope?: PointedTurnScope): boolean {
+  if (isDividerOrMetaRecord(msg)) {
+    return false;
   }
-  return false;
+  const userish = msg.role === "user" || (msg.role === "system" && msg.__playerOne?.kind === "system");
+  if (!userish) {
+    return false;
+  }
+  if (!scope) {
+    return systemMeta(msg)?.type !== AGENT_TURN_CONTEXT_TYPE;
+  }
+  const own = readMessageClientId(msg);
+  if (isOperatorMessage(msg)) {
+    return own !== scope.clientMessageId;
+  }
+  const rowStart = turnStartOf(msg);
+  if (rowStart && scope.turnStart) {
+    return rowStart !== scope.turnStart;
+  }
+  return !isTurnOwnRow(msg, scope);
 }
 
 /** The pointed operator line's position in `transcriptMessages` and the turn's scope, or null when it is not there. */
@@ -169,6 +186,7 @@ export function findPointedTurn(
     index,
     scope: {
       sessionKey: pointer.sessionKey,
+      clientMessageId: pointer.userMessageId,
       ...(typeof turnStart === "string" && turnStart.trim() ? { turnStart: turnStart.trim() } : {}),
     },
   };
