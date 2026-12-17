@@ -5,10 +5,10 @@
  * A step named in words or by `{role, label}` is found in a fresh read of the window, so a field that appears
  * after an earlier step is found. One read serves the next steps while nothing since may have changed the
  * window: a type the computer confirmed read its value back and pressed nothing, and a replace into a plain text
- * field wrote a value through that field alone. A read kept across a replace finds only fields to type into: a
- * click is found in a fresh read, and a find that the kept read answers with no element or several is read
- * again before it is refused. Every step named in words from here on is located in one call against a read, and
- * located again only when the window is read again.
+ * field wrote a value through that field alone. A read kept across a replace finds only the field for another
+ * replace: a click or typed keys are found in a fresh read, and a find that the kept read answers with no
+ * element or several is read again before it is refused. Every step named in words from here on is located in
+ * one call against a read, and located again only when the window is read again.
  */
 
 import type { LocateCandidate, LocateKind } from "../../browser/locate/candidates.js";
@@ -66,7 +66,7 @@ export type PreparedStep = { handle?: string; found?: SidekickElement; via?: str
 /**
  * The last read of the target, and whether a step since may have changed the window. `keptAfterWrite` marks a read
  * that stands only because every step since wrote a value into a plain text field (a replace): such a read finds
- * a field to type into, never a control to press.
+ * only the field for another replace, never a control to press or a field to type keys into.
  */
 type Look = {
   snapshot: SidekickUiSnapshot;
@@ -77,6 +77,13 @@ type Look = {
 };
 
 type Located = { decision: LocateDecision; model?: string; reason?: string };
+
+const isReplace = (step: InputStep): boolean => step.kind === "type" && step.verbParams.replace === true;
+
+/** Whether a read stopped at the lookup's cap, so an element past it was never seen. */
+const capped = (snapshot: SidekickUiSnapshot): boolean =>
+  snapshot.elements.length >= SIDEKICK_FIND_MAX_ELEMENTS ||
+  (snapshot.totalElementCount ?? 0) > snapshot.elements.length;
 
 function noMatchReason(
   find: SidekickElementFind,
@@ -158,20 +165,29 @@ export function createStepFinder(input: {
 
   /**
    * The last read, when it was of the whole window and no step since may have changed it. A read kept across a
-   * value write serves only a type step: a click is found in a fresh one, so nothing is pressed on a read that a
-   * write may have redrawn.
+   * value write serves only another replace: a click is found in a fresh one, so nothing is pressed on a read a
+   * write may have redrawn, and so is typed text, which on a field that has gone may type into whatever has the
+   * keyboard.
    */
   const reusable = (step: InputStep): Look | undefined => {
     const look = state.look;
     if (!look?.full || look.mayHaveChanged) {
       return undefined;
     }
-    return look.keptAfterWrite && step.kind !== "type" ? undefined : look;
+    return look.keptAfterWrite && !isReplace(step) ? undefined : look;
   };
 
-  /** Whether a later step names its element by find, so one whole read can serve it too. */
-  const findFollows = (step: InputStep): boolean =>
-    steps.some((later) => later.index > step.index && (later.target.by === "words" || later.target.by === "label"));
+  /**
+   * Whether a step by `{role, label}` reads the whole window, rather than a query's slice, so that a later
+   * replace named by find can be served by the same read: only a type step can keep a read, and only a replace
+   * is served by one kept across a write.
+   */
+  const wholeServesLater = (step: InputStep): boolean =>
+    step.kind === "type" &&
+    steps.some(
+      (later) =>
+        later.index > step.index && isReplace(later) && (later.target.by === "words" || later.target.by === "label"),
+    );
 
   /** The element a step acts on, found now, and the commit question when it is a click before the last step. */
   const prepare = async (step: InputStep, fresh: boolean): Promise<PreparedStep> => {
@@ -203,16 +219,25 @@ export function createStepFinder(input: {
       handle = decision.candidate.ref;
     } else if (target.by === "label") {
       // A click that is asked whether it commits needs its section and neighbours, which a query-scoped read drops.
-      // A later step named by find is served by the same read when it is of the whole window, so read it whole.
+      // A type step before a replace named by find reads the whole window, so that replace can be served by it.
+      const { label } = target.find;
       const gated = step.kind === "click" && step.index < steps.length - 1;
-      const whole = !target.find.label || gated || findFollows(step);
+      const widened = !gated && label !== undefined && wholeServesLater(step);
+      const whole = !label || gated || widened;
       const kept = fresh ? undefined : reusable(step);
-      let current = kept ?? (await takeLook(step, whole, target.find.label));
+      let current = kept ?? (await takeLook(step, whole, label));
       let matches = findElementMatches(current.snapshot.elements, target.find);
       found = pickFoundElement(matches, target.find);
       // A read kept from before a step never decides a refusal: what that step did may have shown or renamed it.
       if (!found && kept?.actedSince) {
-        current = await takeLook(step, whole, target.find.label);
+        current = await takeLook(step, whole, label);
+        matches = findElementMatches(current.snapshot.elements, target.find);
+        found = pickFoundElement(matches, target.find);
+      }
+      // A whole read stops at the lookup's cap, which a query's slice of a big window does not reach: read the
+      // slice before refusing, as a step that was never widened would have.
+      if (!found && widened && current.full && capped(current.snapshot)) {
+        current = await takeLook(step, false, label);
         matches = findElementMatches(current.snapshot.elements, target.find);
         found = pickFoundElement(matches, target.find);
       }
@@ -260,7 +285,7 @@ export function createStepFinder(input: {
       return;
     }
     const answered = effect.toLowerCase();
-    const replace = step.kind === "type" && step.verbParams.replace === true;
+    const replace = isReplace(step);
     const confirmedType = step.kind === "type" && !replace && answered === "confirmed";
     const plainWrite =
       replace &&
