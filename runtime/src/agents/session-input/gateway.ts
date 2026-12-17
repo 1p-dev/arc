@@ -101,6 +101,7 @@ import {
   type SessionInputDeliveryStatusParams,
   type SessionInputRunAuthority,
 } from "./types.js";
+import { onUserMessagePersisted } from "./user-message-persisted.js";
 
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 /**
@@ -769,6 +770,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       ? { applyComposerSessionSettings: params.applyComposerSessionSettings }
       : {}),
     ...(params.onComposerQueueSnapshot ? { onComposerQueueSnapshot: params.onComposerQueueSnapshot } : {}),
+    subscribeUserMessagePersisted: onUserMessagePersisted,
     preprocessComposerAudio: async (item, signal) => {
       if (item.payload.input.kind !== "user") {
         return undefined;
