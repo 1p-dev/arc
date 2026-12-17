@@ -262,7 +262,10 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               readOnly={readOnly}
               readOnlyNotice={
                 offer.settled
-                  ? "This entry is settled."
+                  ? // An information entry is stored settled as it is written: it was never there to answer.
+                    offer.isInfo
+                    ? "Nothing to answer here."
+                    : "This entry is settled."
                   : from === "others"
                     ? "Waiting on someone else. Nothing to answer here."
                     : decides

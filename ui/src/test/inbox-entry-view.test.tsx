@@ -380,6 +380,9 @@ describe("an Inbox entry with no body", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     expect(state.inboxEntry?.messages).toEqual([]);
     expect(state.threadProps?.readOnly).toBe(true);
+    // Under the card it says so too: never "settled", which reads as something that was answered.
+    expect(state.threadProps?.readOnlyNotice).toBe("Nothing to answer here.");
+    expect(screen.queryByText("This entry is settled.")).toBeNull();
   });
 
   it("a settled entry with no body shows its card and outcome", async () => {
@@ -387,5 +390,13 @@ describe("an Inbox entry with no body", () => {
     mount("history");
     await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
     expect(screen.getByTestId("inbox-entry-title").textContent).toBe("Nightly memory upkeep finished");
+  });
+
+  it("an answered question still says it is settled", async () => {
+    const QUESTION = { ...INFO, inboxKind: undefined, expectReply: true, tags: ["source:agent", "kind:question", "recipient:operator"] };
+    state.thread = threadOf({ ...QUESTION, status: "answered", answer: "Yes", answeredAt: "2026-12-16T12:20:00.000Z" }, { body: null, messages: [] });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(state.threadProps?.readOnlyNotice).toBe("This entry is settled.");
   });
 });
