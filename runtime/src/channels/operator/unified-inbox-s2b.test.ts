@@ -64,6 +64,7 @@ import {
   type OperatorChatBridge,
   type OperatorReplySessionResolution,
   type OperatorReplyTurnDeliveryParams,
+  type OperatorReplyTurnDeliveryResult,
 } from "./request-entries.js";
 
 const ALPHA_MAIN = "agent:alpha:aa:root";
@@ -109,6 +110,8 @@ let nextSessionResolution:
   | null;
 let transcriptsByPointer: Map<string, InboxThreadMessage[]>;
 let replyCounter: number;
+/** When set, what the bridge answers a reply delivery with (as the gateway bridge would), instead of a fresh run. */
+let replyOverride: ((params: OperatorReplyTurnDeliveryParams) => OperatorReplyTurnDeliveryResult) | null;
 let uninstallBridge: (() => void) | undefined;
 
 function makeConfirmCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxBodyCardSnapshot {
@@ -185,6 +188,7 @@ beforeEach(() => {
   nextSessionResolution = null;
   transcriptsByPointer = new Map();
   replyCounter = 0;
+  replyOverride = null;
 
   clearNotificationChannelsForTests();
   registerNotificationChannel(
@@ -216,6 +220,9 @@ beforeEach(() => {
         ...params,
         observedReplyToInDb: storedNow?.replyTo,
       });
+      if (replyOverride) {
+        return replyOverride(params);
+      }
       const runId = `run-reply-${replyCounter}`;
       const userMessageId = `msg-op-${replyCounter}`;
       const sessionId = `sid-${params.sessionKey.replace(/[^a-z0-9]/gi, "-")}`;
@@ -660,6 +667,57 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     // Closing drops from observer
     await closeOperatorRequest({ requestId, outcome: "Resolved" });
     expect(operatorConversationObserverStats().trackedEntries).toBe(0);
+  });
+
+  it("records no run id for a reply the bridge found no run for (a repeat of one whose turn already ran), and still delivers it", async () => {
+    const asked = await callQuestions({
+      action: "ask",
+      question: "Add these lines to the Antigravity skill?",
+      options: ["Add them", "Change something"],
+      expiresInMinutes: 60,
+    });
+    const requestId = String(asked.requestId);
+    const key = `inbox-reply:${requestId}:21b4f988-fc84-4cb1-a797-63ca24463e16`;
+
+    // The first send: the gateway bridge found the queued dispatch row and returned its run id.
+    replyOverride = (params) => ({
+      delivered: true,
+      runId: "cebce0b3-6479-4753-b4d1-fadf453abd6c",
+      userMessageId: params.idempotencyKey,
+      sessionId: "sid-alpha-child",
+    });
+    const first = await replyToOperatorRequest({ requestId, message: "hello?", via: "in-app", idempotencyKey: key });
+    expect(first.ok).toBe(true);
+    expect(first.runId).toBe("cebce0b3-6479-4753-b4d1-fadf453abd6c");
+
+    // The same reply sent again after its turn ran: the queue answers with the old receipt and has no row, so the
+    // bridge (inbox-reply-bridge.ts deliverReplyTurn) returns no run id.
+    replyOverride = (params) => ({ delivered: true, userMessageId: params.idempotencyKey, sessionId: "sid-alpha-child" });
+    const again = await replyToOperatorRequest({ requestId, message: "hello?", via: "in-app", idempotencyKey: key });
+    expect(again.ok).toBe(true);
+    expect(again.runId).toBeUndefined();
+    expect(again.userMessageId).toBe(key);
+
+    const stored = getOperatorRequest(requestId)!;
+    // No made-up run id is stored: nothing a run sends would ever match the reply's own message id.
+    expect(stored.replyTurnRunId).toBeUndefined();
+    expect(stored.thread).toHaveLength(1);
+    // The thread pointer keeps the earlier delivery's run id for the same message.
+    expect(stored.thread?.[0]).toMatchObject({ userMessageId: key, runId: "cebce0b3-6479-4753-b4d1-fadf453abd6c" });
+    expect(
+      observeOperatorReplyAssistantOutput({ sessionKey: ALPHA_CHILD, runId: key, text: "An answer under the message id" }),
+    ).toBe(0);
+
+    // A first reply with no run id at all still delivers; its pointer names its rows by the message id.
+    const asked2 = await callQuestions({ action: "ask", question: "Hold the release?", options: ["Hold", "Ship"], expiresInMinutes: 60 });
+    const requestId2 = String(asked2.requestId);
+    const key2 = `inbox-reply:${requestId2}:0e6eedcb-7c83-473a-b0fc-9639677b5645`;
+    const lone = await replyToOperatorRequest({ requestId: requestId2, message: "why?", via: "in-app", idempotencyKey: key2 });
+    expect(lone.ok).toBe(true);
+    expect(lone.runId).toBeUndefined();
+    const stored2 = getOperatorRequest(requestId2)!;
+    expect(stored2.replyTurnRunId).toBeUndefined();
+    expect(stored2.thread?.[0]).toMatchObject({ userMessageId: key2, runId: key2 });
   });
 
   it("moves ended sessions to another live session of the exact same agent or creates a fresh one, recording replyTo BEFORE delivery", async () => {

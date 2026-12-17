@@ -1013,7 +1013,9 @@ export async function deliverInboxReplyTurn(params: {
       }
       return {
         delivered: true,
-        runId: res.runId || userMessageId,
+        // No run id when the bridge found no dispatch for this reply (a repeat of a reply whose turn has already
+        // run). The reply's own message id is not a run id: no run event or reply final ever carries it.
+        ...(res.runId ? { runId: res.runId } : {}),
         ...(res.sessionId ? { sessionId: res.sessionId } : {}),
         userMessageId: res.userMessageId || userMessageId,
       };
