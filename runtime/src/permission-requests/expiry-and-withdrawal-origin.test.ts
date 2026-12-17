@@ -738,6 +738,60 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     expect(getOperatorRequest(asked.requestId)?.status).toBe("cancelled");
   });
 
+  it("keeps a share-prompted (promptedBy) card outside ('remote') even when approved or denied from the operator Web UI", async () => {
+    const ownerChat = "agent:main:aa:owner-share-resolve";
+    const ts = "ts-owner-share-resolve-1";
+    const file = await seedSessionRow("main", ownerChat, {
+      sessionId: "sess-owner-share-resolve",
+      lastTurnStart: { sessionId: "sess-owner-share-resolve", turnStartId: ts, origin: "operator", at: Date.now() },
+    });
+    writeStampedUserTurn(file, ts);
+    recordLastTurn(ownerChat, { kind: "external_user", origin: "operator" });
+
+    // 1. Operator approves a share-prompted card on Web UI -> settle turn stays "remote", owner tools refused.
+    const approvedCard = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "helper",
+      change: { kind: "tools", allow: ["web_fetch"] },
+      reason: "Share member requested web_fetch",
+      sessionKey: ownerChat,
+      promptedBy: { shareId: "share-2", participantId: "peer-2", name: "External Peer" },
+    });
+    expect(approvedCard.ok).toBe(true);
+    if (!approvedCard.ok) {
+      return;
+    }
+    expect((await resolveViaRpc({ id: approvedCard.record.id, decision: "approve" }, WEB_UI_CLIENT)).ok).toBe(true);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]!.input.origin).toBe("remote");
+    expect(captured[0]!.input.data).toMatchObject({ event: "approved", originRecorded: true });
+    const approvedGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(approvedGate.resolvedOrigin).toBe("remote");
+    assertOwnerToolsRefused(approvedGate.runId, "main");
+
+    // 2. Operator denies a share-prompted card on Web UI -> settle turn stays "remote", owner tools refused.
+    captured = [];
+    const deniedCard = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "helper",
+      change: { kind: "tools", allow: ["browser"] },
+      reason: "Share member requested browser",
+      sessionKey: ownerChat,
+      promptedBy: { shareId: "share-2", participantId: "peer-2", name: "External Peer" },
+    });
+    expect(deniedCard.ok).toBe(true);
+    if (!deniedCard.ok) {
+      return;
+    }
+    expect((await resolveViaRpc({ id: deniedCard.record.id, decision: "deny" }, WEB_UI_CLIENT)).ok).toBe(true);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]!.input.origin).toBe("remote");
+    expect(captured[0]!.input.data).toMatchObject({ event: "denied", originRecorded: true });
+    const deniedGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(deniedGate.resolvedOrigin).toBe("remote");
+    assertOwnerToolsRefused(deniedGate.runId, "main");
+  });
+
   it("wires resolveNoticeOrigin into installOperatorChatBridge in server.impl.ts", () => {
     const serverImpl = fs.readFileSync(
       path.resolve(path.dirname(new URL(import.meta.url).pathname), "../gateway/server.impl.ts"),

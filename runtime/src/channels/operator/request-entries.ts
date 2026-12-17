@@ -1330,6 +1330,8 @@ export async function tellChatOperatorRequestWithdrawn(params: {
     `This entry is no longer waiting for an answer.`,
   ];
   const sourceChat = operatorRequestSourceChat(request.source);
+  // Defense-in-depth: any agent-session withdrawer that passed the self-echo
+  // check above is cross-session even if a future caller supplies one directly.
   const crossSession = !sameChat(chat, sourceChat) || Boolean(params.withdrawnBySessionKey);
   let origin: MessageOrigin | undefined;
   let scheduledJobs: string[] | undefined;

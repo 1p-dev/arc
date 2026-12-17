@@ -33,7 +33,7 @@ import {
   type PermissionRequestParties,
   type PermissionRequestStatus,
 } from "../canon/permission-requests.js";
-import type { MessageOrigin } from "../sessions/message-origin.js";
+import { moreOutsideOrigin, type MessageOrigin } from "../sessions/message-origin.js";
 import type { SystemSeverity } from "../sessions/system-entry.js";
 import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -694,14 +694,13 @@ async function settle(
     interrupted && status === "expired"
       ? `${baseText} (Interrupted while applying during a restart; ask again if still needed.)`
       : baseText;
-  const callerOrigin: MessageOrigin | undefined =
-    status === "expired"
-      ? record.promptedBy
-        ? "remote"
-        : undefined
-      : options?.resolvedAsOperator === true
-        ? "operator"
-        : "api";
+  const baseCallerOrigin: MessageOrigin | undefined =
+    status === "expired" ? undefined : options?.resolvedAsOperator === true ? "operator" : "api";
+  const callerOrigin: MessageOrigin | undefined = record.promptedBy
+    ? baseCallerOrigin
+      ? moreOutsideOrigin(baseCallerOrigin, "remote")
+      : "remote"
+    : baseCallerOrigin;
   let origin: MessageOrigin | undefined;
   let scheduledJobs: string[] | undefined;
   let scheduledJobMakers: ScheduledJobMakers | undefined;
