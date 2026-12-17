@@ -292,6 +292,8 @@ describe("opening at the top (an Inbox entry: its card leads the rows)", () => {
     expect(viewport.scrollTop).toBe(0);
     send();
     await waitFor(() => expect(gap()).toBe(0));
+    // The scroll event the browser fires for the jump: it must not put the hold back.
+    fireEvent.scroll(viewport);
     // The reply coming in under the send is followed.
     cardDraws(50);
     expect(gap()).toBe(0);
