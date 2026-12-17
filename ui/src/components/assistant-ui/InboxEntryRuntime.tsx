@@ -65,6 +65,18 @@ export type InboxEntryRuntimeSource = {
   onReplied?: (result: InboxReplyResult) => void;
 };
 
+/**
+ * A reply shown before the entry's thread carries it. `sentId` is the reply's message id once the server accepted it
+ * (the thread names the operator's message by it), `undefined` while the send is in flight, and `null` when the
+ * server gave none.
+ */
+type PendingReply = { key: string; sentId: string | null | undefined; row: RawChatMessage };
+
+/** The row id an operator's reply has in the entry's thread (lib/inbox/inbox-entry-thread `entryThreadRows`). */
+function threadMessageId(sentId: string): string {
+  return `inbox-thread:${sentId}`;
+}
+
 type ReplyInput = { message: string; attachments: ChatAttachmentRef[]; displayText: string };
 
 let replySeq = 0;
@@ -103,16 +115,24 @@ export function InboxEntryRuntime({
   const entryRef = useRef(entry);
   entryRef.current = entry;
 
-  // Sent replies show at once, until the entry's next read carries them.
-  const [pending, setPending] = useState<{ forMessages: RawChatMessage[] | undefined; rows: RawChatMessage[] }>({
-    forMessages: entry?.messages,
-    rows: [],
-  });
-  let pendingRows = pending.rows;
-  if (pending.forMessages !== entry?.messages && pending.rows.length > 0) {
-    pendingRows = [];
-    setPending({ forMessages: entry?.messages, rows: [] });
+  // A sent reply shows from the moment it is sent until the entry's own thread carries it. The thread holds a reply
+  // only once its queued turn is written, which can be long after the send (a busy agent), so the row is kept by the
+  // reply's own id, never dropped on a re-read that does not have it yet: that made a sent message vanish, then
+  // reappear when the turn landed.
+  const [pending, setPending] = useState<PendingReply[]>([]);
+  const threadIds = useMemo(() => new Set((entry?.messages ?? []).map((m) => m.messageId)), [entry?.messages]);
+  const [seenMessages, setSeenMessages] = useState(entry?.messages);
+  let pendingNow = pending;
+  if (seenMessages !== entry?.messages) {
+    // A new read: drop what it now carries, and any reply the server gave no id for (only a read can show it).
+    const kept = pending.filter((p) => p.sentId === undefined || (p.sentId !== null && !threadIds.has(threadMessageId(p.sentId))));
+    setSeenMessages(entry?.messages);
+    if (kept.length !== pending.length) {
+      pendingNow = kept;
+      setPending(kept);
+    }
   }
+  const pendingRows = useMemo(() => pendingNow.map((p) => p.row), [pendingNow]);
 
   /**
    * The one sender. Every send path below ends here, and nothing here can reach a chat: it answers the entry
@@ -123,21 +143,22 @@ export function InboxEntryRuntime({
       const id = requestId;
       if (!id) throw new Error(ENTRY_SEND_REFUSED);
       if (!message.trim() && attachments.length === 0) return;
-      const res = await inboxApi.reply({
-        requestId: id,
-        message,
-        attachments,
-        idempotencyKey: newIdempotencyKey(id),
-      });
-      if (!res.ok || !res.payload) throw new Error(res.message || "Could not send your reply.");
-      const sentAt = new Date();
+      const idempotencyKey = newIdempotencyKey(id);
+      // Shown at once, as the chat shows a message it is sending; taken back if the send is refused.
       const row: RawChatMessage = {
         role: "user",
         content: displayText || message,
-        createdAt: sentAt,
-        messageId: `inbox-reply-pending:${res.payload.userMessageId || sentAt.getTime()}`,
+        createdAt: new Date(),
+        messageId: `inbox-reply-pending:${idempotencyKey}`,
       };
-      setPending((current) => ({ forMessages: entryRef.current?.messages, rows: [...current.rows, row] }));
+      setPending((current) => [...current, { key: idempotencyKey, sentId: undefined, row }]);
+      const res = await inboxApi.reply({ requestId: id, message, attachments, idempotencyKey });
+      if (!res.ok || !res.payload) {
+        setPending((current) => current.filter((p) => p.key !== idempotencyKey));
+        throw new Error(res.message || "Could not send your reply.");
+      }
+      const sentId = typeof res.payload.userMessageId === "string" && res.payload.userMessageId ? res.payload.userMessageId : null;
+      setPending((current) => current.map((p) => (p.key === idempotencyKey ? { ...p, sentId } : p)));
       entryRef.current?.onReplied?.(res.payload);
     },
     [inboxApi, requestId],
