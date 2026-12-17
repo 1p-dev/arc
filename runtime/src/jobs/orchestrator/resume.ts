@@ -266,7 +266,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       return { alert, bubble };
     });
     if (claimed.alert) {
-      await alertOperator(job, trayMsg);
+      await alertOperator(job, trayMsg, { waitsOnOperator: true });
     }
     let bubbled = false;
     if (claimed.bubble) {

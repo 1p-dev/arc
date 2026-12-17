@@ -2221,6 +2221,11 @@ export type NotifyOperatorParams = {
   flowName?: string;
   /** Optional subject line forwarded to channels that support one (e.g. email). */
   subject?: string;
+  /**
+   * Stable key kept on the entry, so a caller can find its still-unread entry
+   * again with `findOpenOperatorEntryByDedupeKey` and update it in place.
+   */
+  dedupeKey?: string;
 } & InboxEntryFields;
 
 export type NotifyOperatorResult = {
@@ -2249,7 +2254,7 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     recipientContactId: params.recipientContactId,
     recipientDisplayName: params.recipientDisplayName,
   });
-  const { requestId, notifiedChannels, failedChannels } = await askOperator({
+  const { requestId, notifiedChannels, failedChannels, deduplicated } = await askOperator({
     question,
     ...(params.context !== undefined ? { context: params.context } : {}),
     source: params.source,
@@ -2267,8 +2272,14 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     ...(params.priority !== undefined ? { priority: params.priority } : {}),
     ...(params.replyTo !== undefined ? { replyTo: params.replyTo } : {}),
     ...(params.people !== undefined ? { people: params.people } : {}),
+    ...(params.dedupeKey !== undefined ? { dedupeKey: params.dedupeKey } : {}),
     expectReply: false,
   });
+  if (deduplicated) {
+    // The key already names a waiting entry: that entry is someone's open ask,
+    // so it is left exactly as it is rather than closed as this notice.
+    return { requestId, notifiedChannels, failedChannels };
+  }
   await cancelOperatorRequest({
     requestId,
     reason: params.cancelReason ?? "notify_only",
@@ -3941,6 +3952,12 @@ export function updateOperatorQuestionText(params: {
   deadline?: string | null;
   /** Optional replacement free-form tags (fixed system tags are preserved). */
   tags?: readonly string[];
+  /**
+   * Opt-in: also update an information entry the operator has not read yet
+   * (closed at once, `noticeUnread = 1`). Off by default, so every other
+   * caller still gets `already_<status>` for anything not pending.
+   */
+  allowUnreadInfo?: boolean;
 }): { ok: boolean; error?: string; message?: string; revision?: number; request?: OperatorRequest } {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
@@ -3949,7 +3966,13 @@ export function updateOperatorQuestionText(params: {
   if (!row) {
     return { ok: false, error: "not_found" };
   }
-  if (row.status !== "pending") {
+  const unreadInfo =
+    params.allowUnreadInfo === true &&
+    row.status !== "pending" &&
+    row.noticeUnread === 1 &&
+    row.expectsReply === 0 &&
+    row.pendingDismissAt == null;
+  if (row.status !== "pending" && !unreadInfo) {
     return { ok: false, error: `already_${row.status}` };
   }
   const existing = hydrateRow(db, row);
@@ -4167,9 +4190,11 @@ export function updateOperatorQuestionText(params: {
   const changed = runInSavepoint(db, "op_req_update_fields", () => {
     const count = db
       .prepare(
-        `UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND status = 'pending' AND pendingDismissAt IS NULL`,
+        `UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND ${
+          unreadInfo ? "status = ? AND noticeUnread = 1 AND expectsReply = 0" : "status = 'pending'"
+        } AND pendingDismissAt IS NULL`,
       )
-      .run(...sqlParams(...values, params.requestId)).changes;
+      .run(...sqlParams(...values, params.requestId, ...(unreadInfo ? [row.status] : []))).changes;
     if (Number(count) > 0) {
       if (nextTags) {
         syncOperatorRequestTags(db, params.requestId, nextTags);
@@ -4214,6 +4239,37 @@ export function moveOperatorReminder(params: { requestId: string; remindAt: stri
   }
   deadlineTimer.arm();
   return { ok: true };
+}
+
+/**
+ * The entry still open for this dedupe key: a waiting entry first (unique per
+ * key), else an information entry the operator has not read yet. Read entries
+ * are left alone, so the next alert after he has read one is a new entry.
+ * Both reads use partial indexes (pending dedupe keys, unread notices), so
+ * neither walks the table.
+ */
+export function findOpenOperatorEntryByDedupeKey(
+  dedupeKey: string,
+): { id: string; kind: "waiting" | "unread_info" } | undefined {
+  const key = dedupeKey.trim();
+  if (!key) {
+    return undefined;
+  }
+  const db = getDb();
+  const pending = db
+    .prepare(`SELECT id FROM operator_requests WHERE dedupeKey = ? AND status = 'pending' LIMIT 1`)
+    .get(...sqlParams(key)) as { id: string } | undefined;
+  if (pending) {
+    return { id: pending.id, kind: "waiting" };
+  }
+  const info = db
+    .prepare(
+      `SELECT id FROM operator_requests
+       WHERE noticeUnread = 1 AND dedupeKey = ? AND status != 'pending' AND expectsReply = 0 AND pendingDismissAt IS NULL
+       ORDER BY createdAt DESC LIMIT 1`,
+    )
+    .get(...sqlParams(key)) as { id: string } | undefined;
+  return info ? { id: info.id, kind: "unread_info" } : undefined;
 }
 
 /**
