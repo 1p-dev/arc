@@ -220,7 +220,7 @@ export const BrowserToolSchema = Type.Object({
   frame: Type.Optional(
     Type.String({
       description:
-        "CSS selector of an iframe. With snapshot (read included): scopes it to that frame. With screenshot: the frame to find element or selector in; a ref already belongs to its snapshot's frame.",
+        "CSS selector of an iframe. With snapshot (read included): scopes it to that frame. With screenshot or upload: the frame to find element or selector in; a ref already belongs to its snapshot's frame.",
     }),
   ),
   labels: Type.Optional(
