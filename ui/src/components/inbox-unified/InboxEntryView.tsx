@@ -176,9 +176,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const action = !offer.settled && from !== "others" ? runnableAction(request as Pick<OperatorRequest, "action"> | null) : null;
   const single = action
     ? { label: actionLabel(action), onPress: () => void actions.runAction(request as OperatorRequest).then(onChanged) }
-    : offer.isInfo && offer.options.length === 0
-      ? { label: "Done", onPress: () => void dismiss() }
-      : null;
+    : null;
   const decides = (offer.showBar || Boolean(action)) && from !== "others";
 
   const compact = form === "phone";

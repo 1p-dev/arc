@@ -354,14 +354,30 @@ describe("an Inbox entry with no body", () => {
     createdAt: "2026-12-16T12:00:00.000Z",
   };
 
-  it("an information entry with no body is its card: title, one-liner and Done", async () => {
-    state.thread = threadOf(INFO, { body: null, messages: [], replyTarget: undefined });
+  it("an information entry with no body is its card: title, one-liner and what it is", async () => {
+    // The server's shape for an information entry (`informOwnEntry` writes it `cancelled` with `info_only` and unread,
+    // and `toRequest` sends it so): it is information, never "Withdrawn", and the code never shows. Opening it reads it,
+    // which is what the plan's single Done would do, so it offers no button.
+    const SERVED = {
+      ...INFO,
+      status: "cancelled",
+      cancelReason: "info_only",
+      cancelledAt: "2026-12-16T12:00:00.000Z",
+      unread: true,
+      tags: ["source:agent", "kind:notice", "recipient:operator"],
+    };
+    delete (SERVED as Record<string, unknown>).inboxKind;
+    state.thread = threadOf(SERVED, { body: null, messages: [], replyTarget: undefined, unread: true });
     mount();
     await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
     expect(screen.getByTestId("inbox-entry-title").textContent).toBe("Nightly memory upkeep finished");
     expect(screen.getByText("212 notes merged, 9 removed as duplicates.")).toBeTruthy();
     expect(screen.queryByTestId("inbox-entry-body")).toBeNull();
-    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    const outcome = await screen.findByTestId("inbox-entry-outcome");
+    expect(outcome.textContent).toContain("Information");
+    expect(outcome.textContent).toContain("Nothing to answer");
+    expect(outcome.textContent).not.toMatch(/Withdrawn|info_only/);
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     expect(state.inboxEntry?.messages).toEqual([]);
     expect(state.threadProps?.readOnly).toBe(true);
   });

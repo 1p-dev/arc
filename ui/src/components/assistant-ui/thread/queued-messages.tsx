@@ -282,6 +282,8 @@ export const QueuedMessagesPanel = ({
         const isProcessingAudio =
           queued.kind === "message" && queued.processingKind === "audio";
         const isNextTurn = itemState === "next_turn";
+        // Shown the moment it is sent, before the server lists it: nothing to edit, move or remove yet.
+        const isPending = queued.kind === "message" && queued.pending === true;
         // Handed to the running reply, which takes it in at its next pause
         // between steps: a normal wait, which can last a whole long answer.
         const joinsAtPause = itemState === "steered" && !agentRead && !deliveryIssue;
@@ -363,6 +365,8 @@ export const QueuedMessagesPanel = ({
                 ? "Applies at the next turn boundary"
                 : deliveryIssue
                   ? deliveryIssue
+                : isPending
+                  ? "Sending…"
                 : !isEditable
                   ? isProcessingAudio
                     ? "Processing audio attachment"
@@ -479,7 +483,9 @@ export const QueuedMessagesPanel = ({
                     editingQueuedId === queued.id ? "text-primary" : "text-muted-foreground/50",
                     !isEditable && "pointer-events-none opacity-40",
                   )}
-                  title={!isEditable
+                  title={isPending
+                    ? "Sending…"
+                    : !isEditable
                     ? deliveryIssue
                       ? "Already queued on the server for the next turn"
                       : "Already delivering into the current run"
@@ -494,12 +500,14 @@ export const QueuedMessagesPanel = ({
                 <button
                   type="button"
                   onClick={() => removeQueuedMessage(queued.id)}
-                  disabled={agentRead}
+                  disabled={agentRead || isPending}
                   className={cn(
                     "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
-                    agentRead && "pointer-events-none opacity-40",
+                    (agentRead || isPending) && "pointer-events-none opacity-40",
                   )}
-                  title={queued.status === "delivering"
+                  title={isPending
+                    ? "Sending…"
+                    : queued.status === "delivering"
                     ? agentRead
                       ? "The agent has already read this"
                       : deliveryIssue

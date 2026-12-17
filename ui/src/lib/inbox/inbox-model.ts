@@ -70,7 +70,15 @@ export type InboxUrgency = "urgent" | "normal" | "low";
 export type InboxPriority = "high" | "normal" | "low";
 export type ConversationState = "" | "replied" | "no_reply" | "answering";
 export type WaitingState = "info" | "updated" | "replied" | "answering" | "no_reply" | "waiting";
-export type HistoryOutcomeKind = "answered" | "settled_in_conversation" | "dismissed" | "expired" | "withdrawn";
+export type HistoryOutcomeKind =
+  | "answered"
+  | "settled_in_conversation"
+  | "dismissed"
+  | "expired"
+  | "withdrawn"
+  | "info"
+  | "opened"
+  | "test";
 
 /** Lookups that name senders and projects. */
 export type InboxRowOptions = {
@@ -766,12 +774,35 @@ export function viaLabel(via: unknown, from?: { displayName?: unknown } | null):
   return titleCaseWord(v);
 }
 
+/**
+ * The runtime's cancel reasons that are not a withdrawal: an entry stored `cancelled` with one of these was never
+ * taken back by its agent. A copy of `INTERNAL_NON_WITHDRAWAL_CANCEL_REASONS` in the runtime's operator registry,
+ * kept equal by a drift test (the UI never imports the runtime's sources).
+ */
+export const NON_WITHDRAWAL_CANCEL_REASONS: readonly string[] = Object.freeze([
+  "notify_only",
+  "info_only",
+  "test_send",
+  "runtime_tool_probe",
+  "action_opened",
+]);
+
+/** A reason that is a code (`info_only`, `no-reply`, `x.y`), not words an agent wrote: never shown as it is. */
+function isReasonCode(reason: string): boolean {
+  const r = reason.toLowerCase();
+  return Boolean(MACHINE_CANCEL_REASONS[r]) || NON_WITHDRAWAL_CANCEL_REASONS.includes(r) || /^[a-z0-9]+(?:[_.:-][a-z0-9]+)+$/.test(r);
+}
+
 function historyOutcomeKindOf(req: Req): HistoryOutcomeKind {
   const status = req && typeof req.status === "string" ? req.status.trim().toLowerCase() : "";
   if (status === "answered") return "answered";
   if (status === "closed") return "settled_in_conversation";
   if (status === "dismissed") return "dismissed";
   if (status === "timed_out") return "expired";
+  const reason = req && typeof req.cancelReason === "string" ? req.cancelReason.trim().toLowerCase() : "";
+  if (reason === "action_opened") return "opened";
+  if (reason === "test_send" || reason === "runtime_tool_probe") return "test";
+  if (reason === "info_only" || reason === "notify_only" || isInfoEntry(req)) return "info";
   return "withdrawn";
 }
 
@@ -781,13 +812,20 @@ export const HISTORY_OUTCOME_LABELS: Readonly<Record<HistoryOutcomeKind, string>
   dismissed: "Dismissed",
   withdrawn: "Withdrawn",
   expired: "Expired",
+  info: "Information",
+  opened: "Opened",
+  test: "Test",
 });
 
 function historyOutcomeSummary(req: Req, kind: HistoryOutcomeKind, agentName: string, settledMs: number | null): string {
   const atClock = settledMs !== null ? clock(settledMs) : "";
   const answerText = req && typeof req.answer === "string" ? plainLine(req.answer) : "";
   let reasonText = req && typeof req.cancelReason === "string" ? plainLine(req.cancelReason) : "";
-  if (reasonText && MACHINE_CANCEL_REASONS[reasonText.toLowerCase()]) reasonText = "";
+  if (reasonText && isReasonCode(reasonText)) reasonText = "";
+
+  if (kind === "info") return "Nothing to answer";
+  if (kind === "test") return "A test entry · nothing to answer";
+  if (kind === "opened") return atClock ? "Opened by you at " + atClock : "Opened by you";
 
   if (kind === "answered") {
     const via = viaLabel(req && req.answeredVia, req && req.answeredFrom);
@@ -818,6 +856,7 @@ export function historyRowOf(req: Req, now?: number, opts?: InboxRowOptions | nu
   const settledMs =
     parseMs(req && req.answeredAt) ||
     parseMs(req && req.dismissedAt) ||
+    parseMs(req && req.cancelledAt) ||
     parseMs(req && req.updatedAt) ||
     parseMs(req && req.createdAt);
 
