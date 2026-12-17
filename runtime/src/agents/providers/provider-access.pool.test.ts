@@ -335,6 +335,34 @@ describe("the provider access seam follows the turn's account pool", () => {
     });
   });
 
+  it("a G1 chat whose only Brave is kept out of web search keeps that refusal, never not-in-pool, and takes no Default account", () => {
+    // The pool check asks only whether G1 holds any Brave account; the kind is judged after it. Naming the kind in the
+    // pool check would turn this refusal into not-in-pool (only-when-picked.guard.test.ts lists why it does not).
+    writePool("default", "Default Pool", ["brave:placed"]);
+    writePool("g1", "G1", ["brave:picked"]);
+    const held = {
+      version: 1,
+      profiles: {
+        "brave:placed": { type: "api_key", provider: "brave", key: DEFAULT_KEY },
+        "brave:picked": { type: "api_key", provider: "brave", key: G1_KEY },
+      },
+      accountKindPlaces: { "brave:picked": { places: { "web-search": "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const ask = (use: { onPurpose?: true; automatic?: true }, poolId: string) =>
+      providerAccessStatus(
+        { provider: "brave", kind: "web-search", ...use, turnContext: { ...INSIDE, poolId } },
+        deps(held),
+      );
+    for (const use of [{ onPurpose: true as const }, {}]) {
+      const answer = ask(use, "g1");
+      expect(answer).toMatchObject({ ok: false, reason: "only-when-picked" });
+      expect((answer as { profileId?: string }).profileId).not.toBe("brave:placed");
+    }
+    expect(ask({ automatic: true }, "g1")).toMatchObject({ ok: false, reason: "kept-out" });
+    // Default's own chat still takes its placed account.
+    expect(ask({ automatic: true }, "default")).toMatchObject({ ok: true, profileId: "brave:placed" });
+  });
+
   it("resolves the key of the pool's own account through the real key door, with the turn's pool and no other", async () => {
     seedPools();
     const held = store();
