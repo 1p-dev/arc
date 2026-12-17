@@ -197,9 +197,10 @@ export function InboxEntryCard({
       aria-label="The entry"
       className={cn("mx-auto w-full max-w-[720px] rounded-2xl bg-card text-left shadow-surface", compact ? "p-4" : "p-5")}
     >
-      <header className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      {/* Wraps rather than cuts: on a phone the project and the due date go to a second line, never to "…". */}
+      <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <img src={who.avatarUrl} alt="" className="h-6 w-6 shrink-0 rounded-full object-cover [corner-shape:round]" />
-        <span className="min-w-0 truncate">
+        <span data-testid="inbox-entry-who" className="min-w-0 break-words">
           <span className="font-medium text-foreground">{who.name}</span>
           {who.project ? <span> · {who.project}</span> : null}
           {marks.due ? <span> · {marks.due}</span> : null}

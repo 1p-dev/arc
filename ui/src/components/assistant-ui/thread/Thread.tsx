@@ -397,6 +397,9 @@ interface ThreadProps {
   hideQuickActions?: boolean;
   /** Drawn at the top of the transcript, above the first message, and scrolled with it (an Inbox entry's header). */
   leading?: ReactNode;
+  /** Open at the top instead of the newest message (an Inbox entry: its card leads, and is what is read first). The
+   *  newest rows are followed only once the reader is at the end. */
+  openAtTop?: boolean;
 }
 
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms, or at
@@ -730,6 +733,7 @@ const Thread = ({
   hideModelControls,
   hideQuickActions,
   leading,
+  openAtTop = false,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -854,7 +858,7 @@ const Thread = ({
     (entryNavigation.state === "found" || entryNavigation.state === "summarised") &&
     completedNavigationKey !== entryNavigation.key,
   );
-  const suppressAutoScroll = entryNavigation.state === "loading" || navigationScrollPending;
+  const suppressAutoScroll = openAtTop || entryNavigation.state === "loading" || navigationScrollPending;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   // Whether the viewport is wide enough for the avatars outside the reading
@@ -997,7 +1001,11 @@ const Thread = ({
   // bottom). Read off scroll position only (a resize fires no scroll event), so
   // on a resize it still reflects the pre-change state -- a growing composer or
   // slider never spuriously releases the lock.
-  const stickToBottomRef = useRef(true);
+  const stickToBottomRef = useRef(!openAtTop);
+  // Opening at the top holds there: nothing sticks to the end (not the mount's first look, taken while the rows are
+  // still short, nor the growth as cards and pictures draw) until the reader scrolls or sends. Once at the end by
+  // their own hand, new rows are followed as anywhere else.
+  const topHoldRef = useRef(openAtTop);
   // A deliberate scroll-UP releases the lock at once, even inside the band:
   // otherwise the next streamed chunk re-pins and drags the operator back down
   // while they're trying to read up. The 300px band keeps a fast reply followed,
@@ -1014,7 +1022,12 @@ const Thread = ({
   // after the reveal is followed to the bottom instead of holding the view
   // where its reply starts (thread-landing.ts). Thread remounts per session,
   // so every open lands afresh.
-  const [landing] = useState(() => createThreadLanding(threadIsRunning));
+  // A thread opening at its top has no landing: it follows new rows only once the reader is at the end.
+  const [landing] = useState(() => {
+    const opening = createThreadLanding(threadIsRunning);
+    if (openAtTop) opening.end();
+    return opening;
+  });
   useLayoutEffect(() => {
     landing.observeRun(threadIsRunning, threadRevealed);
   }, [landing, threadIsRunning, threadRevealed]);
@@ -1140,7 +1153,7 @@ const Thread = ({
     let lastHeight = el.scrollHeight;
     const dist = () => el.scrollHeight - el.scrollTop - el.clientHeight;
     const recompute = () => {
-      stickToBottomRef.current = !lockReleasedRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
+      stickToBottomRef.current = !lockReleasedRef.current && !topHoldRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
       if (stickToBottomRef.current) readerAnchorRef.current = null;
     };
     // The release must only fire for scrolls the OPERATOR made. The browser
@@ -1156,7 +1169,7 @@ const Thread = ({
     let lastInputAt = 0;
     let scrollbarDrag = false;
     // Scroll input is the person acting on the transcript: the landing is over.
-    const markInput = () => { lastInputAt = Date.now(); landing.end(); };
+    const markInput = () => { lastInputAt = Date.now(); landing.end(); topHoldRef.current = false; };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
     const releaseFollow = () => {
       lockReleasedRef.current = true;
@@ -1271,6 +1284,10 @@ const Thread = ({
   // re-releases the latch and stops the loop at once, so it never fights a
   // fresh deliberate scroll-up.
   const scrollToBottom = useCallback(() => {
+    // A send follows the end from here: set now, not on the scroll event the jump fires a frame later, so rows that
+    // grow in between are followed too (an open-at-top thread is not stuck until this point).
+    topHoldRef.current = false;
+    stickToBottomRef.current = true;
     lockReleasedRef.current = false;
     readerAnchorRef.current = null;
     let stableFrames = 0;

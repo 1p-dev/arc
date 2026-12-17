@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
-import { entryCardOf, entryOfferOf, entryOptions, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "./inbox-entry-thread";
+import { descriptionLinks, entryCardOf, entryOfferOf, entryOptions, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "./inbox-entry-thread";
 
 const thread = (over: Partial<OperatorInboxThreadResult> = {}): OperatorInboxThreadResult => ({
   id: "req-1",
@@ -105,9 +105,52 @@ describe("entryCardOf", () => {
     expect(card.updated).toEqual({ ms: Date.parse("2026-12-17T10:46:00.000Z"), previous: { body: "The brief is ready. (No link.)" } });
   });
 
-  it("says Updated without a time when the entry's own time did not move past the earlier version", () => {
-    const edited = { ...pending, updatedAt: "2026-12-16T21:56:00.000Z", revisions: [{ revision: 1, updatedAt: "2026-12-16T21:56:00.000Z", question: "Old title?" }] };
-    expect(entryCardOf(thread({ request: edited }), edited).updated).toEqual({ ms: null, previous: { question: "Old title?" } });
+  it("gives a waiting entry's edit its time from the entry's own updatedAt, even when the earlier version has the same", () => {
+    // The server's real shape for an edited brief on a live install (17 Dec): pending, revision 2, and its one earlier version
+    // stamped with the same updatedAt as the entry. The edit was then: 22:56 in Malta.
+    const edited = {
+      ...pending,
+      status: "pending",
+      revision: 2,
+      updated: true,
+      createdAt: "2026-12-16T21:46:12.000Z",
+      updatedAt: "2026-12-16T21:56:32.519Z",
+      revisions: [{ revision: 1, updatedAt: "2026-12-16T21:56:32.519Z", question: "Old title?" }],
+    };
+    expect(entryCardOf(thread({ request: edited }), edited).updated).toEqual({ ms: Date.parse("2026-12-16T21:56:32.519Z"), previous: { question: "Old title?" } });
+  });
+
+  it("gives a settled entry's edit no time: settling stamps updatedAt with the answer, not the edit", () => {
+    const answered = {
+      ...pending,
+      status: "answered",
+      answeredAt: "2026-12-17T15:38:00.000Z",
+      updatedAt: "2026-12-17T15:38:00.000Z",
+      revisions: [{ revision: 1, updatedAt: "2026-12-17T15:17:00.000Z", question: "Old title?" }],
+    };
+    expect(entryCardOf(thread({ request: answered }), answered).updated).toEqual({ ms: null, previous: { question: "Old title?" } });
+  });
+
+  it("draws a bare workspace address in the description as the body draws links, and leaves out one the body shows", () => {
+    const brief = "workspace://82b15f74-0491-4c60-b2b7-d8593d3bc6f9/arc/work/T-1216-inbox-brief-sidekick-mobile/brief.md";
+    const withLink = {
+      ...pending,
+      context: `Sidekick phone apps: what the new Inbox is. Nothing has gone to them yet.\n${brief}`,
+      body: { markdown: `**Read it here:** [The new Inbox (brief)](${brief}).` },
+    };
+    expect(entryCardOf(thread({ request: withLink, body: withLink.body }), withLink).description).toBe(
+      "Sidekick phone apps: what the new Inbox is. Nothing has gone to them yet.",
+    );
+    const other = "workspace://82b15f74-0491-4c60-b2b7-d8593d3bc6f9/arc/work/notes/Phone%20mockups.md";
+    const notInBody = { ...pending, context: `The mockups: ${other}.` };
+    expect(entryCardOf(thread({ request: notInBody }), notInBody).description).toBe(`The mockups: [Phone mockups.md](${other}).`);
+  });
+
+  it("leaves a description's markdown links and web addresses as they are", () => {
+    expect(descriptionLinks("See [the brief](workspace://w/brief.md) and https://example.com/x.", "")).toBe(
+      "See [the brief](workspace://w/brief.md) and https://example.com/x.",
+    );
+    expect(descriptionLinks("Autolinked <workspace://w/a.md> stays.", "")).toBe("Autolinked <workspace://w/a.md> stays.");
   });
 
   it("has no Updated mark without revisions, whatever updatedAt says", () => {
