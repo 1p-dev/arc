@@ -1,7 +1,8 @@
 /**
  * The gateway's queue retires a composer row run as its own turn when that turn writes the row's user message, not
- * when the turn ends (D-3a7025f60c59). A picture queued while the agent is busy never steers, so it always takes
- * this path; on a long turn (a compaction, many steps) it stayed "Delivering…" under its own bubble.
+ * when the turn ends (D-3a7025f60c59). A picture pasted as inline bytes never steers, so it always takes this path,
+ * as does any message the running reply refused to steer (while it compacted, say); on a long turn (a compaction,
+ * many steps) it stayed "Delivering…" under its own bubble.
  *
  * Through the real gateway delivery service, its queue store and the real transcript event; the run itself is a
  * fake that writes the user row the way the transcript guard does and then stays running until the test ends it.

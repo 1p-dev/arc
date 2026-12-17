@@ -1,7 +1,8 @@
 /**
- * A composer row that runs as its own turn (a picture never steers, D-37b584489035) leaves the queue when its own
- * message is written to the transcript, not when the turn ends (D-3a7025f60c59). Before, it stayed "delivering"
- * for the whole turn: on a long turn the person saw their message in the thread and still in the queue.
+ * A composer row that runs as its own turn rather than steering (the running reply refused the steer while it
+ * compacted, say, or the message carries inline picture bytes) leaves the queue when its own message is written to
+ * the transcript, not when the turn ends (D-3a7025f60c59). Before, it stayed "delivering" for the whole turn: on a
+ * long turn the person saw their message in the thread and still in the queue.
  *
  * Through the real queue store, the real transcript event (`emitSessionTranscriptUpdate`) and the real listener
  * (`onUserMessagePersisted`); only the turn itself is a fake that writes the user row and then waits.
@@ -90,7 +91,7 @@ function startQueue(options: { subscribe?: boolean; writeRowOnStart?: boolean } 
 
 type Queue = ReturnType<typeof startQueue>;
 
-/** A picture message queued from the composer while the agent is busy: it gets a turn of its own. */
+/** A message with a picture queued from the composer while the agent is busy; the fake run takes no steers. */
 function queuePicture(service: Queue["service"], idempotencyKey: string, text: string) {
   return service.enqueueComposerMessage({
     delivery: { sessionKey: SESSION, idempotencyKey, input: { kind: "user", text }, steerMode: "defer" },
