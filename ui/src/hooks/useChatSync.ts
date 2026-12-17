@@ -2864,6 +2864,10 @@ export function useChatSync(
   const streamingMessageRef = useRef<RawChatMessage | null>(null);
   streamingMessageRef.current = streamingMessage;
   const liveCompactionOn = liveCompactionState.compacting;
+  // Read by the send path: a message sent while the chat compacts goes to the server queue at once, never as a bubble
+  // that the server then answers "queued" and the panel takes back (a half-second flash).
+  const liveCompactionOnRef = useRef(liveCompactionOn);
+  liveCompactionOnRef.current = liveCompactionOn;
   useEffect(() => {
     if (!liveCompactionOn) return;
     const placeholder = streamingMessageRef.current;
@@ -6478,6 +6482,7 @@ export function useChatSync(
       const durableReferenceSend = isDurableAttachmentReferenceSend(preparedAttachments);
       const useServerQueue =
         isRunningRef.current ||
+        liveCompactionOnRef.current ||
         Boolean(getActiveAutoContinuationPending()) ||
         queueState.paused ||
         queueState.items.length > 0 ||
