@@ -1341,6 +1341,10 @@ assert_contains "$entry_env" "OLLAMA_URL=http://ollama.test:11434" "9b: fold ent
 entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=gk-set OLLAMA_URL= sh -c "$entry_line" 2>&1)"
 assert_contains "$entry_env" "GOOGLE_API_KEY=gk-set" "9b: fold entrypoint keeps a set GOOGLE_API_KEY"
 assert_not_contains "$entry_env" "OLLAMA_URL=" "9b: fold entrypoint unsets empty OLLAMA_URL"
+entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=-z OPENAI_API_KEY='a b #$x "q" '"'"'s' OLLAMA_URL=-n sh -c "$entry_line" 2>&1)" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "GOOGLE_API_KEY=-z" "9b: fold entrypoint keeps a key that looks like a test flag" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "OPENAI_API_KEY=a b #\$x \"q\" 's" "9b: fold entrypoint keeps a key with spaces, #, \$ and quotes" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "OLLAMA_URL=-n" "9b: fold entrypoint keeps OLLAMA_URL=-n"
 
 # Installer: real installs against the stub docker, from the v4.1.0 tarball.
 EMB_BIN="${WORK_ROOT}/emb-bin"
@@ -1420,6 +1424,40 @@ rc=$?
 set -e
 assert_eq "$rc" "2" "9g: empty key file is refused"
 assert_eq "$([[ -e "${WORK_ROOT}/emb-emptykey/.env" ]] && echo yes || echo no)" "no" "9g: empty key file writes no .env"
+
+# Key file edge cases: surrounding spaces and tabs are dropped, a path with spaces and a
+# symlink work, and a whitespace-only file or a directory is refused before any .env.
+EMB_KEY_DIR="${WORK_ROOT}/key dir"
+mkdir -p "$EMB_KEY_DIR"
+printf ' \t%s \t\r\n' "$EMB_KEY" > "${EMB_KEY_DIR}/gemini key.txt"
+ln -s "${EMB_KEY_DIR}/gemini key.txt" "${WORK_ROOT}/gemini-key-link"
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-padded" --with-fold --fold-embedding-key-file "${WORK_ROOT}/gemini-key-link")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9j: key file behind a symlink, in a path with spaces, is read"
+assert_eq "$(grep -c "^GOOGLE_API_KEY=${EMB_KEY}\$" "${WORK_ROOT}/emb-padded/.env" 2>/dev/null)" "1" "9j: spaces and tabs around the key are dropped" # secret-scan-ok: fake test value
+assert_eq "$(find "${WORK_ROOT}/emb-padded" -maxdepth 1 -name '.env.tmp.*' | wc -l | tr -d ' ')" "0" "9j: no .env temp file left behind"
+printf ' \t \n' > "${WORK_ROOT}/blank.key"
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-blankkey" --with-fold --fold-embedding-key-file "${WORK_ROOT}/blank.key")"
+rc=$?
+set -e
+assert_eq "$rc" "2" "9j: whitespace-only key file is refused"
+assert_eq "$([[ -e "${WORK_ROOT}/emb-blankkey/.env" ]] && echo yes || echo no)" "no" "9j: whitespace-only key file writes no .env"
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-dirkey" --with-fold --fold-embedding-key-file "$EMB_KEY_DIR")"
+rc=$?
+set -e
+assert_eq "$rc" "2" "9j: a directory as key file is refused"
+assert_contains "$out" "Cannot read Fold embedding key file" "9j: directory refusal says so plainly"
+
+# Running the installer under `bash -x` must not trace the key.
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -x "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive \
+  --dir "${WORK_ROOT}/emb-xtrace" --with-fold --fold-embedding-key-file "$EMB_KEY_FILE" 2>&1)"
+assert_contains "$out" "GOOGLE_API_KEY=<set, not shown>" "9k: bash -x dry run still reads the key file"
+assert_not_contains "$out" "$EMB_KEY" "9k: bash -x never traces the key"
 
 # Dry run: says a key will be written, never its value; host.docker.internal is checked as localhost.
 out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \

@@ -14,6 +14,8 @@
 # Sends no telemetry. Never writes ARC_VERSION=latest. Never overwrites .env.
 
 set -euo pipefail
+# Never trace: a `bash -x install.sh` would print the operator password and API keys.
+set +x
 
 # ============================================================================
 # USER-FACING STRINGS (kept in one place for review and edits)
@@ -195,6 +197,7 @@ OPT_RELEASE_BASE_URL=""
 
 USE_SUDO_DOCKER=0
 TMP_WORK_DIR=""
+TMP_ENV_FILE=""
 SCRIPT_DIR=""
 if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
   SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -203,6 +206,9 @@ fi
 cleanup() {
   if [[ -n "${TMP_WORK_DIR:-}" && -d "$TMP_WORK_DIR" ]]; then
     rm -rf "$TMP_WORK_DIR"
+  fi
+  if [[ -n "${TMP_ENV_FILE:-}" && -f "$TMP_ENV_FILE" ]]; then
+    rm -f "$TMP_ENV_FILE"
   fi
 }
 trap cleanup EXIT INT TERM
@@ -976,8 +982,9 @@ choose_fold_embedding() {
   fi
   if [[ -n "$OPT_FOLD_EMBEDDING_KEY_FILE" ]]; then
     # shellcheck disable=SC2059
-    [[ -r "$OPT_FOLD_EMBEDDING_KEY_FILE" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT" "$OPT_FOLD_EMBEDDING_KEY_FILE")" 2
-    FOLD_GOOGLE_API_KEY="$(tr -d '\r\n' < "$OPT_FOLD_EMBEDDING_KEY_FILE")"
+    [[ -r "$OPT_FOLD_EMBEDDING_KEY_FILE" && ! -d "$OPT_FOLD_EMBEDDING_KEY_FILE" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT" "$OPT_FOLD_EMBEDDING_KEY_FILE")" 2
+    # Same as a typed key: an API key holds no whitespace, so drop all of it.
+    FOLD_GOOGLE_API_KEY="$(tr -d '[:space:]' < "$OPT_FOLD_EMBEDDING_KEY_FILE")"
     # shellcheck disable=SC2059
     [[ -n "$FOLD_GOOGLE_API_KEY" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_EMPTY_FMT" "$OPT_FOLD_EMBEDDING_KEY_FILE")" 2
     return 0
@@ -1106,6 +1113,10 @@ write_env_file() {
   fi
 
   local env_file="${install_dir}/.env"
+  # Write a private temp file in the same folder, then rename it into place: a
+  # failed write never leaves a partial .env, and secrets never touch a file
+  # that was not created 0600 by this run.
+  TMP_ENV_FILE="$(umask 077 && mktemp "${install_dir}/.env.tmp.XXXXXX")"
   (
     umask 077
     {
@@ -1143,9 +1154,11 @@ write_env_file() {
         printf 'VOICE_BOT_URL=ws://voice-bot:7860/tunnel\n'
         printf 'VOICE_BOT_PUBLIC_URL=%s\n' "$(format_env_value "${public_url}/voice-bot")"
       fi
-    } > "$env_file"
-    chmod 600 "$env_file"
+    } > "$TMP_ENV_FILE"
   )
+  chmod 600 "$TMP_ENV_FILE"
+  mv -f "$TMP_ENV_FILE" "$env_file"
+  TMP_ENV_FILE=""
 }
 
 # ============================================================================
