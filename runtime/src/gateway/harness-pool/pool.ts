@@ -62,6 +62,7 @@ import { unheldKeyTurnContext } from "./key-turn-context.js";
 import { readHarnessOnLimit } from "./limit-option.js";
 import { readHarnessPoolList } from "./list-store.js";
 import { usableListedAccounts } from "./list.js";
+import { readAccountsOfOtherPools } from "./other-pools.js";
 import { placeHarnessAccount } from "./place.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
@@ -610,9 +611,14 @@ function readHarnessListedAndPool(params: {
         return new Set<string>();
       }
     })();
+    // A stored entry that belongs to another pool (and through it to another project) is never walked here: with no
+    // pool bound, the walk serves Default's side only (D-1214).
+    const belongsElsewhere = readAccountsOfOtherPools(undefined);
     const boundedLegacy = defaultPoolMembers
-      ? legacyAccounts.filter(
-          (account) => storedIds.has(account.profileId) || defaultPoolMembers.has(account.profileId),
+      ? legacyAccounts.filter((account) =>
+          storedIds.has(account.profileId)
+            ? !belongsElsewhere(account.profileId)
+            : defaultPoolMembers.has(account.profileId),
         )
       : legacyAccounts;
     const listed = usableListedAccounts(boundedLegacy, provider, store).filter(

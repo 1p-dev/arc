@@ -47,6 +47,8 @@ type ListEntry = {
   phrase: BillingPhrase;
   canBill: boolean;
   family: boolean;
+  /** In the list by itself, not stored in it (`list.ts`). */
+  joined?: true;
   served: boolean;
   state: string;
   restingUntil?: number;
@@ -138,7 +140,7 @@ function row(account: ListEntry | Addable) {
     ...("state" in account
       ? {
           state: effectiveState(account),
-          joined: account.family ? "by itself (its family's plan account)" : "added",
+          joined: account.joined ? "by itself (its family's plan account)" : "added",
           ...(account.restingUntil ? { until: new Date(account.restingUntil).toISOString() } : {}),
           ...(account.reason ? { reason: account.reason } : {}),
         }

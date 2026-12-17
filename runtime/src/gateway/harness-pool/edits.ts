@@ -2,10 +2,12 @@
  * Editing a harness's list (`list.ts`): add an account, take one out, set the order. The Admin Harnesses page and the
  * `harness_pools` tool edit it through `harnesses.pool.*`; an approved `harness-pool` card adds through here too.
  *
- * Every edit stores the whole list as it reads at that moment, so the order kept is the order seen. Taking out an
- * account keeps it out, so a plan account of the harness's own family does not join again by itself; adding it again
- * puts it back. An account that can bill goes in only with the operator's yes, recorded beside it (`yes`): their add on
- * the page, or their Allow on the card an agent raises. Anyone may take an account out or set the order.
+ * Every edit stores the list's own entries as they read at that moment, so the order kept is the order seen; an
+ * account that joined by itself is stored only when the edit names it (adds it, or places it in an order), never when
+ * it is only carried along. Taking out an account keeps it out, so a plan account of the harness's own family does not
+ * join again by itself; adding it again puts it back. An account that can bill goes in only with the operator's yes,
+ * recorded beside it (`yes`): their add on the page, or their Allow on the card an agent raises. Anyone may take an
+ * account out or set the order.
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
@@ -30,6 +32,7 @@ import {
   type HarnessPoolRecord,
   type HarnessPoolYes,
 } from "./list.js";
+import { type BelongsElsewhere, readAccountsOfOtherPools } from "./other-pools.js";
 
 export type HarnessPoolEdit =
   | { action: "add"; profileId: string; position?: number }
@@ -63,6 +66,8 @@ export type HarnessPoolEditDeps = {
   readStrict?: (harness: string) => HarnessPoolRecordReadResult;
   write: (harness: string, record: HarnessPoolRecord) => void;
   familyHarnessesOf: HarnessFamilyReader;
+  /** The accounts of another pool than Default and the one `poolId` names (`other-pools.ts`); absent, none. */
+  belongsElsewhere?: (poolId: string | undefined) => BelongsElsewhere;
 };
 
 export function defaultHarnessPoolEditDeps(cfg?: PlayerOneConfig): HarnessPoolEditDeps {
@@ -74,6 +79,7 @@ export function defaultHarnessPoolEditDeps(cfg?: PlayerOneConfig): HarnessPoolEd
     readStrict: readHarnessPoolRecordStrict,
     write: writeHarnessPoolRecord,
     familyHarnessesOf: pluginFamilyReader(cfg),
+    belongsElsewhere: readAccountsOfOtherPools,
   };
 }
 
@@ -88,7 +94,10 @@ function apply(
   edit: HarnessPoolEdit,
   yes: HarnessPoolYes | undefined,
 ): HarnessPoolRecord | HarnessPoolEditRefusal {
-  const entries = storedEntries(list);
+  // The whole list as it is shown, joined accounts too: `editHarnessPool` then stores the fewest of those that keep it.
+  const entries = list.map((account) =>
+    account.yes ? { profileId: account.profileId, yes: account.yes } : { profileId: account.profileId },
+  );
   const out = new Set(record?.out ?? []);
   if (edit.action === "remove") {
     if (!entries.some((entry) => entry.profileId === edit.profileId)) {
@@ -121,6 +130,35 @@ function apply(
   return { accounts: [...first, ...entries.filter((entry) => !named.includes(entry.profileId))], out: [...out] };
 }
 
+/**
+ * What an edit stores (D-1214): the list's own entries and the accounts the edit names (the one it adds, the ones an
+ * order places), without the accounts that joined by itself and that it only carries along, so one of those still
+ * leaves by itself once it may no longer join (another pool's). Only when the list read back from that would not keep
+ * the order the edit set (a key placed ahead of a plan account that joins by itself) is the whole list stored.
+ */
+function ownEntries(
+  next: HarnessPoolRecord,
+  list: readonly HarnessListedAccount[],
+  edit: HarnessPoolEdit,
+  read: (from: HarnessPoolRecord) => HarnessListedAccount[],
+  store: AuthProfileStore,
+): HarnessPoolRecord {
+  const full = normalized(next, store);
+  const joined = new Set(list.filter((account) => account.joined).map((account) => account.profileId));
+  const named: readonly string[] = edit.action === "add" ? [edit.profileId] : edit.action === "order" ? edit.order : [];
+  const slim: HarnessPoolRecord = {
+    ...full,
+    accounts: full.accounts.filter((entry) => !joined.has(entry.profileId) || named.includes(entry.profileId)),
+  };
+  if (slim.accounts.length === full.accounts.length) {
+    return full;
+  }
+  const order = (from: HarnessPoolRecord) => read(from).map((account) => account.profileId);
+  const wanted = order(full);
+  const got = order(slim);
+  return got.length === wanted.length && got.every((id, index) => id === wanted[index]) ? slim : full;
+}
+
 /** A list as it is stored: accounts that are gone are not kept out, since a sign-in made again under the same id is a new one. */
 function normalized(record: HarnessPoolRecord, store: AuthProfileStore): HarnessPoolRecord {
   const out = (record.out ?? []).filter((id) => Object.hasOwn(store.profiles, id));
@@ -148,6 +186,7 @@ export function editHarnessPool(params: {
   } else {
     record = deps.read(harness);
   }
+  const belongsElsewhere = deps.belongsElsewhere?.(record?.poolId);
   const read = (from: HarnessPoolRecord | undefined) =>
     harnessPoolList({
       harness,
@@ -155,6 +194,7 @@ export function editHarnessPool(params: {
       store,
       ...(deps.cfg ? { cfg: deps.cfg } : {}),
       familyHarnessesOf: deps.familyHarnessesOf,
+      ...(belongsElsewhere ? { belongsElsewhere } : {}),
     });
   const list = read(record);
   let yes: HarnessPoolYes | undefined;
@@ -192,7 +232,7 @@ export function editHarnessPool(params: {
   if ("ok" in next) {
     return next;
   }
-  const kept = normalized(next, store);
+  const kept = ownEntries(next, list, edit, read, store);
   const changed =
     JSON.stringify(kept) !==
     JSON.stringify(normalized({ accounts: storedEntries(list), ...(record?.out ? { out: record.out } : {}) }, store));

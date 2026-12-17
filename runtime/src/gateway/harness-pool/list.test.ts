@@ -86,6 +86,33 @@ describe("a harness's list of accounts", () => {
     expect(ids(list("claude", s, { ...record, out: ["anthropic:new"] }))).toEqual(["anthropic:work", "openai:key"]);
   });
 
+  it("never takes in by itself a sign-in of another pool or project, and marks only real joiners as joined (D-1214)", () => {
+    // Local's G1 sign-ins (a2, a9) sit in Local's own pool, 1p's in Claude Code's.
+    const s = store({
+      "anthropic:a1": signIn("anthropic", "a1"),
+      "anthropic:a2": signIn("anthropic", "a2"),
+      "anthropic:a9": signIn("anthropic", "a9"),
+    });
+    const local = new Set(["anthropic:a2", "anthropic:a9"]);
+    const read = (record?: HarnessPoolRecord) =>
+      harnessPoolList({
+        harness: "claude",
+        record,
+        store: s,
+        familyHarnessesOf: family,
+        belongsElsewhere: (profileId) => local.has(profileId),
+      });
+
+    expect(ids(read())).toEqual(["anthropic:a1"]);
+    expect(read()[0]).toMatchObject({ family: true, joined: true });
+    // A stored entry is the list's own: listed, a plan account of the family, and not one that joined by itself.
+    const stored = read({ accounts: [{ profileId: "anthropic:a1" }] });
+    expect(stored).toEqual([expect.objectContaining({ profileId: "anthropic:a1", family: true })]);
+    expect(stored[0]?.joined).toBeUndefined();
+    // Without the reader every family sign-in joins, as before pools.
+    expect(ids(list("claude", s))).toEqual(["anthropic:a1", "anthropic:a2", "anthropic:a9"]);
+  });
+
   it("lists only a computer's own sign-ins for a harness on one, never a router copy of its provider (Use in Arc 03 row 12)", () => {
     // The router copy a2 is first in the store's order, then the two computers' sign-ins.
     const s = store(

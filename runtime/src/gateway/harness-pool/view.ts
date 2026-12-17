@@ -4,9 +4,9 @@
  * the accounts that could be added, and the harness's live sessions with the account each is on.
  *
  * Nothing here is stored by the view: the rule is the routing table's (`limit-option.ts` finds it the way the endpoint
- * does), the list is the harness's own (`list.ts`), where each account stands is the pool's own reading
- * (`standing.ts`), the account a session is on is the pool's sticky memory (`sticky.ts`, by the session's seat keys),
- * and the sessions are the rows with an `acp` block. The page writes the rule through `routing.set` and the list
+ * does), the list is the harness's own (`list.ts`) or, once it is bound to a pool (`poolId`), that pool's members,
+ * where each account stands is the pool's own reading (`standing.ts`), the account a session is on is the pool's
+ * sticky memory (`sticky.ts`, by the session's seat keys), and the sessions are the rows with an `acp` block. The page writes the rule through `routing.set` and the list
  * through `harnesses.pool.add`, `.remove` and `.order`.
  */
 
@@ -46,6 +46,7 @@ import { listMachines } from "../../machines/store.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
+import { listedAccountsFromPool } from "./effective-pool.js";
 import {
   readHarnessPoolList,
   readHarnessPoolRecord,
@@ -382,7 +383,45 @@ export async function readHarnessPoolView(
   const rule = readOr("rule", harness, undefined, () => deps.findRule(harness));
   const providers = harnessPoolProviders(harness, rule, deps);
   const store = readOr("accounts", harness, undefined, () => deps.store());
-  const listed = store ? readOr("list", harness, [], () => deps.readList(harness, store)) : [];
+  const definition = harnessDefinitionOf(harness);
+  const transportMode: HarnessTransportMode = definition?.transportMode ?? "endpoint-routed";
+  let record: HarnessPoolRecord | undefined;
+  let recordRead: HarnessPoolRecordReadResult | undefined;
+  if (deps.readRecordStrict) {
+    recordRead = readOr("settings", harness, { status: "unavailable" as const }, () => deps.readRecordStrict!(harness));
+    record = recordRead.status === "present" ? recordRead.record : undefined;
+  } else {
+    record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
+  }
+  const recordUnreadable = recordRead?.status === "unavailable" || recordRead?.status === "malformed";
+  const bound =
+    transportMode === "machine-signed-in" || recordUnreadable
+      ? undefined
+      : readOr("pool-binding", harness, undefined, () =>
+          resolveHarnessBoundPool(
+            { harness, store, cfg: deps.cfg },
+            recordRead
+              ? { readRecordStrict: () => recordRead }
+              : deps.readRecord
+                ? { readRecord: deps.readRecord }
+                : undefined,
+          ),
+        );
+  // Bound to a pool (`poolId`), the harness serves that pool's accounts, so its list is that pool's members, not its
+  // own stored list, which serves only an unbound harness (D-1214).
+  const listed = !store
+    ? []
+    : record?.poolId && bound
+      ? readOr("list", harness, [], () =>
+          listedAccountsFromPool({
+            pool: bound.pool,
+            harness,
+            store,
+            ...(deps.cfg ? { cfg: deps.cfg } : {}),
+            ...(record ? { record } : {}),
+          }),
+        )
+      : readOr("list", harness, [], () => deps.readList(harness, store));
   const machineOnly = harnessOnMachineSignIn(harness);
   const servedByProvider = (provider: string) =>
     providers.some((one) => normalizeProviderIdForAuth(one) === normalizeProviderIdForAuth(provider));
@@ -500,17 +539,6 @@ export async function readHarnessPoolView(
     });
     return { ...session, accounts };
   };
-  const definition = harnessDefinitionOf(harness);
-  const transportMode: HarnessTransportMode = definition?.transportMode ?? "endpoint-routed";
-  let record: HarnessPoolRecord | undefined;
-  let recordRead: HarnessPoolRecordReadResult | undefined;
-  if (deps.readRecordStrict) {
-    recordRead = readOr("settings", harness, { status: "unavailable" as const }, () => deps.readRecordStrict!(harness));
-    record = recordRead.status === "present" ? recordRead.record : undefined;
-  } else {
-    record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
-  }
-  const recordUnreadable = recordRead?.status === "unavailable" || recordRead?.status === "malformed";
   const settings = definition ? harnessSettingsView(definition, record) : undefined;
 
   let modeFields: Partial<HarnessPoolView>;
@@ -564,18 +592,6 @@ export async function readHarnessPoolView(
       },
     };
   } else {
-    const bound = recordUnreadable
-      ? undefined
-      : readOr("pool-binding", harness, undefined, () =>
-          resolveHarnessBoundPool(
-            { harness, store, cfg: deps.cfg },
-            recordRead
-              ? { readRecordStrict: () => recordRead }
-              : deps.readRecord
-                ? { readRecord: deps.readRecord }
-                : undefined,
-          ),
-        );
     const readyAccounts: HarnessReadyAccountPreview[] = [];
     if (bound && store) {
       const storedAccounts = readStoredAccounts(store);

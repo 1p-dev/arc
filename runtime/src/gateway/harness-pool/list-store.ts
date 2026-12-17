@@ -22,6 +22,7 @@ import {
   type HarnessPoolRecord,
 } from "./list.js";
 import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
+import { readAccountsOfOtherPools } from "./other-pools.js";
 
 export type HarnessPoolRecordReadResult =
   | { status: "present"; record: HarnessPoolRecord }
@@ -104,7 +105,8 @@ export function pluginFamilyReader(cfg: PlayerOneConfig | undefined): HarnessFam
 
 /**
  * The harness's list as it reads now. Callers that already performed a strict read pass `record`
- * (`null` when confirmed absent) so the routing store is not read a second time.
+ * (`null` when confirmed absent) so the routing store is not read a second time. An account of another pool than
+ * Default and the harness's bound one never joins it by itself (`other-pools.ts`).
  */
 export function readHarnessPoolList(params: {
   harness: string;
@@ -120,5 +122,6 @@ export function readHarnessPoolList(params: {
     store: params.store,
     ...(params.cfg ? { cfg: params.cfg } : {}),
     familyHarnessesOf: params.familyHarnessesOf ?? pluginFamilyReader(params.cfg),
+    belongsElsewhere: readAccountsOfOtherPools(record?.poolId),
   });
 }

@@ -5,8 +5,9 @@ import { editHarnessPool, type HarnessPoolEdit, type HarnessPoolEditDeps, type H
 import type { HarnessPoolRecord } from "./list.js";
 import { applyHarnessPoolRequest } from "./request.js";
 
-// Editing a harness's list: add, take out, set the order, each storing the whole list as it then reads. An account that
-// can bill goes in only with the operator's yes (their add on the page, or their Allow on the card), kept beside it.
+// Editing a harness's list: add, take out, set the order, each storing the list's own entries in the order it then reads
+// (never an account that joined by itself and was only carried along). An account that can bill goes in only with the
+// operator's yes (their add on the page, or their Allow on the card), kept beside it.
 // The routing store is a map here; the list's own rules are the real ones.
 
 vi.mock("../../logging/subsystem.js", () => ({
@@ -57,10 +58,8 @@ describe("editing a harness's list", () => {
       "anthropic:home",
       "anthropic:work",
     ]);
-    expect(w.records.get("claude")?.accounts.map((entry) => entry.profileId)).toEqual([
-      "anthropic:home",
-      "anthropic:work",
-    ]);
+    // The account it adds is stored; the one that joined by itself and was only carried along is not.
+    expect(w.records.get("claude")?.accounts.map((entry) => entry.profileId)).toEqual(["anthropic:home"]);
   });
 
   it("takes an account out and keeps it out, a plan account of the family included, until it is added again", () => {
@@ -109,6 +108,56 @@ describe("editing a harness's list", () => {
     });
     // Moving it later needs no new yes: the one it has still holds.
     expect(w.ids(w.edit({ action: "add", profileId: "openai:key", position: 0 }))[0]).toBe("openai:key");
+  });
+
+  it("stores no account that joined by itself and was only carried along by an order (D-1214)", () => {
+    const w = world({ "anthropic:third": signIn("third") });
+    w.records.set("claude", { accounts: [{ profileId: "anthropic:work" }, { profileId: "anthropic:home" }] });
+
+    const outcome = w.edit({ action: "order", order: ["anthropic:home"] });
+    expect(outcome.ok && outcome.list.map((account) => [account.profileId, account.joined ?? false])).toEqual([
+      ["anthropic:home", false],
+      ["anthropic:work", false],
+      ["anthropic:third", true],
+    ]);
+    expect(w.records.get("claude")?.accounts.map((entry) => entry.profileId)).toEqual([
+      "anthropic:home",
+      "anthropic:work",
+    ]);
+  });
+
+  it("stores the joined accounts too when only that keeps the order set: a key placed ahead of them", () => {
+    const w = world();
+    expect(w.edit({ action: "add", profileId: "openai:key" }, { via: "page" }).ok).toBe(true);
+    expect(w.records.get("claude")?.accounts.map((entry) => entry.profileId)).toEqual(["openai:key"]);
+
+    expect(w.ids(w.edit({ action: "order", order: ["openai:key"] }))).toEqual([
+      "openai:key",
+      "anthropic:work",
+      "anthropic:home",
+    ]);
+    expect(w.records.get("claude")?.accounts.map((entry) => entry.profileId)).toEqual([
+      "openai:key",
+      "anthropic:work",
+      "anthropic:home",
+    ]);
+  });
+
+  it("never lists, orders or stores an account of another pool by itself (D-1214)", () => {
+    const w = world({ "anthropic:local": signIn("local") });
+    const asked: Array<string | undefined> = [];
+    w.deps.belongsElsewhere = (poolId) => {
+      asked.push(poolId);
+      return (profileId) => profileId === "anthropic:local";
+    };
+    w.records.set("claude", { accounts: [], poolId: "claude-code-pool" });
+
+    expect(w.edit({ action: "order", order: ["anthropic:local"] })).toMatchObject({ ok: false, code: "invalid" });
+    const outcome = w.edit({ action: "order", order: ["anthropic:home"] });
+    expect(w.ids(outcome)).toEqual(["anthropic:home", "anthropic:work"]);
+    expect(w.records.get("claude")?.accounts.map((entry) => entry.profileId)).toEqual(["anthropic:home"]);
+    // Read against the pool the harness is bound to.
+    expect(asked).toContain("claude-code-pool");
   });
 
   it("refuses an account that is not there", () => {
