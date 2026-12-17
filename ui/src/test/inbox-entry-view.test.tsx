@@ -53,7 +53,7 @@ vi.mock("@/components/assistant-ui/thread", async () => {
       <div data-testid="thread" data-read-only={String(Boolean(props.readOnly))}>
         {empty ? (props.emptyNotice as ReactNode) : (props.leading as ReactNode)}
         {!empty ? <div data-testid="thread-rows">{(state.inboxEntry?.messages ?? []).length} rows</div> : null}
-        {props.readOnly ? <p>{props.readOnlyNotice as ReactNode}</p> : <div data-testid="composer" />}
+        {props.readOnly ? <div role="note">{props.readOnlyNotice as ReactNode}</div> : <div data-testid="composer" />}
       </div>
     );
   }
@@ -495,6 +495,40 @@ describe("settling an entry while it is open moves the Inbox on (Frank, 17 Dec 2
     await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
     expect(props.onSettled).not.toHaveBeenCalled();
     expect(props.onBack).not.toHaveBeenCalled();
+  });
+
+  it("keeps his unsent words on screen under the read-only notice, with Copy", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    state.thread = threadOf(OPEN);
+    mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    act(() => state.inboxEntry?.onDraft?.("Hold on, one more thing about\nthe roll"));
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    const unsent = await screen.findByTestId("inbox-entry-unsent");
+    expect(unsent.textContent).toContain("Your unsent words:");
+    expect(unsent.querySelector("p")?.textContent).toBe("Hold on, one more thing about\nthe roll");
+    expect(screen.getByText("This entry was closed while you were writing.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("Hold on, one more thing about\nthe roll");
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Copied"));
+  });
+
+  it("shows no unsent words when there were none: a plain settled line", async () => {
+    state.thread = threadOf(OPEN);
+    mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(screen.queryByTestId("inbox-entry-unsent")).toBeNull();
   });
 
   it("his own press still moves on with words in the composer", async () => {

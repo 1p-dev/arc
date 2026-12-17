@@ -38,6 +38,38 @@ function actionLabel(action: OperatorRequestAction): string {
   return "Restore my settings";
 }
 
+/**
+ * What he was writing when the entry was closed elsewhere: kept on screen under the read-only notice, with Copy, since
+ * a closed entry takes no reply and nothing he typed may vanish (Frank, 17 Dec 2026).
+ */
+function UnsentWords({ notice, words }: { notice: string; words: string }) {
+  const copy = () => {
+    const done = navigator.clipboard?.writeText(words);
+    if (!done) {
+      toast.error("Could not copy. Select the words and copy them.");
+      return;
+    }
+    void done.then(
+      () => toast("Copied"),
+      () => toast.error("Could not copy. Select the words and copy them."),
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <span>{notice}</span>
+      <div data-testid="inbox-entry-unsent" className="rounded-xl bg-muted px-3 py-2 text-left text-sm text-foreground">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">Your unsent words:</span>
+          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={copy}>
+            Copy
+          </Button>
+        </div>
+        <p className="whitespace-pre-wrap break-words">{words}</p>
+      </div>
+    </div>
+  );
+}
+
 function isoMs(value: unknown): number | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const ms = new Date(value).getTime();
@@ -64,6 +96,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const sawWaiting = useRef(false);
   const settledFired = useRef(false);
   const ownPress = useRef(false);
+  const [unsent, setUnsent] = useState("");
   const draft = useRef("");
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
@@ -71,7 +104,11 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     if (serverSettled === false) sawWaiting.current = true;
     if (serverSettled === true && sawWaiting.current && !settledFired.current) {
       settledFired.current = true;
-      if (!ownPress.current && draft.current.trim()) return;
+      if (!ownPress.current && draft.current.trim()) {
+        // The composer gives way to the read-only notice: his words stay on screen under it, to copy.
+        setUnsent(draft.current);
+        return;
+      }
       settledRef.current?.();
     }
   }, [serverSettled]);
@@ -299,16 +336,22 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               leading={withReplies}
               readOnly={readOnly}
               readOnlyNotice={
-                offer.settled
-                  ? // An information entry is stored settled as it is written: it was never there to answer.
-                    offer.isInfo
-                    ? "Nothing to answer here."
-                    : "This entry is settled."
-                  : from === "others"
-                    ? "Waiting on someone else. Nothing to answer here."
-                    : decides
-                      ? "This entry takes a choice, not a reply."
-                      : "This entry takes no reply."
+                offer.settled && unsent.trim() ? (
+                  <UnsentWords notice="This entry was closed while you were writing." words={unsent} />
+                ) : offer.settled ? (
+                  // An information entry is stored settled as it is written: it was never there to answer.
+                  offer.isInfo ? (
+                    "Nothing to answer here."
+                  ) : (
+                    "This entry is settled."
+                  )
+                ) : from === "others" ? (
+                  "Waiting on someone else. Nothing to answer here."
+                ) : decides ? (
+                  "This entry takes a choice, not a reply."
+                ) : (
+                  "This entry takes no reply."
+                )
               }
               hideModelControls
               hideVoiceCall
