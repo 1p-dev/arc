@@ -46,6 +46,7 @@ import {
 } from "./list-store.js";
 import { harnessPoolList, type HarnessFamilyReader, type HarnessPoolRecord } from "./list.js";
 import { normalizeQuotaHoldPercent } from "./machine-quota-store.js";
+import { type BelongsElsewhere, readAccountsOfOtherPools } from "./other-pools.js";
 
 const log = createSubsystemLogger("gateway/harness-pool-binding");
 const UNREADABLE_HARNESS_POOL_ID = "__unreadable__";
@@ -67,6 +68,8 @@ export type HarnessBoundPoolDeps = {
   writePool?: typeof writeAccountPool;
   seedDefaultPool?: typeof seedDefaultAccountPoolFromLegacy;
   familyHarnessesOf?: HarnessFamilyReader;
+  /** Accounts of another pool than Default (`other-pools.ts`); read from the pools when absent. */
+  belongsElsewhere?: BelongsElsewhere;
   now?: () => number;
 };
 
@@ -107,8 +110,11 @@ function fallbackDefaultPool(store: AuthProfileStore | undefined): AccountPool {
 }
 
 /**
- * Pure check: whether a legacy `harnessPool:<name>` record reflects operator
- * customization rather than an untouched default family list.
+ * Whether a legacy `harnessPool:<name>` record reflects operator
+ * customization rather than an untouched default family list. Both sides leave
+ * out accounts of another pool (`other-pools.ts`, D-1214): a clean list is not
+ * "customized" just because another pool's sign-in would have joined it, and
+ * another pool's sign-in stored in it makes it no more so.
  */
 export function isLegacyHarnessListCustomized(params: {
   harness: string;
@@ -116,6 +122,8 @@ export function isLegacyHarnessListCustomized(params: {
   store?: AuthProfileStore;
   cfg?: PlayerOneConfig;
   familyHarnessesOf?: HarnessFamilyReader;
+  /** Read from the pools when absent. */
+  belongsElsewhere?: BelongsElsewhere;
 }): boolean {
   const { record } = params;
   if (!record) {
@@ -133,16 +141,18 @@ export function isLegacyHarnessListCustomized(params: {
   if (!params.store) {
     return record.accounts.length > 0;
   }
+  const belongsElsewhere = params.belongsElsewhere ?? readAccountsOfOtherPools(undefined);
   const defaultFamilyIds = harnessPoolList({
     harness: params.harness,
     record: undefined,
     store: params.store,
     ...(params.cfg ? { cfg: params.cfg } : {}),
     familyHarnessesOf: params.familyHarnessesOf ?? pluginFamilyReader(params.cfg),
+    belongsElsewhere,
   }).map((account) => account.profileId);
   const storedIds = record.accounts
     .map((entry) => entry.profileId)
-    .filter((id) => Object.hasOwn(params.store!.profiles, id));
+    .filter((id) => Object.hasOwn(params.store!.profiles, id) && !belongsElsewhere(id));
   if (storedIds.length !== defaultFamilyIds.length) {
     return true;
   }
@@ -238,7 +248,9 @@ export function resolveHarnessBoundPool(
     };
   }
 
-  // First read / upgrade for an endpoint-routed harness without `poolId`.
+  // First read / upgrade for an endpoint-routed harness without `poolId`. Another pool's accounts never count, and are
+  // never carried into the pool a migration makes (D-1214).
+  const belongsElsewhere = deps.belongsElsewhere ?? readAccountsOfOtherPools(undefined);
   const customized =
     isEndpointRoutedHarness(params.harness) &&
     isLegacyHarnessListCustomized({
@@ -247,6 +259,7 @@ export function resolveHarnessBoundPool(
       store: params.store,
       cfg: params.cfg,
       familyHarnessesOf: deps.familyHarnessesOf,
+      belongsElsewhere,
     });
 
   if (!customized) {
@@ -287,10 +300,11 @@ export function resolveHarnessBoundPool(
         store: params.store,
         ...(params.cfg ? { cfg: params.cfg } : {}),
         familyHarnessesOf: deps.familyHarnessesOf ?? pluginFamilyReader(params.cfg),
+        belongsElsewhere,
       })
-        .filter((account) => !account.needsOk)
+        .filter((account) => !account.needsOk && !belongsElsewhere(account.profileId))
         .map((account) => account.profileId)
-    : (record?.accounts ?? []).map((entry) => entry.profileId);
+    : (record?.accounts ?? []).map((entry) => entry.profileId).filter((id) => !belongsElsewhere(id));
 
   const existingPools = listPools();
   const existingIds = new Set(existingPools.map((pool) => pool.id));
