@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
+import { isToastPress } from "@/components/ui/sonner";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { cn } from "@/lib/utils";
 
@@ -115,7 +116,14 @@ export function BellSheet({ open, onOpenChange, trigger, title, head, children, 
   return (
     <Drawer open={open} onOpenChange={change}>
       <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-      <DrawerContent data-bell-sheet={panel && shown ? shown.key : ""} aria-describedby={undefined}>
+      <DrawerContent
+        data-bell-sheet={panel && shown ? shown.key : ""}
+        aria-describedby={undefined}
+        // A toast's press (the Inbox's Undo after Dismiss) is not a press outside the sheet: it stays open under it.
+        onPointerDownOutside={(event) => {
+          if (isToastPress(event.target)) event.preventDefault();
+        }}
+      >
         <DrawerTitle className="sr-only">{panel && shown ? shown.label : title}</DrawerTitle>
         {panel && shown ? (
           <>
