@@ -7,7 +7,8 @@
  * window: a type the computer confirmed read its value back and pressed nothing, and a replace into a plain text
  * field wrote a value through that field alone. A read kept across a replace finds only the field for another
  * replace: a click or typed keys are found in a fresh read, and a find that the kept read answers with no
- * element or several is read again before it is refused. Every step named in words from here on is located in
+ * element or several is read again before it is refused. A click before the last step is always found, and asked
+ * whether it commits, in a fresh read of the whole window. Every step named in words from here on is located in
  * one call against a read, and located again only when the window is read again.
  */
 
@@ -163,31 +164,43 @@ export function createStepFinder(input: {
     }
   };
 
+  /** A click before the last step, which is asked whether it commits before it is sent. */
+  const commitGated = (step: InputStep): boolean => step.kind === "click" && step.index < steps.length - 1;
+
   /**
    * The last read, when it was of the whole window and no step since may have changed it. A read kept across a
    * value write serves only another replace: a click is found in a fresh one, so nothing is pressed on a read a
    * write may have redrawn, and so is typed text, which on a field that has gone may type into whatever has the
-   * keyboard.
+   * keyboard. A click that is asked whether it commits is never found in an earlier read, kept or not: it is
+   * found, and asked about, in a fresh read of the whole window.
    */
   const reusable = (step: InputStep): Look | undefined => {
     const look = state.look;
-    if (!look?.full || look.mayHaveChanged) {
+    if (!look?.full || look.mayHaveChanged || commitGated(step)) {
       return undefined;
     }
     return look.keptAfterWrite && !isReplace(step) ? undefined : look;
   };
 
   /**
-   * Whether a step by `{role, label}` reads the whole window, rather than a query's slice, so that a later
-   * replace named by find can be served by the same read: only a type step can keep a read, and only a replace
-   * is served by one kept across a write.
+   * Whether a replace by `{role, label}` reads the whole window, rather than a query's slice, so that the
+   * replaces named by find straight after it can be served by the same read: the run of replaces ends at the
+   * first step that is not one, which would not be served by a read kept across a write.
    */
-  const wholeServesLater = (step: InputStep): boolean =>
-    step.kind === "type" &&
-    steps.some(
-      (later) =>
-        later.index > step.index && isReplace(later) && (later.target.by === "words" || later.target.by === "label"),
-    );
+  const wholeServesLater = (step: InputStep): boolean => {
+    if (!isReplace(step)) {
+      return false;
+    }
+    for (const later of steps.slice(step.index + 1)) {
+      if (!isReplace(later)) {
+        return false;
+      }
+      if (later.target.by === "words" || later.target.by === "label") {
+        return true;
+      }
+    }
+    return false;
+  };
 
   /** The element a step acts on, found now, and the commit question when it is a click before the last step. */
   const prepare = async (step: InputStep, fresh: boolean): Promise<PreparedStep> => {
@@ -219,9 +232,9 @@ export function createStepFinder(input: {
       handle = decision.candidate.ref;
     } else if (target.by === "label") {
       // A click that is asked whether it commits needs its section and neighbours, which a query-scoped read drops.
-      // A type step before a replace named by find reads the whole window, so that replace can be served by it.
+      // A replace just before more replaces named by find reads the whole window, so they can be served by it.
       const { label } = target.find;
-      const gated = step.kind === "click" && step.index < steps.length - 1;
+      const gated = commitGated(step);
       const widened = !gated && label !== undefined && wholeServesLater(step);
       const whole = !label || gated || widened;
       const kept = fresh ? undefined : reusable(step);

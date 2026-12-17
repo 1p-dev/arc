@@ -924,8 +924,9 @@ describe("input_steps", () => {
         ]),
       });
       expect(result.details.ok).toBe(true);
+      // A replace straight before a click is not widened: no replace follows it in a run.
       expect(calls.filter((call) => call.command === "ui.snapshot").map((call) => call.params.query)).toEqual([
-        undefined,
+        "First name",
         undefined,
         "Email",
       ]);
@@ -934,6 +935,49 @@ describe("input_steps", () => {
         expect.anything(),
         expect.objectContaining({ ref: "s2:4", section: 'Pane "Customer"' }),
       );
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s2:4",
+        "s3:3",
+      ]);
+    });
+
+    it("asks about a click after confirmed typing in a fresh whole read, though a replace follows", async () => {
+      const { deps, calls, commits } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", "confirmed") : rereads(command, params, served),
+      );
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada" },
+          { kind: "click", find: { label: "Save" } },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      const reads = calls.filter((call) => call.command === "ui.snapshot");
+      expect(reads[0].params.query).toBe("First name");
+      expect(reads[1].params.query).toBeUndefined();
+      expect(commits).toHaveBeenCalledTimes(1);
+      expect(commits).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ ref: "s2:4" }));
+    });
+
+    it("finds a click named in words after confirmed typing in a fresh read, and asks about it there", async () => {
+      const { deps, calls, commits, locate } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", "confirmed") : rereads(command, params, served),
+      );
+      locate.mockImplementation(byLabel);
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: "the first name field", text: "Ada" },
+          { kind: "click", find: "the Save button" },
+          { kind: "type", find: "the email field", text: "ada@example.com" },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(3);
+      expect(commits).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ ref: "s2:4" }));
       expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
         "s1:2",
         "s2:4",
