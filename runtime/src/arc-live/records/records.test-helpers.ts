@@ -10,12 +10,12 @@ import type { RecordsSources } from "./sources.js";
 
 /**
  * A record repo checked out in a workspace, as on a host: the Websites
- * workspace holds `arc/arc-repos/arc-arc`, a git checkout whose origin is
- * `example-org/private-repo`, with one division's tasks and decisions.
+ * workspace holds `arc/arc-repos/example-plan-repo`, a git checkout whose origin is
+ * `example-org/arc-records`, with one division's tasks and decisions.
  */
 
-export const DIVISION = "arc-000000000000";
-export const ARC_ARC: RepositoryFacts = { owner: "1p-dev", repo: "arc-arc", branch: "main" };
+export const DIVISION = "arc-runtime-000000000000";
+export const ARC_ARC: RepositoryFacts = { owner: "example-org", repo: "arc-records", branch: "main" };
 export const HEAD_SHA = "a".repeat(40);
 export const PROJECT = "proj-a";
 
@@ -53,7 +53,7 @@ export function appClient(app?: Parameters<typeof appConnectionMark>[0]) {
 
 export const TASK_OPEN = `# Read an arc's filed tasks
 
-**Owner:** arc-000000000000 manager
+**Owner:** arc-runtime-000000000000 manager
 **Status:** open
 **Raised:** 2026-11-23, by Frank's org view plan.
 
@@ -64,7 +64,7 @@ The org view's Tasks tab lists an arc's filed tasks.
 
 export const TASK_DONE = `# An older task
 
-**Owner:** arc-000000000000 manager
+**Owner:** arc-ui-abcdef012345 manager
 **Status:** done
 **Raised:** 2026-10-01, in a review.
 
@@ -94,7 +94,7 @@ export function makeCheckout(
   dir: string,
   options: { url?: string; sha?: string; files?: Record<string, string> } = {},
 ): string {
-  const url = options.url ?? scpOrigin("example-org/private-repo.git");
+  const url = options.url ?? scpOrigin("example-org/arc-records.git");
   write(path.join(dir, ".git", "config"), `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${url}\n`);
   write(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
   write(path.join(dir, ".git", "refs", "heads", "main"), `${options.sha ?? HEAD_SHA}\n`);

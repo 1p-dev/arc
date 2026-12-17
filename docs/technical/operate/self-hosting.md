@@ -1,6 +1,6 @@
 # Self-hosting
 
-This page installs a complete Player One installation on one machine with Docker Compose: the runtime with the vault broker inside it, the web UI, a reverse proxy, the search indexer, and Fold with its Qdrant vector store. It documents the compose files as they are in `ops/deploy/` today; the deployment layout is being reworked and this page will follow it. For what a customer meets afterwards, start at [Your installation](https://docs.1p.dev/parts/your-installation/).
+This page installs a complete Player One installation on one machine with Docker Compose: the runtime with the vault broker inside it, the web UI, a reverse proxy, the search indexer, and optional profiles for Fold with Qdrant (`--profile fold`) and the voice bot (`--profile voice-bot`). See [deploy/README.md](../../../deploy/README.md) for the full per-service environment reference, volume layout, and smoke check. For what a customer meets afterwards, start at [Your installation](https://docs.1p.dev/parts/your-installation/).
 
 Use the compose route for anything you intend to keep. Running the runtime from source, on [Setting up a development environment](../develop/setup.md), is for editing the code; it reaches a chat without the services and leaves search, semantic memory and voice unconfigured.
 
@@ -14,7 +14,7 @@ Use the compose route for anything you intend to keep. Running the runtime from 
 
 ```bash
 git clone https://github.com/1p-dev/arc.git
-cd 1p/ops/deploy
+cd arc/deploy
 ```
 
 ## 2. Write the environment file
@@ -23,41 +23,44 @@ cd 1p/ops/deploy
 cp .env.example .env
 ```
 
-Fill in these values. Generate every secret with `openssl rand -hex 32` unless the line says otherwise.
+Fill in the five required values. Generate every secret with `openssl rand -hex 32`.
 
 | Variable | Set it to |
 |---|---|
+| `PLAYER_ONE_GATEWAY_TOKEN` | A generated secret. The runtime's own token, which the services present to it |
 | `PLAYER_ONE_INTERNAL_SECRET` | A generated secret. The runtime's internal API is authenticated with it |
 | `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_SEED_PASSWORD` | The first operator account, created on first start. Both must be set or no user is created |
-| `PLAYER_ONE_GATEWAY_URL` | The address the browser will use to reach the runtime: `http://localhost:8080` for a local trial, or `https://<your hostname>` behind your own proxy |
-| `HTTP_PORT` | The port Traefik listens on, `8080` by default |
-| `PLAYER_ONE_GATEWAY_TOKEN` | A generated secret. The runtime's own token, which the services present to it |
-| `SEARCH_INDEXER_API_KEY` | A generated secret, uncommented. Guards the indexer's write routes |
-| `FOLD_TOKEN` | Fold's admin key, uncommented, in the shape the file's comment gives (a `fold_` prefix, eight hex characters, a secret). The runtime provisions Fold with it on first start and uses it afterwards |
-| `VOICE_BOT_URL`, `VOICE_BOT_PUBLIC_URL` | Leave for step 6 |
+| `PLAYER_ONE_PUBLIC_URL` | The address the browser will use to reach the installation: `http://localhost:8080` for a local trial, or `https://<your hostname>` behind your own TLS proxy |
+
+Optional values (`HTTP_PORT`, `SEARCH_INDEXER_API_KEY`, `FOLD_URL`/`FOLD_TOKEN` for `--profile fold`, `VOICE_BOT_URL`/`VOICE_BOT_PUBLIC_URL` for `--profile voice-bot`) work untouched out of the box and are documented per service in [deploy/README.md](../../../deploy/README.md).
 
 One line in the file offers a place for a provider API key. Leave it unset and connect the account in the app in step 5, so the credential lands in the encrypted vault rather than in a file on disk.
 
 ## 3. Start the stack
 
 ```bash
+# Pull published images (published to ghcr.io/1p-dev/arc/* from public go-live onwards):
+docker compose up -d
+
+# Or build every image locally from this checkout (works without registry credentials):
 docker compose up -d --build
 ```
 
-The first run builds the runtime and UI images from the checkout and pulls the rest.
+Verify the installation with `./smoke-check.sh`.
 
 | Service | What it is |
 |---|---|
-| `traefik` | The front door on `HTTP_PORT`, routing by path to the UI and the runtime |
+| `traefik` | The front door on `HTTP_PORT`, routing by path to the UI and the runtime (insecure dashboard off by default) |
 | `ui` | The web app, built from `Dockerfile.ui` |
 | `gateway` | The runtime, built from the root `Dockerfile`, with the vault broker and the document toolchain inside the image |
 | `search-indexer` | The full-text index over chats, jobs, agents, skills and workspace files |
-| `fold` | The memory store behind search by meaning, using the runtime's own model accounts through its endpoint |
-| `qdrant` | Fold's vector store |
+| `fold` *(optional, `--profile fold`)* | The memory store behind search by meaning, using the runtime's own model accounts through its endpoint |
+| `qdrant` *(optional, `--profile fold`)* | Fold's vector store |
+| `voice-bot` *(optional, `--profile voice-bot`)* | Real-time voice call service exposed at `/voice-bot` |
 
-Expected result: `docker compose ps` shows every service up, and the runtime's health check reads `healthy` once its warm-up has finished, which can take a minute or two on first start.
+Expected result: `./smoke-check.sh` passes, `docker compose ps` shows every service up, and `gateway` reads `healthy` once its warm-up has finished (typically 30–90 seconds on first start).
 
-State lives in bind mounts under `.docker-volumes/` at the repository root: the runtime's state directory and tools, the indexer's database, Fold's database and Qdrant's storage. Back that directory up, and [Anatomy of a tenant installation](../architecture/tenant-instance.md) says what each part of it is.
+State lives in Docker named volumes (`player-one-home`, `player-one-state`, `player-one-tools`, `search-indexer-data`, plus `fold-data` and `qdrant-data` when `--profile fold` is enabled). [deploy/README.md](../../../deploy/README.md) documents what lives in each volume, backups, and forward-only migrations, and [Anatomy of a tenant installation](../architecture/tenant-instance.md) says what each part of it is.
 
 ## 4. Sign in
 
@@ -71,9 +74,9 @@ Expected result: a reply, and Admin > Runtime (`/admin/gateway`) showing the com
 
 ## 6. Add the voice bot
 
-Voice runs as its own service, so that one deployment can serve several installations. From `services/voice-bot/`, `docker compose up -d --build` starts it on port 7860 with Traefik labels of its own; join it to the stack's network with `docker network connect --alias voice-bot <stack network> <voice-bot container>`, or use its override file to join an external Traefik network.
+Voice runs either as an optional profile in `deploy/docker-compose.yml` (`docker compose --profile voice-bot up -d --build`) or as its own standalone service from `services/voice-bot/` when one deployment serves several installations.
 
-Then set two lines in `.env` and restart the runtime: `VOICE_BOT_URL=ws://voice-bot:7860/tunnel` (the runtime connects outward to it) and `VOICE_BOT_PUBLIC_URL` to the address a browser reaches it at (the browser opens only a WebSocket there; the runtime starts and ends calls over HTTP at `VOICE_BOT_URL`'s host). No shared secret is needed: the runtime proves itself to the voice bot with a credential derived from its own token. Speech credentials are connected in the app afterwards, by asking the assistant. Admin > Voice Models > Health and agents (`/admin/voice/health`) runs the four health checks.
+Set two lines in `deploy/.env` and recreate `gateway`: `VOICE_BOT_URL=ws://voice-bot:7860/tunnel` (the runtime connects outward to it) and `VOICE_BOT_PUBLIC_URL` to the address a browser reaches it at (for example `https://<your hostname>/voice-bot`). No shared secret is needed: the runtime proves itself to the voice bot with a credential derived from its own token. Speech credentials are connected in the app afterwards, by asking the assistant. Admin > Voice Models > Health and agents (`/admin/voice/health`) runs the four health checks.
 
 ## 7. Cloud drives
 

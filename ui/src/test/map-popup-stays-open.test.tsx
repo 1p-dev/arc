@@ -4,10 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AssistantRuntimeProvider, ComposerPrimitive, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComposerTextInput } from "@/components/assistant-ui/thread/composer-input";
 import { AgentSlider } from "@/components/chat/AgentSlider";
 import OperatorInbox from "@/components/OperatorInbox";
+import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
+import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
+import { preloadOrgPopup } from "@/components/org-popup/org-preload";
+import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { GatewayContext } from "@/gateway/store";
 import type { OperatorRequest } from "@/gateway/jobsApi";
@@ -15,6 +19,7 @@ import type { OrgSession } from "@/components/org-popup/org-types";
 import type { SessionTeam } from "@/hooks/useSessionTeam";
 import { isModalOpen } from "@/lib/modal-open";
 import { DIVISIONS, ENTRIES, LUMI, MAI, NOW, SESSIONS, WREN } from "./org-popup-fixtures";
+import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
 
 const mocks = vi.hoisted(() => {
   const emptyList: OperatorRequest[] = [];
@@ -39,7 +44,7 @@ const mocks = vi.hoisted(() => {
       resolvingId: null,
       resolve: vi.fn(async () => ({ ok: true })),
     },
-    activeContactMode: { active: null },
+    activeContactMode: { active: null, modes: [], refresh: vi.fn(async () => undefined) },
     siteAssist: { openWithPrompt: vi.fn() },
     project: {
       enabled: false,
@@ -108,6 +113,14 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
 }));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => mocks.project,
+}));
+// The Inbox's own list and action runner: the list a test sets, and a runner that runs nothing.
+vi.mock("@/lib/inbox/useInboxList", async () => ({
+  useInboxList: (await import("./helpers/inbox-fake-list")).useFakeInboxList,
+}));
+vi.mock("@/hooks/useOperatorActionRunner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useOperatorActionRunner")>()),
+  useOperatorActionRunner: () => ({ runAction: vi.fn(), openingRequestId: null }),
 }));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
   useOrchestrationEvents: () => {},
@@ -303,8 +316,11 @@ function ChatHarness({
                 Outside
               </button>
             </div>
-            <OperatorInbox />
-            <AgentSlider sessionKey={WREN} />
+            <InboxSourcesProvider>
+              <OperatorInbox />
+              <InboxPanelHost />
+              <AgentSlider sessionKey={WREN} />
+            </InboxSourcesProvider>
             <ComposerPrimitive.Root>
               <ComposerTextInput placeholder="Write to Mia" autoFocus />
             </ComposerPrimitive.Root>
@@ -316,9 +332,18 @@ function ChatHarness({
   );
 }
 
+// The pop-up's lazy chunk, fetched once up front as a hover would: its first fetch can outlast findBy's second on a
+// busy machine.
+beforeAll(async () => {
+  await preloadOrgPopup();
+});
+
 beforeEach(() => {
   mocks.bellListeners.clear();
   mocks.bellRequests = [createBellRequest("bell-req-1", "Approve the release?")];
+  resetInboxPanelForTests();
+  resetFakeInboxList();
+  setInboxEntries([createBellRequest("bell-req-1", "Approve the release?")]);
 });
 
 afterEach(() => {
@@ -327,7 +352,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("map pop-up and notifications bell stay open across chat and session events", () => {
+describe("map pop-up and the Inbox panel stay open across chat and session events", () => {
   it("keeps the map pop-up open with focus on its control on thread.runStart, stream deltas, tool calls, team-chat cards, and session updates", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const fake = createFakeGateway(SESSIONS);
@@ -339,7 +364,8 @@ describe("map pop-up and notifications bell stay open across chat and session ev
     const mapButton = await screen.findByTestId("show-helpers-button");
     fireEvent.click(mapButton);
 
-    const popup = await screen.findByTestId("org-popup");
+    // The first open mounts the pop-up's lazy body; on a busy machine that outlasts findBy's one second.
+    const popup = await screen.findByTestId("org-popup", {}, { timeout: 5_000 });
     const openLiveArc = (await screen.findByTestId("open-live-arc-button")) as HTMLButtonElement;
     act(() => openLiveArc.focus());
     expect(document.activeElement).toBe(openLiveArc);
@@ -403,7 +429,7 @@ describe("map pop-up and notifications bell stay open across chat and session ev
     expect(isModalOpen()).toBe(false);
   });
 
-  it("keeps the notifications bell pop-up open with focus in its reply input on inbox updates and real thread.runStart", async () => {
+  it("keeps the Inbox panel open with focus inside it on inbox updates and real thread.runStart", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const fake = createFakeGateway();
     const onCancel = vi.fn();
@@ -411,31 +437,33 @@ describe("map pop-up and notifications bell stay open across chat and session ev
 
     const view = render(<ChatHarness gw={fake.gw} queryClient={queryClient} running={false} messages={messages} onCancel={onCancel} />);
 
-    const bellButton = screen.getByRole("button", { name: /Needs attention/i });
-    fireEvent.click(bellButton);
+    const tray = screen.getByRole("button", { name: "Inbox, 1 needs you" });
+    fireEvent.click(tray);
 
-    const replyInput = (await screen.findByPlaceholderText("Type your reply...")) as HTMLInputElement;
-    act(() => replyInput.focus());
-    fireEvent.change(replyInput, { target: { value: "Bell draft text" } });
-    expect(document.activeElement).toBe(replyInput);
-    expect(replyInput.value).toBe("Bell draft text");
+    const panel = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-inbox-panel]");
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    const sound = screen.getByRole("switch", { name: "Sound" });
+    act(() => sound.focus());
+    expect(document.activeElement).toBe(sound);
 
-    // 1) Inbox updates: second question asked, then withdrawn.
+    // 1) Inbox updates: a second question asked, then withdrawn.
     act(() => {
-      mocks.setBellRequests([
+      setInboxEntries([
         createBellRequest("bell-req-1", "Approve the release?"),
-        createBellRequest("bell-req-2", "Second question while typing"),
+        createBellRequest("bell-req-2", "Second question while reading"),
       ]);
     });
     act(() => {
-      mocks.setBellRequests([createBellRequest("bell-req-1", "Approve the release?")]);
+      setInboxEntries([createBellRequest("bell-req-1", "Approve the release?")]);
     });
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.getByPlaceholderText("Type your reply...")).toBe(replyInput);
-    expect(document.activeElement).toBe(replyInput);
-    expect(replyInput.value).toBe("Bell draft text");
+    expect(document.querySelector("[data-inbox-panel]")).toBe(panel);
+    expect(document.activeElement).toBe(sound);
 
-    // 2) Real thread.runStart + stream delta + tool call while typing in the bell.
+    // 2) Real thread.runStart + stream delta + tool call while the panel is open.
     messages = [
       {
         id: "m-2",
@@ -449,13 +477,12 @@ describe("map pop-up and notifications bell stay open across chat and session ev
     view.rerender(<ChatHarness gw={fake.gw} queryClient={queryClient} running messages={messages} onCancel={onCancel} />);
     await new Promise((resolve) => setTimeout(resolve, 40));
 
-    expect(screen.getByPlaceholderText("Type your reply...")).toBe(replyInput);
-    expect(document.activeElement).toBe(replyInput);
-    expect(replyInput.value).toBe("Bell draft text");
+    expect(document.querySelector("[data-inbox-panel]")).toBe(panel);
+    expect(document.activeElement).toBe(sound);
 
-    // Escape closes the bell and never stops the active run.
-    fireEvent.keyDown(replyInput, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByPlaceholderText("Type your reply...")).toBeNull());
+    // Escape closes the panel and never stops the active run.
+    fireEvent.keyDown(sound, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector("[data-inbox-panel]")).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onCancel).not.toHaveBeenCalled();
 
@@ -464,15 +491,6 @@ describe("map pop-up and notifications bell stay open across chat and session ev
     act(() => screen.getByTestId("outside-button").focus());
     view.rerender(<ChatHarness gw={fake.gw} queryClient={queryClient} running messages={messages} onCancel={onCancel} />);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByPlaceholderText("Write to Mia")));
-
-    // Re-open and confirm a real outside click on the composer closes the bell and focuses the composer.
-    fireEvent.click(bellButton);
-    await screen.findByPlaceholderText("Type your reply...");
-    const composer = screen.getByPlaceholderText("Write to Mia");
-    fireEvent.pointerDown(composer);
-    act(() => composer.focus());
-    await waitFor(() => expect(screen.queryByPlaceholderText("Type your reply...")).toBeNull());
-    expect(document.activeElement).toBe(composer);
     expect(isModalOpen()).toBe(false);
   });
 

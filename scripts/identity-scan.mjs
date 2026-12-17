@@ -287,6 +287,7 @@ function compileRule(raw, sourceName, isPrivate) {
     matchCommitMessages: Boolean(raw.matchCommitMessages),
     matchAuthorMeta: Boolean(raw.matchAuthorMeta),
     mask: raw.mask !== undefined ? Boolean(raw.mask) : true,
+    pragmaBypass: isPrivate ? false : raw.pragmaBypass !== false,
     isPrivate,
   };
 }
@@ -344,9 +345,24 @@ function compileAllowlist(raw, sourceName) {
           `${sourceName}: allowlist.patterns[${i}] must specify a non-empty "rules" array to prevent global wildcard bypass`,
         );
       }
+      const matchTarget = entry.matchTarget === "token" ? "token" : "value";
+      if (entry.matchTarget !== undefined && entry.matchTarget !== "value" && entry.matchTarget !== "token") {
+        throw new Error(
+          `${sourceName}: allowlist.patterns[${i}] has invalid "matchTarget" (expected "value" or "token")`,
+        );
+      }
+      let globRe = null;
+      if (entry.glob !== undefined) {
+        if (typeof entry.glob !== "string" || !entry.glob.trim()) {
+          throw new Error(`${sourceName}: allowlist.patterns[${i}] has invalid "glob"`);
+        }
+        globRe = globToRe(entry.glob.trim());
+      }
       compiled.patterns.push({
         re: new RegExp(entry.pattern, typeof entry.flags === "string" ? entry.flags : ""),
         rules: new Set(entry.rules),
+        matchTarget,
+        globRe,
         reason: entry.reason.trim(),
       });
     }
@@ -530,7 +546,7 @@ function loadScanner(root, opts) {
     return false;
   }
 
-  function isAllowlisted(rel, ruleId, value, fp) {
+  function isAllowlisted(rel, ruleId, value, fp, span = value) {
     if (allowlist.fingerprints.has(fp)) return true;
     for (const entry of allowlist.files) {
       if (entry.rules && !entry.rules.has(ruleId)) continue;
@@ -543,7 +559,9 @@ function loadScanner(root, opts) {
     }
     for (const entry of allowlist.patterns) {
       if (entry.rules && !entry.rules.has(ruleId)) continue;
-      if (entry.re.test(value)) return true;
+      if (entry.globRe && !entry.globRe.test(rel)) continue;
+      const subject = entry.matchTarget === "token" ? span : value;
+      if (entry.re.test(subject)) return true;
     }
     return false;
   }
@@ -568,8 +586,9 @@ function loadScanner(root, opts) {
     }
 
     for (const rule of rules) {
-      // Inline pragmas require a reason and never bypass private literal rules.
-      if (hasInlinePragma && !rule.isPrivate) continue;
+      // Inline pragmas require a reason and never bypass private literal rules
+      // or public rules marked pragmaBypass: false.
+      if (hasInlinePragma && rule.pragmaBypass) continue;
       if (targetKind === "commit-message" && !rule.matchCommitMessages) continue;
       if (targetKind === "commit-author" && !rule.matchAuthorMeta) continue;
       if (targetKind === "file") {
@@ -587,16 +606,26 @@ function loadScanner(root, opts) {
             if (match[0].length === 0) rule.re.lastIndex += 1;
             continue;
           }
+          const absPos = win.offset + match.index;
           if (seenOffsets) {
-            const absPos = win.offset + match.index;
             if (seenOffsets.has(absPos)) continue;
             seenOffsets.add(absPos);
           }
           const checkVal = rule.excludeValuesCaseInsensitive ? value.toLowerCase() : value;
           if (rule.excludeValues.has(checkVal)) continue;
 
+          // Compute the token span from the full line rather than win.slice so a
+          // concrete path split across a window edge cannot truncate into an
+          // allowlisted generic prefix.
+          const rest = text.slice(absPos);
+          const spanMatch = /^[^\s`"'(),;{}\[\]\\]+/.exec(rest);
+          let span = spanMatch ? spanMatch[0] : value;
+          if (!span.endsWith("...")) {
+            span = span.replace(/[.,?!:]+$/, "");
+          }
+
           const fp = fingerprint(normRel, rule.id, value);
-          if (isAllowlisted(normRel, rule.id, value, fp)) continue;
+          if (isAllowlisted(normRel, rule.id, value, fp, span)) continue;
 
           findings.push({
             rel: normRel,

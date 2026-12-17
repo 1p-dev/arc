@@ -23,9 +23,7 @@ const ROUTER = "skill-data/arc-router";
 const ROLES = ["arc-operator-chat", "arc-lead", "arc-worker"] as const;
 // Frank, 1 Dec 2026: a medium or big piece of work starts with a plan, one skill for any work and one that adds code.
 const PLANS = ["arc-plan", "arc-coding-plan"] as const;
-const SET = ["arc-router", "arc-setup", ...ROLES, ...PLANS, "arc-team-room", "arc-coding", "arc-coding-setup", "arc-health-coding"] as const;
-// Parked, left as it was by the redesign: it ships, and is neither named by the set nor checked here.
-const PARKED = "arc-review";
+const SET = ["arc-router", "arc-setup", ...ROLES, ...PLANS, "arc-team-room", "arc-coding", "arc-coding-setup", "arc-health-coding", "arc-check-up"] as const;
 const RETIRED: Record<string, string> = {
   "arc-common": "arc-worker",
   "arc-harness": "arc-worker",
@@ -62,11 +60,11 @@ describe("arc skill routes", () => {
   });
 
   describe("the set", () => {
-    it("ships the new set and the parked review, and none of the skills it replaced", () => {
+    it("ships the set, and none of the skills it replaced", () => {
       const children = readdirSync(path.join(assets, "skill-data"))
         .filter((name) => name.startsWith("arc-"))
         .sort();
-      expect(children).toEqual([...SET, PARKED].sort());
+      expect(children).toEqual([...SET].sort());
       for (const name of Object.keys(RETIRED)) {
         expect(ships(`skill-data/${name}`) || ships(`skills/${name}`), name).toBe(false);
       }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { pinBundledPlugins } from "../../ops/deploy/pin-bundled-plugins.mjs";
+import { pinBundledPlugins } from "../../deploy/pin-bundled-plugins.mjs";
 
 let root: string | undefined;
 

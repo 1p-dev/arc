@@ -23,6 +23,7 @@ import type { CardRecord, CardSpec } from "../host/cardRecord";
 import { CHAT_LOADED_AT, resetDrawnForTest } from "./arrival";
 import { readCardRecord, resetCardRecordsForTest } from "./cardRecords";
 import { UiCardEntry, readUiId } from "./UiCardEntry";
+import { HiddenCardActionsContext } from "./lifted-actions";
 // The card chunk the mount asks for with a dynamic import (chat/cardsChunk.ts), loaded with the file's other imports.
 // Its first load transforms and runs some 80 modules: under a second here, but 11 to 27 s on the battery runners, where
 // this large file starts in the first wave while every worker fills vitest's cold transform cache. Inside the first
@@ -254,6 +255,24 @@ describe("the chat mount", () => {
     expect(gateway.calls("ui.cards.get")).toEqual([{ uiId: UI_ID, sessionKey: SESSION_KEY }]);
     expect(document.querySelector('[data-ui-cards="mount"]')).toHaveAttribute("data-read-only", "false");
     expect(document.querySelector('[data-entrance]')).toHaveAttribute("data-entrance", "rest");
+  });
+
+  it("hides only the actions an Inbox entry lifted into its answer bar, and the rest stay", async () => {
+    const gateway = new FakeGateway();
+    render(
+      <HiddenCardActionsContext.Provider value={{ [UI_ID]: ["confirm"] }}>{tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD)}</HiddenCardActionsContext.Provider>,
+    );
+    expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+  });
+
+  it("hides nothing in a chat, where no entry lifted any action", async () => {
+    const gateway = new FakeGateway();
+    render(
+      <HiddenCardActionsContext.Provider value={{ ui_another_card: ["confirm"] }}>{tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD)}</HiddenCardActionsContext.Provider>,
+    );
+    expect(await confirmButton()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
   it("draws read-only in a chat that does not own the card", async () => {

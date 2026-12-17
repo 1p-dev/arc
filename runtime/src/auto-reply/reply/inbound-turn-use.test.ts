@@ -1,7 +1,7 @@
 /**
  * What runs for a message before its run (its media, Auto's ask, its commands) is judged by the turn the run will
  * read (T-1207): the REAL origin reader over a stated session store, never a mocked reader (review P2-1 of #1045; the
- * div-arc-trust checklist: a mocked origin reader hid #205's P1). The run's own facts are built here as
+ * div-example-trust checklist: a mocked origin reader hid #205's P1). The run's own facts are built here as
  * `get-reply-run.ts` builds them: `buildCommandContext` for the sender's owner authority, `messageOriginFacts` for the
  * channel and provenance.
  */

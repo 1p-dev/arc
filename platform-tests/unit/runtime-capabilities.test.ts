@@ -108,7 +108,7 @@ describe("runtime capabilities", () => {
     });
 
     it("reports webhooks available with no reason when env set", () => {
-      process.env[ENV_KEY] = "https://host.example.com";
+      process.env[ENV_KEY] = "https://app.example.com";
       const caps = getRuntimeCapabilities();
       expect(caps.webhooks.available).toBe(true);
       expect(caps.webhooks.reason).toBeUndefined();
@@ -116,7 +116,7 @@ describe("runtime capabilities", () => {
 
     it("reports webhooks unavailable when inbound hooks are switched off", () => {
       // A public URL alone is not enough (ticket 2408).
-      process.env[ENV_KEY] = "https://host.example.com";
+      process.env[ENV_KEY] = "https://app.example.com";
       configState.hooksEnabled = false;
       const caps = getRuntimeCapabilities();
       expect(caps.webhooks.available).toBe(false);

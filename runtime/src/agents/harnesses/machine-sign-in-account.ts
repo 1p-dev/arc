@@ -4,8 +4,8 @@
  * with no secret, canon `machine-sign-in.ts`). Provider-free: every own-sign-in extension uses this through core's
  * `ProviderHarnessSignInRuntimeContext`.
  *
- * Arc runs nothing on the computer to learn about the sign-in: the account records only what sessions saw and what
- * the person told `harness_setup`.
+ * The account records what sessions saw, what the person told `harness_setup`, and, for a home of its own, what
+ * setup's `login --status` probe of that home saw (no secret either way).
  */
 
 import {
@@ -26,6 +26,13 @@ import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-pr
 import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
 import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import type { HarnessSignInChange } from "./types.js";
+
+/**
+ * A change this writer takes: a session's or the setup's (`HarnessSignInChange`), or a status probe of a sign-in home
+ * (setup's, or the Machines tab's) that answered signed in, with the email it showed (kept as seen, not as told). A
+ * probe only ever creates a home's missing account: it never changes one that exists, its status, email or switch.
+ */
+export type MachineSignInAccountChange = HarnessSignInChange | { kind: "probed"; email?: string };
 
 const log = createSubsystemLogger("agents/machine-sign-in-account");
 
@@ -71,10 +78,11 @@ export function ownSignInEmailWords(account: MachineSignInCredential | undefined
 
 function nextStatus(
   current: MachineSignInStatus | undefined,
-  change: HarnessSignInChange,
+  change: MachineSignInAccountChange,
 ): MachineSignInStatus | undefined {
   switch (change.kind) {
     case "turn-ok":
+    case "probed":
       return "signed-in";
     case "failed":
       return change.status;
@@ -88,8 +96,28 @@ function nextStatus(
 }
 
 /**
- * Applies one change to the store in place, and answers whether anything changed. A turn's outcome, a rest or a plan
- * creates the account; an email told with no status only updates one that exists.
+ * A home's account starts with the "Let my agents use it" switch of the computer's own sign-in there: its stored
+ * setting copied once, when the home's account is first made, and the home's own switch after that. With none stored,
+ * both read the same provider default, so nothing is copied.
+ */
+function startHomeAgentUse(
+  store: AuthProfileStore,
+  provider: MachineSignInProvider,
+  nodeId: string,
+  profileId: string,
+): void {
+  const own = store.agentUse?.[machineSignInProfileId(nodeId, provider)];
+  if (!own || store.agentUse?.[profileId] !== undefined) {
+    return;
+  }
+  // The home starts with the computer's own decision as it stands, its setter and time included: `by` is read back as
+  // "operator", "upgrade" or a session key (`onboard-agent-use.ts`), so a made-up setter would name the wrong one.
+  store.agentUse = { ...store.agentUse, [profileId]: { ...own } };
+}
+
+/**
+ * Applies one change to the store in place, and answers whether anything changed. A turn's outcome, a rest, a plan or
+ * a probe that saw it signed in creates the account; an email told with no status only updates one that exists.
  */
 export function applyMachineSignIn(
   store: AuthProfileStore,
@@ -100,7 +128,7 @@ export function applyMachineSignIn(
     home?: string;
     computerName?: string;
     now: number;
-    change: HarnessSignInChange;
+    change: MachineSignInAccountChange;
   },
 ): boolean {
   const { provider, nodeId, change, now } = params;
@@ -113,6 +141,10 @@ export function applyMachineSignIn(
   const existing = store.profiles[profileId];
   // Never over another kind of entry at this id: that is not this writer's.
   if (existing && !isMachineSignInCredential(existing)) {
+    return false;
+  }
+  // A probe makes a home's missing account and nothing else: never the account's own home's, never one that exists.
+  if (change.kind === "probed" && (existing || !home)) {
     return false;
   }
   const status = nextStatus(existing?.status, change);
@@ -141,6 +173,11 @@ export function applyMachineSignIn(
     email = change.email;
     metadata[MACHINE_SIGN_IN_METADATA.emailTold] = "1";
   }
+  const probedEmail = change.kind === "probed" ? toldEmail(change.email) : undefined;
+  if (probedEmail) {
+    // Seen on the computer, on a new account: kept as seen, not as told.
+    email = probedEmail;
+  }
   const next: MachineSignInCredential = {
     type: "machine",
     provider,
@@ -155,6 +192,9 @@ export function applyMachineSignIn(
     return false;
   }
   store.profiles[profileId] = next;
+  if (!existing && home) {
+    startHomeAgentUse(store, provider, nodeId, profileId);
+  }
   return true;
 }
 
@@ -212,7 +252,7 @@ export async function recordMachineSignIn(
     home?: string;
     computerName?: string;
     now: number;
-    change: HarnessSignInChange;
+    change: MachineSignInAccountChange;
   },
   deps: MachineSignInAccountDeps = liveDeps,
 ): Promise<MachineSignInCredential | undefined> {

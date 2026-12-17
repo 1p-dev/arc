@@ -10,7 +10,7 @@
 # cannot reach it. CI exercises that stage at tag time. What this file reproduces is the half that decides whether an existing
 # tenant boots: the `runtime-build` -> `runtime-assets` pair, verbatim, and a
 # final stage carrying the same `/app` layout, the same boot-relevant ENV and
-# the same `ops/deploy/start.sh` entry.
+# the same `deploy/start.sh` entry.
 #
 # Deliberately absent, and why each is irrelevant to a boot rehearsal:
 #   - player-one-vault (private, prebuilt binary): start.sh degrades to a
@@ -142,8 +142,8 @@ ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 # The flowdown runtime CLI ships inside /app/assets/flowdown (copied above
 # with the runtime assets; no separate COPY).
 
-# Deploy files (the real start script).
-COPY --chown=node:node ops/deploy /app/deploy
+# Deploy files (the real start script and pre-flight setup).
+COPY --chown=node:node deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
 # An empty bundled-plugin root, so the BARE-METAL shape can point

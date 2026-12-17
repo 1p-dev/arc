@@ -68,6 +68,7 @@ describe("agent_harness store", () => {
       effort: "xhigh",
       modelSetBy: "agent",
       routingProfile: "gpt-coding",
+      signInHome: null,
     };
     await setAgentHarness(robin);
     expect(getAgentHarness("robin")).toEqual(robin);
@@ -85,6 +86,7 @@ describe("agent_harness store", () => {
       effort: null,
       modelSetBy: null,
       routingProfile: null,
+      signInHome: null,
     });
     expect(listAgentHarnesses()).toHaveLength(1);
   });

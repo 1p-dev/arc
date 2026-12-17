@@ -289,7 +289,7 @@ describe("decideImapRetry", () => {
   });
 
   it("puts the watch-cycle floor below every session length a provider produces", () => {
-    // Measured on mai on 2026-09-03, one operator-slug account, two minutes
+    // Measured on a live host (2026-09-03), one IMAP account, two minutes
     // apart: imap.gmail.com closed a 30m33s session and then a 91s session,
     // both with nothing in flight. The first read as a cycle and the second
     // as a transport failure purely because the threshold sat between them,

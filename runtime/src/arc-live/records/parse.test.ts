@@ -3,7 +3,7 @@ import { parseRecord, RECORD_SUMMARY_CHARS, recordIdOfFile } from "./parse.js";
 
 const DIVISION = "arc-runtime-000000000000";
 
-// Shaped as the arc-arc record repo's files are (23 Nov 2026).
+// Shaped as the plan repo's files are (23 Nov 2026).
 const TASK = `# Give the "Response interrupted" notice its time
 
 **Owner:** arc-runtime-000000000000 manager

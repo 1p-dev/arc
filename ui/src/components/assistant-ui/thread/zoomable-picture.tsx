@@ -52,7 +52,7 @@ export function ZoomablePicture({ src, alt, title, onError }: { src: string; alt
         ref={picture}
         src={src}
         alt={alt}
-        title={plain ? title : title || label}
+        title={title}
         onError={onError}
         {...(plain
           ? {}

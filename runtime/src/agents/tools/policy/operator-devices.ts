@@ -10,9 +10,11 @@
  * (`prompt/sidekick-lines.ts`). The companion's own access mode is the operator's
  * gate for WHAT an agent may do there; this is the platform's gate for WHO.
  *
- * DENY BY FACT, NOT BY OWNER AUTHORITY. Helpers, workers and system entries of
- * the operator's own chats resolve "not the owner" while doing the operator's
- * work on their computer, so the rule reads where the turn came from: its
+ * DENY BY FACT, NOT BY OWNER AUTHORITY. Workers and system entries of the
+ * operator's own chats can resolve "not the owner" while doing the operator's
+ * work on their computer (a helper the operator's own turn starts carries the
+ * owner flag, `agents/helper-owner-authority.ts`, so it keeps the
+ * owner-only `nodes` too), so the rule reads where the turn came from: its
  * origin (`sessions/message-origin.ts`), the one stamp the inside-turn rule
  * reads too (`pins/turn-origin-is-operator.ts`), set where the message entered and
  * carried across every session the work passed through. The reasons:

@@ -624,6 +624,15 @@ describe("the image is wired to use it", () => {
     const firstLocationAt = CONF.slice(serverAt).search(/^\s*location\s/mu) + serverAt;
     expect(CONF.slice(serverAt, firstLocationAt)).toContain(HEADERS_INCLUDE);
   });
+
+  it("registers .webmanifest as application/manifest+json at http level without replacing mime.types", () => {
+    const serverAt = CONF.indexOf("server {");
+    expect(serverAt).toBeGreaterThan(-1);
+    const httpLevel = directives(CONF.slice(0, serverAt));
+    const serverLevel = directives(CONF.slice(serverAt));
+    expect(httpLevel).toMatch(/types\s*\{[^}]*application\/manifest\+json\s+webmanifest;/u);
+    expect(serverLevel).not.toMatch(/\btypes\s*\{/u);
+  });
 });
 
 describe("a running nginx is the gate before publishing", () => {
@@ -636,14 +645,23 @@ describe("a running nginx is the gate before publishing", () => {
     expect(triggers).toContain("ref:");
   });
 
-  it("verifies before it publishes, and fails the workflow when verification fails", () => {
-    const verifyAt = WORKFLOW.indexOf(SMOKE_SCRIPT);
-    expect(verifyAt).toBeGreaterThan(-1);
-    for (const pushAt of [...WORKFLOW.matchAll(/^\s*push: true$/gmu)].map((m) => m.index ?? -1)) {
-      expect(pushAt).toBeGreaterThan(verifyAt);
+  it("verifies before it publishes on both amd64 and arm64, and fails the workflow when verification fails", () => {
+    for (const jobName of ["build-amd64", "build-arm64"] as const) {
+      const start = WORKFLOW.indexOf(`\n  ${jobName}:\n`);
+      expect(start, `${jobName} job`).toBeGreaterThan(-1);
+      const nextJob = WORKFLOW.slice(start + 1).search(/\n  [a-zA-Z0-9_-]+:\n/u);
+      const jobBlock = nextJob >= 0 ? WORKFLOW.slice(start, start + 1 + nextJob) : WORKFLOW.slice(start);
+
+      const verifyAt = jobBlock.indexOf(SMOKE_SCRIPT);
+      expect(verifyAt, `${jobName} runs ${SMOKE_SCRIPT}`).toBeGreaterThan(-1);
+      const pushes = [...jobBlock.matchAll(/(?:^\s*push:\s*true$|\bpush=true\b)/gmu)];
+      expect(pushes.length, `${jobName} has a push step`).toBeGreaterThan(0);
+      for (const push of pushes) {
+        expect(push.index ?? -1, `${jobName} pushes only after verification`).toBeGreaterThan(verifyAt);
+      }
+      const step = jobBlock.slice(jobBlock.lastIndexOf("- name:", verifyAt), verifyAt);
+      expect(step, `${jobName} verify step is unconditional`).not.toContain("if:");
     }
-    const step = WORKFLOW.slice(WORKFLOW.lastIndexOf("- name:", verifyAt), verifyAt);
-    expect(step).not.toContain("if:");
     expect(SMOKE).toContain("set -euo pipefail");
     expect(SMOKE).toMatch(/if \[ "\$fails" -gt 0 \]; then[\s\S]*?exit 1/u);
   });
@@ -661,6 +679,8 @@ describe("a running nginx is the gate before publishing", () => {
     expect(SMOKE).toContain("/chat/../admin?presentation=compact");
     // The locations that set their own Cache-Control lose the policy first.
     expect(SMOKE).toContain("/manifest.json");
+    expect(SMOKE).toContain("/manifest.webmanifest");
+    expect(SMOKE).toContain("application/manifest+json");
     expect(SMOKE).toContain("/assets/deliberately-missing.js");
     // The UI still loads: the served document's hashes are the pinned ones,
     // across the pre-compressed copies brotli_static/gzip_static hand out.

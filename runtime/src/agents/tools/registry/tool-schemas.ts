@@ -1063,7 +1063,7 @@ export const WorkspaceReadFileInput = {
     memorySpace: {
       type: "string",
       description:
-        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
+        "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
     },
     basePath: {
       type: "string",
@@ -1089,7 +1089,7 @@ export const WorkspaceWriteFileInput = {
     memorySpace: {
       type: "string",
       description:
-        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId, basePath, and temp.",
+        "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId, basePath, and temp.",
     },
     basePath: {
       type: "string",
@@ -1129,7 +1129,7 @@ export const WorkspaceEditFileInput = {
     memorySpace: {
       type: "string",
       description:
-        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
+        "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
     },
     basePath: {
       type: "string",

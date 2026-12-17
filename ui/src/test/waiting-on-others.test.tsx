@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperatorRequest } from "@/gateway/jobsApi";
@@ -149,7 +149,6 @@ vi.mock("@/components/ui/switch", () => ({
   Switch: () => <input type="checkbox" aria-label="Toggle alert sound" />,
 }));
 
-import OperatorInbox from "@/components/OperatorInbox";
 import Alerts from "@/pages/Alerts";
 
 function makeRequest(overrides: Partial<OperatorRequest> & Pick<OperatorRequest, "id" | "question">): OperatorRequest {
@@ -338,64 +337,6 @@ describe("Waiting on others UI view (N-13)", () => {
     expect(within(cancelledRow).getByTestId("waiting-other-status")).toHaveTextContent("Cancelled");
   });
 
-  it("shows zero clutter in OperatorInbox bell when no third-party items exist", async () => {
-    mocks.listOperatorRequests.mockResolvedValue([]);
-    mocks.ownerRequests = [
-      makeRequest({
-        id: "owner-q1",
-        question: "Owner-only question?",
-        source: { kind: "agent", agentId: "main" },
-        channels: ["in-app"],
-      }),
-    ];
-
-    render(
-      <MemoryRouter>
-        <OperatorInbox />
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => {
-      expect(mocks.listOperatorRequests).toHaveBeenCalledWith({ recipient: "others", limit: 30 });
-    });
-    expect(screen.queryByTestId("operator-inbox-view-tabs")).toBeNull();
-    expect(screen.getByText("Owner-only question?")).toBeInTheDocument();
-  });
-
-  it("defaults OperatorInbox to owner inbox, switches to Waiting on others, and isolates bell badge and Mark all read", async () => {
-    mocks.listOperatorRequests.mockResolvedValue(SAMPLE_OTHER_ITEMS);
-    mocks.ownerRequests = [
-      makeRequest({
-        id: "owner-q1",
-        question: "Owner question still first",
-        source: { kind: "agent", agentId: "main" },
-        channels: ["in-app"],
-      }),
-    ];
-
-    render(
-      <MemoryRouter>
-        <OperatorInbox />
-      </MemoryRouter>,
-    );
-
-    const tabs = await screen.findByTestId("operator-inbox-view-tabs");
-    // Default view stays the owner's own inbox; badge counts only the 1 owner question (not Alice's pending ask).
-    expect(screen.getByText("Owner question still first")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Needs attention (1 alerts)" })).toBeInTheDocument();
-
-    // Mark all read only cancels owner's own request, never third-party items.
-    fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
-    expect(mocks.cancelRequest).toHaveBeenCalledTimes(1);
-    expect(mocks.cancelRequest).toHaveBeenCalledWith("owner-q1");
-
-    // Switching to Waiting on others shows pending/answered/timed_out/cancelled third-party items.
-    fireEvent.click(within(tabs).getByRole("tab", { name: /Waiting on others/i }));
-    const list = await screen.findByTestId("waiting-on-others-list");
-    expect(list).toHaveTextContent("Alice Customer");
-    expect(list).toHaveTextContent("Bob Teammate");
-    expect(list).toHaveTextContent("Carol Ops");
-    expect(list).toHaveTextContent("Dan Billing");
-    expect(screen.queryByText("Owner question still first")).toBeNull();
-  });
+  // The bell's own Waiting on others tab and its Mark all read went with the bell; the Inbox's tab is pinned in
+  // inbox-unified-waiting-on-others.test.tsx.
 });

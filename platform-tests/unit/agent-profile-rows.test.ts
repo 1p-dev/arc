@@ -36,10 +36,10 @@ import { playerOneWorkspaceDir } from "../../runtime/src/canon/paths.js";
 const { SANDBOX_CLI_REPLY } = vi.hoisted(() => ({
   SANDBOX_CLI_REPLY: JSON.stringify({
     present: true,
-    user: "sbx-nova",
+    user: "sandbox",
     uid: 4242,
-    identityFile: "/home/sbx-nova/.ssh/id_ed25519",
-    sshTarget: "sbx-nova@127.0.0.1",
+    identityFile: "/home/sandbox/.ssh/id_ed25519",
+    sshTarget: "sandbox@127.0.0.1",
   }),
 }));
 

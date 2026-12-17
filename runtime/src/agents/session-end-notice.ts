@@ -108,6 +108,10 @@ export type SessionEndFacts = {
   stoppedBy?: string;
   /** Why it died, for its line. */
   died?: SessionDeath;
+  /** Concise failure detail (e.g. cooling account and reset time, or scrubbed model error) for `died` notices. */
+  detail?: string;
+  /** Earliest known account cooldown reset epoch ms when a cooling account contributed to a `died` failure. */
+  cooldownUntil?: number;
   /** For `resumed`: why. `at` is then when it was orphaned, or when the reset it waited for came. */
   resumed?: SessionResumption;
   /** For `waiting`: epoch ms when the first cooling account resets. */
@@ -250,6 +254,7 @@ export function decideSessionEndNotice(input: {
       at: facts.at,
       ...(facts.stoppedBy ? { stopper: describeStopper(facts.stoppedBy, input.stopperLabel) } : {}),
       ...(facts.died ? { died: facts.died } : {}),
+      ...(facts.detail ? { detail: facts.detail } : {}),
       ...(facts.resumed ? { resumed: facts.resumed } : {}),
       ...(facts.waitingUntil !== undefined ? { waitingUntil: facts.waitingUntil } : {}),
       ...(cut ? { cut } : {}),
@@ -262,6 +267,8 @@ export function decideSessionEndNotice(input: {
       outcome: facts.outcome,
       ...(facts.runId ? { runId: facts.runId } : {}),
       ...(facts.stoppedBy ? { stoppedBy: facts.stoppedBy } : {}),
+      ...(facts.detail ? { error: facts.detail } : {}),
+      ...(facts.cooldownUntil !== undefined ? { cooldownUntil: facts.cooldownUntil } : {}),
       ...(facts.resumed ? { resumed: facts.resumed } : {}),
       ...(facts.waitingUntil !== undefined ? { waitingUntil: facts.waitingUntil } : {}),
       ...(cut ? { cut } : {}),
@@ -306,6 +313,8 @@ export function buildSessionEndText(params: {
   /** Already described: "the operator", or a quoted name. */
   stopper?: string;
   died?: SessionDeath;
+  /** Optional concise reason why the run failed (e.g. cooling account and reset time). */
+  detail?: string;
   resumed?: SessionResumption;
   /** For `waiting`: epoch ms when the first cooling account resets. */
   waitingUntil?: number;
@@ -331,10 +340,12 @@ export function buildSessionEndText(params: {
     typeof params.waitingUntil === "number" && Number.isFinite(params.waitingUntil)
       ? new Date(params.waitingUntil).toISOString()
       : "an unknown time";
+  const deathLine = DEATHS[params.died ?? "run-failed"];
+  const failureDetail = params.detail?.trim();
   const what: Record<SessionEndOutcome, string> = {
     ended: `finished its run at ${at}, with nothing left running, queued or scheduled.`,
     stopped,
-    died: `died at ${at}: ${DEATHS[params.died ?? "run-failed"]}.`,
+    died: failureDetail ? `died at ${at}: ${deathLine} (${failureDetail}).` : `died at ${at}: ${deathLine}.`,
     closed: `was closed at ${at}: it was moved to the Trash.`,
     resumed,
     waiting: `paused at ${at} because every account it may use is cooling down until ${waitingUntil}. It is waiting and will resume automatically at the reset.`,

@@ -3,7 +3,7 @@
  * Player One boots from (operator decisions, 2026-10-16). Temporary: this
  * directory is removed before open-sourcing; `../README.md` says how.
  *
- * WHERE IT RUNS. The container pre-flight (`ops/deploy/docker-setup.mjs`)
+ * WHERE IT RUNS. The container pre-flight (`deploy/docker-setup.mjs`)
  * calls `runEasyInstanceConversionAtBoot` first, before it seeds or reads a
  * config and before the gateway exists, as `node` after `start.sh`'s root
  * ownership sweep. It reaches this module through the package's

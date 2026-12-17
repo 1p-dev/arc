@@ -191,7 +191,7 @@ export async function resolveFlowPath(rawPath: string, workspaceId: string | und
 
 /**
  * Detect and collapse a path that contains its own prefix twice in a row,
- * e.g. "/home/hh/main/home/hh/main/foo.md" -> "/home/hh/main/foo.md".
+ * e.g. "/home/user/main/home/user/main/foo.md" -> "/home/user/main/foo.md".
  * Returns the collapsed path, or null if no duplication is detected.
  */
 function findSelfRepeat(p: string): string | null {

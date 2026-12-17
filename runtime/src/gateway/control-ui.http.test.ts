@@ -639,4 +639,25 @@ describe("handleControlUiHttpRequest", () => {
       },
     });
   });
+
+  it("serves /manifest.webmanifest as application/manifest+json (T-1215)", async () => {
+    await withControlUiRoot({
+      fn: async (tmp) => {
+        const body = JSON.stringify({ name: "Player One", short_name: "1p" });
+        await fs.writeFile(path.join(tmp, "manifest.webmanifest"), body);
+        const { res, setHeader, end } = makeMockHttpResponse();
+        const handled = handleControlUiHttpRequest(
+          { url: "/manifest.webmanifest", method: "GET" } as IncomingMessage,
+          res,
+          {
+            root: { kind: "resolved", path: tmp },
+          },
+        );
+        expect(handled).toBe(true);
+        expect(res.statusCode).toBe(200);
+        expect(setHeader).toHaveBeenCalledWith("Content-Type", "application/manifest+json");
+        expect(Buffer.from(end.mock.calls[0]?.[0] as Buffer).toString("utf8")).toBe(body);
+      },
+    });
+  });
 });

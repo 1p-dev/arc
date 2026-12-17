@@ -43,15 +43,28 @@ describe("the UI image's served files are world-readable", () => {
     expect(DOCKERFILE.indexOf(`COPY --from=builder /build/ui/dist ${SERVED}`)).toBeGreaterThan(build);
   });
 
-  it("checks the built image after the build and before any push, on every run", () => {
-    const step = checkStep();
-    const at = WORKFLOW.indexOf(STEP_NAME);
-    expect(at).toBeGreaterThan(WORKFLOW.indexOf("tags: player-one-ui:ci"));
-    for (const push of WORKFLOW.matchAll(/^\s*push: true$/gmu)) {
-      expect(push.index ?? -1).toBeGreaterThan(at);
+  it("checks the built image after the build and before any push, on every arch and run", () => {
+    for (const jobName of ["build-amd64", "build-arm64"] as const) {
+      const start = WORKFLOW.indexOf(`\n  ${jobName}:\n`);
+      expect(start, `${jobName} job`).toBeGreaterThan(-1);
+      const nextJob = WORKFLOW.slice(start + 1).search(/\n  [a-zA-Z0-9_-]+:\n/u);
+      const jobBlock = nextJob >= 0 ? WORKFLOW.slice(start, start + 1 + nextJob) : WORKFLOW.slice(start);
+
+      const at = jobBlock.indexOf(STEP_NAME);
+      expect(at, `${jobName} has served-files check`).toBeGreaterThan(-1);
+      expect(at, `${jobName} checks after building player-one-ui:ci`).toBeGreaterThan(
+        jobBlock.indexOf("tags: player-one-ui:ci"),
+      );
+      const nextStep = jobBlock.indexOf("- name:", at + STEP_NAME.length);
+      const step = jobBlock.slice(at, nextStep === -1 ? undefined : nextStep);
+      const pushes = [...jobBlock.matchAll(/(?:^\s*push:\s*true$|\bpush=true\b)/gmu)];
+      expect(pushes.length, `${jobName} has a push step`).toBeGreaterThan(0);
+      for (const push of pushes) {
+        expect(push.index ?? -1, `${jobName} pushes only after readability check`).toBeGreaterThan(at);
+      }
+      expect(step, `${jobName} step is unconditional`).not.toContain("if:");
+      expect(step, `${jobName} fails on unreadable files`).toContain("exit 1");
     }
-    expect(step).not.toContain("if:");
-    expect(step).toContain("exit 1");
   });
 
   describe("the step's find", () => {

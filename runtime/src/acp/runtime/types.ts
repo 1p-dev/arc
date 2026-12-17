@@ -242,6 +242,16 @@ export interface AcpRuntime {
 
   getStatus?(input: { handle: AcpRuntimeHandle; signal?: AbortSignal }): Promise<AcpRuntimeStatus>;
 
+  /**
+   * Reads the session's live advertised models, opening a fresh session first if it has not opened yet. When
+   * `refresh` is true and the session has not been prompted yet, reopens a fresh adapter session once so a transient
+   * partial model list from the provider is re-fetched.
+   */
+  readLiveModels?(input: {
+    handle: AcpRuntimeHandle;
+    refresh?: boolean;
+  }): Promise<{ availableModels: string[]; currentModel?: string; modelNames?: Record<string, string> }>;
+
   setMode?(input: { handle: AcpRuntimeHandle; mode: string }): Promise<void>;
 
   /** The operating system of the place the session's adapter runs in, or undefined when it cannot say. */
@@ -298,6 +308,9 @@ export interface AcpRuntime {
    * that computer is connected; answers the harnesses whose home was there and went. Throws when it cannot be reached.
    */
   removeAgentHomes?(input: { agentId: string; computer: { name: string; nodeId: string } }): Promise<string[]>;
+
+  /** Whether the paired computer `nodeId` advertises `sidekick.process:open-keys` right now. */
+  computerSupportsOpenKeys?(nodeId: string): boolean;
 
   /**
    * Whether the backend hands `agent` a system prompt per session (`AcpRuntimeEnsureInput.systemPrompt`). Absent or

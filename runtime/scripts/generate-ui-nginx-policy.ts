@@ -8,7 +8,7 @@
  *
  * On k8s tenants the web UI is served by nginx in the UI pod and no gateway is
  * in the path, so nginx has to send what `applyControlUiSecurityHeaders` sends
- * on mai and host.example.com (runtime/src/gateway/control-ui.ts). The policy is GENERATED
+ * on direct-gateway hosts (runtime/src/gateway/control-ui.ts). The policy is GENERATED
  * from the same functions the gateway calls rather than transcribed, because a
  * transcription cannot track the part that changes every build: the CSP pins
  * the SHA-256 of each inline script in index.html, and Vite rewrites that file

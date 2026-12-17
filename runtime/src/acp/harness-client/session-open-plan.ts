@@ -147,6 +147,11 @@ export async function prepareHarnessOpen(params: {
     ? [...(arc.launchArgs ?? []), ...harnessOptOutArgs(plan.definition, reporting.reporting)]
     : [];
   const launched = launchArgs.length > 0 ? { ...launch, args: [...launch.args, ...launchArgs] } : launch;
+  const openKeysEnv =
+    computerSide && ownProcess && computerSide.supportsOpenKeys()
+      ? Object.keys(computerSide.keyFileEnvironment()).toSorted()
+      : undefined;
+  const computerConnId = openKeysEnv && openKeysEnv.length > 0 ? computerSide?.connectionId() : undefined;
   return {
     // The relay is the session's because the process is (a `stdio-bridge` harness runs one per session).
     launch: ownProcess && arc.relay ? { ...launched, relay: arc.relay } : launched,
@@ -158,7 +163,13 @@ export async function prepareHarnessOpen(params: {
     routed: read.routed,
     ...(place?.reach === "folder" ? { folders: [place.cwd] } : {}),
     // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
-    signature: hash({ launch: ownProcess ? launched : undefined, poolKey, params: first.params }),
+    signature: hash({
+      launch: ownProcess ? launched : undefined,
+      poolKey,
+      params: first.params,
+      ...(openKeysEnv !== undefined ? { openKeysEnv } : {}),
+      ...(computerConnId !== undefined ? { computerConnId } : {}),
+    }),
   };
 }
 

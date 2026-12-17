@@ -2721,7 +2721,7 @@ export function getWorkspaceProtection(ws: Workspace): WorkspaceProtection {
  * Which structural entry a path is, or `null` when it is ordinary content.
  *
  * The refusal has to name the entry, not just the path the caller typed:
- * "engram/inbox/note.md is protected" reads as a rule about that one file,
+ * "engram/inbox/note.md is protected" reads as a rule about that one file, (identity-scan-ok: synthetic path example)
  * while naming `engram` says which tree the rule is about.
  */
 export function matchProtectedEntry(entries: string[], relativePath: string): string | null {

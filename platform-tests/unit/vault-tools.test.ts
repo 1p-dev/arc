@@ -1223,6 +1223,119 @@ describe("secure vault agent tools", () => {
     );
   });
 
+  it("lets the grant's recipient or requesting agent revoke its own allow grant through oc_vault while refusing another agent", async () => {
+    const service = await getVaultService();
+    const operatorAuth = createVaultOperatorContext(
+      { ...operatorContext(), projectId: "project-b" },
+      { consumer: "test-operator", purpose: "seed operator-managed item" },
+    );
+    const item = await service.createItem(operatorAuth, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: {
+        kind: "private-key",
+        title: "Cross-project SSH key",
+        tags: [],
+        aliases: [],
+      },
+      material: Buffer.from("ssh-key-test-material"),
+    });
+
+    const workerA = requireTool(createOcVaultTool(context("worker-a"), { resolveProjectId }));
+    const workerB = requireTool(createOcVaultTool(context("worker-b"), { resolveProjectId }));
+    const main = requireTool(createOcVaultTool(context("main"), { resolveProjectId }));
+    const manage = requireTool(createOcVaultManageTool(operatorContext(), { resolveProjectId }));
+
+    // 1. Recipient (worker-a in project-a) requests access, operator approves, another agent (worker-b) is refused,
+    //    then worker-a revokes its own grant.
+    const selfReq = payload(
+      (await workerA.execute("req-self", {
+        action: "access_request",
+        ref: { source: "vault", provider: "player-one", id: item.id },
+        access: "use",
+        reason: "temporary deploy",
+      })) as ToolResult,
+    );
+    expect(selfReq).toMatchObject({ ok: true, status: "pending_operator_approval" });
+
+    const selfApproved = payload(
+      (await manage.execute("approve-self", {
+        action: "access_request_decide",
+        requestId: selfReq.request.id,
+        decision: "approve",
+      })) as ToolResult,
+    );
+    const selfGrantId = selfApproved.request.grantId as string;
+    expect(selfGrantId).toBeTruthy();
+
+    const otherRevoke = payload(
+      (await workerB.execute("other-revoke", {
+        action: "grant_revoke",
+        grantId: selfGrantId,
+      })) as ToolResult,
+    );
+    expect(otherRevoke).toMatchObject({
+      ok: false,
+      error: "access_denied",
+      reason: "policy_denied",
+    });
+
+    const recipientRevoke = payload(
+      (await workerA.execute("self-revoke", {
+        action: "grant_revoke",
+        grantId: selfGrantId,
+        reason: "no longer needed",
+      })) as ToolResult,
+    );
+    expect(recipientRevoke).toEqual({ ok: true, revoked: selfGrantId });
+
+    // 2. Requesting agent (main in project-a) requests access for worker-b in project-b, operator approves,
+    //    worker-a is refused, then main (the requesting agent) revokes the grant.
+    const delegatedReq = payload(
+      (await main.execute("req-delegated", {
+        action: "access_request",
+        ref: { source: "vault", provider: "player-one", id: item.id },
+        principalType: "agent",
+        principalId: "worker-b",
+        projectId: "project-b",
+        access: "use",
+        reason: "temporary worker task",
+      })) as ToolResult,
+    );
+    expect(delegatedReq).toMatchObject({ ok: true, status: "pending_operator_approval" });
+
+    const delegatedApproved = payload(
+      (await manage.execute("approve-delegated", {
+        action: "access_request_decide",
+        requestId: delegatedReq.request.id,
+        decision: "approve",
+      })) as ToolResult,
+    );
+    const delegatedGrantId = delegatedApproved.request.grantId as string;
+    expect(delegatedGrantId).toBeTruthy();
+
+    const unrelatedRevoke = payload(
+      (await workerA.execute("unrelated-revoke", {
+        action: "grant_revoke",
+        grantId: delegatedGrantId,
+      })) as ToolResult,
+    );
+    expect(unrelatedRevoke).toMatchObject({
+      ok: false,
+      error: "access_denied",
+      reason: "policy_denied",
+    });
+
+    const requesterRevoke = payload(
+      (await main.execute("requester-revoke", {
+        action: "grant_revoke",
+        grantId: delegatedGrantId,
+        reason: "task finished",
+      })) as ToolResult,
+    );
+    expect(requesterRevoke).toEqual({ ok: true, revoked: delegatedGrantId });
+  });
+
   it("offers the vault on the ordinary-agent surface only, including over stale custom config", () => {
     const empty = { tools: { forceLoaded: [], hinted: [] } } as any;
     // 2026-11-07 (Frank): an ordinary agent no longer force-loads oc_vault. The

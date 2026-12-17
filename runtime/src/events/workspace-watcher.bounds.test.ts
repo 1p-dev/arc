@@ -451,8 +451,8 @@ describe("workspace watch options against real trees", () => {
 
   it("skips configured workspaces.watchIgnore subtrees without spending watch budget", async () => {
     const root = path.join(tmp, "workspaces");
-    writeFiles(path.join(root, "websites", "arc", "arc-repos", "arc-arc"), 120);
-    writeFiles(path.join(root, "websites", "arc", "arc-repos", "ops-arc"), 80);
+    writeFiles(path.join(root, "websites", "arc", "arc-repos", "example-plan-repo"), 120);
+    writeFiles(path.join(root, "websites", "arc", "arc-repos", "example-ops-arc"), 80);
     writeFiles(path.join(root, "websites", "arc", "docs"), 3);
     const onExhausted = vi.fn();
     const ignored = makeWatchIgnoreFilter(root, {
@@ -654,7 +654,7 @@ describe("startWorkspaceWatcher bounds its watch", () => {
       watchIgnore: ["**/arc/arc-repos", "alpha/vendor-mirror"],
     });
     try {
-      expect(call.options.ignored(`${fakes.base}/alpha/arc/arc-repos/arc-arc/README.md`)).toBe(true);
+      expect(call.options.ignored(`${fakes.base}/alpha/arc/arc-repos/example-plan-repo/README.md`)).toBe(true);
       expect(call.options.ignored(`${fakes.base}/alpha/vendor-mirror/pkg/index.js`)).toBe(true);
       expect(call.options.ignored(`${fakes.base}/alpha/arc/rules.md`)).toBe(false);
       expect(handle.stats().roots[0]?.entries).toBe(1);
@@ -678,8 +678,8 @@ describe("startWorkspaceWatcher bounds its watch", () => {
     ]);
     fakes.memorySystems = [
       {
-        slug: "div-arc",
-        system_root: `${fakes.base}/memory-systems/memories/div-arc/memory`,
+        slug: "div-example",
+        system_root: `${fakes.base}/memory-systems/memories/div-example/memory`,
         fold_project_id: "fp-ms",
       },
     ];
@@ -705,8 +705,8 @@ describe("startWorkspaceWatcher bounds its watch", () => {
           {
             rule: "memory",
             kind: "memory-system",
-            label: "div-arc",
-            path: "memory-systems/memories/div-arc/memory",
+            label: "div-example",
+            path: "memory-systems/memories/div-example/memory",
           },
         ]),
       });

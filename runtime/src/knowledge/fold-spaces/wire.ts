@@ -1,12 +1,12 @@
 /**
  * Fold Spaces' wire shapes, as far as this build reads them, and the one
  * place an answer from Fold Spaces is checked. Field names are Fold's:
- * camelCase throughout (fold-enterprise `ui/src/api/types.ts` is the same
+ * camelCase throughout (the Fold repo `ui/src/api/types.ts` is the same
  * contract written for Fold's own web app).
  */
 
 /** A space's id: 3 to 63 lower-case letters, digits and hyphens, starting and
- *  ending with a letter or digit (fold-enterprise `SpaceId::parse`). */
+ *  ending with a letter or digit (the Fold repo `SpaceId::parse`). */
 const SPACE_ID = /^[a-z0-9](?:[a-z0-9-]{1,61})[a-z0-9]$/;
 
 export function isFoldSpaceId(value: unknown): value is string {

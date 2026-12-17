@@ -23,15 +23,15 @@ const ACCEPTED_LEVEL_SET: ReadonlySet<string> = new Set(ACCEPTED_NOTIFICATION_LE
 export const NOTIFICATION_KINDS = ["question", "approval", "notice", "info", "reply", "test"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
-/** Canonical web route for Live arc's Dashboard page, where inbox entries open via `?entry=<id>`. */
-export const INBOX_ENTRY_WEB_ROUTE = "/dashboard";
+/** Live arc's own page, where inbox entries open via `?entry=<id>`. */
+export const INBOX_ENTRY_WEB_ROUTE = "/apps/arc/arc-live";
 
 /** True when `kind` represents a durable inbox entry (as opposed to ephemeral `reply` or `test`). */
 export function isInboxEntryNotificationKind(kind: NotificationKind): boolean {
   return kind === "question" || kind === "approval" || kind === "notice" || kind === "info";
 }
 
-/** Build the web path that opens an inbox entry directly in Live arc (`/dashboard?entry=<itemId>`). */
+/** Build the web path that opens an inbox entry directly in Live arc (`/apps/arc/arc-live?entry=<itemId>`). */
 export function inboxEntryWebPath(itemId: string): string {
   return `${INBOX_ENTRY_WEB_ROUTE}?entry=${encodeURIComponent(itemId.trim())}`;
 }

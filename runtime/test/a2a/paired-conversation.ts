@@ -455,7 +455,7 @@ export async function startPairedConversation(options: {
   /**
    * Extra config for the REQUESTER's first boot (`startPlayerOneInstance`'s `config`).
    * A fresh test home has no `main`: the agent every real install is seeded
-   * with (`ops/deploy/1p.json`, `default: true`) exists here only through the
+   * with (`deploy/1p.json`, `default: true`) exists here only through the
    * default-id fallback, and the default falls to whichever agent provisioning
    * lists first. A journey whose point is what the operator's own agent does
    * seeds it here.

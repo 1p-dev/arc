@@ -1,7 +1,6 @@
+import { ANNOUNCE_SKIP_TOKEN } from "../../auto-reply/tokens.js";
 import { getChannelPlugin, normalizeChannelId as normalizeAnyChannelId } from "../../channels/plugins/index.js";
 import { normalizeChannelId as normalizeChatChannelId } from "../../channels/registry.js";
-
-const ANNOUNCE_SKIP_TOKEN = "ANNOUNCE_SKIP";
 
 export type AnnounceTarget = {
   channel: string;

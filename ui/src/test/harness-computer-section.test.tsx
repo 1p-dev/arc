@@ -62,14 +62,25 @@ function renderSection(options: { harness?: Partial<AgentHarness>; choices?: Rec
       ? (options.get ?? { ok: true, payload: { choices: { ...CHOICES, ...options.choices } } })
       : (options.set ?? { ok: true, payload: { agentId: "robin", changed: [] } }),
   );
-  render(
+  const initialHarness = { ...HARNESS, ...options.harness };
+  const view = render(
     <MemoryRouter>
       <GatewayContext.Provider value={{ request } as never}>
-        <HarnessComputerSection agentId="robin" harness={{ ...HARNESS, ...options.harness }} />
+        <HarnessComputerSection agentId="robin" harness={initialHarness} />
       </GatewayContext.Provider>
     </MemoryRouter>,
   );
-  return request;
+  return Object.assign(request, {
+    rerenderHarness: (next: Partial<AgentHarness>) => {
+      view.rerender(
+        <MemoryRouter>
+          <GatewayContext.Provider value={{ request } as never}>
+            <HarnessComputerSection agentId="robin" harness={{ ...initialHarness, ...next }} />
+          </GatewayContext.Provider>
+        </MemoryRouter>,
+      );
+    },
+  });
 }
 
 const lastSet = (request: ReturnType<typeof vi.fn>) =>
@@ -180,18 +191,106 @@ describe("Settings > Computer on a harness agent", () => {
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
   });
 
-  it("moves to a paired computer and keeps it to its folder: anything drops to its folder at once, as the runtime does", async () => {
-    const request = renderSection({ harness: { mayChange: "anything", reach: "computer" } });
+  it("warns before saving when moving an anything coder to a paired computer, omits mayChange so runtime narrows it, and shows the scopeNarrowed notice after saving", async () => {
+    const scopeNarrowed = {
+      from: "anything" as const,
+      to: "folder" as const,
+      machine: "runner-host",
+      reason: "moved to runner-host; set anything again to keep it there",
+      message: "may change: folder (moved to runner-host; set anything again to keep it there)",
+    };
+    const request = renderSection({
+      harness: { mayChange: "anything", reach: "computer" },
+      set: {
+        ok: true,
+        payload: {
+          agentId: "robin",
+          changed: ["machine", "reach"],
+          harness: { ...HARNESS, machine: "runner-host", mayChange: "folder", reach: "folder" },
+          scopeNarrowed,
+        },
+      },
+    });
     await waitFor(() => expect(screen.getByRole("option", { name: "runner-host" })).toBeInTheDocument());
 
     fireEvent.change(screen.getByRole("combobox", { name: "Computer" }), { target: { value: "runner-host" } });
 
     expect(radios().getByRole("radio", { name: "Its folder" })).toBeChecked();
+    const beforeNotice = document.querySelector('[data-move-scope-notice="before-save"]') as HTMLElement;
+    expect(beforeNotice).not.toBeNull();
+    expect(beforeNotice).toHaveTextContent("Moving it to runner-host limits it to its folder. You can set it back after.");
+    expect(within(beforeNotice).getByRole("button", { name: "Keep Anything" })).toBeInTheDocument();
     const bar = screen.getByRole("button", { name: "Apply" }).closest("[data-apply-bar]") as HTMLElement;
     expect(bar).toHaveTextContent(RESTART);
     expect(screen.getByText(/its folder and the extra folders it is given on runner-host/)).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { machine: "runner-host", mayChange: "folder" } }));
+    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { machine: "runner-host" } }));
+
+    const afterNotice = await waitFor(() => {
+      const el = document.querySelector('[data-move-scope-notice="after-save"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(afterNotice).toHaveTextContent("Moved to runner-host. Limited to its folder.");
+    expect(document.querySelector('[data-move-scope-notice="before-save"]')).toBeNull();
+
+    // Refreshing the saved harness keeps the post-save notice visible until the person acts on it.
+    request.rerenderHarness({ machine: "runner-host", mayChange: "folder", reach: "folder", home: undefined });
+    expect(document.querySelector('[data-move-scope-notice="after-save"]')).toHaveTextContent(
+      "Moved to runner-host. Limited to its folder.",
+    );
+
+    fireEvent.click(within(afterNotice).getByRole("button", { name: "Set to Anything" }));
+    expect(document.querySelector('[data-move-scope-notice="after-save"]')).toBeNull();
+    expect(radios().getByRole("radio", { name: "Anything" })).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { mayChange: "anything" } }));
+  });
+
+  it("lets Keep Anything send mayChange: anything explicitly on a machine move", async () => {
+    const request = renderSection({
+      harness: { machine: "runner-host", mayChange: "anything", reach: "computer", home: undefined },
+      choices: { machines: ["runner-host", "studio-linux"] },
+    });
+    await waitFor(() => expect(screen.getByRole("option", { name: "studio-linux" })).toBeInTheDocument());
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Computer" }), { target: { value: "studio-linux" } });
+    const beforeNotice = document.querySelector('[data-move-scope-notice="before-save"]') as HTMLElement;
+    expect(beforeNotice).toHaveTextContent("Moving it to studio-linux limits it to its folder. You can set it back after.");
+
+    fireEvent.click(within(beforeNotice).getByRole("button", { name: "Keep Anything" }));
+    expect(document.querySelector('[data-move-scope-notice="before-save"]')).toBeNull();
+    expect(radios().getByRole("radio", { name: "Anything" })).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(lastSet(request)).toEqual({ agentId: "robin", harness: { machine: "studio-linux", mayChange: "anything" } }),
+    );
+    expect(document.querySelector('[data-move-scope-notice="after-save"]')).toBeNull();
+  });
+
+  it("does not narrow or warn when moving back to the current computer or Arc's own computer", async () => {
+    renderSection({
+      harness: { machine: "runner-host", mayChange: "anything", reach: "computer", home: undefined },
+      choices: { machines: ["runner-host", "studio-linux"] },
+    });
+    await waitFor(() => expect(screen.getByRole("option", { name: "studio-linux" })).toBeInTheDocument());
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Computer" }), { target: { value: "studio-linux" } });
+    expect(document.querySelector('[data-move-scope-notice="before-save"]')).not.toBeNull();
+
+    // Returning to the saved computer restores Anything and clears the draft.
+    fireEvent.change(screen.getByRole("combobox", { name: "Computer" }), { target: { value: "runner-host" } });
+    expect(document.querySelector('[data-move-scope-notice="before-save"]')).toBeNull();
+    expect(radios().getByRole("radio", { name: "Anything" })).toBeChecked();
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+
+    // Moving to Arc's own computer does not narrow Anything.
+    fireEvent.change(screen.getByRole("combobox", { name: "Computer" }), { target: { value: "__arc__" } });
+    expect(document.querySelector('[data-move-scope-notice="before-save"]')).toBeNull();
+    expect(radios().getByRole("radio", { name: "Anything" })).toBeChecked();
   });
 
   it("sends only the computer when it was already kept to its folder", async () => {

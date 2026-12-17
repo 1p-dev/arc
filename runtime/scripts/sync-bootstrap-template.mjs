@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * Generates src/agents/bootstrap-templates/BOOTSTRAP.md from the single canonical
- * onboarding playbook at <repo>/ops/deploy/templates/BOOTSTRAP.md.
+ * onboarding playbook at <repo>/deploy/templates/BOOTSTRAP.md.
  *
  * Why this exists: BOOTSTRAP.md is the lead agent's first-run playbook. The
- * operator edits ONE copy (ops/deploy/templates/BOOTSTRAP.md); docker-setup.mjs
+ * operator edits ONE copy (deploy/templates/BOOTSTRAP.md); docker-setup.mjs
  * seeds it into the workspace on the container (first-run only). The runtime's
  * own workspace bootstrap (ensureAgentWorkspace -> loadTemplate) needs a
  * BOOTSTRAP template in its packaged bootstrap-templates dir for bare-metal
@@ -13,7 +13,7 @@
  *
  * Resilient by design: if the canonical source is not reachable (e.g. the Docker
  * runtime build stage, which compiles with only runtime/ in context and no
- * ops/deploy/), this is a no-op + warning. That is safe: on the container,
+ * deploy/), this is a no-op + warning. That is safe: on the container,
  * docker-setup seeds BOOTSTRAP.md directly from /app/deploy/templates, so the
  * runtime never needs its packaged copy there. ensureAgentWorkspace also skips
  * (does not throw) when the template is absent.
@@ -25,7 +25,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const runtimePackageRoot = path.resolve(here, "..");
 const repoRoot = path.resolve(runtimePackageRoot, "..");
-const SRC = path.join(repoRoot, "ops", "deploy", "templates", "BOOTSTRAP.md");
+const SRC = path.join(repoRoot, "deploy", "templates", "BOOTSTRAP.md");
 const DEST = path.join(runtimePackageRoot, "src", "agents", "bootstrap-templates", "BOOTSTRAP.md");
 
 /** Copy the canonical BOOTSTRAP.md into the runtime template dir. Returns true
@@ -36,7 +36,7 @@ export function syncBootstrapTemplate({ quiet = false } = {}) {
     if (!quiet) {
       console.warn(
         `[sync-bootstrap-template] canonical source not found at ${SRC}; ` +
-          `skipping (the container seeds BOOTSTRAP.md from ops/deploy/templates via docker-setup).`,
+          `skipping (the container seeds BOOTSTRAP.md from deploy/templates via docker-setup).`,
       );
     }
     return false;
@@ -45,7 +45,7 @@ export function syncBootstrapTemplate({ quiet = false } = {}) {
   copyFileSync(SRC, DEST);
   if (!quiet) {
     console.log(
-      "[sync-bootstrap-template] generated src/agents/bootstrap-templates/BOOTSTRAP.md from ops/deploy/templates/BOOTSTRAP.md",
+      "[sync-bootstrap-template] generated src/agents/bootstrap-templates/BOOTSTRAP.md from deploy/templates/BOOTSTRAP.md",
     );
   }
   return true;

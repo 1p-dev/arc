@@ -70,6 +70,8 @@ import { resolveModelRow } from "@/lib/resolveModelRow";
 import { ExecApprovalCard } from "@/components/chat/ExecApprovalCard";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
+import { canDecideVaultInline } from "@/lib/vault-inline-decide";
+import { openInbox } from "@/lib/inbox/inbox-open";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { voiceRepairRequest } from "@/components/voice/voiceRepairRequest";
@@ -1088,8 +1090,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     }
   };
 
-  const canDecideInline =
-    event === "requested" && state === "idle" && effect === "allow" && itemKind !== "browser-site";
+  const canDecideInline = canDecideVaultInline({
+    waiting: event === "requested" && state === "idle",
+    effect,
+    itemKind,
+  });
   const settled = state === "approved" || state === "denied";
   // A webhook only checks signatures with the key, so it never bills, whatever
   // an entry says.
@@ -2441,7 +2446,27 @@ export function SystemNoticeCard(
   // chat, the answer handed back to it, a reply passed on. The runtime's own
   // short line; the entry text is the model's instruction, not for the page.
   if (system.type === "operator-request") {
-    return <SystemNoticeStrip severity="info" text={runtimeLine(system, "Operator request")} role="status" />;
+    // The entry it belongs to opens in the Inbox panel, over this chat.
+    const requestId = typeof system.data?.requestId === "string" ? system.data.requestId.trim() : "";
+    return (
+      <SystemNoticeStrip
+        severity="info"
+        text={runtimeLine(system, "Operator request")}
+        role="status"
+        action={
+          requestId ? (
+            <button
+              type="button"
+              data-open-in-inbox={requestId}
+              onClick={() => openInbox(requestId)}
+              className="inline-flex items-center rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              Open in Inbox
+            </button>
+          ) : undefined
+        }
+      />
+    );
   }
   if (system.type === "timer-callback") {
     return <SystemNoticeStrip severity="info" text={runtimeLine(system, "Scheduled callback")} role="status" />;

@@ -74,7 +74,7 @@ let ids = 0;
 let services: Array<ReturnType<typeof createGatewaySessionInputDeliveryService>> = [];
 
 function claim(over: Record<string, unknown> = {}) {
-  const input = readLockClaim({ resource: "machine:runner-host", reason: "runner-host run", ttl_minutes: 20, ...over });
+  const input = readLockClaim({ resource: "machine:worker-1", reason: "worker-1 run", ttl_minutes: 20, ...over });
   if ("error" in input) {
     throw new Error(input.error);
   }
@@ -158,7 +158,7 @@ describe("lock grant wake delivery through session-input", () => {
     });
     await vi.waitFor(() => expect(runFromStoredAuthority).toHaveBeenCalledTimes(1));
 
-    // A holds runner-host, B queues with default on_expire ("wake").
+    // A holds worker-1, B queues with default on_expire ("wake").
     await claimLock(holder("a"), claim(), { queue: false });
     await claimLock(holder("b"), claim(), { queue: true });
 
@@ -170,8 +170,8 @@ describe("lock grant wake delivery through session-input", () => {
       return true;
     });
 
-    // A releases runner-host while B's FIFO turn is still in flight.
-    await releaseLock("agent:main:a", "machine:runner-host");
+    // A releases worker-1 while B's FIFO turn is still in flight.
+    await releaseLock("agent:main:a", "machine:worker-1");
 
     // The grant notice reaches B's active run immediately via interrupt steering.
     await vi.waitFor(() => expect(mocks.steerSystemEntryIntoActiveRun).toHaveBeenCalledTimes(1));
@@ -202,13 +202,13 @@ describe("lock grant wake delivery through session-input", () => {
     await claimLock(holder("c"), claim(), { queue: true });
 
     // A releases -> B is granted claim-2, notice queued in session_input_queue.
-    await releaseLock("agent:main:a", "machine:runner-host");
+    await releaseLock("agent:main:a", "machine:worker-1");
     expect(
       service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
     ).toMatchObject({ status: "queued" });
 
     // B releases claim-2 (promoting C to claim-3) before B's grant notice is delivered.
-    await releaseLock("agent:main:b", "machine:runner-host");
+    await releaseLock("agent:main:b", "machine:worker-1");
 
     // Start draining: B's stale grant must be dropped without steering or starting a turn,
     // while C's current grant for claim-3 IS delivered.
@@ -253,9 +253,9 @@ describe("lock grant wake delivery through session-input", () => {
 
     await claimLock(holder("a"), claim(), { queue: false });
     await claimLock(holder("b"), claim(), { queue: true });
-    await releaseLock("agent:main:a", "machine:runner-host");
+    await releaseLock("agent:main:a", "machine:worker-1");
     // B releases claim-2 before the interrupt delivery is processed.
-    await releaseLock("agent:main:b", "machine:runner-host");
+    await releaseLock("agent:main:b", "machine:worker-1");
 
     // Even if a live run would accept steering, the pre-delivery check drops the stale grant first.
     mocks.steerSystemEntryIntoActiveRun.mockReturnValue(true);
@@ -267,8 +267,8 @@ describe("lock grant wake delivery through session-input", () => {
       input: {
         kind: "system",
         type: "lock",
-        text: 'You now hold the exclusive lock "machine:runner-host".',
-        data: { source: "lock", event: "granted", resource: "machine:runner-host", claimId: "claim-2", kind: "exclusive" },
+        text: 'You now hold the exclusive lock "machine:worker-1".',
+        data: { source: "lock", event: "granted", resource: "machine:worker-1", claimId: "claim-2", kind: "exclusive" },
       },
     });
     await service.waitForIdle();
@@ -292,7 +292,7 @@ describe("lock grant wake delivery through session-input", () => {
 
     await claimLock(holder("a"), claim({ ttl_minutes: 10 }), { queue: false });
     await claimLock(holder("b"), claim({ ttl_minutes: 10 }), { queue: true });
-    await releaseLock("agent:main:a", "machine:runner-host");
+    await releaseLock("agent:main:a", "machine:worker-1");
 
     // Advance past B's 10-minute TTL without running sweepDueLocks.
     now += 11 * MIN;
@@ -319,7 +319,7 @@ describe("lock grant wake delivery through session-input", () => {
 
     await claimLock(holder("a"), claim(), { queue: false });
     await claimLock(holder("b"), claim(), { queue: true });
-    await releaseLock("agent:main:a", "machine:runner-host");
+    await releaseLock("agent:main:a", "machine:worker-1");
 
     let expireArmed!: () => void;
     mocks.steerSystemEntryIntoActiveRun.mockImplementation((_sessionId, _entry, opts) => {
@@ -337,7 +337,7 @@ describe("lock grant wake delivery through session-input", () => {
     await vi.waitFor(() => expect(expireArmed).toBeDefined());
 
     // Claim is released while the armed steer is waiting.
-    await releaseLock("agent:main:b", "machine:runner-host");
+    await releaseLock("agent:main:b", "machine:worker-1");
     expireArmed();
     await service.waitForIdle();
 
@@ -358,7 +358,7 @@ describe("lock grant wake delivery through session-input", () => {
     });
 
     await claimLock(holder("a"), claim({ ttl_minutes: 5 }), { queue: false });
-    await releaseLock("agent:main:a", "machine:runner-host");
+    await releaseLock("agent:main:a", "machine:worker-1");
 
     // Enqueue an `expired` lock notice for the already-ended claim plus a normal user message.
     await service.deliver({
@@ -367,8 +367,8 @@ describe("lock grant wake delivery through session-input", () => {
       input: {
         kind: "system",
         type: "lock",
-        text: 'Your lock "machine:runner-host" timed out.',
-        data: { source: "lock", event: "expired", resource: "machine:runner-host", claimId: "claim-1", kind: "exclusive" },
+        text: 'Your lock "machine:worker-1" timed out.',
+        data: { source: "lock", event: "expired", resource: "machine:worker-1", claimId: "claim-1", kind: "exclusive" },
       },
     });
     await service.deliver({
@@ -411,7 +411,7 @@ describe("lock grant wake delivery through session-input", () => {
 
     await claimLock(holder("a"), claim({ ttl_minutes: 5 }), { queue: false });
     await claimLock(holder("b"), claim({ ttl_minutes: 5 }), { queue: true });
-    await releaseLock("agent:main:a", "machine:runner-host");
+    await releaseLock("agent:main:a", "machine:worker-1");
 
     service.start();
     await service.drainNow();

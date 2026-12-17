@@ -232,7 +232,7 @@ UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,runtime/assets/
 # the aliases in vitest.config.ts, and ~1,970 relative imports counted on
 # 2026-10-15). Not plugin/: that directory is retired, and naming it here fails
 # platform-tests/unit/plugin-directory-retired.test.ts.
-TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,ops/deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
+TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
 
 # NOT LANES, and deliberately so: two suites are LIVE. They are listed here
 # because their absence is a decision, and an undocumented absence is

@@ -81,6 +81,7 @@
  * the one caller that has one.
  */
 import { normalizeThinkLevel, type ThinkLevel } from "../auto-reply/thinking.shared.js";
+import type { AvailabilityVerdict } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
@@ -316,6 +317,89 @@ export type AgentModelNotInCatalogueRefusal =
       candidate: string;
       message: string;
     };
+
+/**
+ * The refusal an AGENT's pin gets when every eligible account for the chosen
+ * model in the active pool (or the explicitly named `@account`) is cooling down.
+ * Pure over the canonical `AvailabilityVerdict`; never runs for an
+ * operator's own pin.
+ */
+export type AgentModelCooldownRefusal = {
+  kind: "ACCOUNT_COOLING";
+  /** Provider-qualified model id. */
+  candidate: string;
+  reason: "cooldown_account" | "cooldown_account_model";
+  canBill?: boolean;
+  retryAt?: number;
+  message: string;
+};
+
+/** Same 32-day display cap as `model-fallback-failure.ts` so sentinel windows never print as a real reset clock. */
+const MAX_COOLDOWN_REFUSAL_DISPLAY_MS = 32 * 24 * 60 * 60 * 1000;
+
+export function formatAgentModelCooldownRefusal(params: {
+  candidate: string;
+  reason: "cooldown_account" | "cooldown_account_model";
+  coolingCount: number;
+  retryAt?: number;
+  now: number;
+}): string {
+  const hasFutureReset =
+    typeof params.retryAt === "number" &&
+    Number.isFinite(params.retryAt) &&
+    params.retryAt > params.now &&
+    params.retryAt - params.now <= MAX_COOLDOWN_REFUSAL_DISPLAY_MS &&
+    !Number.isNaN(new Date(params.retryAt).getTime());
+  const untilIso = hasFutureReset ? new Date(params.retryAt as number).toISOString() : undefined;
+  const multiple = params.coolingCount > 1;
+  if (untilIso) {
+    if (params.reason === "cooldown_account_model") {
+      return multiple
+        ? `All accounts for ${params.candidate} are cooling for this model until ${untilIso}. Pick another model or wait until one resets.`
+        : `${params.candidate}'s account is cooling for this model until ${untilIso}. Pick another model or wait until it resets.`;
+    }
+    return multiple
+      ? `All accounts for ${params.candidate} are cooling until ${untilIso}. Pick another model or wait until one resets.`
+      : `${params.candidate}'s account is cooling until ${untilIso}. Pick another model or wait until it resets.`;
+  }
+  return multiple
+    ? `All accounts for ${params.candidate} are cooling down right now. Pick another model or try again later.`
+    : `${params.candidate}'s account is cooling down right now. Pick another model or try again later.`;
+}
+
+export function resolveAgentModelCooldownRefusal(params: {
+  candidate: string;
+  verdict: Pick<AvailabilityVerdict, "reason" | "retryAt" | "canBill" | "accounts">;
+  now?: number;
+}): AgentModelCooldownRefusal | null {
+  const { verdict } = params;
+  if (verdict.reason !== "cooldown_account" && verdict.reason !== "cooldown_account_model") {
+    return null;
+  }
+  const now = params.now ?? Date.now();
+  const coolingCount = verdict.accounts.filter(
+    (account) => account.status === "cooldown_account" || account.status === "cooldown_account_model",
+  ).length;
+  const hasFutureReset =
+    typeof verdict.retryAt === "number" &&
+    Number.isFinite(verdict.retryAt) &&
+    verdict.retryAt > now &&
+    verdict.retryAt - now <= MAX_COOLDOWN_REFUSAL_DISPLAY_MS;
+  return {
+    kind: "ACCOUNT_COOLING",
+    candidate: params.candidate,
+    reason: verdict.reason,
+    canBill: verdict.canBill,
+    ...(hasFutureReset ? { retryAt: verdict.retryAt } : {}),
+    message: formatAgentModelCooldownRefusal({
+      candidate: params.candidate,
+      reason: verdict.reason,
+      coolingCount,
+      ...(hasFutureReset ? { retryAt: verdict.retryAt } : {}),
+      now,
+    }),
+  };
+}
 
 /** The sentence for a provider with no account behind it, in the same voice. */
 export function formatProviderNotConnectedRefusal(provider: string, candidate: string): string {

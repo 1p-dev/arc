@@ -74,7 +74,7 @@ describe("GET /api/push/gateway-key", () => {
         return Response.json({ ok: true, status: 200 });
       }) as typeof fetch,
     });
-    // The relay's own check (1p-platform GatewayKeys.cs): hex SHA-256 of the raw key equals the header.
+    // The relay's own check (the platform repo GatewayKeys.cs): hex SHA-256 of the raw key equals the header.
     expect(createHash("sha256").update(Buffer.from(publicKey, "base64url")).digest("hex")).toBe(sentDeviceId);
   });
 

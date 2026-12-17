@@ -56,7 +56,7 @@ export function createEnvInfoTool() {
 
         const build = getBuildInfo();
 
-        // PaaS-provided instance metadata (ops/deploy/.env.example "set by PaaS").
+        // PaaS-provided instance metadata (deploy/.env.example "set by PaaS").
         // Present only on hosted tenants; absent in local/dev. Non-secret.
         const instanceId = env("INSTANCE_ID");
         const instanceDomain = env("INSTANCE_DOMAIN") ?? domainFromUrl;

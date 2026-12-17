@@ -16,6 +16,7 @@ import { notifyNativeExecRepoCompaction } from "./exec-repo-nudge-state.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 import { armPostCompactionHold } from "./pins/post-compaction-hold.js";
 import { forgetRepoRulesTold } from "./repo-rules/told.js";
+import { forgetInboxWritingGate } from "./tools/operator/inbox-writing-gate.js";
 import { makeZeroUsageSnapshot } from "./usage.js";
 
 function appendDurableCompactionStatus(params: {
@@ -167,6 +168,7 @@ export function handleAutoCompactionEnd(
     void forgetHydratedRecord(ctx.params.sessionKey, { agentId: ctx.params.agentId });
     // The summary keeps neither the rule-file line nor what was read: point to them again.
     forgetRepoRulesTold(ctx.params.sessionKey);
+    forgetInboxWritingGate(ctx.params.sessionKey);
     notifyNativeExecRepoCompaction(ctx.params.sessionKey);
     void armPostCompactionHold({
       sessionKey: ctx.params.sessionKey,

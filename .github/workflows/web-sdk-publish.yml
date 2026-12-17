@@ -4,7 +4,6 @@
 # so there is no npm token anywhere, and every release carries provenance
 # (a signed record of the commit and workflow that built it). The package's
 # trusted publisher on npmjs.com must name this file: web-sdk-publish.yml.
-# How to release: dev-skills/web-sdk/SKILL.md.
 
 name: web-sdk-publish
 
@@ -15,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: web-sdk-publish
@@ -25,17 +23,25 @@ jobs:
   # A tag whose commit is not on main fails here, before anything is built.
   release_on_main:
     uses: ./.github/workflows/release-on-main.yml
+    if: ${{ !github.event.repository.private }}
 
   publish:
     needs: [release_on_main]
     runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         working-directory: packages/web-sdk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.release_on_main.outputs.sha }}
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org

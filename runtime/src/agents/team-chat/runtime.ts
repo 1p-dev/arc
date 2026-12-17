@@ -283,6 +283,7 @@ export function createAgentChatRuntime(
     },
     teams: overrides?.teams ?? START_TEAM_DEPS,
     ...(overrides?.takeOnCard ? { takeOnCard: overrides.takeOnCard } : {}),
+    ...(overrides?.stampHelperOwnerAuthority ? { stampHelperOwnerAuthority: overrides.stampHelperOwnerAuthority } : {}),
     pairWith: overrides?.pairWith ?? { write: writePairedWith },
   };
   // `approved` is the operator's yes on a take-on card for this very send (below), passed only by this runtime when

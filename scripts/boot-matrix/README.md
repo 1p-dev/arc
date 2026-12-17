@@ -69,7 +69,7 @@ state dir or config file).
 env-pinned by the image. This is a tenant provisioned today, on its first boot.
 
 It asks a different question from `fresh`. On a tenant the container pre-flight
-(`ops/deploy/docker-setup.mjs`) seeds a config from the shipped
+(`deploy/docker-setup.mjs`) seeds a config from the shipped
 `/app/deploy` template **before the gateway runs**, so the name the pre-flight
 picks is the name the resolver then finds and agrees with for the life of the
 install. The pre-flight asks the canon through the

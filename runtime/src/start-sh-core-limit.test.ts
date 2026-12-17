@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 const execFileAsync = promisify(execFile);
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
-const startShPath = resolve(repoRoot, "..", "ops", "deploy", "start.sh");
+const startShPath = resolve(repoRoot, "..", "deploy", "start.sh");
 
 async function readStartSh(): Promise<string> {
   return await readFile(startShPath, "utf8");
@@ -72,7 +72,7 @@ async function canStartUnlimited(): Promise<boolean> {
  * LimitCORE, which is why no bare-metal host has produced a dump. These tests
  * pin the container's equivalent.
  */
-describe("ops/deploy/start.sh core limit", () => {
+describe("deploy/start.sh core limit", () => {
   it("leaves no core limit for a descendant to inherit", async () => {
     expect(await limitSeenByGrandchild({})).toBe("0");
   });

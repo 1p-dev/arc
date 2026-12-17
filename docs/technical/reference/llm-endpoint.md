@@ -292,7 +292,17 @@ The idle window and the ceilings abort the call and rely on the provider adapter
 
 The strict Anthropic surface also uses idle timeouts: 60 seconds for the upstream to start answering, then 300 seconds without a byte. The translating Anthropic surface (`/proxy/anthropic-any`) does not yet: it still ends every call after 120 seconds, however much it is streaming.
 
-There is no throughput rate limit, no per-key quota, no per-key model allowlist and no IP allowlist. A key that authenticates may call any model the listing shows, as often as the provider will answer. Budget the exposure through key expiry, one key per application, and the call log.
+There is no throughput rate limit, no per-key quota, and no IP allowlist. An operator may optionally bind a plain `completions` key to an account pool (`poolId`) and/or a model allowlist (`allowedModels`) via `apikeys.create` or `apikeys.update`. Unset bindings keep the default behaviour (Default Pool, every listed model). A pool-bound key uses only accounts in its bound pool and fails closed (never falling through to Default Pool or environment keys) if its pool is deleted, unreadable, or disables chat. A key with `allowedModels` lists only its allowed models and receives `403 permission_error` when requesting any model outside the list. Budget remaining exposure through key expiry, one key per application, and the call log.
+
+## Read-only pool usage (`GET /proxy/usage`)
+
+A live plain `completions` API key can read the current usage windows of **its own pool** without needing the gateway bearer token:
+
+- **Route & method:** `GET /proxy/usage` (any other method returns `405` with `Allow: GET`).
+- **Authentication:** `Authorization: Bearer ek_...` or `x-api-key: ek_...` with the `completions` scope (`allowGatewayAuth: false`; gateway tokens, MCP keys, service keys, and revoked/expired keys receive `401`; seat keys receive `403`; internal `x-player-one-*` headers receive `400`).
+- **Pool scope & fail-closed:** returns only accounts belonging to the key's bound `poolId` (or Default Pool when unbound). If the key's bound pool was deleted, returns `404` (`not_found_error`); if the key or pool store cannot be read, returns `503` (`overloaded_error`) and never falls back to Default Pool.
+- **Read-only & cached:** reads the runtime's cached usage summary (`force: false`, `Cache-Control: private, max-age=30`), never triggers upstream provider refresh storms, never mutates cooldown state, and omits machine harness sign-ins.
+- **Redacted response shape:** returns `{ updatedAt, pool: { id, name, status, accountCount }, accounts: [{ index, provider, status, stale, observedAt?, lastSuccessAt?, windows: [{ label, usedPercent, resetAt?, accountWide?, blocked?, retryAt? }], limitsReached: [{ label, resetAt? }], extraUsageCanServe }] }`. Internal `profileId`s, account labels/emails, `accountId`, `viaRef`/`viaLabel`, raw upstream error text, monetary balances, and credit ceilings/spend figures are stripped.
 
 ## The Anthropic-compatible surfaces
 

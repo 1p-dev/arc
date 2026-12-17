@@ -5,7 +5,7 @@
 // step (boot-restore.ts) runs in a FRESH process, never an in-process restart.
 //
 // How that fresh process comes about depends on where Player One runs:
-//   - Kubernetes tenants and Docker Compose: `ops/deploy/start.sh` is PID 1,
+//   - Kubernetes tenants and Docker Compose: `deploy/start.sh` is PID 1,
 //     starts Node in the background with PLAYER_ONE_NO_RESPAWN=1 and exits when
 //     Node does, so the container restarts (restartPolicy Always; compose
 //     `restart: unless-stopped`). The restore asks the run loop to end the
