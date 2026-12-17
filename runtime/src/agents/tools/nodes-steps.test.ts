@@ -872,6 +872,20 @@ describe("input_steps", () => {
       expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
     });
 
+    it("reads again after a replace the computer delivered only in part", async () => {
+      const { deps, calls } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", "partial") : rereads(command, params, served),
+      );
+      await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
+    });
+
     it("reads again before refusing a find the kept read does not answer", async () => {
       const withoutEmail = {
         ...FORM_SNAPSHOT,
