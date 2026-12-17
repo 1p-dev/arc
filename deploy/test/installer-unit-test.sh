@@ -1423,17 +1423,17 @@ assert_eq "$([[ -e "${WORK_ROOT}/emb-emptykey/.env" ]] && echo yes || echo no)" 
 
 # Dry run: says a key will be written, never its value; host.docker.internal is checked as localhost.
 out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
-  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/emb-dry" \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/emb-dry" \
   --with-fold --fold-embedding-key-file "$EMB_KEY_FILE" 2>&1)"
 assert_contains "$out" "GOOGLE_API_KEY=<set, not shown>" "9h: dry-run says the Gemini key will be written"
 assert_not_contains "$out" "$EMB_KEY" "9h: dry-run never prints the Gemini key"
 out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
-  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/emb-dry2" \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/emb-dry2" \
   --with-fold --fold-ollama-url http://host.docker.internal:11434 2>&1)"
 assert_contains "$out" "OLLAMA_URL=http://host.docker.internal:11434" "9h: dry-run shows the Ollama URL"
 assert_contains "$out" "curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags" "9h: dry-run checks a host Ollama from the host as 127.0.0.1"
 out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
-  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/emb-dry3" --with-fold 2>&1)"
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/emb-dry3" --with-fold 2>&1)"
 assert_contains "$out" "(no Fold embedding provider)" "9h: dry-run says no provider will be written"
 assert_contains "$out" "$SKIP_LINE" "9h: dry-run without a provider prints the skip line"
 
