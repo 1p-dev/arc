@@ -4,8 +4,9 @@
  * another project's pool is one of these too.
  *
  * An account belongs elsewhere when it is in a named pool, and in neither Default Pool nor the pool the harness is bound
- * to. Before any pool fences (D-1207, `isPoolListFenced`) nothing does, as before pools existed. When the pools cannot
- * be read while they fence, every account reads as belonging elsewhere, so the list fails closed.
+ * to. Before any pool fences (D-1207, `isPoolListFenced`, which a named binding always does) nothing does, as before
+ * pools existed. When the pools cannot be read while they fence, every account reads as belonging elsewhere, so the
+ * list fails closed.
  */
 
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, listAccountPools } from "../../agents/routing/pools-store.js";
@@ -18,7 +19,8 @@ export type BelongsElsewhere = (profileId: string) => boolean;
 
 export function readAccountsOfOtherPools(boundPoolId?: string): BelongsElsewhere {
   try {
-    if (!isPoolListFenced(undefined)) {
+    // A harness bound to a named pool is fenced by that binding alone, whether or not Default's row exists yet.
+    if (!isPoolListFenced(boundPoolId)) {
       return () => false;
     }
     const pools = listAccountPools();

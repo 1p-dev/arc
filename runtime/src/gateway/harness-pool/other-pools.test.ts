@@ -14,7 +14,7 @@ vi.mock("../../agents/routing/pools-store.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../agents/routing/pools-store.js")>();
   return {
     ...real,
-    isPoolListFenced: () => world.fenced,
+    isPoolListFenced: (poolId: string | undefined) => world.fenced || real.isHardPoolFenceId(poolId),
     listAccountPools: () => {
       if (world.fail) {
         throw new Error("routing.db unreadable");
@@ -62,6 +62,14 @@ describe("accounts of other pools", () => {
   it("are none before pools fence, as before pools existed", () => {
     world.fenced = false;
     expect(readAccountsOfOtherPools(undefined)("a2")).toBe(false);
+  });
+
+  it("are another pool's for a harness bound to a named pool, though Default's row does not fence yet", () => {
+    world.fenced = false;
+    expect(["a1", "a2", "a6"].filter(readAccountsOfOtherPools("claude-code-pool"))).toEqual(["a2"]);
+    // When those pools cannot be read, a named binding fails closed.
+    world.pools = [];
+    expect(readAccountsOfOtherPools("claude-code-pool")("a1")).toBe(true);
   });
 
   it("are every account when the pools fence and cannot be read", () => {
