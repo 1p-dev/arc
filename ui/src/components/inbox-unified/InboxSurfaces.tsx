@@ -195,7 +195,9 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
       onTab={(next) => navigate(inboxPathFor({ tab: next }))}
       entryId={entryId}
       entryFrom={entryId ? listTab : undefined}
-      onOpenEntry={(id, from) => navigate(inboxPathFor({ entryId: id }), { state: { [PAGE_ENTRY_FROM_KEY]: from } })}
+      onOpenEntry={(id, from, opts) =>
+        navigate(inboxPathFor({ entryId: id }), { state: { [PAGE_ENTRY_FROM_KEY]: from }, replace: Boolean(opts?.replace && entryId) })
+      }
       onBack={() => (toList ? toList() : navigate(inboxPathFor({ tab: listTab })))}
       frame={({ controls, tabs, list }) => (
         <PageShell

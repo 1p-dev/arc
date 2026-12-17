@@ -23,6 +23,11 @@ export type InboxEntryViewProps = {
   onChanged: () => void;
   /** The entry's title for the top bar, once the entry has read it. */
   onTitle: (title: string) => void;
+  /**
+   * The entry was settled while open (a choice, Dismiss, or closed elsewhere): the Inbox opens the next entry that
+   * waits for him, or goes back to the list after the last. A typed reply that leaves it waiting is not a settle.
+   */
+  onSettled?: () => void;
 };
 
 /** The Inbox's routes. `history` and `others` are tab names, never entry ids. */

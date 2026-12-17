@@ -70,7 +70,8 @@ export function InboxView({
   entryFrom?: InboxTab;
   /** The row `openInbox(id)` named, shown selected. */
   markedId?: string | null;
-  onOpenEntry: (entryId: string, from: InboxTab) => void;
+  /** Opens an entry. `replace` (the next entry after one settled) takes the open entry's place in history. */
+  onOpenEntry: (entryId: string, from: InboxTab, opts?: { replace?: boolean }) => void;
   onBack: () => void;
   onOpenPage?: () => void;
   onClose?: () => void;
@@ -83,6 +84,8 @@ export function InboxView({
   const [entryTitle, setEntryTitle] = useState("");
   // The list as it was left for an entry: its scroll, and the row opened, shown selected on the way back.
   const [lastOpenedId, setLastOpenedId] = useState<string | null>(null);
+  // The entry that came in after a settled one: it alone arrives with motion.
+  const [arrivedId, setArrivedId] = useState<string | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const savedScroll = useRef<number | null>(null);
@@ -151,6 +154,7 @@ export function InboxView({
       // Only a row that opens an entry is left for: one that runs its action or opens in place is not.
       const leaveFor = (entryId: string, from: InboxTab) => {
         setLastOpenedId(id);
+        setArrivedId(null);
         savedScroll.current = listScroller()?.scrollTop ?? null;
         onOpenEntry(entryId, from);
       };
@@ -190,6 +194,42 @@ export function InboxView({
     savedScroll.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
   }, [entryId]);
+
+  // --- Settling an entry opens the next one that waits for him (Frank, 17 Dec 2026) ---
+  // The next in the list's order after the settled one, then from the top; only an entry that opens as an entry (not an
+  // action prompt, which would run, nor a Vault request). After the last, back to the list. Nothing opens on arrival.
+  // The list's order as it stood while the open entry was in it: the list re-reads as the entry settles, and the
+  // settled row may be gone by the time the next is picked.
+  const orderWithOpen = useRef<readonly InboxListItem[]>([]);
+  if (entryId && live.needsYou.some((item) => item.source.type === "entry" && item.source.row.id === entryId)) {
+    orderWithOpen.current = live.needsYou;
+  }
+  const openNext = useCallback(
+    (settledId: string) => {
+      const isSettled = (item: InboxListItem) => item.source.type === "entry" && item.source.row.id === settledId;
+      const before = orderWithOpen.current.some(isSettled) ? orderWithOpen.current : live.needsYou;
+      const at = before.findIndex(isSettled);
+      const ids = (at >= 0 ? [...before.slice(at + 1), ...before.slice(0, at)] : before).map((item) => item.id);
+      // Still waiting now, by the list's latest read.
+      const current = new Map(live.needsYou.map((item) => [item.id, item]));
+      const next = ids
+        .map((id) => current.get(id))
+        .find((item): item is InboxListItem => {
+          if (!item || item.source.type !== "entry" || isSettled(item) || item.stateMark !== "ask") return false;
+          const raw = item.source.row.raw as OperatorRequest | null | undefined;
+          return !entryAction(raw) && !vaultRequestIdOf(raw);
+        });
+      if (next && next.source.type === "entry") {
+        setLastOpenedId(next.id);
+        setArrivedId(next.source.row.id);
+        onOpenEntry(next.source.row.id, "waiting", { replace: true });
+      } else {
+        setArrivedId(null);
+        onBack();
+      }
+    },
+    [live.needsYou, onBack, onOpenEntry],
+  );
 
   // Backspace from an open entry goes back to the list, as the back arrow does, unless text is being edited.
   const backRef = useRef(onBack);
@@ -259,16 +299,31 @@ export function InboxView({
           onOpenPage={onOpenPage}
           onClose={onClose}
         />
-        {renderEntry({
-          entryId,
-          allProjects: sources.scope.allProjects,
-          from: entryFrom ?? found?.from ?? "waiting",
-          row: found?.row ?? null,
-          form,
-          onBack,
-          onChanged: () => list.refresh(false),
-          onTitle: setEntryTitle,
-        })}
+        {/* The next entry after a settled one comes in with a short fade and slide from the side it comes from
+            (dev-skills/ui-motion: 200 ms, ease-out, transform and opacity only; opacity only under reduced motion). An
+            entry opened from the list appears at once. */}
+        <div
+          key={entryId}
+          data-inbox-entry-arrived={arrivedId === entryId ? "" : undefined}
+          className={
+            arrivedId === entryId
+              ? "flex min-h-0 flex-1 flex-col animate-in fade-in-0 slide-in-from-right-4 duration-200 ease-out motion-reduce:slide-in-from-right-0"
+              : "flex min-h-0 flex-1 flex-col"
+          }
+        >
+          {renderEntry({
+            entryId,
+            allProjects: sources.scope.allProjects,
+            from: entryFrom ?? found?.from ?? "waiting",
+            row: found?.row ?? null,
+            form,
+            onBack,
+            onChanged: () => list.refresh(false),
+            onTitle: setEntryTitle,
+            // Only from the waiting list: History and Waiting on others hold nothing to move on to.
+            onSettled: (entryFrom ?? found?.from ?? "waiting") === "waiting" ? () => openNext(entryId) : undefined,
+          })}
+        </div>
       </div>
     );
   }

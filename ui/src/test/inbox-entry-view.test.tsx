@@ -400,3 +400,67 @@ describe("an Inbox entry with no body", () => {
     expect(state.threadProps?.readOnlyNotice).toBe("This entry is settled.");
   });
 });
+
+describe("settling an entry while it is open moves the Inbox on (Frank, 17 Dec 2026)", () => {
+  // Answered as the runtime sends it after `operator.respondToRequest`: status answered, with the answer and when.
+  const ANSWERED = { ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:05:00.000Z" };
+
+  function mountSettling(from: "waiting" | "history" = "waiting") {
+    const props = {
+      entryId: "req-1",
+      allProjects: false,
+      from,
+      row: null,
+      form: "page" as const,
+      onBack: vi.fn(),
+      onChanged: vi.fn(),
+      onTitle: vi.fn(),
+      onSettled: vi.fn(),
+    };
+    render(<InboxEntryView {...props} />);
+    return props;
+  }
+
+  it("a choice that settles it calls onSettled once, after the entry reads back settled", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    expect(props.onSettled).not.toHaveBeenCalled();
+    state.thread = threadOf(ANSWERED);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Recommended: Merge" }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+    expect(props.onBack).not.toHaveBeenCalled();
+  });
+
+  it("settled elsewhere while open (another device, the agent closing it) moves on too", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+  });
+
+  it("Dismiss moves on rather than back to the list, Undo still offered", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(vi.mocked(toast).mock.calls[0]?.[0]).toMatch(/^Dismissed/);
+  });
+
+  it("an entry opened already settled stays put", async () => {
+    state.thread = threadOf(ANSWERED);
+    const props = mountSettling("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(props.onSettled).not.toHaveBeenCalled();
+  });
+});
