@@ -146,6 +146,29 @@ describe("the pool-assign request card", () => {
     );
   });
 
+  it("renders a placement-stop card in plain words: use accounts until N% is left (default 3%)", () => {
+    const stop = {
+      kind: "pool-assign",
+      poolId: "default",
+      poolName: "Every account pool",
+      payerSummary: "each account's own payer, as now",
+      targetKind: "placement-stop",
+      targetId: "install",
+      coversChildren: true,
+    };
+    const { container } = render(card({ ...stop, stopPercentLeft: 0 }));
+    expect(container.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe(
+      "Use accounts until 0% is left (default 3%)",
+    );
+    const cleared = render(card({ ...stop, stopPercentLeft: null }));
+    expect(cleared.container.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe(
+      "Use accounts until 3% is left (default 3%)",
+    );
+    // A value the runtime would never send draws the plain card, not a made-up stop.
+    const bad = render(card({ ...stop, stopPercentLeft: 80 }));
+    expect(bad.container.querySelector("[data-pool-payer-facts]")).toBeNull();
+  });
+
   it("falls back to the plain card when the ask is missing what the facts need", () => {
     const { container } = render(card({ kind: "pool-assign", poolId: "g1" }));
     expect(container.querySelector("[data-pool-payer-facts]")).toBeNull();

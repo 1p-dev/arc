@@ -11,8 +11,20 @@
  *     via `askForAccess` / `operatorDeviceTurn`), applying through the shared store writers on approval.
  * - `check_pool_capability`: check whether the active pool can serve a `(kind, modelRef)` via `evaluateAvailability`,
  *   returning the exact verdict reason and a concrete alternative pool (with payer) when unavailable.
+ * - `set_placement_stop`: the install's placement stop (`auth.placement.stopPercentLeft`, D-1217), the operator's to
+ *   set: an operator's own turn writes it, any other turn raises a `pool-assign` card (`targetKind: "placement-stop"`).
  */
 
+import {
+  PLACEMENT_STOP_POOL_ID,
+  PLACEMENT_STOP_TARGET_ID,
+  describePlacementStopChange,
+} from "../../canon/permission-requests-pool-assign.js";
+import {
+  DEFAULT_PLACEMENT_STOP_PERCENT_LEFT,
+  MAX_PLACEMENT_STOP_PERCENT_LEFT,
+  normalizePlacementStopPercentLeft,
+} from "../../canon/placement-stop.js";
 import { isRoutingKind, ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
@@ -29,7 +41,7 @@ import {
   evaluatePoolCapabilityWithAlternative,
   resolveActivePoolForContext,
 } from "../routing/active-pool.js";
-import { applyPoolPlacementChange } from "../routing/pool-assign-request.js";
+import { applyPlacementStopChange, applyPoolPlacementChange } from "../routing/pool-assign-request.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -46,7 +58,13 @@ import {
   resolveOperatorDeviceDenial,
 } from "./policy/operator-devices.js";
 
-export const ROUTING_POOL_ACTIONS = ["pools", "assign_pool", "check_pool_capability", "set_pool_placement"] as const;
+export const ROUTING_POOL_ACTIONS = [
+  "pools",
+  "assign_pool",
+  "check_pool_capability",
+  "set_pool_placement",
+  "set_placement_stop",
+] as const;
 export type RoutingPoolAction = (typeof ROUTING_POOL_ACTIONS)[number];
 
 export function isRoutingPoolAction(value: unknown): value is RoutingPoolAction {
@@ -76,6 +94,8 @@ export type RoutingPoolToolDeps = {
   readSessionProject?: (sessionKey: string) => RoutingPoolProjectSummary | null;
   readProjectByIdOrName?: (projectRef: string) => RoutingPoolProjectSummary | null | ProjectLookupResult;
   readSessionEntry?: (sessionKey: string) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
+  /** Writes the install's placement stop on an operator's own turn (default: `applyPlacementStopChange`). */
+  writePlacementStop?: (stopPercentLeft: number | null) => Promise<void>;
 };
 
 function ok(data: Record<string, unknown>) {
@@ -170,6 +190,102 @@ function formatProjectPoolFields(project: RoutingPoolProjectSummary | null): Rec
       defaultPoolId,
       allowedPools,
     },
+  };
+}
+
+/** Pool and payer words on a `placement-stop` card: it is about every pool, each account paid as it already is. */
+const PLACEMENT_STOP_POOL_NAME = "Every account pool";
+const PLACEMENT_STOP_PAYER = "each account's own payer, as now";
+
+/**
+ * `set_placement_stop`: how much is left on an account when it takes no new session, for the whole install. The
+ * operator's own turn writes it; an agent's, a teammate's or a scheduled turn raises a card, and only the operator's
+ * yes writes it (`applyPoolAssignRequest`). A plain config write by an agent is refused
+ * (`auth-profiles/placement-stop-guard.ts`).
+ */
+async function setPlacementStop(
+  params: Record<string, unknown>,
+  deps: RoutingPoolToolDeps,
+  caller: { sessionKey: string; requesterAgentId: string },
+): Promise<Record<string, unknown>> {
+  const { sessionKey, requesterAgentId } = caller;
+  const turn: OperatorDeviceTurn = {
+    ...deps.operatorDeviceTurn,
+    ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
+    ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
+    turnAct: true,
+  };
+  const denial = resolveOperatorDeviceDenial(turn);
+  if (denial) {
+    return err(
+      "operator_only",
+      `Refused: the placement stop can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+    );
+  }
+  if (!("stopPercentLeft" in params) || params.stopPercentLeft === undefined) {
+    return err(
+      "invalid_params",
+      `set_placement_stop requires stopPercentLeft: a whole number from 0 to ${MAX_PLACEMENT_STOP_PERCENT_LEFT}, or null for the default (${DEFAULT_PLACEMENT_STOP_PERCENT_LEFT}).`,
+    );
+  }
+  let stopPercentLeft: number | null;
+  if (params.stopPercentLeft === null) {
+    stopPercentLeft = null;
+  } else {
+    const parsed = normalizePlacementStopPercentLeft(params.stopPercentLeft);
+    if (parsed === undefined) {
+      return err(
+        "invalid_params",
+        `Invalid stopPercentLeft: use a whole number from 0 to ${MAX_PLACEMENT_STOP_PERCENT_LEFT}, or null for the default (${DEFAULT_PLACEMENT_STOP_PERCENT_LEFT}).`,
+      );
+    }
+    stopPercentLeft = parsed;
+  }
+  const change = {
+    kind: "pool-assign" as const,
+    poolId: PLACEMENT_STOP_POOL_ID,
+    poolName: PLACEMENT_STOP_POOL_NAME,
+    payerSummary: PLACEMENT_STOP_PAYER,
+    targetKind: "placement-stop" as const,
+    targetId: PLACEMENT_STOP_TARGET_ID,
+    coversChildren: true,
+    stopPercentLeft,
+  };
+
+  const origin = turn.origin ?? (turn.runId?.trim() ? readRunTurnOrigin(turn.runId.trim()) : { passedOn: true });
+  const isDirectOperatorTurn =
+    turnIsInside(origin) && !origin.passedOn && !(origin.scheduledJobs && origin.scheduledJobs.length > 0);
+  if (isDirectOperatorTurn) {
+    try {
+      await (deps.writePlacementStop ?? applyPlacementStopChange)(stopPercentLeft);
+      return ok({ stopPercentLeft, effectiveStopPercentLeft: stopPercentLeft ?? DEFAULT_PLACEMENT_STOP_PERCENT_LEFT });
+    } catch (error) {
+      return err("update_failed", error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  const words = describePlacementStopChange(change);
+  const reason =
+    typeof params.reason === "string" && params.reason.trim()
+      ? params.reason.trim()
+      : `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+  const ask = deps.askAccess ?? askForAccess;
+  const asked: AskForAccessResult = await ask({
+    requesterId: requesterAgentId,
+    change,
+    reason,
+    sessionKey: sessionKey || undefined,
+    operatorDeviceTurn: turn,
+  });
+  if (!asked.ok) {
+    return err("confirmation_refused", asked.message, { requiresConfirmation: true, stopPercentLeft });
+  }
+  return {
+    status: "pending",
+    requiresConfirmation: true,
+    requestId: asked.requestId,
+    question: asked.question,
+    stopPercentLeft,
   };
 }
 
@@ -365,6 +481,10 @@ export async function runRoutingPoolAction(
       payerSummary,
       placement: nextPlacement,
     };
+  }
+
+  if (action === "set_placement_stop") {
+    return await setPlacementStop(params, deps, { sessionKey, requesterAgentId });
   }
 
   const project = sessionProject;
