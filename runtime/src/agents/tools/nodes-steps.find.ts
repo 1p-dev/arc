@@ -4,8 +4,8 @@
  *
  * A step named in words or by `{role, label}` is found in a fresh read of the window, so a field that appears
  * after an earlier step is found. One read serves the next steps while nothing since may have changed the
- * window: a type the computer confirmed read its value back and pressed nothing, and a replace into a plain text
- * field wrote a value through that field alone. A read kept across a replace finds only the field for another
+ * window: a type the computer confirmed read its value back and pressed nothing, and a replace written to a plain
+ * text field set a value through that field alone. A read kept across a replace finds only the field for another
  * replace: a click or typed keys are found in a fresh read, and a find that the kept read answers with no
  * element or several is read again before it is refused. A click before the last step is always found, and asked
  * whether it commits, in a fresh read of the whole window. Every step named in words from here on is located in

@@ -791,7 +791,7 @@ describe("input_steps", () => {
           : relooked(`s${served + 1}`)
         : quietForm(command, params, served);
 
-    it("serves each field after an unverifiable replace into a text field, reads again for the click", async () => {
+    it("serves each field after an unverifiable replace written to a text field, re-reads for the click", async () => {
       const { deps, calls, locate } = computer(rereads);
       locate.mockImplementation(byLabel);
       const result = await runInputSteps(deps, { window: "100", steps: steps(replaceWords) });
