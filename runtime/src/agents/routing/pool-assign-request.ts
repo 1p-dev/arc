@@ -53,8 +53,8 @@ export type ApplyPoolAssignDeps = {
 
 /**
  * Write the install's placement stop through the central config writer (`mutateConfigFile`: locked, atomic, with the
- * live snapshot refreshed), as the operator's own write: used by an approved `placement-stop` card and by the
- * `routing` tool's direct-operator-turn `set_placement_stop` path. `null` removes the key, so the default applies.
+ * live snapshot refreshed), as the operator's own write: used only by an approved `placement-stop` card (the
+ * `routing` tool's `set_placement_stop` always asks). `null` removes the key, so the default applies.
  */
 export async function applyPlacementStopChange(stopPercentLeft: number | null): Promise<void> {
   await mutateConfigFile(
@@ -169,15 +169,16 @@ export async function applyPoolAssignRequest(
   change: PoolAssignRequestChange,
   deps: ApplyPoolAssignDeps = {},
 ): Promise<void> {
-  const readPool = deps.readPool ?? readAccountPool;
-  assertLivePoolMatches(change.poolId, change.poolName, readPool);
-
+  // The install's placement stop names no real pool: nothing to check against the pools store.
   if (change.targetKind === "placement-stop") {
     const stopPercentLeft = change.stopPercentLeft ?? null;
     await (deps.writePlacementStop ?? applyPlacementStopChange)(stopPercentLeft);
     log.info(`evt=pool-assign-approved targetKind=placement-stop stopPercentLeft=${stopPercentLeft ?? "default"}`);
     return;
   }
+
+  const readPool = deps.readPool ?? readAccountPool;
+  assertLivePoolMatches(change.poolId, change.poolName, readPool);
 
   if (change.targetKind === "placement") {
     const applied = applyPoolPlacementChange(

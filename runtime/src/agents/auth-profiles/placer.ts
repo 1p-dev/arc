@@ -35,7 +35,8 @@ export type PlacementProfile = {
   weight: number;
   /**
    * Percent of a counted window at which the account takes no new session. Undefined: the operator's stop
-   * (`auth.placement.stopPercentLeft`, 3% left by default). A provider names one only for a plan that must stop earlier.
+   * (`auth.placement.stopPercentLeft`, 3% left by default). A provider names one only for a plan that must stop earlier;
+   * the earlier of the two applies.
    */
   stopNewAt?: number;
   /** The usage window labels that count, the primary first. Empty: the snapshot's first account-wide window only. */
@@ -163,7 +164,9 @@ function rulesOf(params: { stopPercentLeft?: number; now?: number }): Rules {
 }
 
 function isPastStop(weighed: Weighed, rules: Rules): boolean {
-  const stopAt = weighed.candidate.profile.stopNewAt ?? rules.stopUsedPercent;
+  // A provider's own stop for a plan only ever makes it stop earlier: a stricter operator stop still applies to it.
+  const own = weighed.candidate.profile.stopNewAt;
+  const stopAt = own === undefined ? rules.stopUsedPercent : Math.min(own, rules.stopUsedPercent);
   return weighed.windows.some((w) => w.usedPercent >= stopAt);
 }
 

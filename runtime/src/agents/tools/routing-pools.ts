@@ -12,7 +12,8 @@
  * - `check_pool_capability`: check whether the active pool can serve a `(kind, modelRef)` via `evaluateAvailability`,
  *   returning the exact verdict reason and a concrete alternative pool (with payer) when unavailable.
  * - `set_placement_stop`: the install's placement stop (`auth.placement.stopPercentLeft`, D-1217), the operator's to
- *   set: an operator's own turn writes it, any other turn raises a `pool-assign` card (`targetKind: "placement-stop"`).
+ *   set: every turn, the operator's own chat included, raises a `pool-assign` card (`targetKind: "placement-stop"`),
+ *   as `harness_pools` does for the quota hold, and only the operator's yes writes it.
  */
 
 import {
@@ -41,7 +42,7 @@ import {
   evaluatePoolCapabilityWithAlternative,
   resolveActivePoolForContext,
 } from "../routing/active-pool.js";
-import { applyPlacementStopChange, applyPoolPlacementChange } from "../routing/pool-assign-request.js";
+import { applyPoolPlacementChange } from "../routing/pool-assign-request.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -94,8 +95,6 @@ export type RoutingPoolToolDeps = {
   readSessionProject?: (sessionKey: string) => RoutingPoolProjectSummary | null;
   readProjectByIdOrName?: (projectRef: string) => RoutingPoolProjectSummary | null | ProjectLookupResult;
   readSessionEntry?: (sessionKey: string) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
-  /** Writes the install's placement stop on an operator's own turn (default: `applyPlacementStopChange`). */
-  writePlacementStop?: (stopPercentLeft: number | null) => Promise<void>;
 };
 
 function ok(data: Record<string, unknown>) {
@@ -198,10 +197,10 @@ const PLACEMENT_STOP_POOL_NAME = "Every account pool";
 const PLACEMENT_STOP_PAYER = "each account's own payer, as now";
 
 /**
- * `set_placement_stop`: how much is left on an account when it takes no new session, for the whole install. The
- * operator's own turn writes it; an agent's, a teammate's or a scheduled turn raises a card, and only the operator's
- * yes writes it (`applyPoolAssignRequest`). A plain config write by an agent is refused
- * (`auth-profiles/placement-stop-guard.ts`).
+ * `set_placement_stop`: how much is left on an account when it takes no new session, for the whole install. Every
+ * turn raises a card, the operator's own chat included: an agent steered inside that chat could otherwise set it with
+ * no yes, where `site_admin` and the config RPCs refuse it (`auth-profiles/placement-stop-guard.ts`). Only the
+ * operator's Approve writes it (`applyPoolAssignRequest`).
  */
 async function setPlacementStop(
   params: Record<string, unknown>,
@@ -251,18 +250,6 @@ async function setPlacementStop(
     coversChildren: true,
     stopPercentLeft,
   };
-
-  const origin = turn.origin ?? (turn.runId?.trim() ? readRunTurnOrigin(turn.runId.trim()) : { passedOn: true });
-  const isDirectOperatorTurn =
-    turnIsInside(origin) && !origin.passedOn && !(origin.scheduledJobs && origin.scheduledJobs.length > 0);
-  if (isDirectOperatorTurn) {
-    try {
-      await (deps.writePlacementStop ?? applyPlacementStopChange)(stopPercentLeft);
-      return ok({ stopPercentLeft, effectiveStopPercentLeft: stopPercentLeft ?? DEFAULT_PLACEMENT_STOP_PERCENT_LEFT });
-    } catch (error) {
-      return err("update_failed", error instanceof Error ? error.message : String(error));
-    }
-  }
 
   const words = describePlacementStopChange(change);
   const reason =

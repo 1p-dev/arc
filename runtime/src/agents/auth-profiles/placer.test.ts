@@ -364,6 +364,25 @@ describe("the operator's stop", () => {
     }
   });
 
+  it("lets a stricter operator stop apply to a plan with its own stop: at 30% left a Pro stops at 70%", () => {
+    const pro = candidate("a:pro", { profile: { ...PRO, weight: 1 }, windows: windows(72) });
+    const max = maxAt("a:max", 75);
+    // Under the default the Pro (72%, its own stop 75%) is open and has the most room.
+    expect(placeAccount({ strategy: "spread", candidates: [pro, max] }).profileId).toBe("a:pro");
+    // At 30% left both stop at 70%: the Pro is past it, and so is the Max.
+    expect(placeAccount({ strategy: "spread", candidates: [pro, max], stopPercentLeft: 30 })).toEqual({
+      profileId: "a:pro",
+      allPastStop: true,
+    });
+    expect(isPastStopPoint(pro, 30)).toBe(true);
+    expect(isPastStopPoint(pro)).toBe(false);
+    // With room for the Max only, the Max takes it.
+    const roomyMax = maxAt("a:max", 60);
+    expect(placeAccount({ strategy: "spread", candidates: [pro, roomyMax], stopPercentLeft: 30 }).profileId).toBe(
+      "a:max",
+    );
+  });
+
   it("keeps a provider's own earlier stop whatever the setting: a Pro still stops at 75%", () => {
     const pro = candidate("a:pro", { profile: { ...PRO, weight: 1 }, windows: windows(80) });
     const max = maxAt("a:max", 85);

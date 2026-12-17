@@ -23,7 +23,7 @@ vi.mock("../../plugins/loader.js", () => ({ loadPlayerOnePlugins: () => ({ plugi
 vi.mock("../../infra/restart.js", () => ({ scheduleGatewaySigusr1Restart: vi.fn(() => ({ scheduled: false })) }));
 
 import { changedOperatorOnlyPlacementStopPaths } from "../../agents/auth-profiles/placement-stop-guard.js";
-import { applyConfigOp } from "../../agents/tools/site-admin.js";
+import { applyConfigOp, createSiteAdminTool } from "../../agents/tools/site-admin.js";
 import {
   clearConfigCache,
   clearRuntimeConfigSnapshot,
@@ -112,6 +112,15 @@ async function patch(raw: Record<string, unknown>, client: GatewayClient | null)
   );
 }
 
+async function set(whole: Record<string, unknown>, client: GatewayClient | null): Promise<Captured> {
+  const hash = resolveConfigSnapshotHash(await readConfigFileSnapshot());
+  return await call(
+    "config.set",
+    { raw: JSON.stringify(whole), baseHash: hash, acknowledged_skills_loaded: true },
+    client,
+  );
+}
+
 async function apply(whole: Record<string, unknown>, client: GatewayClient | null): Promise<Captured> {
   const hash = resolveConfigSnapshotHash(await readConfigFileSnapshot());
   return await call(
@@ -178,6 +187,21 @@ describe("the config RPCs", () => {
     });
   });
 
+  it("refuse an agent's config.set that changes or drops the stop, and let the operator's page set it", async () => {
+    await withConfig(INITIAL, async () => {
+      const changed = await set({ auth: { placement: { strategy: "spread", stopPercentLeft: 0 } } }, AGENT_TOOL);
+      expect(changed.ok).toBe(false);
+      expect(changed.error?.message).toContain("config.set refused");
+      expect(changed.error?.message).toContain("auth.placement.stopPercentLeft");
+      const dropped = await set({ auth: { placement: { strategy: "spread" } } }, AGENT_TOOL);
+      expect(dropped.ok).toBe(false);
+      expect(await saved()).toEqual(INITIAL);
+      const operator = await set({ auth: { placement: { strategy: "spread", stopPercentLeft: 0 } } }, OPERATOR_PAGE);
+      expect(operator.ok).toBe(true);
+      expect((await saved()).auth.placement).toEqual({ strategy: "spread", stopPercentLeft: 0 });
+    });
+  });
+
   it("let the operator's own page set the stop", async () => {
     await withConfig(INITIAL, async () => {
       const result = await patch({ auth: { placement: { stopPercentLeft: 0 } } }, OPERATOR_PAGE);
@@ -219,5 +243,46 @@ describe("site_admin update_config", () => {
     const result = applyConfigOp(config, "auth", { placement: { strategy: "fill", stopPercentLeft: 3 } });
     expect(result.ok).toBe(true);
     expect(config.auth.placement).toEqual({ strategy: "fill", stopPercentLeft: 3 });
+  });
+});
+
+describe("site_admin batch", () => {
+  function json(result: unknown): Record<string, any> {
+    const text =
+      typeof result === "object" && result !== null && "content" in result && Array.isArray(result.content)
+        ? result.content[0]?.text
+        : undefined;
+    return JSON.parse(typeof text === "string" ? text : "{}") as Record<string, any>;
+  }
+
+  it("refuses a batch op that changes the stop, writing nothing of the batch", async () => {
+    await withConfig(INITIAL, async () => {
+      const answer = json(
+        await createSiteAdminTool("agent:main:aa:1", "run-1").execute("a", {
+          action: "batch",
+          ops: [
+            { action: "update_config", section: "auth", updates: { placement: { strategy: "fill", stopPercentLeft: 0 } } },
+          ],
+        }),
+      );
+      expect(answer.error).toBe("operator_only");
+      expect(String(answer.message)).toContain("auth.placement.stopPercentLeft");
+      expect(await saved()).toEqual(INITIAL);
+    });
+  });
+
+  it("lets a batch change the strategy beside it", async () => {
+    await withConfig(INITIAL, async () => {
+      const answer = json(
+        await createSiteAdminTool("agent:main:aa:1", "run-1").execute("a", {
+          action: "batch",
+          ops: [
+            { action: "update_config", section: "auth", updates: { placement: { strategy: "fill", stopPercentLeft: 3 } } },
+          ],
+        }),
+      );
+      expect(answer.error).toBeUndefined();
+      expect((await saved()).auth.placement).toEqual({ strategy: "fill", stopPercentLeft: 3 });
+    });
   });
 });

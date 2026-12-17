@@ -1,6 +1,7 @@
 /**
- * The install's placement stop on a card (D-1217): an agent's `routing set_placement_stop` raises a `pool-assign`
- * card (`targetKind: "placement-stop"`), and only the operator's Approve writes `auth.placement.stopPercentLeft`. These
+ * The install's placement stop on a card (D-1217): `routing set_placement_stop` raises a `pool-assign` card
+ * (`targetKind: "placement-stop"`) on every turn, the operator's own chat included, and only the operator's Approve
+ * writes `auth.placement.stopPercentLeft`. These
  * drive the real path end to end: the tool's own change, raised through the real registry and host, approved,
  * written by the central config writer to a real 1p.json, and read back the way the placer reads it.
  */
@@ -64,8 +65,11 @@ describe("set_placement_stop through the card", () => {
     return placementStopPercentLeft(loadConfig());
   }
 
-  /** The change the tool asks for from an agent's turn (not the operator's), as it hands it to the card. */
-  async function askedChange(stopPercentLeft: number | null): Promise<PermissionRequestChange> {
+  /** The change the tool asks for on a turn (an agent's by default), as it hands it to the card. Writes nothing. */
+  async function askedChange(
+    stopPercentLeft: number | null,
+    turn: typeof AGENT_TURN | typeof OPERATOR_TURN = AGENT_TURN,
+  ): Promise<PermissionRequestChange> {
     const askAccess = askAccessSpy();
     const result = await runRoutingPoolAction(
       "set_placement_stop",
@@ -73,15 +77,13 @@ describe("set_placement_stop through the card", () => {
       {
         sessionKey: SESSION,
         agentId: "main",
-        operatorDeviceTurn: AGENT_TURN,
+        operatorDeviceTurn: turn,
         askAccess,
-        writePlacementStop: async () => {
-          throw new Error("an agent's turn must not write the stop");
-        },
       },
     );
     expect(result).toMatchObject({ status: "pending", requiresConfirmation: true, stopPercentLeft });
     expect(askAccess).toHaveBeenCalledTimes(1);
+    expect(liveStop()).toBeUndefined();
     const asked = askAccess.mock.calls[0]?.[0];
     const normalized = normalizePermissionRequestChange(asked?.change);
     if (!normalized.ok) {
@@ -168,15 +170,12 @@ describe("set_placement_stop through the card", () => {
     expect(liveStop()).toBeUndefined();
   });
 
-  it("an operator's own turn writes at once, with no card", async () => {
-    const askAccess = askAccessSpy();
-    const result = await runRoutingPoolAction(
-      "set_placement_stop",
-      { stopPercentLeft: 0 },
-      { sessionKey: SESSION, agentId: "main", operatorDeviceTurn: OPERATOR_TURN, askAccess },
-    );
-    expect(result).toMatchObject({ status: "ok", stopPercentLeft: 0, effectiveStopPercentLeft: 0 });
-    expect(askAccess).not.toHaveBeenCalled();
+  it("raises the card on the operator's own turn too, and writes nothing until it is approved", async () => {
+    // An agent steered inside the operator's chat must not set it with no yes (site_admin and config.* refuse it).
+    const id = await raise(await askedChange(0, OPERATOR_TURN));
+    expect(persisted().auth.placement).toEqual({ strategy: "spread" });
+    expect(liveStop()).toBeUndefined();
+    expect((await resolvePermissionRequest({ id, decision: "approve", resolvedBy: "operator" })).ok).toBe(true);
     expect(liveStop()).toBe(0);
   });
 
