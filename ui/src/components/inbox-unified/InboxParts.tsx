@@ -31,6 +31,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { cn } from "@/lib/utils";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agoLabel } from "./inbox-ago";
+import { oldestAsk, pickOneSummary, type PickOneItem } from "./inbox-items";
 import type { ModeSwitchModel } from "./inbox-mode";
 
 export type InboxAvatar = { id?: string; name?: string; identity?: { avatarUrl?: string } | null; person?: boolean };
@@ -505,33 +506,6 @@ export function InboxEmpty() {
       <p className="mt-1 max-w-sm text-xs text-muted-foreground">Questions, approvals and updates from your agents land here.</p>
     </div>
   );
-}
-
-/** What the pick-one state counts: an ask's state mark, the asker's name and when it came. */
-export type PickOneItem = Pick<InboxItem, "id" | "from" | "stateMark"> & { atMs: number };
-
-/**
- * "2 need your answer · 1 waiting on Mai": the waiting list's asks by where they stand. The agent is named when one
- * agent has them all, else "waiting on agents".
- */
-export function pickOneSummary(items: readonly PickOneItem[]): string {
-  const answer = items.filter((i) => i.stateMark === "ask").length;
-  const working = items.filter((i) => i.stateMark === "working");
-  const replies = items.filter((i) => i.stateMark === "new").length;
-  const parts: string[] = [];
-  if (answer) parts.push(`${answer} need${answer === 1 ? "s" : ""} your answer`);
-  if (replies) parts.push(`${replies} new repl${replies === 1 ? "y" : "ies"}`);
-  if (working.length) {
-    const names = new Set(working.map((i) => i.from));
-    parts.push(`${working.length} waiting on ${names.size === 1 ? [...names][0] : "agents"}`);
-  }
-  return parts.join(" · ");
-}
-
-/** The oldest ask that waits on his answer, else the oldest ask: what Open the oldest opens. */
-export function oldestAsk(items: readonly PickOneItem[]): PickOneItem | null {
-  const byAge = (list: readonly PickOneItem[]) => list.reduce<PickOneItem | null>((a, b) => (!a || b.atMs < a.atMs ? b : a), null);
-  return byAge(items.filter((i) => i.stateMark === "ask")) ?? byAge(items);
 }
 
 /**

@@ -20,7 +20,7 @@ vi.mock("@/gateway/execApprovals", async (importOriginal) => ({
 }));
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/monitors/hooks")>()),
-  useAgentsMonitor: () => ({ data: { agents: [] }, loading: false, error: null }),
+  useAgentsMonitor: () => ({ data: { agents: [{ id: "main", name: "Mai" }] }, loading: false, error: null }),
 }));
 vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/jobsApi")>()),
@@ -66,7 +66,7 @@ vi.mock("@/components/inbox-unified/InboxEntryView", () => ({
 import OperatorInbox from "@/components/OperatorInbox";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
 import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
-import { oldestAsk, pickOneSummary } from "@/components/inbox-unified/InboxParts";
+import { oldestAsk, pickOneSummary } from "@/components/inbox-unified/inbox-items";
 import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 import InboxRoute from "@/pages/Inbox";
 import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
