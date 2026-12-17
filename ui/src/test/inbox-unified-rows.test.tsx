@@ -275,3 +275,19 @@ describe("Action prompts run through the action runner", () => {
     expect(location()).toBe(before);
   });
 });
+
+describe("The Inbox panel's place", () => {
+  it("covers the whole viewport, the sidebar included, and is not placed by the sidebar's width", () => {
+    renderInboxApp();
+    openPanel();
+    const dim = document.querySelector("[data-inbox-panel-dim]") as HTMLElement;
+    const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
+    expect(dim).toHaveClass("fixed", "inset-0");
+    expect(dim.style.left).toBe("");
+    expect(panel).toHaveClass("fixed", "left-1/2", "top-1/2");
+    expect(panel.style.left).toBe("");
+    // Above the page's own layers (a chat's tabs sit at z-40 at most): the modal layer is z-50.
+    expect(panel.closest("[data-player-one-modal-layer]")).toHaveClass("z-50");
+  });
+});
+
