@@ -504,8 +504,12 @@ describe("onboard (non-interactive): provider auth", () => {
     });
   });
 
-  it.skipIf(CLAUDE_SIGN_IN_PRESENT)("refuses the token choice when no plugin offers it, storing nothing", async () => {
+  it("refuses the token choice when no enabled plugin offers it, storing nothing", async () => {
     await withOnboardEnv("player-one-onboard-token-absent-", async ({ configPath, runtime }) => {
+      // Where the add-on is installed, deny it, so this runs on both trees.
+      if (CLAUDE_SIGN_IN_PRESENT) {
+        await fs.writeFile(configPath, JSON.stringify({ plugins: { deny: ["anthropic-subscription"] } }));
+      }
       await expect(
         runNonInteractiveSetupWithDefaults(runtime, {
           authChoice: "token",
@@ -516,7 +520,7 @@ describe("onboard (non-interactive): provider auth", () => {
       ).rejects.toThrow(
         [
           'Auth choice "token" (Anthropic setup-token) is not available.',
-          "The Claude sign-in add-on, which offers it, is not installed.",
+          "The Claude sign-in add-on, which offers it, is not installed or not enabled.",
           'Use "--auth-choice apiKey" with --anthropic-api-key.',
         ].join("\n"),
       );

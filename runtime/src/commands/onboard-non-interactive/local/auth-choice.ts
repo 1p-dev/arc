@@ -1,6 +1,8 @@
 import type { ApiKeyCredential } from "../../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import type { SecretInput } from "../../../config/types.secrets.js";
+import { normalizePluginsConfig, resolveEffectiveEnableState } from "../../../plugins/config-state.js";
+import { loadPluginManifestRegistry } from "../../../plugins/manifest-registry.js";
 import { resolveManifestProviderAuthChoice } from "../../../plugins/provider-auth-choices.js";
 import { applyAuthProfileConfig } from "../../../plugins/provider-auth-helpers.js";
 import { setCloudflareAiGatewayConfig, setCustomEndpointApiKey } from "../../../plugins/provider-auth-storage.js";
@@ -24,8 +26,26 @@ type ResolvedNonInteractiveApiKey = NonNullable<Awaited<ReturnType<typeof resolv
 
 /** The Anthropic API-key choice, which every tree has (the bundled `anthropic` plugin). */
 const ANTHROPIC_API_KEY_HINT = 'Use "--auth-choice apiKey" with --anthropic-api-key.';
-/** Said when no plugin offers the `token` choice (Anthropic setup-token): the Claude sign-in add-on is not installed. */
-const TOKEN_CHOICE_MISSING = "The Claude sign-in add-on, which offers it, is not installed.";
+/** Said when no plugin offers the `token` choice (Anthropic setup-token). */
+const TOKEN_CHOICE_MISSING = "The Claude sign-in add-on, which offers it, is not installed or not enabled.";
+
+/** Whether an installed plugin that `config` enables offers the `token` choice (the Claude sign-in add-on does). */
+function isTokenChoiceOffered(config: PlayerOneConfig): boolean {
+  const choice = resolveManifestProviderAuthChoice("token", { config });
+  const plugin = choice
+    ? loadPluginManifestRegistry({ config }).plugins.find((record) => record.id === choice.pluginId)
+    : undefined;
+  return (
+    plugin !== undefined &&
+    resolveEffectiveEnableState({
+      id: plugin.id,
+      origin: plugin.origin,
+      config: normalizePluginsConfig(config.plugins),
+      rootConfig: config,
+      enabledByDefault: plugin.enabledByDefault,
+    }).enabled
+  );
+}
 
 export async function applyNonInteractiveAuthChoice(params: {
   nextConfig: PlayerOneConfig;
@@ -115,8 +135,8 @@ export async function applyNonInteractiveAuthChoice(params: {
     return true;
   };
 
-  // The `token` choice comes from the Claude sign-in add-on: point at it only when a plugin offers it.
-  const tokenChoiceOffered = () => resolveManifestProviderAuthChoice("token", { config: nextConfig }) !== undefined;
+  // The `token` choice comes from the Claude sign-in add-on: point at it only when an enabled plugin offers it.
+  const tokenChoiceOffered = () => isTokenChoiceOffered(nextConfig);
   if (authChoice === "claude-cli" || authChoice === "codex-cli") {
     runtime.error(
       [
