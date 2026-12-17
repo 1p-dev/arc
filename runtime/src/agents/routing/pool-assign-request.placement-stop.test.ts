@@ -70,6 +70,7 @@ describe("set_placement_stop through the card", () => {
     stopPercentLeft: number | null,
     turn: typeof AGENT_TURN | typeof OPERATOR_TURN = AGENT_TURN,
   ): Promise<PermissionRequestChange> {
+    const before = liveStop();
     const askAccess = askAccessSpy();
     const result = await runRoutingPoolAction(
       "set_placement_stop",
@@ -83,7 +84,8 @@ describe("set_placement_stop through the card", () => {
     );
     expect(result).toMatchObject({ status: "pending", requiresConfirmation: true, stopPercentLeft });
     expect(askAccess).toHaveBeenCalledTimes(1);
-    expect(liveStop()).toBeUndefined();
+    // Asking writes nothing, whatever the stop was before.
+    expect(liveStop()).toBe(before);
     const asked = askAccess.mock.calls[0]?.[0];
     const normalized = normalizePermissionRequestChange(asked?.change);
     if (!normalized.ok) {
