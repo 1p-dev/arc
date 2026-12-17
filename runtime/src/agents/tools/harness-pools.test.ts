@@ -82,12 +82,12 @@ describe("the harness_pools tool", () => {
           }
         : {},
     );
-    const result = (await run({ action: "list", harness: "claude" })) as { list: Array<Record<string, unknown>> };
-
-    expect(result.list.map((row) => [row.profileId, row.joined])).toEqual([
-      ["anthropic:stored", "added"],
-      ["anthropic:joined", "by itself (its family's plan account)"],
-    ]);
+    expect(await run({ action: "list", harness: "claude" })).toMatchObject({
+      list: [
+        { profileId: "anthropic:stored", joined: "added" },
+        { profileId: "anthropic:joined", joined: "by itself (its family's plan account)" },
+      ],
+    });
   });
 
   it("adds an account that cannot bill at once, through the page's own method", async () => {

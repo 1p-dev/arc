@@ -76,7 +76,7 @@ function store(): AuthProfileStore {
   } as unknown as AuthProfileStore;
 }
 
-function listed(): string[] | undefined {
+function listed(): readonly string[] | undefined {
   return openHarnessPool({
     apiKeyId: CALLER.keyId,
     provider: "anthropic",
