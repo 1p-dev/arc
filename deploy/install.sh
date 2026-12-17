@@ -113,6 +113,7 @@ MSG_FOLD_EMBEDDING_CHOICE_INVALID='Please enter 1, 2 or 3.'
 # shellcheck disable=SC2016
 MSG_FOLD_EMBEDDING_SKIPPED='Fold memory search is off until you add an embedding provider (OLLAMA_URL or GOOGLE_API_KEY) to .env and run `docker compose up -d`. Arc'"'"'s built-in search still works.'
 MSG_FOLD_OLLAMA_CHECK_FMT='Checking that Ollama answers at %s ...'
+# shellcheck disable=SC2016  # backticks are literal text
 MSG_FOLD_OLLAMA_UNREACHABLE_FMT='Warning: Ollama did not answer at %s. Fold memory search will not work until it does (start Ollama and run `ollama pull nomic-embed-text`). The install carries on.'
 MSG_FOLD_OLLAMA_URL_INVALID_FMT='Invalid Ollama URL "%s": use http://host:port or https://host:port.'
 MSG_FOLD_EMBEDDING_BOTH='Choose one Fold embedding provider: pass --fold-ollama-url or --fold-embedding-key-file, not both.'
