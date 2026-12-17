@@ -181,6 +181,20 @@ describe("the page: settling an entry opens the next that waits for him", () => 
   });
 });
 
+describe("what counts as waiting for him", () => {
+  it("a reply he hasn't read is next; one he answered that the agent is on is not", async () => {
+    // As the list sends one with the agent's reply in and unread.
+    const REPLIED = ask("replied", "Agent replied", 5, { replyTurnAt: created(30), agentRepliedAt: created(20), conversationState: "replied" });
+    setInboxEntries([FIRST, WORKING, REPLIED]);
+    render(<App path="/inbox" />);
+    press(row("first")!);
+    await waitFor(() => expect(entry()?.dataset.entryId).toBe("first"));
+    act(() => setInboxEntries([WORKING, REPLIED]));
+    settle();
+    await waitFor(() => expect(entry()?.dataset.entryId).toBe("replied"));
+  });
+});
+
 describe("the panel: the same, inside the panel", () => {
   it("opens the next entry in the panel, and the list after the last", async () => {
     render(<App path="/somewhere" />);

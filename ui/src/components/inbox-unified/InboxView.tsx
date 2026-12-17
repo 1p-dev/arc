@@ -39,6 +39,8 @@ type Detail =
   | { kind: "vault"; requestId: string; title: string };
 
 const HOLD_AFTER_MS = 400;
+/** The entry states that wait for him: what settling one moves on to. */
+const WAITS_FOR_HIM: ReadonlySet<string> = new Set(["waiting", "replied", "updated"]);
 
 function typingOnPage(): boolean {
   const el = typeof document !== "undefined" ? document.activeElement : null;
@@ -196,8 +198,9 @@ export function InboxView({
   }, [entryId]);
 
   // --- Settling an entry opens the next one that waits for him (Frank, 17 Dec 2026) ---
-  // The next in the list's order after the settled one, then from the top; only an entry that opens as an entry (not an
-  // action prompt, which would run, nor a Vault request). After the last, back to the list. Nothing opens on arrival.
+  // The next in the list's order after the settled one, then from the top, that waits for him; only an entry that opens
+  // as an entry (not an action prompt, which would run, nor a Vault request). After the last, back to the list. Nothing
+  // opens on arrival.
   // The list's order as it stood while the open entry was in it: the list re-reads as the entry settles, and the
   // settled row may be gone by the time the next is picked.
   const orderWithOpen = useRef<readonly InboxListItem[]>([]);
@@ -215,7 +218,9 @@ export function InboxView({
       const next = ids
         .map((id) => current.get(id))
         .find((item): item is InboxListItem => {
-          if (!item || item.source.type !== "entry" || isSettled(item) || item.stateMark !== "ask") return false;
+          // Waiting for him: his answer, a reply he hasn't read, or an edit; not one he has answered that the agent is on.
+          if (!item || item.source.type !== "entry" || isSettled(item)) return false;
+          if (!WAITS_FOR_HIM.has(item.source.row.state)) return false;
           const raw = item.source.row.raw as OperatorRequest | null | undefined;
           return !entryAction(raw) && !vaultRequestIdOf(raw);
         });
