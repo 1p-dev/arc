@@ -76,7 +76,8 @@ type Context = Record<string, string | boolean>;
 
 /**
  * Evaluates the small subset of GitHub expression syntax these conditions use:
- * context lookups, string literals, ==, !=, !, &&, || and cancelled(). An
+ * context lookups, string literals, ==, !=, !, &&, ||, cancelled(), format()
+ * and fromJSON(). An
  * unset context value reads as '' (as an unset repository variable does).
  */
 function evaluate(expression: string, context: Context): unknown {
@@ -91,11 +92,15 @@ function evaluate(expression: string, context: Context): unknown {
       if (token === "cancelled()") return "false";
       if (token === "==") return "===";
       if (token === "!=") return "!==";
+      if (token === ",") return ",";
+      if (token === "format" || token === "fromJSON") return `__${token}`;
       if (/^(needs|github|vars)\./.test(token)) return JSON.stringify(context[token] ?? "");
       throw new Error(`unsupported token ${token} in ${bare}`);
     },
   );
-  return new Function(`return (${js});`)();
+  const format = (template: string, ...args: unknown[]) =>
+    template.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)]));
+  return new Function("__format", "__fromJSON", `return (${js});`)(format, JSON.parse);
 }
 
 const truthy = (value: unknown) => Boolean(value);
@@ -129,23 +134,28 @@ describe("unset, every condition is today's", () => {
     }
   });
 
-  it.each(IMAGE_WORKFLOWS)("$file: amd64 runs on ubuntu-24.04 unless a private tag push names a runner", ({ file }) => {
-    const runsOn = jobField(file, "build-amd64", "runs-on");
-    for (const isPrivate of PRIVATE) {
-      for (const event of EVENTS) {
-        for (const runner of ["", "example-runner"]) {
-          const got = evaluate(runsOn, {
-            "github.event.repository.private": isPrivate,
-            "github.event_name": event,
-            "vars.PRIVATE_REPO_TAG_AMD64_RUNNER": runner,
-          });
-          const want = isPrivate && event === "push" && runner ? runner : "ubuntu-24.04";
-          expect(got, `${isPrivate} ${event} ${runner}`).toBe(want);
+  it.each(IMAGE_WORKFLOWS)(
+    "$file: amd64 runs on ubuntu-24.04 unless a private tag push names a self-hosted label",
+    ({ file }) => {
+      const runsOn = jobField(file, "build-amd64", "runs-on");
+      for (const isPrivate of PRIVATE) {
+        for (const event of EVENTS) {
+          for (const runner of ["", "example-runner"]) {
+            const got = evaluate(runsOn, {
+              "github.event.repository.private": isPrivate,
+              "github.event_name": event,
+              "vars.PRIVATE_REPO_TAG_AMD64_RUNNER": runner,
+            });
+            // A self-hosted runner serves a job only when it holds every label, so a
+            // set variable renders the label pair, never the bare label.
+            const want = isPrivate && event === "push" && runner ? ["self-hosted", runner] : "ubuntu-24.04";
+            expect(got, `${isPrivate} ${event} ${runner}`).toEqual(want);
+          }
         }
       }
-    }
-    expect(jobField(file, "build-arm64", "runs-on")).toBe("ubuntu-24.04-arm");
-  });
+      expect(jobField(file, "build-arm64", "runs-on")).toBe("ubuntu-24.04-arm");
+    },
+  );
 
   it.each(IMAGE_WORKFLOWS)("$file: with arm64 on, the arm64 leg and the manifest wait as before", ({ file, reuse }) => {
     const armIf = jobField(file, "build-arm64", "if");

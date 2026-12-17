@@ -195,7 +195,7 @@ jobs:
     name: build search-indexer (linux/amd64)
     needs: [release_on_main, check-reuse]
     if: needs.check-reuse.outputs.source == ''
-    runs-on: ${{ github.event.repository.private && github.event_name == 'push' && vars.PRIVATE_REPO_TAG_AMD64_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && github.event_name == 'push' && vars.PRIVATE_REPO_TAG_AMD64_RUNNER && fromJSON(format('["self-hosted","{0}"]', vars.PRIVATE_REPO_TAG_AMD64_RUNNER)) || 'ubuntu-24.04' }}
     environment: release
     permissions:
       contents: read
