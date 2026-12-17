@@ -40,9 +40,14 @@ function Chat({ children, messages }: { children: ReactNode; messages: ThreadMes
   );
 }
 
-function open(messages: ThreadMessageLike[]) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+/** The Inbox entry's use: its card as the empty content and as what leads rows. */
+const ENTRY = {
+  emptyNotice: <div data-testid="lead">The card</div>,
+  leading: <div data-testid="lead">The card</div>,
+};
+
+function tree(messages: ThreadMessageLike[], props: { emptyNotice?: ReactNode; leading?: ReactNode }, queryClient: QueryClient) {
+  return (
     <QueryClientProvider client={queryClient}>
       <VoiceSettingsProvider>
         <TooltipProvider>
@@ -51,12 +56,7 @@ function open(messages: ThreadMessageLike[]) {
               <SessionProvider>
                 <ChatModelProvider agentId="main">
                   <Chat messages={messages}>
-                    <Thread
-                      placeholder="Ask about this..."
-                      centerOnEmpty
-                      emptyNotice={<div data-testid="lead">The card</div>}
-                      leading={<div data-testid="lead">The card</div>}
-                    />
+                    <Thread placeholder="Ask about this..." centerOnEmpty {...props} />
                   </Chat>
                 </ChatModelProvider>
               </SessionProvider>
@@ -64,8 +64,21 @@ function open(messages: ThreadMessageLike[]) {
           </MemoryRouter>
         </TooltipProvider>
       </VoiceSettingsProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function open(messages: ThreadMessageLike[], props: { emptyNotice?: ReactNode; leading?: ReactNode } = ENTRY) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(tree(messages, props, queryClient));
+  return { ...view, update: (next: ThreadMessageLike[]) => view.rerender(tree(next, props, queryClient)) };
+}
+
+/** The transcript's rows area: hidden while the thread is centred. */
+function transcript(container: HTMLElement): Element {
+  const content = container.querySelector("[data-thread-spacer]")?.previousElementSibling;
+  if (!content) throw new Error("no transcript content");
+  return content;
 }
 
 beforeEach(() => {
@@ -104,5 +117,19 @@ describe("a thread that centres when empty", () => {
     const leads = screen.getAllByTestId("lead");
     expect(leads).toHaveLength(1);
     expect(leads[0].closest(".hidden")).toBeNull();
+  });
+});
+
+describe("a new chat (centred when empty, nothing leading its rows)", () => {
+  it("stays centred while empty and leaves the centre on its first send", () => {
+    const view = open([], {});
+    // Centred: the home notices' slot is drawn and the rows area is hidden.
+    expect(view.container.querySelector("[data-home-notices-slot]")).not.toBeNull();
+    expect(transcript(view.container).className).toContain("hidden");
+
+    view.update([REPLY]);
+    expect(view.container.querySelector("[data-home-notices-slot]")).toBeNull();
+    expect(transcript(view.container).className).not.toContain("hidden");
+    expect(view.container.querySelector('[data-message-id="u1"]')).not.toBeNull();
   });
 });
