@@ -145,6 +145,17 @@
           "includeTotal": true,
           "kinds": ["chat", "api"],
           "excludeSessionKeyContains": [":subagent:", ":flowdown:", ":cron:"]
+        },
+        {
+          "isArchived": false,
+          "limit": 30,
+          "offset": 0,
+          "orderBy": "lastTextAt",
+          "order": "desc",
+          "includeTotal": true,
+          "kinds": ["chat", "api", "helper"],
+          "helpers": "include",
+          "excludeSessionKeyContains": [":flowdown:", ":cron:"]
         }
       ],
       "reads": [
@@ -159,6 +170,7 @@
         "sessions[].isPinned?",
         "sessions[].isArchived?",
         "sessions[].projectId?",
+        "sessions[].leadKey?",
         "total?"
       ],
       "live": {
@@ -178,6 +190,18 @@
         }
       ],
       "reads": ["session?"],
+      "live": {
+        "sessionKey": "$chat"
+      }
+    },
+    {
+      "method": "session_index.context_usage",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat"
+        }
+      ],
+      "reads": ["contextWindow?", "effective?", "pct?", "bucket?", "compactionTriggerTokens?", "suppression?"],
       "live": {
         "sessionKey": "$chat"
       }
@@ -535,15 +559,41 @@
       ],
       "reads": [
         "state?",
+        "state.rev?",
+        "state.activeTabId?",
+        "state.tabs[].id?",
         "state.tabs[].kind?",
         "state.tabs[].title?",
+        "state.tabs[].source?",
         "state.tabs[].source.workspaceId?",
         "state.tabs[].source.path?",
+        "state.tabs[].view?",
+        "state.tabs[].openedBy?",
         "state.tabs[].openedAt?"
       ],
       "live": {
         "sessionKey": "$chat"
       }
+    },
+    {
+      "method": "panels.focus",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "tabId": "t1"
+        }
+      ],
+      "reads": ["ok", "state?", "code?", "message?"]
+    },
+    {
+      "method": "panels.close",
+      "sends": [
+        {
+          "sessionKey": "agent:main:aa:chat",
+          "tabId": "t1"
+        }
+      ],
+      "reads": ["ok", "state?", "code?", "message?"]
     },
     {
       "method": "search.query",
@@ -719,6 +769,39 @@
       "live": {}
     },
     {
+      "method": "usage.status",
+      "sends": [
+        {},
+        {
+          "force": true
+        }
+      ],
+      "reads": [
+        "updatedAt?",
+        "providers[].provider",
+        "providers[].displayName?",
+        "providers[].profileId?",
+        "providers[].accountLabel?",
+        "providers[].plan?",
+        "providers[].windows[].label",
+        "providers[].windows[].usedPercent?",
+        "providers[].windows[].resetAt?",
+        "providers[].windows[].accountWide?",
+        "providers[].windows[].blocked?",
+        "providers[].windows[].retryAt?",
+        "providers[].balance?",
+        "providers[].error?",
+        "providers[].issue?",
+        "providers[].refreshIssue?",
+        "providers[].stale?",
+        "providers[].observedAt?",
+        "providers[].lastSuccessAt?",
+        "providers[].extraUsage?",
+        "providers[].signIn?"
+      ],
+      "live": {}
+    },
+    {
       "method": "models.get",
       "sends": [
         {
@@ -787,6 +870,10 @@
     {
       "event": "ui.cards.changed",
       "reads": ["sessionKey?"]
+    },
+    {
+      "event": "panels.changed",
+      "reads": ["sessionKey", "rev?"]
     },
     {
       "event": "exec.approval.requested",
