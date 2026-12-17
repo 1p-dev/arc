@@ -1075,6 +1075,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
       return;
     }
     await ensureJobWorkspace(job);
+    const coordinatorAgentId = job.team.coordinator.agentId;
 
     // Lock: dedup check + create/reuse is a read-modify-write cycle
     let started: { run: Run; sessionKey: string };
@@ -1098,7 +1099,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
         let run: Run;
         if (recent) {
           run = recent;
-          const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+          const sk = makeCoordinationSessionKey(coordinatorAgentId, jobId, run.id);
           fileCoordinatorSessionInJobProject(jobId, sk);
           const needsUpdate = run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
           if (needsUpdate) {
@@ -1120,7 +1121,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
             order: runs.length,
             coordinatorSessionKey: undefined,
           };
-          const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+          const sk = makeCoordinationSessionKey(coordinatorAgentId, jobId, run.id);
           // Before the run is recorded: a project that cannot be read leaves no run behind.
           fileCoordinatorSessionInJobProject(jobId, sk);
           run.coordinatorSessionKey = sk;

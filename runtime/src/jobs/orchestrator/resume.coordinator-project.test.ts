@@ -97,7 +97,7 @@ describe("resume with no coordinator yet", () => {
     });
     expect(await resumeJob(seed("job-local", pools.pooledProjectId), subagentRun, log)).toBe(true);
     expect(subagentRun).toHaveBeenCalledTimes(1);
-    const key = subagentRun.mock.calls[0]![0].sessionKey;
+    const key = subagentRun.mock.calls[0][0].sessionKey;
     expect(pools.accountsFor(key, "coord")).toContain(LOCAL_POOL_ACCOUNT);
     expect(pools.accountsFor(key, "coord")).not.toContain(DEFAULT_POOL_ACCOUNT);
   });

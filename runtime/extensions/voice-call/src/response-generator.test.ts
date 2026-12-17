@@ -9,8 +9,10 @@ import { VoiceCallConfigSchema } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
 import { generateVoiceResponse } from "./response-generator.js";
 
+type RunEmbeddedPiAgentParams = Parameters<CoreAgentDeps["runEmbeddedPiAgent"]>[0];
+
 function createAgentRuntime(payloads: Array<Record<string, unknown>>) {
-  const runEmbeddedPiAgent = vi.fn(async () => ({
+  const runEmbeddedPiAgent = vi.fn(async (_params: RunEmbeddedPiAgentParams) => ({
     payloads,
     meta: { durationMs: 12, aborted: false },
   }));
@@ -42,14 +44,13 @@ function createAgentRuntime(payloads: Array<Record<string, unknown>>) {
   return { runtime, runEmbeddedPiAgent };
 }
 
-function requireEmbeddedAgentArgs(runEmbeddedPiAgent: ReturnType<typeof vi.fn>) {
-  const calls = runEmbeddedPiAgent.mock.calls as unknown[][];
-  const firstCall = calls[0];
+function requireEmbeddedAgentArgs(runEmbeddedPiAgent: ReturnType<typeof createAgentRuntime>["runEmbeddedPiAgent"]) {
+  const firstCall = runEmbeddedPiAgent.mock.calls[0];
   if (!firstCall) {
     throw new Error("voice response generator did not invoke the embedded agent");
   }
-  const args = firstCall[0] as { extraSystemPrompt?: string } | undefined;
-  if (!args?.extraSystemPrompt) {
+  const args = firstCall[0];
+  if (!args.extraSystemPrompt) {
     throw new Error("voice response generator did not pass the spoken-output contract prompt");
   }
   return args;
