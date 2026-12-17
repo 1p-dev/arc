@@ -70,8 +70,8 @@ describe("watcher-ignore-health (unified HealthSummary.watcher)", () => {
                 {
                   rule: "memory",
                   kind: "memory-system",
-                  label: "div-arc",
-                  path: "memory-systems/memories/div-arc/memory",
+                  label: "div-example",
+                  path: "memory-systems/memories/div-example/memory",
                 },
               ],
             },
@@ -84,8 +84,8 @@ describe("watcher-ignore-health (unified HealthSummary.watcher)", () => {
         {
           rule: "memory",
           kind: "memory-system",
-          label: "div-arc",
-          path: "memory-systems/memories/div-arc/memory",
+          label: "div-example",
+          path: "memory-systems/memories/div-example/memory",
         },
       ],
     });

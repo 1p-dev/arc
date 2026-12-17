@@ -1,11 +1,10 @@
 import type { IncomingMessage } from "node:http";
 import type { ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
-import { isGeminiModelId, type GeminiMethod } from "./protocol-proxy-google-wire.js";
 
 /**
- * Shared virtual-account (`profile.via`) transport helpers for the three
- * endpoint-routed protocol proxies (`/proxy/anthropic`, `/proxy/responses`, `/proxy/google`).
+ * Shared virtual-account (`profile.via`) transport helpers for the
+ * endpoint-routed protocol proxies (`/proxy/anthropic`, `/proxy/responses`).
  */
 
 export const VIRTUAL_TRANSPORT_ERROR_HEADER = "x-arc-virtual-transport-error";
@@ -105,60 +104,6 @@ export function buildVirtualResponsesUrl(baseUrl: string): string | undefined {
  * `deriveCodexAccountId` hooks and applies `transport.headers` (`Authorization: Bearer ...`).
  */
 export function buildVirtualResponsesHeaders(
-  streaming: boolean,
-  transport: ResolvedVirtualTransport,
-): Record<string, string> {
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-    accept: streaming ? "text/event-stream" : "application/json",
-  };
-  for (const [name, value] of Object.entries(transport.headers)) {
-    headers[name.toLowerCase()] = value;
-  }
-  return headers;
-}
-
-/**
- * Build and same-origin-verify the Gemini upstream URL for a virtual account:
- * `<baseUrl>/models/<prefix>/<wireId>:<method>` (plus `?alt=sse` for streaming).
- */
-export function buildVirtualGoogleUrl(baseUrl: string, wireModelId: string, method: GeminiMethod): string | undefined {
-  const trimmed = baseUrl.trim().replace(/\/+$/u, "");
-  const slash = wireModelId.indexOf("/");
-  if (slash <= 0) {
-    return undefined;
-  }
-  const prefix = wireModelId.slice(0, slash);
-  const rawModel = wireModelId.slice(slash + 1);
-  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/iu.test(prefix) || !isGeminiModelId(rawModel)) {
-    return undefined;
-  }
-  let base: URL;
-  try {
-    base = new URL(trimmed);
-  } catch {
-    return undefined;
-  }
-  if (
-    (base.protocol !== "https:" && base.protocol !== "http:") ||
-    base.username ||
-    base.password ||
-    base.search ||
-    base.hash
-  ) {
-    return undefined;
-  }
-  const basePath = base.pathname.replace(/\/+$/u, "");
-  const expectedPath = `${basePath}/models/${prefix}/${rawModel}:${method}`;
-  const url = new URL(`${base.origin}${expectedPath}`);
-  if (method === "streamGenerateContent") {
-    url.searchParams.set("alt", "sse");
-  }
-  return url.origin === base.origin && url.pathname === expectedPath ? url.toString() : undefined;
-}
-
-/** Build upstream headers for a virtual Gemini attempt using `transport.headers` (`x-goog-api-key`). */
-export function buildVirtualGoogleHeaders(
   streaming: boolean,
   transport: ResolvedVirtualTransport,
 ): Record<string, string> {

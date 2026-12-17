@@ -73,8 +73,10 @@ describe("watch-ignore shared workspace ignore rules", () => {
       const matcher = compileCustomWatchIgnore(["arc-repos", "vendor-mirror/"]);
       expect(matcher.patterns).toEqual(["arc-repos", "vendor-mirror"]);
       expect(isWorkspaceIgnoredRelativePath("arc-repos", matcher)).toBe(true);
-      expect(isWorkspaceIgnoredRelativePath("websites/arc/arc-repos/arc-arc/README.md", matcher)).toBe(true);
-      expect(isWorkspaceIgnoredRelativePath("websites\\arc\\arc-repos\\ops-arc\\script.sh", matcher)).toBe(true);
+      expect(isWorkspaceIgnoredRelativePath("websites/arc/arc-repos/example-plan-repo/README.md", matcher)).toBe(true);
+      expect(isWorkspaceIgnoredRelativePath("websites\\arc\\arc-repos\\example-ops-arc\\script.sh", matcher)).toBe(
+        true,
+      );
       expect(isWorkspaceIgnoredRelativePath("project/vendor-mirror/lib/a.ts", matcher)).toBe(true);
       expect(isWorkspaceIgnoredRelativePath("websites/arc/arc-repos-notes.md", matcher)).toBe(false);
       expect(isWorkspaceIgnoredRelativePath("websites/arc/rules.md", matcher)).toBe(false);
@@ -83,10 +85,10 @@ describe("watch-ignore shared workspace ignore rules", () => {
     it("matches **/subpath patterns at any depth below root", () => {
       const matcher = compileCustomWatchIgnore(["**/arc/arc-repos"]);
       expect(matcher.patterns).toEqual(["**/arc/arc-repos"]);
-      expect(isWorkspaceIgnoredRelativePath("arc/arc-repos/arc-arc/README.md", matcher)).toBe(true);
-      expect(isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/arc-repos/ops-arc/a.sh", matcher)).toBe(
-        true,
-      );
+      expect(isWorkspaceIgnoredRelativePath("arc/arc-repos/example-plan-repo/README.md", matcher)).toBe(true);
+      expect(
+        isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/arc-repos/example-ops-arc/a.sh", matcher),
+      ).toBe(true);
       expect(isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/rules.md", matcher)).toBe(false);
       expect(isWorkspaceIgnoredRelativePath("other/arc-repos/file.md", matcher)).toBe(false);
     });
@@ -96,7 +98,10 @@ describe("watch-ignore shared workspace ignore rules", () => {
       expect(matcher.patterns).toEqual(["websites-workspace-00000000/arc/arc-repos"]);
       expect(isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/arc-repos", matcher)).toBe(true);
       expect(
-        isWorkspaceIgnoredRelativePath("websites-workspace-00000000/arc/arc-repos/arc-arc/README.md", matcher),
+        isWorkspaceIgnoredRelativePath(
+          "websites-workspace-00000000/arc/arc-repos/example-plan-repo/README.md",
+          matcher,
+        ),
       ).toBe(true);
       expect(isWorkspaceIgnoredRelativePath("other-ws/websites-workspace-00000000/arc/arc-repos/a.md", matcher)).toBe(
         false,

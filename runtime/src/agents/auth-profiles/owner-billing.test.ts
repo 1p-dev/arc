@@ -38,7 +38,7 @@ describe("auth-profiles owner-billing eligibility and persistence", () => {
     expect(supportsOwnerBillingProvider("my-custom-router", { type: "api_key" })).toBe(true);
     expect(supportsOwnerBillingProvider("cliproxy", { type: "api_key" })).toBe(true);
 
-    // P2-5: curated providers (including player-one-provider, which bills through 1p-platform, and openrouter) are excluded.
+    // P2-5: curated providers (including player-one-provider, which bills through the platform repo, and openrouter) are excluded.
     expect(supportsOwnerBillingProvider("player-one-provider", { type: "api_key" })).toBe(false);
     expect(supportsOwnerBillingProvider("openrouter", { type: "api_key" })).toBe(false);
     expect(supportsOwnerBillingProvider("anthropic", { type: "api_key" })).toBe(false);

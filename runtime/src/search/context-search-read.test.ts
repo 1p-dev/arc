@@ -525,7 +525,7 @@ describe("a local Memory Space reads from disk across layouts and root spellings
   it("reads an unindexed or edited note from disk in the canonical memory/ layout without asking Fold", async () => {
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
-    const space = nodePath.join(tmpBase, "div-arc-runtime");
+    const space = nodePath.join(tmpBase, "div-example-runtime");
     const indexedRoot = nodePath.join(space, "memory");
     fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
     fs.writeFileSync(nodePath.join(indexedRoot, "inbox", "fresh.md"), "line one\nupdated after index\n");
@@ -630,7 +630,7 @@ describe("a local Memory Space reads from disk across layouts and root spellings
   it("tells the caller plainly when a local note was moved or deleted after indexing", async () => {
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
-    const indexedRoot = nodePath.join(tmpBase, "div-arc-runtime", "memory");
+    const indexedRoot = nodePath.join(tmpBase, "div-example-runtime", "memory");
     fs.mkdirSync(nodePath.join(indexedRoot, "inbox"), { recursive: true });
     stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot }]]);
 
@@ -871,7 +871,7 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
     const os = await import("node:os");
     const nodePath = await import("node:path");
     tmpDir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-local-t1202-"));
-    spaceDir = nodePath.join(tmpDir, "div-arc-runtime");
+    spaceDir = nodePath.join(tmpDir, "div-example-runtime");
     root = nodePath.join(spaceDir, "memory");
     outsideDir = nodePath.join(tmpDir, "outside");
     fs.mkdirSync(nodePath.join(root, "gateway"), { recursive: true });
@@ -972,8 +972,8 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
     const nodePath = await import("node:path");
     const realHome = nodePath.join(tmpDir, ".1p");
     const aliasHome = nodePath.join(tmpDir, ".openclaw");
-    const realRoot = nodePath.join(realHome, "workspaces", "div-arc-runtime", "memory");
-    const aliasRoot = nodePath.join(aliasHome, "workspaces", "div-arc-runtime", "memory");
+    const realRoot = nodePath.join(realHome, "workspaces", "div-example-runtime", "memory");
+    const aliasRoot = nodePath.join(aliasHome, "workspaces", "div-example-runtime", "memory");
     fs.mkdirSync(nodePath.join(realRoot, "gateway"), { recursive: true });
     fs.symlinkSync(realHome, aliasHome);
     fs.writeFileSync(nodePath.join(realRoot, "gateway", "aliased.md"), "opened through alias\n");

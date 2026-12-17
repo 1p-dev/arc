@@ -150,7 +150,7 @@ describe("every tag-triggered build waits on the release-on-main gate", () => {
     expect(block).toContain("needs: [release_on_main, merge]");
     expect(block).toMatch(/permissions:\n\s+contents: write/);
     expect(block).toContain(
-      "if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref_name, 'v0.0.0-') && !contains(github.ref_name, '-') }}",
+      "if: ${{ !github.event.repository.private && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref_name, 'v0.0.0-') && !contains(github.ref_name, '-') }}",
     );
     expect(block).toContain("ref: ${{ needs.release_on_main.outputs.sha }}");
     expect(block).toContain("persist-credentials: false");
@@ -176,7 +176,9 @@ describe("every tag-triggered build waits on the release-on-main gate", () => {
         `cache-to: \${{ needs.release_on_main.outputs.publish == 'true' && format('type=registry,ref={0}/{1}:buildcache-${arch},mode=max,compression=zstd,ignore-error=true', env.REGISTRY, needs.release_on_main.outputs.image_name) || '' }}`,
       );
     }
-    expect(jobBlock(gateway, "merge")).toContain("if: needs.release_on_main.outputs.publish == 'true'");
+    expect(jobBlock(gateway, "merge")).toContain(
+      "if: ${{ !cancelled() && needs.release_on_main.result == 'success' && needs.release_on_main.outputs.publish == 'true' && needs.build-amd64.result == 'success' && (needs.build-arm64.result == 'success' || (needs.release_on_main.outputs.arm64 == 'false' && needs.build-arm64.result == 'skipped')) }}",
+    );
 
     const ui = readFileSync(join(WORKFLOWS, "ui-build.yml"), "utf8");
     for (const arch of ["amd64", "arm64"] as const) {
@@ -193,7 +195,9 @@ describe("every tag-triggered build waits on the release-on-main gate", () => {
         ),
       );
     }
-    expect(jobBlock(ui, "merge")).toContain("if: needs.release_on_main.outputs.publish == 'true'");
+    expect(jobBlock(ui, "merge")).toContain(
+      "if: ${{ !cancelled() && needs.release_on_main.result == 'success' && needs.release_on_main.outputs.publish == 'true' && needs.build-amd64.result == 'success' && (needs.build-arm64.result == 'success' || (needs.release_on_main.outputs.arm64 == 'false' && needs.build-arm64.result == 'skipped')) }}",
+    );
   });
 });
 

@@ -2,7 +2,7 @@
 
 This page is the reference behind [Use Player One from your own apps](https://docs.1p.dev/guides/llm-endpoint/); the capability it belongs to is [Build with it](https://docs.1p.dev/can-do/build-with-it/).
 
-The installation publishes three HTTP surfaces for external software: one that speaks the OpenAI wire and two that speak the Anthropic Messages wire. A fourth, `/proxy/google`, speaks the Gemini API's own wire and serves Arc's own Gemini CLI sessions alone ([Gemini CLI's surface](#gemini-clis-surface-proxygoogle)). A call reaches a model and nothing else: the runtime resolves the model, forwards the request through the provider's own transport and returns the answer in the wire format the caller expects. Nothing in the request touches an agent, a session, a project or a workspace.
+The installation publishes three HTTP surfaces for external software: one that speaks the OpenAI wire and two that speak the Anthropic Messages wire. A call reaches a model and nothing else: the runtime resolves the model, forwards the request through the provider's own transport and returns the answer in the wire format the caller expects. Nothing in the request touches an agent, a session, a project or a workspace.
 
 Admin > LLM Endpoints (`/admin/endpoints`) carries an early access notice, and this page carries it too: the surface works, but it is still in active development and should not yet be depended on for work that must not fail.
 
@@ -15,7 +15,6 @@ Every surface is mounted under its own prefix, defined once in `runtime/src/gate
 | `OpenAI-compatible` | `https://<host>/proxy/openai/v1` | OpenAI | Every family, translated; Responses calls to an OpenAI account forwarded |
 | `Anthropic-compatible (Claude models)` | `https://<host>/proxy/anthropic` | Anthropic | Anthropic only, forwarded |
 | `Anthropic-compatible (any model)` | `https://<host>/proxy/anthropic-any` | Anthropic | Every family, translated |
-| `Gemini API (Gemini CLI)` | `https://<host>/proxy/google` | Gemini | Google only, forwarded; a Gemini CLI session's key only |
 
 | Route | Path |
 |---|---|
@@ -25,7 +24,7 @@ Every surface is mounted under its own prefix, defined once in `runtime/src/gate
 | Token counting | `POST /proxy/anthropic/v1/messages/count_tokens` |
 | Model listing | `GET /proxy/openai/v1/models`, `GET /proxy/anthropic/v1/models`, `GET /proxy/anthropic-any/v1/models` |
 
-All four take the `completions` key scope, and the Gemini one a Gemini CLI session's key alone. Its routes are under [Gemini CLI's surface](#gemini-clis-surface-proxygoogle).
+All three take the `completions` key scope.
 
 The base URL is the value a client expects in its `baseURL` setting. It carries `/v1` on the OpenAI surface, because those clients append `/chat/completions` themselves, and stops short of it on the Anthropic surfaces, because a client reading `ANTHROPIC_BASE_URL` appends `/v1/messages`. Callers building their own requests use the full paths. Admin > LLM Endpoints shows each base URL, its main route, the number of reachable models and copyable examples, all built from the installation's own HTTP base URL.
 
@@ -422,31 +421,6 @@ The translating surface names models `provider/model`, and Claude Code drives on
 The mapping is worth setting for more than the warning. Without it Claude Code falls back to its unknown-model prompt profile, which puts the agent roster in a `system`-role message inside `messages` rather than in the top-level `system`. The translating surface folds that into the system prompt, but the strict surface forwards the body byte for byte, and the roles the Anthropic wire itself accepts are `user` and `assistant`.
 
 An unmapped id also leaves Claude Code assuming a 200k context window for auto-compaction. `CLAUDE_CODE_MAX_CONTEXT_TOKENS` sets the real one.
-
-## Gemini CLI's surface: `/proxy/google`
-
-This surface speaks the Gemini API's own wire, so that Gemini CLI runs through Arc and holds no Google key: its process holds only its session's endpoint key (Frank, 22 November 2026: every harness talks only to Arc's endpoint, so no key enters its process). It is not for external apps. It takes only a live Gemini CLI session's key, and refuses an ordinary `ek_` key, and a key made for another harness's session, with the same 401 as a bad key, counted towards the lockout and not metered (`callers: "own-harness"` in `runtime/src/gateway/protocol-proxy-endpoints.ts`, checked inside the key check by `protocol-proxy-surface-callers.ts`, from the key's own seat). Admin > LLM Endpoints does not list it.
-
-| Route | Path |
-|---|---|
-| Generate | `POST /proxy/google/v1beta/models/<model>:generateContent` |
-| Stream | `POST /proxy/google/v1beta/models/<model>:streamGenerateContent?alt=sse` |
-| Token counting | `POST /proxy/google/v1beta/models/<model>:countTokens` |
-| Model listing | `GET /proxy/google/v1beta/models` |
-
-The key goes in `x-goog-api-key`, where Gemini's SDK sends `GEMINI_API_KEY`, or as `Authorization: Bearer`; `x-api-key` and a `key=` query parameter are not read. Errors are in the Gemini API's shape: `{"error":{"code":401,"message":"Unauthorized.","status":"UNAUTHENTICATED"}}`.
-
-The path is read strictly (`protocol-proxy-google-path.ts`): one model id of lower-case letters, digits, dots, dashes and underscores, then one of the three methods. Anything else (a slash, `..`, a percent sign, `@`, a URL, `tunedModels/`, another method such as `embedContent`) is a 404 before the body is read. A stream is served as server-sent events only, so `streamGenerateContent` without `alt=sse` is a 400.
-
-Google models only, forwarded untouched (`protocol-proxy-google.ts`): the body goes to the Gemini API as Gemini CLI wrote it, and the reply comes back as Google sent it, with its status and content type; Google's other headers stay behind. The model the path names must be a Google row of the catalogue on the Gemini API's own base (`https://generativelanguage.googleapis.com/v1beta`, the provider's in `known-providers.ts`); a row whose base was moved elsewhere is not served here. A model the surface does not serve is served as the model the session was started on, logged `evt=harness-model-mapped`, as on the other surfaces, since Gemini CLI's own background calls name its release's models and no setting reaches them; with no session model to fall back on it is a 404. `GET /v1beta/models` lists the served rows in the Gemini API's own shape.
-
-The accounts are Gemini CLI's own list (Admin, Harnesses; `gateway/harness-pool/list.ts`), keys only, walked as on the strict Anthropic surface. A Google API key bills per use, so it is in the list only with the operator's yes. With none that can serve, the answer is a 403 that names the list ("No Google account in Gemini CLI's account list (Admin, Harnesses) can serve this request."), logged once per key as `evt=llm-endpoint-gemini-no-account`; at a pool-wide limit it is a 429 with `Retry-After`. A key whose session ended between the key check and the walk is refused, never handed the plain walk over every Google key.
-
-The account's key goes in `x-goog-api-key` to the Gemini API's base and nowhere else, with redirects refused, and none of the caller's headers is sent on. Whatever comes back is relayed a line at a time with the account's key taken out wherever it appears (`[redacted]`, `protocol-proxy-relay-scrub.ts`), so a refusal or a reply that quotes the key never hands it to the caller; an SSE event ends in a blank line, so no event waits on the next. A failure is logged by its error class alone (`evt=gemini-forward-failed`).
-
-A generate or stream call writes a call-log row with Gemini's own counts: cached prompt tokens as cache reads and thinking tokens as output, as Google bills them. A token count writes none. A stream may go quiet for up to four minutes at a time and runs at most an hour; a call that does not stream has ten minutes.
-
-Gemini CLI is pointed at the surface when its session starts (`runtime/src/agents/harnesses/gemini.ts`): `GOOGLE_GEMINI_BASE_URL` (the seat listener's `/proxy/google`, or the public address on a paired computer), the session's key in `GEMINI_API_KEY`, its model in `GEMINI_MODEL`, and a home of its agent's own (`GEMINI_CLI_HOME`, `<state>/gemini/arc-endpoint/<agent>`, so what Gemini CLI keeps there, its `GEMINI.md` memory, extensions, commands and `.gemini/.env`, never reaches another agent). Arc's settings for it are Gemini CLI's system settings file in that home (`GEMINI_CLI_SYSTEM_SETTINGS_PATH`, `arc-settings.json`), the layer a project's own settings cannot override: its own gateway sign-in (`security.auth.selectedType: "gateway"`) and no usage statistics (`privacy.usageStatisticsEnabled: false`), which would otherwise go to Google directly. Gemini CLI 0.70.0 picks that sign-in by itself when `GOOGLE_GEMINI_BASE_URL` is set and nothing is saved, sends the key in `x-goog-api-key`, appends `/v1beta/models/<model>:<method>` to the base, and allows plain http to a loopback address (read from its source, not yet seen through a model call).
 
 ## What a call cannot do
 

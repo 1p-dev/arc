@@ -31,7 +31,7 @@ import { inWriteTransaction } from "../journal/write-entry.js";
 import { JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 
 /**
- * Open waits nothing will wake, at a run's end (arc-arc
+ * Open waits nothing will wake, at a run's end (the plan repo
  * open-work-surfaces plan, S2): turned back to the
  * session once, then told to its manager once if its next run ends with them
  * still open, the marks kept in journal.db so a restart neither repeats nor

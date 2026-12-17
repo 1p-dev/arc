@@ -15,7 +15,7 @@ import {
  * by client credentials, as its own OIDC client (`PLAYER_ONE_OIDC_*`, the
  * client sign in with Player One already uses). The token opens the relay and
  * nothing else, the platform's API included, and lives minutes, so a hosted
- * instance holds no second long-lived secret for push (1p-platform decision
+ * instance holds no second long-lived secret for push (the platform repo decision
  * D-7f83c16205ea).
  *
  * It is kept until a minute before it ends (half its life, for a short one)

@@ -36,7 +36,9 @@ jobs:
   # branch or tag, and requires main ancestry whenever publishing.
   release_on_main:
     name: verify release commit is on main
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    # A tag push on the private repository builds only when its
+    # PRIVATE_REPO_TAG_IMAGE_BUILDS variable is 'true' (see the gate step).
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private || vars.PRIVATE_REPO_TAG_IMAGE_BUILDS == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -46,12 +48,16 @@ jobs:
       version: ${{ steps.gate.outputs.version }}
       stable: ${{ steps.gate.outputs.stable }}
       image_name: ${{ steps.gate.outputs.image_name }}
+      arm64: ${{ steps.gate.outputs.arm64 }}
     steps:
       - name: Resolve commit and enforce main ancestry
         id: gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          REPO_IS_PRIVATE: ${{ github.event.repository.private }}
+          PRIVATE_TAG_IMAGE_NAMESPACE: ${{ vars.PRIVATE_REPO_TAG_IMAGE_NAMESPACE }}
+          PRIVATE_TAG_SKIP_ARM64: ${{ vars.PRIVATE_REPO_TAG_SKIP_ARM64 }}
           SERVER_URL: ${{ github.server_url }}
           INPUT_TAG: ${{ github.event.inputs.tag }}
           INPUT_REF: ${{ github.event.inputs.ref }}
@@ -79,7 +85,24 @@ jobs:
             VERSION="0.0.0"
             STABLE=false
           fi
-          IMAGE_NAME="$(printf '%s/gateway' "$REPO" | tr '[:upper:]' '[:lower:]')"
+          # Until the repository is public, a tag push on the private repository
+          # publishes to the namespace PRIVATE_REPO_TAG_IMAGE_NAMESPACE names (an
+          # unset or malformed value fails closed) and may skip the arm64 legs.
+          # Everywhere else both variables are ignored.
+          IMAGE_NAMESPACE="$REPO"
+          ARM64=true
+          if [[ "${REPO_IS_PRIVATE:-}" == "true" && "$GITHUB_EVENT_NAME" == "push" ]]; then
+            IMAGE_NAMESPACE="$(printf '%s' "${PRIVATE_TAG_IMAGE_NAMESPACE:-}" | tr '[:upper:]' '[:lower:]')"
+            IMAGE_NAMESPACE="${IMAGE_NAMESPACE#ghcr.io/}"
+            if ! [[ "$IMAGE_NAMESPACE" =~ ^[a-z0-9][a-z0-9_.-]*(/[a-z0-9][a-z0-9_.-]*)+$ ]] || [[ "$IMAGE_NAMESPACE" == *..* ]]; then
+              echo "::error::PRIVATE_REPO_TAG_IMAGE_NAMESPACE must be an image namespace such as owner/name: $(printf '%q' "$IMAGE_NAMESPACE")" >&2
+              exit 1
+            fi
+            if [[ "${PRIVATE_TAG_SKIP_ARM64:-}" == "true" ]]; then
+              ARM64=false
+            fi
+          fi
+          IMAGE_NAME="$(printf '%s/gateway' "$IMAGE_NAMESPACE" | tr '[:upper:]' '[:lower:]')"
 
           WORKDIR="$(mktemp -d)"
           trap 'rm -rf "$WORKDIR"' EXIT
@@ -147,6 +170,7 @@ jobs:
             echo "version=${VERSION:-0.0.0}"
             echo "stable=${STABLE}"
             echo "image_name=${IMAGE_NAME}"
+            echo "arm64=${ARM64}"
           } >> "$GITHUB_OUTPUT"
 
   # Verifies the static vault broker module before the multi-arch gateway images build.
@@ -201,7 +225,7 @@ jobs:
   build-amd64:
     name: build gateway (linux/amd64)
     needs: [release_on_main, vault-verify]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.repository.private && github.event_name == 'push' && vars.PRIVATE_REPO_TAG_AMD64_RUNNER && fromJSON(format('["self-hosted","{0}"]', vars.PRIVATE_REPO_TAG_AMD64_RUNNER)) || 'ubuntu-24.04' }}
     environment: release
     permissions:
       contents: read
@@ -255,6 +279,7 @@ jobs:
   build-arm64:
     name: build gateway (linux/arm64)
     needs: [release_on_main, vault-verify]
+    if: needs.release_on_main.outputs.arm64 == 'true'
     runs-on: ubuntu-24.04-arm
     environment: release
     permissions:
@@ -309,7 +334,7 @@ jobs:
   merge:
     name: publish multi-arch gateway manifest
     needs: [release_on_main, build-amd64, build-arm64]
-    if: needs.release_on_main.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.release_on_main.result == 'success' && needs.release_on_main.outputs.publish == 'true' && needs.build-amd64.result == 'success' && (needs.build-arm64.result == 'success' || (needs.release_on_main.outputs.arm64 == 'false' && needs.build-arm64.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -348,6 +373,7 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
           AMD64_DIGEST: ${{ needs.build-amd64.outputs.digest }}
           ARM64_DIGEST: ${{ needs.build-arm64.outputs.digest }}
+          ARM64: ${{ needs.release_on_main.outputs.arm64 }}
         run: |
           set -euo pipefail
           tag_args=()
@@ -360,9 +386,11 @@ jobs:
               fi
             fi
           done <<< "$TAGS"
-          docker buildx imagetools create "${tag_args[@]}" \
-            "${IMAGE}@${AMD64_DIGEST}" \
-            "${IMAGE}@${ARM64_DIGEST}"
+          sources=("${IMAGE}@${AMD64_DIGEST}")
+          if [ "$ARM64" != "false" ]; then
+            sources+=("${IMAGE}@${ARM64_DIGEST}")
+          fi
+          docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
           docker buildx imagetools inspect "$first_tag"
           DIGEST="$(docker buildx imagetools inspect "$first_tag" --format '{{json .Manifest.Digest}}' | tr -d '"')"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
@@ -384,7 +412,7 @@ jobs:
   publish-release-asset:
     name: upload install.sh release asset
     needs: [release_on_main, merge]
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref_name, 'v0.0.0-') && !contains(github.ref_name, '-') }}
+    if: ${{ !github.event.repository.private && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref_name, 'v0.0.0-') && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     environment: release
     permissions:

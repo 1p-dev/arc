@@ -11,6 +11,7 @@ import {
   type JobCompletionTurnResult,
   type SessionInputDeliver,
 } from "../../../jobs/orchestrator/completion-turn.js";
+import { postJobInboxEntrySafely } from "../../../jobs/orchestrator/job-inbox-entry.js";
 import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
@@ -379,6 +380,21 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         }
 
         await saveMessages(jobId, messages);
+      }
+
+      // The inbox gets the dirty close too, one entry per job, beside the mailbox copy.
+      if (dirtyClose) {
+        await postJobInboxEntrySafely({
+          jobId,
+          runId: run.id,
+          title: `Job needs review: ${job.title}`,
+          context: [
+            `Job "${job.title}" has finished, but some runs or tasks failed, so it is not marked complete.`,
+            "Review the failed runs and either retry them or close the job.",
+          ].join("\n\n"),
+          kind: "inform",
+          urgency: "normal",
+        });
       }
 
       return {

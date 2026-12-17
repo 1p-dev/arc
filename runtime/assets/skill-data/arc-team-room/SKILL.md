@@ -13,7 +13,7 @@ Load this only where the arc's repos are hosted and other teams work on them fro
 
 ## Working through the shared repo
 
-- **Usually one team owns each division** ("Dmitry's team runs 1p-platform"). Its arc keeps that division; the others read it. Write only in divisions your team owns.
+- **Usually one team owns each division** ("Dmitry's team runs the platform division"). Its arc keeps that division; the others read it. Write only in divisions your team owns.
 - **To ask a division you don't own for something,** leave one file in its inbox, saying what you need, why, and who is asking. Its owner turns it into an item and answers.
 - **Teams are named the same way everywhere:** a folder for each at the repo's root, and your arc's own team name in its map. A pointer to something another team must see goes in that team's folder.
 - **Pull before you read and push what you write:** that is how the other teams' changes reach you. The lead reads its division's inbox and its team's folder whenever it tidies.

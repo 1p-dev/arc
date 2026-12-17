@@ -129,7 +129,7 @@ describe("the harness block", () => {
   // Arc's endpoint, on its own account list, so the block takes no account: one that names any, its harness's own login
   // above all, is refused and nothing is made.
   describe("an account in the block", () => {
-    it.each(["claude", "codex", "kimi", "opencode", "copilot", "gemini"])(
+    it.each(["claude", "codex", "kimi", "opencode", "copilot"])(
       "is refused for %s, own login or Arc's",
       async (name) => {
         for (const account of ["own", "arc"]) {
@@ -140,7 +140,7 @@ describe("the harness block", () => {
       },
     );
 
-    it.each(["copilot", "gemini"])("is not needed for %s, which is made through Arc", async (name) => {
+    it.each(["copilot"])("is not needed for %s, which is made through Arc", async (name) => {
       expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, routingProfile: null } } });
     });
   });

@@ -2134,6 +2134,47 @@ describe("browser tool upload reads which file input to set", () => {
     );
   });
 
+  it("finds selector inside the frame it names; a ref or inputRef keeps its own frame", async () => {
+    await upload({ selector: "#myfile", frame: "#iframeResult" });
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ element: "#myfile", frame: "#iframeResult" }),
+    );
+
+    await upload({ inputRef: "e9", frame: "#iframeResult" });
+    expect(browserActionsMocks.browserArmFileChooser).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ inputRef: "e9", frame: undefined }),
+    );
+  });
+
+  it("refuses frame with no file input to find in it", async () => {
+    expect(await refused({ frame: "#iframeResult" })).toBe(
+      "upload: frame needs selector, the file input to find inside that frame",
+    );
+  });
+
+  it("refuses frame on the person's own browser, and sends it to a node-hosted one", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE, HEADLESS_NODE]);
+    const send = (node: string) =>
+      createBrowserTool().execute?.("call-1", {
+        action: "upload",
+        node,
+        paths: ["/tmp/player-one/uploads/r140-audio.webm"],
+        selector: "#myfile",
+        frame: "#iframeResult",
+      });
+    const calls = gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][];
+
+    await expect(send("Brave on Windows")).rejects.toThrow(
+      "upload: frame is not supported in your own browser through the Sidekick extension",
+    );
+    expect(calls.some((call) => JSON.stringify(call).includes("/hooks/file-chooser"))).toBe(false);
+
+    await send("Headless Host");
+    expect(calls.some((call) => JSON.stringify(call).includes('"frame":"#iframeResult"'))).toBe(true);
+  });
+
   it("passes the route's armed answer through to the agent", async () => {
     browserActionsMocks.browserArmFileChooser.mockResolvedValueOnce({
       ok: true,

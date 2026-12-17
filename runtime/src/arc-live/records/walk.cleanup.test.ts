@@ -54,7 +54,7 @@ function counting(folder: TreeFolder, ledger: Ledger, fail: string, name = ""): 
 
 describe("a search that fails closes every folder it holds", () => {
   it("closes the checkout it found when a later folder cannot be listed", async () => {
-    makeCheckout(path.join(root, "a", "arc-arc"), { files: {} });
+    makeCheckout(path.join(root, "a", "example-plan-repo"), { files: {} });
     fs.mkdirSync(path.join(root, "b"));
     const ledger: Ledger = { opened: 0, closed: 0 };
     await expect(
@@ -65,11 +65,11 @@ describe("a search that fails closes every folder it holds", () => {
   });
 
   it("closes every folder but the one it answers when it succeeds", async () => {
-    makeCheckout(path.join(root, "a", "arc-arc"), { files: {} });
+    makeCheckout(path.join(root, "a", "example-plan-repo"), { files: {} });
     fs.mkdirSync(path.join(root, "b"));
     const ledger: Ledger = { opened: 0, closed: 0 };
     const found = await withRoot(root, (folder) => findCheckout(counting(folder, ledger, "none"), [ARC_ARC], root));
-    expect(found?.path).toBe(path.join(root, "a", "arc-arc"));
+    expect(found?.path).toBe(path.join(root, "a", "example-plan-repo"));
     expect(ledger.closed).toBe(ledger.opened - 1);
     await found?.folder.close();
   });

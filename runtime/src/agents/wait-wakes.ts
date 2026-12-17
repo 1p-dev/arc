@@ -8,7 +8,7 @@ import type { SessionDeath } from "./session-end-notice.js";
 import type { DeliverSessionInputParams } from "./session-input/types.js";
 
 /**
- * Pure decisions and runtime-only wake text for named journal waits (arc-arc
+ * Pure decisions and runtime-only wake text for named journal waits (the plan repo
  * open-work-surfaces plan, S3).
  *
  * Every wake goes only to the session that wrote the wait, keyed by

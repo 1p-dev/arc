@@ -94,7 +94,7 @@ function seedSession(key: string, lead: string | null, extra: Partial<SessionEnt
 function seedInstance(): void {
   const manager = (arcTeam: string, status: SessionEntry["status"]) => ({ role: "manager", arcTeam, status });
   const worker = (arcTeam: string, status: SessionEntry["status"]) => ({ role: "worker", arcTeam, status });
-  seedSession(MGMT, null, { label: "mgmt", role: "manager", arcTeamsLed: ["div-arc"] });
+  seedSession(MGMT, null, { label: "mgmt", role: "manager", arcTeamsLed: ["div-example"] });
   seedSession(DIV_A, MGMT, { label: "div-a", ...manager("div-a", "running") });
   seedSession(A_W1, DIV_A, { label: "a-w1", ...worker("div-a", "running") });
   seedSession(A_W2, DIV_A, { label: "a-w2", ...worker("div-a", "done") });

@@ -41,7 +41,7 @@ async function handlersWith(sources: RecordsSources) {
 beforeEach(() => {
   listTesting.clearCache();
   workspace = tempDir("arc-records-ws-");
-  checkout = makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"));
+  checkout = makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"));
 });
 
 afterEach(() => {
@@ -331,9 +331,9 @@ describe("arc.records.list: trust's conditions", () => {
   it("(e) refuses a checkout root symlinked outside the workspace", async () => {
     const outside = tempDir("arc-records-outside-");
     try {
-      makeCheckout(path.join(outside, "arc-arc"));
+      makeCheckout(path.join(outside, "example-plan-repo"));
       fs.rmSync(checkout, { recursive: true, force: true });
-      fs.symlinkSync(path.join(outside, "arc-arc"), checkout);
+      fs.symlinkSync(path.join(outside, "example-plan-repo"), checkout);
       const answer = await call(await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } })), RECORDS, {
         sessionKey: KEYS.main,
         kind: "task",
@@ -403,7 +403,7 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
 
   // A-1125-60: one repo's records alone, by `owner/name`; nothing that could step out of either.
   it.each([
-    ["a repo with no owner", "arc-arc"],
+    ["a repo with no owner", "example-plan-repo"],
     ["a repo of dots", "1p-dev/.."],
     ["a path", "example-org/arc-records/decisions"],
     ["a repo that is not text", 7],

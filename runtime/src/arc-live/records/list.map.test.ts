@@ -32,8 +32,10 @@ let workspace = "";
 beforeEach(() => {
   listTesting.clearCache();
   workspace = tempDir("arc-records-map-");
-  makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), { url: scpOrigin("example-org/arc-records.git") });
-  makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
+  makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"), {
+    url: scpOrigin("example-org/arc-records.git"),
+  });
+  makeCheckout(path.join(workspace, "arc", "arc-repos", "example-other-repo"), {
     url: scpOrigin("example-org/company-records.git"),
     files: { [`${COMPANY}/tasks/T-aaaaaaaaaaaa-plan.md`]: "# Plan the year\n\n**Status:** open\n" },
   });
