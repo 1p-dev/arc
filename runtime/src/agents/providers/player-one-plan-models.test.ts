@@ -171,12 +171,12 @@ describe("Player One Trial while a trial plan holds a model", () => {
     expect(row.inheritsFrom).toBeUndefined();
     expect(JSON.stringify(row)).not.toMatch(/haiku|claude-|Claude/u);
     // The trial extension's own build and the registry projection read the same row.
-    expect(buildPlayerOneTrialProvider().models.map((m) => [m.id, m.name])).toEqual([
+    expect(buildPlayerOneTrialProvider().models.map((m: { id: string; name: string }) => [m.id, m.name])).toEqual([
       [PLAYER_ONE_AI_MODEL_ID, "Player One AI"],
     ]);
     expect(curatedModelDefinitionsForProvider(TRIAL)).toHaveLength(1);
     // T-1207 two extensions: Player One Provider's own rows stay offered; the plan row is under player-one-trial.
-    const providerIds = buildPlayerOneProvider().models.map((m) => m.id);
+    const providerIds = buildPlayerOneProvider().models.map((m: { id: string }) => m.id);
     expect(providerIds).toContain("claude-haiku-5-5");
     expect(providerIds).not.toContain(PLAYER_ONE_AI_MODEL_ID);
   });
