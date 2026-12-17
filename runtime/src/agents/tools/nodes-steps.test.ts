@@ -896,34 +896,38 @@ describe("input_steps", () => {
       ]);
     });
 
-    // Confirmed typing keeps the run's first read, so its token is still the control asked about; unverified
-    // typing reads the window again, which replaces that read, and its token is no longer pressed.
-    it.each([
-      ["confirmed", 1, ["s1:2", "s1:3", "s1:4", undefined]],
-      ["unverifiable", 2, ["s1:2", "s2:3"]],
-    ])("after %s typing, a token of the first read is pressed only while it stands", async (effect, reads, sent) => {
-      const { deps, calls, commits } = computer((command, params, served) =>
-        command === "input.type" ? acted("input.type", effect) : rereads(command, params, served),
-      );
+    it("finds a field again when the kept read's token went stale, and never resends that token", async () => {
+      const { deps, calls } = computer((command, params, served) => {
+        // The first write redrew the form: the computer refuses the old token before delivering anything.
+        if (command === "input.type" && params.element === "s1:3") {
+          throw refused("SIDEKICK_STALE_ELEMENT", "that element is from an older snapshot");
+        }
+        return rereads(command, params, served);
+      });
       const result = await runInputSteps(deps, {
         window: "100",
         steps: steps([
-          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada" },
-          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com" },
-          { kind: "click", element: "s1:4" },
-          { kind: "key", keys: "tab" },
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
         ]),
       });
-      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(reads);
-      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual(sent);
-      if (effect === "confirmed") {
-        expect(commits).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ ref: "s1:4" }));
-        expect(result.details.ok).toBe(true);
-      } else {
-        expect(commits).not.toHaveBeenCalled();
-        expect(result.details.ok).toBe(false);
-        expect(result.text).toContain("element s1:4 is in no snapshot this run has read");
-      }
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s1:3",
+        "s2:3",
+      ]);
+    });
+
+    it("refuses an agent's token after a step found by name, before anything is sent", () => {
+      // A step by find reads the window again, which may drop every token of the agent's own snapshot.
+      expect(() =>
+        steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", element: "s1:3", text: "ada@example.com", replace: true },
+        ]),
+      ).toThrow("input_steps steps[1]: a token from your last ui_snapshot is stale once steps[0]'s find reads");
     });
   });
 
