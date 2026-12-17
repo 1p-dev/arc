@@ -9,6 +9,7 @@ import { ARC_LIVE_APP_NAME, useArcTarget } from "@/components/apps/useArcTarget"
 import { inboxHrefForOldLink } from "@/components/dashboard/dashboard-links";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { useProject } from "@/contexts/ProjectContext";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -56,6 +57,8 @@ function AppPageBody({
   allowAllProjects = false,
 }: { name: string; search: string } & AppPageProject) {
   const navigate = useNavigate();
+  // On a phone an app's ask for the Inbox opens its page rather than the panel (`openInThisWindow`).
+  const phone = useIsMobile();
   // One of Arc's own opens in the chat's project, else the selected one; a project's app in its own project.
   const chatProject = useAppProject(appProjectId === undefined ? new URLSearchParams(search).get("chat") : null);
   const project = appProjectId === undefined ? chatProject : appOwnProject(appProjectId);
@@ -83,7 +86,7 @@ function AppPageBody({
               pretend={pretend}
               allowAllProjects={allowAllProjects}
               initialQuery={search}
-              onOpen={(ask) => openInThisWindow(ask, navigate)}
+              onOpen={(ask) => openInThisWindow(ask, navigate, window, undefined, { phone })}
               onState={onState}
               menuInCorner
             />

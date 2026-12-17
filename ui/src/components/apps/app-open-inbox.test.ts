@@ -81,6 +81,19 @@ describe("opening the Inbox an app asked for", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  // Mai, 17 Dec 2026: on a narrow screen Live arc's "Open Inbox" opens the Inbox page, not the panel.
+  it("on a phone, goes to the Inbox page, on the entry or its list, and opens no panel", () => {
+    const panel = renderHook(() => useInboxPanelState());
+    const navigate = vi.fn();
+    act(() => openInThisWindow({ kind: "inbox", ref: "" }, navigate, window, undefined, { phone: true }));
+    act(() => openInThisWindow({ kind: "inbox", ref: "req:1.v2" }, navigate, window, undefined, { phone: true }));
+    expect(navigate.mock.calls).toEqual([["/inbox"], ["/inbox/req%3A1.v2"]]);
+    expect(panel.result.current.open).toBe(false);
+    // Not a phone: the panel, as before.
+    act(() => openInThisWindow({ kind: "inbox", ref: "" }, navigate, window, undefined, { phone: false }));
+    expect([panel.result.current.open, navigate.mock.calls.length]).toEqual([true, 2]);
+  });
+
   it("from an app's own window, hands the ask to the Arc window that opened it, else opens the Inbox page in a new tab", () => {
     const opener = { closed: false, location: { origin: "https://arc.example.com" }, postMessage: vi.fn(), focus: vi.fn() };
     const win = { opener, location: { origin: "https://arc.example.com" }, open: vi.fn() } as unknown as Window;
