@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { InboxThreadPointer } from "./inbox-conversation-contract.js";
-import { extractPointedTurnMessages, isNextTurnBoundary, summarizeRecentThreadForPrompt, type RawTranscriptMessage } from "./inbox-thread.js";
+import {
+  extractPointedTurnMessages,
+  isNextTurnBoundary,
+  summarizeRecentThreadForPrompt,
+  type RawTranscriptMessage,
+} from "./inbox-thread.js";
 
 /**
  * An operator's reply in an Inbox entry, then the turn's own context copy, then the agent's work and answer: the rows
@@ -180,7 +185,9 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
   };
 
   it("keeps the answer after the agent's own mirrored teammate send", () => {
-    expect(isNextTurnBoundary(ownSend, { sessionKey: pointer.sessionKey, clientMessageId: REPLY_ID, turnStart: TURN_START })).toBe(false);
+    expect(
+      isNextTurnBoundary(ownSend, { sessionKey: pointer.sessionKey, clientMessageId: REPLY_ID, turnStart: TURN_START }),
+    ).toBe(false);
     expect(agentTexts([operatorLine, toolCall, ownSend, answer])).toEqual([ANSWER]);
   });
 
@@ -259,7 +266,13 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
 
 describe("the agent's own 'Recent inbox thread' lines", () => {
   it("carry the answer that followed the turn's own rows", () => {
-    const turn = extractPointedTurnMessages({ pointer, transcriptMessages: [operatorLine, turnContext, toolCall, toolResult, answer] });
-    expect(summarizeRecentThreadForPrompt(turn)).toEqual(["Operator: we dont support gemini anymore!", `Agent: ${ANSWER}`]);
+    const turn = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, turnContext, toolCall, toolResult, answer],
+    });
+    expect(summarizeRecentThreadForPrompt(turn)).toEqual([
+      "Operator: we dont support gemini anymore!",
+      `Agent: ${ANSWER}`,
+    ]);
   });
 });

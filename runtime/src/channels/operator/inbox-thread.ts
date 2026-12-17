@@ -109,7 +109,10 @@ function isTurnOwnRow(msg: RawTranscriptMessage, scope: PointedTurnScope): boole
   const provenance = readProvenance(msg);
   // The agent's own teammate send, mirrored into its chat: an `inter_session` row from this very session.
   const teamChat = isPlainObject(msg.teamChat) ? (msg.teamChat as { direction?: unknown }) : undefined;
-  if (provenance?.kind === "inter_session" && (provenance.sourceSessionKey === scope.sessionKey || teamChat?.direction === "outgoing")) {
+  if (
+    provenance?.kind === "inter_session" &&
+    (provenance.sourceSessionKey === scope.sessionKey || teamChat?.direction === "outgoing")
+  ) {
     return true;
   }
   // A system notice (another question answered, a session ended, a reminder), unless it carries an operator's reply.
@@ -134,7 +137,9 @@ function isOperatorMessage(msg: RawTranscriptMessage): boolean {
 }
 
 function turnStartOf(msg: RawTranscriptMessage): string | undefined {
-  return typeof msg.playerOneTurnStart === "string" && msg.playerOneTurnStart.trim() ? msg.playerOneTurnStart.trim() : undefined;
+  return typeof msg.playerOneTurnStart === "string" && msg.playerOneTurnStart.trim()
+    ? msg.playerOneTurnStart.trim()
+    : undefined;
 }
 
 /**
