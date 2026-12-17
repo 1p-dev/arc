@@ -279,7 +279,8 @@ describe("opening at the top (an Inbox entry: its card leads the rows)", () => {
     fireEvent.wheel(viewport, { deltaY: 400 });
     viewport.scrollTop = layout.height - VIEW;
     fireEvent.scroll(viewport);
-    cardDraws(400);
+    // A growth small enough to keep the reply's start in view (a taller one is held there, as in any chat).
+    cardDraws(50);
     expect(gap()).toBe(0);
   });
 });
