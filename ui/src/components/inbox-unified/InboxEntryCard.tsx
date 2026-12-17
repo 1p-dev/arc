@@ -58,11 +58,6 @@ export type InboxEntryCardProps = {
   onDismiss: () => void;
   onMarkUnread: () => void;
   compact?: boolean;
-  /**
-   * What the entry is about, previewed in place (pictures, documents, draft messages), between the body and the
-   * choices. Empty today: its contents and their data are still being designed, so the card only keeps the place.
-   */
-  related?: ReactNode;
 };
 
 type Explaining = { phase: "idle" } | { phase: "asking" } | { phase: "asked" } | { phase: "error"; message: string };
@@ -193,7 +188,6 @@ export function InboxEntryCard({
   onDismiss,
   onMarkUnread,
   compact = false,
-  related,
 }: InboxEntryCardProps) {
   const [showEarlier, setShowEarlier] = useState(false);
   const busy = decide?.busy === true;
@@ -283,12 +277,6 @@ export function InboxEntryCard({
         ) : null}
       </p>
       {card.updated && showEarlier ? <Earlier previous={card.updated.previous} /> : null}
-
-      {related ? (
-        <section data-testid="inbox-entry-related" aria-label="What this is about" className="mt-4">
-          {related}
-        </section>
-      ) : null}
 
       {outcome || decide ? (
         <div className="mt-4 border-t border-border pt-4">
