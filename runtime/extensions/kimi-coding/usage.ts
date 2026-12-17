@@ -8,6 +8,46 @@ import {
   type ProviderUsageSnapshot,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+
+const log = createSubsystemLogger("provider-usage/kimi");
+
+// A UI can poll usage.status every few seconds, so the same failure is logged
+// once per host and error text per window, and the record stays small.
+const FAILURE_LOG_WINDOW_MS = 10 * 60 * 1000;
+const FAILURE_LOG_MAX_ENTRIES = 32;
+const failureLoggedAt = new Map<string, number>();
+
+/**
+ * One warn line per distinct failure: the usage host (never the key, path or
+ * query) and the error, which holds the HTTP status or, for a shape miss, the
+ * reply's top-level key names only.
+ */
+function warnKimiUsageFailure(endpoint: string, error: string, now = Date.now()): void {
+  const host = new URL(endpoint).host;
+  const key = `${host}\n${error}`;
+  const last = failureLoggedAt.get(key);
+  if (last !== undefined && now - last < FAILURE_LOG_WINDOW_MS) {
+    return;
+  }
+  if (failureLoggedAt.size >= FAILURE_LOG_MAX_ENTRIES) {
+    for (const [entry, at] of failureLoggedAt) {
+      if (now - at >= FAILURE_LOG_WINDOW_MS) {
+        failureLoggedAt.delete(entry);
+      }
+    }
+    if (failureLoggedAt.size >= FAILURE_LOG_MAX_ENTRIES) {
+      failureLoggedAt.clear();
+    }
+  }
+  failureLoggedAt.set(key, now);
+  log.warn("kimi usage read failed", { evt: "kimi-usage-failed", host, error: error.slice(0, 400) });
+}
+
+/** For tests: forget which failures were already logged. */
+export function resetKimiUsageFailureLogForTest(): void {
+  failureLoggedAt.clear();
+}
 
 // Kimi Code's two services (China, the default for a connection that names no
 // host, and Overseas), each answering usage for its own accounts only.
@@ -244,19 +284,6 @@ export async function fetchKimiCodeUsage(
   timeoutMs: number,
   fetchFn: typeof fetch,
 ): Promise<ProviderUsageSnapshot> {
-  // The deadline covers reading the reply, not only its headers.
-  return await withTimeout((signal) => readKimiCodeUsage(apiKey, configuredBaseUrl, fetchFn, signal), {
-    timeoutMs,
-    label: "Kimi usage",
-  });
-}
-
-async function readKimiCodeUsage(
-  apiKey: string,
-  configuredBaseUrl: string | undefined,
-  fetchFn: typeof fetch,
-  signal: AbortSignal,
-): Promise<ProviderUsageSnapshot> {
   const endpoint = resolveKimiCodeUsageEndpoint(configuredBaseUrl);
   if (!endpoint) {
     return {
@@ -265,6 +292,31 @@ async function readKimiCodeUsage(
       windows: [],
     };
   }
+  let snapshot: ProviderUsageSnapshot;
+  try {
+    // The deadline covers reading the reply, not only its headers.
+    snapshot = await withTimeout((signal) => readKimiCodeUsage(apiKey, endpoint, fetchFn, signal), {
+      timeoutMs,
+      label: "Kimi usage",
+    });
+  } catch (error) {
+    // Timeouts and network failures still reach the caller as before.
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : "non-error rejection";
+    warnKimiUsageFailure(endpoint, reason);
+    throw error;
+  }
+  if (snapshot.error) {
+    warnKimiUsageFailure(endpoint, snapshot.error);
+  }
+  return snapshot;
+}
+
+async function readKimiCodeUsage(
+  apiKey: string,
+  endpoint: string,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+): Promise<ProviderUsageSnapshot> {
   const res = await fetchFn(endpoint, {
     method: "GET",
     headers: {
