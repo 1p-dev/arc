@@ -1535,6 +1535,28 @@ describe("the row of the arc's pages", () => {
     expect(alone.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent("agent:main:other")}&tab=organization&single=1`]);
   });
 
+  // A place (a side panel tab, a window) that remembered the old Inbox tab or one of its entries opens on Now and
+  // remembers Now from then on: moved to a page, the old address would open the Inbox page instead of Live arc.
+  it("forgets a remembered Inbox tab or entry at once, and keeps a remembered tab that is only hidden for now", async () => {
+    for (const [query, kept] of [
+      ["&tab=inbox", ""],
+      ["&tab=inbox&single=1", "&single=1"],
+      ["&entry=req-1", ""],
+      ["&tab=inbox&entry=req-1", ""],
+    ] as const) {
+      clearArcLiveGlobals();
+      const gw = start(`?chat=${encodeURIComponent(LEAD)}${query}`);
+      await settle();
+      expect([query, selected()?.id]).toEqual([query, "tab-now"]);
+      expect([query, gw.setView.mock.calls]).toEqual([query, [[`chat=${encodeURIComponent(LEAD)}${kept}`]]]);
+    }
+    // A tab this app still has says nothing on opening, so a view held for later (Tasks with no arc) is not lost.
+    clearArcLiveGlobals();
+    const held = start(`?chat=${encodeURIComponent(LEAD)}&tab=tasks`);
+    await settle();
+    expect(held.setView).not.toHaveBeenCalled();
+  });
+
   // Frank, 25 Nov 2026 15:09: switching tabs never moves the screen sideways, nor the other tabs.
   it("keeps each tab's room when it is chosen: its name reserves its own bold width, and the scrollbar's room never changes", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`);

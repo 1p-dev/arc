@@ -509,6 +509,14 @@
       syncContext(context);
       byId("arc-title").textContent = headerTitle();
       if (typeof window.PlayerOne.onContextChange === "function") window.PlayerOne.onContextChange(onContext);
+      // A place that remembers a page this app no longer has (the Inbox tab, or one of its entries, before the Inbox
+      // became its own page) opened on Now: it remembers Now from here on, so it never carries the old page anywhere
+      // (moved to a page, the old address would open the Inbox). A tab only hidden for now (no arc) stays remembered.
+      var openedTab = opened.get("tab");
+      var known = window.ArcLiveTabs.TABS.some(function (tab) {
+        return tab.id === openedTab;
+      });
+      if ((openedTab && !known) || opened.has("entry")) saveView();
       gw.on("arc.changed", onChanged);
       gw.onStatus(onStatus);
       onStatus(gw.status);
