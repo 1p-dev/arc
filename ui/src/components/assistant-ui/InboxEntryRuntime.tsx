@@ -34,7 +34,7 @@ import { indexTelephonyCalls } from "@/lib/telephony-calls";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
 import type { ReplyWork } from "@/lib/inbox/reply-work";
 import { WAITING_ITS_TURN } from "@/lib/queue-wait-words";
-import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/contexts";
+import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/reply-waiting-label";
 import {
   ChatRuntimeContextStack,
   useComposerAttachmentUpload,

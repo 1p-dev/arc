@@ -70,10 +70,6 @@ export const HomeNoticesSlotContext = createContext<HTMLElement | null>(null);
  *  (a tools-loaded continuation) that sit after the reply for a moment. */
 export const CurrentReplyContext = createContext<string | null>(null);
 
-/** What the running reply's progress line says while the reply has not started: an Inbox entry's reply that waits
- *  behind the agent's other work ("Waiting its turn"). Null in a chat, whose line is unchanged. */
-export const ReplyWaitingLabelContext = createContext<string | null>(null);
-
 /** Identity of the latest todo tool call in the loaded transcript. Older todo
  *  calls remain in history but suppress their visual cards. null keeps
  *  standalone message renderers backwards-compatible. */

@@ -45,8 +45,8 @@ import {
   CurrentReplyContext,
   LatestTodoCallContext,
   OutboardAvatarsContext,
-  ReplyWaitingLabelContext,
 } from "./contexts";
+import { ReplyWaitingLabelContext } from "./reply-waiting-label";
 import { CliConsole, UserPromptCardWrapper } from "./activity";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { useStableToggle } from "./disclosure";

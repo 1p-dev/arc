@@ -7,12 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
 import { resetSequencesForTest } from "@/lib/progress-line-motion";
 import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
-import {
-  CurrentReplyContext,
-  LatestTodoCallContext,
-  OutboardAvatarsContext,
-  ReplyWaitingLabelContext,
-} from "@/components/assistant-ui/thread/contexts";
+import { CurrentReplyContext, LatestTodoCallContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
+import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/reply-waiting-label";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 
 const testState = vi.hoisted(() => ({

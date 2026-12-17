@@ -105,6 +105,9 @@ export function useInboxEntryFrom(
   const markedRead = useRef<string | null>(null);
   const replyRuns = useRef(new Set<string>());
   const endedRuns = useRef(new Map<string, number>());
+  // The runs the sign shows, for the event handlers.
+  const runsRef = useRef<ReplyRuns>(currentRuns.runs);
+  runsRef.current = currentRuns.runs;
 
   const updateRuns = useCallback(
     (change: (runs: ReplyRuns) => ReplyRuns) => {
@@ -197,8 +200,10 @@ export function useInboxEntryFrom(
       const runId = chatEndedRunId(event);
       if (runId) {
         noteEnded(runId);
+        // A run the sign shows, taken from the server after a reload, brings its reply as one sent from here does.
+        const shown = runsRef.current.has(runId);
         updateRuns((prior) => markReplyRunEnded(prior, runId, nowRef.current()));
-        if (replyRuns.current.delete(runId)) reread();
+        if (replyRuns.current.delete(runId) || shown) reread();
         return;
       }
       const active = chatActiveRunId(event);
