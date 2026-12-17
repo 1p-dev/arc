@@ -42,6 +42,7 @@ CHECK_DOCKER="${SMOKE_CHECK_DOCKER:-1}"
 
 PASS=0
 FAIL=0
+WARN=0
 
 ok() {
   PASS=$((PASS + 1))
@@ -52,6 +53,17 @@ fail() {
   FAIL=$((FAIL + 1))
   printf '[FAIL] %s\n' "$1" >&2
 }
+
+# A warning names something to fix but does not fail the check.
+warn() {
+  WARN=$((WARN + 1))
+  printf '[WARN] %s\n' "$1" >&2
+}
+
+# shellcheck disable=SC2016
+MSG_FOLD_NO_EMBEDDING='Fold has no embedding provider, so its memory search is off. Add OLLAMA_URL (your own Ollama) or GOOGLE_API_KEY (a free Gemini key) to .env and run `docker compose up -d` (see README, "Fold embedding provider").'
+# shellcheck disable=SC2016
+MSG_FOLD_EMBEDDING_FAILING='Fold'"'"'s embedding provider is not answering, so its memory search is off. Check OLLAMA_URL or GOOGLE_API_KEY in .env, then run `docker compose up -d`.'
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || { echo "FATAL: missing required command: $1" >&2; exit 2; }
@@ -149,6 +161,19 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
     if [[ "${SMOKE_CHECK_FOLD:-auto}" == "1" ]] || grep -qx "fold" <<<"$running_services"; then
       if docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -sf http://127.0.0.1:3030/health >/dev/null 2>&1; then
         ok "Fold container /health returned 200"
+        # Fold's readiness lists an "embeddings" check: degraded with no provider
+        # (memory search off) or with a failing one. A warning, never a failure.
+        ready_body="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready 2>/dev/null || true)"
+        embed_check="$(grep -o '"name":"embeddings","status":"[a-z]*"[^}]*' <<<"$ready_body" | head -n 1 || true)"
+        if [[ "$embed_check" == *'"status":"healthy"'* ]]; then
+          ok "Fold has an embedding provider"
+        elif [[ "$embed_check" == *"No embedding providers configured"* ]]; then
+          warn "$MSG_FOLD_NO_EMBEDDING"
+        elif [[ -n "$embed_check" ]]; then
+          warn "$MSG_FOLD_EMBEDDING_FAILING"
+        else
+          warn "Could not read Fold's embedding status from /health/ready."
+        fi
       else
         fail "Fold container /health check failed"
       fi
@@ -157,7 +182,11 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
 fi
 
 echo
-echo "Summary: $PASS passed, $FAIL failed"
+if (( WARN > 0 )); then
+  echo "Summary: $PASS passed, $FAIL failed, $WARN warning(s)"
+else
+  echo "Summary: $PASS passed, $FAIL failed"
+fi
 if (( FAIL > 0 )); then
   exit 1
 fi
