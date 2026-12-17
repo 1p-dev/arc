@@ -159,8 +159,24 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
 
     # Check optional fold profile when running or requested.
     if [[ "${SMOKE_CHECK_FOLD:-auto}" == "1" ]] || grep -qx "fold" <<<"$running_services"; then
-      if docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -sf http://127.0.0.1:3030/health >/dev/null 2>&1; then
-        ok "Fold container /health returned 200"
+      # `docker compose up` returns as soon as the fold container starts, before
+      # Fold listens, so wait for it like the gateway, with its own SMOKE_TIMEOUT_S.
+      fold_started=$SECONDS
+      fold_deadline=$((SECONDS + TIMEOUT_S))
+      fold_healthy=0
+      while :; do
+        if docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -sf http://127.0.0.1:3030/health >/dev/null 2>&1; then
+          fold_healthy=1
+          break
+        fi
+        if (( SECONDS >= fold_deadline )); then
+          break
+        fi
+        sleep 2
+      done
+      fold_waited=$((SECONDS - fold_started))
+      if (( fold_healthy == 1 )); then
+        ok "Fold container /health returned 200 (after ${fold_waited}s)"
         # Fold's readiness lists an "embeddings" check: degraded with no provider
         # (memory search off) or with a failing one. A warning, never a failure.
         ready_body="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready 2>/dev/null || true)"
@@ -175,7 +191,7 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           warn "Could not read Fold's embedding status from /health/ready."
         fi
       else
-        fail "Fold container /health check failed"
+        fail "Fold container /health check failed after waiting ${fold_waited}s"
       fi
     fi
   fi

@@ -1515,7 +1515,15 @@ cat > "${SMK_BIN}/docker" <<'DOCKERSTUB'
 args="$*"
 case "$args" in
   *" ps --services --status running"*) printf '%s\n' traefik ui gateway search-indexer fold qdrant ;;
-  *"exec -T fold curl -sf http://127.0.0.1:3030/health") exit 0 ;;
+  *"exec -T fold curl -sf http://127.0.0.1:3030/health")
+    # Fold not listening yet: fail the first STUB_FOLD_HEALTH_FAILS calls (counted in a file).
+    if [[ -n "${STUB_FOLD_COUNT_FILE:-}" ]]; then
+      n=$(( $(cat "$STUB_FOLD_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
+      printf '%s\n' "$n" > "$STUB_FOLD_COUNT_FILE"
+      (( n > ${STUB_FOLD_HEALTH_FAILS:-0} )) || exit 1
+    fi
+    exit 0
+    ;;
   *"exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready") printf '%s' "${STUB_FOLD_READY:-}" ;;
 esac
 exit 0
@@ -1546,6 +1554,27 @@ set -e
 assert_eq "$rc" "0" "9i: smoke-check passes with a working provider"
 assert_contains "$out" "[PASS] Fold has an embedding provider" "9i: smoke-check reports a working provider"
 assert_not_contains "$out" "[WARN]" "9i: no warning with a working provider"
+
+# Fold starts listening a few seconds after `docker compose up` returns: the smoke check waits for it.
+rm -f "${WORK_ROOT}/fold-health-count"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_READY="$READY_NONE" STUB_FOLD_COUNT_FILE="${WORK_ROOT}/fold-health-count" \
+  STUB_FOLD_HEALTH_FAILS=2 SMOKE_TIMEOUT_S=20 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9l: smoke-check waits for a Fold that comes up late"
+assert_contains "$out" "[PASS] Fold container /health returned 200 (after " "9l: smoke-check says how long it waited for Fold"
+assert_eq "$(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null)" "3" "9l: smoke-check asked Fold until it answered"
+assert_contains "$out" "[WARN] Fold has no embedding provider" "9l: the embedding warning still follows a late Fold"
+rm -f "${WORK_ROOT}/fold-health-count"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_READY="$READY_NONE" STUB_FOLD_COUNT_FILE="${WORK_ROOT}/fold-health-count" \
+  STUB_FOLD_HEALTH_FAILS=1000 SMOKE_TIMEOUT_S=3 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "9l: smoke-check fails when Fold never answers"
+assert_contains "$out" "[FAIL] Fold container /health check failed after waiting " "9l: Fold timeout says how long it waited"
+assert_eq "$(( $(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null || echo 0) > 1 ))" "1" "9l: smoke-check retried Fold before giving up"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
