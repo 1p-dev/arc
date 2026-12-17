@@ -110,9 +110,17 @@
       "live": {}
     },
     {
+      "method": "cron.list",
+      "schema": "CronListParams",
+      "sends": [{ "includeDisabled": true, "limit": 200 }],
+      "reads": ["jobs[].id", "jobs[].name?"],
+      "live": { "includeDisabled": true, "limit": 5 },
+      "note": "The names of scheduled tasks, read with the directory, to title each task's runs in the lists."
+    },
+    {
       "method": "project.list",
       "sends": [{}],
-      "reads": ["projects[].id", "projects[].name"],
+      "reads": ["projects[].id", "projects[].name", "projects[].parentId?", "pinnedProjectIds?"],
       "live": {}
     },
     {
@@ -134,7 +142,9 @@
           "isArchived": false,
           "limit": 1,
           "micro": true,
-          "includeTotal": true
+          "includeTotal": true,
+          "kinds": ["chat", "api"],
+          "excludeSessionKeyContains": [":subagent:", ":flowdown:", ":cron:"]
         }
       ],
       "reads": [

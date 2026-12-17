@@ -469,7 +469,7 @@ for (const { width, height } of PHONES) {
 }
 
 test("an older reply at 320 (its time with the date): the footer line is narrower and still shows the model and the input", async ({ browser, baseURL }) => {
-  for (const model of [LONG_MODEL, "anthropic/claude-opus-4-6"]) {
+  for (const model of [LONG_MODEL, "anthropic/claude-opus-5-5"]) {
     const { page, close } = await open(browser, baseURL, 320, 568, `thread=short&when=old&model=${model}`);
     try {
       const report = await page.evaluate(measure);
@@ -503,7 +503,7 @@ test.describe("desktop 1280", () => {
           const slots = document.querySelectorAll("[data-progress-slot]");
           return (slots[slots.length - 1].textContent ?? "").replace(/\s+/g, " ");
         });
-        for (const piece of ["8 steps", "opus 4.6", "2.0k in", "227 out", "96% cached", "6 calls"]) expect(lastFooter).toContain(piece);
+        for (const piece of ["8 steps", "opus 5.5", "2.0k in", "227 out", "96% cached", "6 calls"]) expect(lastFooter).toContain(piece);
       } finally {
         await close();
       }

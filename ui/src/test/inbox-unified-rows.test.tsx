@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -91,6 +91,8 @@ vi.mock("@/lib/inbox/useInboxList", async () => ({
 }));
 
 import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { whenLabel } from "@/components/inbox-unified/inbox-items";
 
 function emitWebAlert(payload: unknown) {
   for (const handler of mocks.listeners.get("notification.web.alert") ?? []) handler(payload);
@@ -273,5 +275,110 @@ describe("Action prompts run through the action runner", () => {
     expect(mocks.runAction).not.toHaveBeenCalled();
     expect(panelOpen()).toBe(true);
     expect(location()).toBe(before);
+  });
+});
+
+describe("The Inbox panel's place", () => {
+  it("covers the whole viewport, the sidebar included, and is not placed by the sidebar's width", () => {
+    renderInboxApp();
+    openPanel();
+    const dim = document.querySelector("[data-inbox-panel-dim]") as HTMLElement;
+    const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
+    expect(dim).toHaveClass("fixed", "inset-0");
+    expect(dim.style.left).toBe("");
+    expect(panel).toHaveClass("fixed", "left-1/2", "top-1/2");
+    expect(panel.style.left).toBe("");
+    // Above the page's own layers (a chat's tabs sit at z-40 at most): the modal layer is z-50.
+    expect(panel.closest("[data-player-one-modal-layer]")).toHaveClass("z-50");
+  });
+});
+
+describe("Waiting entries: their age, and leaving when settled elsewhere", () => {
+  const HOUR = 3_600_000;
+
+  it("shows how long ago an entry was asked, never its deadline", () => {
+    setInboxEntries([
+      entry("asked-14h", {
+        question: "Ship the release notes?",
+        createdAt: new Date(Date.now() - 14 * HOUR).toISOString(),
+        updatedAt: new Date(Date.now() - 14 * HOUR).toISOString(),
+        // A deadline still ahead, as most waiting entries have.
+        deadline: new Date(Date.now() + 2 * HOUR).toISOString(),
+      }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:asked-14h") as HTMLElement;
+    expect(within(listed).getByText("14h")).toBeInTheDocument();
+    expect(within(listed).queryByText("0m")).toBeNull();
+  });
+
+  it("drops an entry closed elsewhere from Needs you at once, even with the pointer and focus on the list", () => {
+    setInboxEntries([entry("stays", { question: "Still waiting?" }), entry("closed-elsewhere", { question: "Done already?" })]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:stays") as HTMLElement;
+    const button = listed.querySelector("button") as HTMLButtonElement;
+    // The person is reading the list: the pointer over it and focus inside, so new rows are held.
+    act(() => {
+      fireEvent.pointerOver(button);
+      button.focus();
+    });
+    expect(row("entry:closed-elsewhere")).not.toBeNull();
+
+    // An agent closes one; the list reads again.
+    act(() => setInboxEntries([entry("stays", { question: "Still waiting?" })]));
+    expect(row("entry:closed-elsewhere")).toBeNull();
+    expect(row("entry:stays")).not.toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+});
+
+describe("A row reads on its own", () => {
+  it("puts the title on its own line, the one-liner under it, and who, project, tag and due under that", () => {
+    const due = new Date(Date.now() + 90 * 60_000);
+    // The row's own label (unit-tested across midnight in inbox-items.test.ts), so this reads the same at any hour.
+    const dueLabel = `Due ${whenLabel(due.getTime(), Date.now())}`;
+    setInboxEntries([
+      entry("own-lines", {
+        question: "Ship the release notes?",
+        tagline: "The notes for this week's release are ready for a look",
+        source: { kind: "agent", agentId: "ready" },
+        projectName: "Website",
+        tags: ["release"],
+        deadline: due.toISOString(),
+      }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:own-lines") as HTMLElement;
+
+    expect(listed.querySelector("[data-inbox-title]")?.textContent).toBe("Ship the release notes?");
+    expect(listed.querySelector("[data-inbox-line]")?.textContent).toBe("The notes for this week's release are ready for a look");
+    expect(within(listed).getByText("Ready").parentElement?.textContent).toBe(`Ready · Website · #release · ${dueLabel}`);
+    // The agent's own face, not an initial.
+    expect(listed.querySelector("img")?.getAttribute("src")).toBe(getAgentAvatarUrl({ id: "ready", name: "Ready", identity: null }));
+  });
+
+  it("says in one word that it needs his answer, with a red dot, and never Question", () => {
+    setInboxEntries([entry("asks", { question: "Keep the old build?" })]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:asks") as HTMLElement;
+    const word = within(listed).getByText("Needs your answer");
+    expect(word.getAttribute("data-inbox-state")).toBe("ask");
+    expect(within(listed).queryByText("Question")).toBeNull();
+  });
+
+  it("says when he has replied and the agent is working, and when the agent has replied", () => {
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    setInboxEntries([
+      entry("working", { question: "Move the backup window?", replyTurnAt: at(2) }),
+      entry("answered-back", { question: "Pick the new name?", replyTurnAt: at(30), agentRepliedAt: at(5) }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    expect(within(row("entry:working") as HTMLElement).getByText("You replied · working").getAttribute("data-inbox-state")).toBe("working");
+    expect(within(row("entry:answered-back") as HTMLElement).getByText("New reply").getAttribute("data-inbox-state")).toBe("new");
   });
 });

@@ -340,11 +340,13 @@ export function buildComposerQueueSnapshot(params: {
   liveStates?: ReadonlyMap<string, ComposerQueueLiveState>;
 }): QueueSnapshot {
   const { sessionKey, state, rows, liveStates } = params;
-  const items: ServerComposerQueueItem[] = rows.map((row) => {
+  // A row whose message has entered its own turn is in the thread, so it leaves the list though its turn still runs.
+  const listed = rows.filter((row) => liveStates?.get(row.deliveryId)?.state !== "entered");
+  const items: ServerComposerQueueItem[] = listed.map((row) => {
     const kind: ComposerQueueItemKind = row.itemKind ?? "message";
     const live = liveStates?.get(row.deliveryId);
     let itemState: ComposerQueueItemState;
-    if (live) {
+    if (live && live.state !== "entered") {
       itemState = live.state;
     } else if (row.deliveryIssue && state.paused && state.pauseReason === "error") {
       itemState = "failed";

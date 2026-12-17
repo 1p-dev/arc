@@ -34,7 +34,7 @@ export interface AppResponse<T = unknown> {
 }
 
 /** A place in Arc, `link` (outside https page in a new tab), or `workspace` (`workspace://` file/folder in a tab). */
-export type OpenKind = "chat" | "session" | "agent" | "job" | "link" | "workspace";
+export type OpenKind = "chat" | "session" | "agent" | "job" | "link" | "workspace" | "inbox";
 
 /** Uploaded voice-note attachment returned by host-delegated `captureVoice`. */
 export interface VoiceAttachmentRef {

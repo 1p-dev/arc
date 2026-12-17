@@ -25,6 +25,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     editingQueuedId: null,
     startEditingQueued: vi.fn(),
   }),
+  useChatIsCompacting: () => false,
 }));
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModel: () => ({ revertQueuedModel: vi.fn() }),
@@ -93,6 +94,16 @@ describe("the queue panel's hold label", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(container.querySelector(".lucide-triangle-alert")).toBeNull();
     expect(container.querySelector("[class*='amber']")).toBeNull();
+  });
+
+  it("keeps Delivering… for the moment a message is handed to an idle chat, with no waiting reason", () => {
+    mocks.queuedMessages = [message("handing-row", "start with this", { status: "delivering", state: "delivering" })];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Delivering…")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting its turn")).toBeNull();
+    expect(screen.queryByText("Waiting for this reply")).toBeNull();
+    expect(screen.queryByText("Tidying memory first")).toBeNull();
   });
 
   it("keeps a real delivery issue in amber with its warning icon", () => {

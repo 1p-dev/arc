@@ -2,6 +2,9 @@
 // (`?status=` and `?kind=`, read by RunList), so the status cards and the
 // retired Active page's old links can open it already filtered.
 
+import { parseEntryIdParam } from "@/components/apps/app-frame-protocol";
+import { INBOX_PATH, INBOX_TAB_SEGMENTS, inboxPathFor } from "@/components/inbox-unified/inbox-entry-seam";
+
 /** Live arc's own page. */
 export const LIVE_ARC_PAGE_ROUTE = "/apps/arc/arc-live";
 
@@ -24,12 +27,27 @@ export function dashboardHrefForAutomationsView(view: string | undefined): strin
 }
 
 /** Query keys only Live arc reads; a Dashboard link carrying any of them was meant for Live arc. */
-const LIVE_ARC_KEYS = ["tab", "entry", "chat", "single"] as const;
+const LIVE_ARC_KEYS = ["tab", "chat", "single"] as const;
 
 /**
- * Where a `/dashboard` link meant for Live arc goes now. While `/dashboard` opened Live arc, its Inbox
- * (`?tab=inbox`) and inbox-entry links (`?entry=<id>`, from notifications and phone taps) pointed here; they move
- * to Live arc's own page with the same query. Null for the Dashboard's own links (`?status=`, `?kind=`, none).
+ * Where an old link to Live arc's Inbox goes now: the Inbox page. Live arc's Inbox tab (`?tab=inbox`) and its entries
+ * (`?entry=<id>`, from notifications, phone taps and the old bell), on `/dashboard` or on Live arc's own page, open
+ * `/inbox` or `/inbox/<id>`. An entry id the Inbox would not read as one (bad shape, or a tab's name) opens the list.
+ * Null for every other link.
+ */
+export function inboxHrefForOldLink(search: string): string | null {
+  const params = new URLSearchParams(search);
+  if (params.has("entry")) {
+    const entryId = parseEntryIdParam(search);
+    const reserved = entryId !== null && (Object.values(INBOX_TAB_SEGMENTS) as string[]).includes(entryId.toLowerCase());
+    return entryId && !reserved ? inboxPathFor({ entryId }) : INBOX_PATH;
+  }
+  return params.get("tab") === "inbox" ? INBOX_PATH : null;
+}
+
+/**
+ * Where a `/dashboard` link meant for Live arc goes now: Live arc's own page, with the same query. Its old Inbox links
+ * are read first (`inboxHrefForOldLink`). Null for the Dashboard's own links (`?status=`, `?kind=`, none).
  */
 export function liveArcHrefForDashboardSearch(search: string): string | null {
   const params = new URLSearchParams(search);

@@ -140,8 +140,8 @@ describe("Live arc without an arc and shell project scope", () => {
     expect(document.getElementById("notice")?.textContent).toBe("");
     expect((document.getElementById("choose") as HTMLElement).hidden).toBe(true);
 
-    // Inbox, Now and Activity are visible; Organization, Tasks and Decisions are hidden; there is no Chats tab.
-    expect((document.getElementById("tab-inbox") as HTMLElement).hidden).toBe(false);
+    // Now and Activity are visible; Organization, Tasks and Decisions are hidden; there is no Chats or Inbox tab.
+    expect(document.getElementById("tab-inbox")).toBeNull();
     expect((document.getElementById("tab-now") as HTMLElement).hidden).toBe(false);
     expect((document.getElementById("tab-activity") as HTMLElement).hidden).toBe(false);
     expect(document.getElementById("tab-chats")).toBeNull();
@@ -201,9 +201,9 @@ describe("Live arc without an arc and shell project scope", () => {
     emitContext({ ...BASE_CTX, projectId: "proj-home", projectName: "Home" });
     await flush();
 
-    // Arc tabs hide and active tab falls back to tab 0 (Inbox).
+    // Arc tabs hide and active tab falls back to tab 0 (Now).
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
-    expect(document.getElementById("tab-inbox")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.getElementById("tab-now")?.getAttribute("aria-selected")).toBe("true");
     expect(document.getElementById("arc-title")?.textContent).toBe("Home");
 
     // Switch back to Player One: arc tabs return.
