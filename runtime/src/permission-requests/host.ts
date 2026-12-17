@@ -48,6 +48,7 @@ import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/to
 import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
 import { AGENTS_MAY_ASK_SWITCH_NAME } from "../agents/tools/routing-row-words.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntryWithDefaults } from "../agents/tools/rpc.js";
+import { narrowNoticeOriginForSession, runtimeNoticeOriginForSession } from "../agents/turn-origin.js";
 import { CHAT_ROUTE_SETTING, type PermissionRequestChange } from "../canon/permission-requests.js";
 import { isRoutingKind } from "../canon/routing-kinds.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
@@ -474,8 +475,17 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
         expectReply: false,
         dedupeKey: bellKey(record),
       }),
-    clearBell: async (record) =>
-      await cancelOperatorRequestByDedupeKey({ dedupeKey: bellKey(record), reason: "answered on the card" }),
+    clearBell: async (record, status) =>
+      await cancelOperatorRequestByDedupeKey({
+        dedupeKey: bellKey(record),
+        reason:
+          status === "expired" ? "expired" : status === "denied" ? "declined on the card" : "answered on the card",
+        notifyReplyTarget: false,
+      }),
+    resolveNoticeOrigin: ({ sessionKey, callerOrigin }) =>
+      callerOrigin !== undefined
+        ? narrowNoticeOriginForSession({ sessionKey, origin: callerOrigin })
+        : runtimeNoticeOriginForSession({ sessionKey }),
     ...(deps.store ? { store: deps.store } : {}),
     log: deps.log,
   };

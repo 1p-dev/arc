@@ -3090,6 +3090,8 @@ export async function cancelOperatorRequest(params: {
   from?: OperatorAnswerSender;
   withdrawnBySessionKey?: string;
   notifyReplyTarget?: boolean;
+  /** Explicit outside origin for non-operator RPC callers (e.g. CLI, non-owner app, API key). */
+  cancelOrigin?: MessageOrigin;
 }): Promise<{ ok: boolean; error?: string }> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
@@ -3131,6 +3133,7 @@ export async function cancelOperatorRequest(params: {
       via: params.via,
       from: params.from,
       withdrawnBySessionKey: params.withdrawnBySessionKey,
+      ...(params.cancelOrigin ? { cancelOrigin: params.cancelOrigin } : {}),
     });
   }
   return { ok: true };
@@ -4299,6 +4302,7 @@ export function findOpenOperatorEntryByDedupeKey(
 export async function cancelOperatorRequestByDedupeKey(params: {
   dedupeKey: string;
   reason: string;
+  notifyReplyTarget?: boolean;
 }): Promise<{ ok: boolean; error?: string }> {
   const db = getDb();
   const existing = db
@@ -4311,7 +4315,11 @@ export async function cancelOperatorRequestByDedupeKey(params: {
   if (!existing) {
     return { ok: false, error: "not_found" };
   }
-  return await cancelOperatorRequest({ requestId: existing.id, reason: params.reason });
+  return await cancelOperatorRequest({
+    requestId: existing.id,
+    reason: params.reason,
+    ...(params.notifyReplyTarget !== undefined ? { notifyReplyTarget: params.notifyReplyTarget } : {}),
+  });
 }
 
 /**

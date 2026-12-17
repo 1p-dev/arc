@@ -13,6 +13,7 @@ import {
   PERMISSION_REQUEST_STALE,
   resolvePermissionRequest,
 } from "../../permission-requests/registry.js";
+import { isOperatorChatConnection } from "../operator-chat-connection.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -44,7 +45,12 @@ export function createPermissionRequestHandlers(): GatewayRequestHandlers {
       // An app's approval is marked with the app it came from (`appResolverName`).
       const resolvedBy =
         appResolverName(client) ?? client?.connect?.client?.displayName ?? client?.connect?.client?.id ?? "operator";
-      const result = await resolvePermissionRequest({ id, decision: p.decision, resolvedBy });
+      const result = await resolvePermissionRequest({
+        id,
+        decision: p.decision,
+        resolvedBy,
+        resolvedAsOperator: isOperatorChatConnection(client),
+      });
       if (!result.ok) {
         respond(
           false,

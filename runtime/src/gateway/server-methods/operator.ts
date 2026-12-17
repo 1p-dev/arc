@@ -918,6 +918,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
           ? `cancelled by the operator from the ${cancelledInApp.from.displayName} app`
           : (params?.reason ?? "cancelled_by_operator"),
         ...resolveAnswerer(client, {}),
+        ...(isOperatorChatConnection(client) ? {} : { cancelOrigin: "api" as const }),
       });
       respond(result.ok, result);
     } catch (e: any) {
