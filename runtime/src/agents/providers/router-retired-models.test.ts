@@ -4,14 +4,14 @@ import { isRemovedModel } from "../../catalog/removed-models.js";
 import type { VirtualAccountCredential } from "../auth-profiles/types.js";
 import {
   clearDiscoveredModelMetadata,
+  isCataloguedRouterModel,
   isRetiredCatalogueModel,
-  resolveCuratedMakerRow,
 } from "./discovered-model-metadata.js";
 import { synthesizeVirtualAccountProviderModels } from "./virtual-account-models.js";
 
-// A router account lists only models Arc's catalogue holds as current rows: an id the catalogue superseded, removed
-// or paused never becomes a model row, whatever the router lists (CLIProxyAPI's built-in Claude list still carries
-// Opus 4 to 4.8 and the old Sonnets).
+// Router lists show only models Arc's catalogue holds as current rows: an id the catalogue superseded, removed or
+// paused is left out of what is listed and counted, whatever the router lists (CLIProxyAPI's built-in Claude list
+// still carries Opus 4 to 4.8 and the old Sonnets). Display only: every id still registers, so pins resolve as before.
 
 /** CLIProxyAPI's `/v0/management/auth-files/models` for a Claude sign-in (17 Dec 2026), plus one unknown id. */
 const CPA_CLAUDE_LIST = [
@@ -65,9 +65,11 @@ describe("isRetiredCatalogueModel", () => {
 
   it("reads through router spellings: suffixes, dotted ids, a dated snapshot and a qualified ref", () => {
     expect(isRetiredCatalogueModel("google-antigravity", "claude-opus-4-7-thinking")).toBe(true);
+    expect(isRetiredCatalogueModel("google-antigravity", "claude-opus-4-7-high-thinking")).toBe(true);
     expect(isRetiredCatalogueModel("google-antigravity", "claude-sonnet-4-5-high")).toBe(true);
     expect(isRetiredCatalogueModel("cliproxy", "claude-opus-4-7(high)")).toBe(true);
     expect(isRetiredCatalogueModel("cliproxy", "claude-opus-4.5")).toBe(true);
+    expect(isRetiredCatalogueModel("cliproxy", "claude-opus-4.5-20251101")).toBe(true);
     expect(isRetiredCatalogueModel("anthropic", "claude-opus-4-1-20250805")).toBe(true);
     expect(isRetiredCatalogueModel("cliproxy", "anthropic/claude-opus-4-7")).toBe(true);
   });
@@ -77,9 +79,22 @@ describe("isRetiredCatalogueModel", () => {
     expect(isRetiredCatalogueModel("anthropic", "claude-sonnet-4-6")).toBe(true);
   });
 
-  it("treats a removed entry as retired on its own provider only", () => {
+  it("treats a provider-scoped removed entry as retired on its own provider only", () => {
     expect(isRemovedModel("openai-codex/gpt-5.3-codex")).toBe(true);
     expect(isRetiredCatalogueModel("openai-codex", "gpt-5.3-codex")).toBe(true);
+    // openai-codex's removal of GPT-5.3 Codex is scoped to it: it does not leak onto OpenAI or a router.
+    expect(isRemovedModel("openai/gpt-5.3-codex")).toBe(false);
+    expect(isRetiredCatalogueModel("openai", "gpt-5.3-codex")).toBe(false);
+    expect(isRetiredCatalogueModel("cliproxy", "gpt-5.3-codex")).toBe(false);
+  });
+
+  it("keeps a dated snapshot of a provider's own current row where a sibling superseded the base", () => {
+    // openai.jsonc supersedes gpt-6-astra; openai-codex and github-copilot keep it as a current row.
+    expect(isRetiredCatalogueModel("openai-codex", "gpt-6-astra-2026-09-23")).toBe(false);
+    expect(isRetiredCatalogueModel("github-copilot", "gpt-6-astra-20260923")).toBe(false);
+    expect(isCataloguedRouterModel("openai-codex", "gpt-6-astra-2026-09-23")).toBe(true);
+    expect(isCataloguedRouterModel("github-copilot", "gpt-6-astra-20260923")).toBe(true);
+    expect(isCataloguedRouterModel("anthropic", "claude-opus-5-5-20261101")).toBe(true);
   });
 
   it("keeps current rows, manual-only ones included, and ids the catalogue has never heard of", () => {
@@ -91,42 +106,34 @@ describe("isRetiredCatalogueModel", () => {
     expect(isRetiredCatalogueModel("cliproxy", "some-new-upstream-model")).toBe(false);
     expect(isRetiredCatalogueModel("", "claude-opus-4-7")).toBe(false);
     expect(isRetiredCatalogueModel("anthropic", "  ")).toBe(false);
+    expect(isCataloguedRouterModel("anthropic", "claude-router-only-preview")).toBe(false);
   });
 
-  it("agrees with every superseded key in the catalogue that names no current row on its maker", () => {
+  it("agrees with every superseded key in the catalogue that names no current row a router could mean", () => {
     const superseded = listSupersededModels();
     expect(superseded.length).toBeGreaterThan(0);
     let checked = 0;
     for (const { provider, id } of superseded) {
       // `anthropic-vertex/claude-fable-5-1` is superseded on Vertex, but a router serving it serves Anthropic's
       // current Fable 5.1 row: catalogued, so listed.
-      const current = resolveCuratedMakerRow(provider, id);
-      expect(isRetiredCatalogueModel(provider, id), `${provider}/${id}`).toBe(current === undefined);
-      checked += current === undefined ? 1 : 0;
+      const current = isCataloguedRouterModel(provider, id);
+      expect(isRetiredCatalogueModel(provider, id), `${provider}/${id}`).toBe(!current);
+      checked += current ? 0 : 1;
     }
     expect(checked).toBeGreaterThan(10);
   });
 });
 
 describe("router account model rows", () => {
-  it("lists the catalogued and unknown ids of CLIProxyAPI's Claude list, and none it retired", () => {
+  it("still registers every id the router serves, retired ones included, so pins on them resolve as before", () => {
     const rows = synthesizeVirtualAccountProviderModels({
       provider: "anthropic",
       accounts: [claudeAccount(CPA_CLAUDE_LIST)],
     });
-    const ids = rows.map((row) => row.definition.id);
-    expect(ids).toEqual([
-      "claude-opus-4-6",
-      "claude-opus-5-5",
-      "claude-sonnet-5-5",
-      "claude-haiku-5-5",
-      "claude-router-only-preview",
-    ]);
-    // Catalogued rows carry their catalogue identity; the unknown id carries none, so it lists as unknown.
+    expect(rows.map((row) => row.definition.id)).toEqual(CPA_CLAUDE_LIST);
     const byId = new Map(rows.map((row) => [row.definition.id, row]));
     expect(byId.get("claude-opus-5-5")?.canonicalRef).toBe("anthropic/claude-opus-5-5");
     expect(byId.get("claude-opus-4-6")?.manualOnly).toBe(true);
     expect(byId.get("claude-router-only-preview")?.canonicalRef).toBeUndefined();
-    expect(byId.get("claude-router-only-preview")?.capabilities).toBeUndefined();
   });
 });

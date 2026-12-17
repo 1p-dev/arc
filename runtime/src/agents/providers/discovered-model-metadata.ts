@@ -6,6 +6,7 @@ import {
   isCuratedManualOnly,
   isCuratedModel,
   isCuratedProvider,
+  isCurrentRowOrDatedSnapshot,
   isDisabledModel,
   type CuratedModel,
 } from "../../catalog/curated-models.js";
@@ -227,38 +228,59 @@ export function resolveCuratedMakerRow(
   return undefined;
 }
 
+/** A dotted Claude version anywhere before a suffix: `claude-opus-4.5-20251101` -> `claude-opus-4-5-20251101`. */
+const ROUTER_DOTTED_CLAUDE_RE = /^(claude-[a-z]+-\d+)\.(\d+)(?=$|[-(])/iu;
+
 /**
- * True when a router-served model id names a model the signed catalogue has retired (a `superseded` key, a `removed`
- * entry or a paused `disabled` row) on its own provider or its maker's, and no current row. Upstream routers keep
- * listing ids Arc has dropped (CLIProxyAPI's built-in Claude list still carries Opus 4 to 4.8), so router account
- * lists leave these out. A current row (`claude-opus-4-6`, even when `manualOnly`) and an id the catalogue has never
- * heard of are not retired.
+ * The bare ids a router-served id may stand for: itself, the id inside a `<provider>/<id>` ref, each with router and
+ * virtual-account suffixes peeled one at a time (`-high-thinking` -> `-high` -> base), and the dashed spelling of a
+ * dotted Claude version.
  */
-export function isRetiredCatalogueModel(provider: string, modelId: string): boolean {
+function routerBareIds(modelId: string): Set<string> {
+  const qualified = splitCanonicalRef(modelId);
+  const out = new Set<string>();
+  for (const start of [modelId, qualified?.modelId]) {
+    let id = start?.trim();
+    for (let step = 0; id && step < 4; step += 1) {
+      out.add(id);
+      const dotted = id.replace(ROUTER_DOTTED_CLAUDE_RE, "$1-$2");
+      if (dotted !== id) {
+        out.add(dotted);
+      }
+      const dashed = claudeDotNormalized(id);
+      if (dashed) {
+        out.add(dashed);
+      }
+      const next = stripRouterAndVirtualSuffixes(id);
+      if (!next || next === id) {
+        break;
+      }
+      id = next;
+    }
+  }
+  return out;
+}
+
+/**
+ * True when a router-served model id names a current row of Arc's catalogue: an exact or other-id match on its own
+ * provider or its maker (`resolveCuratedMakerRow`), or a current row or a dated snapshot of one on the router's own
+ * provider, the provider a `<provider>/<id>` ref names, or the maker, after router suffixes are peeled.
+ */
+export function isCataloguedRouterModel(provider: string, modelId: string): boolean {
   const normProvider = normalizeProviderId(provider) || provider.trim().toLowerCase();
   const trimmedId = modelId.trim();
-  if (!normProvider || !trimmedId || resolveCuratedMakerRow(normProvider, trimmedId)) {
+  if (!normProvider || !trimmedId) {
     return false;
   }
+  if (resolveCuratedMakerRow(normProvider, trimmedId)) {
+    return true;
+  }
   const qualified = splitCanonicalRef(trimmedId);
-  const bareIds = new Set<string>();
-  for (const id of [trimmedId, qualified?.modelId]) {
-    if (!id) {
-      continue;
+  for (const id of routerBareIds(trimmedId)) {
+    const providers = new Set<string>([normProvider]);
+    if (qualified) {
+      providers.add(qualified.provider);
     }
-    for (const candidate of [id, stripRouterAndVirtualSuffixes(id)]) {
-      bareIds.add(candidate);
-      const dashed = claudeDotNormalized(candidate);
-      if (dashed) {
-        bareIds.add(dashed);
-      }
-    }
-  }
-  const providers = new Set<string>([normProvider]);
-  if (qualified) {
-    providers.add(qualified.provider);
-  }
-  for (const id of bareIds) {
     const maker = inferCuratedMakerProvider(id);
     if (maker) {
       providers.add(maker);
@@ -266,11 +288,48 @@ export function isRetiredCatalogueModel(provider: string, modelId: string): bool
         providers.add("openai-codex");
       }
     }
+    for (const candidateProvider of providers) {
+      if (isCurrentRowOrDatedSnapshot(candidateProvider, id)) {
+        return true;
+      }
+    }
   }
-  for (const candidateProvider of providers) {
-    for (const id of bareIds) {
+  return false;
+}
+
+/**
+ * True when a router-served model id names a model the signed catalogue has retired, and no current row
+ * (`isCataloguedRouterModel` first, so a dated snapshot of a provider's own current row is never retired by a sibling
+ * provider's `superseded` key). Retired means a `superseded` key or a paused `disabled` row on the router's own
+ * provider, a ref's provider or the maker, or a `removed` entry on the router's own provider or a ref's provider
+ * (provider-scoped removals such as `openai-codex`'s GPT-5.3 Codex stay on their provider; `anyProvider` ones match
+ * any provider). Upstream routers keep listing ids Arc has dropped (CLIProxyAPI's built-in Claude list still carries
+ * Opus 4 to 4.8). A current row (`claude-opus-4-6`, even when `manualOnly`) and an id the catalogue has never heard
+ * of are not retired. For display only: nothing here decides routing.
+ */
+export function isRetiredCatalogueModel(provider: string, modelId: string): boolean {
+  const normProvider = normalizeProviderId(provider) || provider.trim().toLowerCase();
+  const trimmedId = modelId.trim();
+  if (!normProvider || !trimmedId || isCataloguedRouterModel(normProvider, trimmedId)) {
+    return false;
+  }
+  const qualified = splitCanonicalRef(trimmedId);
+  const ownProviders = new Set<string>([normProvider]);
+  if (qualified) {
+    ownProviders.add(qualified.provider);
+  }
+  for (const id of routerBareIds(trimmedId)) {
+    const providers = new Set<string>(ownProviders);
+    const maker = inferCuratedMakerProvider(id);
+    if (maker) {
+      providers.add(maker);
+    }
+    for (const candidateProvider of providers) {
       const ref = `${candidateProvider}/${id}`;
-      if (curatedSuccessor(candidateProvider, id) || isDisabledModel(ref) || isRemovedModel(ref)) {
+      if (curatedSuccessor(candidateProvider, id) || isDisabledModel(ref)) {
+        return true;
+      }
+      if (ownProviders.has(candidateProvider) && isRemovedModel(ref)) {
         return true;
       }
     }

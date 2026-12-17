@@ -14,7 +14,7 @@
 import { snapshotAccountNameState } from "../../agents/auth-profiles/adapter-naming.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
-import { resolveCuratedMakerRow } from "../../agents/providers/discovered-model-metadata.js";
+import { isCataloguedRouterModel } from "../../agents/providers/discovered-model-metadata.js";
 import type {
   RouterDerivedAccount,
   RouterManagementView,
@@ -79,9 +79,9 @@ export type RouterAccountsDeps = {
 };
 
 /** Whether a router id names a current row of Arc's catalogue, read on the service's own id and then its company. */
-function isCataloguedRouterModel(upstream: Pick<RouterUpstream, "id" | "company">, modelId: string): boolean {
+function isCataloguedUpstreamModel(upstream: Pick<RouterUpstream, "id" | "company">, modelId: string): boolean {
   return [upstream.id, upstream.company].some(
-    (provider) => typeof provider === "string" && resolveCuratedMakerRow(provider, modelId) !== undefined,
+    (provider) => typeof provider === "string" && isCataloguedRouterModel(provider, modelId),
   );
 }
 
@@ -264,7 +264,7 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
     usageDays: USAGE_EVENT_RETENTION_DAYS,
     upstreams: upstreams.map(({ accounts, models, ...upstream }) => ({
       ...upstream,
-      modelCount: models.filter((modelId) => isCataloguedRouterModel(upstream, modelId)).length,
+      modelCount: models.filter((modelId) => isCataloguedUpstreamModel(upstream, modelId)).length,
       accounts: accounts.map((account) => {
         const served = usage.get(account.ref);
         const profileId = derivedByRef.get(account.ref);

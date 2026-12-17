@@ -23,8 +23,14 @@ const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 const TEST_FILE = /\.(?:test|spec|e2e)\.[cm]?[jt]sx?$/u;
 const FIXTURE_DIR_SEGMENTS = new Set(["fixtures", "__fixtures__", "__mocks__"]);
 
+/** The source with block and line comments blanked, so a path named in a comment is no import. */
+function withoutComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//gu, " ").replace(/(^|[^:\\'"`])\/\/[^\n]*/gmu, "$1");
+}
+
 /** Every import specifier in a source text: static, re-export, side-effect, dynamic and `import.meta.glob`. */
-function importSpecifiers(source: string): string[] {
+function importSpecifiers(rawSource: string): string[] {
+  const source = withoutComments(rawSource);
   const patterns = [
     /\b(?:import|export)\s[^'"`;]*?\sfrom\s*['"]([^'"]+)['"]/gu,
     /\bimport\s*['"]([^'"]+)['"]/gu,
@@ -134,6 +140,9 @@ describe("UI live code and fixtures", () => {
       'import { modelProviders } from "../modelProviders";',
       'import type { RouterModel } from "@/gateway/routerPanelApi";',
       'const testIds = "src/test/fixtures is only text here";',
+      '// Built like import x from "@/test/fixtures/models.json", but from the live gateway.',
+      '/* The gallery does import("../../dev-cards/gallery-model-picker-runtime"); this file does not. */',
+      '/**\n * `import "./__mocks__/gateway"` in a JSDoc line\n */',
     ];
     for (const line of fine) {
       const reasons = importSpecifiers(line).map((specifier) => {
