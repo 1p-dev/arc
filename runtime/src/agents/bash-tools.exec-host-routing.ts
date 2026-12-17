@@ -21,7 +21,7 @@
 //   exec host=gateway    -> "exec host not allowed ... configure tools.exec.host=sandbox"
 //
 // That closed loop stalled a real job (issue #386, split from #371; instance
-// tenant.example.com, v0.3.142). The coordinator could not tell the dead end from a
+// hosted tenant, v0.3.142). The coordinator could not tell the dead end from a
 // transient failure, so it retried the job three times and it was cancelled to
 // stop the credit burn. An agent cannot resolve either condition -- both
 // remedies are config changes it has no authority to make.

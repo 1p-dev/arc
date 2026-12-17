@@ -209,6 +209,13 @@ export type SessionInputDeliveryDeps = {
    */
   shouldDropBeforeDelivery?: (item: QueuedSessionInput) => string | null;
   /**
+   * Optional best-effort follow-up invoked after `shouldDropBeforeDelivery`
+   * finishes dropping a row (for example, clearing undelivered journal wait
+   * marks and re-checking current open waits once the dropped row is no longer
+   * pending in the queue). Errors are logged and never undo the drop.
+   */
+  onDroppedBeforeDelivery?: (item: QueuedSessionInput, reason: string) => Promise<void> | void;
+  /**
    * Whether the gateway is draining for a stop or a restart. From then on the
    * service claims nothing, and a turn that fails before its input reaches the
    * transcript goes back on the queue untouched, so the next process delivers
@@ -1244,7 +1251,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    * claim is no longer held). Drops with a receipt on a non-empty reason and
    * fails closed on an unexpected check error.
    */
-  const checkDropBeforeDelivery = (item: QueuedSessionInput): "keep" | "dropped" | { error: unknown } => {
+  const checkDropBeforeDelivery = async (
+    item: QueuedSessionInput,
+  ): Promise<"keep" | "dropped" | { error: unknown }> => {
     const check = deps.shouldDropBeforeDelivery;
     if (!check || item.consumedOnClaim) {
       return "keep";
@@ -1265,6 +1274,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     deps.logger.info?.(
       `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${reason}`,
     );
+    if (deps.onDroppedBeforeDelivery) {
+      try {
+        await deps.onDroppedBeforeDelivery(item, reason);
+      } catch (error) {
+        deps.logger.warn(
+          `session input post-drop follow-up failed: deliveryId=${item.deliveryId} reason=${reason} ${errorText(error)}`,
+        );
+      }
+    }
     return "dropped";
   };
 
@@ -1414,7 +1432,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         );
       }
 
-      const beforeSteer = checkDropBeforeDelivery(item);
+      const beforeSteer = await checkDropBeforeDelivery(item);
       if (beforeSteer === "dropped") {
         return;
       }
@@ -1583,7 +1601,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         liveComposerStates.delete(item.deliveryId);
         return;
       }
-      const beforeDispatch = checkDropBeforeDelivery(item);
+      const beforeDispatch = await checkDropBeforeDelivery(item);
       if (beforeDispatch === "dropped") {
         liveComposerStates.delete(item.deliveryId);
         return;
@@ -1890,7 +1908,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           );
         }
 
-        const beforeSteer = checkDropBeforeDelivery(item);
+        const beforeSteer = await checkDropBeforeDelivery(item);
         if (beforeSteer === "dropped") {
           return;
         }

@@ -112,7 +112,7 @@ Expected result: the chat opens, and a first message gets a reply.
 
 ## The container route
 
-If you want the whole stack rather than a checkout to edit, use Docker Compose: [Self-hosting](../operate/self-hosting.md) brings up the runtime with the vault broker, the web UI, Traefik, the search indexer, and Fold with Qdrant from one file in `ops/deploy/`, and adds the voice bot. That is the route for anything you intend to keep.
+If you want the whole stack rather than a checkout to edit, use Docker Compose: [Self-hosting](../operate/self-hosting.md) brings up the runtime with the vault broker, the web UI, Traefik, the search indexer, and Fold with Qdrant from one file in `deploy/`, and adds Fold and the voice bot as optional profiles. That is the route for anything you intend to keep.
 
 ## The other components
 
@@ -120,7 +120,7 @@ If you want the whole stack rather than a checkout to edit, use Docker Compose: 
 |---|---|---|
 | Voice | `services/voice-bot` | A Python service the runtime connects out to. Voice is hidden in the UI when it is not configured. See [Voice](../subsystems/voice.md) |
 | Vault broker | `services/vault` | A Go secrets broker, installed on systemd hosts by `scripts/install-player-one-vault.sh`. See [Vault](../subsystems/vault.md) |
-| Search stack | `services/search-indexer`, with Fold and Qdrant | Compose services in `ops/deploy/docker-compose.yml`. See [Fold, full-text search and context search](../memory/search.md) and [Search deployment](../operate/search.md) |
+| Search stack | `services/search-indexer`, with optional Fold and Qdrant | Compose services in `deploy/docker-compose.yml`. See [Fold, full-text search and context search](../memory/search.md) and [Search deployment](../operate/search.md) |
 
 A complete installation runs all of them. The runtime starts without one and the feature it backs then reports itself unconfigured, which is an incomplete installation rather than a supported mode.
 

@@ -64,7 +64,7 @@ export function isTerminalChannelHealthState(healthState: string | undefined | n
  * classify keeps trying. Before this list existed the gateway's health monitor
  * applied its own three-strike budget regardless, so an account the channel
  * would have retried for a day was parked in seventeen minutes and needed the
- * operator to start it by hand (mai, operator-slug, 2026-09-13).
+ * operator to start it by hand (2026-09-13).
  */
 export const OPERATOR_ACTIONABLE_CHANNEL_FAILURE_KINDS: ReadonlySet<string> = new Set([
   "authentication",

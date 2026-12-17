@@ -34,10 +34,14 @@ export function registerBrowserAgentActHookRoutes(app: BrowserRouteRegistrar, ct
     const ref = toStringOrEmpty(body.ref) || undefined;
     const inputRef = toStringOrEmpty(body.inputRef) || undefined;
     const element = toStringOrEmpty(body.element) || undefined;
+    const frame = toStringOrEmpty(body.frame) || undefined;
     const paths = toStringArray(body.paths) ?? [];
     const timeoutMs = toNumber(body.timeoutMs);
     if (!paths.length) {
       return jsonError(res, 400, "paths are required");
+    }
+    if (frame && !element) {
+      return jsonError(res, 400, "frame needs element: the file input to find inside that frame");
     }
 
     await withRouteTabContext({
@@ -96,6 +100,7 @@ export function registerBrowserAgentActHookRoutes(app: BrowserRouteRegistrar, ct
             targetId: tab.targetId,
             inputRef,
             element,
+            frame,
             paths: resolvedPaths,
           });
           return res.json({ ok: true });

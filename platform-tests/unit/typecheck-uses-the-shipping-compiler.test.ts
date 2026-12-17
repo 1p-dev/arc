@@ -33,7 +33,7 @@ const SOURCES = [
   "ui/package.json",
   "services/search-indexer/package.json",
   "scripts/test-all.sh",
-  ".github/workflows/checks.yml",
+  ".github/workflows/pr-check-public.yml",
 ];
 
 /** The preview binary, by either of the two names that reach it. */

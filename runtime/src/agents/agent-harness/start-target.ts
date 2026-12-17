@@ -27,13 +27,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { placeFor } from "../../acp/harness-client/place/place-for.js";
-import { harnessDefinition, type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
+import { type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import { isSamePath, isWithin, playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { listMachines, readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
 import { readHarnessPoolValue } from "../routing/store.js";
-import { CREATABLE_HARNESSES } from "./creatable.js";
 import { type AgentHarnessRow, getAgentHarnessOrUnavailable, type UnavailableAgentHarness } from "./store.js";
 
 /** Read Mode 2 default Sidekick machine ID directly from routing store without pulling gateway/config into config/io's graph. */
@@ -74,14 +73,14 @@ export type HarnessAgentTargetResolution =
   | { kind: "refused"; error: string; unavailable?: true };
 
 /**
- * What an agent whose harness Arc no longer runs is told it cannot do, and what to do instead: a new agent on a harness
- * that is one.
+ * Plain notice shown on an agent's page and when someone tries to message it if its harness is no longer supported.
+ * Gemini CLI was replaced by Antigravity (D-1215); any other retired harness gets a plain generic line.
  */
-export function unavailableHarnessNotice(agentId: string, harness: string): string {
-  const names = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(
-    CREATABLE_HARNESSES.map((id) => harnessDefinition(id).displayName),
-  );
-  return `${agentId} runs on ${JSON.stringify(harness)}, which Arc no longer runs as a coding harness, so nothing was started. Make a new agent on ${names} for this work; this one can be deleted on its page.`;
+export function unavailableHarnessNotice(_agentId: string, harness: string): string {
+  if (harness === "gemini") {
+    return "Gemini CLI has been replaced by Antigravity. This agent no longer runs.";
+  }
+  return "This agent uses a coding harness that is no longer supported, so it no longer runs.";
 }
 
 /** A harness agent's home: its workspace, through the one path resolver. */

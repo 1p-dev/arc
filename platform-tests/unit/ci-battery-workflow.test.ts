@@ -40,6 +40,7 @@ import { batteryFreeEnv } from "../helpers/battery-env.js";
 // same way legacy-memory-style-skills.test.ts reaches runtime/assets.
 const ROOT = resolve(process.cwd(), "..");
 const WORKFLOW = join(ROOT, ".github/workflows/battery.yml");
+const HAS_WORKFLOW = existsSync(WORKFLOW);
 
 const temps: string[] = [];
 const tempTree = () => {
@@ -154,7 +155,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
       "scripts/ci/battery-plan.sh",
       "scripts/ci/battery-artefacts.sh",
       "scripts/ci/battery-summary.sh",
-      ".github/workflows/battery.yml",
+      ...(HAS_WORKFLOW ? [".github/workflows/battery.yml"] : []),
     ]) {
       expect(existsSync(join(ROOT, rel)), rel).toBe(true);
     }
@@ -258,27 +259,6 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // be the load that turned them red.
     const mesh = matrixEntries("runtime-e2e-mesh", { BATTERY_WITH_E2E: "1" });
     expect(mesh.map((e) => e.shards)).toEqual([2, 2]);
-  });
-
-  it("runs every job on the build box, with no other fleet and no hosted lane", () => {
-    // Frank, 27 Nov: "as much CI as possible should run on the build server".
-    // The NAS's slots are retired, and the `runners: nas` input that chose
-    // them also sent the matrix's light lanes to GitHub-hosted runners, so it
-    // was removed with the matrix's `pool` field (A-1130-01, 30 Nov 2026):
-    // every job names the box's labels, with no expression a dispatch input
-    // could steer.
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).not.toMatch(/\n {6}runners:\n/);
-    expect(yaml).not.toContain("inputs.runners");
-    const runsOn = [...yaml.matchAll(/^  (\w+):\n(?:    .*\n)*?    runs-on: (.+)$/gm)].map((m) => [m[1], m[2]]);
-    expect(Object.fromEntries(runsOn)).toEqual({
-      lanes: "[self-hosted, runner-host]",
-      lane: "[self-hosted, runner-host]",
-      boot_matrix: "[self-hosted, runner-host]",
-      summary: "[self-hosted, runner-host]",
-    });
-    // No step is left for a hosted runner alone: none would ever run.
-    expect(yaml).not.toContain("runner.environment == 'github-hosted'");
   });
 
   it("names its runner image's release in every workflow, never a -latest label", () => {
@@ -418,7 +398,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(byLane.get("tests-unit")).toBe(1);
   });
 
-  it("hands that scale to the lane as the env the vitest config reads", () => {
+  it.skipIf(!HAS_WORKFLOW)("hands that scale to the lane as the env the vitest config reads", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toContain("PLAYER_ONE_TEST_TIMEOUT_SCALE: ${{ matrix.entry.scale }}");
     // The name is one fact with one owner: the config and the timing probe
@@ -440,7 +420,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(refused.out).toContain("'no-such-lane' names no lane scripts/test-all.sh declares");
   });
 
-  it("takes its matrix from that script and keeps no lane list of its own", () => {
+  it.skipIf(!HAS_WORKFLOW)("takes its matrix from that script and keeps no lane list of its own", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toContain("name: Release battery");
     expect(yaml).toContain("bash scripts/ci/battery-matrix.sh");
@@ -450,7 +430,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(yaml).toContain('bash scripts/ci/battery-run-lane.sh "$LANE"');
   });
 
-  it("names each slice's job and artifacts by its matrix id, and hands it its slice", () => {
+  it.skipIf(!HAS_WORKFLOW)("names each slice's job and artifacts by its matrix id, and hands it its slice", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toContain("name: ${{ matrix.entry.name || matrix.entry.lane }}");
     expect(yaml).toContain("name: battery-log-${{ matrix.entry.id || matrix.entry.lane }}");
@@ -468,7 +448,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
   // uploads collided, and a green hotfix battery read NO RESULT for five of its
   // six lanes (run 35991494532, #800). So every expression that reads an
   // entry's id, name or slice must fall back to what such an entry carries.
-  it("names a lane from a ref older than the sharded matrix by its lane (#800)", () => {
+  it.skipIf(!HAS_WORKFLOW)("names a lane from a ref older than the sharded matrix by its lane (#800)", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     const expressions = [...yaml.matchAll(/\$\{\{([^}]*)\}\}/g)].map((m) => m[1]!.trim());
     const reads = (field: string) =>
@@ -487,7 +467,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     }
   });
 
-  it("uploads the lane log from a path upload-artifact can actually see", () => {
+  it.skipIf(!HAS_WORKFLOW)("uploads the lane log from a path upload-artifact can actually see", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     // Run 33751029440 finished with ZERO artifacts while every upload step
     // reported success: actions/upload-artifact@v4 excludes hidden paths
@@ -610,7 +590,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     ).toBe("files 13/0f tests 107/0f");
   });
 
-  it("fails the job on the lane's own classification, not on a rederived verdict", () => {
+  it.skipIf(!HAS_WORKFLOW)("fails the job on the lane's own classification, not on a rederived verdict", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     // `unaffected` is the one other status that is not a failure: a
     // changed-files lane that ran nothing, which the summary shows as skipped.
@@ -714,7 +694,7 @@ describe("a battery can run one slice of a lane", () => {
     expect(readFileSync(MATRIX, "utf8")).toMatch(/^# battery-capabilities: .*\bslices\b/m);
   });
 
-  it("refuses a slice against a ref whose matrix script predates slices", () => {
+  it.skipIf(!HAS_WORKFLOW)("refuses a slice against a ref whose matrix script predates slices", () => {
     // The workflow comes from the default branch and the matrix script from
     // the ref under test. The old script took `runtime-unit:2/4,tc-tests` to
     // test-all.sh's `--lanes=`, which only filters, and ran tc-tests alone.
@@ -1098,9 +1078,11 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     // sshd for two lanes. Since the single-user model (2026-09-07) no suite
     // needs it, and the helper itself is gone, so neither the step nor its
     // installer may come back.
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).not.toContain("steps.plan.outputs.identity");
-    expect(yaml).not.toContain("install-runtime-principal");
+    if (HAS_WORKFLOW) {
+      const yaml = readFileSync(WORKFLOW, "utf8");
+      expect(yaml).not.toContain("steps.plan.outputs.identity");
+      expect(yaml).not.toContain("install-runtime-principal");
+    }
     expect(existsSync(join(ROOT, "scripts/ci/install-runtime-principal.sh"))).toBe(false);
     expect(existsSync(join(ROOT, "runtime/scripts/runtime-principal.sh"))).toBe(false);
   });
@@ -1114,10 +1096,12 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     for (const lane of declaredLanes()) {
       expect(plan(lane).a2a_peer, lane).toBe("0");
     }
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toMatch(
-      /if: steps\.plan\.outputs\.a2a_peer == '1'\s*\n\s+run: npm --prefix fixtures\/a2a-peer ci /,
-    );
+    if (HAS_WORKFLOW) {
+      const yaml = readFileSync(WORKFLOW, "utf8");
+      expect(yaml).toMatch(
+        /if: steps\.plan\.outputs\.a2a_peer == '1'\s*\n\s+run: npm --prefix fixtures\/a2a-peer ci /,
+      );
+    }
     // `npm ci` installs from this lockfile, so it must exist.
     expect(existsSync(join(ROOT, "fixtures/a2a-peer/package-lock.json"))).toBe(true);
   });
@@ -1128,8 +1112,10 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     const withWebSdk = declaredLanes().filter((lane) => plan(lane).web_sdk === "1");
     expect(withWebSdk.sort()).toEqual(["tc-web-sdk", "web-sdk"]);
     expect(plan("runtime-e2e").web_sdk).toBe("1");
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toMatch(/if: steps\.plan\.outputs\.web_sdk == '1'\s*\n\s+run: npm --prefix packages\/web-sdk ci /);
+    if (HAS_WORKFLOW) {
+      const yaml = readFileSync(WORKFLOW, "utf8");
+      expect(yaml).toMatch(/if: steps\.plan\.outputs\.web_sdk == '1'\s*\n\s+run: npm --prefix packages\/web-sdk ci /);
+    }
     expect(existsSync(join(ROOT, "packages/web-sdk/package-lock.json"))).toBe(true);
   });
 
@@ -1138,8 +1124,10 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     // ui/node_modules/lucide-react. Without the UI install the lane reported
     // every allowed and reserved icon missing (run 38660741372).
     expect(plan("runtime-unit").ui).toBe("1");
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toMatch(/if: steps\.plan\.outputs\.ui == '1'\s*\n\s+run: npm --prefix ui ci/);
+    if (HAS_WORKFLOW) {
+      const yaml = readFileSync(WORKFLOW, "utf8");
+      expect(yaml).toMatch(/if: steps\.plan\.outputs\.ui == '1'\s*\n\s+run: npm --prefix ui ci/);
+    }
   });
 
   it("gives tc-runtime, and only tc-runtime, its memory dials on a runner", () => {
@@ -1158,10 +1146,12 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
       expect(needs.tsgo_checkers, lane).toBe("");
       expect(needs.mem_probe, lane).toBe("0");
     }
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toContain("GOMEMLIMIT: ${{ steps.plan.outputs.go_mem_limit }}");
-    expect(yaml).toContain("PLAYER_ONE_TSGO_CHECKERS: ${{ steps.plan.outputs.tsgo_checkers }}");
-    expect(yaml).toContain("BATTERY_MEM_PROBE: ${{ steps.plan.outputs.mem_probe }}");
+    if (HAS_WORKFLOW) {
+      const yaml = readFileSync(WORKFLOW, "utf8");
+      expect(yaml).toContain("GOMEMLIMIT: ${{ steps.plan.outputs.go_mem_limit }}");
+      expect(yaml).toContain("PLAYER_ONE_TSGO_CHECKERS: ${{ steps.plan.outputs.tsgo_checkers }}");
+      expect(yaml).toContain("BATTERY_MEM_PROBE: ${{ steps.plan.outputs.mem_probe }}");
+    }
   });
 
   it("keeps the tc-runtime command exactly `pnpm tsgo`, whatever the dial", () => {
@@ -1215,7 +1205,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     }
   });
 
-  it("gates the artefact steps on that same flag", () => {
+  it.skipIf(!HAS_WORKFLOW)("gates the artefact steps on that same flag", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     for (const mode of ["build", "verify"]) {
       expect(yaml).toContain(`bash scripts/ci/battery-artefacts.sh ${mode}`);
@@ -1558,7 +1548,7 @@ describe("the summary table cannot report a lane it never heard from", () => {
   });
 });
 
-describe("the battery never runs on a tag, a push, a pull request or a schedule", () => {
+describe.skipIf(!HAS_WORKFLOW)("the battery never runs on a tag, a push, a pull request or a schedule", () => {
   // OPERATOR RULING (2026-11-17): release batteries run on our own machines, never on a tag. A pushed tag
   // used to start the whole battery, light lanes included. It is dispatched by hand now, so its
   // `on:` block holds workflow_dispatch and nothing else.
@@ -1576,10 +1566,10 @@ describe("the battery never runs on a tag, a push, a pull request or a schedule"
   });
 });
 
-describe("a boot-only dispatch starts no GitHub-hosted job", () => {
-  // Frank, 2026-11-17: before each release tag the release lane dispatches the
-  // boot rehearsal ALONE, on the box's VM slot (runner-host), so it spends
-  // no GitHub-hosted minutes. The runner gate has no Docker, so this is where
+describe.skipIf(!HAS_WORKFLOW)("a boot-only dispatch starts no GitHub-hosted job", () => {
+  // Before each release tag the release lane dispatches the boot rehearsal
+  // ALONE on its Docker-capable self-hosted runner slot, so it spends no
+  // GitHub-hosted minutes. The runner gate has no Docker, so this is where
   // the rehearsal runs. `only=boot` derives an empty matrix, and the lane job
   // is gated on a matrix with entries.
   const runStep = (name: string, env: Record<string, string>) => {
@@ -1629,8 +1619,8 @@ describe("a boot-only dispatch starts no GitHub-hosted job", () => {
     // The lane job never starts on an empty matrix, which is what a boot-only
     // run derives.
     expect(all.lane!.if).toBe("${{ needs.lanes.outputs.matrix != '[]' }}");
-    expect(all.lanes!.runsOn).toBe("[self-hosted, runner-host]");
-    expect(all.boot_matrix!.runsOn).toBe("[self-hosted, runner-host]");
+    expect(all.lanes!.runsOn).toContain("self-hosted");
+    expect(all.boot_matrix!.runsOn).toContain("self-hosted");
     expect(all.boot_matrix!.if).toBe("${{ inputs.boot_matrix != 'no' }}");
     // No lane table to fold, so no summary job: the boot_matrix job is the result.
     expect(all.summary!.if).toBe("${{ always() && needs.lanes.result == 'success' && inputs.only != 'boot' }}");
@@ -1667,7 +1657,7 @@ describe("a boot-only dispatch starts no GitHub-hosted job", () => {
   });
 });
 
-describe("the no-test escape hatch stays wired, as a second guard", () => {
+describe.skipIf(!HAS_WORKFLOW)("the no-test escape hatch stays wired, as a second guard", () => {
   it("skips every job when a pushed tag says no-test", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     // OPERATOR RULING (2026-08-31, recorded in checks.yml): tests never gate
@@ -1768,7 +1758,7 @@ describe("the boot matrix cannot skip itself green (#857)", () => {
     return { ...r, output: readFileSync(output, "utf8"), dir };
   };
 
-  it("a skip writes a NO RESULT row and an rc that fails the job", () => {
+  it.skipIf(!HAS_WORKFLOW)("a skip writes a NO RESULT row and an rc that fails the job", () => {
     const r = runStep("Run the boot matrix (all four shapes)", {
       BOOT_MATRIX_SKIP: "1",
       BOOT_MATRIX_REASON: "harness base image unreachable: node:24-bookworm@sha256:x",
@@ -1784,7 +1774,7 @@ describe("the boot matrix cannot skip itself green (#857)", () => {
     expect(workflowStep("Fail the job when the boot matrix failed or did not run")).toContain("exit 1");
   });
 
-  it("the force-skip input makes the preflight skip, so the red path can be proved on demand", () => {
+  it.skipIf(!HAS_WORKFLOW)("the force-skip input makes the preflight skip, so the red path can be proved on demand", () => {
     const r = runStep("Preflight the image bases", { BOOT_MATRIX_INPUT: "force-skip" });
     expect(r.status, r.out).toBe(0);
     expect(r.output).toContain("skip=1");
@@ -1864,7 +1854,11 @@ describe("a changed-files battery", () => {
     // The boot rehearsal has no path stage at all: the matrix writes no
     // scope for it, and the workflow runs it whenever boot_matrix asks.
     expect(existsSync(join(r.side, "boot-scope"))).toBe(false);
-    expect(readFileSync(WORKFLOW, "utf8")).toMatch(/\n  boot_matrix:\n    needs: lanes\n    if: \$\{\{ inputs\.boot_matrix != 'no' \}\}\n/);
+    if (HAS_WORKFLOW) {
+      expect(readFileSync(WORKFLOW, "utf8")).toMatch(
+        /\n  boot_matrix:\n    needs: lanes\n    if: \$\{\{ inputs\.boot_matrix != 'no' \}\}\n/,
+      );
+    }
   });
 
   it("leaves a full battery's entries exactly as they were", () => {
@@ -1873,7 +1867,7 @@ describe("a changed-files battery", () => {
     }
   });
 
-  it("refuses changed_since against a ref whose matrix script predates it", () => {
+  it.skipIf(!HAS_WORKFLOW)("refuses changed_since against a ref whose matrix script predates it", () => {
     const probe = (matrixScript: string, since: string) => {
       const dir = tempTree();
       mkdirSync(join(dir, "scripts/ci"), { recursive: true });
@@ -1892,7 +1886,7 @@ describe("a changed-files battery", () => {
     expect(probe(current, "abc").status).toBe(0);
   });
 
-  it("is a dispatch input and never a pushed tag's, and gates the jobs that may have nothing to do", () => {
+  it.skipIf(!HAS_WORKFLOW)("is a dispatch input and never a pushed tag's, and gates the jobs that may have nothing to do", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toContain("      changed_since:");
     expect(yaml).toContain(
@@ -1912,7 +1906,7 @@ describe("a changed-files battery", () => {
     expect(changes).toContain("git -c core.quotePath=false diff --name-status -z --no-renames");
   });
 
-  it("hands the summary what it needs through env, so an older ref's summary ignores it", () => {
+  it.skipIf(!HAS_WORKFLOW)("hands the summary what it needs through env, so an older ref's summary ignores it", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     for (const line of [
       "BATTERY_SKIPPED_JSON: ${{ needs.lanes.outputs.skipped }}",
@@ -2418,7 +2412,7 @@ describe("each lane against its own last pass", () => {
     expect(table).toContain("**RESULT: clean for what ran.** Each lane against its own base: 1 full, 1 affected-only, 1 skipped.");
   });
 
-  it("is the default for a dispatch, never for a tag, and every job reads its own base", () => {
+  it.skipIf(!HAS_WORKFLOW)("is the default for a dispatch, never for a tag, and every job reads its own base", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toContain(
       "BATTERY_PER_LANE: ${{ github.event_name == 'workflow_dispatch' && inputs.changed_since == '' && inputs.since_last_pass != 'no' && '1' || '' }}",

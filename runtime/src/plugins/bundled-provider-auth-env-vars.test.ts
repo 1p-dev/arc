@@ -92,4 +92,38 @@ describe("bundled provider auth env vars", () => {
     expect(stale.changed).toBe(true);
     expect(stale.wrote).toBe(false);
   });
+
+  it("keeps an optional add-on's env vars when its folder is not in the tree", () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-provider-auth-env-vars-optional-"));
+    tempDirs.push(tempRoot);
+    writeJson(path.join(tempRoot, "extensions", "anthropic", "1p.plugin.json"), {
+      id: "anthropic",
+      configSchema: { type: "object" },
+      providerAuthEnvVars: { anthropic: ["ANTHROPIC_API_KEY"] },
+    });
+    writeJson(path.join(tempRoot, "extensions", "anthropic", "package.json"), {
+      name: "@1p-dev/anthropic",
+      "player-one": { extensions: ["./index.ts"] },
+    });
+    // The add-on's entry sits in the committed bundled plugin metadata; its folder is not here.
+    const entry = {
+      dirName: "anthropic-subscription",
+      manifest: {
+        id: "anthropic-subscription",
+        providerAttachments: ["anthropic"],
+        providerAuthEnvVars: { anthropic: ["ANTHROPIC_OAUTH_TOKEN"] },
+      },
+    };
+    fs.mkdirSync(path.join(tempRoot, "src", "plugins"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tempRoot, "src", "plugins", "bundled-plugin-metadata.generated.ts"),
+      `export const GENERATED_BUNDLED_PLUGIN_METADATA = ${JSON.stringify([entry], null, 2)} as const;\n`,
+      "utf8",
+    );
+
+    // The subscription token keeps its place ahead of the API key, as with the folder there.
+    expect(collectBundledProviderAuthEnvVars({ repoRoot: tempRoot })).toEqual({
+      anthropic: ["ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
+    });
+  });
 });

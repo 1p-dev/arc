@@ -54,7 +54,7 @@ describe("ceiling tiers", () => {
   });
 
   /**
-   * host.example.com and mai run under systemd with no container limit, and a developer's
+   * Bare-metal hosts run under systemd with no container limit, and a developer's
    * laptop has no cgroup at all. There is no envelope to protect there, so the
    * top tier is the honest answer -- not the smallest, which would slow those
    * hosts down to guard a limit that does not exist.

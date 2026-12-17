@@ -2,7 +2,7 @@
 /**
  * docker-setup.mjs -- Pre-flight setup for the Player One container.
  *
- * Runs BEFORE the runtime starts (called from ops/deploy/start.sh).
+ * Runs BEFORE the runtime starts (called from deploy/start.sh).
  * Handles config seeding/migration, auth centralisation, workspace
  * template seeding, and config sanitisation -- everything that used
  * to be inline shell + node -e hacks in start.sh.
@@ -346,7 +346,7 @@ function installExtensions() {
 
 // ── Pin image-bundled plugins as the sole winners ─────────────────
 //
-// Guard for GFrenk (issue #76): a failed upgrade can leave an OLD copy of a
+// Guard against stale overrides (issue #76): a failed upgrade can leave an OLD copy of a
 // first-party plugin on the PVC plus a config/discovery reference to it, which
 // OVERRIDES the /app copy baked into the image (config/global origin both outrank
 // bundled). pinBundledPlugins enforces "the image owns these ids" on every boot.
@@ -946,7 +946,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     // Any failure here leaves the instance part-configured. Concretely: an
     // EACCES in seedTemplates() before BOOTSTRAP.md lands makes the onboarding
     // gate read the tenant as already onboarded, so first-run setup is
-    // silently skipped (tenant b4c5d6e8). Exit non-zero -- start.sh refuses
+    // silently skipped. Exit non-zero -- start.sh refuses
     // to start the runtime and the container restart retries a clean boot.
     console.error(`[docker-setup] FATAL: pre-flight setup failed: ${err?.stack ?? err}`);
     process.exit(1);

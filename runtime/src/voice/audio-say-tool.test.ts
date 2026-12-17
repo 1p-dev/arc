@@ -697,23 +697,28 @@ describe("what it writes and what the UI is told", () => {
     expect(beforeCommit).toBe(revalidateWorkspaceCommit);
   });
 
-  it.each(["../engram/inbox/x", "a/../../x", "/abs", "notes/clip", "..\\engram\\x", "..", "."])(
-    "refuses %j as a filename, before anything is billed or written",
-    async (filename) => {
-      // The name was joined unchecked: `../engram/inbox/x` wrote
-      // engram/inbox/x.mp3 for any agent, past every guard the workspace file
-      // tools ask. It names the clip; the clip always lands in audio/.
-      const fetchMock = stubFetch();
+  it.each([
+    "../engram/inbox/x", // identity-scan-ok: synthetic path-traversal test input
+    "a/../../x",
+    "/abs",
+    "notes/clip",
+    "..\\engram\\x",
+    "..",
+    ".",
+  ])("refuses %j as a filename, before anything is billed or written", async (filename) => {
+    // The name was joined unchecked: `../engram/inbox/x` wrote (identity-scan-ok: traversal example)
+    // engram/inbox/x.mp3 for any agent, past every guard the workspace file (identity-scan-ok: traversal example)
+    // tools ask. It names the clip; the clip always lands in audio/.
+    const fetchMock = stubFetch();
 
-      const result = await run({ text: "hi", filename });
+    const result = await run({ text: "hi", filename });
 
-      expect(result).toMatchObject({ error: "invalid_filename" });
-      expect(String(result.message)).toContain("audio/<filename>.mp3");
-      expect(fetchMock).not.toHaveBeenCalled();
-      expect(ws.requireWorkspaceAccess).not.toHaveBeenCalled();
-      expect(files.writeWorkspaceFileFromBuffer).not.toHaveBeenCalled();
-    },
-  );
+    expect(result).toMatchObject({ error: "invalid_filename" });
+    expect(String(result.message)).toContain("audio/<filename>.mp3");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(ws.requireWorkspaceAccess).not.toHaveBeenCalled();
+    expect(files.writeWorkspaceFileFromBuffer).not.toHaveBeenCalled();
+  });
 
   it("still takes a name with dots and spaces in it, which is not a path", async () => {
     stubFetch();

@@ -43,7 +43,7 @@ const CLAUDE_HARNESS: AgentHarness = {
   id: "claude",
   displayName: "Claude Code",
   seeded: false,
-  machine: "host.example.com-wsl",
+  machine: "workstation-1-wsl",
   mayChange: "anything",
   reach: "computer",
   readOnly: false,

@@ -58,7 +58,7 @@ export function detectRespawnSupervisor(
  *
  * The same test answers whether ending this process gets a fresh one: in a
  * tenant container the process relaunches only because its container
- * restarts (`ops/deploy/start.sh` exits when Node does).
+ * restarts (`deploy/start.sh` exits when Node does).
  */
 export function isSupervisedGatewayEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.KUBERNETES_SERVICE_HOST) || env.PLAYER_ONE_SUPERVISED === "1";

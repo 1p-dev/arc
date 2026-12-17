@@ -3,8 +3,7 @@
  * Nothing on a timer, an RPC handler, a broadcast or gateway startup may walk
  * all sessions, transcripts, agents or workspaces without an explicit bound.
  *
- * WHY THIS EXISTS. The 1 Dec 2026 whole-scan audit (`arc-arc`
- * `arc-000000000000/plans/whole-scan-audit/audit.md`) found 24 runtime paths
+ * WHY THIS EXISTS. The 1 Dec 2026 whole-scan audit found 24 runtime paths
  * that walked entire collections on timers, RPCs, broadcasts or startup:
  * per-row accounts-store loads in routing/models/secrets (slice A), full
  * session_index sorts and quadratic folder stats in sidebar SQL (slice C),

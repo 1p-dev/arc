@@ -21,18 +21,27 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-/** Dashboard opens Live arc directly, so fresh installs start with no duplicate menu entry. */
+/** Live arc is on the menu as its own page, its way in from the sidebar beside the Dashboard. */
 describe("the placements an installation starts with", () => {
-  it("start empty while nothing was ever stored (Dashboard opens Live arc)", () => {
-    expect(readAppPlacements(db).page).toEqual([]);
+  it("put Live arc on the menu while nothing was ever stored", () => {
+    expect(readAppPlacements(db).page).toEqual([{ source: "arc", name: "arc-live" }]);
     expect(readAppPlacements(db)).toEqual(DEFAULT_APP_PLACEMENTS);
   });
 
-  it("persist an app placed and then removed by the operator", () => {
-    const ref = { source: "arc", name: "standup" } as const;
-    updateAppPlacements((current) => placeApp(current, { ref, place: "page" }), db);
-    expect(readAppPlacements(db).page).toEqual([ref]);
-    updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref }) }), db);
+  it("keep Live arc off the menu once the operator takes it off", () => {
+    updateAppPlacements(
+      (current) => ({ ok: true, placements: unplaceApp(current, { ref: { source: "arc", name: "arc-live" } }) }),
+      db,
+    );
     expect(readAppPlacements(db).page).toEqual([]);
+  });
+
+  it("persist an app placed and then removed by the operator, after Live arc", () => {
+    const ref = { source: "arc", name: "standup" } as const;
+    const live = { source: "arc", name: "arc-live" } as const;
+    updateAppPlacements((current) => placeApp(current, { ref, place: "page" }), db);
+    expect(readAppPlacements(db).page).toEqual([live, ref]);
+    updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref }) }), db);
+    expect(readAppPlacements(db).page).toEqual([live]);
   });
 });

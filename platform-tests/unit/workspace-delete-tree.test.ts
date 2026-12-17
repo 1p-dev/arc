@@ -352,7 +352,7 @@ describe("the protection question a recursive delete has to ask", () => {
     // The shared normaliser widened the entry check by these forms too. It can
     // only turn a refusal on: "engram/" and "./engram" were unprotected before.
     expect(isProtectedPath(agentProtection, "engram/")).toBe(true);
-    expect(isProtectedPath(agentProtection, "./engram/inbox/note.md")).toBe(true);
+    expect(isProtectedPath(agentProtection, "./engram/inbox/note.md")).toBe(true); // identity-scan-ok: synthetic protected path test
     expect(isProtectedPath(agentProtection, "engramme.md")).toBe(false);
     expect(isProtectedPath(agentProtection, ".")).toBe(false);
   });

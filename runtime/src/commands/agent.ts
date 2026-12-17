@@ -101,7 +101,12 @@ import {
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
-import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../agents/model-fallback-failure.js";
+import {
+  formatTerminalModelFailureForUser,
+  isModelFallbackFailureError,
+  resolveCooldownWaitResetAt,
+  serializeTerminalModelFailure,
+} from "../agents/model-fallback-failure.js";
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
@@ -3153,7 +3158,8 @@ async function agentCommandInternalAdmitted(
             phase: "error",
             startedAt,
             endedAt: nowEnded,
-            error: String(err),
+            error: isModelFallbackFailureError(err) ? formatTerminalModelFailureForUser(err) : String(err),
+            ...(isModelFallbackFailureError(err) ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
             ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
           },
         });

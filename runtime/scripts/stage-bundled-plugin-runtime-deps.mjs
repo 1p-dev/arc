@@ -125,7 +125,7 @@ export function bundledRuntimeInstallArgs() {
 // PLAYER_ONE_SEQUENTIAL, then four.
 //
 // PLAYER_ONE_SEQUENTIAL is the deploy's existing "this host cannot take parallel
-// build work" switch (host.example.com sets it; it has an OOM history), and build-on-host.sh
+// build work" switch (set on memory-constrained hosts), and build-on-host.sh
 // tests it as NON-EMPTY (`[ -n "${PLAYER_ONE_SEQUENTIAL:-}" ]`). Match that exactly:
 // deploy-remote.sh forwards it to the remote as `PLAYER_ONE_SEQUENTIAL='${PLAYER_ONE_SEQUENTIAL:-}'`,
 // so on every deployed host the variable is PRESENT and usually empty. A plain

@@ -317,7 +317,7 @@ export async function resolveMemorySpaceToolTarget(params: {
     return {
       ok: false,
       code: "invalid_params",
-      message: "memorySpace must be a non-empty Memory Space slug (for example 'div-arc-memory').",
+      message: "memorySpace must be a non-empty Memory Space slug (for example 'div-example-memory').",
     };
   }
 

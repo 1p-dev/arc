@@ -52,6 +52,7 @@ const FIXTURE_HTML = `<!doctype html>
   </div>
   <input id="composer" type="file" multiple class="hidden" style="display:none" data-composer-input="files">
   <input id="keep" type="file" multiple style="display:none">
+  <iframe id="framed" srcdoc="<input id='myfile' type='file'><script>document.getElementById('myfile').addEventListener('change', (e) => { window.framedFiles = Array.from(e.target.files).map((f) => f.name); });</script>"></iframe>
   <script>
     window.attached = [];
     window.changes = { composer: 0, keep: 0 };
@@ -195,6 +196,15 @@ describe.skipIf(!BROWSER_EXECUTABLE)("upload through a real browser", () => {
     await setInputFilesViaPlaywright({ cdpUrl, targetId, element: "#keep", paths: [filePath] });
 
     expect(await facts()).toEqual({ attached: ["r140-audio.webm"], changes: { composer: 0, keep: 1 } });
+  });
+
+  it("sets the files on an input that exists only inside the frame it names", async () => {
+    await setInputFilesViaPlaywright({ cdpUrl, targetId, element: "#myfile", frame: "#framed", paths: [filePath] });
+
+    const page = await getPageForTargetId({ cdpUrl, targetId });
+    const frame = page.frames().find((f) => f !== page.mainFrame());
+    expect(await frame?.evaluate("window.framedFiles")).toEqual(["r140-audio.webm"]);
+    expect(await facts()).toEqual({ attached: [], changes: { composer: 0, keep: 0 } });
   });
 
   it("reports no_chooser when the click opens a menu instead of a chooser", async () => {

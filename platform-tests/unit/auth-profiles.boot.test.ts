@@ -110,7 +110,7 @@ describe("prepareAuthProfilesForBoot", () => {
 
   it("restarts when a source appears during the locked migration", async () => {
     const canonical = "/canonical/auth-profiles.json";
-    const source = "/home/source/auth-profiles.json";
+    const source = "/home/user/auth-profiles.json";
     let migrationCount = 0;
     const discover = vi.fn(() => (migrationCount === 0 ? [canonical] : [canonical, source]));
     const lockSets: string[][] = [];

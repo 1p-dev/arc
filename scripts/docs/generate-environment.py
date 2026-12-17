@@ -668,7 +668,7 @@ def read_docker_args(root: str, relative: str) -> list[tuple[str, str, str]]:
 
 def read_compose_env(root: str) -> dict[str, list[str]]:
     """service -> environment keys, from the deployment compose file."""
-    path = os.path.join(root, "ops", "deploy", "docker-compose.yml")
+    path = os.path.join(root, "deploy", "docker-compose.yml")
     services: dict[str, list[str]] = {}
     current = None
     in_environment = False
@@ -866,7 +866,7 @@ def main() -> int:
         "the test runner, and fills both spellings from whichever one carries a value. It is what "
         "makes a bare read of either name work on bare metal, in a daemon unit and in a development "
         "shell, where no start script runs first.\n"
-        "3. `ops/deploy/start.sh` does the same mapping for containers, from the same table.\n"
+        "3. `deploy/start.sh` does the same mapping for containers, from the same table.\n"
         "4. A read satisfied by the legacy spelling logs one `[deprecated-env]` line per name per boot. "
         "That line is how a fleet operator finds the installations still on old names.\n"
     )
@@ -1112,7 +1112,7 @@ def main() -> int:
     ]))
     parts.append("")
     parts.append(
-        "`ops/deploy/docker-compose.yml` is the reference deployment and shows which variable each "
+        "`deploy/docker-compose.yml` is the reference deployment and shows which variable each "
         "service is given. The keys it sets, by service:\n"
     )
     for service in sorted(compose):
@@ -1127,7 +1127,7 @@ def main() -> int:
         "them.\n"
     )
     parts.append(
-        "`ops/deploy/start.sh` runs before the runtime in that image. It fills the compatibility "
+        "`deploy/start.sh` runs before the runtime in that image. It fills the compatibility "
         "listener, seed credential and control API names from their older spellings, maps every "
         "canon pair in both directions from the same table, and classifies the vault installation "
         "profile before anything writes persistent state. Its mapping block is pinned to the canon "

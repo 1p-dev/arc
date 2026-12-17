@@ -182,7 +182,7 @@ async function spawnWorker(params: { model?: string; routeRole?: string }): Prom
     { agentSessionKey: `agent:${AGENT}:main`, agentChannel: "discord" },
   );
   expect(result.status).toBe("accepted");
-  return patches[0] ?? {};
+  return Object.assign({}, ...patches);
 }
 
 describe("a job-spawned worker routes through the router, not a spawn-time pin", () => {

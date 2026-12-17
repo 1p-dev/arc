@@ -215,4 +215,30 @@ describe("sweepStaleJournalWaits", () => {
     expect(summary.flaggedEntries).toBe(0);
     expect(marked).toEqual([]);
   });
+
+  it("drops a stale wait superseded during async origin lookup or between batches and never flags it", async () => {
+    const stillOpen = new Set<number>([501, 502]);
+    const { deps, delivered, marked } = makeDeps({
+      waits: [
+        makeWait({ entryId: 501, taskId: "T-closed-mid-sweep", sessionKey: WORKER }),
+        makeWait({ entryId: 502, taskId: "T-still-waiting", sessionKey: OPS_LEAD, managerKey: ROOT }),
+      ],
+      sessions: LIVE_SESSIONS,
+    });
+    deps.filterStillOpen = (entryIds) => entryIds.filter((id) => stillOpen.has(id));
+    deps.resolveOrigin = async () => {
+      // Simulate task 501 closing before delivery of any batch.
+      stillOpen.delete(501);
+      return {};
+    };
+
+    const summary = await sweepStaleJournalWaits(deps);
+    expect(summary.flaggedEntries).toBe(1);
+    expect(marked).toEqual([{ entryId: 502, sessionKey: OPS_LEAD }]);
+    expect(delivered.map((item) => item.sessionKey).toSorted()).toEqual([OPS_LEAD, ROOT].toSorted());
+    for (const item of delivered) {
+      expect(item.input.text).not.toContain("T-closed-mid-sweep");
+      expect(item.input.text).toContain("T-still-waiting");
+    }
+  });
 });

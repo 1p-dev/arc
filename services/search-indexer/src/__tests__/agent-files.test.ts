@@ -15,7 +15,7 @@ import { readPlayerOneSkillDocuments } from "../sources/player-one.js";
  * `<state>/agents/<id>/agent.json` shaped `{ schemaVersion: 1, agent }`, a
  * `.deleted` tombstone where one was deleted, and a 1p.json that carries no
  * `agents.list` at all. The indexer read only the list and always added
- * `main`, so on mai (41 agents) and host.example.com (15) it indexed one empty
+ * `main`, so on multi-agent hosts (41 agents, 15 agents) it indexed one empty
  * `agent:main` and nothing else.
  *
  * The runtime side of the same rule is pinned by

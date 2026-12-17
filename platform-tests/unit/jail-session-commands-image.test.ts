@@ -15,7 +15,7 @@ import { SANDBOX_CONVERSION_SCRIPT } from "../../runtime/src/agents/tools/summar
  * keep that check's list in step with the scripts that need the commands.
  */
 const dockerfile = readFileSync(new URL("../../Dockerfile", import.meta.url), "utf-8");
-const start = readFileSync(new URL("../../ops/deploy/start.sh", import.meta.url), "utf-8");
+const start = readFileSync(new URL("../../deploy/start.sh", import.meta.url), "utf-8");
 
 const JAIL_CHECK_LOOP = /for jail_command in ([^;]+); do/u;
 

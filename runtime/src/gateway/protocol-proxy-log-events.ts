@@ -15,8 +15,6 @@ export const PROXY_LOG_EVENTS = {
   signInHookFailed: "llm-endpoint-signin-hook-failed",
   /** A streaming caller stopped reading, and the stream was cut. */
   streamStalled: "llm-endpoint-stream-stalled",
-  /** A harness's call on the Gemini surface found no Google account in its harness's list to serve it. */
-  geminiNoAccount: "llm-endpoint-gemini-no-account",
 } as const;
 
 /** How long one distinct event is held back after it was logged, so a caller cannot make the journal fill. */

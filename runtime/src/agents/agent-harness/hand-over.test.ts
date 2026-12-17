@@ -233,6 +233,25 @@ describe("a harness agent's hand-over", () => {
       expect(prompt, harness).not.toContain("The environment variable below holds the path of each file");
     }
 
+    // Own-process harnesses on a paired computer advertising sidekick.process:open-keys: env-var wording.
+    const openKeysDeps: HarnessHandOverDeps = {
+      ...real,
+      computerSupportsOpenKeys: (nodeId) => nodeId === "node-7",
+    };
+    for (const harness of ["antigravity", "codex"] as const) {
+      await setAgentHarness({ ...defaultAgentHarnessRow("robin", harness), machine: "runner-host" });
+      const prompt = (
+        await buildHarnessHandOver(
+          { agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" },
+          openKeysDeps,
+        )
+      ).systemPrompt;
+      expect(prompt, harness).toContain(
+        "The environment variable below holds the path of each file: P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+      );
+      expect(prompt, harness).not.toContain("No environment variable is set");
+    }
+
     // Claude Code on a paired computer (shared adapter): keeps env-var wording.
     await setAgentHarness({ ...defaultAgentHarnessRow("robin", "claude"), machine: "runner-host" });
     const claudePaired = (

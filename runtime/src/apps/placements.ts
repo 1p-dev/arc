@@ -29,11 +29,13 @@ export type AppPlacements = { v: 1 } & Record<AppPlace, AppRef[]>;
 export const EMPTY_APP_PLACEMENTS: AppPlacements = { v: 1, ...emptyPlaceLists<AppRef>() };
 
 /**
- * What an installation starts with before the operator places any apps: empty, since Dashboard opens Live arc directly,
- * keeping one sidebar entry. Once the operator places an app on the menu, their stored value is read.
+ * What an installation shows before the operator has placed or unplaced anything: Live arc on the menu as a page, its
+ * way in from the sidebar beside the Dashboard. Once the operator changes the placements, their stored value is the one
+ * read, so an app they take off the menu stays off.
  */
 export const DEFAULT_APP_PLACEMENTS: AppPlacements = {
   ...EMPTY_APP_PLACEMENTS,
+  page: [{ source: "arc", name: "arc-live" }],
 };
 
 /** The stored placements, or the defaults while nothing was ever stored. */

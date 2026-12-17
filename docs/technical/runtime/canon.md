@@ -6,7 +6,7 @@ Where the single source of truth for each path, name and constant lives, and how
 
 `runtime/src/canon/` holds one file per fact: where a tree is, what an environment variable is called, which failure reasons mean what. Each module owns exactly one, its header states which, and everything else imports it. Nothing in the directory creates anything: the resolvers answer where a thing would be, the writer that owns it creates it.
 
-A copy that cannot import the owner still has to agree with it. The container boot script `ops/deploy/docker-setup.mjs` runs before any TypeScript exists and the web UI is on the far side of the wire, so each carries a parity test in the canon directory that fails the build when it drifts. A knowing difference is pinned as a difference, so closing it is a deliberate change.
+A copy that cannot import the owner still has to agree with it. The container boot script `deploy/docker-setup.mjs` runs before any TypeScript exists and the web UI is on the far side of the wire, so each carries a parity test in the canon directory that fails the build when it drifts. A knowing difference is pinned as a difference, so closing it is a deliberate change.
 
 Two derived rules do most of the work. **Never derive one root from another:** Player One keeps two roots on purpose and they coincide only on a single-machine install, so there is no blanket resolver and you pick the root the artefact actually lives in. **Never `os.homedir()` and never a hardcoded root:** a path that works on one layout proves nothing about the other.
 

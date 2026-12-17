@@ -169,7 +169,7 @@ describe("sandboxed agent cannot read an unsearchable local Memory Space (T-1202
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "read-sandbox-t1202-"));
-    const deniedSpace = path.join(tmpDir, "div-arc-runtime");
+    const deniedSpace = path.join(tmpDir, "div-example-runtime");
     const grantedSpace = path.join(tmpDir, "granted-kb");
     deniedRoot = path.join(deniedSpace, "memory");
     grantedRoot = path.join(grantedSpace, "memory");
@@ -179,20 +179,20 @@ describe("sandboxed agent cannot read an unsearchable local Memory Space (T-1202
     fs.writeFileSync(path.join(grantedRoot, "faq", "hours.md"), "Open 9 to 5.\n");
 
     stubs.jailed = new Set(["sandbox-bot"]);
-    stubs.sources = [foldSource("div-arc-runtime"), foldSource("granted-kb")];
+    stubs.sources = [foldSource("div-example-runtime"), foldSource("granted-kb")];
     stubs.spaces = [
-      instanceSpace("mem-denied", "div-arc-runtime", deniedSpace),
+      instanceSpace("mem-denied", "div-example-runtime", deniedSpace),
       instanceSpace("mem-granted", "granted-kb", grantedSpace),
     ];
     stubs.projectLinks = {
       projectId: "proj-1",
-      directFoldSourceIds: ["fold:div-arc-runtime", "fold:granted-kb"],
+      directFoldSourceIds: ["fold:div-example-runtime", "fold:granted-kb"],
       projectSourceBindings: [
-        { sourceId: "fold:div-arc-runtime", relation: "direct" },
+        { sourceId: "fold:div-example-runtime", relation: "direct" },
         { sourceId: "fold:granted-kb", relation: "direct" },
       ],
       namedOnly: {
-        sources: new Set(["fold:div-arc-runtime"]),
+        sources: new Set(["fold:div-example-runtime"]),
         memories: new Set(["mem-denied"]),
         workspaces: new Set(),
       },
@@ -206,10 +206,10 @@ describe("sandboxed agent cannot read an unsearchable local Memory Space (T-1202
 
   it("refuses direct, guessed-source, and no-source reads of a space the sandboxed agent cannot search", async () => {
     const direct = await handleFoldRead("sandbox-bot", "proj-1", {
-      source: "fold:div-arc-runtime",
+      source: "fold:div-example-runtime",
       path: "gateway/private.md",
     });
-    expect(direct).toMatch(/^context_search: error \| fold:div-arc-runtime isn't searchable from this chat/);
+    expect(direct).toMatch(/^context_search: error \| fold:div-example-runtime isn't searchable from this chat/);
     expect(direct).not.toContain("sandbox-must-not-see-this");
 
     const guessed = await handleFoldRead("sandbox-bot", "proj-1", {

@@ -33,10 +33,6 @@
       "reason": "Internal operations runbooks moving to arc-private under D-1201."
     },
     {
-      "glob": "ops/deploy/ui-host/**",
-      "reason": "Internal UI host compose files moved to arc-private."
-    },
-    {
       "glob": "ops/ui-host/**",
       "reason": "Internal UI host compose files moved to arc-private."
     },
@@ -210,7 +206,8 @@
         "ocr-secure"
       ],
       "matchCommitMessages": true,
-      "mask": true
+      "mask": true,
+      "pragmaBypass": false
     },
     {
       "id": "macos-home-path",
@@ -252,7 +249,8 @@
         "username"
       ],
       "matchCommitMessages": true,
-      "mask": true
+      "mask": true,
+      "pragmaBypass": false
     },
     {
       "id": "windows-home-path",
@@ -289,7 +287,8 @@
         "username"
       ],
       "matchCommitMessages": true,
-      "mask": true
+      "mask": true,
+      "pragmaBypass": false
     },
     {
       "id": "operator-git-checkout-path",
@@ -298,7 +297,8 @@
       "pattern": "~/git/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?",
       "flags": "g",
       "matchCommitMessages": true,
-      "mask": true
+      "mask": true,
+      "pragmaBypass": false
     },
     {
       "id": "stale-engram-path",
@@ -331,7 +331,8 @@
         "arc-platform-000000000000"
       ],
       "matchCommitMessages": true,
-      "mask": true
+      "mask": true,
+      "pragmaBypass": false
     },
     {
       "id": "internal-workspace-id",
@@ -343,7 +344,8 @@
         "websites-workspace-00000000"
       ],
       "matchCommitMessages": true,
-      "mask": true
+      "mask": true,
+      "pragmaBypass": false
     },
     {
       "id": "internal-backup-artifact",
@@ -352,7 +354,8 @@
       "pattern": "\\.local\\.pc-backup-[0-9-]+|\\.deploy-[a-z0-9-]+\\.log(?:\\.[a-z0-9-]+)?",
       "flags": "g",
       "matchCommitMessages": true,
-      "mask": true
+      "mask": true,
+      "pragmaBypass": false
     },
     {
       "id": "operator-first-name-shipped",
@@ -365,17 +368,43 @@
         "runtime/assets/skill-data/**"
       ],
       "matchCommitMessages": false,
-      "mask": false
+      "mask": false,
+      "pragmaBypass": false
     }
   ],
   "allowlist": {
     "files": [],
     "strings": [],
-    "patterns": [],
+    "patterns": [
+      {
+        "rules": [
+          "stale-engram-path"
+        ],
+        "matchTarget": "token",
+        "pattern": "^engram/(?:(?:inbox|concepts|events|library)/?|memory\\.md|README\\.md|index\\.md|(?:concepts|events|inbox)/\\.\\.\\.|concepts/(?:<topic>\\.md|<area>/<topic>\\.md|<path>)|events/YYYY/MM/DD\\.md|inbox/(?:<YYYY-MM-DD>-<slug>|YYYY-MM-DD-short-slug)\\.md)$",
+        "reason": "Engram is a shipped product feature; these are its generic folder layout, not Arc's own notes."
+      }
+    ],
     "fingerprints": [
       {
-        "fingerprint": "7cd80658ceaa",
-        "reason": "Generated SDK baseline: line moves of an unchanged record (MEMORY_SPACE_BASELINE_LOCK_PATHS) trip stale-engram-path; narrow allow until the scanner matches content."
+        "fingerprint": "48600995fdf1",
+        "reason": "Backup archive path instance/files/home/agents/... in runtime/src/backup/agent-full-restore.test.ts is not a Linux user home."
+      },
+      {
+        "fingerprint": "3de3fe4b86be",
+        "reason": "Backup archive path files/home/exec-approvals.json in runtime/src/backup/backup-boot-restore.test.ts is not a Linux user home."
+      },
+      {
+        "fingerprint": "1474cff2184b",
+        "reason": "Backup source path /srv/player-one/home/workspaces/w1 in runtime/src/backup/backup-hold.test.ts is not a Linux user home."
+      },
+      {
+        "fingerprint": "52209ecea8b3",
+        "reason": "Backup archive path instance/files/home/agents/... in runtime/src/backup/backup-instance-packer.test.ts is not a Linux user home."
+      },
+      {
+        "fingerprint": "d2811427eec2",
+        "reason": "Backup archive path instance/files/home/canvas/index.js in runtime/src/backup/census.test.ts is not a Linux user home."
       }
     ]
   }

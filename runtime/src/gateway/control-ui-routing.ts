@@ -123,6 +123,7 @@ export const KNOWN_UI_ROUTE_PREFIXES = [
   "/cron",
   "/dashboard",
   "/debug",
+  "/inbox",
   "/jobs",
   "/login",
   "/manage",

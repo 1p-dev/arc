@@ -3,7 +3,7 @@ import { HARNESS_IDS, HARNESSES } from "../../canon/harnesses/index.js";
 import { harnessConversationOf } from "./conversation.js";
 
 // What each harness's request names as its own conversation, read the way the live check of 23 Nov 2026 saw it
-// (fold:div-arc-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`): Claude Code 2.1.328 sends
+// (fold:div-example-runtime `inbox/2026-11-23-harness-session-ids-live-check.md`): Claude Code 2.1.328 sends
 // `metadata.user_id` as a JSON string holding `session_id`, and the same id in `x-claude-code-session-id`. Codex sends a
 // stable `prompt_cache_key` and `session-id`, but its title calls start new ids, so it is pinned by its key alone
 // (Frank, 24 Nov 00:28). Every other harness is pinned by its key alone until its id is proven (Frank, 24 Nov 00:33).
@@ -94,23 +94,22 @@ describe("harnessConversationOf", () => {
     expect(harnessConversationOf("opencode", { headers: {}, body: { prompt_cache_key: opencode } })).toBeUndefined();
   });
 
-  it("pins Gemini CLI and Copilot CLI by their key alone: nothing on their wire names the conversation", () => {
-    // Gemini's one stable header is the installation's, shared by every session in its home; Copilot's request id is
-    // new on each request (round 2 of the live check, 24 Nov 2026).
+  it("pins Copilot CLI by its key alone: nothing on its wire names the conversation", () => {
+    // Copilot's request id is new on each request (round 2 of the live check, 24 Nov 2026).
     const withIds = {
-      headers: { "x-gemini-api-privileged-user-id": "fc48c557-b193-422b-b552-5c57566b7e7f", "x-request-id": "r-1" },
+      headers: { "x-request-id": "r-1" },
       body: { prompt_cache_key: SESSION },
     };
-    expect(harnessConversationOf("gemini", withIds)).toBeUndefined();
     expect(harnessConversationOf("copilot", withIds)).toBeUndefined();
   });
 
-  it("pins an unknown harness, Pi included, by its key alone", () => {
+  it("pins an unknown or retired harness, Pi and Gemini CLI included, by its key alone", () => {
     const withIds = {
       headers: { "x-claude-code-session-id": SESSION, "x-session-id": SESSION },
       body: { ...claudeBody(), prompt_cache_key: SESSION },
     };
     expect(harnessConversationOf("pi", withIds)).toBeUndefined();
+    expect(harnessConversationOf("gemini", withIds)).toBeUndefined();
     expect(harnessConversationOf(undefined, withIds)).toBeUndefined();
   });
 });

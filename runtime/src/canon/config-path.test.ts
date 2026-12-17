@@ -133,7 +133,7 @@ describe("canon config-path: resolution", () => {
   });
 });
 
-// The container preflight (ops/deploy/docker-setup.mjs) runs before the
+// The container preflight (deploy/docker-setup.mjs) runs before the
 // runtime, so the config file it seeds is the one a tenant is born with. It
 // carries no copy of the config filename: it IMPORTS this module through the
 // `state-paths` seam, which the image resolves to the built dist. What is
@@ -141,7 +141,7 @@ describe("canon config-path: resolution", () => {
 // so closing it fails here and forces a conscious canon update (defect
 // candidate 3 in private-repo/1p/plans/single-source-of-truth/details/config-write-map.md).
 describe("canon config-path: container preflight source pin", () => {
-  const source = readRepoFile("ops/deploy/docker-setup.mjs");
+  const source = readRepoFile("deploy/docker-setup.mjs");
 
   it("asks the canon for the config filename rather than hardcoding one", () => {
     expect(source).toContain('from "player-one/plugin-sdk/state-paths"');
@@ -151,7 +151,7 @@ describe("canon config-path: container preflight source pin", () => {
     // platform-tests/unit/docker-setup-seed-config.test.ts).
     const withoutSeed = source.replace(/^const SEED_CONFIG = "[^"]*";$/mu, "");
     expect(withoutSeed).not.toContain(`"${PLAYER_ONE_CONFIG_FILENAME}"`);
-    expect(readRepoFile("ops/deploy/start.sh")).toContain("docker-setup.mjs");
+    expect(readRepoFile("deploy/start.sh")).toContain("docker-setup.mjs");
   });
 
   it('PINNED DIVERGENCE: defaults the state dir to "/data/state" (the gateway default is home-derived)', () => {

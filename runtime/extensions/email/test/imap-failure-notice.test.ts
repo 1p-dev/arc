@@ -112,7 +112,7 @@ describe("imapFailureNoticeText", () => {
  */
 describe("deliverImapFailureNotice", () => {
   const notice = {
-    accountId: "operator-slug",
+    accountId: "primaryMail",
     address: "frank@example.com",
     agentId: "main",
     parked: true,
@@ -141,12 +141,12 @@ describe("deliverImapFailureNotice", () => {
   it("keeps the episode idempotency key and the per-account rollup key", async () => {
     await deliverImapFailureNotice(notice);
     const params = appendSystemEntryInSessionLane.mock.calls[0][0] as Record<string, unknown>;
-    expect(params.idempotencyKey).toBe("email-imap:operator-slug:1700000000000");
-    expect(params.rollupKey).toBe("email-imap:operator-slug");
+    expect(params.idempotencyKey).toBe("email-imap:primaryMail:1700000000000");
+    expect(params.rollupKey).toBe("email-imap:primaryMail");
     expect(params.modelContextLimit).toBe(1);
     expect(params.data).toMatchObject({
       source: "email-imap-monitor",
-      account_id: "operator-slug",
+      account_id: "primaryMail",
       address: "frank@example.com",
       status: "parked",
     });

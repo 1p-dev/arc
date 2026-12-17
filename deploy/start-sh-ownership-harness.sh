@@ -17,7 +17,7 @@
 # HOW TO RUN -- needs root, on a throwaway host or container. Everything happens in
 # a mktemp dir that is removed on exit; it never touches a real tools tree.
 #
-#   ssh <host> 'sudo sh -s' < ops/deploy/start-sh-ownership-harness.sh
+#   ssh <host> 'sudo sh -s' < deploy/start-sh-ownership-harness.sh
 #
 # Exits 0 when every assertion passes, 1 otherwise.
 

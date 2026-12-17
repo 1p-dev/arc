@@ -11,8 +11,8 @@
  * unusual:
  *   - `plugin/src/operator-channel-store.ts` (chunk 16) -- `writeJsonFileAtomic`
  *     alone;
- *   - `ops/deploy/docker-setup.mjs` -- the CONTAINER PRE-FLIGHT script. It
- *     is not part of the plugin bundle: `ops/deploy/start.sh` runs it as a
+ *   - `deploy/docker-setup.mjs` -- the CONTAINER PRE-FLIGHT script. It
+ *     is not part of the plugin bundle: `deploy/start.sh` runs it as a
  *     plain node script before the runtime starts, from
  *     `/app/team-orchestration/scripts/`. It resolves this subpath natively
  *     through the image's `node_modules/player-one -> /app` symlink (Dockerfile), so

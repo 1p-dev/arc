@@ -87,7 +87,7 @@ function retryAfterMs(response: Response): number | undefined {
 }
 
 /**
- * Fold's codes for 1p-platform not answering a call's identity or access
+ * Fold's codes for the platform not answering a call's identity or access
  * check. Fold has already waited for the platform twice inside that call, so
  * asking again only repeats its waits: on mai (17 Nov 2026) one Fold account
  * add took 13.5 s, two of Fold's waits and the 2 s between them, to answer

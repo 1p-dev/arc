@@ -6,7 +6,7 @@
  * WHERE IT COMES FROM. A hosted instance on a free trial is built the moment
  * its owner signs up, and while it comes up the dashboard asks them a few light
  * questions: what to call them, what they want a hand with, and who it is for
- * (1p-platform, `GET /api/sidecar/sign-up-welcome`, read with the instance
+ * (the platform repo, `GET /api/sidecar/sign-up-welcome`, read with the instance
  * credential). The answers often land after this process has booted, so the
  * gateway asks a few times (`startSignUpWelcome`), and the onboarding kick-off
  * asks once more right before the first greeting (`syncSignUpWelcome`).
@@ -60,9 +60,9 @@ export const SIGN_UP_WELCOME_JITTER = 0.2;
 export const SIGN_UP_WELCOME_WINDOW_MS = 2 * 60 * 60_000;
 /** How long the kick-off waits for the platform before greeting without the answers. */
 export const SIGN_UP_WELCOME_KICKOFF_TIMEOUT_MS = 3_000;
-/** Matches 1p-platform OnboardingAnswers.CallMeMaxLength. */
+/** Matches the platform repo OnboardingAnswers.CallMeMaxLength. */
 export const SIGN_UP_WELCOME_CALL_ME_MAX_CHARS = 60;
-/** Matches 1p-platform OrganizationService.MaxNameLength. */
+/** Matches the platform repo OrganizationService.MaxNameLength. */
 export const SIGN_UP_WELCOME_TEAM_NAME_MAX_CHARS = 100;
 
 const INTERESTS: ReadonlyMap<string, string> = new Map([

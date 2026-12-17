@@ -207,7 +207,7 @@ describe("onboarding_complete", () => {
 });
 
 describe("onboarding_complete fills the operator's card", () => {
-  const bootstrap = fs.readFileSync(path.join(__dirname, "../../ops/deploy/templates/BOOTSTRAP.md"), "utf-8");
+  const bootstrap = fs.readFileSync(path.join(__dirname, "../../deploy/templates/BOOTSTRAP.md"), "utf-8");
   const facts = {
     name: "Ada Lovelace",
     language: "it",

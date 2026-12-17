@@ -138,7 +138,6 @@ const CALLERS: Record<string, Class> = {
   "src/gateway/protocol-proxy-account-walk.ts": EXPLICIT,
   "src/gateway/protocol-proxy-anthropic-strict.ts": EXPLICIT,
   "src/gateway/protocol-proxy-anthropic.ts": EXPLICIT,
-  "src/gateway/protocol-proxy-google-models.ts": EXPLICIT,
   "src/gateway/protocol-proxy-openai.ts": EXPLICIT,
   "src/gateway/server-methods/agent-audio-transcription.ts": EXPLICIT,
   "src/gateway/server-methods/chat-append.ts": EXPLICIT,
@@ -358,8 +357,6 @@ const WIDENERS: Record<string, string> = {
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
   "src/gateway/protocol-proxy-anthropic-strict.ts":
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
-  "src/gateway/protocol-proxy-google-models.ts":
-    "proxyRequestTurnUseContext: the Gemini surface's list, by the request key's own seat session or owner switch",
   "src/gateway/protocol-proxy-openai.ts":
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
   "src/gateway/server-methods/voice-dictation.ts":

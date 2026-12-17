@@ -29,7 +29,7 @@ export type OwnerBillingStoreView = {
  * Provider-name-free eligibility rule for the operator billing setting:
  * - Machine sign-ins, fixture providers, voice-only providers, and every
  *   curated catalogue provider (including `player-one-provider`, which bills
- *   through `1p-platform`) are not configurable here.
+ *   through the platform repo) are not configurable here.
  * - Custom and self-hosted router connections with no signed catalogue billing
  *   entry (e.g., CLIProxyAPI, custom OpenAI-compatible/Anthropic endpoints)
  *   ARE configurable.

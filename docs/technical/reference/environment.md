@@ -615,7 +615,7 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 
 | Name | Kind | Value in the image |
 | --- | --- | --- |
-| `PLAYER_ONE_VAULT_SHA` | ARG | `latest` |
+| `GO_IMAGE` | ARG | pinned in the Dockerfile |
 | `BUILD_COMMIT` | ARG | `unknown` |
 | `BUILD_VERSION` | ARG | `0.0.0` |
 | `PLAYER_ONE_EXTENSIONS` | ARG | empty |
@@ -659,7 +659,7 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 | `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` | ENV | `/data/state/gws` |
 | `GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND` | ENV | `file` |
 
-`ops/deploy/docker-compose.yml` is the reference deployment and shows which variable each service is given. The keys it sets, by service:
+`deploy/docker-compose.yml` is the reference deployment and shows which variable each service is given. The keys it sets, by service:
 
 - **fold.** `ADMIN_API_KEY`, `ADMIN_BOOTSTRAP_TOKEN`, `DATABASE_PATH`, `FILE_WATCHER_ENABLED`, `LLM_PROVIDER_PLAYER_ONE_API_KEY`, `LLM_PROVIDER_PLAYER_ONE_BASE_URL`, `LLM_PROVIDER_PLAYER_ONE_MODEL`, `LLM_PROVIDER_PLAYER_ONE_PRIORITY`, `LLM_PROVIDER_PLAYER_ONE_TYPE`, `OPENROUTER_API_KEY`, `OPENROUTER_LLM_ENABLED`, `PORT`, `QDRANT_URL`.
 - **runtime.** `DISCORD_BOT_TOKEN`, `PLAYER_ONE_ADMIN_API_URL`, `PLAYER_ONE_ADMIN_INSTANCE_TOKEN`, `PLAYER_ONE_GATEWAY_TOKEN`, `PLAYER_ONE_GATEWAY_URL`, `PLAYER_ONE_INTERNAL_SECRET`, `PLAYER_ONE_PUBLIC_URL`, `PLAYER_ONE_SEED_PASSWORD`, `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_STATE_DIR`, `PLAYER_ONE_VAULT_AUTO_INIT`, `PLAYER_ONE_VAULT_KEY_FILE`, `FOLD_TOKEN`, `FOLD_URL`, `FOLD_WORKSPACE_PREFIX`, `HOME`, `OPENAI_API_KEY`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_URL`, `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN`, `VOICE_BOT_PUBLIC_URL`, `VOICE_BOT_URL`.
@@ -668,7 +668,7 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 
 The `ui` service in the same file takes `VITE_SITE_URL`, `VITE_AUTH_MODE` and `VITE_ENABLE_DEVELOPMENT` as build arguments rather than environment, because Vite inlines them.
 
-`ops/deploy/start.sh` runs before the runtime in that image. It fills the compatibility listener, seed credential and control API names from their older spellings and classifies the vault installation profile before anything writes persistent state.
+`deploy/start.sh` runs before the runtime in that image. It fills the compatibility listener, seed credential and control API names from their older spellings and classifies the vault installation profile before anything writes persistent state.
 
 Those older spellings are the `SIDECAR_` set: `SIDECAR_INTERNAL_SECRET`, `SIDECAR_SEED_USERNAME`, `SIDECAR_SEED_PASSWORD`, `SIDECAR_GATEWAY_URL`, `SIDECAR_PUBLIC_PORT`, `SIDECAR_INTERNAL_PORT`, `SIDECAR_GATEWAY_INTERNAL_URL`, `SIDECAR_ADMIN_API_URL`, `SIDECAR_INSTANCE_TOKEN` and `SIDECAR_ADMIN_INSTANCE_TOKEN`, each also accepted in the `Sidecar__` form and its upper-case variants. They are read in `runtime/src/gateway/player-one-auth-service.ts` and `runtime/src/vault/platform-credential-env.ts`. Nothing new should set them.
 

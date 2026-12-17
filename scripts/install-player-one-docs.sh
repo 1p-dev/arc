@@ -3,7 +3,7 @@
 #
 # Containers get this from the Dockerfile's `document-runtime` stage. Bare-metal
 # hosts had no equivalent, so six shipped skills instructed agents to run an
-# `player-one-docs` CLI that was never installed on mai or host.example.com (issue #465). This
+# `player-one-docs` CLI that was never installed on older hosts (issue #465). This
 # script is that missing step, and it deliberately mirrors the Dockerfile stage
 # so the two cannot drift: same layout under /opt/player-one-docs, same pinned
 # versions from package-lock.json and requirements.txt, same two symlinks, same

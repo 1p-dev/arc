@@ -4,7 +4,8 @@
 import { openContext, closeContext, log, sleep } from "./concierge-helpers.mjs";
 
 const FLOW = "subscription-nudge";
-const DIR = `/home/operator/.1p/workspaces/main/flows/${FLOW}`;
+const FLOWS_ROOT = process.env.EVAL_FLOWS_ROOT ?? "~/.1p/workspaces/main/flows";
+const DIR = `${FLOWS_ROOT}/${FLOW}`;
 const RAW = `camp-revise-${Date.now()}`;
 const START_ISO = new Date().toISOString();
 

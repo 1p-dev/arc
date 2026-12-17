@@ -249,7 +249,7 @@ describe("Engram mutation policy", () => {
     );
     expectAllowed(cleanup, { kind: "delete", path: "memory.md" });
     expectAllowed(cleanup, { kind: "delete", path: "engram/memory.md" });
-    expectAllowed(cleanup, { kind: "delete", path: "engram/concepts/topic.md" });
+    expectAllowed(cleanup, { kind: "delete", path: "engram/concepts/topic.md" }); // identity-scan-ok: synthetic Engram policy test path
 
     const wrappedCleanup = target(
       {
@@ -271,7 +271,7 @@ describe("Engram mutation policy", () => {
     const ordinary = target();
     const cleanup = target({}, [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY]);
 
-    for (const path of ["engram/memory.md", "engram/concepts/legacy-topic.md"]) {
+    for (const path of ["engram/memory.md", "engram/concepts/legacy-topic.md"]) { // identity-scan-ok: synthetic Engram policy test path
       expectDenied(ordinary, { kind: "delete", path });
       expectDenied(cleanup, { kind: "write", path });
       expectDenied(cleanup, { kind: "edit", path });
@@ -279,7 +279,7 @@ describe("Engram mutation policy", () => {
     }
     expectDenied(cleanup, {
       kind: "move",
-      path: "engram/concepts/legacy-topic.md",
+      path: "engram/concepts/legacy-topic.md", // identity-scan-ok: synthetic Engram policy test path
       destinationPath: "memory/concepts/legacy-topic.md",
     });
   });

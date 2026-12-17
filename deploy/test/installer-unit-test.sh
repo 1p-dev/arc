@@ -1,0 +1,1286 @@
+#!/usr/bin/env bash
+# Fast unit tests for deploy/install.sh, deploy/upgrade.sh, and deploy/restore.sh.
+# Runs anywhere with bash, tar, openssl, and sha256sum/shasum (no Docker daemon required).
+
+set -euo pipefail
+
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/.." && pwd)"
+
+PASS=0
+FAIL=0
+WORK_ROOT="$(mktemp -d)"
+
+cleanup() {
+  rm -rf "$WORK_ROOT"
+}
+trap cleanup EXIT INT TERM
+
+pass() {
+  PASS=$((PASS + 1))
+  printf '[PASS] %s\n' "$1"
+}
+
+fail() {
+  FAIL=$((FAIL + 1))
+  printf '[FAIL] %s\n' "$1" >&2
+}
+
+assert_contains() {
+  local haystack="$1"
+  local needle="$2"
+  local label="$3"
+  if grep -Fq -- "$needle" <<< "$haystack"; then
+    pass "$label"
+  else
+    fail "$label (expected substring: $needle)"
+    printf '  --- output ---\n%s\n  --------------\n' "$haystack" >&2
+  fi
+}
+
+assert_not_contains() {
+  local haystack="$1"
+  local needle="$2"
+  local label="$3"
+  if ! grep -Fq -- "$needle" <<< "$haystack"; then
+    pass "$label"
+  else
+    fail "$label (unexpected substring: $needle)"
+  fi
+}
+
+assert_eq() {
+  local got="$1"
+  local want="$2"
+  local label="$3"
+  if [[ "$got" == "$want" ]]; then
+    pass "$label"
+  else
+    fail "$label (got: $got, want: $want)"
+  fi
+}
+
+# Build a release tarball matching GitHub's archive layout (arc-<ver>/deploy/...).
+make_release_tarball() {
+  local ver="$1"
+  local out_tgz="$2"
+  local fold_ver="${3:-0.6.3}"
+  local traefik_img="${4:-traefik:v3.6.25}"
+  local qdrant_img="${5:-qdrant/qdrant:v1.13.6}"
+  local stage="${WORK_ROOT}/pkg-${ver}-$$"
+  mkdir -p "${stage}/arc-${ver}/deploy"
+  cp "${DEPLOY_DIR}/docker-compose.yml" "${stage}/arc-${ver}/deploy/"
+  cp "${DEPLOY_DIR}/install.sh" "${stage}/arc-${ver}/deploy/"
+  cp "${DEPLOY_DIR}/upgrade.sh" "${stage}/arc-${ver}/deploy/"
+  cp "${DEPLOY_DIR}/restore.sh" "${stage}/arc-${ver}/deploy/"
+  cp "${DEPLOY_DIR}/smoke-check.sh" "${stage}/arc-${ver}/deploy/"
+  cat > "${stage}/arc-${ver}/deploy/versions.env" <<EOF
+ARC_VERSION=${ver}
+FOLD_VERSION=${fold_ver}
+QDRANT_IMAGE=${qdrant_img}
+TRAEFIK_IMAGE=${traefik_img}
+BACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+EOF
+  tar -czf "$out_tgz" -C "$stage" "arc-${ver}"
+  rm -rf "$stage"
+}
+
+# Create a stubbed docker binary that logs calls and simulates volumes/containers.
+make_docker_stub() {
+  local bin_dir="$1"
+  local state_dir="$2"
+  mkdir -p "$bin_dir" "$state_dir/volumes"
+  cat > "${bin_dir}/docker" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+STATE="${STUB_DOCKER_STATE:?}"
+printf '%s\n' "$*" >> "${STATE}/docker.log"
+
+case "${1:-}" in
+  info)
+    exit "${STUB_DOCKER_INFO_RC:-0}"
+    ;;
+  image)
+    exit 0
+    ;;
+  pull)
+    exit "${STUB_DOCKER_PULL_RC:-0}"
+    ;;
+  volume)
+    sub="${2:-}"
+    vname="${3:-}"
+    if [[ "$sub" == "inspect" ]]; then
+      [[ -d "${STATE}/volumes/${vname}" ]] && exit 0 || exit 1
+    elif [[ "$sub" == "create" ]]; then
+      mkdir -p "${STATE}/volumes/${vname}"
+      printf '%s\n' "$vname"
+      exit 0
+    fi
+    exit 0
+    ;;
+  inspect)
+    # Return Status or ExitCode for container ids
+    fmt="${3:-}"
+    cid="${4:-}"
+    if [[ "$fmt" == *"State.Status"* ]]; then
+      echo "${STUB_INSPECT_STATUS:-exited}"
+    elif [[ "$fmt" == *"State.ExitCode"* ]]; then
+      if [[ -n "${STUB_EXIT_137_CID:-}" && "$cid" == "$STUB_EXIT_137_CID" ]]; then
+        echo "137"
+      else
+        echo "0"
+      fi
+    elif [[ "$fmt" == *"Name"* ]]; then
+      echo "/${cid}"
+    fi
+    exit 0
+    ;;
+  run)
+    # Simulate du -sk, tar czf backup, and tar xzf restore against STATE/volumes/<vol>
+    src_vol=""
+    dst_dir=""
+    dst_vol=""
+    src_dir=""
+    shift
+    while (( $# > 0 )); do
+      case "$1" in
+        --rm) shift ;;
+        -v)
+          spec="$2"
+          shift 2
+          left="${spec%%:*}"
+          rest="${spec#*:}"
+          mount_pt="${rest%%:*}"
+          if [[ "$mount_pt" == "/src" && "$left" != /* ]]; then
+            src_vol="$left"
+          elif [[ "$mount_pt" == "/dst" && "$left" == /* ]]; then
+            dst_dir="$left"
+          elif [[ "$mount_pt" == "/dst" && "$left" != /* ]]; then
+            dst_vol="$left"
+          elif [[ "$mount_pt" == "/src" && "$left" == /* ]]; then
+            src_dir="$left"
+          fi
+          ;;
+        *) break ;;
+      esac
+    done
+    # Skip image arg
+    shift || true
+    cmd="${1:-}"
+    if [[ "$cmd" == "du" ]]; then
+      echo "${STUB_DU_KB:-64} /src"
+      exit 0
+    elif [[ "$cmd" == "tar" && "${2:-}" == "czf" ]]; then
+      archive_path="$3"
+      if [[ "$archive_path" == "-" ]]; then
+        tar -czf - -C "${STATE}/volumes/${src_vol}" .
+      else
+        archive_name="$(basename "$archive_path")"
+        tar -czf "${dst_dir}/${archive_name}" -C "${STATE}/volumes/${src_vol}" .
+      fi
+      exit 0
+    elif [[ "$cmd" == "tar" && "${2:-}" == "tzf" ]]; then
+      archive_name="$(basename "$3")"
+      tar -tzf "${src_dir}/${archive_name}" >/dev/null
+      exit $?
+    elif [[ "$cmd" == "sh" && "${2:-}" == "-c" ]]; then
+      archive_name="${5:-}"
+      if [[ -n "${STUB_FAIL_EXTRACT_ARCHIVE:-}" && "$archive_name" == "$STUB_FAIL_EXTRACT_ARCHIVE" ]]; then
+        echo "tar: short read" >&2
+        exit 2
+      fi
+      rm -rf "${STATE}/volumes/${dst_vol:?}"/*
+      tar -xzf "${src_dir}/${archive_name}" -C "${STATE}/volumes/${dst_vol}"
+      exit 0
+    fi
+    exit 0
+    ;;
+  compose)
+    # Find compose subcommand (skipping -f / --env-file / --profile flags)
+    shift
+    env_file_arg=""
+    while (( $# > 0 )); do
+      case "$1" in
+        --env-file) env_file_arg="$2"; shift 2 ;;
+        -f|--profile) shift 2 ;;
+        *) break ;;
+      esac
+    done
+    sub="${1:-}"
+    case "$sub" in
+      version)
+        echo "Docker Compose version v2.30.0"
+        exit 0
+        ;;
+      pull)
+        if [[ -n "$env_file_arg" && -f "$env_file_arg" ]]; then
+          cp "$env_file_arg" "${STATE}/last-pull.env"
+        fi
+        exit "${STUB_COMPOSE_PULL_RC:-0}"
+        ;;
+      ps)
+        if [[ -n "${STUB_PS_IDS:-}" ]]; then
+          printf '%s\n' $STUB_PS_IDS
+        fi
+        exit 0
+        ;;
+      stop|up)
+        exit 0
+        ;;
+      *)
+        exit 0
+        ;;
+    esac
+    ;;
+esac
+exit 0
+STUB
+  chmod +x "${bin_dir}/docker"
+}
+
+# ============================================================================
+# 1. install.sh argument, version, OS, preflight, and macOS dry-run checks
+# ============================================================================
+
+echo "=== 1. install.sh checks ==="
+
+set +e
+out="$("${DEPLOY_DIR}/install.sh" --version latest --dry-run 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "install.sh refuses --version latest"
+assert_contains "$out" '"latest" is not allowed' "install.sh latest refusal text"
+
+set +e
+out="$("${DEPLOY_DIR}/install.sh" --version not-a-ver --dry-run 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "install.sh refuses invalid version"
+
+set +e
+out="$("${DEPLOY_DIR}/install.sh" --dry-run --os windows --version v4.1.0 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "install.sh refuses native Windows"
+assert_contains "$out" "wsl --install" "native Windows refusal points to WSL2"
+
+set +e
+out="$("${DEPLOY_DIR}/install.sh" --os macos --version v4.1.0 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "install.sh refuses --os without --dry-run"
+
+set +e
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=4096 ARC_INSTALL_DISK_GIB_OVERRIDE=50 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/low-ram" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "install.sh preflight refuses < 8 GB RAM"
+assert_contains "$out" "Memory check failed" "RAM failure message"
+
+set +e
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=5 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/low-disk" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "install.sh preflight refuses < 15 GB disk"
+assert_contains "$out" "Disk space check failed" "disk failure message"
+
+# macOS arm64 dry-run (Homebrew missing, 8 GB Mac warning, telemetry opt-out)
+out="$(ARC_INSTALL_ARCH_OVERRIDE=arm64 ARC_INSTALL_MEM_MIB_OVERRIDE=8192 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os macos --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/mac-dry" 2>&1)"
+assert_contains "$out" "HOMEBREW_NO_ANALYTICS=1" "macOS dry-run disables Homebrew telemetry"
+assert_contains "$out" "DO_NOT_TRACK=1" "macOS dry-run sets DO_NOT_TRACK=1"
+assert_contains "$out" "brew install colima docker docker-compose" "macOS dry-run installs Colima + Docker CLIs"
+assert_contains "$out" "cliPluginsExtraDirs" "macOS dry-run configures Compose plugin dir"
+assert_contains "$out" "colima start --cpu 4 --memory 8 --arch aarch64" "macOS arm64 dry-run starts Colima aarch64 4 CPU 8 GB"
+assert_contains "$out" "brew services start colima" "macOS dry-run starts Colima at login"
+assert_contains "$out" "--colima-memory 6" "macOS 8 GB dry-run shows 8 GB note"
+assert_contains "$out" "ARC_VERSION=4.1.0" "macOS dry-run pins ARC_VERSION without leading v"
+
+# WSL2 dry-run
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os wsl2 --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/wsl-dry" 2>&1)"
+assert_contains "$out" "https://get.docker.com" "WSL2 dry-run uses Docker Linux script"
+assert_contains "$out" "service docker start" "WSL2 dry-run handles service start"
+
+# ============================================================================
+# 2. install.sh live extraction, .env generation (with $ in password), idempotency, Docker-absent install
+# ============================================================================
+
+echo "=== 2. install.sh tarball + .env + idempotency + Docker-absent flow ==="
+
+TGZ_410="${WORK_ROOT}/v4.1.0.tar.gz"
+TGZ_420="${WORK_ROOT}/v4.2.0.tar.gz"
+make_release_tarball "4.1.0" "$TGZ_410" "0.6.3"
+make_release_tarball "4.2.0" "$TGZ_420" "0.6.4"
+
+# Test Docker-absent -> consent -> sudo installs stub docker -> install succeeds
+DABS_BIN="${WORK_ROOT}/dabs-bin"
+DABS_STATE="${WORK_ROOT}/dabs-state"
+mkdir -p "$DABS_BIN" "$DABS_STATE"
+# Put a curl wrapper that handles get.docker.com locally and delegates file:// to real curl
+cat > "${DABS_BIN}/curl" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ "$arg" == "https://get.docker.com" ]]; then
+    out_file=""
+    prev=""
+    for a in "$@"; do
+      if [[ "$prev" == "-o" ]]; then out_file="$a"; fi
+      prev="$a"
+    done
+    printf '#!/bin/sh\necho "installing docker"\n' > "$out_file"
+    exit 0
+  fi
+done
+exec /usr/bin/curl "$@"
+EOF
+chmod +x "${DABS_BIN}/curl"
+
+# Stub sudo: when running get-docker.sh, install our stub docker into DABS_BIN!
+cat > "${DABS_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "sh" && "\$2" == *get-docker.sh ]]; then
+  cp "${WORK_ROOT}/docker-stub-template" "${DABS_BIN}/docker"
+  chmod +x "${DABS_BIN}/docker"
+  exit 0
+fi
+if [[ "\$1" == "docker" ]]; then
+  shift
+  exec "${DABS_BIN}/docker" "\$@"
+fi
+exit 0
+EOF
+chmod +x "${DABS_BIN}/sudo"
+
+# Build the template docker stub
+make_docker_stub "${WORK_ROOT}/tmpl-bin" "$DABS_STATE"
+cp "${WORK_ROOT}/tmpl-bin/docker" "${WORK_ROOT}/docker-stub-template"
+
+INSTALL_DIR="${WORK_ROOT}/inst-1"
+PW_FILE="${WORK_ROOT}/pw.txt"
+# shellcheck disable=SC2016
+printf "p'w\$x #1\n" > "$PW_FILE"
+
+# Construct PATH without real docker so docker appears absent initially
+CLEAN_PATH="${DABS_BIN}:/usr/bin:/bin"
+out="$(PATH="$CLEAN_PATH" STUB_DOCKER_STATE="$DABS_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --install-docker --skip-smoke \
+    --dir "$INSTALL_DIR" \
+    --tarball-url "file://${TGZ_410}" \
+    --username "alice" \
+    --password-file "$PW_FILE" \
+    --url "https://arc.example.com/" \
+    --with-fold --no-voice 2>&1)"
+
+assert_contains "$out" "Arc v4.1.0 is running at: https://arc.example.com" "install.sh completes from Docker-absent state"
+assert_eq "$(stat -c '%a' "${INSTALL_DIR}/.env")" "600" ".env created with mode 600"
+
+env_text="$(cat "${INSTALL_DIR}/.env")"
+assert_contains "$env_text" "ARC_VERSION=4.1.0" ".env pins ARC_VERSION=4.1.0"
+assert_contains "$env_text" "COMPOSE_PROFILES=fold" ".env writes COMPOSE_PROFILES=fold"
+assert_contains "$env_text" "FOLD_VERSION=0.6.3" ".env pins FOLD_VERSION from versions.env"
+assert_not_contains "$env_text" "FOLD_IMAGE=" ".env leaves FOLD_IMAGE unset by default"
+assert_contains "$env_text" "PLAYER_ONE_SEED_USERNAME=alice" ".env writes username"
+assert_contains "$env_text" "PLAYER_ONE_PUBLIC_URL=https://arc.example.com" ".env strips trailing slash from URL"
+# shellcheck disable=SC2016
+assert_contains "$env_text" 'PLAYER_ONE_SEED_PASSWORD="p'\''w\$x #1"' ".env safely double-quotes password containing single quote, dollar sign, and spaces"
+
+# Verify idempotency: re-running install.sh never overwrites .env
+orig_env_hash="$(sha256sum "${INSTALL_DIR}/.env" | awk '{print $1}')"
+out="$(PATH="$CLEAN_PATH" STUB_DOCKER_STATE="$DABS_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke \
+    --dir "$INSTALL_DIR" \
+    --version v4.2.0 \
+    --password "DIFFERENT" 2>&1)"
+new_env_hash="$(sha256sum "${INSTALL_DIR}/.env" | awk '{print $1}')"
+assert_eq "$new_env_hash" "$orig_env_hash" "re-running install.sh never overwrites .env"
+assert_contains "$out" "Your existing .env file will not be overwritten." "re-run prints idempotency message"
+assert_contains "$out" "./upgrade.sh v4.2.0" "re-run points to upgrade.sh"
+
+# ============================================================================
+# 3. upgrade.sh guards (latest, equal, downgrade, custom Fold path, stop order, exit 137, fastembed-cache)
+# ============================================================================
+
+echo "=== 3. upgrade.sh guards and backup flow ==="
+
+UPG_BIN="${WORK_ROOT}/upg-bin"
+UPG_STATE="${WORK_ROOT}/upg-state"
+make_docker_stub "$UPG_BIN" "$UPG_STATE"
+
+# Seed simulated Docker volumes including fastembed-cache (which MUST be skipped!)
+mkdir -p "${UPG_STATE}/volumes/arc_player-one-home/vault-keys"
+printf '{"key":"v1"}\n' > "${UPG_STATE}/volumes/arc_player-one-home/vault-keys/keyring.json"
+mkdir -p "${UPG_STATE}/volumes/arc_player-one-state"
+printf 'sqlite-v1\n' > "${UPG_STATE}/volumes/arc_player-one-state/vault.db"
+mkdir -p "${UPG_STATE}/volumes/arc_fold-data"
+printf 'fold-v1\n' > "${UPG_STATE}/volumes/arc_fold-data/fold.db"
+printf 'wal-v1\n' > "${UPG_STATE}/volumes/arc_fold-data/fold.db-wal"
+mkdir -p "${UPG_STATE}/volumes/arc_qdrant-data"
+printf 'vec-v1\n' > "${UPG_STATE}/volumes/arc_qdrant-data/collection.bin"
+mkdir -p "${UPG_STATE}/volumes/arc_fastembed-cache"
+printf 'big-model-cache\n' > "${UPG_STATE}/volumes/arc_fastembed-cache/model.onnx"
+
+# Refuses latest
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/upgrade.sh" latest 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "upgrade.sh refuses latest"
+assert_contains "$out" '"latest" is not allowed' "upgrade.sh latest message"
+
+# Equal version exits 0
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/upgrade.sh" v4.1.0 2>&1)"
+assert_contains "$out" "Arc is already running v4.1.0" "upgrade.sh same version no-op"
+
+# Downgrade without --restore refused
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/upgrade.sh" v4.0.0 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "upgrade.sh refuses downgrade without --restore"
+assert_contains "$out" "Database changes only go forward" "downgrade refusal contains forward-only warning"
+
+# Custom Fold path outside /data refused BEFORE stopping containers
+cp "${INSTALL_DIR}/.env" "${WORK_ROOT}/env.saved"
+printf 'ATTACHMENTS_PATH=/mnt/custom-attachments\n' >> "${INSTALL_DIR}/.env"
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "upgrade.sh refuses backup when Fold custom path is outside /data"
+assert_contains "$out" "ATTACHMENTS_PATH" "custom Fold path refusal names variable"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "custom Fold path refusal happens before stopping containers"
+cp "${WORK_ROOT}/env.saved" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+
+# Exit code 137 (SIGKILL) aborts backup and restarts old stack
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_PS_IDS="arc-fold-1 arc-qdrant-1 arc-gateway-1" STUB_EXIT_137_CID="arc-fold-1" \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "upgrade.sh aborts backup when container exits with code 137"
+assert_contains "$out" "exited with code 137" "exit 137 message printed"
+assert_contains "$(cat "${UPG_STATE}/docker.log")" "compose up -d" "exit 137 restarts old stack"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "exit 137 leaves ARC_VERSION untouched"
+
+# Clean upgrade with backup: verify stop order (fold -> qdrant -> rest), no fastembed-cache, Fold notes link, perms
+: > "${UPG_STATE}/docker.log"
+BACKUP_PARENT="${WORK_ROOT}/backups-clean"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_PS_IDS="arc-fold-1 arc-qdrant-1 arc-gateway-1" \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "$BACKUP_PARENT" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+
+assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "upgrade.sh completes cleanly"
+assert_contains "$out" "WARNING: This backup contains secrets (.env and your vault keyring)." "backup prints secrets warning"
+assert_contains "$out" "https://github.com/1p-dev/fold-community/blob/v0.6.4/docs/releases/v0.6.4.md" "upgrade prints Fold Community release notes link"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" ".env updated to ARC_VERSION=4.2.0"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.4" ".env updated FOLD_VERSION from versions.env"
+assert_not_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=" "upgrade leaves FOLD_IMAGE unset by default"
+
+# Verify stop order in docker.log: stop fold < stop qdrant < stop rest
+stop_lines="$(grep 'compose.*stop' "${UPG_STATE}/docker.log")"
+fold_line="$(printf '%s\n' "$stop_lines" | grep -n 'stop fold' | head -n1 | cut -d: -f1)"
+qdrant_line="$(printf '%s\n' "$stop_lines" | grep -n 'stop qdrant' | head -n1 | cut -d: -f1)"
+rest_line="$(printf '%s\n' "$stop_lines" | grep -n 'voice-bot stop$' | head -n1 | cut -d: -f1)"
+if [[ -n "$fold_line" && -n "$qdrant_line" && -n "$rest_line" ]] && (( fold_line < qdrant_line && qdrant_line < rest_line )); then
+  pass "backup stops fold first, then qdrant, then remaining services"
+else
+  fail "backup stop order wrong (fold=$fold_line qdrant=$qdrant_line rest=$rest_line)"
+fi
+
+BACKUP_DIR="$(find "$BACKUP_PARENT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+assert_eq "$(stat -c '%a' "$BACKUP_DIR")" "700" "backup folder has mode 700"
+assert_eq "$(stat -c '%a' "${BACKUP_DIR}/.env")" "600" "backup .env has mode 600"
+assert_eq "$(stat -c '%a' "${BACKUP_DIR}/SHA256SUMS")" "600" "backup SHA256SUMS has mode 600"
+if [[ ! -e "${BACKUP_DIR}/fastembed-cache.tar.gz" ]]; then
+  pass "backup skips fastembed-cache volume"
+else
+  fail "backup unexpectedly included fastembed-cache"
+fi
+assert_contains "$(cat "${BACKUP_DIR}/SHA256SUMS")" ".env" "SHA256SUMS covers .env"
+assert_contains "$(cat "${BACKUP_DIR}/SHA256SUMS")" "manifest.env" "SHA256SUMS covers manifest.env"
+assert_contains "$(cat "${BACKUP_DIR}/SHA256SUMS")" "player-one-home.tar.gz" "SHA256SUMS covers player-one-home"
+assert_contains "$(cat "${BACKUP_DIR}/SHA256SUMS")" "player-one-state.tar.gz" "SHA256SUMS covers player-one-state"
+assert_contains "$(cat "${BACKUP_DIR}/SHA256SUMS")" "fold-data.tar.gz" "SHA256SUMS covers fold-data"
+assert_contains "$(cat "${BACKUP_DIR}/SHA256SUMS")" "qdrant-data.tar.gz" "SHA256SUMS covers qdrant-data"
+
+# ============================================================================
+# 4. restore.sh safety guards (missing keyring/state pair, missing Fold pair, corrupt checksum, incomplete, clean restore)
+# ============================================================================
+
+echo "=== 4. restore.sh safety guards and restore flow ==="
+
+# 4a. Missing player-one-home (keyring) MUST be refused
+BAD_NO_HOME="${WORK_ROOT}/bad-no-home"
+cp -a "$BACKUP_DIR" "$BAD_NO_HOME"
+rm -f "${BAD_NO_HOME}/player-one-home.tar.gz"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_NO_HOME" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses backup missing player-one-home (keyring)"
+assert_contains "$out" 'missing required volume "player-one-home"' "missing player-one-home message"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" "failed restore leaves live .env untouched"
+
+# 4b. Missing player-one-state (vault.db + SQLite DBs) MUST be refused
+BAD_NO_STATE="${WORK_ROOT}/bad-no-state"
+cp -a "$BACKUP_DIR" "$BAD_NO_STATE"
+rm -f "${BAD_NO_STATE}/player-one-state.tar.gz"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_NO_STATE" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses backup missing player-one-state (vault.db)"
+assert_contains "$out" 'missing required volume "player-one-state"' "missing player-one-state message"
+
+# 4c. Missing qdrant-data in a Fold backup MUST be refused
+BAD_NO_QDRANT="${WORK_ROOT}/bad-no-qdrant"
+cp -a "$BACKUP_DIR" "$BAD_NO_QDRANT"
+rm -f "${BAD_NO_QDRANT}/qdrant-data.tar.gz"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_NO_QDRANT" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses Fold backup missing qdrant-data"
+assert_contains "$out" 'missing paired Fold volume "qdrant-data"' "missing qdrant-data message"
+
+# 4d. Incomplete marker MUST be refused
+BAD_INCOMPLETE="${WORK_ROOT}/bad-incomplete"
+cp -a "$BACKUP_DIR" "$BAD_INCOMPLETE"
+touch "${BAD_INCOMPLETE}/.incomplete"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_INCOMPLETE" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses .incomplete backup"
+
+# 4e. Corrupt checksum MUST be refused
+BAD_CORRUPT="${WORK_ROOT}/bad-corrupt"
+cp -a "$BACKUP_DIR" "$BAD_CORRUPT"
+printf 'tampered\n' >> "${BAD_CORRUPT}/.env"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_CORRUPT" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses checksum mismatch"
+assert_contains "$out" "checksum verification failed" "corrupt checksum message"
+
+# 4f. Pre-pull failure MUST abort before wiping volumes or overwriting .env
+printf 'mutated-v2\n' > "${UPG_STATE}/volumes/arc_player-one-state/vault.db"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" STUB_COMPOSE_PULL_RC=1 \
+  "${INSTALL_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh aborts if image pre-pull fails"
+assert_contains "$out" "Your current data and running installation were not changed." "pre-pull failure message"
+assert_eq "$(cat "${UPG_STATE}/volumes/arc_player-one-state/vault.db")" "mutated-v2" "pre-pull failure leaves current volume untouched"
+
+# 4g. Downgrade via upgrade.sh --restore with wrong target version MUST be refused
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/upgrade.sh" v4.0.0 --restore "$BACKUP_DIR" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "upgrade.sh --restore refuses version mismatch"
+assert_contains "$out" "is from v4.1.0, not v4.0.0" "version mismatch message"
+
+# 4h. Clean restore restores v4.1.0 .env and volume data bit-for-bit
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at:" "restore.sh succeeds"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "restore.sh restores ARC_VERSION=4.1.0"
+assert_eq "$(cat "${UPG_STATE}/volumes/arc_player-one-state/vault.db")" "sqlite-v1" "restore.sh restores player-one-state data"
+assert_eq "$(cat "${UPG_STATE}/volumes/arc_fold-data/fold.db-wal")" "wal-v1" "restore.sh restores fold.db-wal alongside fold.db"
+
+# 4i. Upgrade failure messages (with backup vs --no-backup) when smoke-check fails
+cat > "${INSTALL_DIR}/smoke-check.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+chmod +x "${INSTALL_DIR}/smoke-check.sh"
+
+# Create a v4.2.0 tarball whose smoke-check fails too
+TGZ_420_FAIL="${WORK_ROOT}/v4.2.0-fail.tar.gz"
+FAIL_STAGE="${WORK_ROOT}/pkg-fail"
+mkdir -p "${FAIL_STAGE}/arc-4.2.0/deploy"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${FAIL_STAGE}/arc-4.2.0/deploy/"
+printf '#!/usr/bin/env bash\nexit 1\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
+chmod +x "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
+printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.6.25\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
+tar -czf "$TGZ_420_FAIL" -C "$FAIL_STAGE" "arc-4.2.0"
+
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/fail-bkp" --tarball-url "file://${TGZ_420_FAIL}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "upgrade.sh fails when smoke-check fails (with backup)"
+assert_contains "$out" "./restore.sh ${WORK_ROOT}/fail-bkp/" "upgrade failure with backup prints exact restore command"
+
+# Reset to 4.1.0 and test --no-backup failure message
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --no-backup --tarball-url "file://${TGZ_420_FAIL}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "upgrade.sh fails when smoke-check fails (--no-backup)"
+assert_contains "$out" "No backup was taken before this upgrade." "upgrade failure without backup prints plain no-rollback text"
+
+# ============================================================================
+# 5. Extra edge-case coverage (pipe stdin, non-TTY, --upgrade, macOS Intel + brew,
+#    Arc-only without Fold, custom FOLD_IMAGE preservation, missing fold-data,
+#    validly-checksummed partial backup missing keyring)
+# ============================================================================
+
+echo "=== 5. Extra edge-case checks ==="
+
+# 5a. Piped invocation (simulating curl ... | bash where BASH_SOURCE is empty)
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/piped-dry" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+assert_contains "$out" "Arc installer (v4.1.0)" "piped install.sh runs cleanly without BASH_SOURCE"
+assert_contains "$out" "ARC_VERSION=4.1.0" "piped install.sh pins ARC_VERSION"
+
+# 5b. Non-TTY without --password exits 2 with clear guidance
+set +e
+out="$(PATH="$CLEAN_PATH" STUB_DOCKER_STATE="$DABS_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --install-docker --skip-smoke \
+    --dir "${WORK_ROOT}/no-pw-inst" --tarball-url "file://${TGZ_410}" </dev/null 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "non-interactive install without password exits 2"
+assert_contains "$out" "Cannot prompt because no terminal is attached." "non-TTY refusal message"
+
+# 5c. install.sh --upgrade delegates cleanly to upgrade.sh
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${DEPLOY_DIR}/install.sh" --upgrade v4.2.0 --dir "$INSTALL_DIR" --dry-run --tarball-url "file://${TGZ_420}" 2>&1)"
+assert_contains "$out" "Arc upgrade: v4.1.0 -> v4.2.0" "install.sh --upgrade delegates to upgrade.sh"
+
+# 5d. macOS Intel (x86_64) with Homebrew already present skips Homebrew install
+out="$(ARC_INSTALL_ARCH_OVERRIDE=amd64 ARC_INSTALL_ASSUME_BREW=1 ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os macos --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/mac-intel" 2>&1)"
+assert_not_contains "$out" "Homebrew/install/HEAD/install.sh" "macOS dry-run skips Homebrew install when brew exists"
+assert_contains "$out" "colima start --cpu 4 --memory 8 --arch x86_64" "macOS Intel dry-run uses --arch x86_64"
+
+# 5e. Explicit FOLD_IMAGE override is preserved across upgrade.sh while FOLD_VERSION still pins cleanly
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+printf 'FOLD_IMAGE=registry.example.com/custom/fold:9.9.9\n' >> "${INSTALL_DIR}/.env"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=registry.example.com/custom/fold:9.9.9" "upgrade.sh preserves explicit FOLD_IMAGE override"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.4" "upgrade.sh updates FOLD_VERSION from versions.env"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" "upgrade.sh still updates ARC_VERSION with FOLD_IMAGE override"
+
+# 5e2. upgrade.sh refuses FOLD_VERSION=latest in versions.env
+TGZ_BAD_FOLD="${WORK_ROOT}/v4.3.0-badfold.tar.gz"
+make_release_tarball "4.3.0" "$TGZ_BAD_FOLD" "latest"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.3.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_BAD_FOLD}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "upgrade.sh refuses FOLD_VERSION=latest in versions.env"
+
+# 5f. Arc-only install (--no-fold) -> upgrade with backup -> restore works without fold-data/qdrant-data
+ARCONLY_STATE="${WORK_ROOT}/arconly-state"
+ARCONLY_BIN="${WORK_ROOT}/arconly-bin"
+make_docker_stub "$ARCONLY_BIN" "$ARCONLY_STATE"
+mkdir -p "${ARCONLY_STATE}/volumes/arc_player-one-home/vault-keys"
+printf '{"key":"arconly"}\n' > "${ARCONLY_STATE}/volumes/arc_player-one-home/vault-keys/keyring.json"
+mkdir -p "${ARCONLY_STATE}/volumes/arc_player-one-state"
+printf 'arc-only-v1\n' > "${ARCONLY_STATE}/volumes/arc_player-one-state/vault.db"
+
+ARCONLY_DIR="${WORK_ROOT}/inst-arconly"
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-fold --no-voice \
+    --dir "$ARCONLY_DIR" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" 2>&1)"
+assert_contains "$out" "Arc v4.1.0 is running" "Arc-only (--no-fold) install succeeds"
+assert_not_contains "$(cat "${ARCONLY_DIR}/.env")" "COMPOSE_PROFILES=" "Arc-only .env omits COMPOSE_PROFILES"
+
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${ARCONLY_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/bkp-arconly" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "Arc-only upgrade with backup succeeds"
+assert_not_contains "$out" "Fold Community release notes:" "Arc-only upgrade omits Fold release notes link"
+
+ARCONLY_BKP="$(find "${WORK_ROOT}/bkp-arconly" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  "${ARCONLY_DIR}/restore.sh" "$ARCONLY_BKP" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running" "Arc-only restore succeeds without Fold volumes"
+
+# 5g. Missing fold-data when qdrant-data is present MUST be refused
+BAD_NO_FOLD="${WORK_ROOT}/bad-no-fold"
+cp -a "$BACKUP_DIR" "$BAD_NO_FOLD"
+rm -f "${BAD_NO_FOLD}/fold-data.tar.gz"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_NO_FOLD" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses Fold backup missing fold-data"
+assert_contains "$out" 'missing paired Fold volume "fold-data"' "missing fold-data message"
+
+# 5h. Validly-checksummed partial backup (player-one-home omitted from manifest.env AND SHA256SUMS) MUST STILL be refused
+BAD_CRAFTED="${WORK_ROOT}/bad-crafted-no-keyring"
+cp -a "$ARCONLY_BKP" "$BAD_CRAFTED"
+rm -f "${BAD_CRAFTED}/player-one-home.tar.gz"
+sed -i 's/VOLUMES_INCLUDED=.*/VOLUMES_INCLUDED=player-one-state/' "${BAD_CRAFTED}/manifest.env"
+(cd "$BAD_CRAFTED" && sha256sum player-one-state.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+set +e
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" "${ARCONLY_DIR}/restore.sh" "$BAD_CRAFTED" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses validly-checksummed partial backup missing player-one-home"
+assert_contains "$out" 'missing required volume "player-one-home"' "crafted partial backup refusal message"
+
+# ============================================================================
+# 6. Latest-release API lookup, unreachable API error, and piped TTY / no-TTY checks
+# ============================================================================
+
+echo "=== 6. Latest-release API lookup and piped TTY / no-TTY checks ==="
+
+# Start a tiny local HTTP server simulating GitHub Releases API + release archive download.
+MOCK_WWW="${WORK_ROOT}/mock-www"
+mkdir -p "${MOCK_WWW}/repos/1p-dev/arc/releases" "${MOCK_WWW}/1p-dev/arc/archive/refs/tags"
+printf '{"tag_name": "v4.1.0"}\n' > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+cp "$TGZ_410" "${MOCK_WWW}/1p-dev/arc/archive/refs/tags/v4.1.0.tar.gz"
+cp "$TGZ_420" "${MOCK_WWW}/1p-dev/arc/archive/refs/tags/v4.2.0.tar.gz"
+
+MOCK_PORT_FILE="${WORK_ROOT}/mock.port"
+python3 - "$MOCK_WWW" "$MOCK_PORT_FILE" <<'PY' &
+import http.server, os, socketserver, sys
+root, port_file = sys.argv[1], sys.argv[2]
+os.chdir(root)
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+httpd = socketserver.TCPServer(("127.0.0.1", 0), QuietHandler)
+with open(port_file, "w") as fh:
+    fh.write(str(httpd.server_address[1]))
+httpd.serve_forever()
+PY
+MOCK_HTTP_PID=$!
+
+cleanup_with_http() {
+  kill "$MOCK_HTTP_PID" >/dev/null 2>&1 || true
+  rm -rf "$WORK_ROOT"
+}
+trap cleanup_with_http EXIT INT TERM
+
+for _ in $(seq 1 30); do
+  [[ -s "$MOCK_PORT_FILE" ]] && break
+  sleep 0.1
+done
+MOCK_PORT="$(cat "$MOCK_PORT_FILE")"
+MOCK_BASE="http://127.0.0.1:${MOCK_PORT}"
+
+# 6a. Latest-release lookup without --version resolves v4.1.0 and pins ARC_VERSION=4.1.0 (never latest)
+API_INST_DIR="${WORK_ROOT}/inst-api-latest"
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --non-interactive --skip-smoke --no-fold --no-voice \
+    --dir "$API_INST_DIR" \
+    --api-base-url "$MOCK_BASE" \
+    --release-base-url "$MOCK_BASE" \
+    --password-file "$PW_FILE" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+assert_contains "$out" "Arc v4.1.0 is running" "piped install without --version resolves latest release from API"
+assert_contains "$(cat "${API_INST_DIR}/.env")" "ARC_VERSION=4.1.0" "latest-release install pins exact ARC_VERSION=4.1.0 in .env"
+assert_not_contains "$(cat "${API_INST_DIR}/.env")" "ARC_VERSION=latest" ".env never contains ARC_VERSION=latest"
+
+# 6b. Re-running piped installer when latest moves to v4.2.0 never overwrites .env and points to upgrade.sh v4.2.0
+printf '{"tag_name": "v4.2.0"}\n' > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --non-interactive --skip-smoke \
+    --dir "$API_INST_DIR" \
+    --api-base-url "$MOCK_BASE" \
+    --release-base-url "$MOCK_BASE" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+assert_contains "$out" "Your existing .env file will not be overwritten." "re-run with newer latest release keeps .env"
+assert_contains "$out" "./upgrade.sh v4.2.0" "re-run points to upgrade.sh with resolved latest version"
+
+# Reset mock latest back to v4.1.0 for TTY tests
+printf '{"tag_name": "v4.1.0"}\n' > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+
+# 6c. Unreachable releases API prints clear error naming --version
+set +e
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --non-interactive --dir "${WORK_ROOT}/inst-unreachable" \
+    --api-base-url "http://127.0.0.1:1" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "unreachable releases API exits 1"
+assert_contains "$out" "Could not check the latest Arc release from GitHub." "unreachable API error header"
+assert_contains "$out" "--version" "unreachable API error names --version"
+
+# 6d. Piped install with NO TTY (setsid detaches controlling terminal) refuses cleanly and points to --non-interactive
+set +e
+out="$(setsid -w env PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --dir "${WORK_ROOT}/inst-notty" --api-base-url "$MOCK_BASE" --release-base-url "$MOCK_BASE" \
+    --skip-smoke < "${DEPLOY_DIR}/install.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "piped install without controlling TTY exits 2"
+assert_contains "$out" "Cannot prompt because no terminal is attached." "piped no-TTY prints clear error"
+assert_contains "$out" "--non-interactive" "piped no-TTY points to --non-interactive"
+
+# 6e. Piped install WITH a real TTY via `script` reads prompts from /dev/tty while stdin is the script
+PIPED_TTY_DIR="${WORK_ROOT}/inst-piped-tty"
+if command -v script >/dev/null 2>&1; then
+  tty_driver_cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --api-base-url '${MOCK_BASE}' --release-base-url '${MOCK_BASE}' --skip-smoke"
+  # Feed interactive prompt answers into script's PTY with short pauses so read -rs on /dev/tty receives each line cleanly.
+  out="$({
+    sleep 0.4; printf '%s\n' "$PIPED_TTY_DIR"
+    sleep 0.6; printf 'bob\n'
+    sleep 0.3; printf 'tty-secret-99\n'
+    sleep 0.3; printf 'tty-secret-99\n'
+    sleep 0.3; printf 'http://localhost:8080\n'
+    sleep 0.3; printf 'n\n'
+    sleep 0.3; printf 'n\n'
+  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)"
+  assert_contains "$out" "Arc v4.1.0 is running at: http://localhost:8080" "piped install with real TTY (script) completes interactively"
+  assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "ARC_VERSION=4.1.0" "piped TTY install pins ARC_VERSION=4.1.0"
+  assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_USERNAME=bob" "piped TTY install captures username from /dev/tty"
+  assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_PASSWORD=tty-secret-99" "piped TTY install captures hidden password from /dev/tty"
+else
+  fail "script command not available to test piped TTY install"
+fi
+
+# ============================================================================
+# 7. Security review regressions (P1-P4, P6-P9)
+# ============================================================================
+
+echo "=== 7. Security review regressions (P1-P4, P6-P9) ==="
+
+# 7a. P1: Disk-space guard (10 TB reported by du) aborts BEFORE stopping any container
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_DU_KB=10737418240 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/bkp-diskfull" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "P1: disk-space guard returns non-zero when volumes exceed free space"
+assert_contains "$out" "Insufficient free disk space" "P1: disk-space guard prints clear error"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "P1: disk-space guard aborts before any compose stop"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "P1: disk-space guard leaves ARC_VERSION untouched"
+
+# 7b. P2: Streamed tar backup archives are user-owned 0600 (no /dst container bind mount)
+assert_eq "$(stat -c '%a' "${BACKUP_DIR}/player-one-home.tar.gz")" "600" "P2: player-one-home.tar.gz has mode 600"
+assert_eq "$(stat -c '%u' "${BACKUP_DIR}/player-one-home.tar.gz")" "$(id -u)" "P2: player-one-home.tar.gz is owned by host user"
+
+# 7c. P3a: Pre-check catches corrupt tar.gz BEFORE stopping or wiping live stack
+BAD_TAR="${WORK_ROOT}/bad-tar-archive"
+cp -a "$BACKUP_DIR" "$BAD_TAR"
+printf 'not-a-valid-gzip-archive\n' > "${BAD_TAR}/fold-data.tar.gz"
+(cd "$BAD_TAR" && sha256sum player-one-home.tar.gz player-one-state.tar.gz fold-data.tar.gz qdrant-data.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_TAR" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "P3: restore pre-check refuses corrupt tar archive"
+assert_contains "$out" 'archive "fold-data.tar.gz" failed integrity test' "P3: corrupt archive message printed"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "P3: corrupt archive fails before stopping live stack"
+
+# 7d. P3b: Mid-restore extraction failure prints clear recovery guidance via EXIT trap
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" STUB_FAIL_EXTRACT_ARCHIVE="fold-data.tar.gz" \
+  "${INSTALL_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "P3: mid-restore extraction failure exits non-zero"
+assert_contains "$out" "Restore failed partway through." "P3: EXIT trap prints partial-state warning"
+assert_contains "$out" "./restore.sh ${BACKUP_DIR}" "P3: EXIT trap prints safe re-run command"
+
+# 7e. P4a: Crafted manifest with unknown volume name is refused BEFORE any docker call
+BAD_VOL="${WORK_ROOT}/bad-manifest-vol"
+cp -a "$BACKUP_DIR" "$BAD_VOL"
+cp "${BAD_VOL}/player-one-state.tar.gz" "${BAD_VOL}/db.tar.gz"
+sed -i 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=victim/' "${BAD_VOL}/manifest.env"
+sed -i 's/^VOLUMES_INCLUDED=.*/VOLUMES_INCLUDED=player-one-home,player-one-state,fold-data,qdrant-data,db/' "${BAD_VOL}/manifest.env"
+(cd "$BAD_VOL" && sha256sum player-one-home.tar.gz player-one-state.tar.gz fold-data.tar.gz qdrant-data.tar.gz db.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_VOL" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "P4: restore refuses manifest with unsupported volume name"
+assert_contains "$out" 'unsupported volume "db"' "P4: unsupported volume message"
+assert_eq "$(cat "${UPG_STATE}/docker.log")" "" "P4: unsupported volume refused before any docker call"
+
+# 7f. P4b: Crafted manifest COMPOSE_PROJECT_NAME=victim and evil BACKUP_HELPER_IMAGE in backup are ignored
+CRAFTED_VICTIM="${WORK_ROOT}/crafted-victim-proj"
+cp -a "$BACKUP_DIR" "$CRAFTED_VICTIM"
+sed -i 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=victim/' "${CRAFTED_VICTIM}/manifest.env"
+sed -i 's|^BACKUP_HELPER_IMAGE=.*|BACKUP_HELPER_IMAGE=evil.example.com/pwn:latest|' "${CRAFTED_VICTIM}/versions.env"
+(cd "$CRAFTED_VICTIM" && sha256sum player-one-home.tar.gz player-one-state.tar.gz fold-data.tar.gz qdrant-data.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$CRAFTED_VICTIM" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete." "P4: restore ignores backup project name and helper image"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "victim_" "P4: restore never targets backup manifest COMPOSE_PROJECT_NAME"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "evil.example.com/pwn" "P4: restore never runs backup BACKUP_HELPER_IMAGE"
+assert_not_contains "$(cat "${INSTALL_DIR}/versions.env")" "evil.example.com/pwn" "P4: restore never overwrites live versions.env with backup helper image"
+
+# 7f2. P4c: Backup whose .env sets a different COMPOSE_PROJECT_NAME is refused BEFORE any docker call
+BAD_ENV_PROJ="${WORK_ROOT}/bad-env-project"
+cp -a "$BACKUP_DIR" "$BAD_ENV_PROJ"
+printf 'COMPOSE_PROJECT_NAME=victim\n' >> "${BAD_ENV_PROJ}/.env"
+(cd "$BAD_ENV_PROJ" && sha256sum player-one-home.tar.gz player-one-state.tar.gz fold-data.tar.gz qdrant-data.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_ENV_PROJ" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "P4: restore refuses backup .env with different COMPOSE_PROJECT_NAME"
+assert_contains "$out" 'COMPOSE_PROJECT_NAME="victim"' "P4: project mismatch message printed"
+assert_eq "$(cat "${UPG_STATE}/docker.log")" "" "P4: project mismatch refused before any docker call"
+
+# 7g. P6: docker-compose.override.yml modifying fold service refuses backup BEFORE stopping containers
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+cat > "${INSTALL_DIR}/docker-compose.override.yml" <<'OVR'
+services:
+  fold:
+    volumes:
+      - /mnt/custom:/data/attachments
+OVR
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+rm -f "${INSTALL_DIR}/docker-compose.override.yml"
+assert_eq "$rc" "1" "P6: docker-compose.override.yml touching fold refuses backup"
+assert_contains "$out" "docker-compose.override.yml modifies the fold or qdrant service" "P6: override refusal message"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "P6: override refusal happens before stopping containers"
+
+# 7h. P8: Failed usermod does NOT claim user was added to docker group
+DABS_NOGRP_BIN="${WORK_ROOT}/dabs-nogrp-bin"
+DABS_NOGRP_STATE="${WORK_ROOT}/dabs-nogrp-state"
+mkdir -p "$DABS_NOGRP_BIN" "$DABS_NOGRP_STATE"
+cp "${DABS_BIN}/curl" "${DABS_NOGRP_BIN}/curl"
+make_docker_stub "${WORK_ROOT}/tmpl-nogrp" "$DABS_NOGRP_STATE"
+cat > "${DABS_NOGRP_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "sh" && "\$2" == *get-docker.sh ]]; then
+  cp "${WORK_ROOT}/tmpl-nogrp/docker" "${DABS_NOGRP_BIN}/docker"
+  chmod +x "${DABS_NOGRP_BIN}/docker"
+  exit 0
+fi
+if [[ "\$1" == "usermod" ]]; then
+  exit 1
+fi
+if [[ "\$1" == "docker" ]]; then
+  shift
+  exec "${DABS_NOGRP_BIN}/docker" "\$@"
+fi
+exit 0
+EOF
+chmod +x "${DABS_NOGRP_BIN}/sudo"
+out="$(PATH="${DABS_NOGRP_BIN}:/usr/bin:/bin" STUB_DOCKER_STATE="$DABS_NOGRP_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --install-docker --skip-smoke --no-fold --no-voice \
+    --dir "${WORK_ROOT}/inst-nogrp" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" 2>&1)"
+assert_not_contains "$out" "You have been added to the docker group" "P8: failed usermod does not claim user was added"
+assert_contains "$out" "Could not add your user to the docker group automatically" "P8: failed usermod prints honest fallback"
+
+# 7i. P9a: Hostile version strings refused (via --version AND via mocked API tag_name), including 4.1.0.1
+for bad_ver in 'v1.2.3/../x' '1.2.3;id' '1.2.3 x' '4.1.0.1'; do
+  set +e
+  out="$("${DEPLOY_DIR}/install.sh" --version "$bad_ver" --dry-run 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "P9: install.sh --version refuses hostile version (${bad_ver})"
+
+  printf '{"tag_name": "%s"}\n' "$bad_ver" > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+  set +e
+  out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --dir "${WORK_ROOT}/inst-badapi" \
+      --api-base-url "$MOCK_BASE" --release-base-url "$MOCK_BASE" --password-file "$PW_FILE" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "P9: install.sh refuses hostile API tag_name (${bad_ver})"
+done
+printf '{"tag_name": "v4.1.0"}\n' > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+
+# 7j. P9b: upgrade.sh with no TTY and neither --backup nor --no-backup defaults to taking a backup
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+NOTTY_BKP_PARENT="${WORK_ROOT}/bkp-notty-default"
+out="$(setsid -w env PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup-dir "$NOTTY_BKP_PARENT" --skip-smoke --tarball-url "file://${TGZ_420}" </dev/null 2>&1)"
+assert_contains "$out" "Backup complete:" "P9: non-TTY upgrade without flag defaults to taking backup"
+assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "P9: non-TTY default-backup upgrade succeeds"
+if [[ -n "$(find "$NOTTY_BKP_PARENT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)" ]]; then
+  pass "P9: non-TTY default backup folder created"
+else
+  fail "P9: non-TTY default backup folder missing"
+fi
+
+# ============================================================================
+# 8. Image override preservation across upgrade.sh (TRAEFIK_IMAGE, QDRANT_IMAGE,
+#    FOLD_VERSION, and PLAYER_ONE_*_IMAGE) + pre-pull uses effective pins
+# ============================================================================
+
+echo "=== 8. upgrade.sh image override preservation checks ==="
+
+OVR_STATE="${WORK_ROOT}/ovr-state"
+OVR_BIN="${WORK_ROOT}/ovr-bin"
+make_docker_stub "$OVR_BIN" "$OVR_STATE"
+TGZ_OVR_410="${WORK_ROOT}/v4.1.0-ovr.tar.gz"
+TGZ_OVR_420="${WORK_ROOT}/v4.2.0-ovr.tar.gz"
+make_release_tarball "4.1.0" "$TGZ_OVR_410" "0.6.3" "traefik:v3.6.20" "qdrant/qdrant:v1.13.5"
+make_release_tarball "4.2.0" "$TGZ_OVR_420" "0.6.4" "traefik:v3.6.25" "qdrant/qdrant:v1.13.6"
+
+setup_ovr_install() {
+  local dir="$1"
+  rm -rf "$dir"
+  PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke \
+      --version v4.1.0 --dir "$dir" --tarball-url "file://${TGZ_OVR_410}" \
+      --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" \
+      --with-fold --no-voice >/dev/null 2>&1
+}
+
+# 8a. Explicit overrides (TRAEFIK_IMAGE, QDRANT_IMAGE, FOLD_VERSION, PLAYER_ONE_GATEWAY_IMAGE) survive upgrade
+#     and pre-pull receives the overridden pins (never the target release's defaults).
+OVR_DIR_A="${WORK_ROOT}/ovr-a"
+setup_ovr_install "$OVR_DIR_A"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6|' "${OVR_DIR_A}/.env"
+sed -i 's|^QDRANT_IMAGE=.*|QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0|' "${OVR_DIR_A}/.env"
+sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION=0.6.9-custom|' "${OVR_DIR_A}/.env"
+printf 'PLAYER_ONE_GATEWAY_IMAGE=registry.example.com/custom/gateway:9.9.9\n' >> "${OVR_DIR_A}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_A}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_eq "$(grep '^TRAEFIK_IMAGE=' "${OVR_DIR_A}/.env")" "TRAEFIK_IMAGE=traefik:v3.6" "8a: explicit TRAEFIK_IMAGE override survives upgrade"
+assert_not_contains "$(cat "${OVR_DIR_A}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8a: TRAEFIK_IMAGE not overwritten by target pin"
+assert_eq "$(grep '^QDRANT_IMAGE=' "${OVR_DIR_A}/.env")" "QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0" "8a: explicit QDRANT_IMAGE override survives upgrade"
+assert_eq "$(grep '^FOLD_VERSION=' "${OVR_DIR_A}/.env")" "FOLD_VERSION=0.6.9-custom" "8a: explicit FOLD_VERSION override survives upgrade"
+assert_eq "$(grep '^PLAYER_ONE_GATEWAY_IMAGE=' "${OVR_DIR_A}/.env")" "PLAYER_ONE_GATEWAY_IMAGE=registry.example.com/custom/gateway:9.9.9" "8a: explicit PLAYER_ONE_GATEWAY_IMAGE override survives upgrade"
+assert_eq "$(grep '^ARC_VERSION=' "${OVR_DIR_A}/.env")" "ARC_VERSION=4.2.0" "8a: ARC_VERSION still moves to target"
+assert_eq "$(grep '^TRAEFIK_IMAGE=' "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6" "8a: pre-pull env uses overridden TRAEFIK_IMAGE"
+assert_not_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8a: pre-pull env does not pull target TRAEFIK_IMAGE when overridden"
+assert_eq "$(grep '^QDRANT_IMAGE=' "${OVR_STATE}/last-pull.env")" "QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0" "8a: pre-pull env uses overridden QDRANT_IMAGE"
+
+# 8b. Values equal to the old release's default (from versions.env) move to the new default
+OVR_DIR_B="${WORK_ROOT}/ovr-b"
+setup_ovr_install "$OVR_DIR_B"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_B}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_B}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8b: default TRAEFIK_IMAGE moves from old default to new default"
+assert_contains "$(cat "${OVR_DIR_B}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8b: default QDRANT_IMAGE moves from old default to new default"
+assert_contains "$(cat "${OVR_DIR_B}/.env")" "FOLD_VERSION=0.6.4" "8b: default FOLD_VERSION moves from old default to new default"
+assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8b: pre-pull env pulls new default TRAEFIK_IMAGE"
+
+# 8c. Unset image values in .env get the new release's default
+OVR_DIR_C="${WORK_ROOT}/ovr-c"
+setup_ovr_install "$OVR_DIR_C"
+grep -v -E '^(TRAEFIK_IMAGE|QDRANT_IMAGE|FOLD_VERSION)=' "${OVR_DIR_C}/.env" > "${OVR_DIR_C}/.env.tmp"
+mv "${OVR_DIR_C}/.env.tmp" "${OVR_DIR_C}/.env"
+chmod 600 "${OVR_DIR_C}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_C}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_C}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8c: unset TRAEFIK_IMAGE gets new default"
+assert_contains "$(cat "${OVR_DIR_C}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8c: unset QDRANT_IMAGE gets new default"
+assert_contains "$(cat "${OVR_DIR_C}/.env")" "FOLD_VERSION=0.6.4" "8c: unset FOLD_VERSION gets new default"
+assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8c: pre-pull env gets new default TRAEFIK_IMAGE when unset"
+
+# 8d. Missing versions.env falls back to docker-compose.yml default: override survives, compose default moves
+OVR_DIR_D="${WORK_ROOT}/ovr-d"
+setup_ovr_install "$OVR_DIR_D"
+rm -f "${OVR_DIR_D}/versions.env"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6-pinned|' "${OVR_DIR_D}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_D}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_D}/.env")" "TRAEFIK_IMAGE=traefik:v3.6-pinned" "8d: explicit TRAEFIK_IMAGE survives even when versions.env is absent"
+
+# 8d2. Missing versions.env with values equal to compose defaults moves to target defaults
+TGZ_OVR_430="${WORK_ROOT}/v4.3.0-ovr.tar.gz"
+make_release_tarball "4.3.0" "$TGZ_OVR_430" "0.6.5" "traefik:v3.6.30" "qdrant/qdrant:v1.13.9"
+OVR_DIR_D2="${WORK_ROOT}/ovr-d2"
+setup_ovr_install "$OVR_DIR_D2"
+rm -f "${OVR_DIR_D2}/versions.env"
+# Match deploy/docker-compose.yml defaults exactly
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6.25|' "${OVR_DIR_D2}/.env"
+sed -i 's|^QDRANT_IMAGE=.*|QDRANT_IMAGE=qdrant/qdrant:v1.13.6|' "${OVR_DIR_D2}/.env"
+sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION=0.6.3|' "${OVR_DIR_D2}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_D2}/upgrade.sh" v4.3.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_430}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_D2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.30" "8d2: no versions.env + compose-default TRAEFIK_IMAGE moves to target"
+assert_contains "$(cat "${OVR_DIR_D2}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.9" "8d2: no versions.env + compose-default QDRANT_IMAGE moves to target"
+assert_contains "$(cat "${OVR_DIR_D2}/.env")" "FOLD_VERSION=0.6.5" "8d2: no versions.env + compose-default FOLD_VERSION moves to target"
+assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.30" "8d2: pre-pull env uses moved TRAEFIK_IMAGE"
+
+# 8e. P2-1: An appended override survives (last line wins, matching compose-go);
+#     when the effective (last) line equals the old default, ALL lines for that key rewrite.
+OVR_DIR_E="${WORK_ROOT}/ovr-e"
+setup_ovr_install "$OVR_DIR_E"
+printf 'TRAEFIK_IMAGE=traefik:v3.6\n' >> "${OVR_DIR_E}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_E}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_eq "$(grep '^TRAEFIK_IMAGE=' "${OVR_DIR_E}/.env" | tail -n 1)" "TRAEFIK_IMAGE=traefik:v3.6" "8e: appended TRAEFIK_IMAGE override survives upgrade"
+assert_eq "$(grep -c '^TRAEFIK_IMAGE=' "${OVR_DIR_E}/.env")" "2" "8e: appended override leaves existing lines untouched"
+assert_not_contains "$(cat "${OVR_DIR_E}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8e: appended override is not overwritten by target pin"
+assert_not_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8e: pre-pull keeps appended override"
+
+OVR_DIR_E2="${WORK_ROOT}/ovr-e2"
+setup_ovr_install "$OVR_DIR_E2"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6-old-temp|' "${OVR_DIR_E2}/.env"
+printf 'TRAEFIK_IMAGE=traefik:v3.6.20\n' >> "${OVR_DIR_E2}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_E2}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_not_contains "$(cat "${OVR_DIR_E2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6-old-temp" "8e2: when effective last line equals old default, earlier lines rewrite too"
+assert_not_contains "$(cat "${OVR_DIR_E2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.20" "8e2: when effective last line equals old default, last line rewrites too"
+assert_eq "$(grep -c '^TRAEFIK_IMAGE=traefik:v3.6.25$' "${OVR_DIR_E2}/.env")" "2" "8e2: all lines for the key rewritten to new default"
+
+# 8f. P2-1: An `export KEY=` override survives with no new line appended;
+#     an `export KEY=` equal to the old default rewrites cleanly with no duplicate.
+OVR_DIR_F="${WORK_ROOT}/ovr-f"
+setup_ovr_install "$OVR_DIR_F"
+sed -i 's|^TRAEFIK_IMAGE=.*|export TRAEFIK_IMAGE=traefik:v3.6|' "${OVR_DIR_F}/.env"
+sed -i 's|^QDRANT_IMAGE=.*|  export   QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0|' "${OVR_DIR_F}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_F}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_F}/.env")" "export TRAEFIK_IMAGE=traefik:v3.6" "8f: export TRAEFIK_IMAGE override survives upgrade"
+assert_eq "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?TRAEFIK_IMAGE=' "${OVR_DIR_F}/.env")" "1" "8f: no duplicate TRAEFIK_IMAGE line appended"
+assert_not_contains "$(cat "${OVR_DIR_F}/.env")" "traefik:v3.6.25" "8f: export TRAEFIK_IMAGE not overwritten by target pin"
+assert_contains "$(cat "${OVR_DIR_F}/.env")" "  export   QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0" "8f: spaced export QDRANT_IMAGE override survives upgrade"
+assert_eq "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?QDRANT_IMAGE=' "${OVR_DIR_F}/.env")" "1" "8f: no duplicate QDRANT_IMAGE line appended"
+
+OVR_DIR_F2="${WORK_ROOT}/ovr-f2"
+setup_ovr_install "$OVR_DIR_F2"
+sed -i 's|^TRAEFIK_IMAGE=.*|export TRAEFIK_IMAGE=traefik:v3.6.20|' "${OVR_DIR_F2}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_F2}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_F2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8f2: export TRAEFIK_IMAGE equal to old default moves to new default"
+assert_eq "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?TRAEFIK_IMAGE=' "${OVR_DIR_F2}/.env")" "1" "8f2: export default rewritten in place with no duplicate"
+
+# 8g. Inline comments stripped on unquoted values when reading (as compose-go does)
+OVR_DIR_G="${WORK_ROOT}/ovr-g"
+setup_ovr_install "$OVR_DIR_G"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6.20 # default pin|' "${OVR_DIR_G}/.env"
+sed -i 's|^QDRANT_IMAGE=.*|QDRANT_IMAGE=registry.example.com/qdrant:v1.99.0 # custom override|' "${OVR_DIR_G}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_G}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_G}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8g: unquoted default with inline comment classifies as default and moves"
+assert_contains "$(cat "${OVR_DIR_G}/.env")" "QDRANT_IMAGE=registry.example.com/qdrant:v1.99.0 # custom override" "8g: unquoted override with inline comment survives untouched"
+
+# 8h. Pre-pull honours docker-compose.override.yml when present
+OVR_DIR_H="${WORK_ROOT}/ovr-h"
+setup_ovr_install "$OVR_DIR_H"
+cat > "${OVR_DIR_H}/docker-compose.override.yml" <<'OVR'
+services:
+  gateway:
+    labels:
+      - "example.custom=true"
+OVR
+: > "${OVR_STATE}/docker.log"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_H}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(grep 'pull' "${OVR_STATE}/docker.log")" "-f ${OVR_DIR_H}/docker-compose.override.yml" "8h: pre-pull passes -f docker-compose.override.yml when present"
+
+# 8i. P2-2: Forced write failure in apply step leaves .env byte-identical, removes .env.new.*,
+#     keeps .env.pre-upgrade.* (0600), and prints the restore hint and .env.pre-upgrade path.
+OVR_DIR_I="${WORK_ROOT}/ovr-i"
+setup_ovr_install "$OVR_DIR_I"
+for v in arc_player-one-home arc_player-one-state arc_fold-data arc_qdrant-data; do
+  mkdir -p "${OVR_STATE}/volumes/${v}"
+  printf 'fixture-%s\n' "$v" > "${OVR_STATE}/volumes/${v}/data.txt"
+done
+env_sha_before="$(sha256sum "${OVR_DIR_I}/.env" | awk '{print $1}')"
+FAIL_CP_BIN="${WORK_ROOT}/fail-cp-bin"
+mkdir -p "$FAIL_CP_BIN"
+REAL_CP="$(command -v cp)"
+cat > "${FAIL_CP_BIN}/cp" <<EOF
+#!/usr/bin/env bash
+last_arg="\${@: -1}"
+if [[ "\$last_arg" == "${OVR_DIR_I}/.env" || "\$last_arg" == "${OVR_DIR_I}/.env.new."* ]]; then
+  printf 'PART' > "\$last_arg" 2>/dev/null || true
+  echo "cp: error writing '\$last_arg': No space left on device" >&2
+  exit 1
+fi
+exec "${REAL_CP}" "\$@"
+EOF
+chmod +x "${FAIL_CP_BIN}/cp"
+FAIL_BKP_PARENT="${WORK_ROOT}/bkp-apply-fail"
+set +e
+out="$(PATH="${FAIL_CP_BIN}:${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_I}/upgrade.sh" v4.2.0 --backup --backup-dir "$FAIL_BKP_PARENT" --skip-smoke --tarball-url "file://${TGZ_OVR_420}" 2>&1)"
+rc=$?
+set -e
+env_sha_after="$(sha256sum "${OVR_DIR_I}/.env" | awk '{print $1}')"
+assert_eq "$rc" "1" "8i: forced apply write failure exits 1"
+assert_eq "$env_sha_after" "$env_sha_before" "8i: forced apply write failure leaves .env byte-identical"
+assert_contains "$out" "./restore.sh" "8i: forced apply write failure prints restore hint"
+assert_contains "$out" ".env.pre-upgrade." "8i: forced apply write failure prints .env.pre-upgrade path"
+pre_upg_file="$(find "$OVR_DIR_I" -maxdepth 1 -name '.env.pre-upgrade.*' | head -n 1)"
+if [[ -n "$pre_upg_file" ]]; then
+  assert_eq "$(stat -c '%a' "$pre_upg_file")" "600" "8i: .env.pre-upgrade.* has mode 600"
+else
+  fail "8i: .env.pre-upgrade.* file was not created"
+fi
+leftover_tmp="$(find "$OVR_DIR_I" -maxdepth 1 -name '.env.new.*' | head -n 1)"
+assert_eq "$leftover_tmp" "" "8i: failed apply cleans up temporary .env.new.* file"
+
+# 8j. P2-2: Forced tar extraction failure in apply step also leaves .env byte-identical and prints restore hint
+OVR_DIR_J="${WORK_ROOT}/ovr-j"
+setup_ovr_install "$OVR_DIR_J"
+env_sha_j_before="$(sha256sum "${OVR_DIR_J}/.env" | awk '{print $1}')"
+FAIL_TAR_BIN="${WORK_ROOT}/fail-tar-bin"
+mkdir -p "$FAIL_TAR_BIN"
+REAL_TAR="$(command -v tar)"
+cat > "${FAIL_TAR_BIN}/tar" <<EOF
+#!/usr/bin/env bash
+if [[ "\$PWD" == "${OVR_DIR_J}" && "\${1:-}" == "-xf" && "\${2:-}" == "-" ]]; then
+  echo "tar: write error: No space left on device" >&2
+  exit 2
+fi
+exec "${REAL_TAR}" "\$@"
+EOF
+chmod +x "${FAIL_TAR_BIN}/tar"
+FAIL_TAR_BKP="${WORK_ROOT}/bkp-tar-fail"
+set +e
+out="$(PATH="${FAIL_TAR_BIN}:${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_J}/upgrade.sh" v4.2.0 --backup --backup-dir "$FAIL_TAR_BKP" --skip-smoke --tarball-url "file://${TGZ_OVR_420}" 2>&1)"
+rc=$?
+set -e
+env_sha_j_after="$(sha256sum "${OVR_DIR_J}/.env" | awk '{print $1}')"
+assert_eq "$rc" "1" "8j: forced tar apply failure exits 1"
+assert_eq "$env_sha_j_after" "$env_sha_j_before" "8j: forced tar apply failure leaves .env byte-identical"
+assert_contains "$out" "./restore.sh" "8j: forced tar apply failure prints restore hint"
+assert_contains "$out" ".env.pre-upgrade." "8j: forced tar apply failure prints .env.pre-upgrade path"
+
+echo
+echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
+if (( FAIL > 0 )); then
+  exit 1
+fi
