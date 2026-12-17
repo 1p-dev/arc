@@ -11,6 +11,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Inbox as InboxIcon } from "lucide-react";
 import { Dialog, DialogDescription, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { ModalPortalLayer } from "@/components/ui/modal-portal-layer";
+import { isToastPress } from "@/components/ui/sonner";
 import PageShell from "@/components/PageShell";
 import { PageHeader } from "@/components/PageHeader";
 import { BellSheet, type BellStatus } from "@/mobile/BellSheet";
@@ -120,6 +121,10 @@ function InboxPanel() {
             data-inbox-panel=""
             aria-describedby={undefined}
             onOpenAutoFocus={(event) => event.preventDefault()}
+            // A toast's press (Dismiss's Undo) is not a press outside the panel: the panel stays open under it.
+            onPointerDownOutside={(event) => {
+              if (isToastPress(event.target)) event.preventDefault();
+            }}
             className="pointer-events-auto fixed left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] bg-background shadow-floating outline-none"
             style={{ width: "min(80vw, calc(100vw - 64px))", height: "80vh" }}
           >

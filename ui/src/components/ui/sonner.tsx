@@ -156,6 +156,14 @@ function dismissCloseableToastFromSurface(event: MouseEvent<HTMLDivElement>): vo
   toastElement?.querySelector<HTMLButtonElement>("[data-close-button]")?.click();
 }
 
+/**
+ * Whether a press landed on a toast. A modal layer (a dialog, a sheet) takes any press outside its content for a press
+ * outside it and closes; one that stays open while its own toast is pressed (the Inbox panel's Undo) checks this first.
+ */
+function isToastPress(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-sonner-toast]") !== null;
+}
+
 /** A toast's gap to the screen's edges. */
 const TOAST_EDGE_PX = 16;
 
@@ -199,7 +207,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
         // Sonner's close control is also the stable dismissal boundary used by
         // surface clicks. Non-dismissible and loading toasts keep it hidden.
         closeButton
-        className={cn("toaster group", phone && "toaster-phone")}
+        // Pressable under a modal layer: while a dialog or sheet is open its library sets the body's pointer-events to
+        // none, and the toasts took it on, so a press went through them to the layer's dim (17 Dec 2026: the Inbox
+        // panel's Undo after Dismiss). Sonner's own rule still keeps its hidden toasts unpressable.
+        className={cn("toaster group pointer-events-auto", phone && "toaster-phone")}
         toastOptions={{
           // The notice surface on the floating tier (components/ui/notice.tsx); the type's tone colours the icon
           classNames: {
@@ -225,5 +236,5 @@ const Toaster = ({ ...props }: ToasterProps) => {
   );
 };
 
-export { CUSTOM_TOAST_OPTIONS, TOAST_PHONE_TOP, ToastCard, Toaster, toast };
+export { CUSTOM_TOAST_OPTIONS, TOAST_PHONE_TOP, ToastCard, Toaster, isToastPress, toast };
 export type { ToastCardAction, ToastCardControl, ToastCardProps };
