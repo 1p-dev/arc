@@ -863,6 +863,28 @@ if command -v script >/dev/null 2>&1; then
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "ARC_VERSION=4.1.0" "piped TTY install pins ARC_VERSION=4.1.0"
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_USERNAME=bob" "piped TTY install captures username from /dev/tty"
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_PASSWORD=tty-secret-99" "piped TTY install captures hidden password from /dev/tty"
+  assert_not_contains "$(cat "${PIPED_TTY_DIR}/.env")" "COMPOSE_PROFILES=fold" "piped TTY install honours n at the Fold prompt"
+  assert_not_contains "$out" "Fold memory search needs an embedding provider" "piped TTY install with Fold off asks for no embedding provider"
+
+  # 6f. Fold on interactively: the provider menu, then a hidden Gemini key that is written but never shown.
+  PIPED_TTY_FOLD_DIR="${WORK_ROOT}/inst-piped-tty-fold"
+  out="$({
+    sleep 0.4; printf '%s\n' "$PIPED_TTY_FOLD_DIR"
+    sleep 0.6; printf 'bob\n'
+    sleep 0.3; printf 'tty-secret-99\n'
+    sleep 0.3; printf 'tty-secret-99\n'
+    sleep 0.3; printf 'http://localhost:8080\n'
+    sleep 0.3; printf 'y\n'
+    sleep 0.3; printf '2\n'
+    sleep 0.3; printf 'tty-gemini-key-77\n'
+    sleep 0.3; printf 'n\n'
+  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)" # secret-scan-ok: fake test value
+  assert_contains "$out" "1) Your own Ollama (stays on your machines)" "interactive Fold install offers your own Ollama first"
+  assert_contains "$out" "this sends your text to Google for embedding" "interactive Fold install says Gemini sends text to Google"
+  assert_contains "$(cat "${PIPED_TTY_FOLD_DIR}/.env")" "COMPOSE_PROFILES=fold" "interactive Fold install enables Fold"
+  assert_contains "$(cat "${PIPED_TTY_FOLD_DIR}/.env")" "GOOGLE_API_KEY=tty-gemini-key-77" "interactive Gemini key written to .env" # secret-scan-ok: fake test value
+  assert_not_contains "$out" "tty-gemini-key-77" "interactive Gemini key input is hidden" # secret-scan-ok: fake test value
+  assert_not_contains "$out" "Fold memory search is off" "interactive Gemini choice prints no skip line"
 else
   fail "script command not available to test piped TTY install"
 fi

@@ -360,33 +360,35 @@ can_prompt() {
   return 1
 }
 
+# The local is not named "reply": printf -v into a caller variable of the
+# same name would set this local instead, and the caller would read nothing.
 prompt_line() {
   local prompt="$1"
   local out_var="$2"
   local secret="${3:-0}"
-  local reply=""
+  local line_reply=""
   if ! can_prompt; then
     die "$MSG_NO_TTY" 2
   fi
   if [[ -t 0 ]]; then
     if (( secret == 1 )); then
-      read -r -s -p "$prompt" reply
+      read -r -s -p "$prompt" line_reply
       printf '\n'
     else
-      read -r -p "$prompt" reply
+      read -r -p "$prompt" line_reply
     fi
   else
     if (( secret == 1 )); then
       printf '%s' "$prompt" > /dev/tty
-      read -r -s reply < /dev/tty
+      read -r -s line_reply < /dev/tty
       printf '\n' > /dev/tty
     else
       printf '%s' "$prompt" > /dev/tty
-      read -r reply < /dev/tty
+      read -r line_reply < /dev/tty
     fi
   fi
-  reply="${reply%$'\r'}"
-  printf -v "$out_var" '%s' "$reply"
+  line_reply="${line_reply%$'\r'}"
+  printf -v "$out_var" '%s' "$line_reply"
 }
 
 prompt_yes_no() {
