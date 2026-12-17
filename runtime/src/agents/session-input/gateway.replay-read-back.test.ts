@@ -160,3 +160,114 @@ describe("a row the read-back cannot prove absent", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 });
+
+describe("progressive tail chunks and stat-keyed repeat cache", () => {
+  it("reads at most 64 KiB on a 4 MB+ transcript when the target key is in the last 8 KiB", () => {
+    const transcript = writeTranscript([...turnOutput(22, 200_000, -30 * MINUTE), prompt, ...turnOutput(2, 1_000)]);
+    expect(fs.statSync(transcript).size).toBeGreaterThan(4 * 1024 * 1024);
+
+    let totalBytesRead = 0;
+    const realReadSync = fs.readSync;
+    const spy = vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = realReadSync(...args);
+      totalBytesRead += n;
+      return n;
+    }) as typeof fs.readSync);
+    try {
+      const scan = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
+      expect(scan.found.has("teammate:toolu_go")).toBe(true);
+      expect(scan.covered).toBe(true);
+      expect(totalBytesRead).toBeLessThanOrEqual(64 * 1024);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("reads at most 64 KiB on a 4 MB+ transcript when a line older than since - 60s sits in the last 8 KiB", () => {
+    const older = { type: "message", timestamp: at(-5 * MINUTE), message: { role: "user", content: "older" } };
+    const transcript = writeTranscript([...turnOutput(22, 200_000, -30 * MINUTE), older, ...turnOutput(2, 1_000)]);
+    expect(fs.statSync(transcript).size).toBeGreaterThan(4 * 1024 * 1024);
+
+    let totalBytesRead = 0;
+    const realReadSync = fs.readSync;
+    const spy = vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = realReadSync(...args);
+      totalBytesRead += n;
+      return n;
+    }) as typeof fs.readSync);
+    try {
+      const scan = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
+      expect(scan.found.size).toBe(0);
+      expect(scan.covered).toBe(true);
+      expect(totalBytesRead).toBeLessThanOrEqual(64 * 1024);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("short-circuits repeat scans on an unchanged file stat with 0 bytes read and invalidates on append", () => {
+    const transcript = writeTranscript([...turnOutput(22, 200_000, -30 * MINUTE), prompt, ...turnOutput(2, 1_000)]);
+
+    const first = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
+    expect(first.found.has("teammate:toolu_go")).toBe(true);
+    expect(first.covered).toBe(true);
+
+    // Mutating the returned Set must not corrupt the cache.
+    first.found.add("poison-key");
+
+    let secondBytesRead = 0;
+    const realReadSync = fs.readSync;
+    const spy = vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = realReadSync(...args);
+      secondBytesRead += n;
+      return n;
+    }) as typeof fs.readSync);
+    try {
+      const second = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
+      expect(second.found.has("teammate:toolu_go")).toBe(true);
+      expect(second.found.has("poison-key")).toBe(false);
+      expect(second.covered).toBe(true);
+      expect(secondBytesRead).toBe(0);
+
+      // Appending invalidates the stat-keyed cache and finds the newly appended key.
+      const appendedPrompt = {
+        type: "message",
+        timestamp: at(5 * MINUTE),
+        message: { role: "user", content: "follow-up", clientMessageId: "teammate:toolu_next" },
+      };
+      fs.appendFileSync(transcript, `${JSON.stringify(appendedPrompt)}\n`);
+      const third = gatewayTesting.scanTranscriptSessionInputDeliveries(
+        transcript,
+        ["teammate:toolu_next"],
+        QUEUED_AT,
+      );
+      expect(third.found.has("teammate:toolu_next")).toBe(true);
+      expect(third.covered).toBe(true);
+      expect(secondBytesRead).toBeGreaterThan(0);
+      expect(secondBytesRead).toBeLessThanOrEqual(64 * 1024);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("still walks progressively across 64 KiB -> 256 KiB -> 1 MiB chunks up to 64 MiB to find a key 2 MB back", () => {
+    const transcript = writeTranscript([prompt, ...turnOutput(11, 200_000)]);
+    expect(fs.statSync(transcript).size).toBeGreaterThan(2 * 1024 * 1024);
+
+    const chunkReads: number[] = [];
+    const realReadSync = fs.readSync;
+    const spy = vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = realReadSync(...args);
+      chunkReads.push(n);
+      return n;
+    }) as typeof fs.readSync);
+    try {
+      const scan = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
+      expect(scan.found.has("teammate:toolu_go")).toBe(true);
+      expect(scan.covered).toBe(true);
+      expect(chunkReads.slice(0, 3)).toEqual([64 * 1024, 256 * 1024, 1024 * 1024]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

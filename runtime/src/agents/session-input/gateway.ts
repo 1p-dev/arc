@@ -103,6 +103,12 @@ import {
 } from "./types.js";
 import { onUserMessagePersisted } from "./user-message-persisted.js";
 
+const TRANSCRIPT_IDENTITY_INITIAL_CHUNK_BYTES = 64 * 1024;
+const TRANSCRIPT_IDENTITY_CHUNK_STEPS = [
+  TRANSCRIPT_IDENTITY_INITIAL_CHUNK_BYTES,
+  256 * 1024,
+  1024 * 1024,
+] as const;
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 /**
  * How far back the proof that a row is already in its transcript reads, for a row with a queue time. A replay's turn
@@ -113,6 +119,7 @@ const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 const TRANSCRIPT_IDENTITY_MAX_BYTES = 64 * 1024 * 1024;
 /** Clock slack for that floor: a transcript line is stamped when written, a row when queued, by the same host. */
 const TRANSCRIPT_IDENTITY_FLOOR_SLACK_MS = 60_000;
+const TRANSCRIPT_IDENTITY_SCAN_CACHE_MAX = 256;
 /** When this process started: a row queued before it crossed a restart, so its turn may have started already. */
 const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
 const gatewaySessionInputLog = createSubsystemLogger("session-input");
@@ -194,9 +201,62 @@ type TranscriptDeliveryScan = {
   covered: boolean;
 };
 
+type CachedTranscriptDeliveryScan = {
+  found: ReadonlySet<string>;
+  covered: boolean;
+};
+
+const transcriptDeliveryScanCache = new Map<string, CachedTranscriptDeliveryScan>();
+
+function transcriptScanStatIdentity(stat: fs.BigIntStats): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.birthtimeNs}`;
+}
+
+function buildTranscriptScanCacheKey(params: {
+  resolvedPath: string;
+  statIdentity: string;
+  wanted: ReadonlySet<string>;
+  limit: number;
+  floor: number | undefined;
+}): string {
+  return JSON.stringify([
+    params.resolvedPath,
+    params.statIdentity,
+    params.limit,
+    params.floor ?? null,
+    [...params.wanted].toSorted(),
+  ]);
+}
+
+function getCachedTranscriptDeliveryScan(key: string): TranscriptDeliveryScan | undefined {
+  const cached = transcriptDeliveryScanCache.get(key);
+  if (!cached) {
+    return undefined;
+  }
+  transcriptDeliveryScanCache.delete(key);
+  transcriptDeliveryScanCache.set(key, cached);
+  return { found: new Set(cached.found), covered: cached.covered };
+}
+
+function setCachedTranscriptDeliveryScan(key: string, scan: TranscriptDeliveryScan): void {
+  transcriptDeliveryScanCache.delete(key);
+  transcriptDeliveryScanCache.set(key, {
+    found: new Set(scan.found),
+    covered: scan.covered,
+  });
+  while (transcriptDeliveryScanCache.size > TRANSCRIPT_IDENTITY_SCAN_CACHE_MAX) {
+    const oldest = transcriptDeliveryScanCache.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    transcriptDeliveryScanCache.delete(oldest);
+  }
+}
+
 /**
- * Find the requested delivery identities, newest line first. With `since` (the row's queue time), back until a line
- * older than it, up to TRANSCRIPT_IDENTITY_MAX_BYTES; without, the last TRANSCRIPT_IDENTITY_TAIL_BYTES.
+ * Find the requested delivery identities, newest line first, stepping backwards in progressive chunks
+ * (64 KiB -> 256 KiB -> 1 MiB). With `since` (the row's queue time), reads back until a line older than
+ * `since - 60s`, up to TRANSCRIPT_IDENTITY_MAX_BYTES; without, at most the last TRANSCRIPT_IDENTITY_TAIL_BYTES.
  */
 function scanTranscriptSessionInputDeliveries(
   transcriptPath: string,
@@ -210,35 +270,97 @@ function scanTranscriptSessionInputDeliveries(
     return recordLoopHolderAround(
       () => "fs:session-input:transcript-tail",
       () => {
-        const size = fs.statSync(transcriptPath).size;
+        const resolvedPath = path.resolve(transcriptPath);
+        const statBefore = fs.lstatSync(transcriptPath, { bigint: true });
+        if (!statBefore.isFile()) {
+          return { found, covered: false };
+        }
         const limit = since === undefined ? TRANSCRIPT_IDENTITY_TAIL_BYTES : maxBytes;
         const floor = since === undefined ? undefined : since - TRANSCRIPT_IDENTITY_FLOOR_SLACK_MS;
+        const statIdentityBefore = transcriptScanStatIdentity(statBefore);
+        const cacheKey = buildTranscriptScanCacheKey({
+          resolvedPath,
+          statIdentity: statIdentityBefore,
+          wanted,
+          limit,
+          floor,
+        });
+        const cached = getCachedTranscriptDeliveryScan(cacheKey);
+        if (cached) {
+          return cached;
+        }
+
         const fd = openTranscriptSync(transcriptPath);
         try {
-          let end = size;
-          let carry = "";
-          while (end > 0 && size - end < limit) {
-            const start = Math.max(0, end - TRANSCRIPT_IDENTITY_TAIL_BYTES, size - limit);
-            const buffer = Buffer.allocUnsafe(end - start);
-            const bytesRead = fs.readSync(fd, buffer, 0, end - start, start);
-            const text = buffer.toString("utf8", 0, bytesRead) + carry;
-            const lines = text.split(/\r?\n/u);
-            // The first piece may be cut mid-line: kept for the next read, or dropped at the start of the file.
-            carry = start > 0 ? (lines.shift() ?? "") : "";
+          const statOpen = fs.fstatSync(fd, { bigint: true });
+          const scanSize = Number(statOpen.size);
+          let end = scanSize;
+          let carry: Buffer = Buffer.alloc(0);
+          let stepIndex = 0;
+          let result: TranscriptDeliveryScan | undefined;
+
+          while (end > 0 && scanSize - end < limit) {
+            const chunkBytes =
+              TRANSCRIPT_IDENTITY_CHUNK_STEPS[Math.min(stepIndex, TRANSCRIPT_IDENTITY_CHUNK_STEPS.length - 1)];
+            stepIndex += 1;
+            const start = Math.max(0, end - chunkBytes, scanSize - limit);
+            const toRead = end - start;
+            const buffer = Buffer.allocUnsafe(toRead);
+            let bytesRead = 0;
+            while (bytesRead < toRead) {
+              const n = fs.readSync(fd, buffer, bytesRead, toRead - bytesRead, start + bytesRead);
+              if (n <= 0) {
+                break;
+              }
+              bytesRead += n;
+            }
+            const slice = buffer.subarray(0, bytesRead);
+            const combined = carry.length > 0 ? Buffer.concat([slice, carry]) : slice;
+            let completeBytes: Buffer;
+            if (start > 0) {
+              const firstNl = combined.indexOf(0x0a);
+              if (firstNl === -1) {
+                // Single line spans more than the current chunk; hold raw bytes for the next read.
+                carry = Buffer.from(combined);
+                end = start;
+                continue;
+              }
+              carry = Buffer.from(combined.subarray(0, firstNl));
+              completeBytes = combined.subarray(firstNl + 1);
+            } else {
+              carry = Buffer.alloc(0);
+              completeBytes = combined;
+            }
+
+            const lines = completeBytes.toString("utf8").split(/\r?\n/u);
             for (let index = lines.length - 1; index >= 0; index -= 1) {
               const line = lines[index] ?? "";
               matchTranscriptLine(line, wanted, found);
               if (found.size === wanted.size) {
-                return { found, covered: true };
+                result = { found, covered: true };
+                break;
               }
               const at = floor === undefined ? undefined : transcriptLineTime(line);
               if (at !== undefined && floor !== undefined && at < floor) {
-                return { found, covered: true };
+                result = { found, covered: true };
+                break;
               }
+            }
+            if (result) {
+              break;
             }
             end = start;
           }
-          return { found, covered: end === 0 };
+
+          const finalResult = result ?? { found, covered: end === 0 };
+          const statAfter = fs.fstatSync(fd, { bigint: true });
+          if (
+            transcriptScanStatIdentity(statOpen) === statIdentityBefore &&
+            transcriptScanStatIdentity(statAfter) === statIdentityBefore
+          ) {
+            setCachedTranscriptDeliveryScan(cacheKey, finalResult);
+          }
+          return finalResult;
         } finally {
           fs.closeSync(fd);
         }
