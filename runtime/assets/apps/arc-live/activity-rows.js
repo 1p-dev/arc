@@ -32,12 +32,12 @@
     return !!selection && !selection.isCollapsed && node.contains(selection.anchorNode);
   }
 
-  /** Follow a feed row's link target: filed task, filed decision, waiting ask on Now, or chat. */
+  /** Follow a feed row's link target: filed task, filed decision, waiting ask in the Inbox, or chat. */
   function openTarget(ctx, target) {
     if (!target) return;
     if (target.kind === "task" && typeof ctx.showTask === "function") return ctx.showTask(target.key);
     if (target.kind === "decision" && typeof ctx.showDecision === "function") return ctx.showDecision(target.key);
-    if (target.kind === "needs" && typeof ctx.showNeeds === "function") return ctx.showNeeds();
+    if (target.kind === "needs" && typeof ctx.showNeeds === "function") return ctx.showNeeds(target.id);
     if (target.kind === "chat" && target.sessionKey) return ctx.openChat(target.sessionKey);
   }
 

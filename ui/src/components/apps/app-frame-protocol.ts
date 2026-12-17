@@ -47,7 +47,7 @@ export const APP_PORT_KINDS = {
   voiceCaptureRes: "voiceCaptureRes",
 } as const;
 
-/** Strict format for a host-parsed inbox entry id pushed to the frame over `{ t: "navigate", entryId }`. */
+/** Strict format for an inbox entry id the host reads from an address or an app's `open("inbox", id)`. */
 const ENTRY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export function isValidEntryId(raw: unknown): raw is string {
@@ -62,18 +62,8 @@ export function parseEntryIdParam(search: string): string | null {
   return isValidEntryId(trimmed) ? trimmed : null;
 }
 
-/**
- * Mount key for `AppPageAt`: for Live arc (`arc-live`), strips `entry` from `search` so opening `?entry=<id>`
- * while Live arc is already open pushes `{ t: "navigate", entryId }` over the port instead of remounting the iframe
- * and discarding unsent input. Any other query change (such as switching `?chat=`) still mounts a fresh session.
- */
+/** Mount key for `AppPageAt`: a new query (such as switching `?chat=`) mounts a fresh session and frame. */
 export function appPageMountKey(projectId: string | undefined, name: string, search: string): string {
-  if (name === "arc-live" && search) {
-    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
-    params.delete("entry");
-    const rest = params.toString();
-    return `${projectId ?? ""}/${name}${rest ? `?${rest}` : ""}`;
-  }
   return `${projectId ?? ""}/${name}${search}`;
 }
 

@@ -41,12 +41,8 @@ function calledMethods(): { methods: string[]; unreadable: string[] } {
  * Arc's own apps reach instance-wide reads as the operator does; pretend-project apps and downloaded apps are
  * refused them by `pretend-fence.ts` / `project-fence.ts`, and Live arc never calls them in a pretend project.
  */
-const ALL_PROJECTS_READS: ReadonlySet<string> = new Set([
-  // All-projects Inbox list & entry thread: pinned single-project twins are `operator.inboxList` / `inboxThread`.
-  "operator.inboxListAll",
-  "operator.inboxThreadAll",
-  // All-projects media URL signing for another project's entry (entry's own non-pretend projectId checked server-side).
-  "workspace.files.signUrlAll",
+const ALL_PROJECTS_READS: ReadonlySet<string> = new Set<string>([
+  // None since the Inbox left Live arc for its own page in the web app: Live arc reads one project at a time.
 ]);
 
 describe("the Live arc app's gateway methods", () => {
@@ -58,18 +54,8 @@ describe("the Live arc app's gateway methods", () => {
       "arc.waiting",
       "chat.send",
       "journal.query",
-      "operator.dismissRequest",
       "operator.explainRequest",
-      "operator.inboxList",
-      "operator.inboxListAll",
-      "operator.inboxThread",
-      "operator.inboxThreadAll",
-      "operator.markNoticesRead",
-      "operator.replyToRequest",
       "operator.respondToRequest",
-      "operator.undoDismiss",
-      "workspace.files.signUrl",
-      "workspace.files.signUrlAll",
     ]);
   });
 
@@ -93,14 +79,6 @@ describe("the Live arc app's gateway methods", () => {
           method,
         ),
     );
-    expect(writes).toEqual([
-      "chat.send",
-      "operator.dismissRequest",
-      "operator.explainRequest",
-      "operator.markNoticesRead",
-      "operator.replyToRequest",
-      "operator.respondToRequest",
-      "operator.undoDismiss",
-    ]);
+    expect(writes).toEqual(["chat.send", "operator.explainRequest", "operator.respondToRequest"]);
   });
 });

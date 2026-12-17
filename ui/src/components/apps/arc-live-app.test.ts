@@ -1403,7 +1403,7 @@ describe("the row of the arc's pages", () => {
   const panel = (id: string) => document.getElementById(`panel-${id}`) as HTMLElement;
   const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   // The row's own rules are pinned with Now and Organization alone, so they hold as each other page is built.
-  const OTHER_PAGES = /^(inbox|activity|records|tasks|decisions)/;
+  const OTHER_PAGES = /^(activity|records|tasks|decisions)/;
   const nowAndOrg = () => arcLiveScripts().filter((name) => !OTHER_PAGES.test(name));
   const withoutOrg = () => nowAndOrg().filter((name) => name !== "org.js" && name !== "org-tree.js");
 
@@ -1430,26 +1430,38 @@ describe("the row of the arc's pages", () => {
     start(`?chat=${encodeURIComponent(LEAD)}&tab=chats`);
     await settle();
     expect([document.getElementById("tab-chats"), document.getElementById("panel-chats")]).toEqual([null, null]);
-    expect(selected()?.id).toBe("tab-inbox");
-    expect(panel("inbox").hidden).toBe(false);
+    expect(selected()?.id).toBe("tab-now");
+    expect(panel("now").hidden).toBe(false);
+  });
+
+  // Frank, 17 Dec 2026: "the arc page still has the old inbox too". What waits on him is on the web app's Inbox page.
+  it("has no Inbox page, and an old ?tab=inbox or ?entry= link opens on Now", async () => {
+    for (const query of ["&tab=inbox", "&entry=req-1", "&tab=inbox&entry=req-1"]) {
+      clearArcLiveGlobals();
+      start(`?chat=${encodeURIComponent(LEAD)}${query}`);
+      await settle();
+      expect([query, document.getElementById("tab-inbox"), document.getElementById("panel-inbox")]).toEqual([query, null, null]);
+      expect([query, selected()?.id, panel("now").hidden]).toEqual([query, "tab-now", false]);
+    }
+    expect(["ArcLiveInbox", "ArcLiveInboxEntry", "ArcLiveInboxModel"].filter((name) => name in window)).toEqual([]);
   });
 
   it("gives every page that is built a tab, in the row's order, each with its own panel", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
     const ids = tabs().map((tab) => tab.id);
-    expect(ids).toEqual(["tab-inbox", "tab-now", "tab-organization", "tab-activity", "tab-tasks", "tab-decisions"]);
+    expect(ids).toEqual(["tab-now", "tab-organization", "tab-activity", "tab-tasks", "tab-decisions"]);
     for (const tab of tabs()) expect(document.getElementById(tab.getAttribute("aria-controls") ?? "")?.getAttribute("aria-labelledby")).toBe(tab.id);
-    // Inbox opens by default; ?tab=now still opens Now directly.
-    expect(selected()?.id).toBe("tab-inbox");
-    expect([panel("inbox").hidden, panel("now").hidden]).toEqual([false, true]);
+    // Now opens by default.
+    expect(selected()?.id).toBe("tab-now");
+    expect([panel("now").hidden, panel("organization").hidden]).toEqual([false, true]);
   });
 
   it("opens Now directly when ?tab=now is requested", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}&tab=now`);
     await settle();
     expect(selected()?.id).toBe("tab-now");
-    expect([panel("inbox").hidden, panel("now").hidden]).toEqual([true, false]);
+    expect(panel("now").hidden).toBe(false);
   });
 
   it("has no row when Now is the only page: without the Organization page's script", async () => {

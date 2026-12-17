@@ -1,4 +1,5 @@
 import { offerChatDraft } from "@/lib/chat-draft-handoff";
+import { openInbox } from "@/lib/inbox/inbox-open";
 import { parseWorkspaceHref, type WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { workspaceLinkRoute } from "@/lib/workspace-link-kind";
 import { APP_PORT_KINDS } from "./app-frame-protocol";
@@ -11,6 +12,8 @@ import { appOpenPath, readAppOpen, type AppOpenAsk } from "./app-open";
  *   A chat's `draft` joins the chat's composer draft first (`chat-draft-handoff.ts`), for the person to send.
  * - In a window of its own, the ask goes to the Arc window that opened it, which takes it as its own (focused, and
  *   checked again by shape), or, when there is none (a bookmark, or that window closed), to a new tab of Arc.
+ * - The Inbox, on a page or in a panel tab, opens as the panel over this window (`openInbox`), on the entry asked or its
+ *   list. From a window of its own it goes, like a chat, to the Arc window that opened it, or to `/inbox` in a new tab.
  * - A link, in every place, opens its outside page in a new tab from the window the app is in (`openLink`), which has
  *   the person's hand on it. It never moves a window of Arc and is never handed to another.
  *
@@ -59,6 +62,7 @@ export function openInThisWindow(
 ): void {
   if (ask.kind === "link") return openLink(ask.ref, win);
   if (ask.kind === "workspace") return openWorkspace(ask.ref, win, onWorkspaceOpen);
+  if (ask.kind === "inbox") return openInbox(ask.ref || null);
   if (ask.draft !== undefined) offerChatDraft(ask.ref, ask.draft);
   navigate(appOpenPath({ kind: ask.kind, ref: ask.ref }));
 }
