@@ -804,7 +804,9 @@ const Thread = ({
   // the live transcript) exactly like sending a first message.
   const [threadEmpty, setThreadEmpty] = useState(!!centerOnEmpty);
   const handleEmptyChange = useCallback((empty: boolean) => setThreadEmpty(empty), []);
-  const centered = !!(centerOnEmpty && threadEmpty && !voiceMode);
+  // Rows count too: a thread that opens with rows never mounts its empty branch, so the tracker alone would keep it
+  // centred, with the rows hidden.
+  const centered = !!(centerOnEmpty && threadEmpty && messageCount === 0 && !voiceMode);
 
   // Message window (progressive loading for large threads)
   const {
