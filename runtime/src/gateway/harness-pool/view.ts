@@ -14,6 +14,7 @@ import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { listAgentHarnesses } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore, readStoredAccounts } from "../../agents/auth-profiles.js";
+import { accountUsableInArc } from "../../agents/auth-profiles/account-use-refusal.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import {
@@ -425,10 +426,13 @@ export async function readHarnessPoolView(
               store,
               ...(deps.cfg ? { cfg: deps.cfg } : {}),
               ...(record ? { record } : {}),
+              keepOffInArc: true,
             }),
           )
         : []
       : readOr("list", harness, [], () => deps.readList(harness, store));
+  // An account off in Arc stays in the list, shown as off (parked), and is never one the pool walks.
+  const walkable = store ? listed.filter((account) => accountUsableInArc(store, account.profileId)) : listed;
   const machineOnly = harnessOnMachineSignIn(harness);
   const servedByProvider = (provider: string) =>
     providers.some((one) => normalizeProviderIdForAuth(one) === normalizeProviderIdForAuth(provider));
@@ -455,7 +459,7 @@ export async function readHarnessPoolView(
             provider,
             cfg: deps.cfg,
             now: deps.now,
-            listed: usableListedAccounts(listed, provider, store),
+            listed: usableListedAccounts(walkable, provider, store),
           }).accounts.map((account) => {
             const label = authProfileDisplayName(store.profiles[account.profileId]);
             return label ? { ...account, label } : account;
@@ -485,7 +489,7 @@ export async function readHarnessPoolView(
               provider,
               cfg: deps.cfg,
               now: deps.now,
-              listed: usableListedAccounts(listed, provider, store),
+              listed: usableListedAccounts(walkable, provider, store),
             }).accounts,
         )
       : [];
@@ -496,9 +500,10 @@ export async function readHarnessPoolView(
     }
   }
   const list = store
-    ? listed.map((account) =>
-        listEntry(account, standing, store, served(account.provider, account.profileId), deps.now),
-      )
+    ? listed.map((account) => {
+        const entry = listEntry(account, standing, store, served(account.provider, account.profileId), deps.now);
+        return accountUsableInArc(store, account.profileId) ? entry : { ...entry, state: "parked" as const };
+      })
     : [];
   const addable = store ? addableAccounts(store, listed, served) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);

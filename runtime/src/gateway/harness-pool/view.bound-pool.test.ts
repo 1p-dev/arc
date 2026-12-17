@@ -44,10 +44,10 @@ function store(): AuthProfileStore {
   } as unknown as AuthProfileStore;
 }
 
-function deps(record: HarnessPoolRecord): HarnessPoolViewDeps {
+function deps(record: HarnessPoolRecord, from: () => AuthProfileStore = store): HarnessPoolViewDeps {
   return {
     now: NOW,
-    store,
+    store: from,
     findRule: () => undefined,
     ruleModels: () => [],
     providerOfEntry: () => "anthropic",
@@ -84,6 +84,23 @@ describe("a harness bound to an Account Pool, as the page reads it", () => {
     expect(view.pools[0]?.accounts.map((account) => account.profileId).toSorted()).toEqual(["a1", "a3"]);
     // Local's sign-ins are not in the list; they show only as accounts that could be added.
     expect(view.addable.map((account) => account.profileId).toSorted()).toEqual(["a2", "a9"]);
+  });
+
+  it("keeps a member that is off in Arc in the list, as off, and never offers it as one to add", async () => {
+    const record: HarnessPoolRecord = { accounts: [], poolId: "claude-code-pool" };
+    const offInArc = () => ({
+      ...store(),
+      arcUse: { a1: { allowed: false, by: "operator", at: "2026-12-17T10:00:00.000Z" } },
+    });
+    const view = await readHarnessPoolView("claude", deps(record, offInArc));
+
+    expect(view.list.map((account) => [account.profileId, account.state])).toEqual([
+      ["a3", "ready"],
+      ["a1", "parked"],
+    ]);
+    expect(view.addable.map((account) => account.profileId)).not.toContain("a1");
+    // The pool never walks it.
+    expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["a3"]);
   });
 
   it("lists its own list as before when bound to Default, not every account Default holds", async () => {

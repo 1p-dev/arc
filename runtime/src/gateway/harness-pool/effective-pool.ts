@@ -427,6 +427,8 @@ export function listedAccountsFromPool(params: {
   cfg?: PlayerOneConfig;
   record?: HarnessPoolRecord;
   familyHarnessesOf?: HarnessFamilyReader;
+  /** Keep a member that is off in Arc (the page lists it, as off); readiness reads leave it out. */
+  keepOffInArc?: boolean;
 }): HarnessListedAccount[] {
   const { pool, harness, store, record } = params;
   if (pool.disabledKinds?.chat === true) {
@@ -445,7 +447,7 @@ export function listedAccountsFromPool(params: {
     if (!cred || cred.type === "machine") {
       continue;
     }
-    if (accountUseRefusal(store, profileId)) {
+    if (!params.keepOffInArc && accountUseRefusal(store, profileId)) {
       continue;
     }
     const phrase = billingPhraseOfStoredProfile(store, profileId);
