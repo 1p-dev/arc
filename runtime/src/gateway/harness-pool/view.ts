@@ -413,18 +413,21 @@ export async function readHarnessPoolView(
   // list as before: Default holds every provider's accounts, which the list never named, and its own list is already
   // kept to Default's side (`other-pools.ts`).
   const namedPoolId = record?.poolId && record.poolId !== DEFAULT_ACCOUNT_POOL_ID ? record.poolId : undefined;
+  // A named binding whose pool cannot be read lists nothing: never the stored list it no longer serves.
   const listed = !store
     ? []
-    : namedPoolId && bound
-      ? readOr("list", harness, [], () =>
-          listedAccountsFromPool({
-            pool: bound.pool,
-            harness,
-            store,
-            ...(deps.cfg ? { cfg: deps.cfg } : {}),
-            ...(record ? { record } : {}),
-          }),
-        )
+    : namedPoolId
+      ? bound
+        ? readOr("list", harness, [], () =>
+            listedAccountsFromPool({
+              pool: bound.pool,
+              harness,
+              store,
+              ...(deps.cfg ? { cfg: deps.cfg } : {}),
+              ...(record ? { record } : {}),
+            }),
+          )
+        : []
       : readOr("list", harness, [], () => deps.readList(harness, store));
   const machineOnly = harnessOnMachineSignIn(harness);
   const servedByProvider = (provider: string) =>

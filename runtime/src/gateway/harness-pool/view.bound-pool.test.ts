@@ -11,10 +11,19 @@ import type { HarnessPoolViewDeps } from "./view.js";
 const NOW = 1_800_000_000_000;
 
 const pools = vi.hoisted(() => new Map<string, AccountPool>());
+const failing = vi.hoisted(() => ({ read: false }));
 
 vi.mock("../../agents/routing/pools-store.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../agents/routing/pools-store.js")>();
-  return { ...real, readAccountPool: (id: string) => pools.get(id.trim().toLowerCase()) };
+  return {
+    ...real,
+    readAccountPool: (id: string) => {
+      if (failing.read) {
+        throw new Error("routing.db unreadable");
+      }
+      return pools.get(id.trim().toLowerCase());
+    },
+  };
 });
 
 const { readHarnessPoolView } = await import("./view.js");
@@ -92,6 +101,17 @@ describe("a harness bound to an Account Pool, as the page reads it", () => {
       }).map((account) => account.profileId),
     );
     expect(view.list.map((account) => account.profileId)[0]).toBe("a1");
+  });
+
+  it("lists nothing, not the stored list, when its named pool cannot be read", async () => {
+    const record: HarnessPoolRecord = { accounts: [{ profileId: "a2" }], poolId: "claude-code-pool" };
+    failing.read = true;
+    try {
+      const view = await readHarnessPoolView("claude", deps(record));
+      expect(view.list).toEqual([]);
+    } finally {
+      failing.read = false;
+    }
   });
 
   it("still lists the harness's own list when no pool is bound", async () => {
