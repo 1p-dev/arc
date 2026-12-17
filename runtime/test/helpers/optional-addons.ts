@@ -115,6 +115,12 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/gateway/protocol-proxy-anthropic-strict.retention.test.ts": ["anthropic-subscription"],
   "src/gateway/server-methods/player-one-plans.running-gateway.test.ts": ["player-one-provider", "player-one-trial"],
   "src/gateway/server-methods/providers.plan-keys-connect.test.ts": ["player-one-provider", "player-one-trial"],
+  "src/infra/provider-usage.auth.multi-account.test.ts": ["anthropic-subscription"],
+  "src/infra/provider-usage.auth.multi-agent.test.ts": ["anthropic-subscription"],
+  "src/infra/provider-usage.test.ts": ["anthropic-subscription"],
+  "src/infra/provider-usage.usage-kind.test.ts": ["player-one-provider"],
+  "src/infra/provider-usage.virtual-account.test.ts": ["anthropic-subscription"],
+  "src/media-understanding/media-kind.test.ts": ["anthropic-subscription"],
   "src/plugins/contracts/player-one-provider-usage.contract.test.ts": ["player-one-provider"],
   "src/plugins/contracts/provider-manifest-parity.contract.test.ts": [
     "anthropic-subscription",
