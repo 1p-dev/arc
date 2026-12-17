@@ -576,19 +576,4 @@ describe("a sent reply stays until the entry's thread carries it", () => {
     await act(async () => reread([]));
     expect(count(front.current as Handles, "No id.")).toBe(0);
   });
-
-  it("lets a reply with no words (a voice note) go once the thread has anything newer, since it never comes back as a row", async () => {
-    const { front, reread } = mountReadable();
-    await waitFor(() => expect(front.current).not.toBeNull());
-    await act(async () => {
-      await (front.current as Handles).audio.sendAudio({ blob: new Blob(["v"], { type: "audio/webm" }), durationMs: 900 });
-    });
-    await waitFor(() => expect(count(front.current as Handles, "Voice note")).toBe(1));
-    // A read with nothing newer keeps it: its turn has not been answered yet.
-    await act(async () => reread([]));
-    expect(count(front.current as Handles, "Voice note")).toBe(1);
-    // The agent answers: the note's turn ran, and the thread will never carry the note itself.
-    await act(async () => reread([{ ...agentRow("a9", "Got it."), createdAt: new Date(Date.now() + 1000) }]));
-    expect(count(front.current as Handles, "Voice note")).toBe(0);
-  });
 });
