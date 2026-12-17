@@ -8,6 +8,7 @@
  * - `InboxControls`: the sound switch and the two-way notification mode, the bell's former controls.
  * - `InboxTopBar`: the top bar: the tabs or the way back, the controls, open as a page, close.
  * - `InboxEmpty`: the empty state.
+ * - `InboxPickOne`: the wide page's right side with nothing open: the counts and Open the oldest.
  */
 import { Fragment, useState, type ReactNode } from "react";
 import {
@@ -502,6 +503,56 @@ export function InboxEmpty() {
       <InboxIcon className="h-6 w-6 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
       <p className="mt-3 text-sm font-medium text-foreground">Nothing needs you</p>
       <p className="mt-1 max-w-sm text-xs text-muted-foreground">Questions, approvals and updates from your agents land here.</p>
+    </div>
+  );
+}
+
+/** What the pick-one state counts: an ask's state mark, the asker's name and when it came. */
+export type PickOneItem = Pick<InboxItem, "id" | "from" | "stateMark"> & { atMs: number };
+
+/**
+ * "2 need your answer · 1 waiting on Mai": the waiting list's asks by where they stand. The agent is named when one
+ * agent has them all, else "waiting on agents".
+ */
+export function pickOneSummary(items: readonly PickOneItem[]): string {
+  const answer = items.filter((i) => i.stateMark === "ask").length;
+  const working = items.filter((i) => i.stateMark === "working");
+  const replies = items.filter((i) => i.stateMark === "new").length;
+  const parts: string[] = [];
+  if (answer) parts.push(`${answer} need${answer === 1 ? "s" : ""} your answer`);
+  if (replies) parts.push(`${replies} new repl${replies === 1 ? "y" : "ies"}`);
+  if (working.length) {
+    const names = new Set(working.map((i) => i.from));
+    parts.push(`${working.length} waiting on ${names.size === 1 ? [...names][0] : "agents"}`);
+  }
+  return parts.join(" · ");
+}
+
+/** The oldest ask that waits on his answer, else the oldest ask: what Open the oldest opens. */
+export function oldestAsk(items: readonly PickOneItem[]): PickOneItem | null {
+  const byAge = (list: readonly PickOneItem[]) => list.reduce<PickOneItem | null>((a, b) => (!a || b.atMs < a.atMs ? b : a), null);
+  return byAge(items.filter((i) => i.stateMark === "ask")) ?? byAge(items);
+}
+
+/**
+ * The wide page's right side with nothing open: the counts and Open the oldest. Nothing opens by itself, since opening
+ * an entry marks it read before he has looked at it.
+ */
+export function InboxPickOne({ items, onOpen }: { items: readonly PickOneItem[]; onOpen: (id: string) => void }) {
+  const summary = pickOneSummary(items);
+  const oldest = oldestAsk(items);
+  return (
+    <div data-inbox-pick-one="" className="flex h-full flex-col items-center justify-center px-8 text-center">
+      <InboxIcon className="h-6 w-6 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+      <p className="mt-3 text-sm font-medium text-foreground">{summary || "Nothing open"}</p>
+      <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+        {oldest ? "Pick one on the left. Nothing opens by itself, so nothing is marked read before you look." : "Pick one on the left to read it here."}
+      </p>
+      {oldest ? (
+        <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => onOpen(oldest.id)}>
+          Open the oldest
+        </Button>
+      ) : null}
     </div>
   );
 }
