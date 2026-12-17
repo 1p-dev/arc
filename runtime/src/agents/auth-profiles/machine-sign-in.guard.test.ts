@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
   isMachineSignInCredentialType,
@@ -26,7 +27,10 @@ const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const BRANCH = /\.type (?:===|!==) "(?:oauth|api_key|token)"|case "(?:oauth|api_key|token)":/g;
 
 const CENSUS: Record<string, { branches: number; machine: string }> = {
-  "extensions/anthropic-subscription/index.ts": { branches: 1, machine: "lists OAuth ids only" },
+  // An optional add-on: counted only where its folder is (a public tree has none), so the census runs on both trees.
+  ...(isOptionalAddonPresent("anthropic-subscription")
+    ? { "extensions/anthropic-subscription/index.ts": { branches: 1, machine: "lists OAuth ids only" } }
+    : {}),
   "extensions/cloudflare-ai-gateway/index.ts": { branches: 3, machine: "API keys only" },
   "extensions/github-copilot/index.ts": { branches: 3, machine: "keys and tokens only" },
   "extensions/openai-codex/codex-cli-projection.ts": { branches: 1, machine: "OAuth only (Codex default slot pin)" },
