@@ -692,7 +692,11 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
 
     // The same reply sent again after its turn ran: the queue answers with the old receipt and has no row, so the
     // bridge (inbox-reply-bridge.ts deliverReplyTurn) returns no run id.
-    replyOverride = (params) => ({ delivered: true, userMessageId: params.idempotencyKey, sessionId: "sid-alpha-child" });
+    replyOverride = (params) => ({
+      delivered: true,
+      userMessageId: params.idempotencyKey,
+      sessionId: "sid-alpha-child",
+    });
     const again = await replyToOperatorRequest({ requestId, message: "hello?", via: "in-app", idempotencyKey: key });
     expect(again.ok).toBe(true);
     expect(again.runId).toBeUndefined();
@@ -705,14 +709,28 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     // The thread pointer keeps the earlier delivery's run id for the same message.
     expect(stored.thread?.[0]).toMatchObject({ userMessageId: key, runId: "cebce0b3-6479-4753-b4d1-fadf453abd6c" });
     expect(
-      observeOperatorReplyAssistantOutput({ sessionKey: ALPHA_CHILD, runId: key, text: "An answer under the message id" }),
+      observeOperatorReplyAssistantOutput({
+        sessionKey: ALPHA_CHILD,
+        runId: key,
+        text: "An answer under the message id",
+      }),
     ).toBe(0);
 
     // A first reply with no run id at all still delivers; its pointer names its rows by the message id.
-    const asked2 = await callQuestions({ action: "ask", question: "Hold the release?", options: ["Hold", "Ship"], expiresInMinutes: 60 });
+    const asked2 = await callQuestions({
+      action: "ask",
+      question: "Hold the release?",
+      options: ["Hold", "Ship"],
+      expiresInMinutes: 60,
+    });
     const requestId2 = String(asked2.requestId);
     const key2 = `inbox-reply:${requestId2}:0e6eedcb-7c83-473a-b0fc-9639677b5645`;
-    const lone = await replyToOperatorRequest({ requestId: requestId2, message: "why?", via: "in-app", idempotencyKey: key2 });
+    const lone = await replyToOperatorRequest({
+      requestId: requestId2,
+      message: "why?",
+      via: "in-app",
+      idempotencyKey: key2,
+    });
     expect(lone.ok).toBe(true);
     expect(lone.runId).toBeUndefined();
     const stored2 = getOperatorRequest(requestId2)!;
