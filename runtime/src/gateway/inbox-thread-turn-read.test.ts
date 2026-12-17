@@ -22,7 +22,10 @@ const operatorLine: RawTranscriptMessage = {
   role: "user",
   content: "[system] Operator reply: we dont support gemini anymore!",
   timestamp: T,
-  playerOneSystem: { type: "operator-request", data: { event: "reply", requestId: "op_entry_1", replyText: "we dont support gemini anymore!" } },
+  playerOneSystem: {
+    type: "operator-request",
+    data: { event: "reply", requestId: "op_entry_1", replyText: "we dont support gemini anymore!" },
+  },
   __playerOne: { clientMessageId: REPLY_ID, seq: 10 },
 };
 const turnContext: RawTranscriptMessage = {
@@ -44,7 +47,12 @@ const answer: RawTranscriptMessage = {
   timestamp: T + 70,
   __playerOne: { seq: 13 },
 };
-const nextOperator: RawTranscriptMessage = { role: "user", content: "hello?", timestamp: T + 200, __playerOne: { clientMessageId: "client-next", seq: 14 } };
+const nextOperator: RawTranscriptMessage = {
+  role: "user",
+  content: "hello?",
+  timestamp: T + 200,
+  __playerOne: { clientMessageId: "client-next", seq: 14 },
+};
 
 const page = (messages: RawTranscriptMessage[], throughSeq: number, latestSeq: number): PointedTurnPage =>
   ({ messages, throughSeq, latestSeq }) as unknown as PointedTurnPage;
@@ -59,22 +67,35 @@ describe("readPointedInboxTurn: whether the pointed turn is whole on its page", 
       pointer,
       sources: [async () => page([operatorLine, turnContext, toolCall, answer, nextOperator], 14, 40)],
     });
-    expect(texts(out)).toEqual(["operator: we dont support gemini anymore!", "agent: You're right that Gemini CLI is gone."]);
+    expect(texts(out)).toEqual([
+      "operator: we dont support gemini anymore!",
+      "agent: You're right that Gemini CLI is gone.",
+    ]);
   });
 
   it("does not take a page cut after the context copy for a whole turn: it says the rest is too long to show", async () => {
     // The page stops before the transcript's end and before any next turn: only the context copy follows the line.
-    const out = await readPointedInboxTurn({ pointer, sources: [async () => page([operatorLine, turnContext, toolCall], 12, 40)] });
+    const out = await readPointedInboxTurn({
+      pointer,
+      sources: [async () => page([operatorLine, turnContext, toolCall], 12, 40)],
+    });
     expect(texts(out).at(-1)).toBe(`agent: ${INBOX_THREAD_TOO_LONG_TEXT}`);
   });
 
   it("still ends the turn at the next real operator message", async () => {
-    const after: RawTranscriptMessage = { role: "assistant", content: [{ type: "text", text: "Answer to hello" }], timestamp: T + 260 };
+    const after: RawTranscriptMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "Answer to hello" }],
+      timestamp: T + 260,
+    };
     const out = await readPointedInboxTurn({
       pointer,
       sources: [async () => page([operatorLine, turnContext, answer, nextOperator, after], 15, 40)],
     });
-    expect(texts(out)).toEqual(["operator: we dont support gemini anymore!", "agent: You're right that Gemini CLI is gone."]);
+    expect(texts(out)).toEqual([
+      "operator: we dont support gemini anymore!",
+      "agent: You're right that Gemini CLI is gone.",
+    ]);
   });
 
   it("does not take the agent's own mirrored teammate send for the next turn", async () => {
@@ -87,7 +108,10 @@ describe("readPointedInboxTurn: whether the pointed turn is whole on its page", 
       __playerOne: { clientMessageId: REPLY_ID, seq: 12 },
     };
     // Cut after the mirrored send, before the answer and before any next turn: not whole.
-    const out = await readPointedInboxTurn({ pointer, sources: [async () => page([operatorLine, toolCall, ownSend], 12, 40)] });
+    const out = await readPointedInboxTurn({
+      pointer,
+      sources: [async () => page([operatorLine, toolCall, ownSend], 12, 40)],
+    });
     expect(texts(out).at(-1)).toBe(`agent: ${INBOX_THREAD_TOO_LONG_TEXT}`);
   });
 });

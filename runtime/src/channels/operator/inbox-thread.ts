@@ -120,7 +120,10 @@ function isWithinPointedTurn(msg: RawTranscriptMessage, scope: PointedTurnScope 
   }
   const provenance = readProvenance(msg);
   const teamChat = isPlainObject(msg.teamChat) ? (msg.teamChat as { direction?: unknown }) : undefined;
-  if (provenance?.kind === "inter_session" && (provenance.sourceSessionKey === scope.sessionKey || teamChat?.direction === "outgoing")) {
+  if (
+    provenance?.kind === "inter_session" &&
+    (provenance.sourceSessionKey === scope.sessionKey || teamChat?.direction === "outgoing")
+  ) {
     return true;
   }
   if (

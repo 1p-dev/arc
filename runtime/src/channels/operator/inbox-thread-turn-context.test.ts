@@ -26,7 +26,12 @@ const operatorLine: RawTranscriptMessage = {
   timestamp: T,
   playerOneSystem: {
     type: "operator-request",
-    data: { source: "operator-request", event: "reply", requestId: "op_entry_1", replyText: "we dont support gemini anymore!" },
+    data: {
+      source: "operator-request",
+      event: "reply",
+      requestId: "op_entry_1",
+      replyText: "we dont support gemini anymore!",
+    },
   },
   idempotencyKey: REPLY_ID,
   provenance: { kind: "internal_system" },
@@ -36,7 +41,8 @@ const operatorLine: RawTranscriptMessage = {
 
 const turnContext: RawTranscriptMessage = {
   role: "user",
-  content: "[system] ## Component versions\n- Gateway: v12.17.1423\n\n[Open tabs beside the chat]\n- t247 \"Plan\" (file, visible)",
+  content:
+    '[system] ## Component versions\n- Gateway: v12.17.1423\n\n[Open tabs beside the chat]\n- t247 "Plan" (file, visible)',
   timestamp: T + 8,
   provenance: { kind: "internal_system" },
   playerOneSystem: { type: "agent-turn-context" },
@@ -76,7 +82,10 @@ function agentTexts(rows: RawTranscriptMessage[]): string[] {
 
 describe("an Inbox reply turn with its own context copy", () => {
   it("keeps the agent's answer after a tool call: the context copy is part of the turn, not the next one", () => {
-    const out = extractPointedTurnMessages({ pointer, transcriptMessages: [operatorLine, turnContext, toolCall, toolResult, answer] });
+    const out = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, turnContext, toolCall, toolResult, answer],
+    });
     expect(out.map((m) => m.role)).toEqual(["operator", "agent"]);
     expect(out[0].parts).toEqual([{ type: "text", text: "we dont support gemini anymore!" }]);
     expect(agentTexts([operatorLine, turnContext, toolCall, toolResult, answer])).toEqual([ANSWER]);
@@ -87,7 +96,13 @@ describe("an Inbox reply turn with its own context copy", () => {
   it("does not take the context copy for a turn boundary, by its own marker", () => {
     expect(isNextTurnBoundary(turnContext)).toBe(false);
     // The same marker on the row's stored system field (the transcript's own shape) reads the same.
-    expect(isNextTurnBoundary({ role: "user", content: "[system] ctx", __playerOne: { system: { type: "agent-turn-context" } } })).toBe(false);
+    expect(
+      isNextTurnBoundary({
+        role: "user",
+        content: "[system] ctx",
+        __playerOne: { system: { type: "agent-turn-context" } },
+      }),
+    ).toBe(false);
   });
 
   it("still ends the turn at the next real operator message, a steered one sharing the turn's start included", () => {
@@ -98,7 +113,11 @@ describe("an Inbox reply turn with its own context copy", () => {
       playerOneTurnStart: TURN_START,
       __playerOne: { clientMessageId: "client-steer-2", id: "s2", seq: 74323 },
     };
-    const later: RawTranscriptMessage = { role: "assistant", content: [{ type: "text", text: "Answer to hello" }], timestamp: T + 90 };
+    const later: RawTranscriptMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "Answer to hello" }],
+      timestamp: T + 90,
+    };
     expect(isNextTurnBoundary(steered)).toBe(true);
     expect(agentTexts([operatorLine, turnContext, answer, steered, later])).toEqual([ANSWER]);
   });
@@ -110,7 +129,11 @@ describe("an Inbox reply turn with its own context copy", () => {
       timestamp: T + 40,
       __playerOne: { clientMessageId: REPLY_ID, id: "r3", seq: 74324 },
     };
-    const later: RawTranscriptMessage = { role: "assistant", content: [{ type: "text", text: "Not this turn's" }], timestamp: T + 90 };
+    const later: RawTranscriptMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "Not this turn's" }],
+      timestamp: T + 90,
+    };
     expect(agentTexts([operatorLine, answer, reused, later])).toEqual([ANSWER]);
   });
 });
@@ -125,8 +148,17 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
     role: "user",
     content: "Frank approved the Antigravity skill lines at 16:26. Please have Quill make the PR.",
     timestamp: T + 30,
-    teamChat: { direction: "outgoing", fromSessionKey: pointer.sessionKey, toSessionKey: "agent:arc-manager:subagent:lead" },
-    provenance: { kind: "inter_session", sourceSessionKey: pointer.sessionKey, sourceTool: "teammate", origin: "operator" },
+    teamChat: {
+      direction: "outgoing",
+      fromSessionKey: pointer.sessionKey,
+      toSessionKey: "agent:arc-manager:subagent:lead",
+    },
+    provenance: {
+      kind: "inter_session",
+      sourceSessionKey: pointer.sessionKey,
+      sourceTool: "teammate",
+      origin: "operator",
+    },
     playerOneTurnStart: TURN_START,
     __playerOne: { clientMessageId: REPLY_ID, id: "8bdf61ed", seq: 74381 },
   };
@@ -135,7 +167,10 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
     content: "[system] The operator answered your question (operator request op_other) in the Arc app.",
     timestamp: T + 35,
     provenance: { kind: "internal_system" },
-    playerOneSystem: { type: "operator-request", data: { source: "operator-request", event: "answered", requestId: "op_other" } },
+    playerOneSystem: {
+      type: "operator-request",
+      data: { source: "operator-request", event: "answered", requestId: "op_other" },
+    },
     playerOneTurnStart: TURN_START,
     __playerOne: { clientMessageId: REPLY_ID, id: "n1", seq: 74382 },
   };
@@ -154,12 +189,20 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
       role: "user",
       content: [{ type: "text", text: "On the list. Quill is making the one PR now." }],
       timestamp: T + 60,
-      provenance: { kind: "inter_session", sourceSessionKey: "agent:arc-manager:subagent:lead", sourceTool: "teammate" },
+      provenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:arc-manager:subagent:lead",
+        sourceTool: "teammate",
+      },
       teamChat: { direction: "incoming" },
       playerOneTurnStart: "71ed14d7-other-turn",
       __playerOne: { clientMessageId: "teammate:toolu_x", id: "18698970", seq: 74387 },
     };
-    const later: RawTranscriptMessage = { role: "assistant", content: [{ type: "text", text: "Next turn's answer" }], timestamp: T + 90 };
+    const later: RawTranscriptMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "Next turn's answer" }],
+      timestamp: T + 90,
+    };
     expect(agentTexts([operatorLine, ownSend, answer, incoming, later])).toEqual([ANSWER]);
   });
 
@@ -169,10 +212,17 @@ describe("an Inbox reply turn holding the agent's own sends and steered notices"
     const anotherReply: RawTranscriptMessage = {
       ...operatorLine,
       content: "[system] Operator reply: hello?",
-      playerOneSystem: { type: "operator-request", data: { event: "reply", requestId: "op_entry_1", replyText: "hello?" } },
+      playerOneSystem: {
+        type: "operator-request",
+        data: { event: "reply", requestId: "op_entry_1", replyText: "hello?" },
+      },
       __playerOne: { clientMessageId: "inbox-reply:op_entry_1:second", id: "r2", seq: 74390 },
     };
-    const later: RawTranscriptMessage = { role: "assistant", content: [{ type: "text", text: "Not this turn's" }], timestamp: T + 90 };
+    const later: RawTranscriptMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "Not this turn's" }],
+      timestamp: T + 90,
+    };
     for (const ender of [laterNotice, noStamp, anotherReply]) {
       expect(agentTexts([operatorLine, answer, ender, later])).toEqual([ANSWER]);
     }
