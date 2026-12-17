@@ -275,6 +275,8 @@ describe("opening at the top (an Inbox entry: its card leads the rows)", () => {
 
   it("follows new rows once the reader has scrolled to the end", async () => {
     const { cardDraws, gap, viewport, layout } = await openChat({ openAtTop: true });
+    // The reader turns the wheel down to the end, as in the browser: the wheel first, then the scroll it makes.
+    fireEvent.wheel(viewport, { deltaY: 400 });
     viewport.scrollTop = layout.height - VIEW;
     fireEvent.scroll(viewport);
     cardDraws(400);

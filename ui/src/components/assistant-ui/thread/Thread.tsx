@@ -1001,8 +1001,11 @@ const Thread = ({
   // bottom). Read off scroll position only (a resize fires no scroll event), so
   // on a resize it still reflects the pre-change state -- a growing composer or
   // slider never spuriously releases the lock.
-  // Opening at the top starts unstuck: the first growth of the rows must not pin the end. A scroll to the end sticks.
   const stickToBottomRef = useRef(!openAtTop);
+  // Opening at the top holds there: nothing sticks to the end (not the mount's first look, taken while the rows are
+  // still short, nor the growth as cards and pictures draw) until the reader scrolls or sends. Once at the end by
+  // their own hand, new rows are followed as anywhere else.
+  const topHoldRef = useRef(openAtTop);
   // A deliberate scroll-UP releases the lock at once, even inside the band:
   // otherwise the next streamed chunk re-pins and drags the operator back down
   // while they're trying to read up. The 300px band keeps a fast reply followed,
@@ -1150,7 +1153,7 @@ const Thread = ({
     let lastHeight = el.scrollHeight;
     const dist = () => el.scrollHeight - el.scrollTop - el.clientHeight;
     const recompute = () => {
-      stickToBottomRef.current = !lockReleasedRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
+      stickToBottomRef.current = !lockReleasedRef.current && !topHoldRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
       if (stickToBottomRef.current) readerAnchorRef.current = null;
     };
     // The release must only fire for scrolls the OPERATOR made. The browser
@@ -1166,7 +1169,7 @@ const Thread = ({
     let lastInputAt = 0;
     let scrollbarDrag = false;
     // Scroll input is the person acting on the transcript: the landing is over.
-    const markInput = () => { lastInputAt = Date.now(); landing.end(); };
+    const markInput = () => { lastInputAt = Date.now(); landing.end(); topHoldRef.current = false; };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
     const releaseFollow = () => {
       lockReleasedRef.current = true;
@@ -1281,6 +1284,7 @@ const Thread = ({
   // re-releases the latch and stops the loop at once, so it never fights a
   // fresh deliberate scroll-up.
   const scrollToBottom = useCallback(() => {
+    topHoldRef.current = false;
     lockReleasedRef.current = false;
     readerAnchorRef.current = null;
     let stableFrames = 0;
