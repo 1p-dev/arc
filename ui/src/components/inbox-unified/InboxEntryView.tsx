@@ -275,6 +275,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               hideVoiceCall
               hideSpeakBack
               hideQuickActions
+              // The card is what is read first: an entry with replies opens on it, not scrolled down to its last reply.
+              openAtTop
             />
           </HiddenCardActionsContext.Provider>
         </AgentRuntimeProvider>

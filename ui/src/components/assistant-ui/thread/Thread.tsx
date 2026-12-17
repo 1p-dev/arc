@@ -397,6 +397,9 @@ interface ThreadProps {
   hideQuickActions?: boolean;
   /** Drawn at the top of the transcript, above the first message, and scrolled with it (an Inbox entry's header). */
   leading?: ReactNode;
+  /** Open at the top instead of the newest message (an Inbox entry: its card leads, and is what is read first). The
+   *  newest rows are followed only once the reader is at the end. */
+  openAtTop?: boolean;
 }
 
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms, or at
@@ -730,6 +733,7 @@ const Thread = ({
   hideModelControls,
   hideQuickActions,
   leading,
+  openAtTop = false,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -854,7 +858,7 @@ const Thread = ({
     (entryNavigation.state === "found" || entryNavigation.state === "summarised") &&
     completedNavigationKey !== entryNavigation.key,
   );
-  const suppressAutoScroll = entryNavigation.state === "loading" || navigationScrollPending;
+  const suppressAutoScroll = openAtTop || entryNavigation.state === "loading" || navigationScrollPending;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   // Whether the viewport is wide enough for the avatars outside the reading
@@ -1014,7 +1018,12 @@ const Thread = ({
   // after the reveal is followed to the bottom instead of holding the view
   // where its reply starts (thread-landing.ts). Thread remounts per session,
   // so every open lands afresh.
-  const [landing] = useState(() => createThreadLanding(threadIsRunning));
+  // A thread opening at its top has no landing: it follows new rows only once the reader is at the end.
+  const [landing] = useState(() => {
+    const opening = createThreadLanding(threadIsRunning);
+    if (openAtTop) opening.end();
+    return opening;
+  });
   useLayoutEffect(() => {
     landing.observeRun(threadIsRunning, threadRevealed);
   }, [landing, threadIsRunning, threadRevealed]);

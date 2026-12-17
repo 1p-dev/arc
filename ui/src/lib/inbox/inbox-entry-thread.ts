@@ -92,10 +92,35 @@ function effectsOf(request: InboxRequest): Map<string, { effect?: string; icon?:
   return out;
 }
 
+/** A bare `workspace://` address in text: not already a markdown link's target (`](…)`) or an autolink (`<…>`). */
+const BARE_WORKSPACE_LINK = /(?<![(<\w])workspace:\/\/[^\s<>"'`()[\]]+/g;
+
+/**
+ * The description's bare workspace addresses, drawn as the body draws its links: a document card. The chat's renderer
+ * links only a markdown link or a web address, so a bare one showed as raw text. One the body already shows is left
+ * out rather than shown twice; any other becomes a link named by its file.
+ */
+export function descriptionLinks(description: string, bodyMarkdown: string): string {
+  const out = description.replace(BARE_WORKSPACE_LINK, (match) => {
+    const address = match.replace(/[.,;:!?]+$/, "");
+    const tail = match.slice(address.length);
+    if (bodyMarkdown.includes(address)) return tail;
+    const file = address.split("/").filter(Boolean).pop() ?? address;
+    let name = file;
+    try {
+      name = decodeURIComponent(file);
+    } catch {
+      // A malformed escape: the file's name as written.
+    }
+    return `[${name}](${address})${tail}`;
+  });
+  return out.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /**
  * The entry's card: the title once, the one-liner, the description in full, the body in full, each choice with its
- * own effect, and an edit shown as an edit (from `revisions`, never from `updatedAt`, which a body-only edit leaves
- * alone). `thread` is the entry's own read; `request` the entry as stored (the thread's copy, else the list's).
+ * own effect, and an edit shown as an edit (whether there was one from `revisions`; when, from the waiting entry's
+ * `updatedAt`). `thread` is the entry's own read; `request` the entry as stored (the thread's copy, else the list's).
  */
 export function entryCardOf(thread: OperatorInboxThreadResult | null, request: InboxRequest | null): EntryCard {
   const req = (request ?? {}) as InboxRequest;
@@ -103,9 +128,10 @@ export function entryCardOf(thread: OperatorInboxThreadResult | null, request: I
   const tagline = text(req.tagline);
   const oneLiner = tagline && !sameWords(tagline, question) ? tagline : "";
   const context = text(req.context);
-  const description = context && !sameWords(context, oneLiner) && !sameWords(context, question) ? context : "";
   const bodySource = thread?.body ?? (req.body && typeof req.body === "object" ? (req.body as { markdown?: unknown; uiIds?: unknown }) : null);
   const markdown = text(bodySource?.markdown);
+  const description =
+    context && !sameWords(context, oneLiner) && !sameWords(context, question) ? descriptionLinks(context, markdown) : "";
   const uiIds = Array.isArray(bodySource?.uiIds)
     ? (bodySource.uiIds as unknown[]).filter((id): id is string => typeof id === "string" && id.startsWith("ui_"))
     : [];
@@ -125,10 +151,10 @@ export function entryCardOf(thread: OperatorInboxThreadResult | null, request: I
     if (before.oneLiner && !sameWords(before.oneLiner, tagline)) previous.oneLiner = before.oneLiner;
     if (before.description && !sameWords(before.description, context)) previous.description = before.description;
     if (before.body !== markdown && (before.body || markdown)) previous.body = before.body;
-    // When the change was made is only known when the entry's own time moved past the earlier version's.
-    const now = msOf(req.updatedAt);
-    const then = msOf(latest.updatedAt);
-    updated = { ms: now !== null && then !== null && now > then ? now : null, previous };
+    // When the change was made: while the entry waits, its own `updatedAt` is the last edit of its ask or body (the
+    // runtime's update sets it; a revision's `updatedAt` is when that earlier version was written, not when it was
+    // replaced). Settling stamps `updatedAt` with the answer or close instead, so a settled entry's edit has no time.
+    updated = { ms: isEntrySettled(req) ? null : msOf(req.updatedAt), previous };
   }
 
   const recommendation = text(req.recommendation);
