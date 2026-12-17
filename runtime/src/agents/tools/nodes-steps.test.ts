@@ -762,6 +762,171 @@ describe("input_steps", () => {
     });
   });
 
+  describe("a read kept across a replace", () => {
+    const replaceWords = [
+      { kind: "type", find: "the first name field", text: "Ada", replace: true },
+      { kind: "type", find: "the email field", text: "ada@example.com", replace: true },
+      { kind: "click", find: "the Save button" },
+    ];
+
+    /** A locator that picks by label, whatever snapshot the tokens are from. */
+    const byLabel = async (wanted: LocateStep[], candidates: LocateCandidate[]): Promise<LocateOutcome> => ({
+      decisions: wanted.map((step) => {
+        const label = step.find.includes("first") ? "First name" : step.find.includes("email") ? "Email" : "Save";
+        const candidate = candidates.find((entry) => entry.label === label);
+        return candidate
+          ? { kind: "act" as const, candidate, p: 0.9, via: "judgement" as const }
+          : { kind: "unsure" as const, options: [] };
+      }),
+      route: "judgement",
+      candidateCount: candidates.length,
+      calls: 1,
+    });
+
+    /** Reads of the form: the first as `s1`, each later one under newer tokens. */
+    const rereads: Respond = (command, params, served) =>
+      command === "ui.snapshot"
+        ? served === 0
+          ? FORM_SNAPSHOT
+          : relooked(`s${served + 1}`)
+        : quietForm(command, params, served);
+
+    it("serves each field after an unverifiable replace into a text field, reads again for the click", async () => {
+      const { deps, calls, locate } = computer(rereads);
+      locate.mockImplementation(byLabel);
+      const result = await runInputSteps(deps, { window: "100", steps: steps(replaceWords) });
+
+      expect(result.details.ok).toBe(true);
+      // One read and one locate serve both fields; the click is found in a read of its own.
+      expect(calls.map((call) => `${call.leg} ${call.command}`)).toEqual([
+        "windows windows.list",
+        "find ui.snapshot",
+        "action input.type",
+        "windows windows.list",
+        "action input.type",
+        "windows windows.list",
+        "find ui.snapshot",
+        "action input.click",
+      ]);
+      expect(locate).toHaveBeenCalledTimes(2);
+      expect(locate.mock.calls[1][0]).toEqual([{ kind: "click", find: "the Save button" }]);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s1:3",
+        "s2:4",
+      ]);
+      // The step still says it could not be read back: keeping the read claims nothing about the value.
+      expect(result.text).toContain("input.type delivered via accessibility (unverifiable)");
+    });
+
+    it("serves {role, label} fields from one whole read, and reads again for the click", async () => {
+      const { deps, calls } = computer(rereads);
+      await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+          { kind: "click", find: { label: "Save" } },
+        ]),
+      });
+      const reads = calls.filter((call) => call.command === "ui.snapshot");
+      expect(reads).toHaveLength(2);
+      // The first is whole, since later steps are found in it; the last step's own may be scoped.
+      expect(reads[0].params.query).toBeUndefined();
+      expect(reads[1].params.query).toBe("Save");
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s1:3",
+        "s2:4",
+      ]);
+    });
+
+    const COMBO_FORM = {
+      ...FORM_SNAPSHOT,
+      elements: [
+        ...FORM_SNAPSHOT.elements,
+        { token: "s1:6", index: 6, role: "ComboBox", label: "Country", parentIndex: 1 },
+        { token: "s1:7", index: 7, role: "Edit", label: "Country text", parentIndex: 6 },
+      ],
+    };
+    const comboRereads: Respond = (command, params, served) => {
+      if (command === "ui.snapshot") {
+        const read = served === 0 ? COMBO_FORM : { ...COMBO_FORM, snapshotId: `s${served + 1}` };
+        return read;
+      }
+      return command === "input.type" ? acted("input.type", "confirmed") : quietForm(command, params, served);
+    };
+
+    it.each([
+      ["a combo box", { role: "ComboBox", label: "Country" }],
+      ["a field inside a combo box", { role: "Edit", label: "Country text" }],
+    ])("reads again after a confirmed replace into %s, which may have chosen an option", async (_what, find) => {
+      const { deps, calls } = computer(comboRereads);
+      await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find, text: "US", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
+    });
+
+    it("reads again before refusing a find the kept read does not answer", async () => {
+      const withoutEmail = {
+        ...FORM_SNAPSHOT,
+        elements: FORM_SNAPSHOT.elements.filter((element) => element.label !== "Email"),
+      };
+      const { deps, calls } = computer((command, params, served) =>
+        command === "ui.snapshot" ? (served === 0 ? withoutEmail : relooked("s2")) : quietForm(command, params, served),
+      );
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      // The write may have shown the field: it is found in a fresh read, not refused on the kept one.
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s2:3",
+      ]);
+    });
+
+    // Confirmed typing keeps the run's first read, so its token is still the control asked about; unverified
+    // typing reads the window again, which replaces that read, and its token is no longer pressed.
+    it.each([
+      ["confirmed", 1, ["s1:2", "s1:3", "s1:4", undefined]],
+      ["unverifiable", 2, ["s1:2", "s2:3"]],
+    ])("after %s typing, a token of the first read is pressed only while it stands", async (effect, reads, sent) => {
+      const { deps, calls, commits } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", effect) : rereads(command, params, served),
+      );
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada" },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com" },
+          { kind: "click", element: "s1:4" },
+          { kind: "key", keys: "tab" },
+        ]),
+      });
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(reads);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual(sent);
+      if (effect === "confirmed") {
+        expect(commits).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ ref: "s1:4" }));
+        expect(result.details.ok).toBe(true);
+      } else {
+        expect(commits).not.toHaveBeenCalled();
+        expect(result.details.ok).toBe(false);
+        expect(result.text).toContain("element s1:4 is in no snapshot this run has read");
+      }
+    });
+  });
+
   describe("the check and the snapshot after the last step", () => {
     const ask = {
       check: { predicate: { kind: "element_exists" as const, label: "Saved" } },

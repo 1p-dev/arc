@@ -4,8 +4,11 @@
  *
  * A step named in words or by `{role, label}` is found in a fresh read of the window, so a field that appears
  * after an earlier step is found. One read serves the next steps while nothing since may have changed the
- * window: a type the computer confirmed read its value back and pressed nothing. Every step named in words from
- * here on is located in one call against a read, and located again only when the window is read again.
+ * window: a type the computer confirmed read its value back and pressed nothing, and a replace into a plain text
+ * field wrote a value through that field alone. A read kept across a replace finds only fields to type into: a
+ * click is found in a fresh read, and a find that the kept read answers with no element or several is read
+ * again before it is refused. Every step named in words from here on is located in one call against a read, and
+ * located again only when the window is read again.
  */
 
 import type { LocateCandidate, LocateKind } from "../../browser/locate/candidates.js";
@@ -33,6 +36,7 @@ import {
   type CommitAnswer,
   desktopCandidate,
   desktopCandidates,
+  plainTextField,
   type SidekickSnapshotMemory,
   windowContent,
 } from "./nodes-steps.locate.js";
@@ -59,8 +63,18 @@ export type StepLeg = (
 /** What a step acts on once its element is settled, or why it is not sent. */
 export type PreparedStep = { handle?: string; found?: SidekickElement; via?: string } | { notSent: string };
 
-/** The last read of the target, and whether a step since may have changed the window. */
-type Look = { snapshot: SidekickUiSnapshot; full: boolean; mayHaveChanged: boolean; actedSince: boolean };
+/**
+ * The last read of the target, and whether a step since may have changed the window. `keptAfterWrite` marks a read
+ * that stands only because every step since wrote a value into a plain text field (a replace): such a read finds
+ * a field to type into, never a control to press.
+ */
+type Look = {
+  snapshot: SidekickUiSnapshot;
+  full: boolean;
+  mayHaveChanged: boolean;
+  actedSince: boolean;
+  keptAfterWrite: boolean;
+};
 
 type Located = { decision: LocateDecision; model?: string; reason?: string };
 
@@ -106,7 +120,7 @@ export function createStepFinder(input: {
     const snapshot = parseUiSnapshotPayload(shot.payload);
     deps.memory.remember(deps.nodeId, snapshot);
     located.clear();
-    const taken: Look = { snapshot, full, mayHaveChanged: false, actedSince: false };
+    const taken: Look = { snapshot, full, mayHaveChanged: false, actedSince: false, keptAfterWrite: false };
     state.look = taken;
     return taken;
   };
@@ -142,8 +156,22 @@ export function createStepFinder(input: {
     }
   };
 
-  /** The last read, when it was of the whole window and no step since may have changed it. */
-  const reusable = (): Look | undefined => (state.look?.full && !state.look.mayHaveChanged ? state.look : undefined);
+  /**
+   * The last read, when it was of the whole window and no step since may have changed it. A read kept across a
+   * value write serves only a type step: a click is found in a fresh one, so nothing is pressed on a read that a
+   * write may have redrawn.
+   */
+  const reusable = (step: InputStep): Look | undefined => {
+    const look = state.look;
+    if (!look?.full || look.mayHaveChanged) {
+      return undefined;
+    }
+    return look.keptAfterWrite && step.kind !== "type" ? undefined : look;
+  };
+
+  /** Whether a later step names its element by find, so one whole read can serve it too. */
+  const findFollows = (step: InputStep): boolean =>
+    steps.some((later) => later.index > step.index && (later.target.by === "words" || later.target.by === "label"));
 
   /** The element a step acts on, found now, and the commit question when it is a click before the last step. */
   const prepare = async (step: InputStep, fresh: boolean): Promise<PreparedStep> => {
@@ -154,7 +182,7 @@ export function createStepFinder(input: {
     let handle: string | undefined;
     const { target } = step;
     if (target.by === "words") {
-      let current = (!fresh && reusable()) || (await takeLook(step, true));
+      let current = (!fresh && reusable(step)) || (await takeLook(step, true));
       if (!located.has(step.index)) {
         await locateFrom(step.index, current);
       }
@@ -175,10 +203,19 @@ export function createStepFinder(input: {
       handle = decision.candidate.ref;
     } else if (target.by === "label") {
       // A click that is asked whether it commits needs its section and neighbours, which a query-scoped read drops.
+      // A later step named by find is served by the same read when it is of the whole window, so read it whole.
       const gated = step.kind === "click" && step.index < steps.length - 1;
-      const current = (!fresh && reusable()) || (await takeLook(step, !target.find.label || gated, target.find.label));
-      const matches = findElementMatches(current.snapshot.elements, target.find);
+      const whole = !target.find.label || gated || findFollows(step);
+      const kept = fresh ? undefined : reusable(step);
+      let current = kept ?? (await takeLook(step, whole, target.find.label));
+      let matches = findElementMatches(current.snapshot.elements, target.find);
       found = pickFoundElement(matches, target.find);
+      // A read kept from before a step never decides a refusal: what that step did may have shown or renamed it.
+      if (!found && kept?.actedSince) {
+        current = await takeLook(step, whole, target.find.label);
+        matches = findElementMatches(current.snapshot.elements, target.find);
+        found = pickFoundElement(matches, target.find);
+      }
       if (!found) {
         return { notSent: noMatchReason(target.find, current.snapshot, matches) };
       }
@@ -209,15 +246,31 @@ export function createStepFinder(input: {
     return { ...(handle ? { handle } : {}), ...(found ? { found } : {}), ...(via ? { via } : {}) };
   };
 
-  /** A step was delivered: whether the last read still stands for the next step's find. */
-  const acted = (step: InputStep, effect: string): void => {
-    if (state.look) {
-      // A replace can choose a drop-down's option, which may change the window even when it reads back.
-      const confirmedType =
-        step.kind === "type" && step.verbParams.replace !== true && effect.toLowerCase() === "confirmed";
-      state.look.mayHaveChanged ||= !confirmedType;
-      state.look.actedSince = true;
+  /**
+   * A step was delivered: whether the last read still stands for the next step's find.
+   *
+   * Typed keys the computer read back pressed nothing else. A replace is a value written through the element it
+   * names, so it cannot land in another field: into a plain text field it leaves the window as read even when
+   * the computer could not read it back (Windows answers every such write `unverifiable`), and the read is kept
+   * for the next field to type into. Into anything else it may choose an option and change the window.
+   */
+  const acted = (step: InputStep, effect: string, element?: SidekickElement): void => {
+    const look = state.look;
+    if (!look) {
+      return;
     }
+    const answered = effect.toLowerCase();
+    const replace = step.kind === "type" && step.verbParams.replace === true;
+    const confirmedType = step.kind === "type" && !replace && answered === "confirmed";
+    const plainWrite =
+      replace &&
+      (answered === "confirmed" || answered === "unverifiable") &&
+      element !== undefined &&
+      look.snapshot.elements.some((row) => row.token === element.token) &&
+      plainTextField(look.snapshot, element);
+    look.mayHaveChanged ||= !(confirmedType || plainWrite);
+    look.keptAfterWrite ||= plainWrite;
+    look.actedSince = true;
   };
 
   return { prepare, acted };
