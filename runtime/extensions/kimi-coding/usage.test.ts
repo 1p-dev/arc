@@ -1,8 +1,72 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { createProviderUsageFetch, makeResponse } from "../../test/helpers/extensions/provider-usage-fetch.js";
 import { fetchKimiCodeUsage, resolveKimiCodeUsageEndpoint } from "./usage.js";
 
+// A real reply from api.kimi.ai for a Kimi Code membership (17 Dec 2026,
+// 11:12 Malta), unchanged: it carries the older `limits[]` and `usages` side by side.
+const realReply: unknown = JSON.parse(
+  readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures/usages-api-kimi-ai-2026-12-17.json"),
+    "utf8",
+  ),
+);
+
 describe("fetchKimiCodeUsage", () => {
+  it("reads a real reply once per window: usages wins over the same 5h in limits[]", async () => {
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(200, realReply));
+
+    await expect(fetchKimiCodeUsage("kimi-code-key", "https://api.kimi.ai/coding/", 5000, mockFetch)).resolves.toEqual({
+      provider: "kimi",
+      displayName: "Kimi Code",
+      windows: [
+        { label: "5h", usedPercent: 24.01, resetAt: Date.parse("2026-12-17T11:00:58Z") },
+        { label: "Month", usedPercent: 18.58, resetAt: Date.parse("2026-12-22T00:00:00Z") },
+      ],
+    });
+  });
+
+  it("reads a month-only reply, as when no five-hour window is open, instead of erroring", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        limits: [],
+        usages: {
+          limit_month_total: { used_ratio: 0.1858, reset_time: "2026-12-22T00:00:00Z" },
+          limit_month_code: { used_ratio: 0.1858, reset_time: "2026-12-22T00:00:00Z" },
+        },
+      }),
+    );
+
+    const result = await fetchKimiCodeUsage("key", undefined, 5000, mockFetch);
+    expect(result.error).toBeUndefined();
+    expect(result.windows).toEqual([
+      { label: "Month", usedPercent: 18.58, resetAt: Date.parse("2026-12-22T00:00:00Z") },
+    ]);
+  });
+
+  it("lets the older form fill only the labels usages lacks", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        usage: { used: "30", limit: "100", resetTime: "2026-12-21T00:00:00Z" },
+        limits: [
+          {
+            window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
+            detail: { used: "50", limit: "100", resetTime: "2026-12-17T11:00:58.672809Z" },
+          },
+        ],
+        usages: { limit_5h: { used_ratio: 0.2401, reset_time: "2026-12-17T11:00:58Z" } },
+      }),
+    );
+
+    const result = await fetchKimiCodeUsage("key", undefined, 5000, mockFetch);
+    expect(result.windows).toEqual([
+      { label: "5h", usedPercent: 24.01, resetAt: Date.parse("2026-12-17T11:00:58Z") },
+      { label: "Week", usedPercent: 30, resetAt: Date.parse("2026-12-21T00:00:00Z") },
+    ]);
+  });
+
   it("reads the current usages reply: five-hour, weekly and monthly ratios plus Extra Usage", async () => {
     // The shape Kimi Code's own client parses (MoonshotAI/kimi-code,
     // packages/account/src/managed-usage.ts and its test fixture).

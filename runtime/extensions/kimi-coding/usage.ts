@@ -201,7 +201,12 @@ function parseKimiCodeUsage(value: unknown): {
   if (!isRecord(value)) {
     return { windows: [] };
   }
-  const windows: UsageWindow[] = ratioWindows(value.usages);
+  const balance = extraUsageBalance(value.boosterWallet);
+  // A current reply still carries the older `limits[]` beside `usages` (seen
+  // 17 Dec 2026), with the same 5h window at a finer reset time, so `usages`
+  // wins: the older form only fills labels `usages` lacks.
+  const current = ratioWindows(value.usages);
+  const windows: UsageWindow[] = [];
   // The older reply: a weekly `usage` summary plus `limits[]` by duration.
   const summary = usageWindow(value.usage, "Week");
   if (summary) {
@@ -228,8 +233,9 @@ function parseKimiCodeUsage(value: unknown): {
       entries.findIndex((candidate) => candidate.label === window.label && candidate.resetAt === window.resetAt) ===
       index,
   );
-  const balance = extraUsageBalance(value.boosterWallet);
-  return { windows: deduped, ...(balance ? { balance } : {}) };
+  const currentLabels = new Set(current.map((window) => window.label));
+  const older = deduped.filter((window) => !currentLabels.has(window.label));
+  return { windows: [...current, ...older], ...(balance ? { balance } : {}) };
 }
 
 export async function fetchKimiCodeUsage(
