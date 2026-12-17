@@ -2676,7 +2676,11 @@ export async function finaliseOperatorRequestAction(params: {
     return { ok: false, error: "claim_lost" };
   }
 
-  await runCancelAdapters(rowToRequest(row), "cancelled");
+  const opened = rowToRequest(row);
+  if (!row.heldUntil) {
+    announceQuestionChange(opened);
+  }
+  await runCancelAdapters(opened, "cancelled");
   return { ok: true };
 }
 
@@ -4084,8 +4088,12 @@ export function updateOperatorQuestionText(params: {
     return { ok: true, revision: existing.revision, request: existing };
   }
 
-  // A card/body-only update sets the "updated" mark without moving the entry to
-  // the top of the list; only a change to the ask itself bumps `updatedAt`.
+  // An edit shows as an edit (never a silent rewrite). A change to the
+  // ask or to its body bumps `updatedAt`, which the list orders and dates by; a
+  // change to the ask also makes the entry unread again, and a body edit leaves
+  // unread alone (plans/unified-inbox step 2c: a facts-only update is quiet). A
+  // tags-only update sets the "updated" mark without moving the entry, and an
+  // update that changes nothing is a no-op.
   const nextQuestion = params.question !== undefined ? filedText(params.question) : existing.question;
   const nextContext = params.context !== undefined ? (filedText(params.context) ?? undefined) : existing.context;
   const nextOptions =
@@ -4138,6 +4146,11 @@ export function updateOperatorQuestionText(params: {
     JSON.stringify(nextOptionEffects ?? null) !== JSON.stringify(existing.optionEffects ?? null) ||
     JSON.stringify(nextOptionMeta ?? null) !== JSON.stringify(existing.optionMeta ?? null) ||
     JSON.stringify(nextOptionFromCard ?? null) !== JSON.stringify(existing.optionFromCard ?? null);
+  const bodyChanged = JSON.stringify(nextBody ?? null) !== JSON.stringify(existing.body ?? null);
+  const tagsChanged = nextTags !== undefined && JSON.stringify(nextTags) !== JSON.stringify(existing.tags ?? []);
+  if (!askChanged && !bodyChanged && !tagsChanged) {
+    return { ok: true, revision: existing.revision, request: existing };
+  }
 
   const existingCardUiIds = extractInboxBodyUiIds(existing.body);
   const cardRevisions: Record<string, number> = {};
@@ -4168,7 +4181,7 @@ export function updateOperatorQuestionText(params: {
   const nextRevisions = [snapshot, ...(existing.revisions ?? [])].slice(0, MAX_INBOX_ENTRY_REVISIONS);
   const nextRevision = existing.revision + 1;
   const isHeld = Boolean(existing.heldUntil);
-  if (askChanged) {
+  if (askChanged || bodyChanged) {
     const recipientForUnread = resolveAskRecipient({
       recipientContactId: existing.recipientContactId,
       recipientDisplayName: existing.recipientDisplayName,
@@ -4178,7 +4191,7 @@ export function updateOperatorQuestionText(params: {
       "revisions = ?",
       "updatedAt = ?",
       ...(!isHeld ? ["updatedMark = 1"] : []),
-      ...(!isHeld && recipientForUnread.isPrimaryOperator ? ["noticeUnread = 1"] : []),
+      ...(askChanged && !isHeld && recipientForUnread.isPrimaryOperator ? ["noticeUnread = 1"] : []),
       "explainRequestedAt = NULL",
     );
     values.push(nextRevision, JSON.stringify(nextRevisions), nowIso);
@@ -4332,6 +4345,9 @@ export async function cancelPromptsForFlowRun(runId: string, reason: string): Pr
     toNotify.push(rowToRequest(row));
   }
   for (const req of toNotify) {
+    if (!req.heldUntil) {
+      announceQuestionChange(req);
+    }
     await runCancelAdapters(req, "cancelled");
   }
   return { cancelled: count };

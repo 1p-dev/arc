@@ -22,15 +22,22 @@ export function isOperatorQuestion(request: Pick<OperatorRequest, "status" | "ex
 }
 
 /**
- * A question was asked, answered, cancelled or expired: the pages that show
- * the arc of the chat that asked read again (`arc.changed`). A question from
- * no chat has no arc to tell, and a notice is not one.
+ * An inbox entry was asked, updated, answered, cancelled, expired or released.
+ * A chat's question changes that chat's arc: the pages that show it read again
+ * (`arc.changed`, `what: "session"`). Any other entry (a notice, a nudge, one
+ * from no chat) is no change to an arc, but an open Inbox list shows it, so it
+ * is told as `what: "inbox"`, naming the chat it came from when there is one.
+ * Both carry `reason: "question"`, which the Inbox reads again on.
  */
 export function announceQuestionChange(request: Pick<OperatorRequest, "source" | "expectReply" | "action">): void {
   const sessionKey = operatorRequestSourceChat(request.source);
   if (sessionKey && asksForAnswer(request)) {
     emitArcChanged({ what: "session", sessionKey, reason: "question" });
+    return;
   }
+  emitArcChanged(
+    sessionKey ? { what: "inbox", reason: "question", sessionKey } : { what: "inbox", reason: "question" },
+  );
 }
 
 /**
