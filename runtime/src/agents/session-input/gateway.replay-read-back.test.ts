@@ -207,7 +207,12 @@ describe("progressive tail chunks and stat-keyed repeat cache", () => {
 
   it("short-circuits repeat scans on an unchanged file stat with 0 bytes read and invalidates on append for the same key", () => {
     const older = { type: "message", timestamp: at(-5 * MINUTE), message: { role: "user", content: "older" } };
-    const transcript = writeTranscript([...turnOutput(22, 200_000, -30 * MINUTE), older, prompt, ...turnOutput(2, 1_000)]);
+    const transcript = writeTranscript([
+      ...turnOutput(22, 200_000, -30 * MINUTE),
+      older,
+      prompt,
+      ...turnOutput(2, 1_000),
+    ]);
 
     const first = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
     expect(first.found.has("teammate:toolu_go")).toBe(true);

@@ -104,11 +104,7 @@ import {
 import { onUserMessagePersisted } from "./user-message-persisted.js";
 
 const TRANSCRIPT_IDENTITY_INITIAL_CHUNK_BYTES = 64 * 1024;
-const TRANSCRIPT_IDENTITY_CHUNK_STEPS = [
-  TRANSCRIPT_IDENTITY_INITIAL_CHUNK_BYTES,
-  256 * 1024,
-  1024 * 1024,
-] as const;
+const TRANSCRIPT_IDENTITY_CHUNK_STEPS = [TRANSCRIPT_IDENTITY_INITIAL_CHUNK_BYTES, 256 * 1024, 1024 * 1024] as const;
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 /**
  * How far back the proof that a row is already in its transcript reads, for a row with a queue time. A replay's turn
