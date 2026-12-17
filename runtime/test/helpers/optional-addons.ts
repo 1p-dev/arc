@@ -41,7 +41,8 @@ export async function loadOptionalAddonPlugin<T extends { id: string }>(id: Opti
 
 /**
  * Runtime test files (paths from `runtime/`) that need an add-on, with the add-ons each needs. Add a file here when
- * it imports an add-on folder, reads its source, or can only pass with its plugin loaded.
+ * it imports an add-on folder, reads its source, or can only pass with its plugin loaded (the contract tests read it
+ * from `src/plugins/contracts/registry.ts`, which the guard test cannot see).
  */
 export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAddonId[]>> = {
   "src/agents/auth-profiles/machine-sign-in.guard.test.ts": ["anthropic-subscription"],
@@ -71,6 +72,13 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/gateway/harness-pool/session-profile.test.ts": ["anthropic-subscription"],
   "src/gateway/protocol-proxy-anthropic-strict.retention.test.ts": ["anthropic-subscription"],
   "src/gateway/server-methods/player-one-plans.running-gateway.test.ts": ["player-one-provider", "player-one-trial"],
+  "src/plugins/contracts/player-one-provider-usage.contract.test.ts": ["player-one-provider"],
+  "src/plugins/contracts/provider-manifest-parity.contract.test.ts": [
+    "anthropic-subscription",
+    "player-one-provider",
+    "player-one-trial",
+  ],
+  "src/plugins/contracts/runtime.contract.test.ts": ["anthropic-subscription"],
   "src/plugins/provider-extension-splits.test.ts": ["anthropic-subscription"],
 };
 
