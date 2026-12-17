@@ -145,9 +145,9 @@ describe("sign-in probe per sign-in home", () => {
     const ownCall = calls.find((call) => !call.env?.HOME);
     const homeCall = calls.find((call) => call.env?.HOME);
     expect(ownCall?.argv.slice(1)).toEqual(["login", "--status"]);
-    expect(ownCall?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "1" });
+    expect(ownCall?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
     expect(homeCall?.argv.slice(1)).toEqual(["login", "--status"]);
-    expect(homeCall?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "1", ...HOME_ENV });
+    expect(homeCall?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", ...HOME_ENV });
 
     // The cached list keeps each store's own email: the caches do not cross.
     const listed = await listHarnessMachineSignIns({ harness: "antigravity" }, { ...deps, now: () => NOW + 10_000 });
@@ -185,7 +185,7 @@ describe("sign-in probe per sign-in home", () => {
     expect(probed).toEqual({ signedIn: true, email: "home-coder@example.test" }); // pii-ok
     expect(calls).toHaveLength(1);
     expect(calls[0]?.argv.slice(1)).toEqual(["login", "--status"]);
-    expect(calls[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "1", ...HOME_ENV });
+    expect(calls[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", ...HOME_ENV });
   });
 });
 
@@ -217,7 +217,7 @@ describe("sign-in re-auth per sign-in home", () => {
     expect(launches).toHaveLength(1);
     expect(launches[0]?.command).toBe("/home/user/.local/bin/agy");
     expect(launches[0]?.args).toEqual(["login"]);
-    expect(launches[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "1", ...HOME_ENV });
+    expect(launches[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", ...HOME_ENV });
   });
 
   it("names a home by where it is in its started message, and the account's own store as before", async () => {
