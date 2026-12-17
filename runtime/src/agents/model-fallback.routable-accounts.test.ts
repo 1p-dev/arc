@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
@@ -83,21 +84,24 @@ describe("a subscription at its limit with an API key beside it", () => {
     });
   }
 
-  it("ends the turn with a card that names the key, and the key is never the account in the order", async () => {
-    const run = vi.fn(async (provider: string, model: string) => {
-      throw rateLimited(provider, model);
-    });
-    const failure = await walk(store(), run).then(
-      () => undefined,
-      (error: unknown) => error as { presentation: ReturnType<typeof presentTerminalModelFailure> },
-    );
-    expect(failure?.presentation.reason).toBe("rate_limit");
-    const message = failure?.presentation.message ?? "";
-    expect(message).toContain("Claude (work)");
-    expect(message).toContain("used for chat only when you pick it");
-    expect(message).toContain(`/model anthropic/claude-opus-5@${KEY}`);
-    expect(message).toContain("switch Chat on in its Used for panel under Admin → Accounts");
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "ends the turn with a card that names the key, and the key is never the account in the order",
+    async () => {
+      const run = vi.fn(async (provider: string, model: string) => {
+        throw rateLimited(provider, model);
+      });
+      const failure = await walk(store(), run).then(
+        () => undefined,
+        (error: unknown) => error as { presentation: ReturnType<typeof presentTerminalModelFailure> },
+      );
+      expect(failure?.presentation.reason).toBe("rate_limit");
+      const message = failure?.presentation.message ?? "";
+      expect(message).toContain("Claude (work)");
+      expect(message).toContain("used for chat only when you pick it");
+      expect(message).toContain(`/model anthropic/claude-opus-5@${KEY}`);
+      expect(message).toContain("switch Chat on in its Used for panel under Admin → Accounts");
+    },
+  );
 
   it("is served by the key once the operator makes it routable", async () => {
     const tried: string[] = [];

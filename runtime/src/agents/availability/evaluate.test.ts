@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import {
   AVAILABILITY_REASON_CODES,
   type AvailabilityReasonCode,
@@ -465,120 +466,126 @@ describe("agents/availability/evaluateAvailability", () => {
     expect(opusAfter.readyProfiles).toEqual(["anthropic:via:cliproxy:a1"]);
   });
 
-  it("honors 20 s router connection hold without cooling sibling direct accounts, preserving flat pool order", () => {
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:via:cliproxy:a1": makeVirtualCred(),
-        "anthropic:via:cliproxy:a2": makeVirtualCred({
-          via: {
-            adapter: "cliproxy",
-            connectionProfileId: "cliproxy:default",
-            prefix: "a2",
-            ref: "auth_2",
-            label: "CLIProxyAPI",
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "honors 20 s router connection hold without cooling sibling direct accounts, preserving flat pool order",
+    () => {
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:via:cliproxy:a1": makeVirtualCred(),
+          "anthropic:via:cliproxy:a2": makeVirtualCred({
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a2",
+              ref: "auth_2",
+              label: "CLIProxyAPI",
+            },
+          }),
+          "anthropic:direct": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "test-oauth-access", // secret-scan-ok: inert fixture
+            refresh: "test-oauth-refresh", // secret-scan-ok: inert fixture
+            expires: NOW + 3_600_000,
           },
+        },
+      };
+
+      const pool = makePool({
+        accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:direct", "anthropic:via:cliproxy:a1"],
+      });
+
+      // While healthy, readyProfiles strictly obeys the pool's flat interleaved order.
+      const healthyVerdict = evaluateAvailability(
+        { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
+        emptyDeps({
+          store,
+          readPool: () => pool,
+          getAdapter: () => ({ connectionHealth: () => ({ healthy: true }) }),
         }),
-        "anthropic:direct": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "test-oauth-access", // secret-scan-ok: inert fixture
-          refresh: "test-oauth-refresh", // secret-scan-ok: inert fixture
-          expires: NOW + 3_600_000,
+      );
+      expect(healthyVerdict.reason).toBe("ready");
+      expect(healthyVerdict.readyProfiles).toEqual([
+        "anthropic:via:cliproxy:a2",
+        "anthropic:direct",
+        "anthropic:via:cliproxy:a1",
+      ]);
+
+      // When the router connection is in its 20 s hold, both virtual accounts report connection_unreachable
+      // and the healthy direct account stays ready.
+      const downVerdict = evaluateAvailability(
+        { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
+        emptyDeps({
+          store,
+          readPool: () => pool,
+          getAdapter: (id) =>
+            id === "cliproxy"
+              ? {
+                  connectionHealth: (_connId, ts) =>
+                    (ts ?? NOW) < NOW + 20_000
+                      ? { healthy: false, reason: "connection_unreachable", until: NOW + 20_000 }
+                      : { healthy: true },
+                }
+              : undefined,
+        }),
+      );
+      expect(downVerdict.reason).toBe("ready");
+      expect(downVerdict.readyProfiles).toEqual(["anthropic:direct"]);
+      expect(downVerdict.accounts).toEqual([
+        {
+          profileId: "anthropic:via:cliproxy:a2",
+          status: "connection_unreachable",
+          retryAt: NOW + 20_000,
+          canBill: false,
         },
-      },
-    };
-
-    const pool = makePool({
-      accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:direct", "anthropic:via:cliproxy:a1"],
-    });
-
-    // While healthy, readyProfiles strictly obeys the pool's flat interleaved order.
-    const healthyVerdict = evaluateAvailability(
-      { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
-      emptyDeps({
-        store,
-        readPool: () => pool,
-        getAdapter: () => ({ connectionHealth: () => ({ healthy: true }) }),
-      }),
-    );
-    expect(healthyVerdict.reason).toBe("ready");
-    expect(healthyVerdict.readyProfiles).toEqual([
-      "anthropic:via:cliproxy:a2",
-      "anthropic:direct",
-      "anthropic:via:cliproxy:a1",
-    ]);
-
-    // When the router connection is in its 20 s hold, both virtual accounts report connection_unreachable
-    // and the healthy direct account stays ready.
-    const downVerdict = evaluateAvailability(
-      { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
-      emptyDeps({
-        store,
-        readPool: () => pool,
-        getAdapter: (id) =>
-          id === "cliproxy"
-            ? {
-                connectionHealth: (_connId, ts) =>
-                  (ts ?? NOW) < NOW + 20_000
-                    ? { healthy: false, reason: "connection_unreachable", until: NOW + 20_000 }
-                    : { healthy: true },
-              }
-            : undefined,
-      }),
-    );
-    expect(downVerdict.reason).toBe("ready");
-    expect(downVerdict.readyProfiles).toEqual(["anthropic:direct"]);
-    expect(downVerdict.accounts).toEqual([
-      {
-        profileId: "anthropic:via:cliproxy:a2",
-        status: "connection_unreachable",
-        retryAt: NOW + 20_000,
-        canBill: false,
-      },
-      { profileId: "anthropic:direct", status: "ready", canBill: false },
-      {
-        profileId: "anthropic:via:cliproxy:a1",
-        status: "connection_unreachable",
-        retryAt: NOW + 20_000,
-        canBill: false,
-      },
-    ]);
-  });
-
-  it("falls back cleanly to Default Pool / legacy seeded order when account_pools is unseeded", () => {
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:first": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "test-access-1", // secret-scan-ok: inert fixture
-          refresh: "test-refresh-1", // secret-scan-ok: inert fixture
-          expires: NOW + 3_600_000,
+        { profileId: "anthropic:direct", status: "ready", canBill: false },
+        {
+          profileId: "anthropic:via:cliproxy:a1",
+          status: "connection_unreachable",
+          retryAt: NOW + 20_000,
+          canBill: false,
         },
-        "anthropic:second": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "test-access-2", // secret-scan-ok: inert fixture
-          refresh: "test-refresh-2", // secret-scan-ok: inert fixture
-          expires: NOW + 3_600_000,
-        },
-      },
-      order: { anthropic: ["anthropic:second", "anthropic:first"] },
-    };
+      ]);
+    },
+  );
 
-    const verdict = evaluateAvailability(
-      { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
-      emptyDeps({
-        store,
-        readPool: () => undefined,
-        readLegacyProviderOrder: () => ["anthropic"],
-      }),
-    );
-    expect(verdict.reason).toBe("ready");
-    expect(verdict.readyProfiles).toEqual(["anthropic:second", "anthropic:first"]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "falls back cleanly to Default Pool / legacy seeded order when account_pools is unseeded",
+    () => {
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:first": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "test-access-1", // secret-scan-ok: inert fixture
+            refresh: "test-refresh-1", // secret-scan-ok: inert fixture
+            expires: NOW + 3_600_000,
+          },
+          "anthropic:second": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "test-access-2", // secret-scan-ok: inert fixture
+            refresh: "test-refresh-2", // secret-scan-ok: inert fixture
+            expires: NOW + 3_600_000,
+          },
+        },
+        order: { anthropic: ["anthropic:second", "anthropic:first"] },
+      };
+
+      const verdict = evaluateAvailability(
+        { kind: "chat", modelRef: { provider: "anthropic", model: "claude-opus-5-5" }, caller: "automatic", now: NOW },
+        emptyDeps({
+          store,
+          readPool: () => undefined,
+          readLegacyProviderOrder: () => ["anthropic"],
+        }),
+      );
+      expect(verdict.reason).toBe("ready");
+      expect(verdict.readyProfiles).toEqual(["anthropic:second", "anthropic:first"]);
+    },
+  );
 
   it("composes over canon/model-account-refusal and Class-P registerAvailabilityFaultHook", () => {
     const store: AuthProfileStore = {

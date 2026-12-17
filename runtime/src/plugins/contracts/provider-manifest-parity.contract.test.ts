@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { createCapturedPluginRegistration } from "../captured-registration.js";
 import { isCatalogueHookProviderId, ownsConnectableProviderType } from "../catalogue-hook-providers.js";
 import { loadPluginManifestRegistry } from "../manifest-registry.js";
@@ -251,12 +252,15 @@ for (const manifest of attachmentManifests) {
 }
 
 describe("bundled provider attachment manifests match their registrations", () => {
-  it("covers the bundled subscription attachment plugins", () => {
-    expect(attachmentCases.map((entry) => entry.pluginId).toSorted()).toEqual([
-      "anthropic-subscription",
-      "xai-subscription",
-    ]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "covers the bundled subscription attachment plugins",
+    () => {
+      expect(attachmentCases.map((entry) => entry.pluginId).toSorted()).toEqual([
+        "anthropic-subscription",
+        "xai-subscription",
+      ]);
+    },
+  );
 
   for (const entry of attachmentCases) {
     it(`${entry.pluginId}: providerAttachments, auth kinds, usage metadata, sign-in capabilities, and forward flags`, () => {
@@ -319,11 +323,14 @@ describe("bundled provider attachment manifests match their registrations", () =
 });
 
 describe("connectCards[].coveredByPlatformTerms on bundled provider manifests", () => {
-  it("is set only on Player One's own provider manifests and absent on every third-party provider", () => {
-    const covered = manifests
-      .filter((manifest) => (manifest.connectCards ?? []).some((card) => card.coveredByPlatformTerms === true))
-      .map((manifest) => manifest.id)
-      .toSorted();
-    expect(covered).toEqual(["player-one-provider", "player-one-trial"]);
-  });
+  it.skipIf(!isOptionalAddonPresent("player-one-provider") || !isOptionalAddonPresent("player-one-trial"))(
+    "is set only on Player One's own provider manifests and absent on every third-party provider",
+    () => {
+      const covered = manifests
+        .filter((manifest) => (manifest.connectCards ?? []).some((card) => card.coveredByPlatformTerms === true))
+        .map((manifest) => manifest.id)
+        .toSorted();
+      expect(covered).toEqual(["player-one-provider", "player-one-trial"]);
+    },
+  );
 });

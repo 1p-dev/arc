@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { accountUsedFor, onlyWhenPickedRefusal, partitionRoutableProfiles } from "./auth-profiles/routability.js";
@@ -183,35 +184,38 @@ describe("a model pick never falls back to an account that is only when picked (
     expect(on.find((row) => row.kind === "chat")).toMatchObject({ routable: true });
   });
 
-  it("a CLI harness's only-when-picked sign-in is not the fallback of a placed key: refused in plain words", () => {
-    const now = Date.now();
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:me": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: now + HOUR },
-        "anthropic:work": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
-      },
-      accountPlace: { "anthropic:me": "not_routable", "anthropic:work": "routable" },
-    };
-    // The operator's own harness turn: the refusal names the accounts and where to pick (T-1207).
-    const choice = runInTurnUseScope({ outside: false, unattended: false }, () =>
-      chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store }),
-    );
-    expect(choice.profileId).toBeUndefined();
-    expect(choice.refusal).toContain("only when you pick it");
-    // With no turn at all (unknown, judged outside), the reason only: no labels, picker or Used for panel.
-    expect(chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store }).refusal).toBe(
-      "This model isn't used automatically in this chat.",
-    );
-    expect(choice.refusal).not.toContain("anthropic:");
-    // With the sign-in placed, it serves the harness as before.
-    const placed = chooseActiveCliProfile({
-      harness: "claude",
-      provider: "anthropic",
-      store: { ...store, accountPlace: { "anthropic:work": "routable" } },
-    });
-    expect(placed.profileId).toBe("anthropic:me");
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "a CLI harness's only-when-picked sign-in is not the fallback of a placed key: refused in plain words",
+    () => {
+      const now = Date.now();
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:me": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: now + HOUR },
+          "anthropic:work": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
+        },
+        accountPlace: { "anthropic:me": "not_routable", "anthropic:work": "routable" },
+      };
+      // The operator's own harness turn: the refusal names the accounts and where to pick (T-1207).
+      const choice = runInTurnUseScope({ outside: false, unattended: false }, () =>
+        chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store }),
+      );
+      expect(choice.profileId).toBeUndefined();
+      expect(choice.refusal).toContain("only when you pick it");
+      // With no turn at all (unknown, judged outside), the reason only: no labels, picker or Used for panel.
+      expect(chooseActiveCliProfile({ harness: "claude", provider: "anthropic", store }).refusal).toBe(
+        "This model isn't used automatically in this chat.",
+      );
+      expect(choice.refusal).not.toContain("anthropic:");
+      // With the sign-in placed, it serves the harness as before.
+      const placed = chooseActiveCliProfile({
+        harness: "claude",
+        provider: "anthropic",
+        store: { ...store, accountPlace: { "anthropic:work": "routable" } },
+      });
+      expect(placed.profileId).toBe("anthropic:me");
+    },
+  );
 
   it("the key-only path (no account candidates in the run) refuses before any key is handed out", async () => {
     const store = franksStore();

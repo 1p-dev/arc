@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   replaceRuntimeAuthProfileStoreSnapshots,
@@ -125,30 +126,33 @@ describe("resolveProviderAuths: one usage read per stored key (router plan v2, B
     ]);
   });
 
-  it("adds nothing for a key the plugin resolves nothing for, and still reads the next", async () => {
-    useStore({
-      "player-one-provider:old": { type: "api_key", provider: "player-one-provider", key: "" },
-      "player-one-provider:default": {
-        type: "api_key",
-        provider: "player-one-provider",
-        key: "p1-live-key", // secret-scan-ok: inert fixture
-      },
-    });
-    resolveProviderUsageAuthWithPluginMock.mockImplementation(async (raw: unknown) => {
-      const token = await ctxOf(raw).resolveApiKey({ providerIds: ["player-one-provider"] }); // secret-scan-ok: resolver call, no literal
-      return token ? { token } : null;
-    });
+  it.skipIf(!isOptionalAddonPresent("player-one-provider"))(
+    "adds nothing for a key the plugin resolves nothing for, and still reads the next",
+    async () => {
+      useStore({
+        "player-one-provider:old": { type: "api_key", provider: "player-one-provider", key: "" },
+        "player-one-provider:default": {
+          type: "api_key",
+          provider: "player-one-provider",
+          key: "p1-live-key", // secret-scan-ok: inert fixture
+        },
+      });
+      resolveProviderUsageAuthWithPluginMock.mockImplementation(async (raw: unknown) => {
+        const token = await ctxOf(raw).resolveApiKey({ providerIds: ["player-one-provider"] }); // secret-scan-ok: resolver call, no literal
+        return token ? { token } : null;
+      });
 
-    await expect(resolveProviderAuths({ providers: ["player-one-provider"] })).resolves.toEqual([
-      {
-        provider: "player-one-provider",
-        token: "p1-live-key", // secret-scan-ok: inert fixture
-        profileId: "player-one-provider:default",
-        credentialType: "api_key",
-      },
-    ]);
-    expect(resolveProviderUsageAuthWithPluginMock).toHaveBeenCalledTimes(2);
-  });
+      await expect(resolveProviderAuths({ providers: ["player-one-provider"] })).resolves.toEqual([
+        {
+          provider: "player-one-provider",
+          token: "p1-live-key", // secret-scan-ok: inert fixture
+          profileId: "player-one-provider:default",
+          credentialType: "api_key",
+        },
+      ]);
+      expect(resolveProviderUsageAuthWithPluginMock).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("never reads an OAuth or machine profile of an api-key provider, nor loads the plugin for none", async () => {
     useStore({

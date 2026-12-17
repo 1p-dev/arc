@@ -4,6 +4,7 @@
  * The real catalogue, with the connections and the account store handed in.
  */
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { curatedMediaFallbackChain, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
@@ -78,16 +79,23 @@ describe("the Reading PDFs list", () => {
     expect(allowed.candidates.map((row) => row.provider)).toEqual(expect.arrayContaining(["anthropic", "openai"]));
   });
 
-  it("takes the plan's account, never the key kept out beside it on the same provider", async () => {
-    const accounts = store(
-      { "anthropic:key": key("anthropic"), "anthropic:max": plan("anthropic") },
-      { accountKindPlaces: { "anthropic:key": { places: { "pdf-reading": "not_routable" } } } },
-    );
-    const answer = order({ connected: ["anthropic"], authStore: accounts });
-    expect(answer.candidates[0]?.key).toBe(chainRow("anthropic"));
-    const auth = await resolveApiKeyForProvider({ provider: "anthropic", store: accounts, routableFor: "pdf-reading" });
-    expect(auth.profileId).toBe("anthropic:max");
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "takes the plan's account, never the key kept out beside it on the same provider",
+    async () => {
+      const accounts = store(
+        { "anthropic:key": key("anthropic"), "anthropic:max": plan("anthropic") },
+        { accountKindPlaces: { "anthropic:key": { places: { "pdf-reading": "not_routable" } } } },
+      );
+      const answer = order({ connected: ["anthropic"], authStore: accounts });
+      expect(answer.candidates[0]?.key).toBe(chainRow("anthropic"));
+      const auth = await resolveApiKeyForProvider({
+        provider: "anthropic",
+        store: accounts,
+        routableFor: "pdf-reading",
+      });
+      expect(auth.profileId).toBe("anthropic:max");
+    },
+  );
 
   it("keeps a reader written by hand that is held only by its off switch, turned off", () => {
     const answer = order({

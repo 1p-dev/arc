@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { onboardHandlers, withCatalogueAccounts } from "./onboard.js";
 
@@ -200,16 +201,19 @@ describe("onboard.status rows, for the provider panel", () => {
     expect(row.catalogueAccount?.termsNote).toBe("The fixture's terms allow evaluation use only.");
   });
 
-  it("attach manifest usageKind and usageLabel through the onboard.status handler", async () => {
-    state.store.profiles = {
-      "player-one-provider:default": apiKey("player-one-provider"),
-      "kimi:default": apiKey("kimi"),
-    };
-    const rows = new Map((await status()).map((row) => [row.id, row]));
-    expect(rows.get("player-one-provider:default")).toMatchObject({
-      usageKind: "cpa-key-billing",
-      usageLabel: "Player One",
-    });
-    expect(rows.get("kimi:default")?.usageKind).toBeUndefined();
-  });
+  it.skipIf(!isOptionalAddonPresent("player-one-provider"))(
+    "attach manifest usageKind and usageLabel through the onboard.status handler",
+    async () => {
+      state.store.profiles = {
+        "player-one-provider:default": apiKey("player-one-provider"),
+        "kimi:default": apiKey("kimi"),
+      };
+      const rows = new Map((await status()).map((row) => [row.id, row]));
+      expect(rows.get("player-one-provider:default")).toMatchObject({
+        usageKind: "cpa-key-billing",
+        usageLabel: "Player One",
+      });
+      expect(rows.get("kimi:default")?.usageKind).toBeUndefined();
+    },
+  );
 });

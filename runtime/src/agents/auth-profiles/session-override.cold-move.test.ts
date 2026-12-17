@@ -4,6 +4,7 @@ process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getSessionEntry, type SessionEntry } from "../../config/sessions.js";
 import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
@@ -72,27 +73,34 @@ beforeEach(() => {
 });
 
 describe("a quiet chat's free move", () => {
-  it("is persisted, with the move on the row, when a turn starts with no run active", async () => {
-    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
-      const { agentDir, sessionEntry, storePath } = await setup(stateDir);
-      const resolved = await resolveSessionAuthProfileOverride({
-        cfg: {} as PlayerOneConfig,
-        provider: "anthropic",
-        agentDir,
-        sessionEntry,
-        sessionStore: { [KEY]: sessionEntry },
-        sessionKey: KEY,
-        storePath,
-        coldMove: { agentId: "main" },
-      });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "is persisted, with the move on the row, when a turn starts with no run active",
+    async () => {
+      await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+        const { agentDir, sessionEntry, storePath } = await setup(stateDir);
+        const resolved = await resolveSessionAuthProfileOverride({
+          cfg: {} as PlayerOneConfig,
+          provider: "anthropic",
+          agentDir,
+          sessionEntry,
+          sessionStore: { [KEY]: sessionEntry },
+          sessionKey: KEY,
+          storePath,
+          coldMove: { agentId: "main" },
+        });
 
-      expect(resolved).toBe("anthropic:d4");
-      expect(moveSpy.moveColdSessionAccount).toHaveBeenCalledTimes(1);
-      const stored = getSessionEntry(storePath, KEY);
-      expect(stored?.authProfileOverride).toBe("anthropic:d4");
-      expect(stored?.authProfileMove).toMatchObject({ from: "anthropic:d2", to: "anthropic:d4", cause: "cache_cold" });
-    });
-  });
+        expect(resolved).toBe("anthropic:d4");
+        expect(moveSpy.moveColdSessionAccount).toHaveBeenCalledTimes(1);
+        const stored = getSessionEntry(storePath, KEY);
+        expect(stored?.authProfileOverride).toBe("anthropic:d4");
+        expect(stored?.authProfileMove).toMatchObject({
+          from: "anthropic:d2",
+          to: "anthropic:d4",
+          cause: "cache_cold",
+        });
+      });
+    },
+  );
 
   it("is never asked for a steer, a side question or a compact, which pass no turn start", async () => {
     await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {

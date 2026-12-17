@@ -1,6 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { CURATED, curatedFastMode, recommendedModelForProvider, toModelEntry } from "../../catalog/curated-models.js";
 import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
@@ -125,11 +126,14 @@ describe("catalogue fast mode: Anthropic's speed", () => {
     expect(sent.modelId).toBe(row.id);
   });
 
-  it("sends a sign-in turn at standard speed, since the sign-in answers fast mode with a 429", () => {
-    expect(
-      send({ provider: row.provider, id: row.id, api: row.api!, enabled: true, apiKey: SIGN_IN_TOKEN }).payload,
-    ).toEqual({});
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "sends a sign-in turn at standard speed, since the sign-in answers fast mode with a 429",
+    () => {
+      expect(
+        send({ provider: row.provider, id: row.id, api: row.api!, enabled: true, apiKey: SIGN_IN_TOKEN }).payload,
+      ).toEqual({});
+    },
+  );
 
   it("leaves an explicit speed alone, and sends none when fast mode is off", () => {
     expect(

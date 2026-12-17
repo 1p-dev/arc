@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue, type ModelHandle } from "../../../test/helpers/models.js";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { curatedEffortSpec, type EffortLevel, toModelDefinition } from "../../catalog/curated-models.js";
 import { __testing as vertexTesting } from "../anthropic-vertex-stream.js";
 import { streamSimple } from "../pi-api-registry.js";
@@ -128,7 +129,7 @@ describe("the thinking-binding stopgap (#888)", () => {
     }
   });
 
-  it("keeps the sign-in betas on the sign-in route", () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("keeps the sign-in betas on the sign-in route", () => {
     const handle = realCatalogue.where(
       "a binding row on Anthropic",
       (row) => row.provider === "anthropic" && bindsThinkingToPrefixStopgap(row.id),

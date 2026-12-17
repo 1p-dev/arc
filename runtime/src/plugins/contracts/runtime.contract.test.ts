@@ -4,6 +4,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import openAICodexPlugin from "../../../extensions/openai-codex/index.js";
 import { realCatalogue } from "../../../test/helpers/models.js";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { createCapturedPluginRegistration } from "../../test-utils/plugin-registration.js";
 import { createProviderUsageFetch, makeResponse } from "../../test-utils/provider-usage-fetch.js";
 import type { PlayerOnePluginApi, ProviderPlugin } from "../types.js";
@@ -83,7 +84,7 @@ describe("provider runtime contract", () => {
       expect(provider.isModernModelRef).toBeUndefined();
     });
 
-    it("owns usage auth resolution", async () => {
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("owns usage auth resolution", async () => {
       const provider = requireProviderContractProvider("anthropic");
       await expect(
         provider.resolveUsageAuth?.({
@@ -100,37 +101,43 @@ describe("provider runtime contract", () => {
       });
     });
 
-    it("names Claude Code as its own family's harness, whose pool its plan accounts join by themselves", () => {
-      expect(requireProviderContractProvider("anthropic").familyHarnesses).toEqual(["claude"]);
-    });
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+      "names Claude Code as its own family's harness, whose pool its plan accounts join by themselves",
+      () => {
+        expect(requireProviderContractProvider("anthropic").familyHarnesses).toEqual(["claude"]);
+      },
+    );
 
-    it("owns strict Messages forwarding and OAuth wire shaping", () => {
-      const provider = requireProviderContractProvider("anthropic");
-      expect(provider.messagesForward).toBeDefined();
-      const model = createModel({
-        id: "claude-sonnet-4-6",
-        provider: "anthropic",
-        api: "anthropic-messages",
-        baseUrl: "https://api.anthropic.com",
-      });
-      expect(provider.messagesForward?.forwards({ model, route: "messages" })).toBe(true);
-      expect(
-        provider.messagesForward?.requestHeaders?.({
-          model,
-          credential: "sk-ant-oat01-contract", // secret-scan-ok: test fixture
-          route: "messages",
-          headers: {},
-          callerHeaders: {},
-        }),
-      ).toMatchObject({
-        authHeader: "authorization-bearer",
-        headers: {
-          "x-app": "cli",
-        },
-      });
-    });
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+      "owns strict Messages forwarding and OAuth wire shaping",
+      () => {
+        const provider = requireProviderContractProvider("anthropic");
+        expect(provider.messagesForward).toBeDefined();
+        const model = createModel({
+          id: "claude-sonnet-4-6",
+          provider: "anthropic",
+          api: "anthropic-messages",
+          baseUrl: "https://api.anthropic.com",
+        });
+        expect(provider.messagesForward?.forwards({ model, route: "messages" })).toBe(true);
+        expect(
+          provider.messagesForward?.requestHeaders?.({
+            model,
+            credential: "sk-ant-oat01-contract", // secret-scan-ok: test fixture
+            route: "messages",
+            headers: {},
+            callerHeaders: {},
+          }),
+        ).toMatchObject({
+          authHeader: "authorization-bearer",
+          headers: {
+            "x-app": "cli",
+          },
+        });
+      },
+    );
 
-    it("owns reading a usage limit off a refusal", () => {
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("owns reading a usage limit off a refusal", () => {
       const provider = requireProviderContractProvider("anthropic");
       const now = Date.UTC(2026, 10, 17, 12, 0, 0);
       const reset = now + 3 * 60 * 60 * 1000;
@@ -149,7 +156,7 @@ describe("provider runtime contract", () => {
       ).toEqual({ kind: "account", until: reset, reason: "5h-limit" });
     });
 
-    it("owns auth doctor hint generation", () => {
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("owns auth doctor hint generation", () => {
       const provider = requireProviderContractProvider("anthropic");
       const hint = provider.buildAuthDoctorHint?.({
         provider: "anthropic",
@@ -185,7 +192,7 @@ describe("provider runtime contract", () => {
       expect(hint).toContain("Fix: check the auth profile config, then restart the gateway.");
     });
 
-    it("owns usage snapshot fetching", async () => {
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("owns usage snapshot fetching", async () => {
       const provider = requireProviderContractProvider("anthropic");
       const mockFetch = createProviderUsageFetch(async (url) => {
         if (url.includes("api.anthropic.com/api/oauth/usage")) {
@@ -571,15 +578,18 @@ describe("provider runtime contract", () => {
   });
 
   describe("extension-owned sign-in and OAuth refresh hooks", () => {
-    it("wires webOAuth, fetchAccountIdentity, and refreshOAuth on anthropic and xai", () => {
-      for (const providerId of ["anthropic", "xai"] as const) {
-        const provider = requireProviderContractProvider(providerId);
-        expect(typeof provider.webOAuth?.start, `${providerId}.webOAuth.start`).toBe("function");
-        expect(typeof provider.webOAuth?.callback, `${providerId}.webOAuth.callback`).toBe("function");
-        expect(typeof provider.fetchAccountIdentity, `${providerId}.fetchAccountIdentity`).toBe("function");
-        expect(typeof provider.refreshOAuth, `${providerId}.refreshOAuth`).toBe("function");
-      }
-    });
+    it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+      "wires webOAuth, fetchAccountIdentity, and refreshOAuth on anthropic and xai",
+      () => {
+        for (const providerId of ["anthropic", "xai"] as const) {
+          const provider = requireProviderContractProvider(providerId);
+          expect(typeof provider.webOAuth?.start, `${providerId}.webOAuth.start`).toBe("function");
+          expect(typeof provider.webOAuth?.callback, `${providerId}.webOAuth.callback`).toBe("function");
+          expect(typeof provider.fetchAccountIdentity, `${providerId}.fetchAccountIdentity`).toBe("function");
+          expect(typeof provider.refreshOAuth, `${providerId}.refreshOAuth`).toBe("function");
+        }
+      },
+    );
 
     it("wires deviceSignIn and refreshOAuth on github-copilot", () => {
       const provider = requireProviderContractProvider("github-copilot");

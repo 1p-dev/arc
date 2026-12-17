@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { resolveAuthProfileOrder } from "./auth-profiles.js";
 import { ANTHROPIC_CFG, ANTHROPIC_STORE } from "./auth-profiles.resolve-auth-profile-order.fixtures.js";
 
@@ -260,7 +261,7 @@ describe("resolveAuthProfileOrder", () => {
     });
     expect(order).toEqual(["minimax:default"]);
   });
-  it("keeps oauth profiles that can refresh", () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("keeps oauth profiles that can refresh", () => {
     const order = resolveAuthProfileOrder({
       cfg: {
         auth: {

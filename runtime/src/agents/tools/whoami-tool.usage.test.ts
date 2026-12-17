@@ -6,6 +6,7 @@
  * usage coordinator, the cooldown store and the session's usage are replaced.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 
 const NOW = Date.now();
@@ -142,15 +143,18 @@ describe("whoami: the account's usage", () => {
     expect((usage.refreshIssue as { message: string }).message).toContain("HTTP 429");
   });
 
-  it("never waits on a read, and refreshes only its own warm provider afterwards, never forced", async () => {
-    mocks.peekProviderUsageSummary.mockReturnValue({ warmProviders: ["anthropic", "openai-codex"], providers: [] });
-    const result = await run(createWhoamiTool(SESSION));
-    expect(result.usage).toMatchObject({ reported: false, reason: expect.stringContaining("Not read yet") });
-    await tick();
-    expect(mocks.loadProviderUsageSummary).toHaveBeenCalledTimes(1);
-    expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]).toMatchObject({ providers: ["anthropic"] });
-    expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]?.force).toBeUndefined();
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "never waits on a read, and refreshes only its own warm provider afterwards, never forced",
+    async () => {
+      mocks.peekProviderUsageSummary.mockReturnValue({ warmProviders: ["anthropic", "openai-codex"], providers: [] });
+      const result = await run(createWhoamiTool(SESSION));
+      expect(result.usage).toMatchObject({ reported: false, reason: expect.stringContaining("Not read yet") });
+      await tick();
+      expect(mocks.loadProviderUsageSummary).toHaveBeenCalledTimes(1);
+      expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]).toMatchObject({ providers: ["anthropic"] });
+      expect(mocks.loadProviderUsageSummary.mock.calls[0]?.[0]?.force).toBeUndefined();
+    },
+  );
 
   it("does not show the last-served account's usage when the session has not resolved its own", async () => {
     mocks.sessionAccount = undefined;
@@ -197,15 +201,18 @@ describe("providers_info: each account's usage", () => {
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
-  it("starts no read on a cold coordinator, where a first read would compile provider plugins", async () => {
-    mocks.peekProviderUsageSummary.mockReturnValue({ warmProviders: [], providers: [] });
-    const result = await run(createProvidersInfoTool());
-    const providers = result.providers as Array<Record<string, unknown>>;
-    expect(providers.find((row) => row.id === "anthropic:sam")?.usage).toMatchObject({
-      reported: false,
-      reason: expect.stringContaining("Not read yet"),
-    });
-    await tick();
-    expect(mocks.loadProviderUsageSummary).not.toHaveBeenCalled();
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "starts no read on a cold coordinator, where a first read would compile provider plugins",
+    async () => {
+      mocks.peekProviderUsageSummary.mockReturnValue({ warmProviders: [], providers: [] });
+      const result = await run(createProvidersInfoTool());
+      const providers = result.providers as Array<Record<string, unknown>>;
+      expect(providers.find((row) => row.id === "anthropic:sam")?.usage).toMatchObject({
+        reported: false,
+        reason: expect.stringContaining("Not read yet"),
+      });
+      await tick();
+      expect(mocks.loadProviderUsageSummary).not.toHaveBeenCalled();
+    },
+  );
 });

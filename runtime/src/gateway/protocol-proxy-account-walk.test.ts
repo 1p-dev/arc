@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { KNOWN_PROVIDERS } from "../agents/providers/known-providers.js";
 
@@ -99,76 +100,85 @@ describe("the account walk, on Anthropic's accounts", () => {
     expect(await drain(walk)).toEqual(["anthropic-second", "anthropic-first"]);
   });
 
-  it("hands out the second account first when the operator's first is benched", async () => {
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const benched = store({
-      order: { anthropic: ["anthropic-first", "anthropic-second"] },
-      usageStats: {
-        "anthropic-first": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "meter" },
-      },
-    });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "hands out the second account first when the operator's first is benched",
+    async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      const benched = store({
+        order: { anthropic: ["anthropic-first", "anthropic-second"] },
+        usageStats: {
+          "anthropic-first": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "meter" },
+        },
+      });
 
-    const walk = createAccountWalk({
-      provider: "anthropic",
-      model: CLAUDE_ROW,
-      store: benched,
-      agentDir: "/test/agent",
-    });
-    const first = await walk.next();
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: benched,
+        agentDir: "/test/agent",
+      });
+      const first = await walk.next();
 
-    expect(first?.profileId).toBe("anthropic-second");
-    expect(first?.apiKey).toBe("sk-ant-oat-anthropic-second"); // secret-scan-ok: test fixture
-    expect(first?.isProbe).toBe(false);
-    // The benched account is still reachable, but only after the healthy one
-    // and only as the single probe the walk allows.
-    expect(await drain(walk)).toEqual(["anthropic-first"]);
-  });
+      expect(first?.profileId).toBe("anthropic-second");
+      expect(first?.apiKey).toBe("sk-ant-oat-anthropic-second"); // secret-scan-ok: test fixture
+      expect(first?.isProbe).toBe(false);
+      // The benched account is still reachable, but only after the healthy one
+      // and only as the single probe the walk allows.
+      expect(await drain(walk)).toEqual(["anthropic-first"]);
+    },
+  );
 
-  it("offers one probe and stops when every account is benched", async () => {
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const allCooled = store({
-      order: { anthropic: ["anthropic-first", "anthropic-second"] },
-      usageStats: {
-        "anthropic-first": { usageCooldownUntil: Date.now() + 2 * HOUR, usageCooldownReason: "meter" },
-        "anthropic-second": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "meter" },
-      },
-    });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "offers one probe and stops when every account is benched",
+    async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      const allCooled = store({
+        order: { anthropic: ["anthropic-first", "anthropic-second"] },
+        usageStats: {
+          "anthropic-first": { usageCooldownUntil: Date.now() + 2 * HOUR, usageCooldownReason: "meter" },
+          "anthropic-second": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "meter" },
+        },
+      });
 
-    const walk = createAccountWalk({
-      provider: "anthropic",
-      model: CLAUDE_ROW,
-      store: allCooled,
-      agentDir: "/test/agent",
-    });
-    const probe = await walk.next();
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: allCooled,
+        agentDir: "/test/agent",
+      });
+      const probe = await walk.next();
 
-    // Soonest to recover is the probe target, and it is the last attempt: a
-    // second request against a limit already known hit is how a rate limit
-    // becomes an outage.
-    expect(probe?.profileId).toBe("anthropic-second");
-    expect(probe?.isProbe).toBe(true);
-    expect(await walk.next()).toBeUndefined();
-  });
+      // Soonest to recover is the probe target, and it is the last attempt: a
+      // second request against a limit already known hit is how a rate limit
+      // becomes an outage.
+      expect(probe?.profileId).toBe("anthropic-second");
+      expect(probe?.isProbe).toBe(true);
+      expect(await walk.next()).toBeUndefined();
+    },
+  );
 
-  it("skips an account whose credential will not resolve rather than spending the request on it", async () => {
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    auth.resolveApiKeyForProvider.mockImplementation(async (params: { profileId?: string }) => {
-      if (params.profileId === "anthropic-first") {
-        throw new Error("refresh chain is dead");
-      }
-      return { apiKey: `sk-ant-oat-${params.profileId}`, mode: "oauth", source: "profile" }; // secret-scan-ok: test fixture
-    });
-    const configured = store({ order: { anthropic: ["anthropic-first", "anthropic-second"] } });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "skips an account whose credential will not resolve rather than spending the request on it",
+    async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      auth.resolveApiKeyForProvider.mockImplementation(async (params: { profileId?: string }) => {
+        if (params.profileId === "anthropic-first") {
+          throw new Error("refresh chain is dead");
+        }
+        return { apiKey: `sk-ant-oat-${params.profileId}`, mode: "oauth", source: "profile" }; // secret-scan-ok: test fixture
+      });
+      const configured = store({ order: { anthropic: ["anthropic-first", "anthropic-second"] } });
 
-    const walk = createAccountWalk({
-      provider: "anthropic",
-      model: CLAUDE_ROW,
-      store: configured,
-      agentDir: "/test/agent",
-    });
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: configured,
+        agentDir: "/test/agent",
+      });
 
-    expect((await walk.next())?.profileId).toBe("anthropic-second");
-  });
+      expect((await walk.next())?.profileId).toBe("anthropic-second");
+    },
+  );
 
   it("falls back to the environment ladder only when the provider has no profiles", async () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
@@ -185,21 +195,24 @@ describe("the account walk, on Anthropic's accounts", () => {
     expect(await walk.next()).toBeUndefined();
   });
 
-  it("does not reach the environment ladder when a profile already served", async () => {
-    // Control for the case above: the ladder is the REMAINING rungs of the same
-    // resolver, not an extra account, so it must not double the walk.
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const configured = store({ order: { anthropic: ["anthropic-first", "anthropic-second"] } });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "does not reach the environment ladder when a profile already served",
+    async () => {
+      // Control for the case above: the ladder is the REMAINING rungs of the same
+      // resolver, not an extra account, so it must not double the walk.
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      const configured = store({ order: { anthropic: ["anthropic-first", "anthropic-second"] } });
 
-    const walk = createAccountWalk({
-      provider: "anthropic",
-      model: CLAUDE_ROW,
-      store: configured,
-      agentDir: "/test/agent",
-    });
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: configured,
+        agentDir: "/test/agent",
+      });
 
-    expect(await drain(walk)).toEqual(["anthropic-first", "anthropic-second"]);
-  });
+      expect(await drain(walk)).toEqual(["anthropic-first", "anthropic-second"]);
+    },
+  );
 
   it("never hands out a credential marker", async () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
@@ -253,29 +266,32 @@ describe("the account walk, on Anthropic's accounts", () => {
 });
 
 describe("a router account id holding a key without via (T-1206)", () => {
-  it("is never handed out for a direct send; a direct sign-in under such an id still is", async () => {
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const configured = store({
-      profiles: {
-        "anthropic:via:cliproxy:a5": { type: "api_key", provider: "anthropic", key: "router-client-key" }, // secret-scan-ok: test fixture
-        "anthropic:via:cliproxy:a9": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "tok-a9",
-          refresh: "r",
-          expires: Date.now() + HOUR,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "is never handed out for a direct send; a direct sign-in under such an id still is",
+    async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      const configured = store({
+        profiles: {
+          "anthropic:via:cliproxy:a5": { type: "api_key", provider: "anthropic", key: "router-client-key" }, // secret-scan-ok: test fixture
+          "anthropic:via:cliproxy:a9": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "tok-a9",
+            refresh: "r",
+            expires: Date.now() + HOUR,
+          },
         },
-      },
-      order: { anthropic: ["anthropic:via:cliproxy:a5", "anthropic:via:cliproxy:a9"] },
-    } as Partial<AuthProfileStore>);
-    const walk = createAccountWalk({
-      provider: "anthropic",
-      model: CLAUDE_ROW,
-      store: configured,
-      agentDir: "/test/agent",
-    });
-    expect(await drain(walk)).toEqual(["anthropic:via:cliproxy:a9"]);
-  });
+        order: { anthropic: ["anthropic:via:cliproxy:a5", "anthropic:via:cliproxy:a9"] },
+      } as Partial<AuthProfileStore>);
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: configured,
+        agentDir: "/test/agent",
+      });
+      expect(await drain(walk)).toEqual(["anthropic:via:cliproxy:a9"]);
+    },
+  );
 });
 
 describe("a harness session's walk, over its own list", () => {
@@ -293,18 +309,21 @@ describe("a harness session's walk, over its own list", () => {
     });
   }
 
-  it("hands out the list's accounts in the list's order, and no other", async () => {
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const walk = createAccountWalk({
-      provider: "anthropic",
-      model: CLAUDE_ROW,
-      store: mixedStore(),
-      agentDir: "/test/agent",
-      listed: ["anthropic-second", "anthropic-first"],
-    });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "hands out the list's accounts in the list's order, and no other",
+    async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: mixedStore(),
+        agentDir: "/test/agent",
+        listed: ["anthropic-second", "anthropic-first"],
+      });
 
-    expect(await drain(walk)).toEqual(["anthropic-second", "anthropic-first"]);
-  });
+      expect(await drain(walk)).toEqual(["anthropic-second", "anthropic-first"]);
+    },
+  );
 
   it("offers a resting account of the list after those that can serve", async () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
@@ -402,16 +421,19 @@ describe("the walk holds a sign-in to its provider's own service (re-read of the
     expect(await drain(walk)).toEqual(["anthropic-key"]);
   });
 
-  it("hands out the sign-in after the key at Anthropic's own address", async () => {
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const walk = createAccountWalk({
-      provider: "anthropic",
-      model: CLAUDE_ROW,
-      store: keyThenSignIn(),
-      agentDir: "/test/agent",
-    });
-    expect(await drain(walk)).toEqual(["anthropic-key", "anthropic-first"]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "hands out the sign-in after the key at Anthropic's own address",
+    async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: keyThenSignIn(),
+        agentDir: "/test/agent",
+      });
+      expect(await drain(walk)).toEqual(["anthropic-key", "anthropic-first"]);
+    },
+  );
 });
 
 // Full-integration S5 (review P2-4): a proxy forwards the caller's plain model id, which the router serves from its
