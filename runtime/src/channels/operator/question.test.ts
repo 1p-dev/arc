@@ -13,6 +13,7 @@ import {
   notifyOperator,
   respondToOperatorRequest,
   timeoutPastDeadline,
+  updateOperatorQuestionText,
 } from "./registry.js";
 
 /**
@@ -208,5 +209,21 @@ describe("an open Inbox list hears every entry change, from a chat or not", () =
       ok: true,
     });
     expect(inbox()).toHaveLength(2);
+  });
+
+  it("hears a body edit of an entry from no chat, and nothing for the same body again", async () => {
+    const { requestId } = await askOperator({
+      question: "Read the brief?",
+      body: { markdown: "first" },
+      source: { kind: "agent", agentId: "main" },
+    });
+    const asked = inbox().length;
+    expect(updateOperatorQuestionText({ requestId, body: { markdown: "second" } }).ok).toBe(true);
+    expect(inbox()).toHaveLength(asked + 1);
+    expect(updateOperatorQuestionText({ requestId, body: { markdown: "second" } })).toMatchObject({
+      ok: true,
+      revision: 2,
+    });
+    expect(inbox()).toHaveLength(asked + 1);
   });
 });
