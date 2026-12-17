@@ -91,6 +91,7 @@ vi.mock("@/lib/inbox/useInboxList", async () => ({
 }));
 
 import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 
 function emitWebAlert(payload: unknown) {
   for (const handler of mocks.listeners.get("notification.web.alert") ?? []) handler(payload);
@@ -332,3 +333,50 @@ describe("Waiting entries: their age, and leaving when settled elsewhere", () =>
   });
 });
 
+describe("A row reads on its own", () => {
+  it("puts the title on its own line, the one-liner under it, and who, project, tag and due under that", () => {
+    const due = new Date(Date.now() + 90 * 60_000);
+    const clock = `${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`;
+    setInboxEntries([
+      entry("own-lines", {
+        question: "Ship the release notes?",
+        tagline: "The notes for this week's release are ready for a look",
+        source: { kind: "agent", agentId: "ready" },
+        projectName: "Website",
+        tags: ["release"],
+        deadline: due.toISOString(),
+      }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:own-lines") as HTMLElement;
+
+    expect(listed.querySelector("[data-inbox-title]")?.textContent).toBe("Ship the release notes?");
+    expect(listed.querySelector("[data-inbox-line]")?.textContent).toBe("The notes for this week's release are ready for a look");
+    expect(within(listed).getByText("Ready").parentElement?.textContent).toBe(`Ready · Website · #release · Due ${clock}`);
+    // The agent's own face, not an initial.
+    expect(listed.querySelector("img")?.getAttribute("src")).toBe(getAgentAvatarUrl({ id: "ready", name: "Ready", identity: null }));
+  });
+
+  it("says in one word that it needs his answer, with a red dot, and never Question", () => {
+    setInboxEntries([entry("asks", { question: "Keep the old build?" })]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:asks") as HTMLElement;
+    const word = within(listed).getByText("Needs your answer");
+    expect(word.getAttribute("data-inbox-state")).toBe("ask");
+    expect(within(listed).queryByText("Question")).toBeNull();
+  });
+
+  it("says when he has replied and the agent is working, and when the agent has replied", () => {
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    setInboxEntries([
+      entry("working", { question: "Move the backup window?", replyTurnAt: at(2) }),
+      entry("answered-back", { question: "Pick the new name?", replyTurnAt: at(30), agentRepliedAt: at(5) }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    expect(within(row("entry:working") as HTMLElement).getByText("You replied · working").getAttribute("data-inbox-state")).toBe("working");
+    expect(within(row("entry:answered-back") as HTMLElement).getByText("New reply").getAttribute("data-inbox-state")).toBe("new");
+  });
+});

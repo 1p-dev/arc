@@ -42,12 +42,37 @@ describe("Inbox rows", () => {
     expect(vaultRequestIdOf(null)).toBeNull();
   });
 
-  it("draws a pending question as a Needs-you row and a Vault request with its own word", () => {
+  it("draws a pending question and a Vault request as Needs-you rows that need his answer", () => {
     const q = itemFromEntry(waitingRowOf(req("q1"), NOW), NOW);
-    expect(q).toMatchObject({ id: "entry:q1", kind: "question", kindWord: "Question", from: "Lumi", ago: 4 });
+    expect(q).toMatchObject({ id: "entry:q1", kind: "question", kindWord: "Needs your answer", stateMark: "ask", from: "Lumi", ago: 4 });
     const v = itemFromEntry(waitingRowOf(req("v1", { dedupeKey: "vault-access:r1" }), NOW), NOW);
-    expect(v).toMatchObject({ kind: "vault", kindWord: "Vault" });
+    expect(v).toMatchObject({ kind: "vault", kindWord: "Needs your answer", stateMark: "ask" });
     expect(splitSections([q, v]).needsYou.map((i) => i.id).sort()).toEqual(["entry:q1", "entry:v1"]);
+  });
+
+  it("says where an ask's conversation stands, never just Question", () => {
+    const at = (min: number) => new Date(NOW - min * MIN).toISOString();
+    const word = (extra: Record<string, unknown>) => {
+      const item = itemFromEntry(waitingRowOf(req("s1", extra), NOW), NOW);
+      return [item.kindWord, item.stateMark];
+    };
+    expect(word({})).toEqual(["Needs your answer", "ask"]);
+    // He replied two minutes ago and the agent is on it; twenty minutes on with nothing back, it says so.
+    expect(word({ replyTurnAt: at(2) })).toEqual(["You replied · working", "working"]);
+    expect(word({ replyTurnAt: at(20) })).toEqual(["You replied · no reply yet", undefined]);
+    expect(word({ replyTurnAt: at(20), agentRepliedAt: at(1) })).toEqual(["New reply", "new"]);
+    expect(word({ conversationState: "replied" })).toEqual(["New reply", "new"]);
+    expect(word({ updatedMark: true, replyTurnAt: at(2) })).toEqual(["Updated", undefined]);
+  });
+
+  it("carries the entry's tag and a deadline still ahead into the who line, and no deadline gone by", () => {
+    const due = new Date(NOW + 90 * MIN);
+    const item = itemFromEntry(waitingRowOf(req("t1", { tags: ["kind:question", "release"], deadline: due.toISOString() }), NOW), NOW);
+    expect(item.tag).toBe("#release");
+    expect(item.due).toBe(`Due ${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`);
+    const late = itemFromEntry(waitingRowOf(req("t2", { deadline: new Date(NOW - MIN).toISOString() }), NOW), NOW);
+    expect(late.due).toBeUndefined();
+    expect(late.tag).toBeUndefined();
   });
 
   it("puts information and unread notices in Updates, and asks to someone else nowhere in Needs you", () => {
@@ -57,6 +82,11 @@ describe("Inbox rows", () => {
     const { needsYou, updates } = splitSections([info, notice, others]);
     expect(needsYou).toEqual([]);
     expect(updates.map((i) => i.id).sort()).toEqual(["entry:i1", "entry:n1", "entry:o1"]);
+    // None of them asks for his answer, so none carries its word or its mark.
+    for (const item of updates) {
+      expect(item.kindWord).not.toBe("Needs your answer");
+      expect(item.stateMark).toBeUndefined();
+    }
   });
 
   it("mixes every kind by time, newest first, with expired approvals and good-news mail in Updates", () => {

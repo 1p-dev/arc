@@ -264,6 +264,10 @@ export const QueuedMessagesPanel = ({
         const isProcessingAudio =
           queued.kind === "message" && queued.processingKind === "audio";
         const isNextTurn = itemState === "next_turn";
+        // Handed to the running reply, which takes it in at its next pause
+        // between steps: a normal wait, which can last a whole long answer.
+        const joinsAtPause = itemState === "steered" && !agentRead && !deliveryIssue;
+        const pauseNote = joinsAtPause ? "Queued safely. It joins this reply at its next pause." : undefined;
         const isDragging = dragState?.id === queued.id;
 
         // Compute visual offset for non-dragged items that need to shift
@@ -366,13 +370,14 @@ export const QueuedMessagesPanel = ({
               {/* Said once: the grey "Next turn" label shows it, so the note is
                   for screen readers and the label's tooltip only. */}
               {waitNote && <span className="sr-only">{waitNote}</span>}
+              {pauseNote && <span className="sr-only">{pauseNote}</span>}
             </div>
             <div
               className={cn(
                 "text-right text-[10px] text-muted-foreground",
                 deliveryIssue && "font-medium text-amber-700 dark:text-amber-300",
               )}
-              title={deliveryIssue ?? waitNote}
+              title={deliveryIssue ?? waitNote ?? pauseNote}
               role={isProcessingAudio ? "status" : undefined}
               aria-live={isProcessingAudio ? "polite" : undefined}
             >
@@ -384,6 +389,8 @@ export const QueuedMessagesPanel = ({
                     ? "Next turn"
                     : deliveryIssue
                       ? queued.status === "delivering" ? "Next turn" : "Paused"
+                      : joinsAtPause
+                        ? "Joins at next pause"
                       : queued.status === "delivering"
                         ? "Delivering…"
                         : queued.status === "applying"

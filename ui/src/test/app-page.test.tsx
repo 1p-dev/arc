@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -205,6 +205,7 @@ describe("Live arc opened bare, from the menu", () => {
         <Routes>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/apps/arc/:name" element={<AppPage />} />
+          <Route path="/inbox/*" element={<p data-testid="inbox-page" />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -226,28 +227,49 @@ describe("Live arc opened bare, from the menu", () => {
     expect(at()).toBe("/dashboard?status=failed&kind=job");
   });
 
-  it("sends Live arc's Inbox link (/dashboard?tab=inbox) on to Live arc's own page", async () => {
-    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
-    const at = openDashboardAt("/dashboard?tab=inbox");
-    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
-    expect(at()).toBe("/apps/arc/arc-live?tab=inbox");
-    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=inbox`);
-    expect(screen.queryByTestId("dashboard-home")).toBeNull();
+  // Frank, 17 Dec 2026: "the arc page still has the old inbox too". Its old links open the Inbox page, and Live arc
+  // is never opened, nor its session minted, on the way.
+  it("sends the old Inbox links (/dashboard?tab=inbox, ?entry=<id>) to the Inbox page, never through Live arc", async () => {
+    for (const [from, to] of [
+      ["/dashboard?tab=inbox", "/inbox"],
+      ["/dashboard?entry=op_42", "/inbox/op_42"],
+      ["/dashboard?entry=req%3A1.v2", "/inbox/req%3A1.v2"],
+      ["/dashboard?tab=inbox&entry=op_42", "/inbox/op_42"],
+      // An entry id the Inbox would not read as one (bad shape, or a tab's name) opens the list.
+      ["/dashboard?entry=", "/inbox"],
+      ["/dashboard?entry=..%2Fescape", "/inbox"],
+      ["/dashboard?entry=history", "/inbox"],
+    ]) {
+      cleanup();
+      gw.request.mockClear();
+      const at = openDashboardAt(from);
+      await screen.findByTestId("inbox-page");
+      expect([from, at()]).toEqual([from, to]);
+      expect([from, document.querySelector("iframe"), gw.request.mock.calls]).toEqual([from, null, []]);
+    }
   });
 
-  it("sends an inbox entry's old link (/dashboard?entry=<id>) on to Live arc's entry without widening project scope", async () => {
+  it("sends Live arc's own old Inbox links (/apps/arc/arc-live?tab=inbox, ?entry=<id>) to the Inbox page", async () => {
+    for (const [from, to] of [
+      ["/apps/arc/arc-live?tab=inbox", "/inbox"],
+      ["/apps/arc/arc-live?entry=op_42", "/inbox/op_42"],
+      ["/apps/arc/arc-live?chat=agent%3Amain%3Amain&tab=inbox&entry=op_42", "/inbox/op_42"],
+    ]) {
+      cleanup();
+      gw.request.mockClear();
+      const at = openDashboardAt(from);
+      await screen.findByTestId("inbox-page");
+      expect([from, at()]).toEqual([from, to]);
+      expect([from, document.querySelector("iframe"), gw.request.mock.calls]).toEqual([from, null, []]);
+    }
+  });
+
+  it("still opens Live arc's other pages from /dashboard (?tab=decisions)", async () => {
     answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
-    const at = openDashboardAt("/dashboard?entry=op_42");
+    const at = openDashboardAt("/dashboard?tab=decisions");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
-    expect(at()).toBe("/apps/arc/arc-live?entry=op_42");
-    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?entry=op_42`);
-    // The entry is looked up first, to move the shell to its project; this one is not there, so nothing moves.
-    expect(gw.request.mock.calls).toEqual([
-      ["operator.getRequest", { requestId: "op_42" }],
-      ["arc.target", { projectId: "proj-a" }],
-      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
-      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
-    ]);
+    expect(at()).toBe("/apps/arc/arc-live?tab=decisions");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=decisions`);
   });
 
   it("opens as before, in the selected project with no chat, when no arc has written", async () => {

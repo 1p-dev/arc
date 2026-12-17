@@ -9,12 +9,13 @@
  * - `InboxTopBar`: the top bar: the tabs or the way back, the controls, open as a page, close.
  * - `InboxEmpty`: the empty state.
  */
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import {
   Briefcase,
   ChevronDown,
   ChevronLeft,
   Inbox as InboxIcon,
+  Loader2,
   Maximize2,
   MoreHorizontal,
   Volume2,
@@ -35,12 +36,23 @@ export type InboxAvatar = { id?: string; name?: string; identity?: { avatarUrl?:
 
 export type InboxKind = "question" | "command" | "vault" | "share" | "takeon" | "job" | "finished" | "reply";
 
+/**
+ * How the row's state word is marked: "ask" waits on the operator's answer (a red dot), "working" means the agent is
+ * on his reply, "new" a reply he hasn't read. Unmarked words are quiet.
+ */
+export type InboxStateMark = "ask" | "working" | "new";
+
 export type InboxItem = {
   /** Unique across every kind ("entry:<id>", "approval:<id>", ...). */
   id: string;
   kind: InboxKind;
   /** The word in the row's fixed slot, when it isn't the kind's own (a state, or a History outcome). */
   kindWord?: string;
+  stateMark?: InboxStateMark;
+  /** The entry's display tag ("#release"), in the who line. */
+  tag?: string;
+  /** The entry's deadline while it is still ahead ("Due 22:46", "Due Mon"), in the who line. */
+  due?: string;
   /** Who asked or reported: an agent, or a person for a share request. */
   from: string;
   /** A fill for the sender's initial, when there is one and no picture. */
@@ -115,26 +127,65 @@ export function InboxSectionHeader({ title, count, note }: { title: string; coun
   );
 }
 
+/** The row's one state word, in its slot at the title line's end (beside the who line when the row is narrow). */
+function RowState({ item, className }: { item: InboxItem; className?: string }) {
+  const mark = item.stateMark;
+  return (
+    <span
+      data-inbox-state={mark ?? ""}
+      className={cn(
+        "inline-flex items-center gap-1.5 whitespace-nowrap text-xs leading-5",
+        mark === "ask" || mark === "new" ? "font-medium text-foreground" : "text-muted-foreground",
+        className,
+      )}
+    >
+      {mark === "ask" ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[hsl(var(--tone-danger))] [corner-shape:round]" /> : null}
+      {/* Still, never spinning: nothing moves on an idle page (ui-motion). */}
+      {mark === "working" ? <Loader2 aria-hidden="true" className="h-3 w-3 shrink-0" strokeWidth={2} /> : null}
+      {item.kindWord ?? KIND_WORD[item.kind]}
+    </span>
+  );
+}
+
+/** Who sent it, its project, its tag and its deadline, each its own run of text between quiet dots. */
+function RowWho({ item, className }: { item: InboxItem; className?: string }) {
+  const parts = [item.from, item.project, item.tag, item.due].filter((part): part is string => Boolean(part));
+  return (
+    <span className={cn("min-w-0 truncate text-xs leading-5 text-muted-foreground", className)}>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 ? <span aria-hidden="true"> · </span> : null}
+          <span>{part}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 /**
- * One row: the unread dot's slot (always kept, so nothing moves when a row is read), the face, then the sender and
- * project on the first line with the kind word and time, the ask on the second. Unread is the Inbox list's own mark: the 8px
- * dot and the subject in semibold. The whole row is the click.
+ * One row: the unread dot's slot (always kept, so nothing moves when a row is read), the face, then three lines: the
+ * title on its own (up to two lines, never cut off by the one-liner) with the state word and age, the one-liner, and
+ * who · project · tag · due. Unread is the Inbox list's own mark: the 8px dot and the title in semibold. The whole row
+ * is the click.
+ *
+ * The row sizes itself by its own width (a container query on the row), not the window's, so the same row serves the
+ * page, the panel, the phone's sheet and a narrow list beside an open entry: below 30rem the state word sits at the
+ * end of the who line and the title takes the first line's width. (The class names are written out in full, as
+ * Tailwind finds them only so.)
  */
 export function InboxRow({
   item,
-  needsYou,
   onOpen,
   marked = false,
 }: {
   item: InboxItem;
-  needsYou: boolean;
   onOpen?: (id: string) => void;
   /** The row `openInbox(id)` was asked to show: shown selected, and scrolled into view. */
   marked?: boolean;
 }) {
   const unread = item.unread === true;
   return (
-    <li className="group relative" data-inbox-row={item.id}>
+    <li className="group relative [container-type:inline-size]" data-inbox-row={item.id}>
       <button
         type="button"
         onClick={() => onOpen?.(item.id)}
@@ -150,17 +201,27 @@ export function InboxRow({
           {unread ? <span className="h-2 w-2 rounded-full bg-foreground [corner-shape:round]" /> : null}
         </span>
         <Face item={item} />
-        <span className="ml-1 min-w-0 flex-1">
-          <span className="flex items-baseline gap-2">
-            <span className={cn("truncate text-sm text-foreground", unread ? "font-semibold" : "font-medium")}>{item.from}</span>
-            {item.project ? <span className="truncate text-xs text-muted-foreground">{item.project}</span> : null}
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{item.kindWord ?? KIND_WORD[item.kind]}</span>
-            <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{agoLabel(item.ago)}</span>
+        <span className="ml-1 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-3">
+          <span
+            data-inbox-title=""
+            className={cn(
+              "col-[1/2] row-[1] line-clamp-2 text-sm leading-5 text-foreground [overflow-wrap:anywhere] [@container(max-width:30rem)]:col-[1/3]",
+              unread ? "font-semibold" : "font-medium",
+            )}
+          >
+            {item.title}
           </span>
-          <span className={cn("mt-0.5 block truncate text-sm", needsYou || unread ? "text-foreground" : "text-muted-foreground")}>
-            <span className={unread ? "font-semibold" : undefined}>{item.title}</span>
-            {item.preview ? <span className="ml-2 text-muted-foreground">{item.preview}</span> : null}
-          </span>
+          <RowState
+            item={item}
+            className="col-[2/3] row-[1] [@container(max-width:30rem)]:col-[2/4] [@container(max-width:30rem)]:row-[3] [@container(max-width:30rem)]:mt-0.5 [@container(max-width:30rem)]:justify-self-end"
+          />
+          <span className="col-[3/4] row-[1] w-8 text-right text-xs leading-5 tabular-nums text-muted-foreground">{agoLabel(item.ago)}</span>
+          {item.preview ? (
+            <span data-inbox-line="" className="col-[1/4] row-[2] mt-0.5 truncate text-sm leading-5 text-muted-foreground">
+              {item.preview}
+            </span>
+          ) : null}
+          <RowWho item={item} className="col-[1/4] row-[3] mt-0.5 [@container(max-width:30rem)]:col-[1/2]" />
         </span>
       </button>
       {/* The divider between rows: one step under the hairline, from the text's edge (ui-surfaces). */}
@@ -236,7 +297,7 @@ export function InboxList({
         {needsYou.length > 0 ? (
           <ul>
             {needsYou.map((item) => (
-              <InboxRow key={item.id} item={item} needsYou onOpen={onOpen} marked={item.id === markedId} />
+              <InboxRow key={item.id} item={item} onOpen={onOpen} marked={item.id === markedId} />
             ))}
           </ul>
         ) : (
@@ -247,7 +308,7 @@ export function InboxList({
         <InboxSectionHeader title="Updates" count={updates.length} />
         <ul>
           {shownUpdates.map((item) => (
-            <InboxRow key={item.id} item={item} needsYou={false} onOpen={onOpen} marked={item.id === markedId} />
+            <InboxRow key={item.id} item={item} onOpen={onOpen} marked={item.id === markedId} />
           ))}
         </ul>
         {more > 0 ? <MoreRows count={more} onShow={() => setShowAll(true)} /> : null}
@@ -294,7 +355,7 @@ export function InboxPlainList({
         {items.length > 0 ? (
           <ul>
             {items.map((item) => (
-              <InboxRow key={item.id} item={item} needsYou={false} onOpen={onOpen} marked={item.id === markedId} />
+              <InboxRow key={item.id} item={item} onOpen={onOpen} marked={item.id === markedId} />
             ))}
           </ul>
         ) : (

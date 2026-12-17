@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
-import { liveArcHrefForDashboardSearch } from "@/components/dashboard/dashboard-links";
+import { inboxHrefForOldLink, liveArcHrefForDashboardSearch } from "@/components/dashboard/dashboard-links";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -54,7 +54,9 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
 export default function DashboardPage() {
   useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
   const { search } = useLocation();
-  // Live arc's links that used to land here (its Inbox, an inbox entry) go on to Live arc's own page.
+  // Links that used to land here: an old Inbox link opens the Inbox page, and any other Live arc link Live arc's page.
+  const inbox = inboxHrefForOldLink(search);
+  if (inbox) return <Navigate to={inbox} replace />;
   const liveArc = liveArcHrefForDashboardSearch(search);
   if (liveArc) return <Navigate to={liveArc} replace />;
   return (

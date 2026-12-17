@@ -393,7 +393,11 @@ export type ComposerQueueItemState =
   | "applying";
 
 export type ComposerQueueLiveState = {
-  state: "preprocessing" | "delivering" | "steered" | "read" | "applying";
+  /**
+   * `entered`: a row run as its own turn whose user message is now in the transcript. The turn still holds the row
+   * until it ends, but the queue no longer lists it: the message is in the thread (D-3a7025f60c59).
+   */
+  state: "preprocessing" | "delivering" | "steered" | "read" | "applying" | "entered";
   processingKind?: "audio";
   agentRead?: boolean;
 };
