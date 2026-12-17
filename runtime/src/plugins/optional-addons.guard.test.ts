@@ -37,58 +37,94 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Source lines minus whole-line comments, which may name a folder without using it. */
+/**
+ * Source without its comments, which may name a folder without using it: block comments go wherever they sit (a line
+ * after one keeps its code), and so do whole-line `//` comments. A `//` after code stays, since a URL has one too.
+ */
 function codeOf(source: string): string {
   return source
+    .replace(/\/\*[\s\S]*?\*\//gu, "")
     .split("\n")
-    .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/u.test(line))
+    .filter((line) => !/^\s*\/\//u.test(line))
     .join("\n");
 }
 
+type AddonPattern = {
+  name: "specifier" | "path" | "any-string" | "template" | "stage" | "helper" | "scope";
+  test: RegExp;
+};
+
 /**
  * The patterns that say a file needs add-on `id` (a path or id string, quoted with ', " or `):
- * - a module specifier naming its folder, in any form that loads or mocks it;
- * - a path built from `"extensions", "<id>"`, as the staging helpers and fs reads do;
- * - a call to a staging helper with the id;
- * - a bundled-plugin test helper listing the id;
- * - an assertion on the real bundled manifest's scope (`pluginIds` / `bundledIds`), which exists only with the folder.
- * The last one is a heuristic. The whole unit suite, run once on a tree without the folders, is the backstop.
+ * - `specifier`: a module specifier naming its folder, in any form that loads or mocks it;
+ * - `path`: a path built from `"extensions", "<id>"`, as the staging helpers and fs reads do;
+ * - `any-string`: any other string holding `extensions/<id>` as a path (`path.join`, `path.resolve`, `new URL`, a map
+ *   key a file reads), the catch-all;
+ * - `template`: a template literal that builds `extensions/${...}` in a file that also quotes the id;
+ * - `stage`: a call to a staging helper with the id;
+ * - `helper`: a bundled-plugin test helper listing the id;
+ * - `scope`: an assertion on the real bundled manifest's scope (`pluginIds` / `bundledIds`), which exists only with the
+ *   folder. This one is a heuristic. The whole unit suite, run on a tree without the folders, is the backstop.
  */
-function patternsFor(id: string): RegExp[] {
+function patternsFor(id: string): AddonPattern[] {
   const q = "[\"'`]";
   return [
-    new RegExp(
-      `(?:\\bfrom\\s*|\\bimport\\s*\\(\\s*|\\bimport\\s+|\\brequire\\s*\\(\\s*|\\bvi\\s*\\.\\s*(?:mock|doMock|unmock|importActual|importMock)\\s*\\(\\s*)${q}[^"'\`]*extensions/${id}(?:/|${q})`,
-      "u",
-    ),
-    new RegExp(`${q}extensions${q}\\s*,\\s*${q}${id}${q}`, "u"),
-    new RegExp(`\\bstage\\w*Extension\\s*\\(\\s*(?:\\{[^}]*\\bextId\\s*:\\s*)?${q}${id}${q}`, "u"),
-    new RegExp(`useVitestBundledPlugins\\(\\[[^\\]]*${q}${id}${q}`, "u"),
-    new RegExp(`\\b(?:pluginIds|bundledIds)\\s*:\\s*\\[[^\\]]*${q}${id}${q}`, "u"),
+    {
+      name: "specifier",
+      test: new RegExp(
+        `(?:\\bfrom\\s*|\\bimport\\s*\\(\\s*|\\bimport\\s+|\\brequire\\s*\\(\\s*|\\bvi\\s*\\.\\s*(?:mock|doMock|unmock|importActual|importMock)\\s*\\(\\s*)${q}[^"'\`]*extensions/${id}(?:/|${q})`,
+        "u",
+      ),
+    },
+    { name: "path", test: new RegExp(`${q}extensions${q}\\s*,\\s*${q}${id}${q}`, "u") },
+    { name: "any-string", test: new RegExp(`${q}[^"'\`\\n]*\\bextensions/${id}(?:/|${q})`, "u") },
+    {
+      name: "template",
+      test: new RegExp(
+        `\`[^\`]*\\bextensions/\\$\\{[\\s\\S]*${q}${id}${q}|${q}${id}${q}[\\s\\S]*\`[^\`]*\\bextensions/\\$\\{`,
+        "u",
+      ),
+    },
+    {
+      name: "stage",
+      test: new RegExp(`\\bstage\\w*Extension\\s*\\(\\s*(?:\\{[^}]*\\bextId\\s*:\\s*)?${q}${id}${q}`, "u"),
+    },
+    { name: "helper", test: new RegExp(`useVitestBundledPlugins\\(\\[[^\\]]*${q}${id}${q}`, "u") },
+    { name: "scope", test: new RegExp(`\\b(?:pluginIds|bundledIds)\\s*:\\s*\\[[^\\]]*${q}${id}${q}`, "u") },
   ];
 }
 
-/** The add-ons a source file needs, by `patternsFor`. */
-function addonsReferenced(source: string): Set<string> {
+/**
+ * Test files a pattern matches that still run without the folders, each exempt from that one pattern only, with why.
+ * Add a file here only after running it on a tree without them.
+ */
+const EXEMPT: Readonly<Record<string, Partial<Record<AddonPattern["name"], string>>>> = {
+  "src/gateway/server-methods/account-test.player-one-hosts.test.ts": { scope: "stubs the plugin scope it asserts on" },
+  "src/plugins/bundled-plugin-metadata.test.ts": {
+    path: "builds its own temporary extensions folder",
+    scope: "builds its own temporary extensions folder",
+  },
+  "src/plugins/provider-runtime.test.ts": { scope: "stubs the plugin scope it asserts on" },
+  "src/agents/providers/player-one-plan-refusal.test.ts": { "any-string": "names the folder in a test title only" },
+  "unit/identity-scan.test.ts": { "any-string": "checks the scan's private-path rule, which names the folder" },
+};
+
+/** The add-ons a source file needs, by `patternsFor`, leaving out the patterns `exempt` names. */
+function addonsReferenced(source: string, exempt: Partial<Record<AddonPattern["name"], string>> = {}): Set<string> {
   const code = codeOf(source);
   const found = new Set<string>();
   for (const id of OPTIONAL_ADDON_IDS) {
-    if (patternsFor(id).some((pattern) => pattern.test(code))) {
+    if (patternsFor(id).some((pattern) => !exempt[pattern.name] && pattern.test.test(code))) {
       found.add(id);
     }
   }
   return found;
 }
 
-/**
- * Test files the patterns match that still run without the folders, each with why. Add a file here only after running it
- * on a tree without them.
- */
-const NEEDS_NO_FOLDER: Readonly<Record<string, string>> = {
-  "src/gateway/server-methods/account-test.player-one-hosts.test.ts": "stubs the plugin scope it asserts on",
-  "src/plugins/bundled-plugin-metadata.test.ts": "builds its own temporary extensions folder",
-  "src/plugins/provider-runtime.test.ts": "stubs the plugin scope it asserts on",
-};
+/** Whether a test file gates its own tests on `id` (`it.skipIf(!isOptionalAddonPresent("<id>"))` and the like). */
+function gatesOn(source: string, id: string): boolean {
+  return codeOf(source).includes(`isOptionalAddonPresent("${id}")`);
+}
 
 const isTestFile = (file: string) => /\.test\.tsx?$/u.test(file);
 
@@ -113,13 +149,14 @@ describe("optional bundled add-ons", () => {
     ] as const) {
       for (const file of files.filter(isTestFile)) {
         const relative = path.relative(root, file).split(path.sep).join("/");
-        if (relative === SELF || NEEDS_NO_FOLDER[relative]) {
+        if (relative === SELF) {
           continue;
         }
-        const needs = addonsReferenced(fs.readFileSync(file, "utf8"));
+        const source = fs.readFileSync(file, "utf8");
+        const needs = addonsReferenced(source, EXEMPT[relative]);
         const listedNeeds: readonly string[] = listed[relative] ?? [];
         for (const id of needs) {
-          if (!listedNeeds.includes(id)) {
+          if (!listedNeeds.includes(id) && !gatesOn(source, id)) {
             missing.push(`${relative} needs ${id}`);
           }
         }
@@ -199,6 +236,12 @@ describe("optional bundled add-ons", () => {
       "stage helper, params object": `stageRealExtension({ extId: "${id}", targetRoot: bundledRoot });`,
       "bundled-plugin helper": `useVitestBundledPlugins(["anthropic", "${id}"]);`,
       "bundled manifest scope": `expect(scope).toEqual({ pluginIds: ["anthropic", "${id}"], bundledIds: ["anthropic", "${id}"] });`,
+      "path.join with a slash path": `fs.readFileSync(path.join(ROOT, "extensions/${id}/1p.plugin.json"));`,
+      "path.resolve to the index": `path.resolve(__dirname, "../../extensions/${id}/index.ts");`,
+      "new URL": `new URL("../../extensions/${id}/manifest.json", import.meta.url);`,
+      "a map key read with fs": `const CENSUS = { "extensions/${id}/index.ts": { branches: 1 } };`,
+      "a template literal with an id variable": `const addon = "${id}";\nfs.existsSync(path.join(ROOT, \`extensions/\${addon}/index.ts\`));`,
+      "an import after a block comment": `/* the add-on */ import plugin from "../../extensions/${id}/index.js";`,
     };
     const missed = Object.entries(spellings)
       .filter(([, source]) => !addonsReferenced(source).has(id))
@@ -208,12 +251,28 @@ describe("optional bundled add-ons", () => {
     const notNeeds: Record<string, string> = {
       "a public extension": `import plugin from "../../extensions/anthropic/index.js";`,
       "a longer folder name": `import plugin from "../../extensions/${id}-extra/index.js";`,
-      "a comment": `// stageRealExtension("${id}", target);\n * import x from "../extensions/${id}/index.js";`,
+      "a line comment": `// stageRealExtension("${id}", target);`,
+      "a block comment": `/**\n * import x from "../extensions/${id}/index.js";\n */`,
       "the id as plain text": `expect(row.provider).toBe("${id}");`,
     };
     const falsePositives = Object.entries(notNeeds)
       .filter(([, source]) => addonsReferenced(source).has(id))
       .map(([name]) => name);
     expect(falsePositives).toEqual([]);
+
+    // An exemption covers its own pattern only: a file exempt from the scope heuristic is still caught by an import.
+    const scopeExempt = { scope: "stubs the plugin scope" } as const;
+    expect(addonsReferenced(`expect(s).toEqual({ pluginIds: ["${id}"] });`, scopeExempt).has(id)).toBe(false);
+    expect(addonsReferenced(`import p from "../../extensions/${id}/index.js";`, scopeExempt).has(id)).toBe(true);
+  });
+
+  it("let a file gate its own tests on the add-on instead of being listed", () => {
+    expect(
+      gatesOn(`it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("x", () => {});`, "anthropic-subscription"),
+    ).toBe(true);
+    expect(
+      gatesOn(`it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("x", () => {});`, "player-one-trial"),
+    ).toBe(false);
+    expect(gatesOn(`// isOptionalAddonPresent("anthropic-subscription")`, "anthropic-subscription")).toBe(false);
   });
 });
