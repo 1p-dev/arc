@@ -407,6 +407,104 @@ describe("an Antigravity CLI sign-in's tile", () => {
     ]);
   });
 
+  describe("two sign-ins on one computer, each in its own home", () => {
+    // What usage.status sends for a computer with a second sign-in in a home of its own, in the shape the runtime
+    // builds it (Antigravity's usageEntries through buildOwnSignInUsageEntry): the account's own home has been read,
+    // the new home not yet.
+    const defaultHome = signIn({
+      displayName: "Google · work-linux",
+      profileId: "google-antigravity:node-wsl",
+      plan: "Google AI Ultra",
+      windows: [
+        { label: "Gemini Models · 5h", usedPercent: 0, resetAt: NOW + 4 * 3_600_000, accountWide: false },
+        { label: "Gemini Models · Week", usedPercent: 93, resetAt: NOW + 2 * 86_400_000, accountWide: false },
+        { label: "Claude and GPT models · 5h", usedPercent: 0, resetAt: NOW + 5 * 3_600_000, accountWide: false },
+        {
+          label: "Claude and GPT models · Week",
+          usedPercent: 100,
+          resetAt: NOW + 5 * 86_400_000,
+          accountWide: false,
+          blocked: true,
+        },
+      ],
+      observedAt: NOW - 5 * 60_000,
+      lastSuccessAt: NOW - 5 * 60_000,
+      signIn: {
+        harness: "antigravity",
+        nodeId: "node-wsl",
+        computerName: "work-linux",
+        agentIds: ["agy-pc"],
+        projectIds: ["proj-1p"],
+        status: "signed-in",
+        email: "first@example.com",
+        emailTold: true,
+        quotaStatus: "ok",
+      },
+    });
+    const secondHome = signIn({
+      displayName: "Google · work-linux (~/local-d1)",
+      profileId: "google-antigravity:node-wsl~local-d1",
+      signIn: {
+        harness: "antigravity",
+        nodeId: "node-wsl",
+        home: "local-d1",
+        computerName: "work-linux",
+        agentIds: ["agy-d1"],
+        projectIds: ["proj-1p"],
+        status: "signed-in",
+        email: "second@example.com",
+        emailTold: true,
+      },
+    });
+
+    it("keys each home's tile apart, the default home keeping its key, so each reads its own state", () => {
+      const chips = chipsFor([defaultHome, secondHome]);
+
+      expect(chips.map((chip) => chip.key)).toEqual(["antigravity:node-wsl", "antigravity:node-wsl~local-d1"]);
+      expect(new Set(buildHeaderStatusTabs(chips).map((tab) => tab.value)).size).toBe(2);
+      // The tile states by key, as the strip keeps them: the new home says Not reported, never the other home's 7%.
+      const valueByKey = Object.fromEntries(
+        chips.map((chip) => [chip.key, tileValueText(headerChipTileState(chip, chipCooldown({}, chip)))]),
+      );
+      expect(valueByKey).toEqual({
+        "antigravity:node-wsl": "7% left",
+        "antigravity:node-wsl~local-d1": "Not reported",
+      });
+    });
+
+    it("names the home as the Machines tab does, leading with it on the tile face", () => {
+      const tabs = buildHeaderStatusTabs(chipsFor([defaultHome, secondHome]));
+
+      expect(tabs.map((tab) => [tab.label, tab.faceLabel, tab.title])).toEqual([
+        ["work-linux", undefined, "work-linux · first@example.com · Google"],
+        [
+          "work-linux (~/local-d1)",
+          "~/local-d1 · work-linux",
+          "work-linux (~/local-d1) · second@example.com · Google",
+        ],
+      ]);
+    });
+
+    it("keeps every other name: a lone home's and another computer's, in any project", () => {
+      const [alone] = buildHeaderStatusTabs(chipsFor([secondHome]));
+      expect([alone?.label, alone?.faceLabel, alone?.chip.key]).toEqual([
+        "work-linux",
+        undefined,
+        "antigravity:node-wsl~local-d1",
+      ]);
+
+      const [, , other] = buildHeaderStatusTabs(chipsFor([defaultHome, secondHome, signIn()]));
+      expect([other?.label, other?.faceLabel, other?.value]).toEqual(["pc", undefined, "provider:antigravity:node-pc"]);
+
+      // The computer holds both homes whichever project is in view, so the home keeps its name where the other is hidden.
+      const elsewhere = signIn({ ...defaultHome, signIn: { ...defaultHome.signIn!, projectIds: ["proj-local"] } });
+      const scoped = buildHeaderStatusTabs(chipsFor([elsewhere, secondHome], { projectId: "proj-1p" }));
+      expect(scoped.map((tab) => [tab.label, tab.faceLabel])).toEqual([
+        ["work-linux (~/local-d1)", "~/local-d1 · work-linux"],
+      ]);
+    });
+  });
+
   it("hides a sign-in chip when its google-antigravity family is switched off or its machine profile is disabled", () => {
     const switchedOffAccounts: ProviderAccountsMap = {
       byProvider: {},

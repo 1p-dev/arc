@@ -9,9 +9,9 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
-import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
+import type { ProviderAccountCooldown, ProviderAccountIssue, ProviderUsageSnapshot } from "@/gateway/providerUsage";
 
 // Every stubbed hook hands back the SAME objects on every render: the
 // indicator keys effects on the gateway, the routing api and the usage data,
@@ -595,6 +595,88 @@ describe("active accounts first", () => {
     expect(names()).toEqual(["Work · Claude · Direct", "Personal · Claude · Direct", "Background services"]);
     // Personal was on show before the refresh and stays on show, now second.
     expect(selected()!.getAttribute("aria-label")).toBe("Personal · Claude · Direct, idle");
+  });
+});
+
+/**
+ * Two sign-ins on one computer, each in a home of its own: two tiles that both bore the computer's name and the
+ * other home's "7% left", selected together. Each home is its own tile, with its own state, selection and name.
+ */
+describe("two sign-ins on one computer", () => {
+  const defaultUsage = state.usage;
+  let consoleError: MockInstance<typeof console.error> | undefined;
+  afterEach(() => {
+    state.usage = defaultUsage;
+    consoleError?.mockRestore();
+  });
+
+  /** usage.status's entries for the computer, in the runtime's shape: its own home read, the new home not yet. */
+  function twoHomes(now: number): ProviderUsageSnapshot[] {
+    const hour = 3_600_000;
+    const computer = { harness: "antigravity", nodeId: "node-wsl", computerName: "work-linux", projectIds: ["proj-1p"] };
+    return [
+      {
+        provider: "antigravity",
+        displayName: "Google · work-linux",
+        profileId: "google-antigravity:node-wsl",
+        plan: "Google AI Ultra",
+        windows: [
+          { label: "Gemini Models · 5h", usedPercent: 0, resetAt: now + 4 * hour, accountWide: false },
+          { label: "Gemini Models · Week", usedPercent: 93, resetAt: now + 48 * hour, accountWide: false },
+          { label: "Claude and GPT models · 5h", usedPercent: 0, resetAt: now + 5 * hour, accountWide: false },
+          { label: "Claude and GPT models · Week", usedPercent: 100, resetAt: now + 120 * hour, accountWide: false, blocked: true },
+        ],
+        observedAt: now - 300_000,
+        lastSuccessAt: now - 300_000,
+        signIn: { ...computer, agentIds: ["agy-pc"], status: "signed-in", email: "first@example.com", emailTold: true, quotaStatus: "ok" },
+      },
+      {
+        provider: "antigravity",
+        displayName: "Google · work-linux (~/local-d1)",
+        profileId: "google-antigravity:node-wsl~local-d1",
+        windows: [],
+        signIn: { ...computer, home: "local-d1", agentIds: ["agy-d1"], status: "signed-in", email: "second@example.com", emailTold: true },
+      },
+    ];
+  }
+
+  it("gives each home its own tile, value, selection and detail, with no React key shared", async () => {
+    consoleError = vi.spyOn(console, "error");
+    arrange({ accounts: { byProvider: {}, byProfile: {}, providerIds: [] } });
+    state.usage = {
+      data: { updatedAt: 1, providers: twoHomes(Date.now()) },
+      refreshing: false,
+      refetch: vi.fn(),
+    } as unknown as typeof state.usage;
+    render(
+      <MemoryRouter>
+        <ProviderStatusIndicator variant="corner" />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Provider status/ }));
+    await screen.findByRole("tablist", { name: "Provider status" });
+
+    const tiles = screen.getAllByRole("tab").slice(0, -1);
+    // Opening the panel marks the near-limit alert seen; the name and the state are what count here.
+    expect(tiles.map((tile) => tile.getAttribute("aria-label")!.replace(/, alert seen$/, ""))).toEqual([
+      "work-linux · Google, 7% of Gemini Models · Week left",
+      "work-linux (~/local-d1) · Google, not reported",
+    ]);
+    // The face leads with the home, which a 96px tile still shows when it cuts the name short.
+    expect(tiles.map((tile) => tile.textContent)).toEqual(["work-linux7% left", "~/local-d1 · work-linuxNot reported"]);
+    expect(new Set(tiles.map((tile) => tile.getAttribute("data-status-tab-value"))).size).toBe(2);
+    expect(tiles.map((tile) => tile.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+    const detailNames = () =>
+      Array.from(document.querySelectorAll("[data-account-detail] [data-account-name]"), (name) => name.textContent);
+    expect(detailNames()).toEqual(["work-linux"]);
+
+    fireEvent.mouseDown(tiles[1]!, { button: 0 });
+    expect(tiles.map((tile) => tile.getAttribute("aria-selected"))).toEqual(["false", "true"]);
+    expect(detailNames()).toEqual(["work-linux (~/local-d1)"]);
+    expect(document.querySelector("[data-account-detail]")!.textContent).toContain("Quota not reported by this computer yet.");
+
+    const sharedKey = consoleError.mock.calls.filter((call: unknown[]) => String(call[0]).includes("same key"));
+    expect(sharedKey).toEqual([]);
   });
 });
 
