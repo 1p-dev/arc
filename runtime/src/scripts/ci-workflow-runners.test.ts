@@ -7,7 +7,12 @@
  *    repository runs on a pinned GitHub-hosted Ubuntu runner matching
  *    `^ubuntu-\d{2}\.\d{2}(-arm)?$` (for example `ubuntu-24.04` or
  *    `ubuntu-24.04-arm`). Zero self-hosted runners, zero dynamic `runs-on`
- *    expressions, and zero floating `-latest` labels are allowed.
+ *    expressions, and zero floating `-latest` labels are allowed. One
+ *    exception until the repository is public: an image workflow's
+ *    `build-amd64` job may take its runner from
+ *    `PRIVATE_REPO_TAG_AMD64_RUNNER`, and only through
+ *    `PRIVATE_TAG_AMD64_RUNS_ON`, which reads it on a tag push to the private
+ *    repository and falls back to `ubuntu-24.04` everywhere else.
  *
  * 2. SAFE TRIGGERS ONLY. Workflows may trigger on `push`, `workflow_dispatch`,
  *    `workflow_call`, `schedule`, or `pull_request` (which runs on hosted
@@ -36,6 +41,15 @@ const WORKFLOWS = [resolve(process.cwd(), ".github/workflows"), resolve(process.
 );
 
 const PINNED_HOSTED_UBUNTU = /^ubuntu-\d{2}\.\d{2}(-arm)?$/;
+/** The one dynamic runner allowed: the private repository's own tag builds, hosted everywhere else. */
+const PRIVATE_TAG_AMD64_RUNS_ON =
+  "${{ github.event.repository.private && github.event_name == 'push' && vars.PRIVATE_REPO_TAG_AMD64_RUNNER || 'ubuntu-24.04' }}";
+const PRIVATE_TAG_IMAGE_WORKFLOWS = [
+  "gateway-build.yml",
+  "search-indexer-build.yml",
+  "ui-build.yml",
+  "voice-bot-build.yml",
+] as const;
 const LOCAL_REUSABLE_WORKFLOW = /^\.\/\.github\/workflows\/(?!.*\.\.)[A-Za-z0-9._/-]+\.ya?ml$/;
 const PINNED_ACTION_USES = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$/;
 const SAFE_TRIGGERS = new Set(["push", "workflow_dispatch", "workflow_call", "schedule", "pull_request"]);
@@ -83,6 +97,13 @@ function runnerProblems(name: string, workflow: Workflow): string[] {
       continue;
     }
     const runsOn = job["runs-on"];
+    if (
+      id === "build-amd64" &&
+      (PRIVATE_TAG_IMAGE_WORKFLOWS as readonly string[]).includes(name) &&
+      runsOn === PRIVATE_TAG_AMD64_RUNS_ON
+    ) {
+      continue;
+    }
     if (typeof runsOn !== "string" || !PINNED_HOSTED_UBUNTU.test(runsOn)) {
       problems.push(
         `${key}: runs-on ${JSON.stringify(runsOn)} must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm`,
@@ -406,6 +427,94 @@ jobs:
       `x.yml:dynamic_expr: runs-on "\${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('[\\"self-hosted\\", \\"custom\\"]') }}" must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm`,
       'x.yml:wrong_arm_suffix: runs-on "ubuntu-24.04-arm64" must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm',
     ]);
+  });
+});
+
+describe("the private repository's tag builds are armed only by their own variables", () => {
+  const gateIf =
+    "github.event_name == 'workflow_dispatch' || !github.event.repository.private || vars.PRIVATE_REPO_TAG_IMAGE_BUILDS == 'true'";
+
+  /** Every place a workflow reads a repository variable, as file:path=value. */
+  function variableReads(files: Array<[string, Workflow]>): string[] {
+    const found: string[] = [];
+    const walk = (value: unknown, at: string) => {
+      if (typeof value === "string") {
+        if (/\bvars\b/.test(value)) {
+          found.push(`${at}=${value}`);
+        }
+      } else if (Array.isArray(value)) {
+        value.forEach((item, index) => walk(item, `${at}[${index}]`));
+      } else if (value && typeof value === "object") {
+        for (const [key, item] of Object.entries(value)) {
+          walk(item, `${at}.${key}`);
+        }
+      }
+    };
+    for (const [name, workflow] of files) {
+      walk(workflow, name);
+    }
+    return found.toSorted();
+  }
+
+  it("reads exactly four variables, each in one place per image workflow and nowhere else", () => {
+    const expected = PRIVATE_TAG_IMAGE_WORKFLOWS.flatMap((file) => [
+      `${file}.jobs.release_on_main.if=${gateIf}`,
+      `${file}.jobs.release_on_main.steps[0].env.PRIVATE_TAG_IMAGE_NAMESPACE=\${{ vars.PRIVATE_REPO_TAG_IMAGE_NAMESPACE }}`,
+      `${file}.jobs.release_on_main.steps[0].env.PRIVATE_TAG_SKIP_ARM64=\${{ vars.PRIVATE_REPO_TAG_SKIP_ARM64 }}`,
+      `${file}.jobs.build-amd64.runs-on=${PRIVATE_TAG_AMD64_RUNS_ON}`,
+    ]).toSorted();
+    expect(variableReads(workflowFiles())).toEqual(expected);
+
+    // The raw text agrees: no other spelling (vars[...], a comment-free second read) slips past the parse.
+    const raw = readdirSync(WORKFLOWS!)
+      .filter((name) => /\.ya?ml$/.test(name))
+      .map((name) => readFileSync(join(WORKFLOWS!, name), "utf8"))
+      .join("\n");
+    expect(raw).not.toMatch(/\bvars\s*\[/);
+    expect(raw.match(/\bvars\.[A-Za-z0-9_]+/g)?.toSorted()).toEqual(
+      [
+        "vars.PRIVATE_REPO_TAG_AMD64_RUNNER",
+        "vars.PRIVATE_REPO_TAG_IMAGE_BUILDS",
+        "vars.PRIVATE_REPO_TAG_IMAGE_NAMESPACE",
+        "vars.PRIVATE_REPO_TAG_SKIP_ARM64",
+      ]
+        .flatMap((name) => PRIVATE_TAG_IMAGE_WORKFLOWS.map(() => name))
+        .toSorted(),
+    );
+  });
+
+  it("allows the variable runner only on an image workflow's build-amd64, in exactly the guarded form", () => {
+    const loose = (expr: string) => `\${{ ${expr} }}`;
+    const workflow = fixture(`
+on: workflow_dispatch
+jobs:
+  build-amd64:
+    runs-on: "${PRIVATE_TAG_AMD64_RUNS_ON}"
+  build-arm64:
+    runs-on: "${PRIVATE_TAG_AMD64_RUNS_ON}"
+`);
+    expect(runnerProblems("gateway-build.yml", workflow)).toEqual([
+      `gateway-build.yml:build-arm64: runs-on ${JSON.stringify(PRIVATE_TAG_AMD64_RUNS_ON)} must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm`,
+    ]);
+    expect(runnerProblems("pr-check-public.yml", workflow)).toHaveLength(2);
+
+    for (const variant of [
+      loose("vars.PRIVATE_REPO_TAG_AMD64_RUNNER || 'ubuntu-24.04'"),
+      loose("github.event_name == 'push' && vars.PRIVATE_REPO_TAG_AMD64_RUNNER || 'ubuntu-24.04'"),
+      loose("github.event.repository.private && vars.PRIVATE_REPO_TAG_AMD64_RUNNER || 'ubuntu-24.04'"),
+      loose(
+        "github.event.repository.private && github.event_name == 'push' && vars.PRIVATE_REPO_TAG_IMAGE_BUILDS || 'ubuntu-24.04'",
+      ),
+      loose(
+        "github.event.repository.private && github.event_name == 'push' && vars.PRIVATE_REPO_TAG_AMD64_RUNNER || 'ubuntu-latest'",
+      ),
+    ]) {
+      const problems = runnerProblems(
+        "ui-build.yml",
+        fixture(`on: workflow_dispatch\njobs:\n  build-amd64:\n    runs-on: "${variant}"\n`),
+      );
+      expect(problems, variant).toHaveLength(1);
+    }
   });
 });
 
