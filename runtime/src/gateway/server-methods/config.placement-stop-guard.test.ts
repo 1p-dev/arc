@@ -261,7 +261,11 @@ describe("site_admin batch", () => {
         await createSiteAdminTool("agent:main:aa:1", "run-1").execute("a", {
           action: "batch",
           ops: [
-            { action: "update_config", section: "auth", updates: { placement: { strategy: "fill", stopPercentLeft: 0 } } },
+            {
+              action: "update_config",
+              section: "auth",
+              updates: { placement: { strategy: "fill", stopPercentLeft: 0 } },
+            },
           ],
         }),
       );
@@ -277,7 +281,11 @@ describe("site_admin batch", () => {
         await createSiteAdminTool("agent:main:aa:1", "run-1").execute("a", {
           action: "batch",
           ops: [
-            { action: "update_config", section: "auth", updates: { placement: { strategy: "fill", stopPercentLeft: 3 } } },
+            {
+              action: "update_config",
+              section: "auth",
+              updates: { placement: { strategy: "fill", stopPercentLeft: 3 } },
+            },
           ],
         }),
       );
