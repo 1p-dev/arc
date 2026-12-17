@@ -2900,14 +2900,21 @@ describe("gateway chat history index bounded sample-v1 cold prefix proof", () =>
     expect(headReset.resetReason).toBe("history_rewritten");
     expect(headReset.lineage).not.toBe(initialHead.lineage);
 
-    // 2. Tamper inside boundary-tail 4 KiB + append.
+    // 2. Tamper inside boundary-tail 4 KiB strictly BEFORE the last indexed line's
+    //    byteStart so tailChecksum stays valid and only tailSha256 catches it.
     const tailPath = nodePath.join(tmpDir, "tamper-tail.jsonl");
     const tailInitialSize = writeLargeSessionTranscript(tailPath, messageCount, 2_100);
     const initialTail = await readHistoryPageAsync("tamper-tail", tailPath, { limit: 5 });
+    const lastTailOffset = getPlayerOneDb()
+      .prepare(`SELECT byteStart FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`)
+      .get("tamper-tail", messageCount) as { byteStart: number };
+    const tailTamperOffset = tailInitialSize - 3_500;
+    expect(tailTamperOffset).toBeGreaterThanOrEqual(tailInitialSize - 4096);
+    expect(tailTamperOffset).toBeLessThan(lastTailOffset.byteStart);
     clearRuntimeCache();
     const tailFd = nodeFs.openSync(tailPath, "r+");
     try {
-      nodeFs.writeSync(tailFd, Buffer.from("Q"), 0, 1, tailInitialSize - 128);
+      nodeFs.writeSync(tailFd, Buffer.from("Q"), 0, 1, tailTamperOffset);
     } finally {
       nodeFs.closeSync(tailFd);
     }
@@ -2968,6 +2975,137 @@ describe("gateway chat history index bounded sample-v1 cold prefix proof", () =>
     expect(replaceReset.resetRequired).toBe(true);
     expect(replaceReset.resetReason).toBe("history_rewritten");
     expect(replaceReset.lineage).not.toBe(initialReplace.lineage);
+
+    // 5. Synchronous appendExtend (`readHistoryPage` / `verifySampleV1PrefixSync`)
+    //    also catches head 4 KiB and boundary-tail 4 KiB (before last item) tampers.
+    const syncHeadPath = nodePath.join(tmpDir, "tamper-sync-head.jsonl");
+    writeLargeSessionTranscript(syncHeadPath, messageCount, 2_100);
+    const initialSyncHead = readHistoryPage("tamper-sync-head", syncHeadPath, { limit: 5 });
+    clearRuntimeCache();
+    const syncHeadFd = nodeFs.openSync(syncHeadPath, "r+");
+    try {
+      nodeFs.writeSync(syncHeadFd, Buffer.from("Z"), 0, 1, 512);
+    } finally {
+      nodeFs.closeSync(syncHeadFd);
+    }
+    nodeFs.appendFileSync(
+      syncHeadPath,
+      `${JSON.stringify(msg("after-sync-head-tamper", `large-${messageCount}`, "user", "next"))}\n`,
+      "utf8",
+    );
+    const syncHeadReset = readHistoryPage("tamper-sync-head", syncHeadPath, {
+      limit: 5,
+      after: initialSyncHead.latestSeq,
+      afterLineage: initialSyncHead.lineage!,
+    });
+    expect(syncHeadReset.resetRequired).toBe(true);
+    expect(syncHeadReset.resetReason).toBe("history_rewritten");
+    expect(syncHeadReset.lineage).not.toBe(initialSyncHead.lineage);
+
+    const syncTailPath = nodePath.join(tmpDir, "tamper-sync-tail.jsonl");
+    const syncTailSize = writeLargeSessionTranscript(syncTailPath, messageCount, 2_100);
+    const initialSyncTail = readHistoryPage("tamper-sync-tail", syncTailPath, { limit: 5 });
+    const lastSyncTailOffset = getPlayerOneDb()
+      .prepare(`SELECT byteStart FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`)
+      .get("tamper-sync-tail", messageCount) as { byteStart: number };
+    const syncTailTamperOffset = syncTailSize - 3_500;
+    expect(syncTailTamperOffset).toBeGreaterThanOrEqual(syncTailSize - 4096);
+    expect(syncTailTamperOffset).toBeLessThan(lastSyncTailOffset.byteStart);
+    clearRuntimeCache();
+    const syncTailFd = nodeFs.openSync(syncTailPath, "r+");
+    try {
+      nodeFs.writeSync(syncTailFd, Buffer.from("Q"), 0, 1, syncTailTamperOffset);
+    } finally {
+      nodeFs.closeSync(syncTailFd);
+    }
+    nodeFs.appendFileSync(
+      syncTailPath,
+      `${JSON.stringify(msg("after-sync-tail-tamper", `large-${messageCount}`, "user", "next"))}\n`,
+      "utf8",
+    );
+    const syncTailReset = readHistoryPage("tamper-sync-tail", syncTailPath, {
+      limit: 5,
+      after: initialSyncTail.latestSeq,
+      afterLineage: initialSyncTail.lineage!,
+    });
+    expect(syncTailReset.resetRequired).toBe(true);
+    expect(syncTailReset.resetReason).toBe("history_rewritten");
+    expect(syncTailReset.lineage).not.toBe(initialSyncTail.lineage);
+  }, 30_000);
+
+  it("pins the sample-v1 trade: same-length interior edit + append keeps lineage, length-changing interior edit + append rotates it", async () => {
+    const messageCount = 20;
+
+    // 1. Same-length external edit strictly inside (4 KiB .. size - 4 KiB) + append
+    //    preserves head 4 KiB, boundary-tail 4 KiB, tailChecksum, and inode -> keeps lineage.
+    const sameLenPath = nodePath.join(tmpDir, "interior-same-len.jsonl");
+    const sameLenSize = writeLargeSessionTranscript(sameLenPath, messageCount, 2_100);
+    expect(sameLenSize).toBeGreaterThan(20 * 1024);
+    const initialSameLen = await readHistoryPageAsync("interior-same-len", sameLenPath, { limit: 5 });
+    const interiorOffset = 10_000;
+    expect(interiorOffset).toBeGreaterThan(4096);
+    expect(interiorOffset).toBeLessThan(sameLenSize - 4096);
+
+    clearRuntimeCache();
+    const sameLenFd = nodeFs.openSync(sameLenPath, "r+");
+    try {
+      nodeFs.writeSync(sameLenFd, Buffer.from("b"), 0, 1, interiorOffset);
+    } finally {
+      nodeFs.closeSync(sameLenFd);
+    }
+    nodeFs.appendFileSync(
+      sameLenPath,
+      `${JSON.stringify(msg("after-same-len-edit", `large-${messageCount}`, "user", "next"))}\n`,
+      "utf8",
+    );
+    const sameLenResult = await readHistoryPageAsync("interior-same-len", sameLenPath, {
+      limit: 5,
+      after: initialSameLen.latestSeq,
+      afterLineage: initialSameLen.lineage!,
+    });
+    expect(sameLenResult.resetRequired).toBe(false);
+    expect(sameLenResult.lineage).toBe(initialSameLen.lineage);
+
+    // 2. Length-changing external edit strictly inside (4 KiB .. size - 4 KiB) on the
+    //    same inode + append shifts the boundary at initialSize -> boundary-tail 4 KiB
+    //    sample catches it and rotates lineage.
+    const shiftedPath = nodePath.join(tmpDir, "interior-shifted.jsonl");
+    const shiftedInitialSize = writeLargeSessionTranscript(shiftedPath, messageCount, 2_100);
+    const initialShifted = await readHistoryPageAsync("interior-shifted", shiftedPath, { limit: 5 });
+    const beforeIno = nodeFs.statSync(shiftedPath, { bigint: true }).ino;
+
+    clearRuntimeCache();
+    const originalBytes = nodeFs.readFileSync(shiftedPath);
+    const appendedBytes = Buffer.from(
+      `${JSON.stringify(msg("after-shifted-edit", `large-${messageCount}`, "user", "next"))}\n`,
+      "utf8",
+    );
+    // Insert 1 extra 'a' byte inside the interior message payload, keeping JSON valid
+    // and keeping the same inode while shifting every byte at and past interiorOffset.
+    const shiftedBytes = Buffer.concat([
+      originalBytes.subarray(0, interiorOffset),
+      Buffer.from("a"),
+      originalBytes.subarray(interiorOffset),
+      appendedBytes,
+    ]);
+    const shiftedFd = nodeFs.openSync(shiftedPath, "r+");
+    try {
+      nodeFs.writeSync(shiftedFd, shiftedBytes, 0, shiftedBytes.length, 0);
+      nodeFs.ftruncateSync(shiftedFd, shiftedBytes.length);
+    } finally {
+      nodeFs.closeSync(shiftedFd);
+    }
+    expect(nodeFs.statSync(shiftedPath, { bigint: true }).ino).toBe(beforeIno);
+    expect(nodeFs.statSync(shiftedPath).size).toBeGreaterThan(shiftedInitialSize);
+
+    const shiftedResult = await readHistoryPageAsync("interior-shifted", shiftedPath, {
+      limit: 5,
+      after: initialShifted.latestSeq,
+      afterLineage: initialShifted.lineage!,
+    });
+    expect(shiftedResult.resetRequired).toBe(true);
+    expect(shiftedResult.resetReason).toBe("history_rewritten");
+    expect(shiftedResult.lineage).not.toBe(initialShifted.lineage);
   }, 30_000);
 
   it("proves a legacy 64-hex prefixDigest once, upgrades it to sample-v1, and bounds the next cold restart to <= 64 KiB", async () => {

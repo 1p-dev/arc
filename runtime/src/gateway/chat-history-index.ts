@@ -1213,9 +1213,10 @@ function observeMutationEpoch(state: MessageOffsetRuntimeCache, epoch: string): 
   if (state.epoch === epoch) {
     return;
   }
-  // The runtime creates a fresh epoch at process start. Hash states and
+  // The runtime creates a fresh epoch at process start. Cached prefix states and
   // certificates never bridge that trust boundary; the next growth therefore
-  // performs the persisted full-prefix proof before it can seed a new state.
+  // runs the persisted `sample-v1` prefix check (or legacy 64-hex proof once)
+  // before it can seed a new state.
   state.epoch = epoch;
   state.mutationRings.clear();
   state.hashStates.clear();
@@ -1236,8 +1237,8 @@ function trimMutationPaths(state: MessageOffsetRuntimeCache): void {
 /**
  * Record the runtime's trusted mutation stream. This is only an optimisation:
  * malformed, missing, duplicated, restarted, invalidated, or discontinuous
- * streams discard their trust state and leave the full SHA-256 proof as the
- * source of correctness.
+ * streams discard their trust state and fall back to the persisted `sample-v1`
+ * prefix check (or legacy 64-hex full SHA-256 proof once on older rows).
  */
 export function recordSessionTranscriptMutation(mutation: SessionTranscriptMutation): void {
   if (
@@ -1258,10 +1259,11 @@ export function recordSessionTranscriptMutation(mutation: SessionTranscriptMutat
     if (mutation.reason === "unseeded_append") {
       // An unseeded tail append only added bytes at EOF without a sequence
       // certificate (e.g. a system notice written after a restart before any
-      // run seeded the tracker). Drop in-memory trust so `ensureFresh` proves
-      // the persisted SHA-256 prefix and extends incrementally (falling back to
-      // `buildFull` on any prefix mismatch), rather than wiping the persisted
-      // SQLite index and marking the locator stale.
+      // run seeded the tracker). Drop in-memory trust so `ensureFresh` checks
+      // the persisted `sample-v1` prefix fingerprint (or legacy 64-hex prefix
+      // once) and extends incrementally (falling back to `buildFull` on any
+      // mismatch), rather than wiping the persisted SQLite index and marking
+      // the locator stale.
       clearTrustedPath(state, transcriptPath);
       return;
     }
@@ -3005,10 +3007,10 @@ function appendExtend(
 }
 
 /**
- * Non-blocking counterpart to `appendExtend`. Yields across the cold-restart
- * SHA-256 prefix proof (which otherwise blocks ~3 ms/MB on 150+ MB transcripts)
- * and chunks large suffix inserts without holding a SQLite transaction open
- * across any `await`.
+ * Non-blocking counterpart to `appendExtend`. Verifies `sample-v1` rows with an
+ * 8 KiB bounded read (and yields across the one-time legacy 64-hex full-prefix
+ * SHA-256 proof on older rows) and chunks large suffix inserts without holding
+ * a SQLite transaction open across any `await`.
  */
 async function appendExtendAsync(
   header: IndexHeader,

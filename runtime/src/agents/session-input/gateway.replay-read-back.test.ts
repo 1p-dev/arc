@@ -205,8 +205,9 @@ describe("progressive tail chunks and stat-keyed repeat cache", () => {
     }
   });
 
-  it("short-circuits repeat scans on an unchanged file stat with 0 bytes read and invalidates on append", () => {
-    const transcript = writeTranscript([...turnOutput(22, 200_000, -30 * MINUTE), prompt, ...turnOutput(2, 1_000)]);
+  it("short-circuits repeat scans on an unchanged file stat with 0 bytes read and invalidates on append for the same key", () => {
+    const older = { type: "message", timestamp: at(-5 * MINUTE), message: { role: "user", content: "older" } };
+    const transcript = writeTranscript([...turnOutput(22, 200_000, -30 * MINUTE), older, prompt, ...turnOutput(2, 1_000)]);
 
     const first = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
     expect(first.found.has("teammate:toolu_go")).toBe(true);
@@ -215,11 +216,17 @@ describe("progressive tail chunks and stat-keyed repeat cache", () => {
     // Mutating the returned Set must not corrupt the cache.
     first.found.add("poison-key");
 
-    let secondBytesRead = 0;
+    // Cache an absent-and-covered scan for K (the A-1125-36 double-send direction).
+    const absentKey = "teammate:toolu_absent_then_appended";
+    const initialAbsent = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, [absentKey], QUEUED_AT);
+    expect(initialAbsent.found.has(absentKey)).toBe(false);
+    expect(initialAbsent.covered).toBe(true);
+
+    let bytesRead = 0;
     const realReadSync = fs.readSync;
     const spy = vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
       const n = realReadSync(...args);
-      secondBytesRead += n;
+      bytesRead += n;
       return n;
     }) as typeof fs.readSync);
     try {
@@ -227,26 +234,108 @@ describe("progressive tail chunks and stat-keyed repeat cache", () => {
       expect(second.found.has("teammate:toolu_go")).toBe(true);
       expect(second.found.has("poison-key")).toBe(false);
       expect(second.covered).toBe(true);
-      expect(secondBytesRead).toBe(0);
+      expect(bytesRead).toBe(0);
 
-      // Appending invalidates the stat-keyed cache and finds the newly appended key.
+      const repeatAbsent = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, [absentKey], QUEUED_AT);
+      expect(repeatAbsent.found.has(absentKey)).toBe(false);
+      expect(repeatAbsent.covered).toBe(true);
+      expect(bytesRead).toBe(0);
+
+      // Appending K must invalidate the cached absent result for that exact same key K.
       const appendedPrompt = {
         type: "message",
         timestamp: at(5 * MINUTE),
-        message: { role: "user", content: "follow-up", clientMessageId: "teammate:toolu_next" },
+        message: { role: "user", content: "follow-up", clientMessageId: absentKey },
       };
       fs.appendFileSync(transcript, `${JSON.stringify(appendedPrompt)}\n`);
-      const third = gatewayTesting.scanTranscriptSessionInputDeliveries(
-        transcript,
-        ["teammate:toolu_next"],
-        QUEUED_AT,
-      );
-      expect(third.found.has("teammate:toolu_next")).toBe(true);
-      expect(third.covered).toBe(true);
-      expect(secondBytesRead).toBeGreaterThan(0);
-      expect(secondBytesRead).toBeLessThanOrEqual(64 * 1024);
+      const afterAppend = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, [absentKey], QUEUED_AT);
+      expect(afterAppend.found.has(absentKey)).toBe(true);
+      expect(afterAppend.covered).toBe(true);
+      expect(bytesRead).toBeGreaterThan(0);
+      expect(bytesRead).toBeLessThanOrEqual(64 * 1024);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("does not store a scan in the cache when fstat changes between lstat, open, and after-read", () => {
+    const transcript = writeTranscript([...turnOutput(10, 200_000, -30 * MINUTE), prompt, ...turnOutput(2, 1_000)]);
+    const realFstatSync = fs.fstatSync;
+    const realReadSync = fs.readSync;
+
+    // 1. After-read fstat drifts from pre-open lstat -> must not cache under the pre-open stat key.
+    let fstatCalls = 0;
+    const afterDriftSpy = vi.spyOn(fs, "fstatSync").mockImplementation(((
+      fd: number,
+      options?: Parameters<typeof fs.fstatSync>[1],
+    ) => {
+      const stat = realFstatSync(fd, options as { bigint: true });
+      fstatCalls += 1;
+      if (fstatCalls === 2) {
+        return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
+          size: stat.size + 64n,
+        });
+      }
+      return stat;
+    }) as typeof fs.fstatSync);
+    try {
+      const first = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
+      expect(first.found.has("teammate:toolu_go")).toBe(true);
+      expect(fstatCalls).toBe(2);
+    } finally {
+      afterDriftSpy.mockRestore();
+    }
+
+    let readsAfterDrift = 0;
+    const readSpyAfter = vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = realReadSync(...args);
+      readsAfterDrift += n;
+      return n;
+    }) as typeof fs.readSync);
+    try {
+      const second = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript, ["teammate:toolu_go"], QUEUED_AT);
+      expect(second.found.has("teammate:toolu_go")).toBe(true);
+      expect(readsAfterDrift).toBeGreaterThan(0);
+    } finally {
+      readSpyAfter.mockRestore();
+    }
+
+    // 2. Open fstat drifts from pre-open lstat -> must not cache under the pre-open stat key.
+    const transcript2 = writeTranscript([...turnOutput(10, 200_000, -30 * MINUTE), prompt, ...turnOutput(2, 1_000)]);
+    let openFstatCalls = 0;
+    const openDriftSpy = vi.spyOn(fs, "fstatSync").mockImplementation(((
+      fd: number,
+      options?: Parameters<typeof fs.fstatSync>[1],
+    ) => {
+      const stat = realFstatSync(fd, options as { bigint: true });
+      openFstatCalls += 1;
+      if (openFstatCalls === 1) {
+        return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
+          size: stat.size + 64n,
+        });
+      }
+      return stat;
+    }) as typeof fs.fstatSync);
+    try {
+      const first = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript2, ["teammate:toolu_go"], QUEUED_AT);
+      expect(first.found.has("teammate:toolu_go")).toBe(true);
+      expect(openFstatCalls).toBe(2);
+    } finally {
+      openDriftSpy.mockRestore();
+    }
+
+    let readsAfterOpenDrift = 0;
+    const readSpyOpen = vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = realReadSync(...args);
+      readsAfterOpenDrift += n;
+      return n;
+    }) as typeof fs.readSync);
+    try {
+      const second = gatewayTesting.scanTranscriptSessionInputDeliveries(transcript2, ["teammate:toolu_go"], QUEUED_AT);
+      expect(second.found.has("teammate:toolu_go")).toBe(true);
+      expect(readsAfterOpenDrift).toBeGreaterThan(0);
+    } finally {
+      readSpyOpen.mockRestore();
     }
   });
 
