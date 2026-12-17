@@ -13,7 +13,6 @@ import { Dialog, DialogDescription, DialogPortal, DialogTitle } from "@/componen
 import { ModalPortalLayer } from "@/components/ui/modal-portal-layer";
 import PageShell from "@/components/PageShell";
 import { PageHeader } from "@/components/PageHeader";
-import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { BellSheet, type BellStatus } from "@/mobile/BellSheet";
 import { closeInbox, openInbox, useInboxPanelState } from "@/lib/inbox/inbox-open";
 import type { InboxView as InboxTab } from "@/lib/inbox/useInboxList";
@@ -110,21 +109,19 @@ export function InboxPanelHost() {
 function InboxPanel() {
   const navigate = useNavigate();
   const { panel, tab, setTab, entry, openEntry, toList, close, onOwnStep, markedId } = usePanelPlace();
-  const sidebar = useSidebarCollapse();
-  // The dim starts at the sidebar's edge, so the sidebar and its Inbox count stay as they were (as the account panel).
-  const inset = sidebar.hidden ? 0 : sidebar.sidebarWidth;
-  const column = `(100vw - ${inset}px)`;
   return (
     <Dialog open={panel.open} onOpenChange={(next) => (next ? openInbox() : close())}>
       <DialogPortal>
         <ModalPortalLayer>
-          <div aria-hidden="true" className="pointer-events-auto fixed inset-y-0 right-0 bg-black/25 dark:bg-black/50" style={{ left: inset }} onClick={close} />
+          {/* Over the whole viewport, the sidebar and any tab beside the chat included, whether the sidebar is open or
+              not (Frank, 17 Dec 2026: "it should be over the whole viewport"). */}
+          <div aria-hidden="true" data-inbox-panel-dim="" className="pointer-events-auto fixed inset-0 bg-black/25 dark:bg-black/50" onClick={close} />
           <DialogPrimitive.Content
             data-inbox-panel=""
             aria-describedby={undefined}
             onOpenAutoFocus={(event) => event.preventDefault()}
-            className="pointer-events-auto fixed top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] bg-background shadow-floating outline-none"
-            style={{ left: `calc(${inset}px + ${column} / 2)`, width: `min(80vw, ${column} - 64px)`, height: "80vh" }}
+            className="pointer-events-auto fixed left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] bg-background shadow-floating outline-none"
+            style={{ width: "min(80vw, calc(100vw - 64px))", height: "80vh" }}
           >
             <DialogTitle className="sr-only">Inbox</DialogTitle>
             <DialogDescription className="sr-only">What needs you, and what happened.</DialogDescription>
