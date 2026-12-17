@@ -12,7 +12,7 @@
  * Pure: no React, no fetch, no side effects. Easy to unit-test and reuse.
  */
 
-import { safeAppPath } from "@/lib/safe-app-path";
+import { safeAppPath } from "./safe-app-path";
 
 export type LLMErrorCategory =
   | { type: "rate_limit"; provider?: string; retryAfterMs?: number; raw: string }
