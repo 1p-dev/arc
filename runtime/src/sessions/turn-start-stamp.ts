@@ -23,25 +23,39 @@ export function stampTurnStartOnUserMessage<T>(message: T, turnStartId: string |
 
 /**
  * Pure. A user-role or assistant-role message with the run's runtime-minted turn-start id on it, over any it carried.
- * Tool results and any other roles are left untouched.
+ * When `turnStartId` is absent, any pre-existing turn-start field on a user or assistant message is stripped so only
+ * the runtime's own id for a recorded turn ever reaches disk. Tool results and any other roles are left untouched.
  */
 export function stampTurnStartOnMessage<T>(message: T, turnStartId: string | undefined): T {
   const record = asRecord(message);
-  const id = turnStartId?.trim();
-  if (!record || (record.role !== "user" && record.role !== "assistant") || !id) {
+  if (!record || (record.role !== "user" && record.role !== "assistant")) {
     return message;
+  }
+  const id = turnStartId?.trim();
+  if (!id) {
+    if (!(TURN_START_MESSAGE_FIELD in record)) {
+      return message;
+    }
+    const { [TURN_START_MESSAGE_FIELD]: _dropped, ...rest } = record;
+    return rest as T;
   }
   return { ...record, [TURN_START_MESSAGE_FIELD]: id } as T;
 }
 
 /**
  * Pure. Steered custom-message details carrying the run's runtime-minted turn-start id, over any it carried.
- * Non-object non-nullish details are left untouched.
+ * When `turnStartId` is absent, any pre-existing turn-start field is stripped. Non-object non-nullish details are left
+ * untouched.
  */
 export function stampTurnStartOnCustomMessageDetails(details: unknown, turnStartId: string | undefined): unknown {
   const id = turnStartId?.trim();
   if (!id) {
-    return details;
+    const record = asRecord(details);
+    if (!record || !(TURN_START_MESSAGE_FIELD in record)) {
+      return details;
+    }
+    const { [TURN_START_MESSAGE_FIELD]: _dropped, ...rest } = record;
+    return rest;
   }
   if (details === undefined || details === null) {
     return { [TURN_START_MESSAGE_FIELD]: id };

@@ -98,9 +98,13 @@ export function guardSessionManager(
       }
     : undefined;
 
+  // Hidden pre-compaction-check runs do not record `lastTurnStart` on the row,
+  // so their tool-calling assistant rows must never stamp a new turn-start id.
+  const effectiveTurnStartId = opts?.omitAssistantTextPersistence ? undefined : opts?.turnStartId;
+
   const guard = installSessionToolResultGuard(sessionManager, {
     sessionKey: opts?.sessionKey,
-    turnStartId: opts?.turnStartId,
+    turnStartId: effectiveTurnStartId,
     transformMessageForPersistence: (message) => {
       // This typed internal entry is already complete. Do not decorate it as
       // the visible user/team-chat turn that immediately precedes it.
@@ -120,7 +124,7 @@ export function guardSessionManager(
               ),
               opts?.inputProvenance,
             ),
-            opts?.turnStartId,
+            effectiveTurnStartId,
           ),
         ),
         opts?.teamChat,

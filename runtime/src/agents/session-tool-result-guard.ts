@@ -143,6 +143,16 @@ export function getRawSessionAppendMessage(sessionManager: SessionManager): Sess
   return rawAppend ?? sessionManager.appendMessage.bind(sessionManager);
 }
 
+/**
+ * Return the unguarded appendCustomMessageEntry implementation for a session manager.
+ */
+export function getRawSessionAppendCustomMessage(
+  sessionManager: SessionManager,
+): SessionManager["appendCustomMessageEntry"] {
+  const rawAppend = (sessionManager as SessionManagerWithRawAppend)[RAW_APPEND_CUSTOM_MESSAGE];
+  return rawAppend ?? sessionManager.appendCustomMessageEntry.bind(sessionManager);
+}
+
 export function installSessionToolResultGuard(
   sessionManager: SessionManager,
   opts?: {
@@ -253,7 +263,9 @@ export function installSessionToolResultGuard(
           }),
         );
         if (flushed) {
-          originalAppend(flushed as never);
+          // No-op for real toolResults; prevents a before_message_write hook from rewriting
+          // a flushed entry into a user/assistant role carrying a forged playerOneTurnStart.
+          originalAppend(stampTurnStartOnMessage(flushed, opts?.turnStartId) as never);
         }
       }
     }
@@ -310,12 +322,15 @@ export function installSessionToolResultGuard(
       if (!persisted) {
         return undefined;
       }
-      const result = originalAppend(persisted as never);
+      // No-op for real toolResults; prevents a before_message_write hook from rewriting
+      // a toolResult into a user/assistant role carrying a forged playerOneTurnStart.
+      const stampedPersisted = stampTurnStartOnMessage(persisted, opts?.turnStartId);
+      const result = originalAppend(stampedPersisted as never);
       try {
         opts?.onToolResultPersisted?.({
-          message: persisted,
+          message: stampedPersisted,
           toolCallId: id ?? undefined,
-          toolName: trimNonEmptyString((persisted as { toolName?: unknown }).toolName) ?? toolName,
+          toolName: trimNonEmptyString((stampedPersisted as { toolName?: unknown }).toolName) ?? toolName,
         });
       } catch {
         // Persistence already succeeded. Follow-up observers must not alter its result.

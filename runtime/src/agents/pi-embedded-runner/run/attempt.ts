@@ -2635,17 +2635,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           `[session-load] tail-open fallback: run=${params.runId} reason=${tailFallbackReason} path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`,
         );
       }
+      const isPreCompactionCheck = params.inputSystemEntry?.type === "pre-compaction-check";
+      const stampsTurnStart = !isPreCompactionCheck && !params.promptDryRun && !params.compactOnly;
       sessionManager = guardSessionManager(sessionOpen.manager, {
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         clientMessageId: params.clientMessageId,
-        turnStartId: params.turnStartId,
+        turnStartId: stampsTurnStart ? params.turnStartId : undefined,
         uiResponse: params.uiResponse,
         replyToMessage: params.replyToMessage,
         inputProvenance: params.inputProvenance,
         teamChat: params.teamChat,
         suppressAssistantDisplay: params.suppressAssistantDisplay,
-        omitAssistantTextPersistence: params.inputSystemEntry?.type === "pre-compaction-check",
+        omitAssistantTextPersistence: isPreCompactionCheck,
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,
       });
       drainPendingTeamChatPostsIntoSessionManager(sessionManager, params.sessionKey);

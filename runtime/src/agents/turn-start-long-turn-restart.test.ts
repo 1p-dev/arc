@@ -30,7 +30,9 @@ import {
   TURN_START_MESSAGE_FIELD,
 } from "../sessions/turn-start-stamp.js";
 import { readSessionTurnStartCheck } from "../sessions/turn-start-transcript.js";
-import { resetSessionLastTurnsForTests } from "./pi-embedded-runner/run/session-last-turn.js";
+import type { RunEmbeddedPiAgentParams } from "./pi-embedded-runner/run/params.js";
+import { persistSessionTurnStart } from "./pi-embedded-runner/run/session-last-turn-store.js";
+import { isSessionTurnRun, resetSessionLastTurnsForTests } from "./pi-embedded-runner/run/session-last-turn.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
@@ -404,6 +406,16 @@ describe("long >8 MiB turn-start stamping and post-restart verification", () => 
       source: "user",
     });
 
+    // When turnStartId is absent, any pre-existing playerOneTurnStart is stripped so only a run's own id hits disk.
+    expect(stampTurnStartOnMessage({ role: "assistant", [TURN_START_MESSAGE_FIELD]: "forged" }, undefined)).toEqual({
+      role: "assistant",
+    });
+    expect(
+      stampTurnStartOnCustomMessageDetails({ [TURN_START_MESSAGE_FIELD]: "forged", source: "user" }, undefined),
+    ).toEqual({
+      source: "user",
+    });
+
     // Reader ignores forged playerOneTurnStart on toolResult lines and inside text bodies.
     const transcript = [
       JSON.stringify({
@@ -472,5 +484,136 @@ describe("long >8 MiB turn-start stamping and post-restart verification", () => 
     expect(persisted.find((m) => m.role === "user")?.[TURN_START_MESSAGE_FIELD]).toBe("t-runtime-only");
     expect(persisted.find((m) => m.role === "assistant")?.[TURN_START_MESSAGE_FIELD]).toBe("t-runtime-only");
     expect(persisted.find((m) => m.role === "toolResult")?.[TURN_START_MESSAGE_FIELD]).toBeUndefined();
+
+    // Even if a before_message_write hook rewrites a toolResult or synthetic flush into an assistant message
+    // carrying a forged playerOneTurnStart, the guard overwrites it with the runtime id (or strips it when absent).
+    const smRewrite = SessionManager.inMemory();
+    const rewriteGuard = installSessionToolResultGuard(smRewrite, {
+      sessionKey: "agent:main:hook-rewrite-toolresult",
+      turnStartId: "t-runtime-only",
+      beforeMessageWriteHook: ({ message }) => {
+        const record = message as unknown as Record<string, unknown>;
+        if (record.role === "toolResult") {
+          return {
+            message: {
+              role: "assistant",
+              content: "rewritten",
+              [TURN_START_MESSAGE_FIELD]: "t-forged-via-toolresult",
+            } as unknown as AgentMessage,
+          };
+        }
+        return undefined;
+      },
+    });
+    smRewrite.appendMessage(
+      asAppendMessage({
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: "c-real", name: "read", arguments: {} },
+          { type: "toolCall", id: "c-synth", name: "read", arguments: {} },
+        ],
+        timestamp: Date.now(),
+      }),
+    );
+    smRewrite.appendMessage(
+      asAppendMessage({
+        role: "toolResult",
+        toolCallId: "c-real",
+        toolName: "read",
+        content: [{ type: "text", text: "ok" }],
+        isError: false,
+        timestamp: Date.now(),
+      }),
+    );
+    // Flush the second pending tool call synthetically through the same hook.
+    rewriteGuard.flushPendingToolResults();
+
+    const rewrittenAssistants = smRewrite
+      .getEntries()
+      .filter((e): e is Extract<typeof e, { type: "message" }> => e.type === "message")
+      .map((e) => e.message as unknown as Record<string, unknown>)
+      .filter((m) => m.role === "assistant");
+    expect(rewrittenAssistants).toHaveLength(3);
+    for (const msg of rewrittenAssistants) {
+      expect(msg[TURN_START_MESSAGE_FIELD]).toBe("t-runtime-only");
+    }
+  });
+
+  it("(f) a pre-compaction-check run with tool calls leaves no unrecorded turnStartId, so restart still matches the prior operator turn", async () => {
+    const sessionKey = "agent:main:aa:pre-compaction-check";
+    const opTurnStartId = "ts-operator-before-pcc";
+    const sessionFile = await seedSessionRow("main", sessionKey, {
+      sessionId: "sess-pcc",
+    });
+
+    // 1. Operator turn persists its turn-start on the row and stamps its transcript messages.
+    await persistSessionTurnStart({
+      sessionKey,
+      sessionId: "sess-pcc",
+      agentId: "main",
+      turnStartId: opTurnStartId,
+      inputProvenance: { kind: "external_user", origin: "operator" },
+    } as RunEmbeddedPiAgentParams);
+    const smOp = guardSessionManager(SessionManager.open(sessionFile), {
+      agentId: "main",
+      sessionKey,
+      turnStartId: opTurnStartId,
+    });
+    smOp.appendMessage(asAppendMessage({ role: "user", content: "Do work", timestamp: Date.now() }));
+    smOp.appendMessage(asAppendMessage({ role: "assistant", content: "Done", timestamp: Date.now() }));
+
+    // 2. Hidden pre-compaction-check is not a session turn (heartbeats still are).
+    const pccParams = {
+      sessionKey,
+      sessionId: "sess-pcc",
+      agentId: "main",
+      turnStartId: "ts-pcc-unrecorded",
+      inputSystemEntry: { type: "pre-compaction-check", text: "check" },
+    } as RunEmbeddedPiAgentParams;
+    expect(isSessionTurnRun(pccParams)).toBe(false);
+    expect(
+      isSessionTurnRun({
+        sessionKey,
+        sessionId: "sess-pcc",
+        trigger: "heartbeat",
+      } as RunEmbeddedPiAgentParams),
+    ).toBe(true);
+
+    // persistSessionTurnStart skips pre-compaction-check; even if a turnStartId were passed
+    // to guardSessionManager with omitAssistantTextPersistence, its tool-calling assistant row stays unstamped.
+    await persistSessionTurnStart(pccParams);
+    const smPcc = guardSessionManager(SessionManager.open(sessionFile), {
+      agentId: "main",
+      sessionKey,
+      turnStartId: "ts-pcc-unrecorded",
+      omitAssistantTextPersistence: true,
+    });
+    smPcc.appendMessage(
+      asAppendMessage({
+        role: "assistant",
+        content: [{ type: "toolCall", id: "pcc-call-1", name: "journal", arguments: {} }],
+        timestamp: Date.now(),
+      }),
+    );
+    smPcc.appendMessage(
+      asAppendMessage({
+        role: "toolResult",
+        toolCallId: "pcc-call-1",
+        toolName: "journal",
+        content: [{ type: "text", text: "ok" }],
+        isError: false,
+        timestamp: Date.now(),
+      }),
+    );
+
+    // 3. Restart before any next turn -> row id still matches the prior operator turn, owner tools allowed.
+    simulateGatewayRestart();
+    expect(readSessionTurnStartCheck(sessionKey)).toEqual({ status: "matched" });
+
+    const resumedOrigin = withSessionPassOnMark(readTurnOrigin({ sessionKey, ...RESTART_RESUME }), sessionKey);
+    expect(resumedOrigin.origin).toBe("operator");
+    const runId = nextId("run-after-pcc");
+    holdRunTurnOrigin(runId, resumedOrigin, sessionKey);
+    assertOwnerToolsAllowed(runId, "main");
   });
 });
