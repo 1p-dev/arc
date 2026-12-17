@@ -182,14 +182,13 @@
   }
 
   /**
-   * The numbers on the row, from the last read and the pages as drawn: Tasks counts the tasks under way, Decisions the
-   * questions waiting.
+   * The numbers on the row, from the last read and the pages as drawn: Tasks counts the tasks under way. Decisions has
+   * none: it is the record of what was decided, and what waits on the operator is counted in the Inbox.
    */
   function recount() {
     var runningCount = last ? model.runningOf(last.tree, last.entries).length : 0;
     tabs.counts({
       tasks: hasArc && last ? (pages.tasks && pages.tasks.count ? pages.tasks.count() : runningCount) : 0,
-      decisions: hasArc && last && last.needs ? model.needsOf(last.tree, last.needs.items, Date.now()).length : 0,
     });
   }
 

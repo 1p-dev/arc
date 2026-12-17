@@ -28,14 +28,14 @@
     { id: "organization", name: "Organization", arcOnly: true },
     { id: "activity", name: "Activity" },
     { id: "tasks", name: "Tasks", count: "tasks", arcOnly: true },
-    { id: "decisions", name: "Decisions", count: "decisions", arcOnly: true },
+    { id: "decisions", name: "Decisions", arcOnly: true },
   ];
 
   /**
    * `nowPanel` is Now's page, tab 0; `built` holds the other pages that are built, by tab id (each `{ el }`). What waits
    * on the operator is on the Inbox page of the main app, not a tab here. `onSelect(id)` hears each change of tab.
    * `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the row (hidden when fewer
-   * than two tabs are visible), the extra panels (excluding `nowPanel`), `counts({ tasks, decisions })`,
+   * than two tabs are visible), the extra panels (excluding `nowPanel`), `counts({ tasks })`,
    * `setHasArc(flag)`, `hasArc()`, `show(id)`, `current()`, `defaultId` and `single`.
    */
   function mount(nowPanel, onSelect, built, opts) {
@@ -119,7 +119,7 @@
       select(visible[nextPos], true);
     });
 
-    /** The numbers on Tasks and Decisions, where those tabs are built. */
+    /** The number on Tasks, where that tab is built: a quiet count. */
     function counts(numbers) {
       tabs.forEach(function (button) {
         if (!button._count) return;
@@ -132,8 +132,6 @@
           if (n === 0) button.removeAttribute("aria-label");
           else button.setAttribute("aria-label", button.querySelector(".tab-name").textContent + ", " + said(n));
         }
-        var isDecisions = button._kind === "decisions" && n > 0;
-        button._count.classList.toggle("quiet", !isDecisions);
       });
     }
 

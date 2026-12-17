@@ -1,10 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appQuestionChoices, appQuestionText } from "@/apps-ui/question-readers";
-import { ANSWER_FAILURE_WORDS } from "@/components/org-popup/answer-need";
-import { EXPLAIN_FAILURE_WORDS } from "@/lib/operator-explain";
-import { questionChoices } from "@/lib/question-choices";
 import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
@@ -105,20 +101,6 @@ const FORMATTED = asking("fmt", 3, {
   options: ["Hold", "Ship", "Ship on Monday", "Ask design", "Split it"],
   recommendation: "Ship",
 });
-/** Agents' words that look like markup: they show as the text they are. */
-const HOSTILE = asking("hostile", 2, {
-  question: "<b>bold</b> <img src=x onerror=alert(1)>",
-  context: "<script>alert(2)</script><a href=\"javascript:alert(3)\">click</a>",
-  options: ["<b>yes</b>", "<img src=x onerror=alert(4)>"],
-  label: "<i>sneaky</i>",
-  sessionKey: "agent:main:gone",
-  divisionId: null,
-});
-/** The readers Arc ships to apps on `PlayerOneUI` (`__ui/org-chart.js`), handed to the page as the bundle sets them. */
-function withReaders() {
-  (window as unknown as { PlayerOneUI: unknown }).PlayerOneUI = { questionText: appQuestionText, questionChoices: appQuestionChoices };
-}
-
 /**
  * `needsRead` replaces the whole answer to `arc.needs`, for a read that fails. `answerError` is the runtime's reason for
  * refusing an answer, and `explainError` for refusing "Explain more"; `sendFails` makes a message to a chat fail;
@@ -221,17 +203,11 @@ async function settle() {
 
 const treeReads = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method, params]) => method === "arc.tree" && params.limit !== 1).length;
 const text = (selector: string) => document.querySelector(selector)?.textContent ?? "";
-/** Who asked and in which division, per card: the face's initials sit beside the name, so read the name's own text. */
-const askers = () =>
-  [...document.querySelectorAll(".nd-card .ni .meta")].map((meta) => [meta.querySelector(".who")?.lastChild?.textContent, meta.querySelector(".dv")?.textContent]);
-const card = (i = 0) => document.querySelectorAll(".nd-card .ni")[i] as HTMLElement;
-const titles = () => [...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent);
 /** The line under a composer that says what became of what was written. */
 const statusOf = (el: Element) => el.querySelector(".how")?.textContent ?? "";
 const READS = ["arc.tree", "arc.waiting", "arc.needs", "journal.query"];
 /** What the page sent that is not one of its reads. */
 const sent = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method]) => !READS.includes(method));
-const controls = (el: Element) => [...el.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".ans-area button, .ans-area input")];
 /** Writes in a composer (a question's or the message's) and presses its Send, as the person does. */
 function write(box: Element, words: string) {
   (box.querySelector(".ans-input") as HTMLInputElement).value = words;
@@ -277,9 +253,10 @@ describe("the live arc app", () => {
     expect([...document.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Lead chat", "Brand"]);
     expect(document.querySelectorAll(".mk")).toHaveLength(3);
     expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk.q')?.getAttribute("aria-label")).toContain("designer: Which logo?");
-    expect(text(".nd-card .nlist")).toContain("Which logo should the launch page use?");
+    // Needs you says how many wait and opens the Inbox: the question itself is answered there (Frank, 17 Dec 2026).
     expect(text(".nd-card .count")).toBe("1");
-    expect(document.querySelector(".nd-card .chip.urgent")).not.toBeNull();
+    expect(text(".nd-card .nwait")).toBe("1 question waits on you in the Inbox.");
+    expect(text(".nd-card")).not.toContain("Which logo should the launch page use?");
     expect([...document.querySelectorAll(".rr h3")].map((n) => n.textContent)).toEqual(["Lead chat", "designer"]);
     expect(text("#live-text")).toBe("Live · last entry 4 min ago");
   });
@@ -310,68 +287,55 @@ describe("the live arc app", () => {
     expect(document.querySelector(".nd-card")?.getAttribute("data-n")).toBe("0");
   });
 
-  it("lists only what arc.needs holds: a journal wait is no card, and still counts on its lane and marks its entry", async () => {
-    // The journal has a waiting entry and `arc.waiting` lists it; nobody asked the operator anything.
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [] }));
+  // Frank, 16 Dec 2026: "is inbox the main place or not?"; 17 Dec 10:49: "the arc page still has the old inbox too".
+  // Mai, 17 Dec 14:54: nothing answerable left on Live arc. Needs you is a count and Open Inbox.
+  it("says how many questions wait and opens the Inbox on a press, with nothing on Now to answer them by", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [QUESTION, FORMATTED, asking("plain", 2)] }));
     await settle();
-    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(0);
+    const needsCard = document.querySelector(".nd-card") as HTMLElement;
+    expect([text(".nd-card .count"), text(".nd-card .nwait"), needsCard.dataset.n]).toEqual(["3", "3 questions wait on you in the Inbox.", "3"]);
+    // No question, choice, box or Send anywhere on Now's card, nor anywhere in the app outside the message box.
+    for (const q of [QUESTION.question, "Ship", "Wordmark", "Explain more", "Write an answer"]) expect([q, needsCard.textContent?.includes(q)]).toEqual([q, false]);
+    expect(needsCard.querySelectorAll("input, textarea, .ans-area, .ni, .opt").length).toBe(0);
+    expect(document.querySelectorAll(".ans-area, .ni, .opt")).toHaveLength(0);
+    // On Now, the only box is the message to the arc's chat (step 11's), which answers nothing.
+    expect([...(document.getElementById("panel-now") as HTMLElement).querySelectorAll("input, textarea")].every((field) => field.closest(".msg-card"))).toBe(true);
+    // Only a press opens the Inbox: reading and drawing never ask the page to open anything.
+    expect(gw.open).not.toHaveBeenCalled();
+    const open = needsCard.querySelector('[data-testid="arc-needs-open-inbox"]') as HTMLButtonElement;
+    expect([open.textContent, open.type]).toEqual(["Open Inbox", "button"]);
+    open.click();
+    expect(gw.open.mock.calls).toEqual([["inbox", ""]]);
+    // It answers nothing and sends nothing.
+    expect(sent(gw)).toEqual([]);
+  });
+
+  it("says one question as one, and counts on with a + when the read was cut short", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE] }));
+    await settle();
+    expect([text(".nd-card .count"), text(".nd-card .nwait")]).toEqual(["1", "1 question waits on you in the Inbox."]);
+    clearArcLiveGlobals();
+    const many = [asking("a", 3), asking("b", 2), asking("c", 1)];
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needsRead: { ok: true, payload: { ok: true, rootKey: LEAD, truncated: true, items: many } } }));
+    await settle();
+    expect([text(".nd-card .count"), text(".nd-card .nwait"), document.querySelector(".nd-card .count")?.getAttribute("aria-label")]).toEqual([
+      "3+",
+      "3+ questions wait on you in the Inbox.",
+      "3 or more waiting",
+    ]);
+    expect(text(".nd-card .nh .small")).toBe("oldest waiting 3 min");
+  });
+
+  // A pretend project's Live arc reads its own arc's `arc.needs`, which the runtime holds to that project: the card
+  // counts what that read answers and nothing else.
+  it("counts what its own arc.needs read answers, nothing more: a journal wait is not counted, and still counts on its lane", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [] }));
+    await settle();
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.needs")).toEqual([["arc.needs", { sessionKey: LEAD, limit: 50 }]]);
+    expect((document.querySelector(".nd-card .nlink") as HTMLElement).hidden).toBe(true);
     expect(text(".nclear:not(.nunread)")).toContain("All clear");
-    expect(document.querySelector(".nd-card .nlist")?.textContent).toBe("");
     expect(text('.lane[data-lane="brand-4c2f9a1b"] .wait')).toBe("1, 1 waiting");
     expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk.q')).not.toBeNull();
-  });
-
-  it("makes a card of a question and nothing else: a journal wait beside it adds none", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Which logo should the launch page use?"]);
-    expect(text(".nd-card")).not.toContain("Which logo?");
-  });
-
-  it("shows the question's context line, a button for each choice, who asked, and that an urgent one is typed in its chat", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    const c = card();
-    expect(c.querySelector(".ctx")?.textContent).toBe("I recommend the wordmark. With no answer the placeholder stays.");
-    const options = [...c.querySelectorAll(".ans-area .opts .opt")];
-    expect(options.map((n) => n.textContent)).toEqual(["Wordmark", "Monogram"]);
-    // "Explain more" closes the row, quiet, after the choices.
-    expect([...c.querySelectorAll(".ans-area .opts button")].map((n) => n.textContent)).toEqual(["Wordmark", "Monogram", "Explain more"]);
-    // The choices are one group, named for the question they answer.
-    const group = c.querySelector(".ans-area .opts") as HTMLElement;
-    expect([group.getAttribute("role"), group.getAttribute("aria-label")]).toEqual(["group", `Choices for: ${QUESTION.question}`]);
-    expect(askers()).toEqual([["designer", "· Brand"]]);
-    expect(c.querySelector(".meta .chip.urgent")?.textContent).toBe("Urgent");
-    expect(statusOf(c)).toBe("Urgent: an answer opens the chat with it typed, for you to send.");
-    expect(c.querySelector(".ans-other button")?.textContent).toBe("Type in the chat");
-    expect(c.textContent).not.toContain("bell");
-    expect(text(".nd-card")).not.toContain("Blocked until");
-  });
-
-  it("shows a question with no context and no choices as its title, who asked and the box for an answer in words, and no empty line", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("plain", 2)] }));
-    await settle();
-    const c = card();
-    expect(c.querySelector("h3")?.textContent).toBe("Question plain?");
-    expect(c.querySelector(".ctx")).toBeNull();
-    expect(c.querySelectorAll(".opts .opt")).toHaveLength(0);
-    expect(c.querySelector(".chip.urgent")).toBeNull();
-    // The box is always there, never behind a press (Frank, 25 Nov 2026 12:06).
-    const box = c.querySelector(".ans-other") as HTMLElement;
-    // Its name keeps the words it shows ("Write an answer") and says which question it answers.
-    expect([box.hidden, box.querySelector(".ans-input")?.getAttribute("aria-label")]).toEqual([false, "Write an answer to: Question plain?"]);
-    // With no choices, the row holds "Explain more" alone.
-    expect([...c.querySelectorAll(".ans-area button")].map((n) => n.textContent)).toEqual(["Explain more", "Send"]);
-    expect(statusOf(c)).toBe("");
-  });
-
-  it("lists the questions oldest first, whatever order they arrive in", async () => {
-    const needs = [asking("new", 1), asking("old", 30), asking("mid", 9)];
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs }));
-    await settle();
-    expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Question old?", "Question mid?", "Question new?"]);
-    expect(text(".nd-card .count")).toBe("3");
-    expect(text(".nd-card .nh .small")).toBe("oldest waiting 30 min");
   });
 
   it("names an arc whose top chat has no title by its first line, never by its key or as Unnamed chat", async () => {
@@ -397,21 +361,6 @@ describe("the live arc app", () => {
     for (const id of ["4c2f9a1b0000", "89d554ad", "agent:"]) expect([id, document.body.textContent?.includes(id)]).toEqual([id, false]);
   });
 
-  it("names the asker as the tree does, else by the question's own label, else Unnamed chat", async () => {
-    const needs = [
-      asking("known", 9, { sessionKey: WORKER, label: "ignored" }),
-      asking("labelled", 8, { sessionKey: "agent:main:gone", label: "Release helper", divisionId: null }),
-      asking("keyed", 7, { sessionKey: "agent:main:gone", label: "agent:main:gone", divisionId: null }),
-    ];
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs }));
-    await settle();
-    expect(askers()).toEqual([
-      ["designer", "· Brand"],
-      ["Release helper", undefined],
-      ["Unnamed chat", undefined],
-    ]);
-  });
-
   it.each([
     ["the call fails", { ok: false, error: { code: "UNAVAILABLE", message: "The operator inbox is down." } }, "The operator inbox is down."],
     ["the gateway refuses the chat", { ok: true, payload: { ok: false, code: "unknown_session", message: "No such chat." } }, "No such chat."],
@@ -433,14 +382,14 @@ describe("the live arc app", () => {
   it("drops the questions it held when a later read of them fails, and goes calm only when a read succeeds empty", async () => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
-    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(1);
+    expect(text(".nd-card .count")).toBe("1");
     gw.setNeedsRead({ ok: false, error: { code: "UNAVAILABLE", message: "down" } });
     gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
     vi.advanceTimersByTime(1_000);
     await settle();
     expect(text(".nunread")).toContain("could not be read");
     expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(true);
-    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(0);
+    expect([(document.querySelector(".nd-card .count") as HTMLElement).hidden, (document.querySelector(".nd-card .nlink") as HTMLElement).hidden]).toEqual([true, true]);
     gw.setNeedsRead({ ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: [] } });
     gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
     vi.advanceTimersByTime(1_000);
@@ -448,37 +397,6 @@ describe("the live arc app", () => {
     expect((document.querySelector(".nunread") as HTMLElement).hidden).toBe(true);
     expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(false);
     expect(text("#notice")).toBe("");
-  });
-
-  it.each([
-    ["without the reader Arc ships to apps", false],
-    ["with the reader Arc ships to apps", true],
-  ])("shows a question, its context and its choices as text, never as markup, %s", async (_how, readers) => {
-    if (readers) withReaders();
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [HOSTILE] }));
-    await settle();
-    const c = card();
-    expect(c.querySelector("b, i, script, a")).toBeNull();
-    // Its only picture is the asker's face, from Arc's avatars: the question's <img> is text.
-    expect([...c.querySelectorAll("img")].map((img) => img.getAttribute("src"))).toEqual(["/__avatars__/main"]);
-    expect(c.querySelector("h3")?.textContent).toBe("<b>bold</b> <img src=x onerror=alert(1)>");
-    expect(c.querySelector(".ctx")?.textContent).toBe('<script>alert(2)</script><a href="javascript:alert(3)">click</a>');
-    expect([...c.querySelectorAll(".opt")].map((n) => n.textContent)).toEqual(["<b>yes</b>", "<img src=x onerror=alert(4)>"]);
-    expect(askers()).toEqual([["<i>sneaky</i>", undefined]]);
-  });
-
-  it("holds a long question, a long context and fifty choices on the card as text, each in its own wrapping element", async () => {
-    const long = "W".repeat(4000);
-    const options = Array.from({ length: 50 }, (_, i) => `Choice ${i + 1} ${long.slice(0, 40)}`);
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("long", 2, { question: long, context: long, options })] }));
-    await settle();
-    const c = card();
-    expect(c.querySelector("h3")?.textContent).toBe(long);
-    expect(c.querySelector(".ctx")?.textContent).toBe(long);
-    // Fifty choices are fifty buttons, three of them shown and the rest behind their count, each label cut short.
-    const choices = [...c.querySelectorAll<HTMLButtonElement>(".opts .opt")];
-    expect([choices.length, choices.filter((b) => !b.hidden).length, c.querySelector(".q-fold")?.textContent]).toEqual([50, 3, "47 more"]);
-    expect(choices.every((b) => Array.from(b.textContent ?? "").length <= 32 && b.getAttribute("title") === options[choices.indexOf(b)])).toBe(true);
   });
 
   it("wraps what an agent wrote on the card, however long the word", () => {
@@ -505,14 +423,14 @@ describe("the live arc app", () => {
     vi.advanceTimersByTime(1_000);
     await settle();
     expect(needsReads()).toBe(2);
-    expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Which logo should the launch page use?", "Question asked-later?"]);
+    expect(text(".nd-card .count")).toBe("2");
     // An answered question leaves the card: the next read no longer holds it.
     gw.needs.splice(0, 1);
     gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
     vi.advanceTimersByTime(1_000);
     await settle();
     expect(needsReads()).toBe(3);
-    expect([...document.querySelectorAll(".nd-card .ni h3")].map((n) => n.textContent)).toEqual(["Question asked-later?"]);
+    expect(text(".nd-card .count")).toBe("1");
     // A question asked in another arc is not this card's business.
     gw.emit("arc.changed", { what: "session", sessionKey: "agent:main:x", reason: "question" });
     vi.advanceTimersByTime(1_000);
@@ -621,491 +539,19 @@ describe("the live arc app", () => {
 // Frank, 25 Nov 2026 15:13: a question asked with a 5 s lifetime timed out at once, but its card stayed on Now. The
 // runtime marks a request timed out only when its sweep runs, so the page drops one past its deadline itself.
 describe("a question that waits no longer", () => {
-  const cards = () => [...document.querySelectorAll(".nd-card .ni h3")].map((h) => h.textContent);
-
-  it("is not shown, nor counted, once its deadline has passed, and leaves on the clock's step when it passes on screen", async () => {
+  it("is not counted once its deadline has passed, and leaves the count on the clock's step when it passes on screen", async () => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("gone", 3, { deadline: NOW - 1_000 }), asking("soon", 2, { deadline: NOW + 10_000 }), asking("open", 1)] }));
     await settle();
-    expect(cards()).toEqual(["Question soon?", "Question open?"]);
     expect(text(".nd-card .count")).toBe("2");
     // The deadline passes while the page is open: the next step of its clock takes the card away.
     vi.advanceTimersByTime(20_000);
     await settle();
-    expect(cards()).toEqual(["Question open?"]);
     expect(text(".nd-card .count")).toBe("1");
     expect(sent(gw)).toEqual([]);
   });
 
-  it("leaves at once when its answer is refused as not waiting, after its line is read, and keeps the box for any other refusal", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("late", 2)], answerError: "already_timed_out" }));
-    await settle();
-    write(card(), "Yes");
-    await settle();
-    expect(statusOf(card())).toBe(ANSWER_FAILURE_WORDS["not-waiting"]);
-    vi.advanceTimersByTime(1_500);
-    await settle();
-    expect(cards()).toEqual([]);
-  });
-
-  it("keeps the card and its box when the answer could not be sent for another reason", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("busy", 2)], answerError: "something_new" }));
-    await settle();
-    write(card(), "Yes");
-    await settle();
-    vi.advanceTimersByTime(1_500);
-    await settle();
-    expect(cards()).toEqual(["Question busy?"]);
-    expect((card().querySelector(".ans-input") as HTMLInputElement).disabled).toBe(false);
-  });
 });
 
-describe("answering on Now", () => {
-  // Frank, 25 Nov 2026 12:05: titles are the click, not a button. The question's title opens the chat that asked.
-  it("opens the asking chat from the question's title, and has no Open the chat button anywhere", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    const title = card().querySelector("h3 > button.title-link") as HTMLButtonElement;
-    expect(title.textContent).toBe(QUESTION.question);
-    title.click();
-    expect(gw.openChat.mock.calls).toEqual([[WORKER]]);
-    expect(gw.open).not.toHaveBeenCalled();
-    expect([...document.querySelectorAll("button")].map((b) => b.textContent ?? "").filter((words) => /open the chat/i.test(words))).toEqual([]);
-    // Opening the chat answers nothing: the page has sent nothing but its reads.
-    expect(sent(gw)).toEqual([]);
-  });
-
-  // Frank, 23 Nov 2026: an answer from the app is his own, with no confirm step; the gateway marks it as from the app's
-  // connection, so the page sends only the request's id and the words.
-  it("answers a choice with one press, with the request's id and the choice's words, and the answered card leaves", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
-    await settle();
-    const c = card();
-    expect(sent(gw)).toEqual([]);
-    (c.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    expect(statusOf(c)).toBe("Sending…");
-    // While it goes, nothing on the card can answer a second time.
-    // The choices, Explain more, the box and its Send.
-    expect(controls(c).map((control) => control.disabled)).toEqual([true, true, true, true, true]);
-    await settle();
-    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark" }]]);
-    expect(statusOf(c)).toBe("Answered: Wordmark");
-    expect(gw.open).not.toHaveBeenCalled();
-    // The line is read first; then the card leaves with the list's exit, before the next read confirms it.
-    vi.advanceTimersByTime(699);
-    expect(titles()).toEqual([QUESTION.question, "Question plain?"]);
-    vi.advanceTimersByTime(1);
-    expect(titles()).toEqual(["Question plain?"]);
-    expect([text(".nd-card .count"), document.querySelector(".nd-card")?.getAttribute("data-n")]).toEqual(["1", "1"]);
-  });
-
-  // Frank, 25 Nov 2026 12:06: every question carries a box with Send, always shown, for words of his own.
-  it("sends the person's own words from the box under every question, exactly as written, and asks for words when there are none", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("plain", 2)] }));
-    await settle();
-    const c = card();
-    const box = c.querySelector(".ans-other") as HTMLElement;
-    write(box, "   ");
-    expect(statusOf(c)).toBe(ANSWER_FAILURE_WORDS.empty);
-    expect(sent(gw)).toEqual([]);
-    write(box, "Ship it on Friday, <b>not</b> Monday");
-    await settle();
-    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "plain", answer: "Ship it on Friday, <b>not</b> Monday" }]]);
-    expect(statusOf(c)).toBe("Answered: Ship it on Friday, <b>not</b> Monday");
-    expect(c.querySelector("b")).toBeNull();
-    vi.advanceTimersByTime(700);
-    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(0);
-  });
-
-  const REFUSALS: Array<[string, keyof typeof ANSWER_FAILURE_WORDS]> = [
-    ["already_answered", "already-answered"],
-    ["not_found", "not-waiting"],
-  ];
-  // Frank, 25 Nov 2026 15:14: a question that waits no longer leaves once its line is read, never offered again.
-  it.each(REFUSALS)("says the UI's words when the runtime refuses an answer (%s), and the card leaves once they are read", async (error, reason) => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE], answerError: error }));
-    await settle();
-    const c = card();
-    (c.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    await settle();
-    expect(gw.request).toHaveBeenCalledWith("operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark" });
-    expect(statusOf(c)).toBe(ANSWER_FAILURE_WORDS[reason]);
-    // Nothing can be sent again from a card on its way out.
-    expect(controls(c).every((control) => control.disabled)).toBe(true);
-    vi.advanceTimersByTime(1_000);
-    expect(titles()).toEqual([QUESTION.question]);
-    vi.advanceTimersByTime(500);
-    await settle();
-    expect(titles()).toEqual([]);
-  });
-
-  // Frank, 23 Nov 2026 21:48: what is hard to undo is typed in the asking chat for him to send, never sent with one tap.
-  it("types an urgent question's answer in the asking chat, from a choice or the box, and sends nothing", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    const c = card();
-    (c.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    write(c.querySelector(".ans-other") as HTMLElement, "Neither: the photo");
-    await settle();
-    expect(gw.open.mock.calls).toEqual([
-      ["chat", WORKER, { draft: "Answer to “Which logo should the launch page use?”: Wordmark" }],
-      ["chat", WORKER, { draft: "Answer to “Which logo should the launch page use?”: Neither: the photo" }],
-    ]);
-    expect(sent(gw)).toEqual([]);
-    expect(statusOf(c)).toBe("Typed in the chat, for you to send.");
-    // Typed is not answered: the card stays until the chat answers it.
-    vi.advanceTimersByTime(1_000);
-    expect(titles()).toEqual([QUESTION.question]);
-  });
-
-  // Frank, 23 Nov 2026 21:51: nothing on the card moves while the person types an answer or points at a question.
-  it("holds Needs you still while the person types an answer: a question asked meanwhile waits behind a pill until focus leaves", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE] }));
-    await settle();
-    const field = card().querySelector(".ans-input") as HTMLInputElement;
-    field.focus();
-    field.value = "Wordmark, but smaller";
-    gw.needs.push(asking("asked-later", 0));
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.needs")).toHaveLength(2);
-    expect(titles()).toEqual([QUESTION.question]);
-    const pill = document.querySelector(".nd-card .held-pill") as HTMLButtonElement;
-    expect([pill.hidden, pill.textContent]).toEqual([false, "1 new"]);
-    expect(card().querySelector(".ans-input")).toBe(field);
-    field.blur();
-    vi.advanceTimersByTime(400);
-    expect(titles()).toEqual([QUESTION.question, "Question asked-later?"]);
-    expect(pill.hidden).toBe(true);
-    // The card being typed in is the same one, with what was typed.
-    expect([card().querySelector(".ans-input"), field.value]).toEqual([field, "Wordmark, but smaller"]);
-  });
-
-  it("draws what Needs you held at once from its pill, and puts focus on the list it opened, never on the page", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE] }));
-    await settle();
-    const field = card().querySelector(".ans-input") as HTMLInputElement;
-    field.focus();
-    gw.needs.push(asking("asked-later", 0));
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(titles()).toEqual([QUESTION.question]);
-    const pill = document.querySelector(".nd-card .held-pill") as HTMLButtonElement;
-    pill.click();
-    expect(titles()).toEqual([QUESTION.question, "Question asked-later?"]);
-    // The pill hides itself, so focus goes to the first thing in the list: the first question's title.
-    expect(pill.hidden).toBe(true);
-    expect(document.activeElement).toBe(card(0).querySelector("h3 > button"));
-  });
-
-  // Ada's dev-skill pass, 25 Nov 2026 (ui-motion): a list that grows above a box moves it, so every held list holds
-  // while the person types anywhere on the page.
-  it("holds Needs you still while the person types in the message box below it", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE] }));
-    await settle();
-    const field = document.querySelector(".msg-card .ans-input") as HTMLInputElement;
-    field.focus();
-    gw.needs.push(asking("asked-later", 0));
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(titles()).toEqual([QUESTION.question]);
-    expect(text(".nd-card .held-pill")).toBe("1 new");
-    field.blur();
-    vi.advanceTimersByTime(400);
-    expect(titles()).toEqual([QUESTION.question, "Question asked-later?"]);
-  });
-
-  it("keeps the box being typed in, and says no all clear, when a read finds no questions meanwhile", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE] }));
-    await settle();
-    const field = card().querySelector(".ans-input") as HTMLInputElement;
-    field.focus();
-    field.value = "Wordmark";
-    gw.needs.splice(0, 1);
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.needs")).toHaveLength(2);
-    const shown = () => [(document.querySelector(".nd-card .nlist") as HTMLElement).hidden, (document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden];
-    expect(shown()).toEqual([false, true]);
-    expect([card().querySelector(".ans-input"), field.value]).toEqual([field, "Wordmark"]);
-    field.blur();
-    vi.advanceTimersByTime(400);
-    expect(shown()).toEqual([true, false]);
-  });
-
-  it("never brings an answered question back from a read it held while the person answered", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE] }));
-    await settle();
-    (card().querySelector(".ans-input") as HTMLInputElement).focus();
-    // A read lands while the answer is typed: it still holds the question, and one asked since.
-    gw.needs.push(asking("asked-later", 0));
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(titles()).toEqual([QUESTION.question]);
-    write(card().querySelector(".ans-other") as HTMLElement, "Wordmark");
-    await settle();
-    vi.advanceTimersByTime(700);
-    expect(titles()).toEqual(["Question asked-later?"]);
-    // Focus leaves and what the list held is drawn, without the question just answered.
-    (document.activeElement as HTMLElement).blur();
-    vi.advanceTimersByTime(400);
-    expect(titles()).toEqual(["Question asked-later?"]);
-  });
-
-  it("makes a question's buttons one tab stop that the arrows, Home and End move along, round from the last to the first", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("pick", 2, { options: ["Red", "Green", "Blue"] })] }));
-    await settle();
-    // The choices, then Explain more: one row, one stop.
-    const options = [...card().querySelectorAll<HTMLButtonElement>(".ans-area .opts button")];
-    const at = () => [document.activeElement?.textContent, options.map((button) => button.tabIndex)];
-    const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-    expect(options.map((button) => button.tabIndex)).toEqual([0, -1, -1, -1]);
-    options[0].focus();
-    press("ArrowRight");
-    expect(at()).toEqual(["Green", [-1, 0, -1, -1]]);
-    press("End");
-    expect(at()).toEqual(["Explain more", [-1, -1, -1, 0]]);
-    press("ArrowRight");
-    expect(at()).toEqual(["Red", [0, -1, -1, -1]]);
-    press("ArrowLeft");
-    expect(at()).toEqual(["Explain more", [-1, -1, -1, 0]]);
-    press("Home");
-    expect(at()).toEqual(["Red", [0, -1, -1, -1]]);
-  });
-
-  it("moves along only the buttons shown: past a fold, its count, and once it is opened, every choice", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("many", 2, { options: ["A", "B", "C", "D", "E"] })] }));
-    await settle();
-    const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-    const first = card().querySelector(".ans-area .opts .opt") as HTMLButtonElement;
-    first.focus();
-    const walk = () => {
-      const seen: Array<string | null | undefined> = [];
-      for (let i = 0; i < 7; i += 1) {
-        press("ArrowRight");
-        seen.push(document.activeElement?.textContent);
-      }
-      return seen;
-    };
-    expect(walk()).toEqual(["B", "C", "2 more", "Explain more", "A", "B", "C"]);
-    const fold = card().querySelector(".q-fold") as HTMLButtonElement;
-    fold.focus();
-    fold.click();
-    expect([document.activeElement, fold.textContent]).toEqual([fold, "Show fewer"]);
-    press("Home");
-    expect(walk()).toEqual(["B", "C", "D", "E", "Show fewer", "Explain more", "A"]);
-  });
-
-  it("keeps focus while an answer goes: on its status line while the controls are off, then the next question, then the heading", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
-    await settle();
-    const first = card(0);
-    const choice = first.querySelector(".ans-area .opts .opt") as HTMLButtonElement;
-    choice.focus();
-    choice.click();
-    const status = first.querySelector("p.how") as HTMLElement;
-    expect([document.activeElement === status, status.getAttribute("tabindex")]).toEqual([true, "-1"]);
-    expect(controls(first).every((control) => control.disabled)).toBe(true);
-    await settle();
-    vi.advanceTimersByTime(700);
-    const next = card(0).querySelector("h3 > button") as HTMLButtonElement;
-    expect(next.textContent).toBe("Question plain?");
-    expect(document.activeElement).toBe(next);
-    const field = card(0).querySelector(".ans-input") as HTMLInputElement;
-    field.focus();
-    write(card(0).querySelector(".ans-other") as HTMLElement, "Friday");
-    expect(document.activeElement).toBe(card(0).querySelector("p.how"));
-    await settle();
-    vi.advanceTimersByTime(700);
-    expect(document.activeElement).toBe(document.getElementById("needs-heading"));
-    // The last one answered, the card is calm at once, never an empty list.
-    expect([document.querySelectorAll(".nd-card .ni").length, (document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden]).toEqual([0, false]);
-    expect(sent(gw).map(([, params]) => params.answer)).toEqual(["Wordmark", "Friday"]);
-  });
-});
-
-// Frank, 26 Nov 2026 14:45 and 14:51: "no formatting, links dont work... clean
-// formatting", the agent's recommendation as a button, "Explain more", and "make sure the buttons are simple and properly
-// organized". The words are read by the reader Arc ships to apps (`withReaders`); without it they show as written.
-describe("a question formatted, with its buttons in order", () => {
-  /** The buttons of a card's row that show, in order. */
-  const row = (c: Element) => [...c.querySelectorAll<HTMLButtonElement>(".ans-area .opts button")].filter((b) => !b.hidden).map((b) => b.textContent);
-  const explainOf = (c: Element) => c.querySelector(".ans-area .q-explain") as HTMLButtonElement;
-  const noteOf = (c: Element) => c.querySelector(".ans-area .q-note")?.textContent ?? "";
-
-  it("draws the context as paragraphs, a list and a link, and the title with its bold and no link", async () => {
-    withReaders();
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
-    await settle();
-    const c = card();
-    const ctx = c.querySelector(".ctx") as HTMLElement;
-    expect([...ctx.children].map((el) => el.tagName)).toEqual(["P", "UL", "P"]);
-    expect(ctx.querySelector("p strong")?.textContent).toBe("Ship");
-    expect([...ctx.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["the form", "the login page"]);
-    expect(ctx.querySelector("li code")?.textContent).toBe("login");
-    const link = ctx.querySelector("a") as HTMLAnchorElement;
-    expect([link.getAttribute("href"), link.getAttribute("rel"), link.textContent]).toEqual(["https://example.com/plan", "noopener noreferrer", "https://example.com/plan"]);
-    // The title is the way into the chat: its bold shows, and nothing in it is a link of its own.
-    const title = c.querySelector("h3 > button.title-link") as HTMLButtonElement;
-    expect([title.querySelector("strong")?.textContent, title.textContent, title.querySelector("a")]).toEqual(["the login form", "Ship the login form today?", null]);
-    // What a screen reader names the row and the box by is the words, not the marks.
-    expect(c.querySelector(".ans-area .opts")?.getAttribute("aria-label")).toBe("Choices for: Ship the login form today?");
-    expect(c.querySelector(".ans-input")?.getAttribute("aria-label")).toBe("Write an answer to: Ship the login form today?");
-  });
-
-  it("opens a link in the context through the page, on its press, and sends nothing", async () => {
-    withReaders();
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
-    await settle();
-    const press = new MouseEvent("click", { bubbles: true, cancelable: true });
-    (card().querySelector(".ctx a") as HTMLAnchorElement).dispatchEvent(press);
-    expect(press.defaultPrevented).toBe(true);
-    expect(gw.open.mock.calls).toEqual([["link", "https://example.com/plan"]]);
-    expect(gw.openChat).not.toHaveBeenCalled();
-    expect(sent(gw)).toEqual([]);
-  });
-
-  it("puts the recommended answer first, as the primary button with a tick, named as recommended", async () => {
-    withReaders();
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
-    await settle();
-    const [first, ...others] = [...card().querySelectorAll<HTMLButtonElement>(".ans-area .opts .opt")];
-    expect([first.textContent, first.getAttribute("aria-label"), first.dataset.recommended, first.classList.contains("btn-primary"), !!first.querySelector("svg")]).toEqual([
-      "Ship",
-      "Recommended: Ship",
-      "true",
-      true,
-      true,
-    ]);
-    // The others in the asker's order, as outline buttons, with the recommended one not again among them.
-    expect(others.map((b) => b.textContent)).toEqual(["Hold", "Ship on Monday", "Ask design", "Split it"]);
-    expect(others.every((b) => b.classList.contains("btn-outline") && !b.dataset.recommended && !b.querySelector("svg"))).toBe(true);
-  });
-
-  it("answers the recommended answer with one press, as any choice", async () => {
-    withReaders();
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
-    await settle();
-    (card().querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    await settle();
-    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "fmt", answer: "Ship" }]]);
-  });
-
-  it("shows three of five choices and a counted 2 more, opens the rest in place, and Show fewer folds them again", async () => {
-    withReaders();
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
-    await settle();
-    const c = card();
-    const fold = c.querySelector(".q-fold") as HTMLButtonElement;
-    expect(row(c)).toEqual(["Ship", "Hold", "Ship on Monday", "2 more", "Explain more"]);
-    expect(fold.getAttribute("aria-expanded")).toBe("false");
-    fold.focus();
-    fold.click();
-    expect(row(c)).toEqual(["Ship", "Hold", "Ship on Monday", "Ask design", "Split it", "Show fewer", "Explain more"]);
-    expect(fold.getAttribute("aria-expanded")).toBe("true");
-    // The press keeps focus on the button the person pressed.
-    expect(document.activeElement).toBe(fold);
-    fold.click();
-    expect(row(c)).toEqual(["Ship", "Hold", "Ship on Monday", "2 more", "Explain more"]);
-  });
-
-  it("shows four choices whole, with no count", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("four", 2, { options: ["A", "B", "C", "D"] })] }));
-    await settle();
-    expect([row(card()), card().querySelector(".q-fold")]).toEqual([["A", "B", "C", "D", "Explain more"], null]);
-  });
-
-  it("cuts a long choice's label with an ellipsis, keeps the whole text on hover and for screen readers, and answers with all of it", async () => {
-    const long = "Ship it on Friday after the standup and the review";
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("long-choice", 2, { options: [long, "Hold"] })] }));
-    await settle();
-    const button = card().querySelector(".ans-area .opts .opt") as HTMLButtonElement;
-    expect([button.textContent, button.getAttribute("title"), button.getAttribute("aria-label")]).toEqual([questionChoices([long])[0].label, long, long]);
-    expect(button.textContent).toMatch(/…$/);
-    expect(Array.from(button.textContent ?? "")).toHaveLength(32);
-    button.click();
-    await settle();
-    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "long-choice", answer: long }]]);
-  });
-
-  it("asks the chat to explain with Explain more, answers nothing, keeps the card, and then says Asked to explain", async () => {
-    withReaders();
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
-    await settle();
-    const c = card();
-    const explain = explainOf(c);
-    expect([explain.textContent, explain.hidden, explain.classList.contains("btn-ghost")]).toEqual(["Explain more", false, true]);
-    explain.focus();
-    explain.click();
-    // A second press while it asks asks nothing more.
-    explain.click();
-    await settle();
-    expect(sent(gw)).toEqual([["operator.explainRequest", { requestId: "fmt" }]]);
-    expect([explain.hidden, noteOf(c), c.querySelector(".q-note")?.getAttribute("role")]).toEqual([true, "Asked to explain", "status"]);
-    // Focus waits on the line that says so, never lost with the button that went.
-    expect(document.activeElement).toBe(c.querySelector(".q-note"));
-    vi.advanceTimersByTime(2_000);
-    await settle();
-    expect(titles()).toEqual(["Ship the login form today?"]);
-    expect([statusOf(c), (c.querySelector(".ans-input") as HTMLInputElement).disabled]).toEqual(["", false]);
-  });
-
-  it("says Asked to explain from the start when the question says Explain more was pressed, with no button to press again", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [{ ...FORMATTED, explainRequestedAt: NOW - MIN }] }));
-    await settle();
-    expect([explainOf(card()).hidden, noteOf(card())]).toEqual([true, "Asked to explain"]);
-    expect(row(card())).toEqual(["Ship", "Hold", "Ship on Monday", "2 more"]);
-  });
-
-  it("follows a later read: pressed elsewhere it says so, and once the asker changes the question the button is back", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
-    await settle();
-    const reread = async () => {
-      gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-      vi.advanceTimersByTime(1_000);
-      await settle();
-    };
-    gw.needs[0] = { ...FORMATTED, explainRequestedAt: NOW };
-    await reread();
-    expect([explainOf(card()).hidden, noteOf(card())]).toEqual([true, "Asked to explain"]);
-    gw.needs[0] = { ...FORMATTED };
-    await reread();
-    expect([explainOf(card()).hidden, noteOf(card())]).toEqual([false, ""]);
-  });
-
-  it.each<[string, keyof typeof EXPLAIN_FAILURE_WORDS]>([
-    ["not_found", "not-waiting"],
-    ["no_chat", "no-chat"],
-    ["something_new", "unavailable"],
-  ])("says the UI's words when Explain more is refused (%s), and keeps the button to try again", async (error, reason) => {
-    withReaders();
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED], explainError: error }));
-    await settle();
-    const explain = explainOf(card());
-    explain.click();
-    await settle();
-    expect([explain.hidden, explain.disabled, explain.hasAttribute("aria-disabled"), noteOf(card())]).toEqual([false, false, false, EXPLAIN_FAILURE_WORDS[reason]]);
-    expect(sent(gw).map(([method]) => method)).toEqual(["operator.explainRequest"]);
-    expect(titles()).toEqual(["Ship the login form today?"]);
-  });
-
-  it("shows the words as written, and the buttons in the same order, when the reader Arc ships to apps did not load", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
-    await settle();
-    const c = card();
-    expect([c.querySelector(".ctx")?.textContent, c.querySelector(".ctx")?.children.length]).toEqual([FORMATTED.context, 0]);
-    expect([c.querySelector("h3")?.textContent, c.querySelector("h3 strong")]).toEqual([FORMATTED.question, null]);
-    expect(row(c)).toEqual(["Ship", "Hold", "Ship on Monday", "2 more", "Explain more"]);
-    expect((c.querySelector(".ans-area .opts .opt") as HTMLButtonElement).getAttribute("aria-label")).toBe("Recommended: Ship");
-  });
-});
-
-// Frank, 25 Nov 2026 14:00: "send doesnt seem to work". An app's frame is sandboxed without allow-forms and its CSP
-// closes form-action (page, side panel and window alike), so a browser blocks every form submit before any handler runs.
 describe("sending, in a frame that allows no forms", () => {
   /** Presses a key in a field, as the person does. */
   const key = (field: HTMLElement, init: KeyboardEventInit) => field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
@@ -1117,17 +563,6 @@ describe("sending, in a frame that allows no forms", () => {
     expect(document.querySelectorAll("button[type='submit']")).toHaveLength(0);
     const scripts = [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]).filter((name) => !name.startsWith("__"));
     for (const name of scripts) expect([name, /h\(\s*["']form["']|createElement\(\s*["']form["']|requestSubmit\(|\.submit\(\)/.test(arcLiveFile(name))]).toEqual([name, false]);
-  });
-
-  it("sends an answer on Enter in its box and on its Send, both with no form", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("plain", 2)] }));
-    await settle();
-    const field = card().querySelector(".ans-input") as HTMLInputElement;
-    expect((card().querySelector(".ans-other button") as HTMLButtonElement).type).toBe("button");
-    field.value = "Friday";
-    key(field, { key: "Enter" });
-    await settle();
-    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "plain", answer: "Friday" }]]);
   });
 
   it("sends a message on Enter, and not while a word is still being composed or with a modifier held", async () => {
@@ -1377,10 +812,9 @@ describe("an agent's face", () => {
     expect(faces.getAttribute("title")).toBe("Brand lead, ops chat");
   });
 
-  it("puts the asker's face on its question, and each running chat's on its row", async () => {
+  it("puts each running chat's face on its row", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
-    expect(card().querySelector(".who .av img")?.getAttribute("src")).toBe("/__avatars__/main");
     expect([...document.querySelectorAll(".rr")].map((row) => row.querySelector(".av img")?.getAttribute("src"))).toEqual(["/__avatars__/main", "/__avatars__/main"]);
   });
 

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appQuestionChoices, appQuestionText } from "@/apps-ui/question-readers";
 import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
@@ -179,18 +178,9 @@ async function asked(gw: ReturnType<typeof fakeGateway>) {
 
 const panel = () => document.getElementById("panel-decisions") as HTMLElement;
 const waiting = () => panel().querySelector(".rc-wait") as HTMLElement;
-const question = (i = 0) => waiting().querySelectorAll(".ni")[i] as HTMLElement;
-const questionTitles = () => [...waiting().querySelectorAll(".ni h3")].map((h3) => h3.textContent);
-const statusOf = (el: Element) => el.querySelector(".how")?.textContent ?? "";
-const controls = (el: Element) => [...el.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".ans-area button, .ans-area input")];
 /** What the page sent that is not one of its reads. */
 const READS = ["arc.tree", "arc.waiting", "arc.needs", "journal.query", "arc.records.list"];
 const sent = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method]) => !READS.includes(method));
-/** Writes in a question's box and presses its Send, as the person does. */
-function write(el: Element, text: string) {
-  (el.querySelector(".ans-input") as HTMLInputElement).value = text;
-  (el.querySelector(".ans-area .ans-other button") as HTMLButtonElement).click();
-}
 /** An element's words without the initials of the faces in it (the name is written beside each). */
 const words = (el: Element | null | undefined) => {
   if (!el) return "";
@@ -203,9 +193,6 @@ const rowOf = (title: string) => [...panel().querySelectorAll<HTMLElement>(".rc"
 const lineOf = (row: HTMLElement) => words(row.querySelector(".rc-meta"));
 const fieldsOf = (row: HTMLElement) => [...row.querySelectorAll(".rc-fields dt")].map((dt) => [dt.textContent, words(dt.nextElementSibling)]);
 const note = () => panel().querySelector(".rc-note") as HTMLElement;
-const answerWords = () => (window as unknown as { ArcLiveNeeds: { ANSWER_WORDS: Record<string, string> } }).ArcLiveNeeds.ANSWER_WORDS;
-/** The shape of an element's tree: each element's tag and classes, children in order, text left out. */
-const shape = (el: Element): string => `${el.tagName}.${[...el.classList].sort().join(".")}(${[...el.children].map(shape).join(",")})`;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -220,135 +207,46 @@ afterEach(() => {
 });
 
 describe("what waits on the operator, on Decisions", () => {
-  it("draws each question as Needs you does, with the very same answer component, its title the way into the chat that asked", async () => {
-    const gw = start(fakeGateway({ needs: [ROUTINE] }));
-    await settle();
-    await openTab("decisions");
-    const q = question();
-    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("1");
-    expect(q.querySelector(".ctx")?.textContent).toBe(ROUTINE.context);
-    expect(words(q.querySelector(".meta"))).toBe("designer· Brand· 4 min ago");
-    expect(q.querySelector(".meta .av img")?.getAttribute("src")).toBe("/__avatars__/designer");
-    expect([...q.querySelectorAll(".ans-area .opts .opt")].map((b) => b.textContent)).toEqual(["Wordmark", "Monogram"]);
-    expect([(q.querySelector(".ans-input") as HTMLInputElement).placeholder, q.querySelector(".ans-area .ans-other button")?.textContent]).toEqual(["Write an answer", "Send"]);
-    // One component, never a copy: the answer drawn here is Now's own, part for part.
-    const now = document.querySelector(".nd-card .ni .ans-area") as HTMLElement;
-    expect(shape(q.querySelector(".ans-area") as HTMLElement)).toBe(shape(now));
-    // Its own id, beside Now's copy of the same question.
-    expect(q.querySelector("h3")?.id).toBe("dc-need-req-logo");
-    expect(document.querySelectorAll("#need-req-logo")).toHaveLength(1);
-    const title = q.querySelector("h3 > button.title-link") as HTMLButtonElement;
-    expect(title.textContent).toBe(ROUTINE.question);
-    title.click();
-    expect(gw.openChat.mock.calls).toEqual([[WORKER]]);
-    expect(sent(gw)).toEqual([]);
-  });
-
-  // Frank, 26 Nov 2026: "no formatting, links dont work", the recommendation as a button, and "Explain more".
-  it("draws a question's formatting, its recommended answer first and Explain more as Now does, and opens its links", async () => {
-    (window as unknown as { PlayerOneUI: unknown }).PlayerOneUI = { questionText: appQuestionText, questionChoices: appQuestionChoices };
-    const formatted = { ...ROUTINE, question: "Use **the wordmark**?", context: "I recommend it:\n- it reads small\n- https://example.com/logos", recommendation: "Wordmark", options: ["Monogram", "Wordmark"] };
-    const gw = start(fakeGateway({ needs: [formatted] }));
-    await settle();
-    await openTab("decisions");
-    const q = question();
-    expect(q.querySelector("h3 strong")?.textContent).toBe("the wordmark");
-    expect([...q.querySelectorAll(".ctx li")].map((li) => li.textContent)).toEqual(["it reads small", "https://example.com/logos"]);
-    (q.querySelector(".ctx a") as HTMLAnchorElement).click();
-    expect(gw.open.mock.calls).toEqual([["link", "https://example.com/logos"]]);
-    expect([...q.querySelectorAll(".ans-area .opts button")].map((b) => b.textContent)).toEqual(["Wordmark", "Monogram", "Explain more"]);
-    expect(q.querySelector(".ans-area .opts .opt")?.getAttribute("aria-label")).toBe("Recommended: Wordmark");
-    (q.querySelector(".q-explain") as HTMLButtonElement).click();
-    await settle();
-    expect(sent(gw)).toEqual([["operator.explainRequest", { requestId: "req-logo" }]]);
-    expect(q.querySelector(".q-note")?.textContent).toBe("Asked to explain");
-    expect(questionTitles()).toEqual(["Use the wordmark?"]);
-  });
-
-  it("answers a choice with one press through operator.respondToRequest, and the answered question leaves smoothly", async () => {
+  // Mai, 17 Dec 2026 14:54: answering his questions anywhere but the Inbox is the old inbox. Decisions is the record of
+  // what was decided: what waits is a count and Open Inbox, and nothing on the page answers it.
+  it("says how many questions wait and opens the Inbox on a press, with nothing on the page to answer them by", async () => {
     const gw = start(fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
     await settle();
     await openTab("decisions");
-    const q = question();
-    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    expect(statusOf(q)).toBe("Sending…");
-    // The choices, Explain more, the box and its Send.
-    expect(controls(q).map((control) => control.disabled)).toEqual([true, true, true, true, true]);
-    await settle();
-    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark" }]]);
-    expect(statusOf(q)).toBe("Answered: Wordmark");
-    // Its line is read first; then it leaves with the list's exit, before the next read confirms it.
-    vi.advanceTimersByTime(699);
-    expect(questionTitles()).toEqual([ROUTINE.question, "Question plain?"]);
-    vi.advanceTimersByTime(1);
-    expect(questionTitles()).toEqual(["Question plain?"]);
-    expect([waiting().querySelector(".rc-wh .count")?.textContent, waiting().dataset.n]).toEqual(["1", "1"]);
+    const wait = waiting();
+    expect([wait.querySelector(".rc-wh .count")?.textContent, wait.querySelector(".nwait")?.textContent, wait.dataset.n]).toEqual(["2", "2 questions wait on you in the Inbox.", "2"]);
+    expect(wait.textContent).not.toContain(ROUTINE.question);
+    expect(panel().querySelectorAll("input, textarea, .ans-area, .ni, .opt")).toHaveLength(0);
+    expect(gw.open).not.toHaveBeenCalled();
+    (wait.querySelector('[data-testid="arc-decisions-open-inbox"]') as HTMLButtonElement).click();
+    expect(gw.open.mock.calls).toEqual([["inbox", ""]]);
+    expect(sent(gw)).toEqual([]);
   });
 
-  it("sends the person's own words from the box, exactly as written, and asks for words when there are none", async () => {
+  it("counts on as questions are asked and settled, with a + when the read was cut short", async () => {
     const gw = start(fakeGateway({ needs: [ROUTINE] }));
     await settle();
     await openTab("decisions");
-    const q = question();
-    write(q, "   ");
-    expect(statusOf(q)).toBe(answerWords().empty);
-    expect(sent(gw)).toEqual([]);
-    write(q, "Wordmark, but smaller");
-    await settle();
-    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark, but smaller" }]]);
-    expect(statusOf(q)).toBe("Answered: Wordmark, but smaller");
-  });
-
-  it("types an urgent question's answer in the asking chat, from a choice or the box, and sends nothing", async () => {
-    const gw = start();
+    expect(waiting().querySelector(".nwait")?.textContent).toBe("1 question waits on you in the Inbox.");
+    gw.needs.push(asking("asked-later", 0));
+    await asked(gw);
+    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("2");
+    gw.needs.splice(0, 2);
+    await asked(gw);
+    expect([(waiting().querySelector(".nlink") as HTMLElement).hidden, (waiting().querySelector(".rc-calm") as HTMLElement).hidden]).toEqual([true, false]);
+    document.body.innerHTML = "";
+    start(fakeGateway({ needsRead: { ok: true, payload: { ok: true, rootKey: LEAD, truncated: true, items: [ROUTINE, asking("b", 1)] } } }));
     await settle();
     await openTab("decisions");
-    const q = question();
-    expect(statusOf(q)).toBe("Urgent: an answer opens the chat with it typed, for you to send.");
-    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    expect(gw.open).toHaveBeenLastCalledWith("chat", WORKER, { draft: `Answer to “${QUESTION.question}”: Wordmark` });
-    write(q, "Neither yet");
-    expect(gw.open).toHaveBeenLastCalledWith("chat", WORKER, { draft: `Answer to “${QUESTION.question}”: Neither yet` });
-    expect(statusOf(q)).toBe("Typed in the chat, for you to send.");
-    expect(sent(gw)).toEqual([]);
-    // Typed is not answered: it stays until the chat answers it.
-    vi.advanceTimersByTime(1_000);
-    expect(questionTitles()).toEqual([QUESTION.question]);
+    expect([waiting().querySelector(".rc-wh .count")?.textContent, waiting().querySelector(".nwait")?.textContent]).toEqual(["2+", "2+ questions wait on you in the Inbox."]);
   });
 
-  // Frank, 25 Nov 2026 15:14: a question that waits no longer leaves once its line is read.
-  it.each([
-    ["already_answered", "already-answered"],
-    ["not_found", "not-waiting"],
-    ["already_timed_out", "not-waiting"],
-  ])("says what the answer component says when the runtime refuses an answer with %s, and the question leaves", async (error, reason) => {
-    start(fakeGateway({ needs: [ROUTINE], answerError: error }));
+  it("puts no number on the Decisions tab: it is the record, and what waits is counted in the Inbox", async () => {
+    start(fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
     await settle();
-    await openTab("decisions");
-    const q = question();
-    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    await settle();
-    expect(statusOf(q)).toBe(answerWords()[reason]);
-    expect(controls(q).every((control) => control.disabled)).toBe(true);
-    vi.advanceTimersByTime(1_500);
-    await settle();
-    expect(questionTitles()).toEqual([]);
-  });
-
-  it.each([
-    ["not_a_question", "not-a-question"],
-    ["something_new", "unavailable"],
-  ])("says what the answer component says when the runtime refuses an answer with %s, and keeps the question", async (error, reason) => {
-    start(fakeGateway({ needs: [ROUTINE], answerError: error }));
-    await settle();
-    await openTab("decisions");
-    const q = question();
-    (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    await settle();
-    expect(statusOf(q)).toBe(answerWords()[reason]);
-    expect(controls(q).every((control) => !control.disabled)).toBe(true);
-    vi.advanceTimersByTime(1_000);
-    expect(questionTitles()).toEqual([ROUTINE.question]);
+    const count = document.querySelector("#tab-decisions .count");
+    expect(count === null || (count as HTMLElement).hidden).toBe(true);
+    expect(document.getElementById("tab-decisions")?.getAttribute("aria-label")).toBeNull();
   });
 
   it("goes calm when nothing waits, and never calls it calm when the questions could not be read", async () => {
@@ -361,7 +259,8 @@ describe("what waits on the operator, on Decisions", () => {
     start(fakeGateway({ needsRead: { ok: false, error: { code: "UNAVAILABLE", message: "The operator inbox is down." } } }));
     await settle();
     await openTab("decisions");
-    expect((waiting().querySelector(".rc-calm") as HTMLElement).textContent).toBe("Questions for you could not be read. This is not an all clear: look in the bell.");
+    expect((waiting().querySelector(".rc-calm") as HTMLElement).textContent).toBe("Questions for you could not be read. This is not an all clear: look in the Inbox.");
+    expect((waiting().querySelector(".nlink") as HTMLElement).hidden).toBe(true);
   });
 });
 
@@ -542,7 +441,8 @@ describe("the filed decisions", () => {
     (rowOf("The monogram is the logo").querySelector(".rc-title > button.title-link") as HTMLButtonElement).click();
     expect(gw.openChat.mock.calls).toEqual([[LEAD], [WORKER]]);
     expect(rowOf("Ship on Fridays").querySelector(".rc-title button")).toBeNull();
-    expect([...panel().querySelectorAll("button")].map((b) => b.textContent ?? "").filter((text) => /\bopen\b/i.test(text))).toEqual([]);
+    // "Open Inbox" is the way to what waits (Mai, 17 Dec 2026), not a way into a decision: titles stay the way in.
+    expect([...panel().querySelectorAll("button:not([data-testid='arc-decisions-open-inbox'])")].map((b) => b.textContent ?? "").filter((text) => /\bopen\b/i.test(text))).toEqual([]);
   });
 
   it("opens a decision in place to why, who decided, when, and what it replaces by title, and follows that to its row", async () => {
@@ -592,7 +492,8 @@ describe("the filed decisions", () => {
     expect(panel().querySelectorAll(".rc")).toHaveLength(0);
     // With no filed decisions to show, the journal's last 7 days are searched, and say so when they hold none.
     expect((panel().querySelector(".rc-empty") as HTMLElement).textContent).toBe("No decision in the journal's last 7 days.");
-    expect(questionTitles()).toEqual([QUESTION.question]);
+    // What waits stays on top, as a count.
+    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("1");
   });
 });
 
@@ -633,7 +534,8 @@ describe("the journal's decisions", () => {
     const times = [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc time')] as HTMLElement[];
     expect(times.map((t) => t.textContent)).toEqual(["7 min ago", "6 min ago"]);
     expect(times.every((t) => /2026/.test(t.title))).toBe(true);
-    expect(questionTitles()).toEqual([QUESTION.question]);
+    // What waits stays on top, as a count.
+    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("1");
   });
 
   // Arc lead, 25 Nov 2026 15:01: today's decisions say "ruling" or quote Frank, and none began "Decided".
@@ -700,31 +602,24 @@ describe("the whole Decisions page", () => {
     expect([frank.querySelector("img"), frank.textContent]).toEqual([null, "FR"]);
   });
 
-  // Frank, 23 Nov 2026: the screen never moves under someone typing or tapping.
-  it("holds both lists still while the person types an answer: a new question and a new decision wait behind pills", async () => {
+  // Frank, 23 Nov 2026: the screen never moves under someone typing or tapping. The count of what waits is a number,
+  // not a list, so it moves on at once; the settled decisions wait behind their pill while focus is on one of them.
+  it("holds the decisions still while focus is on one, and counts a new question at once", async () => {
     const gw = start(fakeGateway({ needs: [ROUTINE] }));
     await settle();
     await openTab("decisions");
-    const field = question().querySelector(".ans-input") as HTMLInputElement;
-    field.focus();
-    field.value = "Wordmark, but smaller";
+    const title = panel().querySelector<HTMLButtonElement>(".rc-lists .rc button") as HTMLButtonElement;
+    title.focus();
     gw.needs.push(asking("asked-later", 0));
     gw.decisions.push(record("D-5555eeee", "Launch on a Tuesday", "decided", "Frank", BRAND, "2026-11-25"));
     // The filed decisions are read again on a read of the arc once a minute has passed.
     vi.advanceTimersByTime(60_000);
     await asked(gw);
-    expect(questionTitles()).toEqual([ROUTINE.question]);
+    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("2");
     expect(titlesIn("settled")).not.toContain("Launch on a Tuesday");
-    const pills = [...panel().querySelectorAll<HTMLButtonElement>(".held-pill")].map((pill) => [pill.hidden, pill.textContent]);
-    expect(pills).toEqual([
-      [false, "1 new"],
-      [false, "1 new"],
-    ]);
-    // The box being typed in is the same one, with what was typed.
-    expect([question().querySelector(".ans-input"), field.value]).toEqual([field, "Wordmark, but smaller"]);
-    field.blur();
+    expect([...panel().querySelectorAll<HTMLButtonElement>(".held-pill")].filter((pill) => !pill.hidden).map((pill) => pill.textContent)).toEqual(["1 new"]);
+    title.blur();
     vi.advanceTimersByTime(400);
-    expect(questionTitles()).toEqual([ROUTINE.question, "Question asked-later?"]);
     expect(titlesIn("settled")[0]).toBe("Launch on a Tuesday");
   });
 });
