@@ -619,3 +619,44 @@ describe("tools that take an action: the step names the action", () => {
     expect(toolEntryLabel("cron", { action: "toString" })).toBe("Scheduling");
   });
 });
+
+describe("an Inbox entry's reply waiting its turn (waitingLabel)", () => {
+  // The shapes a chat's running reply takes, each with the entries main gives it (the tests above pin each one).
+  const chatShapes: Array<{ name: string; parts: Parameters<typeof buildProgressEntries>[0]; options: { isRunning: boolean; interrupted?: boolean; answerComplete?: boolean } }> = [
+    { name: "empty, running", parts: [], options: { isRunning: true } },
+    { name: "a tool running", parts: [{ type: "tool-call", toolCallId: "c1", toolName: "web_search", args: { query: "flights" } }], options: { isRunning: true } },
+    { name: "a tool done, run going on", parts: [{ type: "tool-call", toolCallId: "c2", toolName: "read", args: { path: "a.md" }, result: "" }], options: { isRunning: true } },
+    { name: "prose streaming", parts: [{ type: "text", text: "Here is the plan" }], options: { isRunning: true } },
+    { name: "prose durable, run going on", parts: [{ type: "text", text: "Here is the plan." }], options: { isRunning: true, answerComplete: true } },
+    { name: "interrupted", parts: [], options: { isRunning: true, interrupted: true } },
+    { name: "done", parts: [{ type: "text", text: "Done." }], options: { isRunning: false } },
+  ];
+
+  it("leaves a chat's line exactly as it was: no label and a null label give the same entries", () => {
+    for (const shape of chatShapes) {
+      const before = buildProgressEntries(shape.parts, shape.options);
+      expect(buildProgressEntries(shape.parts, { ...shape.options, waitingLabel: null }), shape.name).toEqual(before);
+    }
+    expect(buildProgressEntries([], { isRunning: true })).toEqual([
+      { id: "tail:thinking", kind: "thinking", label: "Thinking", status: "running", transient: true },
+    ]);
+  });
+
+  it("says the waiting words while the reply has nothing else to show, and nothing in the log", () => {
+    const entries = buildProgressEntries([], { isRunning: true, waitingLabel: "Waiting its turn" });
+    expect(entries).toEqual([
+      { id: "tail:waiting", kind: "thinking", label: "Waiting its turn", status: "running", transient: true },
+    ]);
+    expect(progressLogEntries(entries)).toEqual([]);
+    expect(isAnswerStreaming(entries)).toBe(false);
+  });
+
+  it("never covers a step, the answer streaming, a gateway interruption or a finished reply", () => {
+    const label = { waitingLabel: "Waiting its turn" };
+    expect(buildProgressEntries(chatShapes[1].parts, { isRunning: true, ...label }).map((e) => e.label)).toEqual(["Searching the web · flights"]);
+    expect(buildProgressEntries(chatShapes[2].parts, { isRunning: true, ...label }).map((e) => e.label)).toEqual(["Reading file · a.md", "Thinking"]);
+    expect(isAnswerStreaming(buildProgressEntries(chatShapes[3].parts, { isRunning: true, ...label }))).toBe(true);
+    expect(buildProgressEntries([], { isRunning: true, interrupted: true, ...label }).map((e) => e.id)).toEqual(["tail:interrupted"]);
+    expect(buildProgressEntries(chatShapes[6].parts, { isRunning: false, ...label })).toEqual(buildProgressEntries(chatShapes[6].parts, { isRunning: false }));
+  });
+});

@@ -340,9 +340,14 @@ export function buildProgressEntries(
      * rather than closing the line as if the answer were still being written.
      */
     answerComplete?: boolean;
+    /**
+     * The words for the tail while the reply has not started and has nothing else to show: an Inbox entry's reply
+     * waiting behind the agent's other work. Absent in a chat, whose tail is unchanged.
+     */
+    waitingLabel?: string | null;
   },
 ): ProgressEntry[] {
-  const { isRunning, interrupted = false, answerComplete = false } = options;
+  const { isRunning, interrupted = false, answerComplete = false, waitingLabel = null } = options;
   const entries: ProgressEntry[] = [];
   let noteIndex = 0;
   let thinkingIndex = 0;
@@ -470,6 +475,10 @@ export function buildProgressEntries(
       // (operator ruling, 2026-09-05: no guessing in the UI).
       const writing = lastKind === "text" && lastProse.trim().length > 0;
       const inProgress = writing && answerComplete;
+      if (waitingLabel && !writing && entries.length === 0) {
+        entries.push({ id: PROGRESS_WAITING_ID, kind: "thinking", label: waitingLabel, status: "running", transient: true });
+        return entries;
+      }
       entries.push({
         id: inProgress ? PROGRESS_IN_PROGRESS_ID : writing ? PROGRESS_WRITING_ID : PROGRESS_THINKING_ID,
         kind: "thinking",
@@ -501,6 +510,8 @@ function numberRepeats(entries: ProgressEntry[]): void {
 export const PROGRESS_WRITING_ID = "tail:writing";
 /** The transient tail shown while the run has nothing more specific to say. */
 export const PROGRESS_THINKING_ID = "tail:thinking";
+/** The transient tail shown while the reply waits for the agent to take it (`waitingLabel`). */
+export const PROGRESS_WAITING_ID = "tail:waiting";
 /**
  * The transient tail shown while the run goes on past a finished answer with
  * nothing the parts can show (operator ruling, 2026-09-05).

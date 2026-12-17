@@ -32,6 +32,9 @@ import type { ChatSpeakerContactsContext } from "@/components/chat/chat-speakers
 import type { TelephonyCallsContextValue } from "@/components/assistant-ui/thread/contexts";
 import { indexTelephonyCalls } from "@/lib/telephony-calls";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
+import type { ReplyWork } from "@/lib/inbox/reply-work";
+import { WAITING_ITS_TURN } from "@/lib/queue-wait-words";
+import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/reply-waiting-label";
 import {
   ChatRuntimeContextStack,
   useComposerAttachmentUpload,
@@ -61,6 +64,11 @@ export type InboxEntryRuntimeSource = {
   messages: RawChatMessage[];
   /** True until the entry's thread has been read once. */
   loading: boolean;
+  /**
+   * The agent is working on a reply sent here (lib/inbox/reply-work): the thread runs, as a chat does, with the chat's
+   * working sign; "waiting" says the reply waits behind the agent's other work. Null or absent: nothing is running.
+   */
+  working?: ReplyWork | null;
   /** Told after each reply the server accepted, so the entry reads its thread again. */
   onReplied?: (result: InboxReplyResult) => void;
 };
@@ -183,9 +191,13 @@ export function InboxEntryRuntime({
     }
   }, []);
 
+  // The agent works on a reply: the thread runs, so it draws the chat's working sign (the ribbons, and the progress
+  // line on the reply to come). There is still no `onCancel`: Stop stays hidden, as a reply is an answer to wait for.
+  const working = entry?.working ?? null;
+  const isRunning = working !== null;
   const runtime: ReturnType<typeof useExternalStoreRuntime> = useExternalStoreRuntime({
     messages: threadMessages as unknown as AuiThreadMessageLike[],
-    isRunning: false,
+    isRunning,
     convertMessage: identityConvertMessage as unknown as (msg: AuiThreadMessageLike) => AuiThreadMessageLike,
     adapters: RUNTIME_ADAPTERS,
     onNew: async (message) => {
@@ -320,7 +332,7 @@ export function InboxEntryRuntime({
       remoteAgent={false}
       remoteReplyWaitingFor={null}
       replyStuck={false}
-      isRunning={false}
+      isRunning={isRunning}
       hostedChatView={null}
       speakerContacts={NO_SPEAKERS}
       readOnly={false}
@@ -328,7 +340,9 @@ export function InboxEntryRuntime({
       audioPlaybackEvents={audioPlaybackEvents}
       telephonyCallsCtx={telephonyCallsCtx}
     >
-      {children}
+      <ReplyWaitingLabelContext.Provider value={working === "waiting" ? WAITING_ITS_TURN : null}>
+        {children}
+      </ReplyWaitingLabelContext.Provider>
     </ChatRuntimeContextStack>
   );
 }
