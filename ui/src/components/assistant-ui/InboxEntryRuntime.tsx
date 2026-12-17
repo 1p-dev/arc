@@ -70,7 +70,7 @@ export type InboxEntryRuntimeSource = {
  * (the thread names the operator's message by it), `undefined` while the send is in flight, and `null` when the
  * server gave none.
  */
-type PendingReply = { key: string; sentId: string | null | undefined; row: RawChatMessage };
+type PendingReply = { key: string; sentId: string | null | undefined; row: RawChatMessage; wordless: boolean };
 
 /** The row id an operator's reply has in the entry's thread (lib/inbox/inbox-entry-thread `entryThreadRows`). */
 function threadMessageId(sentId: string): string {
@@ -124,8 +124,16 @@ export function InboxEntryRuntime({
   const [seenMessages, setSeenMessages] = useState(entry?.messages);
   let pendingNow = pending;
   if (seenMessages !== entry?.messages) {
-    // A new read: drop what it now carries, and any reply the server gave no id for (only a read can show it).
-    const kept = pending.filter((p) => p.sentId === undefined || (p.sentId !== null && !threadIds.has(threadMessageId(p.sentId))));
+    // A new read: drop what it now carries, and any reply the server gave no id for (only a read can show it). A reply
+    // with no words (a voice note, files alone) never comes back as a row of its own, so it goes once the thread has
+    // anything newer than it: its turn has been answered.
+    const newest = Math.max(0, ...(entry?.messages ?? []).map((m) => (m.createdAt instanceof Date ? m.createdAt.getTime() : 0)));
+    const kept = pending.filter((p) => {
+      if (p.sentId === undefined) return true;
+      if (p.sentId === null || threadIds.has(threadMessageId(p.sentId))) return false;
+      const sentMs = p.row.createdAt instanceof Date ? p.row.createdAt.getTime() : 0;
+      return !(p.wordless && newest > sentMs);
+    });
     setSeenMessages(entry?.messages);
     if (kept.length !== pending.length) {
       pendingNow = kept;
@@ -151,7 +159,7 @@ export function InboxEntryRuntime({
         createdAt: new Date(),
         messageId: `inbox-reply-pending:${idempotencyKey}`,
       };
-      setPending((current) => [...current, { key: idempotencyKey, sentId: undefined, row }]);
+      setPending((current) => [...current, { key: idempotencyKey, sentId: undefined, row, wordless: !message.trim() }]);
       const res = await inboxApi.reply({ requestId: id, message, attachments, idempotencyKey });
       if (!res.ok || !res.payload) {
         setPending((current) => current.filter((p) => p.key !== idempotencyKey));
