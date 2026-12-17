@@ -425,6 +425,22 @@ describe("an Inbox entry's composer after a send", () => {
   });
 });
 
+describe("the entry hears its draft", () => {
+  it("is told the composer's words as they change, and the clear after a send", async () => {
+    const onDraft = vi.fn();
+    const { front } = mountEntryOverChat(entry({ onDraft }));
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      (front.current as Handles).aui.composer().setText("Hold on, one more thing");
+    });
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith("Hold on, one more thing"));
+    await act(async () => {
+      await (front.current as Handles).aui.composer().send();
+    });
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(""));
+  });
+});
+
 describe("an Inbox entry while the agent works on a reply", () => {
   function mountWorking(working: InboxEntryRuntimeSource["working"], messages: RawChatMessage[] = []) {
     const front = { current: null as Handles | null };

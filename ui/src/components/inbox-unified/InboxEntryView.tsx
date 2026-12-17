@@ -9,7 +9,7 @@
  * composer, dictation, attachments, voice notes and card presses to `operator.replyToRequest` and nowhere else. An
  * entry the operator can't reply to gets no sender, so nothing it shows can send.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
 import Thread from "@/components/assistant-ui/thread";
@@ -19,7 +19,7 @@ import { useGateway } from "@/gateway/hooks";
 import { useInboxApi } from "@/gateway/inboxApi";
 import { explainRequest } from "@/lib/operator-explain";
 import { senderOf, type InboxRequest } from "@/lib/inbox/inbox-model";
-import { entryCardOf, entryOfferOf, entryRowOf, entryThreadRows, entryTimeLabel } from "@/lib/inbox/inbox-entry-thread";
+import { entryCardOf, entryOfferOf, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "@/lib/inbox/inbox-entry-thread";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { useAgentList } from "@/monitors/hooks";
 import { useInboxEntry } from "@/lib/inbox/useInboxEntry";
@@ -44,7 +44,7 @@ function isoMs(value: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, onChanged, onTitle }: InboxEntryViewProps) {
+export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, onChanged, onTitle, onSettled }: InboxEntryViewProps) {
   const gateway = useGateway();
   const api = useInboxApi();
   const entry = useInboxEntry({ entryId, allProjects });
@@ -54,6 +54,27 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const { waiting, history } = entryRowOf(thread, row);
   const [busy, setBusy] = useState(false);
   const [barError, setBarError] = useState("");
+
+  // Settled while open, by his press or elsewhere (another device, the agent closing it): the Inbox moves on to the
+  // next entry (Frank, 17 Dec 2026). Only an entry this view has read as still waiting counts, so one opened already
+  // settled stays put, and it fires once.
+  // Closed elsewhere while he has words in the composer: stay, so nothing he typed vanishes with a move he didn't make
+  // (Frank, 17 Dec 2026, on text disappearing); he moves on himself. His own presses always move on.
+  const serverSettled = thread ? isEntrySettled(thread.request as InboxRequest | null) : null;
+  const sawWaiting = useRef(false);
+  const settledFired = useRef(false);
+  const ownPress = useRef(false);
+  const draft = useRef("");
+  const settledRef = useRef(onSettled);
+  settledRef.current = onSettled;
+  useEffect(() => {
+    if (serverSettled === false) sawWaiting.current = true;
+    if (serverSettled === true && sawWaiting.current && !settledFired.current) {
+      settledFired.current = true;
+      if (!ownPress.current && draft.current.trim()) return;
+      settledRef.current?.();
+    }
+  }, [serverSettled]);
 
   // The title is drawn once, in the card; the top bar says where you are.
   useEffect(() => {
@@ -101,6 +122,14 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
         noteReplyRun(result.runId);
         onChanged();
       },
+      // Only the live composer's words count: the read-only one a settle puts in its place has none of his.
+      ...(readOnly
+        ? {}
+        : {
+            onDraft: (text: string) => {
+              draft.current = text;
+            },
+          }),
     }),
     [entry.loading, entryId, messages, noteReplyRun, onChanged, readOnly, working],
   );
@@ -110,9 +139,11 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       if (busy) return;
       setBusy(true);
       setBarError("");
+      ownPress.current = true;
       const res = await api.respond({ requestId: entryId, answer: choice, revision: thread?.revision });
       setBusy(false);
       if (!res.ok) {
+        ownPress.current = false;
         setBarError(
           res.error === "stale_revision" || res.error === "stale_card"
             ? "The question changed. Here is the current one."
@@ -137,7 +168,10 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       return;
     }
     onChanged();
-    onBack();
+    // Dismissed is settled: on to the next entry, as a press of a choice does (Undo stays in the toast).
+    settledFired.current = true;
+    if (onSettled) onSettled();
+    else onBack();
     toast(`Dismissed · ${agentName} will be told in 10s`, {
       action: {
         label: "Undo",
@@ -149,7 +183,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
         },
       },
     });
-  }, [agentName, api, busy, entryId, onBack, onChanged]);
+  }, [agentName, api, busy, entryId, onBack, onChanged, onSettled]);
 
   const markUnread = useCallback(async () => {
     const res = await api.markUnread(entryId);

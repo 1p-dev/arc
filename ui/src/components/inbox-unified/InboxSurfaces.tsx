@@ -225,9 +225,13 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
         onTab={(next) => navigate(inboxPathFor({ tab: next }))}
         entryId={entryId}
         entryFrom={entryId ? listTab : undefined}
-        // Side by side, picking another row replaces the open one, so Back leaves the entries rather than walking them.
-        onOpenEntry={(id, from) =>
-          navigate(inboxPathFor({ entryId: id }), { state: { [PAGE_ENTRY_FROM_KEY]: from }, replace: split && Boolean(entryId) })
+        // Side by side, picking another row replaces the open one, so Back leaves the entries rather than walking them;
+        // so does the next entry after a settled one, in either form.
+        onOpenEntry={(id, from, opts) =>
+          navigate(inboxPathFor({ entryId: id }), {
+            state: { [PAGE_ENTRY_FROM_KEY]: from },
+            replace: Boolean(entryId) && (split || Boolean(opts?.replace)),
+          })
         }
         onBack={() => (split ? navigate(inboxPathFor({ tab: listTab })) : toList ? toList() : navigate(inboxPathFor({ tab: listTab })))}
         frame={({ controls, tabs, list, pane }) =>

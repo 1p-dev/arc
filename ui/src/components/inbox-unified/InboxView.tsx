@@ -39,6 +39,8 @@ type Detail =
   | { kind: "vault"; requestId: string; title: string };
 
 const HOLD_AFTER_MS = 400;
+/** The entry states that wait for him: what settling one moves on to. */
+const WAITS_FOR_HIM: ReadonlySet<string> = new Set(["waiting", "replied", "updated"]);
 
 function typingOnPage(): boolean {
   const el = typeof document !== "undefined" ? document.activeElement : null;
@@ -71,7 +73,8 @@ export function InboxView({
   entryFrom?: InboxTab;
   /** The row `openInbox(id)` named, shown selected. */
   markedId?: string | null;
-  onOpenEntry: (entryId: string, from: InboxTab) => void;
+  /** Opens an entry. `replace` (the next entry after one settled) takes the open entry's place in history. */
+  onOpenEntry: (entryId: string, from: InboxTab, opts?: { replace?: boolean }) => void;
   onBack: () => void;
   onOpenPage?: () => void;
   onClose?: () => void;
@@ -89,6 +92,8 @@ export function InboxView({
   const [entryTitle, setEntryTitle] = useState("");
   // The list as it was left for an entry: its scroll, and the row opened, shown selected on the way back.
   const [lastOpenedId, setLastOpenedId] = useState<string | null>(null);
+  // The entry that came in after a settled one: it alone arrives with motion.
+  const [arrivedId, setArrivedId] = useState<string | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const savedScroll = useRef<number | null>(null);
@@ -157,6 +162,7 @@ export function InboxView({
       // Only a row that opens an entry is left for: one that runs its action or opens in place is not.
       const leaveFor = (entryId: string, from: InboxTab) => {
         setLastOpenedId(id);
+        setArrivedId(null);
         setDetail(null);
         // Side by side the list stays where it is; one column keeps its scroll for the way back.
         if (!split) savedScroll.current = listScroller()?.scrollTop ?? null;
@@ -198,6 +204,45 @@ export function InboxView({
     savedScroll.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
   }, [entryId]);
+
+  // --- Settling an entry opens the next one that waits for him (Frank, 17 Dec 2026) ---
+  // The next in the list's order after the settled one, then from the top, that waits for him; only an entry that opens
+  // as an entry (not an action prompt, which would run, nor a Vault request). After the last, back to the list. Nothing
+  // opens on arrival.
+  // The list's order as it stood while the open entry was in it: the list re-reads as the entry settles, and the
+  // settled row may be gone by the time the next is picked.
+  const orderWithOpen = useRef<readonly InboxListItem[]>([]);
+  if (entryId && live.needsYou.some((item) => item.source.type === "entry" && item.source.row.id === entryId)) {
+    orderWithOpen.current = live.needsYou;
+  }
+  const openNext = useCallback(
+    (settledId: string) => {
+      const isSettled = (item: InboxListItem) => item.source.type === "entry" && item.source.row.id === settledId;
+      const before = orderWithOpen.current.some(isSettled) ? orderWithOpen.current : live.needsYou;
+      const at = before.findIndex(isSettled);
+      const ids = (at >= 0 ? [...before.slice(at + 1), ...before.slice(0, at)] : before).map((item) => item.id);
+      // Still waiting now, by the list's latest read.
+      const current = new Map(live.needsYou.map((item) => [item.id, item]));
+      const next = ids
+        .map((id) => current.get(id))
+        .find((item): item is InboxListItem => {
+          // Waiting for him: his answer, a reply he hasn't read, or an edit; not one he has answered that the agent is on.
+          if (!item || item.source.type !== "entry" || isSettled(item)) return false;
+          if (!WAITS_FOR_HIM.has(item.source.row.state)) return false;
+          const raw = item.source.row.raw as OperatorRequest | null | undefined;
+          return !entryAction(raw) && !vaultRequestIdOf(raw);
+        });
+      if (next && next.source.type === "entry") {
+        setLastOpenedId(next.id);
+        setArrivedId(next.source.row.id);
+        onOpenEntry(next.source.row.id, "waiting", { replace: true });
+      } else {
+        setArrivedId(null);
+        onBack();
+      }
+    },
+    [live.needsYou, onBack, onOpenEntry],
+  );
 
   // Backspace from an open entry goes back to the list, as the back arrow does, unless text is being edited.
   const backRef = useRef(onBack);
@@ -259,16 +304,34 @@ export function InboxView({
   // --- An open entry, or an item opened in place ---
   const entryNode = (id: string) => {
     const found = list.findRow(id);
-    return renderEntry({
-      entryId: id,
-      allProjects: sources.scope.allProjects,
-      from: entryFrom ?? found?.from ?? "waiting",
-      row: found?.row ?? null,
-      form,
-      onBack,
-      onChanged: () => list.refresh(false),
-      onTitle: setEntryTitle,
-    });
+    const from = entryFrom ?? found?.from ?? "waiting";
+    // The next entry after a settled one comes in with a short fade and slide from the side it comes from
+    // (dev-skills/ui-motion: 200 ms, ease-out, transform and opacity only; opacity only under reduced motion). An entry
+    // opened from the list appears at once. The same in one column and in the side-by-side page's right pane.
+    return (
+      <div
+        key={id}
+        data-inbox-entry-arrived={arrivedId === id ? "" : undefined}
+        className={
+          arrivedId === id
+            ? "flex min-h-0 flex-1 flex-col animate-in fade-in-0 slide-in-from-right-4 duration-200 ease-out motion-reduce:slide-in-from-right-0"
+            : "flex min-h-0 flex-1 flex-col"
+        }
+      >
+        {renderEntry({
+          entryId: id,
+          allProjects: sources.scope.allProjects,
+          from,
+          row: found?.row ?? null,
+          form,
+          onBack,
+          onChanged: () => list.refresh(false),
+          onTitle: setEntryTitle,
+          // Only from the waiting list: History and Waiting on others hold nothing to move on to.
+          onSettled: from === "waiting" ? () => openNext(id) : undefined,
+        })}
+      </div>
+    );
   };
   if (entryId && !split) {
     const found = list.findRow(entryId);
