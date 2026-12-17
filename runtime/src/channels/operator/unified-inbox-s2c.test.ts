@@ -245,16 +245,30 @@ describe("unified inbox step 2c: Part A read/unread lifecycle and reads", () => 
     expect((afterRead.payload.request as { unread: boolean; readAt?: string }).unread).toBe(false);
     expect((afterRead.payload.request as { readAt?: string }).readAt).toBeTruthy();
 
-    // Quiet facts-only body update sets updatedMark WITHOUT making it unread again
-    const factsUpdate = updateOwnQuestion({
+    // A body edit shows as an edit (updatedMark and a new updatedAt) but stays read: a facts-only update is quiet
+    const readUpdatedAt = (afterRead.payload.request as { updatedAt: string }).updatedAt;
+    const bodyEdit = updateOwnQuestion({
       requestId: asked.requestId,
       sessionKey: CHAT_A,
       body: { markdown: "Updated metrics only", uiIds: [CARD_LIFT_ID] },
     });
-    expect(factsUpdate.ok).toBe(true);
-    const afterFacts = await callRpc("operator.getRequest", { requestId: asked.requestId });
-    expect((afterFacts.payload.request as { updated?: boolean; unread: boolean }).updated).toBe(true);
-    expect((afterFacts.payload.request as { unread: boolean }).unread).toBe(false);
+    expect(bodyEdit.ok).toBe(true);
+    const afterBodyEdit = await callRpc("operator.getRequest", { requestId: asked.requestId });
+    expect((afterBodyEdit.payload.request as { updated?: boolean; unread: boolean }).updated).toBe(true);
+    expect((afterBodyEdit.payload.request as { unread: boolean }).unread).toBe(false);
+    const editedAt = (afterBodyEdit.payload.request as { updatedAt: string }).updatedAt;
+    expect(Date.parse(editedAt)).toBeGreaterThanOrEqual(Date.parse(readUpdatedAt));
+
+    // The same body again changes nothing
+    const sameBody = updateOwnQuestion({
+      requestId: asked.requestId,
+      sessionKey: CHAT_A,
+      body: { markdown: "Updated metrics only", uiIds: [CARD_LIFT_ID] },
+    });
+    expect(sameBody.ok).toBe(true);
+    const afterSame = await callRpc("operator.getRequest", { requestId: asked.requestId });
+    expect((afterSame.payload.request as { unread: boolean }).unread).toBe(false);
+    expect((afterSame.payload.request as { updatedAt: string }).updatedAt).toBe(editedAt);
 
     // Card-only update (`ui_update`) also leaves it read
     await callRpc("operator.markNoticesRead", { requestIds: [asked.requestId] });
