@@ -2,6 +2,9 @@
  * One Inbox entry's own thread, kept current: read on open (and marked read), read again when the entry changes
  * (`arc.changed` for a question or session, as the list re-reads), when the reply the operator sent has its answer
  * (the reply run's `chat` final), and on a reconnect. Live arc's entry view did the same (inbox-entry.js).
+ *
+ * It also says whether the agent is working on a reply (`replyWork`, lib/inbox/reply-work), from the moment the reply
+ * is accepted until its run ends, so the entry's conversation can show the chat's working sign.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
@@ -9,13 +12,32 @@ import { useInboxApi, type InboxApi } from "@/gateway/inboxApi";
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
 import { isUpdatedEntry } from "./inbox-model";
 import { INBOX_REREAD_DELAY_MS } from "./useInboxList";
+import {
+  NO_REPLY_RUNS,
+  REPLY_SIGN_CEILING_MS,
+  agentRunSignal,
+  chatActiveRunId,
+  chatEndedRunId,
+  dropRunsEndedBefore,
+  markReplyRunEnded,
+  markReplyRunStarted,
+  nextReplyWorkChangeAt,
+  noteReplyRunWork,
+  replyWorkOf,
+  type ReplyRuns,
+  type ReplyWork,
+} from "./reply-work";
 
 export type InboxEntrySources = {
   api: InboxApi;
   onArcChanged: (handler: (change: unknown) => void) => () => void;
   /** Chat events, for the reply run's end. */
   onChat: (handler: (event: unknown) => void) => () => void;
+  /** Agent events, for the reply run's start (a queued reply waits for it). */
+  onAgent?: (handler: (event: unknown) => void) => () => void;
   onStatus?: (handler: (status: string) => void) => () => void;
+  /** The clock, for tests. */
+  now?: () => number;
 };
 
 export type InboxEntryState = {
@@ -26,6 +48,8 @@ export type InboxEntryState = {
   refresh: () => Promise<void>;
   /** A reply the server accepted: its run's end reads the entry again. */
   noteReplyRun: (runId: string) => void;
+  /** The agent is working on a reply sent here: its run is starting, waiting its turn, or running. */
+  replyWork: ReplyWork | null;
 };
 
 function isRereadChange(change: unknown): boolean {
@@ -34,12 +58,8 @@ function isRereadChange(change: unknown): boolean {
   return c.reason === "question" || c.what === "session";
 }
 
-function endedRunId(event: unknown): string | null {
-  if (!event || typeof event !== "object") return null;
-  const e = event as { runId?: unknown; state?: unknown };
-  if (typeof e.runId !== "string") return null;
-  return e.state === "final" || e.state === "aborted" || e.state === "error" ? e.runId : null;
-}
+/** How many recently ended run ids are remembered, so a reply whose run ended before its accept came back shows nothing. */
+const ENDED_RUNS_KEPT = 50;
 
 export function useInboxEntry(params: { entryId: string; allProjects: boolean }): InboxEntryState {
   const gw = useGateway();
@@ -49,6 +69,7 @@ export function useInboxEntry(params: { entryId: string; allProjects: boolean })
       api,
       onArcChanged: (handler) => gw.on("arc.changed", handler),
       onChat: (handler) => gw.on("chat", handler),
+      onAgent: (handler) => gw.on("agent", handler),
       onStatus: typeof gw.onStatus === "function" ? (handler) => gw.onStatus(handler) : undefined,
     }),
     [api, gw],
@@ -60,23 +81,57 @@ export function useInboxEntryFrom(
   sources: InboxEntrySources,
   { entryId, allProjects }: { entryId: string; allProjects: boolean },
 ): InboxEntryState {
-  const { api, onArcChanged, onChat, onStatus } = sources;
+  const { api, onArcChanged, onChat, onAgent, onStatus } = sources;
+  const now = sources.now ?? Date.now;
+  const nowRef = useRef(now);
+  nowRef.current = now;
   const key = `${allProjects ? "all" : "project"}:${entryId}`;
   const [state, setState] = useState<{ key: string; thread: OperatorInboxThreadResult | null; loading: boolean; error: string }>(
     { key, thread: null, loading: true, error: "" },
   );
+  const [runs, setRuns] = useState<{ key: string; runs: ReplyRuns }>({ key, runs: NO_REPLY_RUNS });
   // A new entry paints as loading in the same commit, never the last entry's thread (ui/AGENTS.md, derived state).
   let current = state;
   if (state.key !== key) {
     current = { key, thread: null, loading: true, error: "" };
     setState(current);
   }
+  let currentRuns = runs;
+  if (runs.key !== key) {
+    currentRuns = { key, runs: NO_REPLY_RUNS };
+    setRuns(currentRuns);
+  }
   const epoch = useRef(0);
   const markedRead = useRef<string | null>(null);
   const replyRuns = useRef(new Set<string>());
+  const endedRuns = useRef(new Map<string, number>());
+  // The runs the sign shows, for the event handlers.
+  const runsRef = useRef<ReplyRuns>(currentRuns.runs);
+  runsRef.current = currentRuns.runs;
+
+  const updateRuns = useCallback(
+    (change: (runs: ReplyRuns) => ReplyRuns) => {
+      setRuns((prev) => {
+        const base = prev.key === key ? prev.runs : NO_REPLY_RUNS;
+        const next = change(base);
+        return next === base && prev.key === key ? prev : { key, runs: next };
+      });
+    },
+    [key],
+  );
+
+  const noteEnded = useCallback((runId: string) => {
+    const ended = endedRuns.current;
+    ended.set(runId, nowRef.current());
+    if (ended.size > ENDED_RUNS_KEPT) {
+      const oldest = ended.keys().next().value;
+      if (oldest !== undefined) ended.delete(oldest);
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     const mine = ++epoch.current;
+    const startedAt = nowRef.current();
     const res = await api.thread(entryId, allProjects);
     if (mine !== epoch.current) return;
     if (!res.ok || !res.payload) {
@@ -86,12 +141,38 @@ export function useInboxEntryFrom(
     const thread = res.payload;
     setState((prev) => (prev.key === key ? { key, thread, loading: false, error: "" } : prev));
     // Opening an unread or updated entry reads it, once per open.
-    const request = (thread.request ?? {}) as { unread?: unknown; updated?: boolean | null; updatedMark?: boolean | number | null };
+    const request = (thread.request ?? {}) as {
+      unread?: unknown;
+      updated?: boolean | null;
+      updatedMark?: boolean | number | null;
+      conversationState?: unknown;
+      replyTurnRunId?: unknown;
+      replyTurnAt?: unknown;
+    };
     if (markedRead.current !== key && (thread.unread || request.unread === true || isUpdatedEntry(request))) {
       markedRead.current = key;
       void api.markRead(entryId);
     }
-  }, [api, allProjects, entryId, key]);
+    // The server's word on a reply: still being answered after a reload or from another device (its run is tracked
+    // from here, as running, since its start may have gone by), or answered (no run of it shows any more).
+    const conversationState = thread.conversationState ?? request.conversationState;
+    const replyRunId = typeof request.replyTurnRunId === "string" ? request.replyTurnRunId.trim() : "";
+    const replyAt = typeof request.replyTurnAt === "string" ? Date.parse(request.replyTurnAt) : NaN;
+    updateRuns((prior) => {
+      let next = dropRunsEndedBefore(prior, startedAt);
+      if (conversationState === "replied" || conversationState === "no_reply_yet" || conversationState === "no_reply") {
+        next = NO_REPLY_RUNS;
+      } else if (
+        conversationState === "answering" &&
+        replyRunId &&
+        Number.isFinite(replyAt) &&
+        !endedRuns.current.has(replyRunId)
+      ) {
+        next = noteReplyRunWork(next, replyRunId, replyAt, true);
+      }
+      return next;
+    });
+  }, [api, allProjects, entryId, key, updateRuns]);
 
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
@@ -99,6 +180,7 @@ export function useInboxEntryFrom(
   useEffect(() => {
     markedRead.current = null;
     replyRuns.current.clear();
+    endedRuns.current.clear();
     void refreshRef.current();
   }, [key]);
 
@@ -115,9 +197,30 @@ export function useInboxEntryFrom(
       if (isRereadChange(change)) reread();
     });
     const offChat = onChat((event) => {
-      const runId = endedRunId(event);
-      if (runId && replyRuns.current.delete(runId)) reread();
+      const runId = chatEndedRunId(event);
+      if (runId) {
+        noteEnded(runId);
+        // A run the sign shows, taken from the server after a reload, brings its reply as one sent from here does.
+        const shown = runsRef.current.has(runId);
+        updateRuns((prior) => markReplyRunEnded(prior, runId, nowRef.current()));
+        if (replyRuns.current.delete(runId) || shown) reread();
+        return;
+      }
+      const active = chatActiveRunId(event);
+      if (active) updateRuns((prior) => markReplyRunStarted(prior, active));
     });
+    const offAgent = onAgent
+      ? onAgent((event) => {
+          const said = agentRunSignal(event);
+          if (!said) return;
+          if (said.signal === "started") {
+            updateRuns((prior) => markReplyRunStarted(prior, said.runId));
+          } else {
+            noteEnded(said.runId);
+            updateRuns((prior) => markReplyRunEnded(prior, said.runId, nowRef.current()));
+          }
+        })
+      : () => {};
     const offStatus = onStatus
       ? onStatus((status) => {
           if (status === "connected") reread();
@@ -127,14 +230,33 @@ export function useInboxEntryFrom(
       if (timer) clearTimeout(timer);
       offArc();
       offChat();
+      offAgent();
       offStatus();
     };
-  }, [onArcChanged, onChat, onStatus]);
+  }, [onArcChanged, onChat, onAgent, onStatus, noteEnded, updateRuns]);
 
-  const noteReplyRun = useCallback((runId: string) => {
-    if (runId) replyRuns.current.add(runId);
-    void refreshRef.current();
-  }, []);
+  const noteReplyRun = useCallback(
+    (runId: string) => {
+      if (runId) {
+        replyRuns.current.add(runId);
+        // A run that already ended (a quick answer that beat the accept back) shows nothing.
+        if (!endedRuns.current.has(runId)) updateRuns((prior) => noteReplyRunWork(prior, runId, nowRef.current()));
+      }
+      void refreshRef.current();
+    },
+    [updateRuns],
+  );
 
-  return { thread: current.thread, loading: current.loading, error: current.error, refresh, noteReplyRun };
+  // The sign changes with time alone at the waiting grace, the end hold and the ceiling: one timer for the next.
+  const [, setTick] = useState(0);
+  const shownRuns = currentRuns.runs;
+  useEffect(() => {
+    const at = nextReplyWorkChangeAt(shownRuns, nowRef.current());
+    if (at === null) return;
+    const timer = setTimeout(() => setTick((t) => t + 1), Math.min(Math.max(0, at - nowRef.current()) + 1, REPLY_SIGN_CEILING_MS));
+    return () => clearTimeout(timer);
+  });
+  const replyWork = replyWorkOf(shownRuns, now());
+
+  return { thread: current.thread, loading: current.loading, error: current.error, refresh, noteReplyRun, replyWork };
 }

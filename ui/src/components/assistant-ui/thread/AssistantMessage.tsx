@@ -46,6 +46,7 @@ import {
   LatestTodoCallContext,
   OutboardAvatarsContext,
 } from "./contexts";
+import { ReplyWaitingLabelContext } from "./reply-waiting-label";
 import { CliConsole, UserPromptCardWrapper } from "./activity";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { useStableToggle } from "./disclosure";
@@ -150,9 +151,11 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // durable rows hold everything the answer is complete, and a run that goes
   // on past it reads "In progress".
   const liveTail = (message.metadata?.custom as { liveTail?: unknown } | undefined)?.liveTail === true;
+  // An Inbox entry's reply that waits behind the agent's other work says so on the line (null in a chat).
+  const waitingLabel = useContext(ReplyWaitingLabelContext);
   const progressEntries = useMemo<ProgressEntry[]>(
-    () => buildProgressEntries(content, { isRunning, interrupted, answerComplete: !liveTail }),
-    [content, isRunning, interrupted, liveTail],
+    () => buildProgressEntries(content, { isRunning, interrupted, answerComplete: !liveTail, waitingLabel }),
+    [content, isRunning, interrupted, liveTail, waitingLabel],
   );
   const answerStreaming = isAnswerStreaming(progressEntries);
   const lastEntry = progressEntries[progressEntries.length - 1];

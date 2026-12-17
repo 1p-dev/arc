@@ -109,11 +109,15 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     [optionDetails, optionFromCard],
   );
   const { noteReplyRun, refresh } = entry;
+  // The chat's working sign while the agent works on a reply sent here. A settled or read-only entry shows none: its
+  // conversation is closed to new replies.
+  const working = readOnly || offer.settled ? null : entry.replyWork;
   const inboxEntry = useMemo(
     () => ({
       requestId: readOnly ? "" : entryId,
       messages,
       loading: entry.loading,
+      working,
       onReplied: (result: { runId: string }) => {
         noteReplyRun(result.runId);
         onChanged();
@@ -127,7 +131,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
             },
           }),
     }),
-    [entry.loading, entryId, messages, noteReplyRun, onChanged, readOnly],
+    [entry.loading, entryId, messages, noteReplyRun, onChanged, readOnly, working],
   );
 
   const answer = useCallback(

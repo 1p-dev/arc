@@ -8,6 +8,7 @@
  * - `InboxControls`: the sound switch and the two-way notification mode, the bell's former controls.
  * - `InboxTopBar`: the top bar: the tabs or the way back, the controls, open as a page, close.
  * - `InboxEmpty`: the empty state.
+ * - `InboxPickOne`: the wide page's right side with nothing open: the counts and Open the oldest.
  */
 import { Fragment, useState, type ReactNode } from "react";
 import {
@@ -30,6 +31,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { cn } from "@/lib/utils";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agoLabel } from "./inbox-ago";
+import { oldestAsk, pickOneSummary, type PickOneItem } from "./inbox-items";
 import type { ModeSwitchModel } from "./inbox-mode";
 
 export type InboxAvatar = { id?: string; name?: string; identity?: { avatarUrl?: string } | null; person?: boolean };
@@ -502,6 +504,29 @@ export function InboxEmpty() {
       <InboxIcon className="h-6 w-6 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
       <p className="mt-3 text-sm font-medium text-foreground">Nothing needs you</p>
       <p className="mt-1 max-w-sm text-xs text-muted-foreground">Questions, approvals and updates from your agents land here.</p>
+    </div>
+  );
+}
+
+/**
+ * The wide page's right side with nothing open: the counts and Open the oldest. Nothing opens by itself, since opening
+ * an entry marks it read before he has looked at it.
+ */
+export function InboxPickOne({ items, onOpen }: { items: readonly PickOneItem[]; onOpen: (id: string) => void }) {
+  const summary = pickOneSummary(items);
+  const oldest = oldestAsk(items);
+  return (
+    <div data-inbox-pick-one="" className="flex h-full flex-col items-center justify-center px-8 text-center">
+      <InboxIcon className="h-6 w-6 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+      <p className="mt-3 text-sm font-medium text-foreground">{summary || "Nothing open"}</p>
+      <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+        {oldest ? "Pick one on the left. Nothing opens by itself, so nothing is marked read before you look." : "Pick one on the left to read it here."}
+      </p>
+      {oldest ? (
+        <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => onOpen(oldest.id)}>
+          Open the oldest
+        </Button>
+      ) : null}
     </div>
   );
 }

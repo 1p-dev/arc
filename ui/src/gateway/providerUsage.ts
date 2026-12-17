@@ -161,6 +161,8 @@ export type ProviderUsageSnapshot = {
   signIn?: {
     harness: string;
     nodeId: string;
+    /** The CLI's home on the computer when the sign-in is in one of its own; none for the account's own home. */
+    home?: string;
     computerName: string;
     agentIds: string[];
     projectIds?: string[];

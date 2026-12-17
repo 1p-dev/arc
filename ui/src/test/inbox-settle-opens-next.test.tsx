@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Settling an entry opens the next one that waits for him (Frank, 17 Dec 2026: "when an inbox item is clicked,
@@ -213,5 +213,37 @@ describe("the panel: the same, inside the panel", () => {
     settle();
     await waitFor(() => expect(entry()).toBeNull());
     expect(document.querySelector("[data-inbox-panel]")).not.toBeNull();
+  });
+});
+
+describe("the side-by-side page: the next entry comes in on the right, beside the list", () => {
+  const rectDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect");
+  afterEach(() => {
+    if (rectDescriptor) Object.defineProperty(Element.prototype, "getBoundingClientRect", rectDescriptor);
+  });
+
+  it("opens the next in the right pane, the list still there, and the pick-one state after the last", async () => {
+    // jsdom lays nothing out: the page's own box is 1440px wide.
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const width = this.hasAttribute("data-inbox-page") ? 1440 : 0;
+      return { width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON: () => ({}) } as DOMRect;
+    };
+    render(<App path="/inbox" />);
+    expect(document.querySelector("[data-inbox-page]")).toHaveAttribute("data-inbox-page", "split");
+    press(row("first")!);
+    await waitFor(() => expect(entry()?.dataset.entryId).toBe("first"));
+
+    act(() => without("first"));
+    settle();
+    await waitFor(() => expect(entry()?.dataset.entryId).toBe("second"));
+    expect(document.querySelector("[data-inbox-entry-pane] [data-inbox-entry-arrived] [data-testid=entry]")).not.toBeNull();
+    expect(row("third")).not.toBeNull();
+    expect(row("second")).toHaveAttribute("aria-current", "true");
+
+    act(() => without("first", "second", "third"));
+    settle();
+    await waitFor(() => expect(entry()).toBeNull());
+    expect(where()).toBe("/inbox");
+    expect(document.querySelector("[data-inbox-pick-one]")).not.toBeNull();
   });
 });

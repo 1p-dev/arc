@@ -92,7 +92,7 @@ import { buildSystemPathPromptSections } from "./system-paths.js";
 import { readOpenTodosLine } from "./todo-count-section.js";
 import { buildToolsPhaseResult } from "./tools-phase.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
-import { buildUiCardsSection, holdsUiShow, turnShowsCards } from "./ui-cards-section.js";
+import { buildUiCardsSection, holdsUiShow, turnInputSystemEntry, turnShowsCards } from "./ui-cards-section.js";
 
 const surfaceLog = createSubsystemLogger("prompt/turn-surface");
 
@@ -569,17 +569,22 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // ask), on a turn a card can be seen on (`turnShowsCards`); empty for every
     // other agent and turn. It follows the chat's own surface, so its bytes
     // move only when the chat does: standing context (ui-cards-section.ts).
+    // The one exception is an operator's Inbox reply turn, read in the entry:
+    // it carries the section in a chat that otherwise has none, and the next
+    // turn drops it again.
     // It rides every return path below except the custom base text, which
     // carries no tools or skills either.
     // The chat's project, for the recipes it saved (DECISIONS 100): looked up
     // here once, by its primary key, and only for an agent that holds the tool
     // on a turn a card can be seen on; a lookup that fails lists none.
+    // An Inbox reply turn shows cards whatever chat it ran in: read in the entry (`isInboxReplyEntry`).
+    const cardsInputSystemEntry = turnInputSystemEntry(typeof ctx.runId === "string" ? ctx.runId : undefined);
     const uiCardsProjectId =
       promptBlocks.cards &&
       !sandboxed &&
       sessionKey &&
       holdsUiShow(toolsVisibility) &&
-      turnShowsCards(sessionKey, turnSurface)
+      turnShowsCards(sessionKey, turnSurface, { inputSystemEntry: cardsInputSystemEntry })
         ? cardsProjectOf(sessionKey)
         : undefined;
     const uiCardsSection = promptBlocks.cards
@@ -590,6 +595,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
           tools: toolsVisibility,
           surface: turnSurface,
           projectId: uiCardsProjectId,
+          inputSystemEntry: cardsInputSystemEntry,
         })
       : "";
 

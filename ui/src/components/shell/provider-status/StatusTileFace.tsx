@@ -211,7 +211,7 @@ export function ProviderStatusTileFace({
           usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
         />
       }
-      name={tab.label}
+      name={tab.faceLabel ?? tab.label}
       // No "via CLIProxyAPI" line on the small tile (Frank, 1 Dec 16:26): the detail says where the account comes from.
       selected={selected}
       mark={mark}

@@ -4,7 +4,7 @@
  * - the phone's sheet: the corner's sheet (`BellSheet`), the Inbox above the corner's readouts;
  * - the page, from its sidebar row (`/inbox`, `/inbox/history`, `/inbox/others`, `/inbox/<entry>`).
  */
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -179,35 +179,88 @@ export function InboxPhoneSheet({ trigger, status }: { trigger: ReactElement; st
 }
 
 /**
+ * From this width of the page's own box the list and the open entry sit side by side: a 420px list leaves the entry
+ * its 720px reading column with room around it. Below it, and on a phone, the page is the list, then the entry.
+ */
+export const INBOX_SPLIT_MIN_PX = 1100;
+/** The list's width beside an open entry: its rows take their narrow form (below 30rem). */
+export const INBOX_SPLIT_LIST_PX = 420;
+
+/** Whether an element is at least `min` pixels wide, kept current as it resizes. False until measured. */
+function useWideBox(ref: RefObject<HTMLElement | null>, min: number): boolean {
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWide(el.getBoundingClientRect().width >= min);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, min]);
+  return wide;
+}
+
+/**
  * The page, from the sidebar's Inbox row: the tabs above the page header, which carries the controls. One InboxView
- * stays mounted from the list to an entry and back, so the list returns as it was left.
+ * stays mounted from the list to an entry and back, so the list returns as it was left. On a wide page the list and
+ * the open entry sit side by side (Frank, 17 Dec 2026), the tabs above both; the address is still `/inbox/<entry>`.
  */
 export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | null }) {
   const navigate = useNavigate();
   const location = useLocation();
   const toList = useInboxPageToList();
+  const phone = useIsMobile();
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const split = useWideBox(boxRef, INBOX_SPLIT_MIN_PX) && !phone;
   // An entry keeps the tab its list was on, so the list under it is not swapped for another while it is open.
   const listTab = entryId ? pageEntryFromOf(location.state) ?? "waiting" : tab;
   return (
-    <InboxView
-      form="page"
-      tab={listTab}
-      onTab={(next) => navigate(inboxPathFor({ tab: next }))}
-      entryId={entryId}
-      entryFrom={entryId ? listTab : undefined}
-      onOpenEntry={(id, from, opts) =>
-        navigate(inboxPathFor({ entryId: id }), { state: { [PAGE_ENTRY_FROM_KEY]: from }, replace: Boolean(opts?.replace && entryId) })
-      }
-      onBack={() => (toList ? toList() : navigate(inboxPathFor({ tab: listTab })))}
-      frame={({ controls, tabs, list }) => (
-        <PageShell
-          stickyHeader={tabs}
-          fullBleedHeader
-          pageHeader={<PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />}
-        >
-          <div className="-mx-3 max-w-[880px]">{list}</div>
-        </PageShell>
-      )}
-    />
+    <div ref={boxRef} className="h-full min-h-0" data-inbox-page={split ? "split" : "single"}>
+      <InboxView
+        form="page"
+        split={split}
+        tab={listTab}
+        onTab={(next) => navigate(inboxPathFor({ tab: next }))}
+        entryId={entryId}
+        entryFrom={entryId ? listTab : undefined}
+        // Side by side, picking another row replaces the open one, so Back leaves the entries rather than walking them;
+        // so does the next entry after a settled one, in either form.
+        onOpenEntry={(id, from, opts) =>
+          navigate(inboxPathFor({ entryId: id }), {
+            state: { [PAGE_ENTRY_FROM_KEY]: from },
+            replace: Boolean(entryId) && (split || Boolean(opts?.replace)),
+          })
+        }
+        onBack={() => (split ? navigate(inboxPathFor({ tab: listTab })) : toList ? toList() : navigate(inboxPathFor({ tab: listTab })))}
+        frame={({ controls, tabs, list, pane }) =>
+          pane !== undefined ? (
+            <div className="flex h-full min-h-0 flex-col bg-background">
+              <div className="shrink-0">{tabs}</div>
+              <div className="shrink-0 px-[var(--page-gutter)] pb-4 pt-2">
+                <PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />
+              </div>
+              <div className="flex min-h-0 flex-1 border-t border-border">
+                <div data-inbox-list-pane="" className="flex h-full shrink-0 flex-col border-r border-border" style={{ width: INBOX_SPLIT_LIST_PX }}>
+                  {list}
+                </div>
+                <div data-inbox-entry-pane="" className="relative h-full min-w-0 flex-1">
+                  {pane}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <PageShell
+              stickyHeader={tabs}
+              fullBleedHeader
+              pageHeader={<PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />}
+            >
+              <div className="-mx-3 max-w-[880px]">{list}</div>
+            </PageShell>
+          )
+        }
+      />
+    </div>
   );
 }

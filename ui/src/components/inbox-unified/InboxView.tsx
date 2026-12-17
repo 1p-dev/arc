@@ -8,7 +8,7 @@ import type { InboxView as InboxTab } from "@/lib/inbox/useInboxList";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { ApprovalDetail } from "./ApprovalDetail";
 import { backspaceGoesBack, scrollerOf } from "./inbox-back";
-import { InboxControls, InboxList, InboxPlainList, InboxTopBar } from "./InboxParts";
+import { InboxControls, InboxList, InboxPickOne, InboxPlainList, InboxTopBar } from "./InboxParts";
 import { useInboxSources } from "./inbox-sources-context";
 import type { InboxEntryForm, InboxEntryViewProps } from "./inbox-entry-seam";
 import { entryAction, vaultRequestIdOf, type InboxListItem } from "./inbox-items";
@@ -62,6 +62,7 @@ export function InboxView({
   onBack,
   onOpenPage,
   onClose,
+  split = false,
   frame,
 }: {
   form: InboxEntryForm;
@@ -77,8 +78,13 @@ export function InboxView({
   onBack: () => void;
   onOpenPage?: () => void;
   onClose?: () => void;
+  /**
+   * The wide page: the list stays on the left and the open entry (or an item opened in place, or a pick-one state)
+   * is drawn beside it as `pane`, with no Back. Only the page asks for it; the panel and the phone stay one column.
+   */
+  split?: boolean;
   /** The page's own frame (PageShell, its tabs and PageHeader) around the list, in place of the top bar. */
-  frame?: (parts: { controls: ReactNode; tabs: ReactNode; list: ReactNode }) => ReactNode;
+  frame?: (parts: { controls: ReactNode; tabs: ReactNode; list: ReactNode; pane?: ReactNode }) => ReactNode;
 }) {
   const sources = useInboxSources();
   const { list } = sources;
@@ -157,7 +163,9 @@ export function InboxView({
       const leaveFor = (entryId: string, from: InboxTab) => {
         setLastOpenedId(id);
         setArrivedId(null);
-        savedScroll.current = listScroller()?.scrollTop ?? null;
+        setDetail(null);
+        // Side by side the list stays where it is; one column keeps its scroll for the way back.
+        if (!split) savedScroll.current = listScroller()?.scrollTop ?? null;
         onOpenEntry(entryId, from);
       };
       if (s.type === "entry") {
@@ -184,7 +192,7 @@ export function InboxView({
       else if (s.type === "reply") sources.openReply(s.alert);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
-    [onOpenEntry, sources, tab, tabItems],
+    [onOpenEntry, sources, split, tab, tabItems],
   );
 
   // Back on the list: the scroll it was left at comes back before the first paint (the marked row's own
@@ -240,7 +248,8 @@ export function InboxView({
   const backRef = useRef(onBack);
   backRef.current = onBack;
   useEffect(() => {
-    if (!entryId) return;
+    // Side by side the list is still there: Backspace stays the page's.
+    if (!entryId || split) return;
     const onKey = (event: KeyboardEvent) => {
       if (!backspaceGoesBack(event, rootRef.current)) return;
       event.preventDefault();
@@ -248,8 +257,8 @@ export function InboxView({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [entryId]);
-  const shownMarkedId = markedId ?? lastOpenedId;
+  }, [entryId, split]);
+  const shownMarkedId = split ? (detail && detail.kind !== "vault" ? detail.itemId : entryId ? `entry:${entryId}` : null) : (markedId ?? lastOpenedId);
 
   const controls = (
     <InboxControls
@@ -293,7 +302,38 @@ export function InboxView({
   };
 
   // --- An open entry, or an item opened in place ---
-  if (entryId) {
+  const entryNode = (id: string) => {
+    const found = list.findRow(id);
+    const from = entryFrom ?? found?.from ?? "waiting";
+    // The next entry after a settled one comes in with a short fade and slide from the side it comes from
+    // (dev-skills/ui-motion: 200 ms, ease-out, transform and opacity only; opacity only under reduced motion). An entry
+    // opened from the list appears at once. The same in one column and in the side-by-side page's right pane.
+    return (
+      <div
+        key={id}
+        data-inbox-entry-arrived={arrivedId === id ? "" : undefined}
+        className={
+          arrivedId === id
+            ? "flex min-h-0 flex-1 flex-col animate-in fade-in-0 slide-in-from-right-4 duration-200 ease-out motion-reduce:slide-in-from-right-0"
+            : "flex min-h-0 flex-1 flex-col"
+        }
+      >
+        {renderEntry({
+          entryId: id,
+          allProjects: sources.scope.allProjects,
+          from,
+          row: found?.row ?? null,
+          form,
+          onBack,
+          onChanged: () => list.refresh(false),
+          onTitle: setEntryTitle,
+          // Only from the waiting list: History and Waiting on others hold nothing to move on to.
+          onSettled: from === "waiting" ? () => openNext(id) : undefined,
+        })}
+      </div>
+    );
+  };
+  if (entryId && !split) {
     const found = list.findRow(entryId);
     return (
       <div ref={rootRef} className="flex h-full min-h-0 flex-col">
@@ -304,34 +344,11 @@ export function InboxView({
           onOpenPage={onOpenPage}
           onClose={onClose}
         />
-        {/* The next entry after a settled one comes in with a short fade and slide from the side it comes from
-            (dev-skills/ui-motion: 200 ms, ease-out, transform and opacity only; opacity only under reduced motion). An
-            entry opened from the list appears at once. */}
-        <div
-          key={entryId}
-          data-inbox-entry-arrived={arrivedId === entryId ? "" : undefined}
-          className={
-            arrivedId === entryId
-              ? "flex min-h-0 flex-1 flex-col animate-in fade-in-0 slide-in-from-right-4 duration-200 ease-out motion-reduce:slide-in-from-right-0"
-              : "flex min-h-0 flex-1 flex-col"
-          }
-        >
-          {renderEntry({
-            entryId,
-            allProjects: sources.scope.allProjects,
-            from: entryFrom ?? found?.from ?? "waiting",
-            row: found?.row ?? null,
-            form,
-            onBack,
-            onChanged: () => list.refresh(false),
-            onTitle: setEntryTitle,
-            // Only from the waiting list: History and Waiting on others hold nothing to move on to.
-            onSettled: (entryFrom ?? found?.from ?? "waiting") === "waiting" ? () => openNext(entryId) : undefined,
-          })}
-        </div>
+        {entryNode(entryId)}
       </div>
     );
   }
+  let detailNode: ReactNode = null;
   if (detail) {
     const item = detail.kind === "vault" ? null : tabItems.find((i) => i.id === detail.itemId) ?? null;
     let body: ReactNode = (
@@ -373,12 +390,19 @@ export function InboxView({
         </div>
       );
     }
-    return (
+    detailNode = (
       <div className="flex h-full min-h-0 flex-col">
-        <InboxTopBar title={title} onBack={backFromDetail} controls={form === "phone" ? null : controls} onOpenPage={onOpenPage} onClose={onClose} />
+        <InboxTopBar
+          title={title}
+          onBack={backFromDetail}
+          controls={form === "phone" || split ? null : controls}
+          onOpenPage={split ? undefined : onOpenPage}
+          onClose={split ? undefined : onClose}
+        />
         <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
       </div>
     );
+    if (!split) return detailNode;
   }
 
   // --- The list ---
@@ -437,6 +461,18 @@ export function InboxView({
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-background to-transparent" />
     </div>
   );
+
+  if (split && frame) {
+    // Nothing opens by itself: opening an entry reads it, and he hasn't looked at it yet.
+    const pane = detailNode ?? (entryId ? (
+      <div className="flex h-full min-h-0 flex-col" data-inbox-pane="entry">
+        {entryNode(entryId)}
+      </div>
+    ) : (
+      <InboxPickOne items={tab === "waiting" ? live.needsYou : []} onOpen={open} />
+    ));
+    return frame({ controls, tabs, list: scroller, pane });
+  }
 
   if (frame) {
     return frame({

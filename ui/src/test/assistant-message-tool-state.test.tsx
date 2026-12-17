@@ -8,6 +8,7 @@ import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMess
 import { resetSequencesForTest } from "@/lib/progress-line-motion";
 import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
 import { CurrentReplyContext, LatestTodoCallContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
+import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/reply-waiting-label";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 
 const testState = vi.hoisted(() => ({
@@ -928,6 +929,62 @@ describe("the log before the first step", () => {
     const log = screen.getByRole("region", { name: "What's happening" });
     expect(log).toHaveTextContent("Thinking");
     expect(log).not.toHaveTextContent("steps");
+  });
+});
+
+describe("an Inbox entry's reply that waits its turn", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  const emptyRunning = (id: string) => ({
+    id,
+    content: [],
+    createdAt: new Date("2026-12-17T15:21:07Z"),
+    isLast: true,
+    status: { type: "running" },
+    metadata: { custom: { agentId: "main" } },
+  });
+  const renderIn = (label: string | null | undefined) =>
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        {label === undefined ? (
+          <AssistantMessage />
+        ) : (
+          <ReplyWaitingLabelContext.Provider value={label}>
+            <AssistantMessage />
+          </ReplyWaitingLabelContext.Provider>
+        )}
+      </MemoryRouter>,
+    );
+
+  it("leaves a chat's line as it was: an empty running reply says Thinking, with no waiting words around it", () => {
+    testState.message = emptyRunning("assistant-chat-thinking");
+    const { unmount } = renderIn(undefined);
+    expect(currentProgressLabel()).toBe("Thinking");
+    unmount();
+    resetSequencesForTest();
+    testState.message = emptyRunning("assistant-chat-thinking-null");
+    renderIn(null);
+    expect(currentProgressLabel()).toBe("Thinking");
+  });
+
+  it("says Waiting its turn while the entry's reply waits behind the agent's other work", () => {
+    testState.message = emptyRunning("assistant-entry-waiting");
+    renderIn("Waiting its turn");
+    expect(currentProgressLabel()).toBe("Waiting its turn");
+  });
+
+  it("names the step once the reply's run is at work, waiting words or not", () => {
+    testState.message = {
+      ...emptyRunning("assistant-entry-step"),
+      content: [{ type: "tool-call", toolCallId: "tool-1", toolName: "context_search", args: { query: "status" } }],
+    };
+    renderIn("Waiting its turn");
+    expect(currentProgressLabel()).toBe("Searching memory · status");
   });
 });
 
