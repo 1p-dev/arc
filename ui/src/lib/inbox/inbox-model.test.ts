@@ -199,3 +199,62 @@ describe("inbox model", () => {
   });
 });
 
+
+describe("History outcomes for entries the runtime stores cancelled", () => {
+  // Shaped as the runtime's `toRequest` sends them: no `inboxKind`, `expectReply` and `unread` from their columns,
+  // tags from `buildNotificationTags`, `cancelledAt` and the stored `cancelReason`.
+  const CANCELLED_AT = new Date(NOW - 20 * MIN).toISOString(); // 00:40 Malta
+  function served(id: string, extra: Record<string, unknown>): InboxRequest {
+    return {
+      id,
+      question: `Entry ${id}`,
+      tagline: `One line for ${id}`,
+      source: { kind: "agent", agentId: "ada", displayName: "Ada", sessionKey: "agent:ada:main" },
+      sender: "Ada",
+      urgency: "normal",
+      channels: [],
+      status: "cancelled",
+      createdAt: new Date(NOW - 30 * MIN).toISOString(),
+      updatedAt: new Date(NOW - 30 * MIN).toISOString(),
+      cancelledAt: CANCELLED_AT,
+      revision: 1,
+      tags: ["source:agent", "kind:question", "recipient:operator"],
+      ...extra,
+    } as InboxRequest;
+  }
+  const INFO = { expectReply: false, unread: true, tags: ["source:agent", "kind:notice", "recipient:operator"] };
+
+  it("an information entry reads as information, never a withdrawal, and its code never shows", () => {
+    for (const reason of ["info_only", "notify_only"]) {
+      const row = model.historyRowOf(served("i-" + reason, { ...INFO, cancelReason: reason }), NOW);
+      expect([row.outcomeKind, row.outcomeLabel, row.outcomeSummary]).toEqual(["info", "Information", "Nothing to answer"]);
+    }
+  });
+
+  it("an opened action prompt reads Opened, with when", () => {
+    const row = model.historyRowOf(served("o", { cancelReason: "action_opened", unread: undefined }), NOW);
+    expect([row.outcomeKind, row.outcomeLabel, row.outcomeSummary]).toEqual(["opened", "Opened", "Opened by you at 00:40"]);
+  });
+
+  it("a test send or tool probe reads as a test entry", () => {
+    for (const reason of ["test_send", "runtime_tool_probe"]) {
+      const row = model.historyRowOf(served("t-" + reason, { ...INFO, cancelReason: reason }), NOW);
+      expect([row.outcomeKind, row.outcomeLabel, row.outcomeSummary]).toEqual(["test", "Test", "A test entry · nothing to answer"]);
+    }
+  });
+
+  it("a real withdrawal keeps the agent's words, but a code is never shown", () => {
+    const words = model.historyRowOf(served("w1", { cancelReason: "No longer needed, Frank merged it" }), NOW);
+    expect([words.outcomeKind, words.outcomeLabel, words.outcomeSummary]).toEqual([
+      "withdrawn",
+      "Withdrawn",
+      "Withdrawn by Ada · No longer needed, Frank merged it",
+    ]);
+    for (const code of ["superseded", "agent_restarted", "session-ended", "flow.cancelled"]) {
+      const row = model.historyRowOf(served("w-" + code, { cancelReason: code }), NOW);
+      expect(row.outcomeSummary).toBe("Withdrawn by Ada");
+    }
+    const dismissed = model.historyRowOf(served("d", { status: "dismissed", dismissedAt: CANCELLED_AT, cancelReason: "operator_dismissed" }), NOW);
+    expect(dismissed.outcomeSummary).toBe("Dismissed · Ada was told");
+  });
+});
