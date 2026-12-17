@@ -15,7 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; params: Record<string, unknown> }>,
   thread: null as null | Record<string, unknown>,
-  inboxEntry: undefined as undefined | { requestId: string; messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }> },
+  inboxEntry: undefined as
+    | undefined
+    | { requestId: string; messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }>; onDraft?: (text: string) => void },
   threadProps: null as null | Record<string, unknown>,
   hiddenCardActions: null as null | Record<string, readonly string[]>,
   runAction: vi.fn(async () => undefined),
@@ -455,6 +457,46 @@ describe("settling an entry while it is open moves the Inbox on (Frank, 17 Dec 2
     await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
     expect(props.onBack).not.toHaveBeenCalled();
     expect(vi.mocked(toast).mock.calls[0]?.[0]).toMatch(/^Dismissed/);
+  });
+
+  it("closed elsewhere while he has words in the composer: it stays, so nothing he typed vanishes", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    // As the composer tells it: he is typing a reply.
+    act(() => state.inboxEntry?.onDraft?.("Hold on, one more thing about the"));
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(props.onSettled).not.toHaveBeenCalled();
+    expect(props.onBack).not.toHaveBeenCalled();
+  });
+
+  it("his own press still moves on with words in the composer", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    act(() => state.inboxEntry?.onDraft?.("A note I didn't send"));
+    state.thread = threadOf(ANSWERED);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Recommended: Merge" }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+  });
+
+  it("a draft he cleared does not hold him: closed elsewhere then moves on", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    act(() => state.inboxEntry?.onDraft?.("Typed"));
+    act(() => state.inboxEntry?.onDraft?.(""));
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
   });
 
   it("an entry opened already settled stays put", async () => {

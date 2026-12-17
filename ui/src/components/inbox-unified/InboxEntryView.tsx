@@ -58,15 +58,20 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   // Settled while open, by his press or elsewhere (another device, the agent closing it): the Inbox moves on to the
   // next entry (Frank, 17 Dec 2026). Only an entry this view has read as still waiting counts, so one opened already
   // settled stays put, and it fires once.
+  // Closed elsewhere while he has words in the composer: stay, so nothing he typed vanishes with a move he didn't make
+  // (Frank, 17 Dec 2026, on text disappearing); he moves on himself. His own presses always move on.
   const serverSettled = thread ? isEntrySettled(thread.request as InboxRequest | null) : null;
   const sawWaiting = useRef(false);
   const settledFired = useRef(false);
+  const ownPress = useRef(false);
+  const draft = useRef("");
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
   useEffect(() => {
     if (serverSettled === false) sawWaiting.current = true;
     if (serverSettled === true && sawWaiting.current && !settledFired.current) {
       settledFired.current = true;
+      if (!ownPress.current && draft.current.trim()) return;
       settledRef.current?.();
     }
   }, [serverSettled]);
@@ -113,6 +118,14 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
         noteReplyRun(result.runId);
         onChanged();
       },
+      // Only the live composer's words count: the read-only one a settle puts in its place has none of his.
+      ...(readOnly
+        ? {}
+        : {
+            onDraft: (text: string) => {
+              draft.current = text;
+            },
+          }),
     }),
     [entry.loading, entryId, messages, noteReplyRun, onChanged, readOnly],
   );
@@ -122,9 +135,11 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       if (busy) return;
       setBusy(true);
       setBarError("");
+      ownPress.current = true;
       const res = await api.respond({ requestId: entryId, answer: choice, revision: thread?.revision });
       setBusy(false);
       if (!res.ok) {
+        ownPress.current = false;
         setBarError(
           res.error === "stale_revision" || res.error === "stale_card"
             ? "The question changed. Here is the current one."

@@ -7,9 +7,10 @@
  * mounted here, so nothing can fall back to it. An entry with no requestId has no sender, and every send path throws
  * instead of sending anywhere else.
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { useExternalStoreRuntime } from "@assistant-ui/react";
+import { useAuiState } from "@assistant-ui/store";
 import type { ThreadMessageLike as AuiThreadMessageLike } from "@assistant-ui/react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
@@ -63,7 +64,20 @@ export type InboxEntryRuntimeSource = {
   loading: boolean;
   /** Told after each reply the server accepted, so the entry reads its thread again. */
   onReplied?: (result: InboxReplyResult) => void;
+  /** Told the composer's words as they change (typed, dictated, cleared by a send), so the entry knows a draft is there. */
+  onDraft?: (text: string) => void;
 };
+
+/** Hands the composer's words to the entry as they change: the composer's own state, kept after it is hidden. */
+function DraftWatch({ onDraft }: { onDraft: (text: string) => void }) {
+  const text = useAuiState((s) => s.composer.text);
+  const latest = useRef(onDraft);
+  latest.current = onDraft;
+  useEffect(() => {
+    latest.current(text);
+  }, [text]);
+  return null;
+}
 
 /**
  * A reply shown before the entry's thread carries it. `sentId` is the reply's message id once the server accepted it
@@ -328,6 +342,7 @@ export function InboxEntryRuntime({
       audioPlaybackEvents={audioPlaybackEvents}
       telephonyCallsCtx={telephonyCallsCtx}
     >
+      {entry?.onDraft ? <DraftWatch onDraft={entry.onDraft} /> : null}
       {children}
     </ChatRuntimeContextStack>
   );

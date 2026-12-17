@@ -425,6 +425,22 @@ describe("an Inbox entry's composer after a send", () => {
   });
 });
 
+describe("the entry hears its draft", () => {
+  it("is told the composer's words as they change, and the clear after a send", async () => {
+    const onDraft = vi.fn();
+    const { front } = mountEntryOverChat(entry({ onDraft }));
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      (front.current as Handles).aui.composer().setText("Hold on, one more thing");
+    });
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith("Hold on, one more thing"));
+    await act(async () => {
+      await (front.current as Handles).aui.composer().send();
+    });
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(""));
+  });
+});
+
 describe("moving from one entry to another never carries a send across", () => {
   it("a draft typed for A is gone after moving to B", async () => {
     const { front, switchTo } = mountSwitchable(entry());
