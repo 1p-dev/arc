@@ -152,7 +152,7 @@ To enable semantic memory search with Fold and Qdrant:
 
 #### Fold embedding provider
 
-Fold needs an embedding key; summaries use Arc's own model. Fold's semantic search turns text into vectors with an embedding provider, and Fold Community has no built-in one. Without a provider, Fold starts and Arc keeps working, but Fold memory search is off: Fold-backed searches return an error, not results. Arc's built-in search (the SQLite FTS5 `search-indexer`) still works. Fold's summaries and other LLM calls go through Arc's own model via the gateway passthrough (`LLM_PROVIDER_PLAYER_ONE_*`), which needs no extra key.
+Fold needs an embedding provider; summaries use Arc's own model. Fold's semantic search turns text into vectors with an embedding provider, and Fold Community has no built-in one. Without a provider, Fold starts and Arc keeps working, but Fold memory search is off: Fold-backed searches return an error, not results. Arc's built-in search (the SQLite FTS5 `search-indexer`) still works. Fold's summaries and other LLM calls go through Arc's own model via the gateway passthrough (`LLM_PROVIDER_PLAYER_ONE_*`), which needs no extra key.
 
 Choose one provider and set it in `deploy/.env`:
 
