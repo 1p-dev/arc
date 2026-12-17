@@ -12,6 +12,7 @@ import {
   splitSections,
   updateWord,
   vaultRequestIdOf,
+  whenLabel,
 } from "./inbox-items";
 
 const NOW = Date.parse("2026-12-16T15:00:00Z");
@@ -62,17 +63,39 @@ describe("Inbox rows", () => {
     expect(word({ replyTurnAt: at(20) })).toEqual(["You replied · no reply yet", undefined]);
     expect(word({ replyTurnAt: at(20), agentRepliedAt: at(1) })).toEqual(["New reply", "new"]);
     expect(word({ conversationState: "replied" })).toEqual(["New reply", "new"]);
-    expect(word({ updatedMark: true, replyTurnAt: at(2) })).toEqual(["Updated", undefined]);
+    const updated = word({ updatedMark: true, replyTurnAt: at(2) });
+    expect(updated[0]).toMatch(/^Updated /);
+    expect(updated[1]).toBeUndefined();
   });
 
   it("carries the entry's tag and a deadline still ahead into the who line, and no deadline gone by", () => {
-    const due = new Date(NOW + 90 * MIN);
-    const item = itemFromEntry(waitingRowOf(req("t1", { tags: ["kind:question", "release"], deadline: due.toISOString() }), NOW), NOW);
+    // Local times, so the test reads the same in every time zone.
+    const now = new Date(2026, 11, 16, 15, 0).getTime();
+    const due = new Date(2026, 11, 16, 16, 30).toISOString();
+    const item = itemFromEntry(waitingRowOf(req("t1", { tags: ["kind:question", "release"], deadline: due }), now), now);
     expect(item.tag).toBe("#release");
-    expect(item.due).toBe(`Due ${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`);
-    const late = itemFromEntry(waitingRowOf(req("t2", { deadline: new Date(NOW - MIN).toISOString() }), NOW), NOW);
+    expect(item.due).toBe("Due 16:30");
+    const late = itemFromEntry(waitingRowOf(req("t2", { deadline: new Date(now - MIN).toISOString() }), now), now);
     expect(late.due).toBeUndefined();
     expect(late.tag).toBeUndefined();
+  });
+
+  it("says tomorrow for a deadline past midnight, never a bare clock that reads like one earlier today", () => {
+    const now = new Date(2026, 11, 17, 23, 30).getTime();
+    const row = (id: string, deadline: Date) => itemFromEntry(waitingRowOf(req(id, { deadline: deadline.toISOString() }), now), now);
+    expect(row("d1", new Date(2026, 11, 18, 0, 15)).due).toBe("Due tomorrow 00:15");
+    expect(row("d2", new Date(2026, 11, 17, 23, 50)).due).toBe("Due 23:50");
+    expect(row("d3", new Date(2026, 11, 21, 9, 31)).due).toBe("Due Mon 09:31");
+    expect(row("d4", new Date(2026, 11, 28, 9, 0)).due).toBe("Due 28 Dec");
+  });
+
+  it("gives Updated the time of the agent's change", () => {
+    const now = new Date(2026, 11, 17, 11, 0).getTime();
+    const updated = (at: Date) =>
+      itemFromEntry(waitingRowOf(req("u1", { updatedMark: true, updatedAt: at.toISOString(), createdAt: new Date(2026, 11, 16, 21, 46).toISOString() }), now), now);
+    expect(updated(new Date(2026, 11, 17, 10, 46)).kindWord).toBe("Updated 10:46");
+    expect(updated(new Date(2026, 11, 16, 21, 56)).kindWord).toBe("Updated yesterday 21:56");
+    expect(updated(new Date(2026, 11, 17, 10, 46)).stateMark).toBeUndefined();
   });
 
   it("puts information and unread notices in Updates, and asks to someone else nowhere in Needs you", () => {
@@ -158,5 +181,25 @@ describe("Inbox rows", () => {
     const mail: MailboxAlert = { id: "m9", jobId: "job-9", fromAgentId: "moss", subject: "Three tenants are ready", bodyPreview: "", sentAt: new Date(NOW).toISOString(), readBy: [], inputNeeded: true };
     expect(itemFromMail(mail, names, NOW, { jobTitle: "Weekly tenant roll", projectName: "Ops" })).toMatchObject({ from: "Weekly tenant roll", project: "Ops", kind: "job" });
     expect(itemFromMail(mail, names, NOW).from).toBe("Moss");
+  });
+});
+
+describe("A row's times, by the calendar day", () => {
+  const at = (day: number, hours: number, minutes: number) => new Date(2026, 11, day, hours, minutes).getTime();
+
+  it("crosses midnight both ways: tomorrow and yesterday, never a bare clock for another day", () => {
+    expect(whenLabel(at(18, 0, 15), at(17, 23, 30))).toBe("tomorrow 00:15");
+    expect(whenLabel(at(17, 23, 50), at(17, 23, 30))).toBe("23:50");
+    expect(whenLabel(at(18, 23, 50), at(18, 0, 10))).toBe("23:50");
+    expect(whenLabel(at(17, 23, 50), at(18, 0, 10))).toBe("yesterday 23:50");
+  });
+
+  it("names the weekday within the week either side, and the date further out", () => {
+    // Thursday 17 Dec 2026.
+    const now = at(17, 11, 0);
+    expect(whenLabel(at(21, 9, 31), now)).toBe("Mon 09:31");
+    expect(whenLabel(at(15, 8, 5), now)).toBe("Tue 08:05");
+    expect(whenLabel(at(24, 9, 0), now)).toBe("24 Dec");
+    expect(whenLabel(at(10, 9, 0), now)).toBe("10 Dec");
   });
 });

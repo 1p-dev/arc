@@ -92,6 +92,7 @@ vi.mock("@/lib/inbox/useInboxList", async () => ({
 
 import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { whenLabel } from "@/components/inbox-unified/inbox-items";
 
 function emitWebAlert(payload: unknown) {
   for (const handler of mocks.listeners.get("notification.web.alert") ?? []) handler(payload);
@@ -336,7 +337,8 @@ describe("Waiting entries: their age, and leaving when settled elsewhere", () =>
 describe("A row reads on its own", () => {
   it("puts the title on its own line, the one-liner under it, and who, project, tag and due under that", () => {
     const due = new Date(Date.now() + 90 * 60_000);
-    const clock = `${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`;
+    // The row's own label (unit-tested across midnight in inbox-items.test.ts), so this reads the same at any hour.
+    const dueLabel = `Due ${whenLabel(due.getTime(), Date.now())}`;
     setInboxEntries([
       entry("own-lines", {
         question: "Ship the release notes?",
@@ -353,7 +355,7 @@ describe("A row reads on its own", () => {
 
     expect(listed.querySelector("[data-inbox-title]")?.textContent).toBe("Ship the release notes?");
     expect(listed.querySelector("[data-inbox-line]")?.textContent).toBe("The notes for this week's release are ready for a look");
-    expect(within(listed).getByText("Ready").parentElement?.textContent).toBe(`Ready · Website · #release · Due ${clock}`);
+    expect(within(listed).getByText("Ready").parentElement?.textContent).toBe(`Ready · Website · #release · ${dueLabel}`);
     // The agent's own face, not an initial.
     expect(listed.querySelector("img")?.getAttribute("src")).toBe(getAgentAvatarUrl({ id: "ready", name: "Ready", identity: null }));
   });
