@@ -942,6 +942,21 @@ describe("input_steps", () => {
       ]);
     });
 
+    it("reads only a slice for typed keys, though a replace follows", async () => {
+      const { deps, calls } = computer(rereads);
+      await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada" },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(calls.filter((call) => call.command === "ui.snapshot").map((call) => call.params.query)).toEqual([
+        "First name",
+        "Email",
+      ]);
+    });
+
     it("asks about a click after confirmed typing in a fresh whole read, though a replace follows", async () => {
       const { deps, calls, commits } = computer((command, params, served) =>
         command === "input.type" ? acted("input.type", "confirmed") : rereads(command, params, served),
