@@ -17,7 +17,7 @@ function stored(id: string, kind: StoredMemorySpace["kind"] = "instance"): Store
   return {
     id,
     kind,
-    provider: "fold",
+    provider: "fold-community",
     spaceId: id,
     title: null,
     titleFrom: null,
@@ -27,7 +27,7 @@ function stored(id: string, kind: StoredMemorySpace["kind"] = "instance"): Store
     indexMade: `fold-${id}`,
     createdAt: 0,
     updatedAt: 0,
-  } as StoredMemorySpace;
+  };
 }
 
 type System = Pick<MemorySystemRow, "memory_id" | "slug" | "space_kind" | "owner_agent_id">;

@@ -82,7 +82,7 @@ export async function handleGatewayPostJsonEndpoint(
     } else if (authorization.kind === "platform-caller") {
       platformCaller = Object.freeze({ actor: authorization.actor });
     } else if (authorization.kind === "gateway") {
-      gatewaySecret = isGatewaySecretMethod(authorization.method);
+      gatewaySecret = isGatewaySecretAuthorization(authorization);
     }
   } else if (opts.platformCallerScope !== undefined) {
     const authorization = await authorizeGatewayBearerRequestResultOrReply({
@@ -102,7 +102,7 @@ export async function handleGatewayPostJsonEndpoint(
     if (authorization.kind === "platform-caller") {
       platformCaller = Object.freeze({ actor: authorization.actor });
     } else {
-      gatewaySecret = isGatewaySecretMethod(authorization.method);
+      gatewaySecret = isGatewaySecretAuthorization(authorization);
     }
   } else {
     const authorized = await authorizeGatewayBearerRequestOrReply({
@@ -133,6 +133,6 @@ export async function handleGatewayPostJsonEndpoint(
   };
 }
 
-function isGatewaySecretMethod(method: GatewayBearerAuthorization["method"]): boolean {
-  return method === "token" || method === "password";
+function isGatewaySecretAuthorization(authorization: GatewayBearerAuthorization): boolean {
+  return authorization.kind === "gateway" && (authorization.method === "token" || authorization.method === "password");
 }
