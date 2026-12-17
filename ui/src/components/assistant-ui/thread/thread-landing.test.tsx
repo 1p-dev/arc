@@ -86,6 +86,8 @@ function Chat({ children, running }: { children: ReactNode; running: boolean }) 
     isRunning: running,
     convertMessage: (m: ThreadMessageLike) => m,
     onNew: async () => {},
+    // As the chat's own runtime (AgentRuntimeProvider): a run can be stopped, so the composer offers Stop.
+    onCancel: async () => {},
   });
   return (
     <AssistantRuntimeProvider runtime={runtime}>

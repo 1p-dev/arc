@@ -5,7 +5,7 @@
  * the thread's `leading`.
  */
 import type { ReactNode } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -121,15 +121,15 @@ describe("a thread that centres when empty", () => {
 });
 
 describe("a new chat (centred when empty, nothing leading its rows)", () => {
-  it("stays centred while empty and leaves the centre on its first send", () => {
+  it("stays centred while empty and leaves the centre on its first send", async () => {
     const view = open([], {});
     // Centred: the home notices' slot is drawn and the rows area is hidden.
     expect(view.container.querySelector("[data-home-notices-slot]")).not.toBeNull();
     expect(transcript(view.container).className).toContain("hidden");
 
     view.update([REPLY]);
+    await waitFor(() => expect(view.container.querySelector('[data-message-id="u1"]')).not.toBeNull());
     expect(view.container.querySelector("[data-home-notices-slot]")).toBeNull();
     expect(transcript(view.container).className).not.toContain("hidden");
-    expect(view.container.querySelector('[data-message-id="u1"]')).not.toBeNull();
   });
 });

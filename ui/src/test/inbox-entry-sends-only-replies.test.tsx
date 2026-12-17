@@ -104,7 +104,11 @@ vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ enabled: false, allProjects: false, scopeProjectId: undefined }),
 }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
-vi.mock("@/monitors/projects", () => ({ DEFAULT_PROJECT_ID: "default", stampSessionProject: vi.fn() }));
+vi.mock("@/monitors/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/monitors/projects")>()),
+  DEFAULT_PROJECT_ID: "default",
+  stampSessionProject: vi.fn(),
+}));
 vi.mock("@/lib/voice-media-store", () => ({
   getVoiceMediaStore: () => ({ deleteJob: async (id: string) => void state.deletedVoiceJobs.push(id) }),
 }));
