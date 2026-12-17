@@ -29,7 +29,7 @@ const readAll = () => withRoot(checkout, collect);
 
 beforeEach(() => {
   root = tempDir("arc-records-omit-");
-  checkout = makeCheckout(path.join(root, "arc-arc"), { files: {} });
+  checkout = makeCheckout(path.join(root, "example-plan-repo"), { files: {} });
   write(path.join(checkout, DIVISION, "tasks", "T-38349ddb27c2-real.md"), TASK_OPEN);
   outside = write(path.join(tempDir("arc-records-outside-"), "secret.txt"), "not a record");
 });

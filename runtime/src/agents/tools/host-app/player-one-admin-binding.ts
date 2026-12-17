@@ -1,7 +1,7 @@
 /**
  * Stable public URLs for permanently hosted apps, through the platform's sidecar API.
  *
- * A site is a binding (1p-platform ADR-056): a domain to a port of this instance.
+ * A site is a binding (the platform repo ADR-056): a domain to a port of this instance.
  * The first allocation asks the platform to mint an address. After that the agent
  * finds its binding by id, because a person may rename the address in the
  * dashboard, and records the address it has now. A new port moves the site

@@ -70,17 +70,6 @@ describe("resolveHarnessModel", () => {
     expect(resolveHarnessModel("codex")).toBe("openai-codex/fake-codex-default");
   });
 
-  it("gemini (per-token) gets NO silent default without an operator rule", () => {
-    resolveRoute.mockReturnValue(defaultRoute());
-    curatedModelsForRole.mockReturnValue(["google/fake-gemini-model"]);
-    expect(resolveHarnessModel("gemini")).toBeUndefined();
-  });
-
-  it("gemini opts in when operator-routed (route wins over the per-token guard)", () => {
-    resolveRoute.mockReturnValue(ruleRoute("google", "fake-gemini-model"));
-    expect(resolveHarnessModel("gemini")).toBe("google/fake-gemini-model");
-  });
-
   it("a harness with no provider of its own and no rule keeps its baked default (undefined)", () => {
     resolveRoute.mockReturnValue(defaultRoute());
     curatedModelsForRole.mockReturnValue(["anthropic/fake-claude-model", "kimi/fake-kimi-model"]);
@@ -160,15 +149,14 @@ describe("resolveHarnessRuleThinking", () => {
 describe("harnessRunsOnPlan, from the catalogue's account block", () => {
   // The same answers the hand-kept subscription flags gave before the account
   // block carried them: claude and codex run on a plan (claude through its
-  // sign-in), Kimi Code's every account is one, gemini bills per token, and a
-  // harness with no provider (OpenCode) is on none.
+  // sign-in), Kimi Code's every account is one, and a harness with no provider
+  // (OpenCode) is on none.
   // Claude runs on a plan through its sign-in, which the Claude sign-in add-on supplies.
   it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("claude runs on a plan: true", () => {
     expect(harnessRunsOnPlan("claude")).toBe(true);
   });
   it.each([
     ["codex", true],
-    ["gemini", false],
     ["kimi", true],
     ["opencode", false],
   ])("%s runs on a plan: %s", (harness, onPlan) => {

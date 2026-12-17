@@ -559,7 +559,7 @@ ENV MALLOC_MMAP_THRESHOLD_=131072
 # If unset, the gateway boots fine but logs a warning and reports those
 # features as unavailable via `flow.runtime.capabilities`.
 # Telemetry opt-outs. Third-party CLIs that users install on demand (claude /
-# codex / gemini and anything else) default to vendor phone-home; turn that off
+# codex and anything else) default to vendor phone-home; turn that off
 # by default. Player One is the user's computer, so these are defaults, not locks -- a
 # user can re-enable per process or in their own tool settings. DISABLE_TELEMETRY
 # + DISABLE_ERROR_REPORTING cover Claude Code (Statsig + Sentry); DO_NOT_TRACK is
@@ -569,13 +569,8 @@ ENV MALLOC_MMAP_THRESHOLD_=131072
 ENV DO_NOT_TRACK=1
 ENV DISABLE_TELEMETRY=1
 ENV DISABLE_ERROR_REPORTING=1
-# Gemini CLI has no telemetry env var at all; its Clearcut usage stats are
-# controlled only via settings files. Seed the system DEFAULTS file (lowest
-# precedence) so telemetry is off unless the user opts back in via their own
-# settings.json. Codex CLI is likewise config-only; its opt-out is written by the
-# codex-setup skill into ~/.codex/config.toml at install time.
-RUN mkdir -p /etc/gemini-cli \
-    && printf '{"privacy":{"usageStatisticsEnabled":false}}\n' > /etc/gemini-cli/system-defaults.json
+# Codex CLI is config-only; its opt-out is written by the codex-setup skill
+# into ~/.codex/config.toml at install time.
 
 # Persistent, user-controlled tool installs. Player One is the user's computer, so tools
 # they (or their agent) install MUST survive restarts and image rolls. ONLY

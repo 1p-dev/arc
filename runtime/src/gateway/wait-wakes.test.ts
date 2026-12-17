@@ -19,7 +19,7 @@ import {
 } from "./wait-wakes.js";
 
 /**
- * Named journal wait wakes for `session`, `task`, and `report` (arc-arc
+ * Named journal wait wakes for `session`, `task`, and `report` (the plan repo
  * open-work-surfaces plan, S3): partial-indexed
  * lookup, status-change filtering, self-write/closed-wait/ping-pong guards,
  * session death/close wakes, and mai-shape cost proof.

@@ -34,7 +34,7 @@ function arcMd(text: string) {
 }
 
 function companyCheckout() {
-  makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
+  makeCheckout(path.join(workspace, "arc", "arc-repos", "example-other-repo"), {
     url: scpOrigin("example-org/company-records.git"),
     files: {
       [`${COMPANY}/decisions/D-1126-company-newest.md`]: decision("The company's newest", "2026-11-26"),
@@ -50,7 +50,9 @@ function companyCheckout() {
 beforeEach(() => {
   listTesting.clearCache();
   workspace = tempDir("arc-records-repos-");
-  makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), { url: scpOrigin("example-org/arc-records.git") });
+  makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"), {
+    url: scpOrigin("example-org/arc-records.git"),
+  });
   companyCheckout();
 });
 
@@ -149,7 +151,9 @@ describe("arc.records.list over every records repo the arc names", () => {
 
   it("names a repo whose checkout is in a protected path as missing, and answers the rest", async () => {
     arcMd(ARC_MD);
-    const answer = okOf(await ask({}, { protectedPaths: [path.join(workspace, "arc", "arc-repos", "1p-arc")] }));
+    const answer = okOf(
+      await ask({}, { protectedPaths: [path.join(workspace, "arc", "arc-repos", "example-other-repo")] }),
+    );
     expect(answer.missing).toEqual([{ repo: "example-org/company-records", name: "Company", code: "protected_path" }]);
     expect(answer.items.map((item) => item.id)).toEqual(["D-004d51d6b7c2"]);
   });
@@ -220,7 +224,7 @@ describe("the marked list in an arc's map", () => {
         "<!-- records-repos -->",
         "- Up: `../etc`",
         "- Deep: `1p-dev/arc/arc`",
-        "- Bare: `arc-arc`",
+        "- Bare: `example-plan-repo`",
         "- Open: `example-org/arc-records",
         "- Dots: `1p-dev/..`",
         "- Dot: `1p-dev/.`",

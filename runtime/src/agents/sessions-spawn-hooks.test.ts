@@ -372,7 +372,9 @@ describe("sessions_spawn subagent lifecycle hooks", () => {
     });
   });
 
-  it("cleans up the provisional session when lineage patching fails after thread binding", async () => {
+  it("cleans up the provisional session without lifecycle hooks when lineage patching fails before thread binding", async () => {
+    // The lineage patch runs before the thread bind (and so before the
+    // subagent_spawning hook), so no thread exists yet to announce an end for.
     const callGatewayMock = getCallGatewayMock();
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string; params?: Record<string, unknown> };
@@ -391,14 +393,36 @@ describe("sessions_spawn subagent lifecycle hooks", () => {
       status: "error",
       error: "lineage patch failed",
     });
+    expect(hookRunnerMocks.runSubagentSpawning).not.toHaveBeenCalled();
     expect(hookRunnerMocks.runSubagentSpawned).not.toHaveBeenCalled();
     expect(hookRunnerMocks.runSubagentEnded).not.toHaveBeenCalled();
-    const methods = getGatewayMethods();
-    expect(methods).toContain("sessions.delete");
-    expect(methods).not.toContain("agent");
+    expectSessionsDeleteWithoutAgentStart();
     const deleteCall = findGatewayRequest("sessions.delete");
     expect(deleteCall?.params).toMatchObject({
       key: (result.details as { childSessionKey?: string }).childSessionKey,
+      deleteTranscript: true,
+      emitLifecycleHooks: false,
+    });
+  });
+
+  it("cleans up with lifecycle hooks when setup fails after thread binding", async () => {
+    // Attachments are off by default, so materialising them is refused after
+    // the thread is bound: the bound thread must hear about the cleanup.
+    const tool = await getDiscordThreadSessionTool();
+    const result = await tool.execute("call10", {
+      task: "do thing",
+      thread: true,
+      mode: "session",
+      attachments: [{ name: "a.txt", content: "aGVsbG8=", encoding: "base64" }],
+    });
+
+    expect(result.details).toMatchObject({ status: "forbidden" });
+    expect(hookRunnerMocks.runSubagentSpawning).toHaveBeenCalledTimes(1);
+    expect(hookRunnerMocks.runSubagentSpawned).not.toHaveBeenCalled();
+    expectSessionsDeleteWithoutAgentStart();
+    const deleteCall = findGatewayRequest("sessions.delete");
+    expect(deleteCall?.params).toMatchObject({
+      key: expect.stringMatching(/^agent:main:subagent:/),
       deleteTranscript: true,
       emitLifecycleHooks: true,
     });

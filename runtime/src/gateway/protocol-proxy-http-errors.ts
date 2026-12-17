@@ -2,7 +2,6 @@ import type { ServerResponse } from "node:http";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { sendJson } from "./http-common.js";
 import type { ProtocolProxyWire } from "./protocol-proxy-endpoints.js";
-import { geminiErrorBody } from "./protocol-proxy-google-wire.js";
 
 function openAiErrorTypeForStatus(status: number): string {
   switch (status) {
@@ -48,10 +47,6 @@ export function sendProtocolError(
   }
   if (opts?.wire === "anthropic") {
     sendJson(res, status, anthropicErrorBody(status, message));
-    return;
-  }
-  if (opts?.wire === "google") {
-    sendJson(res, status, geminiErrorBody(status, message));
     return;
   }
   sendJson(res, status, {

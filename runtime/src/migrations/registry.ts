@@ -43,6 +43,7 @@ import { migration as automationOwnerOrigin } from "./2026-12-07-automation-owne
 import { migration as dynamicToolPrivateNetworkOptIn } from "./2026-12-13-dynamic-tool-private-network-opt-in.js";
 import { migration as backfillVoiceOperatorParticipation } from "./2026-12-14-backfill-voice-operator-participation.js";
 import { migration as clearNonOperatorUnread } from "./2026-12-14-clear-non-operator-unread.js";
+import { migration as removeGeminiCliHarness } from "./2026-12-15-remove-gemini-cli-harness.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -101,4 +102,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   dynamicToolPrivateNetworkOptIn,
   backfillVoiceOperatorParticipation,
   clearNonOperatorUnread,
+  removeGeminiCliHarness,
 ];

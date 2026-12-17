@@ -116,7 +116,7 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
         return;
       }
       // A project's app opens as Arc's own do, with no approval step: this installation's apps act as its UI does
-      // (Frank's ruling, arc-arc D-1125-app-reach-in-org-view; A-1126-04). Its project is the one in its ref, which must
+      // (Frank's ruling, the plan repo D-1125-app-reach-in-org-view; A-1126-04). Its project is the one in its ref, which must
       // be a project this runtime holds, and its calls are held to that project unless one names another project the store
       // holds, as for Arc's own (`app-credential.ts`, `permissions/project-fence.ts`).
       // Only an app from outside this installation, when there is such a source, stays outside: `appIsThisInstallations`

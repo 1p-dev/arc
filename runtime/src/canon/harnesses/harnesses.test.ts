@@ -63,7 +63,6 @@ describe("one definition per harness", () => {
       codex: "canonical-oauth",
       kimi: "native-login",
       opencode: "native-login",
-      gemini: "none",
       copilot: "none",
       antigravity: "own-sign-in-on-machine",
     });
@@ -76,7 +75,6 @@ describe("one definition per harness", () => {
       codex: "endpoint-routed",
       kimi: "endpoint-routed",
       opencode: "endpoint-routed",
-      gemini: "endpoint-routed",
       copilot: "endpoint-routed",
       antigravity: "machine-signed-in",
     });
@@ -109,7 +107,6 @@ describe("one definition per harness", () => {
       },
       kimi: { via: "acp-option", id: "thinking", levels: ["off", "on"], throughEndpoint: false },
       opencode: { via: "acp-option", id: "effort", levels: [], throughEndpoint: false },
-      gemini: { via: "none" },
       copilot: {
         via: "acp-option",
         id: "reasoning_effort",
@@ -225,7 +222,7 @@ describe("one definition per harness", () => {
   });
 
   it("lists the harnesses routed through Arc's endpoint in words a tool can say", () => {
-    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "gemini", "copilot"]);
+    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "copilot"]);
     expect(harnessRoster(["claude", "codex", "opencode"])).toBe(
       "claude (Claude Code), codex (Codex) or opencode (OpenCode)",
     );
@@ -295,7 +292,6 @@ describe("one definition per harness", () => {
       codex: "stdio-bridge",
       kimi: "stdio-bridge",
       opencode: "stdio-bridge",
-      gemini: "stdio-bridge",
       copilot: "stdio-bridge",
       antigravity: "stdio-bridge",
     });

@@ -13,7 +13,7 @@ import type { MachineSignInProvider } from "../machine-sign-in.js";
  */
 
 /** Every built-in harness, by its routing name, in the order the pages list them. */
-export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini", "copilot", "antigravity"] as const;
+export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "copilot", "antigravity"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
@@ -43,11 +43,10 @@ export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "none", "
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
 
 /**
- * The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there:
- * `generate-content` is the Gemini API's own (`/proxy/google`, Gemini CLI's).
+ * The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there.
  */
-export type HarnessEndpointSurface = "anthropic" | "openai" | "google";
-export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-completions" | "generate-content";
+export type HarnessEndpointSurface = "anthropic" | "openai";
+export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-completions";
 
 /**
  * Where a harness's request to Arc's endpoint names its own conversation, so the endpoint holds the session's key plus

@@ -77,7 +77,8 @@ describe("the effort levels a harness chat offers", () => {
   });
 
   it("are none at all for a harness that takes no effort", () => {
-    expect(harnessEffortLevels({ definition: harnessDefinition("gemini"), refs: [A], catalogue })).toBeUndefined();
+    const noEffort = { ...harnessDefinition("claude"), effort: { via: "none" as const } };
+    expect(harnessEffortLevels({ definition: noEffort, refs: [A], catalogue })).toBeUndefined();
   });
 });
 
@@ -147,14 +148,6 @@ describe("a harness chat's models, with their efforts", () => {
     expect(models?.effort).toBe("high");
   });
 
-  it("answers no efforts for a harness that takes none", async () => {
-    const using = deps({ row: () => defaultAgentHarnessRow("robin", "gemini") });
-    const models = await harnessChatModels({ cfg: {} as PlayerOneConfig, sessionKey: KEY }, using);
-    expect(models?.harness).toBe("gemini");
-    expect(models?.efforts).toBeUndefined();
-    expect(models?.effortLevels).toBeUndefined();
-  });
-
   it("resolves delegated effort levels for an uncurated provider with a verified canonicalRef", async () => {
     const ref = "custom-router/aliased-flagship";
     const configuredCfg = {
@@ -210,8 +203,8 @@ describe("a change of a harness chat's effort", () => {
   });
 
   it("is refused for a harness that takes none, a level of no level's shape, and a list that cannot be read", () => {
-    expect(harnessChatEffortRefusal(models({ harness: "gemini", efforts: undefined }), "high")).toBe(
-      "Effort not changed: Gemini CLI takes no effort setting.",
+    expect(harnessChatEffortRefusal(models({ harness: "claude", efforts: undefined }), "high")).toBe(
+      "Effort not changed: Claude Code takes no effort setting.",
     );
     expect(harnessChatEffortRefusal(models(), "high; rm -rf /")).toContain("one word");
     expect(harnessChatEffortRefusal(models(), "x".repeat(200))).toContain("one word");
@@ -228,7 +221,8 @@ describe("a harness agent's default effort", () => {
   });
 
   it("is refused for a harness that takes no effort, and for anything not a level's shape", () => {
-    expect(harnessDefaultEffortRefusal(harnessDefinition("gemini"), "high")).toContain("takes no effort setting");
+    const noEffort = { ...harnessDefinition("claude"), effort: { via: "none" as const } };
+    expect(harnessDefaultEffortRefusal(noEffort, "high")).toContain("takes no effort setting");
     expect(harnessDefaultEffortRefusal(harnessDefinition("opencode"), "High Effort")).toContain("one word");
   });
 

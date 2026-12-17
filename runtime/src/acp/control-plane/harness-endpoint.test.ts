@@ -119,14 +119,14 @@ describe("a harness session's start", () => {
       /does not serve anthropic\/claude-opus-5-5/u,
     );
     await expect(
-      start(deps({ models: { served: [], offWire: "openai-codex/gpt-6.2-sol" } }), { agent: "gemini" }),
-    ).rejects.toThrow(/Gemini CLI speaks a wire that can reach openai-codex\/gpt-6\.2-sol through no surface/u);
+      start(deps({ models: { served: [], offWire: "openai-codex/gpt-6.2-sol" } }), { agent: "claude" }),
+    ).rejects.toThrow(/Claude Code speaks a wire that can reach openai-codex\/gpt-6\.2-sol through no surface/u);
   });
 
   // Review of lane W, 23 Nov 2026: a harness that bills per token gets no model nobody chose (`served-models.ts`), so a
   // session of it with no model is refused, saying to choose one.
   it("is refused, saying to choose a model, when it has no model and the endpoint gives it none to start on", async () => {
-    await expect(start(deps({ models: { served: [] } }), { agent: "gemini" })).rejects.toThrow(
+    await expect(start(deps({ models: { served: [] } }), { agent: "copilot" })).rejects.toThrow(
       /serves none of the models it may start on.*Choose a model/su,
     );
   });

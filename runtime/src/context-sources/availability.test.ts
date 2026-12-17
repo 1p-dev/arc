@@ -69,7 +69,7 @@ beforeEach(() => {
   vi.stubEnv("FOLD_URL", ENDPOINT);
   vi.stubEnv("FOLD_TOKEN", "test-token"); // secret-scan-ok: test stand-in
   liveProjects = [
-    { id: "project-mem-a", slug: "div-arc-memory", name: "Arc Memory" },
+    { id: "project-mem-a", slug: "div-example-memory", name: "Arc Memory" },
     { id: "project-mem-b", slug: "local-memory", name: "Local Memory" },
   ];
   endpointDown = false;
@@ -155,20 +155,20 @@ describe("T-1210 Fold source availability retry and consecutive-miss guard", () 
          VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 0)`,
       )
       .run(
-        "fold:div-arc-memory",
+        "fold:div-example-memory",
         "Arc Memory",
-        JSON.stringify({ slug: "div-arc-memory", url: ENDPOINT, tokenVar: "FOLD_TOKEN" }),
+        JSON.stringify({ slug: "div-example-memory", url: ENDPOINT, tokenVar: "FOLD_TOKEN" }),
         "2026-12-12T08:00:00.000Z",
         "2026-12-12T08:00:00.000Z",
         ENDPOINT,
         "project-mem-a",
       );
-    expect(getFoldSource("fold:div-arc-memory")?.availabilityCheckedAt).toBeNull();
+    expect(getFoldSource("fold:div-example-memory")?.availabilityCheckedAt).toBeNull();
 
     endpointDown = true;
     const initial = await reconcileFoldSourceAvailability();
     expect(initial.endpoints).toEqual({ total: 1, answered: 0 });
-    expect(getFoldSource("fold:div-arc-memory")?.availability).toBe("ok");
+    expect(getFoldSource("fold:div-example-memory")?.availability).toBe("ok");
 
     const retryPromise = retryFoldSourceAvailability({
       run: () => reconcileFoldSourceAvailability(),
@@ -181,7 +181,7 @@ describe("T-1210 Fold source availability retry and consecutive-miss guard", () 
 
     expect(outcome.settled).toBe(true);
     expect(outcome.attempts).toBe(1);
-    expect(getFoldSource("fold:div-arc-memory")?.availability).toBe("ok");
+    expect(getFoldSource("fold:div-example-memory")?.availability).toBe("ok");
     await expect(searchFoldSource(listSources()[0], "boot check", 5)).resolves.toEqual([]);
   });
 
@@ -303,7 +303,7 @@ describe("T-1210 Fold source availability retry and consecutive-miss guard", () 
       endpointKey: ENDPOINT,
       answered: true,
       projectIds: new Set(["project-mem-a"]),
-      projectSlugs: new Set(["div-arc-memory"]),
+      projectSlugs: new Set(["div-example-memory"]),
     };
 
     // Two misses stay below threshold 3.
@@ -330,7 +330,7 @@ describe("T-1210 Fold source availability retry and consecutive-miss guard", () 
   it("does not remove a stale missing row when its endpoint did not answer", async () => {
     await syncSources();
     setFoldSourceAvailability(
-      [{ id: "fold:div-arc-memory", availability: "missing", reason: "gone" }],
+      [{ id: "fold:div-example-memory", availability: "missing", reason: "gone" }],
       new Date("2026-01-01T00:00:00.000Z"),
     );
 
@@ -352,6 +352,6 @@ describe("T-1210 Fold source availability retry and consecutive-miss guard", () 
     });
 
     expect(sweep.removed).toEqual([]);
-    expect(getFoldSource("fold:div-arc-memory")?.availability).toBe("missing");
+    expect(getFoldSource("fold:div-example-memory")?.availability).toBe("missing");
   });
 });

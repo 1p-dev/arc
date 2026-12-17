@@ -485,16 +485,6 @@ export const CENSUS: readonly CensusEntry[] = [
   carry("state", "kimi", "Kimi Code's home for sessions routed through Arc's endpoint, and their history.", {
     secret: true,
   }),
-  // Gemini CLI's homes: one per harness agent behind Arc's endpoint (`arc-endpoint/<agent>`, the acpx plugin's
-  // `harnesses/gemini.ts`), holding Arc's settings for it (no key), its `GEMINI.md` memory, extensions, commands and
-  // saved sessions, and the home of an older build's own sign-in (`own`). Secret: the sessions hold tool output, and a
-  // `.gemini/.env` or a key stored by Gemini CLI's own sign-in can sit there.
-  carry(
-    "state",
-    "gemini",
-    "Gemini CLI's home for each harness agent routed through Arc's endpoint (its memory, extensions and sessions), and an older build's own sign-in home.",
-    { secret: true },
-  ),
   // GitHub Copilot CLI's homes (`COPILOT_HOME`): its settings home of Arc's behind the endpoint (`arc-endpoint`) and an
   // older build's own sign-in home (`own`), each with its config, session state and session store. Secret: the
   // sessions hold tool output, and a `copilot login` can keep its GitHub sign-in there where no keychain is.

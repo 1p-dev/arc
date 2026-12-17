@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
 import { requestCardFromView } from "@/components/sharing/share-request-data";
 import type { OperatorRequest } from "@/gateway/jobsApi";
 import type { InboxView as InboxTab } from "@/lib/inbox/useInboxList";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { ApprovalDetail } from "./ApprovalDetail";
 import { backspaceGoesBack, scrollerOf } from "./inbox-back";
 import { InboxControls, InboxList, InboxPlainList, InboxTopBar } from "./InboxParts";
@@ -17,7 +18,7 @@ import { VaultRequestDetail } from "./VaultRequestDetail";
  * The entry view, loaded when an entry first opens: it carries the chat's Thread and composer, which the Inbox's
  * always-mounted panel must not pull into the app's first load.
  */
-const InboxEntryView = lazy(() => import("./InboxEntryView").then((m) => ({ default: m.InboxEntryView })));
+const InboxEntryView = lazyWithRetry(() => import("./InboxEntryView").then((m) => ({ default: m.InboxEntryView })));
 
 /**
  * Where an open entry is drawn: the entry view, under the Inbox's top bar.

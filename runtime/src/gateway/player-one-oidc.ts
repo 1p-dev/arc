@@ -15,7 +15,7 @@ import {
 
 /**
  * Sign in with Player One: the gateway as a confidential OpenID Connect client
- * of the platform auth server (1p-platform ADR-013).
+ * of the platform auth server (the platform repo ADR-013).
  *
  * The protocol itself is `openid-client`, certified and not reimplemented
  * here: discovery, the authorize URL, the code exchange with PKCE, the

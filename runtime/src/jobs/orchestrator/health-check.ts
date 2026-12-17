@@ -595,6 +595,7 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
     await alertOperator(
       job,
       `Task "${task.title}" in job "${job.title}" failed with no escalation. Result: ${task.result?.slice(0, 200) ?? "(none)"}`,
+      { taskId: task.id },
     );
     needsResume = true;
     resumeReason = `Unhandled failure: "${task.title}"`;
@@ -1003,7 +1004,7 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       cap === 0
         ? `Job "${currentJob.title}" needs to resume coordinator work, but its safety config disables automatic resume (maxResumeAttempts=0). Paused for operator action: ${resumeReason}`
         : `Coordinator for job "${currentJob.title}" has failed to resume after ${cap} attempts. Manual intervention required.`;
-    await alertOperator(currentJob, trayMsg);
+    await alertOperator(currentJob, trayMsg, { waitsOnOperator: true });
     const bubbled = await bubbleAttentionToCaller(
       currentJob,
       subagentRun,

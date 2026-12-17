@@ -1577,6 +1577,34 @@ export function writeHarnessPoolValue(harness: string, value: unknown): void {
   bump(s);
 }
 
+/**
+ * Every stored `harnessPool:<name>` setting in `routing_settings`, keyed by harness name.
+ * Unparseable rows are omitted (call `readHarnessPoolValueStrict` when strictness is required).
+ */
+export function listHarnessPoolValues(): Record<string, unknown> {
+  const s = open();
+  if (!s) {
+    return {};
+  }
+  const rows = stmt(s, `SELECT key, value_json FROM routing_settings WHERE key LIKE 'harnessPool:%'`).all() as Array<{
+    key: string;
+    value_json: string;
+  }>;
+  const result: Record<string, unknown> = {};
+  for (const row of rows) {
+    const harness = row.key.slice(HARNESS_POOL_SETTING_PREFIX.length);
+    if (!harness) {
+      continue;
+    }
+    try {
+      result[harness] = JSON.parse(row.value_json) as unknown;
+    } catch {
+      // Ignore corrupt rows here; strict callers use readHarnessPoolValueStrict.
+    }
+  }
+  return result;
+}
+
 /** When the harness pools were first given lists of their own (`gateway/harness-pool/seed.ts`); undefined until then. */
 export function readHarnessPoolsSeededAt(): number | undefined {
   const s = open();

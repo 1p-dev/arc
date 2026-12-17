@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CLAUDE_HARNESS, CODEX_HARNESS, GEMINI_HARNESS, HARNESSES, KIMI_HARNESS } from "../../canon/harnesses/index.js";
+import { CLAUDE_HARNESS, CODEX_HARNESS, HARNESSES, KIMI_HARNESS } from "../../canon/harnesses/index.js";
 import { splitShellArgs } from "../../utils/shell-argv.js";
 import { harnessAdapterCommand, harnessAdapterLaunch } from "./launch.js";
 
@@ -193,8 +193,9 @@ describe("harnessAdapterLaunch", () => {
   });
 
   it("adds the definition's compatibility flags", () => {
-    expect(harnessAdapterLaunch({ definition: GEMINI_HARNESS, cwd: "/w", sourceEnv: {} }).env).toMatchObject({
-      GEMINI_CLI_TRUST_WORKSPACE: "true",
+    const withCompat = { ...KIMI_HARNESS, spawnEnv: { HARNESS_COMPAT_FLAG: "true" } };
+    expect(harnessAdapterLaunch({ definition: withCompat, cwd: "/w", sourceEnv: {} }).env).toMatchObject({
+      HARNESS_COMPAT_FLAG: "true",
     });
   });
 
