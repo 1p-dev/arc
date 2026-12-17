@@ -158,9 +158,9 @@ export function fakeInboxGateway(page: Page) {
 }
 
 /**
- * What a press at the middle of an element would land on: the top element there that takes pointer events, described
- * by its tag and data attributes, and whether it is that element or inside it. Playwright's click refuses the same way
- * ("<div data-inbox-panel-dim> intercepts pointer events").
+ * What a press at the middle of an element would land on: the top element there that takes pointer events, with its
+ * ancestors (tag and data attributes), and whether it is that element or inside it. Playwright's click refuses the
+ * same way ("<div data-inbox-panel-dim> intercepts pointer events").
  */
 export async function pressLandsOn(page: Page, selector: string) {
   return page.evaluate((sel) => {
@@ -168,8 +168,23 @@ export async function pressLandsOn(page: Page, selector: string) {
     if (!el) return { found: false, inside: false, hit: "" };
     const box = el.getBoundingClientRect();
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-    const describe = (node: Element | null) =>
-      node ? `${node.tagName.toLowerCase()}${[...node.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}]`).join("")}` : "nothing";
-    return { found: true, inside: Boolean(hit && (hit === el || el.contains(hit))), hit: describe(hit) };
+    const describe = (node: Element) =>
+      `${node.tagName.toLowerCase()}${[...node.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}]`).join("")}`;
+    const chain: string[] = [];
+    for (let node = hit; node && chain.length < 4; node = node.parentElement) chain.push(describe(node));
+    return { found: true, inside: Boolean(hit && (hit === el || el.contains(hit))), hit: chain.join(" < ") || "nothing" };
   }, selector);
+}
+
+/** Waits until the element stops moving (a toast slides in over 400 ms), as it is when a person presses it. */
+export async function settled(page: Page, selector: string) {
+  await page.waitForFunction(
+    (sel) =>
+      new Promise<boolean>((resolve) => {
+        const rect = () => JSON.stringify(document.querySelector(sel)?.getBoundingClientRect() ?? null);
+        const first = rect();
+        setTimeout(() => resolve(first !== "null" && rect() === first), 150);
+      }),
+    selector,
+  );
 }

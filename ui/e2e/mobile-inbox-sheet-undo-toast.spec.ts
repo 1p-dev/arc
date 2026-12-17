@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FIRST, NEXT, fakeInboxGateway, pressLandsOn } from "./inbox-undo-toast-gateway";
+import { FIRST, NEXT, fakeInboxGateway, pressLandsOn, settled } from "./inbox-undo-toast-gateway";
 
 /**
  * On a phone the Inbox is the corner's sheet, and its Dismiss shows the same toast with Undo, at the top of the
@@ -30,9 +30,11 @@ test("the phone's Inbox sheet: Undo after Dismiss brings the entry back, and the
   const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Dismissed · Mai will be told in 10s" });
   await expect(toast).toBeVisible();
   await expect(sheet.getByText(NEXT.question).first()).toBeVisible();
-  await shot(page, "phone-1-dismissed-toast");
 
-  expect(await pressLandsOn(page, UNDO)).toMatchObject({ found: true, inside: true });
+  await settled(page, UNDO);
+  await shot(page, "phone-1-dismissed-toast");
+  const landed = await pressLandsOn(page, UNDO);
+  expect(landed.inside, `a press at the Undo lands on ${landed.hit}`).toBe(true);
   await page.locator(UNDO).click({ timeout: 5_000 });
   await expect.poll(() => gateway.calls.filter((c) => c.method === "operator.undoDismiss").map((c) => c.params.requestId)).toEqual([FIRST.id]);
   await expect(toast).toHaveCount(0);
@@ -40,8 +42,8 @@ test("the phone's Inbox sheet: Undo after Dismiss brings the entry back, and the
   await expect(sheet.getByText(NEXT.question).first()).toBeVisible();
 
   await sheet.getByRole("button", { name: "Back to the Inbox" }).click();
-  await expect(sheet.locator(`[data-inbox-row="${FIRST.id}"]`)).toBeVisible();
-  await expect(sheet.locator(`[data-inbox-row="${NEXT.id}"]`)).toBeVisible();
+  await expect(sheet.locator(`[data-inbox-row="entry:${FIRST.id}"]`)).toBeVisible();
+  await expect(sheet.locator(`[data-inbox-row="entry:${NEXT.id}"]`)).toBeVisible();
   await shot(page, "phone-2-undone-entry-back");
 
   // As before: a press on the dim above the sheet closes it.

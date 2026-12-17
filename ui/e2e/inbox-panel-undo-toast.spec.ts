@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FIRST, NEXT, fakeInboxGateway, pressLandsOn } from "./inbox-undo-toast-gateway";
+import { FIRST, NEXT, fakeInboxGateway, pressLandsOn, settled } from "./inbox-undo-toast-gateway";
 
 /**
  * A toast over a modal layer can be pressed. While a dialog is open its library sets the body's pointer-events to
@@ -39,10 +39,12 @@ test.describe("a toast over a modal layer can be pressed", () => {
     await expect(toast).toBeVisible();
     // Settling moves on to the next entry that waits.
     await expect(panel.getByText(NEXT.question).first()).toBeVisible();
-    await shot(page, "panel-1-dismissed-toast");
 
     // A press at the Undo lands on it, not on the dim.
-    expect(await pressLandsOn(page, UNDO)).toMatchObject({ found: true, inside: true });
+    await settled(page, UNDO);
+    await shot(page, "panel-1-dismissed-toast");
+    const landed = await pressLandsOn(page, UNDO);
+    expect(landed.inside, `a press at the Undo lands on ${landed.hit}`).toBe(true);
     await page.locator(UNDO).click({ timeout: 5_000 });
     await expect.poll(() => gateway.calls.filter((c) => c.method === "operator.undoDismiss").map((c) => c.params.requestId)).toEqual([FIRST.id]);
     await expect(toast).toHaveCount(0);
@@ -52,8 +54,8 @@ test.describe("a toast over a modal layer can be pressed", () => {
 
     // Back in the list, the entry is back.
     await panel.getByRole("button", { name: "Back to the Inbox" }).click();
-    await expect(panel.locator(`[data-inbox-row="${FIRST.id}"]`)).toBeVisible();
-    await expect(panel.locator(`[data-inbox-row="${NEXT.id}"]`)).toBeVisible();
+    await expect(panel.locator(`[data-inbox-row="entry:${FIRST.id}"]`)).toBeVisible();
+    await expect(panel.locator(`[data-inbox-row="entry:${NEXT.id}"]`)).toBeVisible();
     await shot(page, "panel-2-undone-entry-back");
 
     // The rest of the panel as it was: the dim covers the page round the panel, and the dim, Escape and the X close it.
@@ -90,9 +92,11 @@ test.describe("a toast over a modal layer can be pressed", () => {
       toast("Saved · the agent will be told", { action: { label: "Undo", onClick: () => (w.__pressed += 1) } });
     });
     await expect(page.locator(UNDO)).toBeVisible();
-    await shot(page, "confirm-1-toast-under-confirm");
 
-    expect(await pressLandsOn(page, UNDO)).toMatchObject({ found: true, inside: true });
+    await settled(page, UNDO);
+    await shot(page, "confirm-1-toast-under-confirm");
+    const landed = await pressLandsOn(page, UNDO);
+    expect(landed.inside, `a press at the Undo lands on ${landed.hit}`).toBe(true);
     await page.locator(UNDO).click({ timeout: 5_000 });
     expect(await page.evaluate(() => (window as unknown as { __pressed: number }).__pressed)).toBe(1);
     // As before: a press outside the confirm never closes it, and Cancel does.
