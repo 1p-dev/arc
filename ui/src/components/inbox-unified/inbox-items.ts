@@ -68,7 +68,8 @@ export function updateWord(raw: unknown): string {
 
 export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf): InboxListItem {
   const vault = vaultRequestIdOf(row.raw) !== null;
-  const atMs = row.timeMs ?? row.updatedMs ?? row.createdMs ?? now;
+  // How long ago it was asked or last updated: never its deadline, which is in the future while the entry waits.
+  const atMs = row.updatedMs ?? row.createdMs ?? now;
   const needsYou = entryNeedsYou(row);
   // An ask's one state word (Replied, Updated, Answering, No reply yet) when it has one, else its kind; an update says
   // what happened.

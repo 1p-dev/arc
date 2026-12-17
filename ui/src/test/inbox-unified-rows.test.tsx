@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -275,3 +275,45 @@ describe("Action prompts run through the action runner", () => {
     expect(location()).toBe(before);
   });
 });
+
+describe("Waiting entries: their age, and leaving when settled elsewhere", () => {
+  const HOUR = 3_600_000;
+
+  it("shows how long ago an entry was asked, never its deadline", () => {
+    setInboxEntries([
+      entry("asked-14h", {
+        question: "Ship the release notes?",
+        createdAt: new Date(Date.now() - 14 * HOUR).toISOString(),
+        updatedAt: new Date(Date.now() - 14 * HOUR).toISOString(),
+        // A deadline still ahead, as most waiting entries have.
+        deadline: new Date(Date.now() + 2 * HOUR).toISOString(),
+      }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:asked-14h") as HTMLElement;
+    expect(within(listed).getByText("14h")).toBeInTheDocument();
+    expect(within(listed).queryByText("0m")).toBeNull();
+  });
+
+  it("drops an entry closed elsewhere from Needs you at once, even with the pointer and focus on the list", () => {
+    setInboxEntries([entry("stays", { question: "Still waiting?" }), entry("closed-elsewhere", { question: "Done already?" })]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:stays") as HTMLElement;
+    const button = listed.querySelector("button") as HTMLButtonElement;
+    // The person is reading the list: the pointer over it and focus inside, so new rows are held.
+    act(() => {
+      fireEvent.pointerOver(button);
+      button.focus();
+    });
+    expect(row("entry:closed-elsewhere")).not.toBeNull();
+
+    // An agent closes one; the list reads again.
+    act(() => setInboxEntries([entry("stays", { question: "Still waiting?" })]));
+    expect(row("entry:closed-elsewhere")).toBeNull();
+    expect(row("entry:stays")).not.toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+});
+
