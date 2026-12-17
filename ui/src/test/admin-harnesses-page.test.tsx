@@ -285,7 +285,7 @@ describe("reading and mode navigation", () => {
     expect(screen.getByRole("link", { name: "Claude Code" }).getAttribute("href")).toBe("/admin/harnesses/claude");
     expect(codex.getAttribute("href")).toBe("/admin/harnesses/codex");
     expect(await screen.findByRole("link", { name: "aider" })).toHaveAttribute("href", "/admin/harnesses/aider");
-    expect(screen.getByRole("link", { name: "Gemini CLI" })).toHaveAttribute("href", "/admin/harnesses/gemini");
+    expect(screen.queryByRole("link", { name: "Gemini CLI" })).toBeNull();
     expect(screen.getByRole("link", { name: "Antigravity CLI" })).toHaveAttribute("href", "/admin/harnesses/antigravity");
   });
 });

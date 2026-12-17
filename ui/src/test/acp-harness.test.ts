@@ -34,7 +34,8 @@ describe("acp harness identity mapping", () => {
   it("maps harness ids to product display names with raw-id fallback", () => {
     expect(acpHarnessDisplayName("claude")).toBe("Claude Code");
     expect(acpHarnessDisplayName("codex")).toBe("Codex");
-    expect(acpHarnessDisplayName("gemini")).toBe("Gemini CLI");
+    // Gemini CLI was removed (15 Dec 2026, D-1215): a stored "gemini" reads as its raw id.
+    expect(acpHarnessDisplayName("gemini")).toBe("gemini");
     expect(acpHarnessDisplayName("kimi")).toBe("Kimi Code");
     expect(acpHarnessDisplayName("opencode")).toBe("OpenCode");
     // Pi is no harness any more (22 Nov 2026): a stored "pi" reads as its raw id.
@@ -46,7 +47,7 @@ describe("acp harness identity mapping", () => {
   it("maps harnesses with bundled brand marks and leaves the rest without", () => {
     expect(acpHarnessAvatarUrl("claude")).toBe("/harness-logos/claude.svg");
     expect(acpHarnessAvatarUrl("codex")).toBe("/harness-logos/codex.svg");
-    expect(acpHarnessAvatarUrl("gemini")).toBe("/harness-logos/gemini.svg");
+    expect(acpHarnessAvatarUrl("gemini")).toBeUndefined();
     expect(acpHarnessAvatarUrl("copilot")).toBe("/harness-logos/copilot.svg");
     expect(acpHarnessAvatarUrl("kimi")).toBe("/provider-logos/kimi.svg");
     expect(acpHarnessAvatarUrl("antigravity")).toBe("/harness-logos/antigravity.svg");

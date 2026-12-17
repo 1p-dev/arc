@@ -3,7 +3,7 @@ import path from "node:path";
 import type { HarnessId } from "../../canon/harnesses/index.js";
 import { resolveStateDir } from "../../config/paths.js";
 import { removeTreeAt } from "../../workspaces/pinned-tree.js";
-import { harnessAgentHomeFolders } from "./agent-home-folders.js";
+import { type HarnessAgentHomeFolder, harnessAgentHomeFolders } from "./agent-home-folders.js";
 import { harnessEndpointHome } from "./endpoint-home.js";
 
 /**
@@ -17,8 +17,12 @@ import { harnessEndpointHome } from "./endpoint-home.js";
 export type HarnessAgentHome = { harness: HarnessId; dir: string };
 
 /** The agent's own homes on this installation, whether or not they are there. */
-export function harnessAgentHomes(agentId: string, stateDir: string = resolveStateDir()): HarnessAgentHome[] {
-  return harnessAgentHomeFolders(agentId).map(({ harness, folder }) => ({
+export function harnessAgentHomes(
+  agentId: string,
+  stateDir: string = resolveStateDir(),
+  folders: readonly HarnessAgentHomeFolder[] = harnessAgentHomeFolders(agentId),
+): HarnessAgentHome[] {
+  return folders.map(({ harness, folder }) => ({
     harness,
     dir: path.join(harnessEndpointHome(harness, stateDir), folder),
   }));
@@ -30,7 +34,11 @@ export function harnessAgentHomes(agentId: string, stateDir: string = resolveSta
  * link mid-walk is removed as a link and never followed, and a folder on the way that is a link out of the state dir
  * refuses. Answers what it removed; throws when one could not be removed, naming which.
  */
-export async function removeHarnessAgentHomes(agentId: string, stateDir: string = resolveStateDir()): Promise<string> {
+export async function removeHarnessAgentHomes(
+  agentId: string,
+  stateDir: string = resolveStateDir(),
+  folders?: readonly HarnessAgentHomeFolder[],
+): Promise<string> {
   const removed: string[] = [];
   const failed: string[] = [];
   let stateReal: string;
@@ -42,7 +50,7 @@ export async function removeHarnessAgentHomes(agentId: string, stateDir: string 
     }
     throw error;
   }
-  for (const home of harnessAgentHomes(agentId, stateDir)) {
+  for (const home of harnessAgentHomes(agentId, stateDir, folders)) {
     try {
       // Its folder must be the harness's own root of endpoint homes, by real path: being inside the state dir is not
       // enough, since a link there to another folder of the state dir (`agents/`) would lead the delete into it.
@@ -70,6 +78,8 @@ export type AgentHomesRemovalDeps = {
   computerOf: (agentId: string) => AgentComputer | undefined;
   /** Deletes the homes on that computer through Arc's harness backend; answers the harnesses whose home went. */
   removeOnComputer?: (agentId: string, computer: AgentComputer) => Promise<string[]>;
+  /** Override per-agent home folders (for tests). */
+  foldersOf?: (agentId: string) => readonly HarnessAgentHomeFolder[];
 };
 
 /**
@@ -86,7 +96,7 @@ export async function removeAgentHomes(agentId: string, deps: AgentHomesRemovalD
     failed.push(error instanceof Error ? error.message : String(error));
   }
   const computer = deps.computerOf(agentId);
-  if (computer && harnessAgentHomeFolders(agentId).length > 0) {
+  if (computer && (deps.foldersOf ?? harnessAgentHomeFolders)(agentId).length > 0) {
     try {
       if (!deps.removeOnComputer) {
         throw new Error("this installation's harness backend reaches no paired computer");

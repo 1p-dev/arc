@@ -151,21 +151,26 @@ describe("the models a routed harness may name", () => {
   });
 
   it("never fall for a harness that bills per token: it runs no model nobody chose", async () => {
-    const google = curatedRowsForProvider("google")[0]?.id ?? "";
-    const gemini = {
-      harness: "gemini",
-      listServed: async () => [{ model: { provider: "google", id: google, api: "google-generative-ai" } }],
-      readCandidates: () => ({ profile: "gemini-cli", builtIn: true as const, models: [], providers: ["google"] }),
+    const copilot = curatedRowsForProvider("github-copilot")[0]?.id ?? "";
+    const target = {
+      harness: "copilot",
+      listServed: async () => [{ model: { provider: "github-copilot", id: copilot, api: "openai-completions" } }],
+      readCandidates: () => ({
+        profile: "copilot-cli",
+        builtIn: true as const,
+        models: [],
+        providers: ["github-copilot"],
+      }),
       ready: () => true,
     };
     rules.onPlan = false;
     try {
-      expect((await readHarnessEndpointModels(gemini)).main).toBeUndefined();
+      expect((await readHarnessEndpointModels(target)).main).toBeUndefined();
     } finally {
       rules.onPlan = true;
     }
     // On a plan, the same profile falls to that model: the plan alone decides.
-    expect((await readHarnessEndpointModels(gemini)).main).toBe(google);
+    expect((await readHarnessEndpointModels(target)).main).toBe(copilot);
   });
 
   it("carry each model's context and output sizes as the endpoint serves it, for a harness that must be told them", async () => {
@@ -279,18 +284,6 @@ describe("the models a routed harness may name, from its routing profile", () =>
     });
 
     expect(models.main).toBe("gpt-6.2-sol");
-  });
-
-  it("route Gemini CLI on no model its wire cannot reach, saying which", async () => {
-    const models = await readHarnessEndpointModels({
-      harness: "gemini",
-      listServed: served,
-      readCandidates: candidates("gpt-coding", "openai-codex/gpt-6.2-sol"),
-      ready: () => true,
-    });
-
-    expect(models.main).toBeUndefined();
-    expect(models.offWire).toBe("openai-codex/gpt-6.2-sol");
   });
 
   it("never start on a profile model the endpoint does not serve", async () => {
