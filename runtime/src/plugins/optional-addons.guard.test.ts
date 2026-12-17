@@ -38,12 +38,13 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 /**
- * Source without its comments, which may name a folder without using it: block comments go wherever they sit (a line
- * after one keeps its code), and so do whole-line `//` comments. A `//` after code stays, since a URL has one too.
+ * Source without its comments, which may name a folder without using it: a block comment goes where it sits (a line
+ * after one keeps its code), and so does a whole-line `//` comment. A block comment opens only at a line start or after
+ * whitespace or `;`, so a glob string such as `"src/*.ts"` opens none; a `//` after code stays, since a URL has one too.
  */
 function codeOf(source: string): string {
   return source
-    .replace(/\/\*[\s\S]*?\*\//gu, "")
+    .replace(/(^|[\s;])\/\*[\s\S]*?\*\//gmu, "$1")
     .split("\n")
     .filter((line) => !/^\s*\/\//u.test(line))
     .join("\n");
@@ -121,7 +122,20 @@ function addonsReferenced(source: string, exempt: Partial<Record<AddonPattern["n
   return found;
 }
 
-/** Whether a test file gates its own tests on `id` (`it.skipIf(!isOptionalAddonPresent("<id>"))` and the like). */
+/** The add-ons a source file names in a module specifier, which no per-test gate can excuse. */
+function importsStatically(source: string): Set<string> {
+  const code = codeOf(source);
+  return new Set(
+    OPTIONAL_ADDON_IDS.filter((id) =>
+      patternsFor(id).some((pattern) => pattern.name === "specifier" && pattern.test.test(code)),
+    ),
+  );
+}
+
+/**
+ * Whether a test file gates its own tests on `id` (`it.skipIf(!isOptionalAddonPresent("<id>"))` and the like). A gate
+ * excuses every pattern but `specifier`: a static import loads with the file, before any test can skip.
+ */
 function gatesOn(source: string, id: string): boolean {
   return codeOf(source).includes(`isOptionalAddonPresent("${id}")`);
 }
@@ -154,9 +168,10 @@ describe("optional bundled add-ons", () => {
         }
         const source = fs.readFileSync(file, "utf8");
         const needs = addonsReferenced(source, EXEMPT[relative]);
+        const imports = importsStatically(source);
         const listedNeeds: readonly string[] = listed[relative] ?? [];
         for (const id of needs) {
-          if (!listedNeeds.includes(id) && !gatesOn(source, id)) {
+          if (!listedNeeds.includes(id) && (imports.has(id) || !gatesOn(source, id))) {
             missing.push(`${relative} needs ${id}`);
           }
         }
@@ -242,6 +257,7 @@ describe("optional bundled add-ons", () => {
       "a map key read with fs": `const CENSUS = { "extensions/${id}/index.ts": { branches: 1 } };`,
       "a template literal with an id variable": `const addon = "${id}";\nfs.existsSync(path.join(ROOT, \`extensions/\${addon}/index.ts\`));`,
       "an import after a block comment": `/* the add-on */ import plugin from "../../extensions/${id}/index.js";`,
+      "an import between glob strings": `const a = "src/*.ts";\nimport plugin from "../../extensions/${id}/index.js";\nconst b = "lib/*/";`,
     };
     const missed = Object.entries(spellings)
       .filter(([, source]) => !addonsReferenced(source).has(id))
@@ -266,7 +282,11 @@ describe("optional bundled add-ons", () => {
     expect(addonsReferenced(`import p from "../../extensions/${id}/index.js";`, scopeExempt).has(id)).toBe(true);
   });
 
-  it("let a file gate its own tests on the add-on instead of being listed", () => {
+  it("let a file gate its own tests on the add-on instead of being listed, but never a static import", () => {
+    const gated = `it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("x", () => {});`;
+    const staticImport = `import plugin from "../../extensions/anthropic-subscription/index.js";\n${gated}`;
+    expect(importsStatically(staticImport).has("anthropic-subscription")).toBe(true);
+    expect(importsStatically(`await loadOptionalAddonPlugin("anthropic-subscription");\n${gated}`).size).toBe(0);
     expect(
       gatesOn(`it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("x", () => {});`, "anthropic-subscription"),
     ).toBe(true);
