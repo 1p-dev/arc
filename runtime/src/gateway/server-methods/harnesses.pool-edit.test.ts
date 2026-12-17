@@ -98,8 +98,8 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
     const [ok] = await send("harnesses.pool.add", operatorUi, { harness: "claude", profileId: "openai:key" });
 
     expect(ok).toBe(true);
+    // Only the account it adds is stored: the plan account that joined by itself still sits ahead of it unstored.
     expect(listed()).toEqual([
-      { profileId: "anthropic:work" },
       {
         profileId: "openai:key",
         yes: { at: NOW, via: "page", phrase: "pay_per_use", fingerprint: expect.stringMatching(/^key:[0-9a-f]{16}$/) },
