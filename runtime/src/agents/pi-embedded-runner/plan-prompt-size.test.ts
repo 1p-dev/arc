@@ -324,7 +324,7 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
 
   it("keeps deferred tool loading and 1h caching intact on Player One Provider's own rows", async () => {
     const p1Models = buildPlayerOneProvider().models;
-    const sonnetRow = p1Models.find((m) => m.id === "claude-sonnet-5-5");
+    const sonnetRow = p1Models.find((m: { id: string }) => m.id === "claude-sonnet-5-5");
     expect(sonnetRow?.compat?.supportsDeferredToolUniverse).toBe(true);
 
     const unmasked = await captureAnthropicWirePayload({
