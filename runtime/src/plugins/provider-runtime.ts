@@ -15,8 +15,10 @@ import type {
 } from "../agents/providers/router-provider.types.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { isMachineSignInProvider } from "../canon/machine-sign-in.js";
+import { isOptionalAddonId } from "../canon/optional-addons.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import type { ModelApi } from "../config/types.models.js";
+import { BUNDLED_PLUGIN_METADATA } from "./bundled-plugin-metadata.js";
 import { normalizePluginId, normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
 import {
@@ -209,6 +211,22 @@ function resolveProviderPluginsForCatalogHooks(params: {
   return resolved;
 }
 
+/**
+ * Providers an optional add-on attaches to, read from its committed metadata entry whether or not its folder is here.
+ * On a full tree the add-on's own manifest makes the attachment, so its base provider is force-included below while
+ * plugins are switched off. A public tree has no add-on folder, and without this the base would lose that, so a direct
+ * request with plugins off would differ between the two trees.
+ */
+let optionalAddonAttachmentTargets: ReadonlySet<string> | undefined;
+function isOptionalAddonAttachmentTarget(provider: string): boolean {
+  optionalAddonAttachmentTargets ??= new Set(
+    BUNDLED_PLUGIN_METADATA.filter((entry) => isOptionalAddonId(entry.manifest.id)).flatMap((entry) =>
+      (entry.manifest.providerAttachments ?? []).map((target) => normalizeProviderId(target)),
+    ),
+  );
+  return optionalAddonAttachmentTargets.has(normalizeProviderId(provider));
+}
+
 export function resolveProviderRuntimePlugin(params: {
   provider: string;
   config?: PlayerOneConfig;
@@ -225,8 +243,12 @@ export function resolveProviderRuntimePlugin(params: {
     // When an active operator attachment targets a bundled base provider and
     // tenant plugins are disabled (`plugins.enabled: false`, entry disabled, or
     // denied), force-include the bundled base alongside the operator attachment
-    // so composition succeeds instead of orphaning the attachment.
-    if (owningScope.hasOperatorAttachment && owningScope.bundledIds.length > 0) {
+    // so composition succeeds instead of orphaning the attachment. An optional add-on's attachment counts even when
+    // its folder is absent, so the base keeps the same requests on a public tree.
+    if (
+      (owningScope.hasOperatorAttachment || isOptionalAddonAttachmentTarget(params.provider)) &&
+      owningScope.bundledIds.length > 0
+    ) {
       const blockedBundled = owningScope.bundledIds.filter((id) => isBundledPluginBlockedByConfig(params.config, id));
       if (blockedBundled.length > 0) {
         const forced = resolveBundledProviderPluginsForceEnabled({
