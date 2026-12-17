@@ -41,7 +41,7 @@ import xaiSubscriptionPlugin from "../../../extensions/xai-subscription/index.js
 import xaiPlugin from "../../../extensions/xai/index.js";
 import xiaomiPlugin from "../../../extensions/xiaomi/index.js";
 import zaiPlugin from "../../../extensions/zai/index.js";
-import { loadOptionalAddonPlugin } from "../../../test/helpers/optional-addons.js";
+import { loadOptionalAddonPlugins } from "../../../test/helpers/optional-addons.js";
 import { bundledWebSearchPluginRegistrations } from "../../bundled-web-search-registry.js";
 import { createCapturedPluginRegistration } from "../captured-registration.js";
 import { resolvePluginProviders } from "../provider-auth-choice.runtime.js";
@@ -87,11 +87,7 @@ type PluginRegistrationContractEntry = {
 };
 
 // The optional add-ons load only when their folder is in the tree (the public tree has none).
-const [anthropicSubscriptionPlugin, playerOneProviderPlugin, playerOneTrialPlugin] = await Promise.all([
-  loadOptionalAddonPlugin<RegistrablePlugin>("anthropic-subscription"),
-  loadOptionalAddonPlugin<RegistrablePlugin>("player-one-provider"),
-  loadOptionalAddonPlugin<RegistrablePlugin>("player-one-trial"),
-]);
+const addons = await loadOptionalAddonPlugins<RegistrablePlugin>();
 const optionalPlugins = (...plugins: (RegistrablePlugin | undefined)[]): RegistrablePlugin[] =>
   plugins.filter((plugin): plugin is RegistrablePlugin => plugin !== undefined);
 
@@ -386,7 +382,7 @@ export const imageGenerationProviderContractRegistry: ImageGenerationProviderCon
 const bundledProviderPlugins = dedupePlugins([
   amazonBedrockPlugin,
   anthropicPlugin,
-  ...optionalPlugins(anthropicSubscriptionPlugin),
+  ...optionalPlugins(addons.anthropicSubscription),
   byteplusPlugin,
   chutesPlugin,
   cliproxyPlugin,
@@ -412,7 +408,7 @@ const bundledProviderPlugins = dedupePlugins([
   opencodeGoPlugin,
   openrouterPlugin,
   perplexityPlugin,
-  ...optionalPlugins(playerOneProviderPlugin, playerOneTrialPlugin),
+  ...optionalPlugins(addons.playerOneProvider, addons.playerOneTrial),
   qianfanPlugin,
   sglangPlugin,
   syntheticPlugin,
