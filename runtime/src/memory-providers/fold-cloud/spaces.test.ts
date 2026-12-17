@@ -67,7 +67,7 @@ describe("Fold unavailable just now", () => {
       [
         json(
           503,
-          { error: "identity-unavailable", detail: "1p-platform could not verify the caller" },
+          { error: "identity-unavailable", detail: "the platform could not verify the caller" },
           { "retry-after": "2" },
         ),
       ],
@@ -77,12 +77,12 @@ describe("Fold unavailable just now", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(error.code).toBe("fold_unavailable");
     expect(error.message).toBe(
-      "Fold is unavailable just now, so the spaces this token reaches were not listed. Try again in a minute. (Fold answered identity-unavailable, HTTP 503: 1p-platform could not verify the caller, after 6.0 s.)",
+      "Fold is unavailable just now, so the spaces this token reaches were not listed. Try again in a minute. (Fold answered identity-unavailable, HTTP 503: the platform could not verify the caller, after 6.0 s.)",
     );
     expect(error.details).toEqual({
       foldCode: "identity-unavailable",
       foldStatus: 503,
-      foldDetail: "1p-platform could not verify the caller",
+      foldDetail: "the platform could not verify the caller",
       elapsedMs: 6_000,
     });
   });

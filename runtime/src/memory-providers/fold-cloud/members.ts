@@ -1,6 +1,6 @@
 /**
  * Fold's member operations for one space, on its control part, as Fold's
- * agents call them (fold-enterprise docs/agents-and-mcp.md: list_members,
+ * agents call them (the Fold repo docs/agents-and-mcp.md: list_members,
  * set_member, remove_member). A person is given a level by their 1p id
  * (`PUT /members/{person}`) or by the email the organisation lists (`POST
  * /members`); a team and the whole organisation through the space's sharing

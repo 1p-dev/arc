@@ -31,7 +31,7 @@ export const RECORD_FILE_MAX_BYTES = 256 * 1024;
 export const RECORD_FILES_MAX = 20_000;
 /** At most this many bytes of record text are read from one checkout, whatever the file count; then `truncated`. */
 export const RECORD_BYTES_MAX = 64 * 1024 * 1024;
-/** How deep under a workspace a checkout is looked for (`arc/arc-repos/arc-arc` is 3). */
+/** How deep under a workspace a checkout is looked for (`arc/arc-repos/example-plan-repo` is 3). */
 export const CHECKOUT_SEARCH_DEPTH = 4;
 /** How many folders the search looks into before it gives up. */
 export const CHECKOUT_SEARCH_FOLDERS = 2_000;

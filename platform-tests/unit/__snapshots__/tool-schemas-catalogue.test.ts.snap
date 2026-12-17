@@ -1574,7 +1574,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "memorySpace": {
         "type": "string",
-        "description": "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath."
+        "description": "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath."
       },
       "basePath": {
         "type": "string",
@@ -1608,7 +1608,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "memorySpace": {
         "type": "string",
-        "description": "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId, basePath, and temp."
+        "description": "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId, basePath, and temp."
       },
       "basePath": {
         "type": "string",
@@ -1656,7 +1656,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "memorySpace": {
         "type": "string",
-        "description": "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath."
+        "description": "Instance Memory Space slug (e.g. 'div-example-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath."
       },
       "basePath": {
         "type": "string",

@@ -148,7 +148,7 @@ describe("apps.session.mint and apps.session.renew", () => {
   });
 
   // A-1126-04: a project's app is this installation's own and opens as Arc's do, with no approval step (Frank's ruling,
-  // arc-arc D-1125-app-reach-in-org-view), held to its own project.
+  // the plan repo D-1125-app-reach-in-org-view), held to its own project.
   it("opens a project's app with no approval step, its credential held to its own project", async () => {
     const { sessions, getApp } = setup();
     // A well-formed project id: readProjectId takes the UUID shape only.

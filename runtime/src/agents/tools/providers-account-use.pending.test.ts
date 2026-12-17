@@ -3,7 +3,7 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 
 // providers account_use turning a switch on without holding the turn (T-1207, Frank 7 Dec 2026 15:26, "Yes, don't
 // block"): the agent gets "asked on a card" at once, the switch is written on the operator's yes as the card showed
-// it, and the chat is told. Shape: arc-arc `plans/turn-on-cards-dont-block/02-shape.md`.
+// it, and the chat is told. Shape: the plan repo `plans/turn-on-cards-dont-block/02-shape.md`.
 
 const recorded = vi.hoisted(() => ({ logs: [] as string[] }));
 vi.mock("../../logging/subsystem.js", () => {

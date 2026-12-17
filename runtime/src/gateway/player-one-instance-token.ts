@@ -11,7 +11,7 @@ import { describePlayerOneOidcError } from "./player-one-oidc.js";
  * this instance's own OIDC client (`PLAYER_ONE_OIDC_*`). Each platform service
  * takes its own single audience (`push` for the push relay, `models` for the
  * model proxy) so a short-lived token opens that service alone and a hosted
- * instance holds no extra long-lived secret per service (1p-platform decisions
+ * instance holds no extra long-lived secret per service (the platform repo decisions
  * D-7f83c16205ea and `plans/per-tenant-secrets.md`).
  *
  * Tokens are kept in memory until a minute before expiry (or half their life

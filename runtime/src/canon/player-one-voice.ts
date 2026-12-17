@@ -63,7 +63,7 @@ export const PLAYER_ONE_VOICE_UPSTREAM_BASE_URL = "https://api.groq.com/openai/v
  */
 export const PLAYER_ONE_VOICE_BASE_URL_ENV = "PLAYER_ONE_VOICE_BASE_URL";
 
-/** OIDC audience requested for the platform model proxy (1p-platform plan `per-tenant-secrets.md`, §6). */
+/** OIDC audience requested for the platform model proxy (the platform repo plan `per-tenant-secrets.md`, §6). */
 export const PLAYER_ONE_VOICE_MODELS_AUDIENCE = "models";
 
 /** Platform model proxy request body limit (matches Groq's 25 MB cap). */

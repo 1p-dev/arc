@@ -85,7 +85,7 @@ afterEach(() => {
 
 describe("overlapping calls share one search and one parse", () => {
   it("reads each file once for ten concurrent calls on a cold cache", async () => {
-    makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"));
+    makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"));
     const sources = sourcesFor();
     const answers = await Promise.all(Array.from({ length: 10 }, () => listRecords(QUERY, sources)));
     expect(answers.every((answer) => answer.ok)).toBe(true);
@@ -97,7 +97,7 @@ describe("overlapping calls share one search and one parse", () => {
 
 describe("a checkout whose HEAD cannot be read", () => {
   it("is kept for a short while rather than reparsed on every call, then read again", async () => {
-    const checkout = makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"));
+    const checkout = makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"));
     fs.rmSync(path.join(checkout, ".git", "HEAD"));
     let clock = 1_000_000;
     const sources = sourcesFor({ now: () => clock });
@@ -114,12 +114,12 @@ describe("a checkout whose HEAD cannot be read", () => {
 describe("a checkout found lately is opened again directly, for a minute", () => {
   it("answers from the checkout it found before, until the minute is up", async () => {
     const real = (id: string) => ({ [`${DIVISION}/tasks/T-${id}-x.md`]: `# In ${id}\n\n**Status:** open\n` });
-    cloneOnBranch(path.join(workspace, "z", "arc-arc"), "main", LONG_AGO, real("aaaaaaaaaaaa"));
+    cloneOnBranch(path.join(workspace, "z", "example-plan-repo"), "main", LONG_AGO, real("aaaaaaaaaaaa"));
     let clock = 5_000_000;
     const sources = sourcesFor({ now: () => clock });
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-aaaaaaaaaaaa"]);
     // A clone that sorts first and was touched later is what a search would now choose.
-    cloneOnBranch(path.join(workspace, "a", "arc-arc"), "main", LATELY, real("bbbbbbbbbbbb"));
+    cloneOnBranch(path.join(workspace, "a", "example-plan-repo"), "main", LATELY, real("bbbbbbbbbbbb"));
     clock += 1_000;
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-aaaaaaaaaaaa"]);
     clock += 61_000;
@@ -132,7 +132,7 @@ describe("a search that ran out is not 'no record repository'", () => {
     for (let i = 0; i < 2_010; i += 1) {
       fs.mkdirSync(path.join(workspace, `d${String(i).padStart(4, "0")}`));
     }
-    makeCheckout(path.join(workspace, "zzz", "arc-arc"));
+    makeCheckout(path.join(workspace, "zzz", "example-plan-repo"));
     const answer = await listRecords(QUERY, sourcesFor());
     expect(answer).toMatchObject({ ok: false, code: "search_incomplete" });
   }, 20_000);
@@ -147,7 +147,7 @@ describe("one id is one item", () => {
   const task = (raised: string) => `# T\n\n**Owner:** Sam\n**Status:** open\n**Raised:** ${raised}\n`;
 
   it("keeps the newest of a record filed twice by date, and the first found of equals", async () => {
-    makeCheckout(path.join(workspace, "arc-arc"), {
+    makeCheckout(path.join(workspace, "example-plan-repo"), {
       files: {
         "arc-a-000000000001/tasks/T-aaaaaaaaaaaa-old.md": task("2026-10-01"),
         "arc-b-000000000002/tasks/T-aaaaaaaaaaaa-new.md": task("2026-11-20"),
@@ -169,12 +169,12 @@ describe("one id is one item", () => {
 describe("the place a checkout was found is kept for a minute from the search, not from the last call", () => {
   it("searches again a minute after the search even when a call came every 30 seconds", async () => {
     const real = (id: string) => ({ [`${DIVISION}/tasks/T-${id}-x.md`]: `# In ${id}\n\n**Status:** open\n` });
-    cloneOnBranch(path.join(workspace, "z", "arc-arc"), "main", LONG_AGO, real("aaaaaaaaaaaa"));
+    cloneOnBranch(path.join(workspace, "z", "example-plan-repo"), "main", LONG_AGO, real("aaaaaaaaaaaa"));
     let clock = 9_000_000;
     const sources = sourcesFor({ now: () => clock });
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-aaaaaaaaaaaa"]);
     clock += 30_000;
-    cloneOnBranch(path.join(workspace, "a", "arc-arc"), "main", LATELY, real("bbbbbbbbbbbb"));
+    cloneOnBranch(path.join(workspace, "a", "example-plan-repo"), "main", LATELY, real("bbbbbbbbbbbb"));
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-aaaaaaaaaaaa"]);
     clock += 31_000;
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-bbbbbbbbbbbb"]);
@@ -188,7 +188,7 @@ describe("a list parsed while the checkout was changing is not kept for ever", (
   const titles = (answer: RecordsAnswer) => (answer.ok ? answer.items.map((item) => item.title) : []);
 
   it("reads a record again once the pull that deleted it has put it back", async () => {
-    const checkout = makeCheckout(path.join(workspace, "arc", "arc-arc"));
+    const checkout = makeCheckout(path.join(workspace, "arc", "example-plan-repo"));
     const original = fs.readFileSync(tasks(checkout, LATER), "utf8");
     // The pull deletes a record while the parse is between files.
     counted.onParse = (count) => {
@@ -205,7 +205,7 @@ describe("a list parsed while the checkout was changing is not kept for ever", (
   });
 
   it("keeps an undisturbed list as long as HEAD stands", async () => {
-    makeCheckout(path.join(workspace, "arc", "arc-arc"));
+    makeCheckout(path.join(workspace, "arc", "example-plan-repo"));
     let clock = 4_000_000;
     const sources = sourcesFor({ now: () => clock });
     await listRecords(QUERY, sources);
@@ -215,7 +215,7 @@ describe("a list parsed while the checkout was changing is not kept for ever", (
   });
 
   it("does not keep a list under a sha that HEAD left while it was parsed, so a reset back does not serve it", async () => {
-    const checkout = makeCheckout(path.join(workspace, "arc", "arc-arc"));
+    const checkout = makeCheckout(path.join(workspace, "arc", "example-plan-repo"));
     const original = fs.readFileSync(tasks(checkout, LATER), "utf8");
     // The pull moves HEAD and rewrites a record while the parse is between files.
     counted.onParse = (count) => {
@@ -237,7 +237,7 @@ describe("a list parsed while the checkout was changing is not kept for ever", (
 
 describe("only a protected path is answered protected_path", () => {
   it("answers protected_path when the policy refuses the checkout", async () => {
-    makeCheckout(path.join(workspace, "arc", "arc-arc"));
+    makeCheckout(path.join(workspace, "arc", "example-plan-repo"));
     const refusing = fakeSources({ workspaces: { [PROJECT]: [workspace] } });
     const sources = {
       ...refusing,
@@ -251,7 +251,7 @@ describe("only a protected path is answered protected_path", () => {
   });
 
   it("fails the call, not 'protected', when the check itself cannot run (the checkout was renamed)", async () => {
-    makeCheckout(path.join(workspace, "arc", "arc-arc"));
+    makeCheckout(path.join(workspace, "arc", "example-plan-repo"));
     const sources = {
       ...fakeSources({ workspaces: { [PROJECT]: [workspace] } }),
       protectedPaths: () => ({
@@ -266,7 +266,7 @@ describe("only a protected path is answered protected_path", () => {
 
 describe("the stored secrets are put in order once a call, however many strings are masked", () => {
   it("orders them once to parse the files and once to mask the items", async () => {
-    makeCheckout(path.join(workspace, "arc", "arc-arc"));
+    makeCheckout(path.join(workspace, "arc", "example-plan-repo"));
     const secrets = Array.from({ length: 30 }, (_, i) => ({ name: `s${i}`, value: fakeCredential(`n${i}`) })); // secret-scan-ok -- made-up values
     const sources = sourcesFor({ ...fakeSources({ workspaces: { [PROJECT]: [workspace] }, secrets }) });
     const answer = await listRecords(QUERY, sources);
@@ -279,7 +279,7 @@ describe("the stored secrets are put in order once a call, however many strings 
 
 describe("the project is read once a call", () => {
   it("is not looked up again by the service", async () => {
-    makeCheckout(path.join(workspace, "arc", "arc-arc"));
+    makeCheckout(path.join(workspace, "arc", "example-plan-repo"));
     const projectOf = vi.fn(() => PROJECT);
     await listRecords(QUERY, sourcesFor({ projectOf }));
     expect(projectOf).not.toHaveBeenCalled();

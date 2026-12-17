@@ -133,7 +133,7 @@ Worked compositions, each one story from ask to result. Written last among the c
 
 | #   | Page                  | Path                     | Type      | Sources                                                                             | Status                   |
 | --- | --------------------- | ------------------------ | --------- | ----------------------------------------------------------------------------------- | ------------------------ |
-| C57 | Your account and plan | `docs/account/README.md` | how-to    | Player One Admin repository, customer dashboard pages (Fold project `1p-platform`) | draft written 2026-09-02 |
+| C57 | Your account and plan | `docs/account/README.md` | how-to    | Player One Admin repository, customer dashboard pages (the platform's Fold project) | draft written 2026-09-02 |
 | C58 | Glossary              | `docs/glossary.md`       | reference | every customer page once written                                                    | draft written 2026-09-02 |
 
 C57 depends on the Player One Admin dashboard, which lives in a private repository. The writer reads it through Fold and documents only what a customer sees.

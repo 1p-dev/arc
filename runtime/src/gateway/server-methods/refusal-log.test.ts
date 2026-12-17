@@ -77,7 +77,7 @@ describe("memory_accounts.add refusals", () => {
       new FoldSourcesError("fold_unavailable", "Fold is unavailable just now, so the spaces were not listed.", {
         foldCode: "identity-unavailable",
         foldStatus: 503,
-        foldDetail: "1p-platform could not verify the caller",
+        foldDetail: "the platform could not verify the caller",
         elapsedMs: 6_012,
       }),
     );
@@ -95,7 +95,7 @@ describe("memory_accounts.add refusals", () => {
           details: {
             foldCode: "identity-unavailable",
             foldStatus: 503,
-            foldDetail: "1p-platform could not verify the caller",
+            foldDetail: "the platform could not verify the caller",
             elapsedMs: 6_012,
           },
         },
@@ -162,7 +162,7 @@ describe("fold_sources refusals", () => {
         new FoldSpacesError({
           status: 503,
           code: "identity-unavailable",
-          detail: "1p-platform could not verify the caller",
+          detail: "the platform could not verify the caller",
           foldAnswered: true,
         }),
       ),
@@ -176,7 +176,7 @@ describe("fold_sources refusals", () => {
     expect(payload).toMatchObject({
       error: "fold_unavailable",
       message:
-        "Fold is unavailable just now, so the fold space could not be checked. Try again in a minute. (Fold answered identity-unavailable, HTTP 503: 1p-platform could not verify the caller.)",
+        "Fold is unavailable just now, so the fold space could not be checked. Try again in a minute. (Fold answered identity-unavailable, HTTP 503: the platform could not verify the caller.)",
       details: { foldCode: "identity-unavailable", foldStatus: 503 },
     });
     expect(lines.warn).toHaveLength(1);

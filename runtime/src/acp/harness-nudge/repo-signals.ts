@@ -304,7 +304,7 @@ export function repoKey(repo: NormalizedRepo): string {
 
 /**
  * Record/plan repositories excluded from R2 nudges (matching `coders-repo-memory/repo-check.md`):
- * `*-arc` record repos (`arc-arc`, `ops-arc`, `local-arc`, ...) and `private-repo`.
+ * `*-arc` record repos (`example-arc`, `example-ops-arc`, `local-arc`, ...) and `private-repo`.
  */
 export function isExcludedRecordRepo(repo: Pick<NormalizedRepo, "bare">): boolean {
   return repo.bare.endsWith("-arc") || repo.bare === "private-repo";

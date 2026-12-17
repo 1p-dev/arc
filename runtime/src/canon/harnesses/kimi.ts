@@ -60,7 +60,7 @@ export const KIMI_HARNESS = {
     settingsProvider: "arc",
     models: { kind: "qualified", prefixed: false },
     // Its `prompt_cache_key` is the ACP session id (`session_<uuid>`): the same across a resume, `/compact` and its
-    // Agent subagent (round 2 of the live check, 24 Nov 2026, Kimi Code 2.7.2, fold:div-arc-runtime
+    // Agent subagent (round 2 of the live check, 24 Nov 2026, Kimi Code 2.7.2, fold:div-example-runtime
     // `inbox/2026-11-24-harness-session-ids-round-2.md`). It sends no session header.
     sessionId: [{ from: "body", field: ["prompt_cache_key"] }],
   },
