@@ -280,8 +280,8 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
     expect(winCalls).toHaveLength(1);
     expect(winCalls.every((call) => call.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === "1")).toBe(true);
     // Its own updater off on every start (`spawnEnv`), on Windows and on Linux.
-    expect(winCalls[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "1", AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" });
-    expect(calls.find((call) => call.nodeId !== "node-win")?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "1" });
+    expect(winCalls[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" });
+    expect(calls.find((call) => call.nodeId !== "node-win")?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
     expect(refreshed.signIns).toEqual([
       expect.objectContaining({
         id: "dev-wsl:default",
@@ -551,7 +551,7 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
       {
         command: "C:\\agy\\agy.exe",
         args: ["login"],
-        env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1", AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+        env: { AGY_CLI_DISABLE_AUTO_UPDATE: "true", AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
       },
     ]);
     expect(isHarnessMachineReauthInProgress("antigravity", "node-win", "file")).toBe(true);
