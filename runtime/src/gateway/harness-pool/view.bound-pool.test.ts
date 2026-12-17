@@ -77,6 +77,23 @@ describe("a harness bound to an Account Pool, as the page reads it", () => {
     expect(view.addable.map((account) => account.profileId).toSorted()).toEqual(["a2", "a9"]);
   });
 
+  it("lists its own list as before when bound to Default, not every account Default holds", async () => {
+    const record: HarnessPoolRecord = { accounts: [{ profileId: "a1" }], poolId: "default" };
+    const view = await readHarnessPoolView("claude", deps(record));
+
+    expect(view.poolId).toBe("default");
+    // The harness's own list, read by its own rules (`deps.readList`), with Default's other accounts still addable.
+    expect(view.list.map((account) => account.profileId)).toEqual(
+      harnessPoolList({
+        harness: "claude",
+        record,
+        store: store(),
+        familyHarnessesOf: (p) => (p === "anthropic" ? ["claude"] : []),
+      }).map((account) => account.profileId),
+    );
+    expect(view.list.map((account) => account.profileId)[0]).toBe("a1");
+  });
+
   it("still lists the harness's own list when no pool is bound", async () => {
     const record: HarnessPoolRecord = { accounts: [{ profileId: "a2" }] };
     const view = await readHarnessPoolView("claude", deps(record));

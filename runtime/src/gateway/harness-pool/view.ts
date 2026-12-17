@@ -25,6 +25,7 @@ import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sig
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
+import { DEFAULT_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { decodeCursor, encodeCursor } from "../../backup/paging.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
@@ -407,11 +408,14 @@ export async function readHarnessPoolView(
                 : undefined,
           ),
         );
-  // Bound to a pool (`poolId`), the harness serves that pool's accounts, so its list is that pool's members, not its
-  // own stored list, which serves only an unbound harness (D-1214).
+  // Bound to a named pool (`poolId`), the harness serves that pool's accounts, so its list is that pool's members, not
+  // its own stored list (D-1214). Bound to Default, or not bound yet (the first read binds Default), it lists its own
+  // list as before: Default holds every provider's accounts, which the list never named, and its own list is already
+  // kept to Default's side (`other-pools.ts`).
+  const namedPoolId = record?.poolId && record.poolId !== DEFAULT_ACCOUNT_POOL_ID ? record.poolId : undefined;
   const listed = !store
     ? []
-    : record?.poolId && bound
+    : namedPoolId && bound
       ? readOr("list", harness, [], () =>
           listedAccountsFromPool({
             pool: bound.pool,
