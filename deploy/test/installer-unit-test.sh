@@ -1341,6 +1341,7 @@ assert_contains "$entry_env" "OLLAMA_URL=http://ollama.test:11434" "9b: fold ent
 entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=gk-set OLLAMA_URL= sh -c "$entry_line" 2>&1)"
 assert_contains "$entry_env" "GOOGLE_API_KEY=gk-set" "9b: fold entrypoint keeps a set GOOGLE_API_KEY"
 assert_not_contains "$entry_env" "OLLAMA_URL=" "9b: fold entrypoint unsets empty OLLAMA_URL"
+# shellcheck disable=SC2016  # fake test value is literal
 entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=-z OPENAI_API_KEY='a b #$x "q" '"'"'s' OLLAMA_URL=-n sh -c "$entry_line" 2>&1)" # secret-scan-ok: fake test value
 assert_contains "$entry_env" "GOOGLE_API_KEY=-z" "9b: fold entrypoint keeps a key that looks like a test flag" # secret-scan-ok: fake test value
 assert_contains "$entry_env" "OPENAI_API_KEY=a b #\$x \"q\" 's" "9b: fold entrypoint keeps a key with spaces, #, \$ and quotes" # secret-scan-ok: fake test value
