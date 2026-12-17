@@ -16,6 +16,7 @@ import {
 } from "../sessions/transcript-records.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../sessions/transcript-seq.js";
 import { stampExternalUserCustomMessageTurn, stampExternalUserMessageTurn } from "../sessions/turn-stamping.js";
+import { stampTurnStartOnCustomMessageDetails, stampTurnStartOnMessage } from "../sessions/turn-start-stamp.js";
 import { stripTelephonyPinTag } from "../voice/telephony/spoken-stream.js";
 import { HARD_MAX_TOOL_RESULT_CHARS, truncateToolResultMessage } from "./pi-embedded-runner/tool-result-truncation.js";
 import { carryInternalServedModel } from "./providers/served-model-capture.js";
@@ -147,6 +148,11 @@ export function installSessionToolResultGuard(
   opts?: {
     /** Optional session key for transcript update broadcasts. */
     sessionKey?: string;
+    /**
+     * The active run's runtime-minted turn-start id, stamped on user, assistant,
+     * and steered custom messages (never on tool results).
+     */
+    turnStartId?: string;
     /**
      * Optional transform applied to any message before persistence.
      */
@@ -319,11 +325,14 @@ export function installSessionToolResultGuard(
         if (!adjacent) {
           continue;
         }
-        const stampedAdjacent = stampExternalUserMessageTurn({
-          sessionManager,
-          sessionKey: opts?.sessionKey,
-          message: adjacent,
-        });
+        const stampedAdjacent = stampTurnStartOnMessage(
+          stampExternalUserMessageTurn({
+            sessionManager,
+            sessionKey: opts?.sessionKey,
+            message: adjacent,
+          }),
+          opts?.turnStartId,
+        );
         const adjacentResult = originalAppend(stampedAdjacent as never);
         const sessionFile = (sessionManager as { getSessionFile?: () => string | null }).getSessionFile?.();
         if (sessionFile) {
@@ -378,11 +387,14 @@ export function installSessionToolResultGuard(
       }
       finalMessage = stripAssistantTextBlocksForPersistence(finalMessage);
     }
-    const stampedMessage = stampExternalUserMessageTurn({
-      sessionManager,
-      sessionKey: opts?.sessionKey,
-      message: finalMessage,
-    });
+    const stampedMessage = stampTurnStartOnMessage(
+      stampExternalUserMessageTurn({
+        sessionManager,
+        sessionKey: opts?.sessionKey,
+        message: finalMessage,
+      }),
+      opts?.turnStartId,
+    );
     if (nextRole === "assistant") {
       carryInternalServedModel(message, stampedMessage);
     }
@@ -417,12 +429,15 @@ export function installSessionToolResultGuard(
   // the live feed and paged history on the same identity.
   const appendCustomMessage: SessionManager["appendCustomMessageEntry"] = (customType, content, display, details) => {
     const timestamp = Date.now();
-    const stampedDetails = stampExternalUserCustomMessageTurn({
-      sessionManager,
-      sessionKey: opts?.sessionKey,
-      customType,
-      details,
-    });
+    const stampedDetails = stampTurnStartOnCustomMessageDetails(
+      stampExternalUserCustomMessageTurn({
+        sessionManager,
+        sessionKey: opts?.sessionKey,
+        customType,
+        details,
+      }),
+      opts?.turnStartId,
+    );
     const messageId = originalAppendCustomMessage(customType, content, display, stampedDetails as never);
     const customRecord = { customType, details: stampedDetails };
     const displayText = readDisplayedMidTurnText(customRecord);
