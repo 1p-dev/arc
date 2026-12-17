@@ -270,6 +270,9 @@ export type HeaderChip = {
   countsTokens?: true;
   /** The tile's name when no account names it: a harness sign-in's computer or sanitized snapshot label. */
   name?: string;
+  /** The small tile face's name when it must lead with what tells the tile apart: a sign-in's own home on a computer
+   *  that holds more than one sign-in. The tooltip and the detail keep `name`. */
+  faceName?: string;
 };
 
 function isExtensionAbsent(
@@ -800,6 +803,18 @@ export function buildHeaderChips(args: {
     return true;
   };
 
+  // A computer can hold several sign-ins, each in a home of its own (`signIn.home`; none is the account's own home).
+  // Each one is its own tile: its key carries the home, so no two share a state, a selection or a mute, and the
+  // account's own home keeps the key it had before homes, so its saved mutes carry over.
+  const signInComputerKey = (snap: ProviderUsageSnapshot) => `${snap.provider.toLowerCase()}:${snap.signIn!.nodeId}`;
+  const signInHomesByComputer = new Map<string, Set<string>>();
+  for (const snap of providers) {
+    if (!snap.signIn) continue;
+    const homes = signInHomesByComputer.get(signInComputerKey(snap)) ?? new Set<string>();
+    homes.add(snap.signIn.home || "");
+    signInHomesByComputer.set(signInComputerKey(snap), homes);
+  }
+
   const signInChips: HeaderChip[] = providers
     .filter((snap) => {
       if (!snap.signIn) return false;
@@ -822,8 +837,13 @@ export function buildHeaderChips(args: {
     .map((snap): HeaderChip => {
       const percents = snap.windows.length ? pickHeaderWindows(servingWindows(snap.windows)) : [];
       const family = headerFamilyLabel(snap.provider, accounts, snap.displayName);
+      const { nodeId, computerName } = snap.signIn!;
+      const home = snap.signIn!.home || undefined;
+      // Named by its computer. Where the computer holds more than one sign-in, a home of its own is named as the
+      // Machines tab names it, and leads on the small face, which cuts a long name short.
+      const namesHome = home !== undefined && (signInHomesByComputer.get(signInComputerKey(snap))?.size ?? 0) > 1;
       return {
-        key: `${snap.provider}:${snap.signIn!.nodeId}`,
+        key: home ? `${snap.provider}:${nodeId}~${home}` : `${snap.provider}:${nodeId}`,
         family,
         providerId: snap.provider,
         headerChipMode: "sign-in",
@@ -832,7 +852,8 @@ export function buildHeaderChips(args: {
         max: percents.length > 0 ? Math.max(...percents) : 0,
         tokenUsage: null,
         account: null,
-        name: snap.signIn!.computerName,
+        name: namesHome ? `${computerName} (~/${home})` : computerName,
+        ...(namesHome ? { faceName: `~/${home} · ${computerName}` } : {}),
       };
     });
 
@@ -912,6 +933,8 @@ export type HeaderStatusTab = {
   /** What the tile and the detail call the account, by the one rule (`accountDisplayName`): its name, else its
    *  email, else the provider's ("Claude 2" when the family repeats, so several nameless Claude tiles can be told apart). */
   label: string;
+  /** The small tile face's name where it differs from `label` (the chip's `faceName`); the face shows `label` otherwise. */
+  faceLabel?: string;
   /** The provider and the account in one line ("Claude: work@example.com"), the tile's tooltip. */
   title: string;
   chip: HeaderChip;
@@ -970,9 +993,11 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     ]
       .filter((part): part is string => Boolean(part))
       .join(" · ");
+    const faceLabel = customName ? undefined : sanitizeTileAccountLabel(chip.faceName);
     return {
       value: `provider:${chip.key}`,
       label,
+      ...(faceLabel ? { faceLabel } : {}),
       title,
       chip,
     };
