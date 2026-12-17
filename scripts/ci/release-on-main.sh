@@ -12,9 +12,9 @@
 #
 # Why: pushing a version tag starts the image builds and the npm publish, and
 # until 2026-11-19 nothing checked where the tag pointed. v4.0.32, v4.0.33,
-# v4.0.34 and v4.0.37 were built from commits that are not on main (task
-# T-65fe0b1790f9). A release must be something main already holds, so a
-# rollback, a later release and the source a tenant runs all agree.
+# v4.0.34 and v4.0.37 were built from commits that are not on main. A release
+# must be something main already holds, so a rollback, a later release and the
+# source a tenant runs all agree.
 #
 # main is fetched fresh, not read from the checkout: a checkout made before a
 # merge would answer for an older main and refuse a commit that just landed.
