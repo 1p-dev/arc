@@ -62,6 +62,7 @@ import { loadAgentOwnershipCache } from "../sandbox/ownership.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
 import { PLUGIN_STATE_BASENAME } from "./plugin-state-file.js";
 import { describeRemovalFailures, removeAgentRecord, type RemovalReport, STORED_PLACES } from "./remove.js";
+import { harnessAgentHomes } from "../harnesses/agent-homes.js";
 import { pluginStateSectionsNaming, seedStoredRecord, storedRecordLeftovers } from "./stored-record.test-helpers.js";
 
 const IN_THE_ORCHESTRATION_STORE = [
@@ -119,7 +120,10 @@ describe("the one removal of everything stored about an agent", () => {
         "profile_row",
         "harness_row",
         "own_mcp_servers",
-        "harness_homes",
+        // A harness keeps a home per agent only when its behaviour names one. Since Gemini CLI's removal no built-in
+        // harness does, so the seed has none to write and this place is checked only when one exists
+        // (agent-homes.test.ts covers the removal itself with an explicit folder).
+        ...(harnessAgentHomes("scout").length > 0 ? ["harness_homes"] : []),
         "tags",
         "applied_updates",
         "project_links",
