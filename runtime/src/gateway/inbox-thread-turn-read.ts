@@ -22,6 +22,7 @@
 import type { InboxThreadMessage, InboxThreadPointer } from "../channels/operator/inbox-conversation-contract.js";
 import {
   extractPointedTurnMessages,
+  findPointedTurn,
   isNextTurnBoundary,
   type RawTranscriptMessage,
 } from "../channels/operator/inbox-thread.js";
@@ -107,8 +108,11 @@ export async function readPointedInboxTurn(params: {
       continue;
     }
     const messages = page.messages as RawTranscriptMessage[];
-    // The turn is whole when the page reached the next turn, or the end of the transcript.
-    const complete = messages.slice(1).some(isNextTurnBoundary) || page.throughSeq >= page.latestSeq;
+    // The turn is whole when the page reached the next turn, or the end of the transcript. The turn's own rows (its
+    // context copy, the agent's mirrored teammate sends, notices steered into it) are no next turn.
+    const pointed = findPointedTurn(pointer, messages);
+    const after = pointed ? messages.slice(pointed.index + 1) : messages.slice(1);
+    const complete = after.some((msg) => isNextTurnBoundary(msg, pointed?.scope)) || page.throughSeq >= page.latestSeq;
     const extracted = extractPointedTurnMessages({ pointer, transcriptMessages: messages });
     return complete ? extracted : withTooLongNote(extracted, pointer);
   }

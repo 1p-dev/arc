@@ -76,4 +76,18 @@ describe("readPointedInboxTurn: whether the pointed turn is whole on its page", 
     });
     expect(texts(out)).toEqual(["operator: we dont support gemini anymore!", "agent: You're right that Gemini CLI is gone."]);
   });
+
+  it("does not take the agent's own mirrored teammate send for the next turn", async () => {
+    const ownSend: RawTranscriptMessage = {
+      role: "user",
+      content: "Frank approved the lines. Please make the PR.",
+      timestamp: T + 30,
+      provenance: { kind: "inter_session", sourceSessionKey: pointer.sessionKey, sourceTool: "teammate" },
+      teamChat: { direction: "outgoing" },
+      __playerOne: { clientMessageId: REPLY_ID, seq: 12 },
+    };
+    // Cut after the mirrored send, before the answer and before any next turn: not whole.
+    const out = await readPointedInboxTurn({ pointer, sources: [async () => page([operatorLine, toolCall, ownSend], 12, 40)] });
+    expect(texts(out).at(-1)).toBe(`agent: ${INBOX_THREAD_TOO_LONG_TEXT}`);
+  });
 });

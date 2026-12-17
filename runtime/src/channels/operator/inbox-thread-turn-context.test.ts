@@ -112,3 +112,67 @@ describe("an Inbox reply turn with its own context copy", () => {
     expect(agentTexts([operatorLine, answer, reused, later])).toEqual([ANSWER]);
   });
 });
+
+/**
+ * The same turn holds more `user` rows than its input (seen in the same chat the same day, 16:26 and 10:46 Malta):
+ * the agent's own teammate send mirrored into its chat, and system notices steered into the running turn. Each cut
+ * the answer that followed it.
+ */
+describe("an Inbox reply turn holding the agent's own sends and steered notices", () => {
+  const ownSend: RawTranscriptMessage = {
+    role: "user",
+    content: "Frank approved the Antigravity skill lines at 16:26. Please have Quill make the PR.",
+    timestamp: T + 30,
+    teamChat: { direction: "outgoing", fromSessionKey: pointer.sessionKey, toSessionKey: "agent:arc-manager:subagent:lead" },
+    provenance: { kind: "inter_session", sourceSessionKey: pointer.sessionKey, sourceTool: "teammate", origin: "operator" },
+    playerOneTurnStart: TURN_START,
+    __playerOne: { clientMessageId: REPLY_ID, id: "8bdf61ed", seq: 74381 },
+  };
+  const steeredNotice: RawTranscriptMessage = {
+    role: "user",
+    content: "[system] The operator answered your question (operator request op_other) in the Arc app.",
+    timestamp: T + 35,
+    provenance: { kind: "internal_system" },
+    playerOneSystem: { type: "operator-request", data: { source: "operator-request", event: "answered", requestId: "op_other" } },
+    playerOneTurnStart: TURN_START,
+    __playerOne: { clientMessageId: REPLY_ID, id: "n1", seq: 74382 },
+  };
+
+  it("keeps the answer after the agent's own mirrored teammate send", () => {
+    expect(isNextTurnBoundary(ownSend, { sessionKey: pointer.sessionKey, turnStart: TURN_START })).toBe(false);
+    expect(agentTexts([operatorLine, toolCall, ownSend, answer])).toEqual([ANSWER]);
+  });
+
+  it("keeps the answer after a system notice steered into the same turn", () => {
+    expect(agentTexts([operatorLine, turnContext, steeredNotice, toolCall, toolResult, answer])).toEqual([ANSWER]);
+  });
+
+  it("still ends at an incoming teammate message from another session, with its own turn start", () => {
+    const incoming: RawTranscriptMessage = {
+      role: "user",
+      content: [{ type: "text", text: "On the list. Quill is making the one PR now." }],
+      timestamp: T + 60,
+      provenance: { kind: "inter_session", sourceSessionKey: "agent:arc-manager:subagent:lead", sourceTool: "teammate" },
+      teamChat: { direction: "incoming" },
+      playerOneTurnStart: "71ed14d7-other-turn",
+      __playerOne: { clientMessageId: "teammate:toolu_x", id: "18698970", seq: 74387 },
+    };
+    const later: RawTranscriptMessage = { role: "assistant", content: [{ type: "text", text: "Next turn's answer" }], timestamp: T + 90 };
+    expect(agentTexts([operatorLine, ownSend, answer, incoming, later])).toEqual([ANSWER]);
+  });
+
+  it("still ends at a notice that starts a turn of its own, and at another operator reply steered into this one", () => {
+    const laterNotice: RawTranscriptMessage = { ...steeredNotice, playerOneTurnStart: "another-turn" };
+    const noStamp: RawTranscriptMessage = { ...steeredNotice, playerOneTurnStart: undefined };
+    const anotherReply: RawTranscriptMessage = {
+      ...operatorLine,
+      content: "[system] Operator reply: hello?",
+      playerOneSystem: { type: "operator-request", data: { event: "reply", requestId: "op_entry_1", replyText: "hello?" } },
+      __playerOne: { clientMessageId: "inbox-reply:op_entry_1:second", id: "r2", seq: 74390 },
+    };
+    const later: RawTranscriptMessage = { role: "assistant", content: [{ type: "text", text: "Not this turn's" }], timestamp: T + 90 };
+    for (const ender of [laterNotice, noStamp, anotherReply]) {
+      expect(agentTexts([operatorLine, answer, ender, later])).toEqual([ANSWER]);
+    }
+  });
+});

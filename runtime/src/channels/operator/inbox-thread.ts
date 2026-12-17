@@ -82,24 +82,65 @@ function isDividerOrMetaRecord(msg: RawTranscriptMessage): boolean {
 /** The system entry type of a turn's own context copy (`buildAgentTurnContextEntry`). */
 const AGENT_TURN_CONTEXT_TYPE = "agent-turn-context";
 
-/**
- * The turn's own context copy: a hidden `agent-turn-context` entry the run writes after the turn's input and before
- * its first model call, whenever the context changed (open tabs, todo count, versions, surfaces). It is stored as a
- * `user` row, but it is part of the turn it follows, never the start of another. Told by its own marker, not by
- * sharing the operator line's client id, so a real later row that reuses an id still ends the turn.
- */
-function isTurnContextRecord(msg: RawTranscriptMessage): boolean {
-  const sys = msg.__playerOne?.system ?? msg.playerOneSystem;
-  return sys?.type === AGENT_TURN_CONTEXT_TYPE;
+/** The pointed turn, as far as its end is concerned: the session it ran in, and its operator line's turn start. */
+export type PointedTurnScope = {
+  sessionKey: string;
+  /** `playerOneTurnStart` on the pointed operator line, when the transcript stamped one. */
+  turnStart?: string;
+};
+
+function systemMeta(msg: RawTranscriptMessage): { type?: string; data?: Record<string, unknown> } | undefined {
+  return msg.__playerOne?.system ?? msg.playerOneSystem;
+}
+
+function readProvenance(msg: RawTranscriptMessage): { kind?: unknown; sourceSessionKey?: unknown } | undefined {
+  return isPlainObject(msg.provenance) ? (msg.provenance as { kind?: unknown; sourceSessionKey?: unknown }) : undefined;
 }
 
 /**
- * True when `msg` opens the next turn, ending the one before it (see {@link extractPointedTurnMessages}). Any other
- * user row does, a steered operator message joining the running turn included: its words are its own, and the
- * pointed turn's output stops there as before.
+ * A `user` row that is part of the running turn, not the start of another. The transcript stores more than the
+ * turn's input as `user` rows; three kinds of them sit inside a reply turn, each told by its own marker:
+ * - the turn's own context copy: a hidden `agent-turn-context` entry the run writes after the turn's input whenever
+ *   the chat's context changed (open tabs, todo count, versions, surfaces);
+ * - the agent's own teammate send, mirrored into its chat: an `inter_session` row from this very session (marked
+ *   `teamChat.direction: "outgoing"` too). It is the agent's output, not someone else's input;
+ * - a system notice steered into this same turn (an answer to another of its questions, a session ending, a reminder):
+ *   an `internal_system` row stamped with the pointed line's own turn start. An operator's own entry reply is never
+ *   one of these, and a notice with another turn start, or none, still ends the turn.
+ * Sharing the operator line's client id or turn start is not enough on its own: a steered operator message carries the
+ * running turn's start too, and its words are a new message, so it still ends the pointed turn's output.
  */
-export function isNextTurnBoundary(msg: RawTranscriptMessage): boolean {
-  if (isDividerOrMetaRecord(msg) || isTurnContextRecord(msg)) {
+function isWithinPointedTurn(msg: RawTranscriptMessage, scope: PointedTurnScope | undefined): boolean {
+  const sys = systemMeta(msg);
+  if (sys?.type === AGENT_TURN_CONTEXT_TYPE) {
+    return true;
+  }
+  if (!scope) {
+    return false;
+  }
+  const provenance = readProvenance(msg);
+  const teamChat = isPlainObject(msg.teamChat) ? (msg.teamChat as { direction?: unknown }) : undefined;
+  if (provenance?.kind === "inter_session" && (provenance.sourceSessionKey === scope.sessionKey || teamChat?.direction === "outgoing")) {
+    return true;
+  }
+  if (
+    provenance?.kind === "internal_system" &&
+    scope.turnStart &&
+    msg.playerOneTurnStart === scope.turnStart &&
+    !(sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && sys.data?.event === "reply")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * True when `msg` opens the next turn, ending the one before it (see {@link extractPointedTurnMessages}). Any `user`
+ * row does, a steered operator message joining the running turn included, unless it is one of the pointed turn's own
+ * rows ({@link isWithinPointedTurn}). Without `scope` only the context copy is told apart.
+ */
+export function isNextTurnBoundary(msg: RawTranscriptMessage, scope?: PointedTurnScope): boolean {
+  if (isDividerOrMetaRecord(msg) || isWithinPointedTurn(msg, scope)) {
     return false;
   }
   if (msg.role === "user") {
@@ -109,6 +150,25 @@ export function isNextTurnBoundary(msg: RawTranscriptMessage): boolean {
     return true;
   }
   return false;
+}
+
+/** The pointed operator line's position in `transcriptMessages` and the turn's scope, or null when it is not there. */
+export function findPointedTurn(
+  pointer: InboxThreadPointer,
+  transcriptMessages: readonly RawTranscriptMessage[],
+): { index: number; scope: PointedTurnScope } | null {
+  const index = transcriptMessages.findIndex((msg) => readMessageClientId(msg) === pointer.userMessageId);
+  if (index === -1) {
+    return null;
+  }
+  const turnStart = transcriptMessages[index].playerOneTurnStart;
+  return {
+    index,
+    scope: {
+      sessionKey: pointer.sessionKey,
+      ...(typeof turnStart === "string" && turnStart.trim() ? { turnStart: turnStart.trim() } : {}),
+    },
+  };
 }
 
 function readSystemData(msg: RawTranscriptMessage): Record<string, unknown> | undefined {
@@ -352,10 +412,11 @@ export function extractPointedTurnMessages(params: {
   transcriptMessages: readonly RawTranscriptMessage[];
 }): InboxThreadMessage[] {
   const { pointer, transcriptMessages } = params;
-  const userIdx = transcriptMessages.findIndex((msg) => readMessageClientId(msg) === pointer.userMessageId);
-  if (userIdx === -1) {
+  const pointed = findPointedTurn(pointer, transcriptMessages);
+  if (!pointed) {
     return [];
   }
+  const { index: userIdx, scope } = pointed;
 
   const out: InboxThreadMessage[] = [];
   const userMsg = transcriptMessages[userIdx];
@@ -371,8 +432,9 @@ export function extractPointedTurnMessages(params: {
   }
 
   // Collect all assistant output belonging to this queued follow-up turn up to
-  // the next user/system turn boundary. Because reply turns always queue with
-  // `steerMode: "defer"`, this slice belongs wholly to `pointer.runId`.
+  // the next user/system turn boundary (the turn's own context copy, mirrored
+  // teammate sends and steered notices are not one). Because reply turns always
+  // queue with `steerMode: "defer"`, this slice belongs wholly to `pointer.runId`.
   const agentParts: InboxThreadContentPart[] = [];
   const uiShowCallIds = new Set<string>();
   let agentAt: string | undefined;
@@ -380,7 +442,7 @@ export function extractPointedTurnMessages(params: {
 
   for (let i = userIdx + 1; i < transcriptMessages.length; i += 1) {
     const msg = transcriptMessages[i];
-    if (isNextTurnBoundary(msg)) {
+    if (isNextTurnBoundary(msg, scope)) {
       break;
     }
     if (isDividerOrMetaRecord(msg)) {
