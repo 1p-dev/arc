@@ -62,8 +62,13 @@ MSG_SWITCH_CONFIRM_FMT='Switching Fold from %s to %s rebuilds the memory search 
 MSG_REBUILD_CONFIRM_FMT='Rebuilding the memory search vectors of %s project(s) with %s. It makes embedding calls only, no language-model calls. Continue? [y/N] '
 MSG_SWITCH_NEEDS_YES='Error: no terminal to confirm on. Re-run with --yes to go ahead. Nothing was changed.'
 MSG_SWITCH_CANCELLED='Cancelled. Nothing was changed.'
-MSG_SWITCH_ESTIMATE_FAILED='Error: could not read Fold'"'"'s memories to estimate the rebuild (GET /projects/<id>/memories). Nothing was changed.'
-MSG_REBUILD_ESTIMATE_FMT='Estimated embedding use: about %s tokens, sent to %s (%s in .env).'
+MSG_SWITCH_ESTIMATE_FAILED='Error: could not estimate the rebuild from Fold'"'"'s memories and files (GET /projects/<id>/memories). Nothing was changed.'
+MSG_REBUILD_ESTIMATING='Estimating what the rebuild sends (this reads every indexed file once)...'
+MSG_REBUILD_ESTIMATE_FMT='Estimated tokens: up to about %s to %s (the provider'"'"'s own count may differ), sent to %s (%s in .env).'
+MSG_REBUILD_COST_GEMINI_FMT='Cost at published prices: %s on a paid Gemini key (US$%s per million tokens); no charge on the free tier, within its limits.'
+MSG_REBUILD_COST_OPENROUTER_FMT='Cost at published prices: %s (US$%s per million tokens).'
+MSG_REBUILD_COST_OLLAMA='Runs on your Ollama: no API cost.'
+MSG_REBUILD_ESTIMATE_DETAIL_FMT='Estimate detail: %s bytes to send; per-row cap: %s; Fold %s.'
 MSG_REBUILD_STOPPING='Stopping: cancelling the rebuild...'
 MSG_REBUILD_CANCELLED_FMT='Cancelled the rebuild of %s project(s), so Fold makes no further embedding calls for them (jobs: %s). Start it again with: ./upgrade.sh --rebuild-embeddings'
 MSG_REBUILD_CANCEL_UNCONFIRMED_FMT='Warning: could not confirm these rebuild jobs were cancelled, and Fold may keep making embedding calls for them: %s. Check docker compose logs fold, and cancel them as README, "Changing the embedding provider" shows.'
@@ -179,6 +184,7 @@ OPT_FOLD_PROVIDER_FLAGS=0
 OPT_SWITCH_EMBEDDING=0
 OPT_REBUILD_EMBEDDINGS=0
 OPT_YES=0
+OPT_VERBOSE=0
 
 # Same thresholds as install.sh.
 MIN_RAM_MIB=7500
@@ -236,6 +242,7 @@ Options:
   --rebuild-embeddings      Rebuild every project's vectors with the current provider
                             (finishes a switch that stopped part way). Takes no version.
   --yes                     Go ahead without the y/N question (switch and rebuild)
+  --verbose                 Also print the estimate's byte total, cap and Fold version
   --dry-run                 Print steps without modifying the stack
   -h, --help                Show this help
 EOF
@@ -1026,12 +1033,6 @@ run_preflight() {
 
 # shellcheck disable=SC2016  # expanded by the container's shell
 FOLD_SH_TOKEN='tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; [ -n "$tok" ] || { echo "Fold has no admin token" >&2; exit 3; }; api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS --max-time 30 -K - "$@"; }'
-# One project id per line, all pages; fails unless every page is a project list.
-# shellcheck disable=SC2016
-FOLD_SH_PROJECT_IDS='off=0; while :; do body="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off")" || exit 4; case "$body" in *"\"projects\":["*) ;; *) exit 4 ;; esac; ids="$(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ] || break; printf "%s\n" "$ids"; off=$((off + 100)); done'
-# Every memory page of the projects given as arguments, one JSON body per line.
-# shellcheck disable=SC2016
-FOLD_SH_MEMORY_PAGES='for p in "$@"; do off=0; while :; do body="$(api "http://127.0.0.1:3030/projects/$p/memories?limit=100&offset=$off")" || exit 4; case "$body" in *"\"memories\":["*) ;; *) exit 4 ;; esac; case "$body" in *"\"memories\":[]"*) break ;; esac; printf "%s\n" "$body"; off=$((off + 100)); done; done'
 # Removes every embedding provider row; prints one HTTP code per row.
 # shellcheck disable=SC2016
 FOLD_SH_REMOVE_PROVIDERS='body="$(api http://127.0.0.1:3030/providers/embedding)" || exit 4; case "$body" in "["*) ;; *) exit 4 ;; esac; for id in $(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do api -o /dev/null -w "%{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id" || exit 4; done'
@@ -1131,30 +1132,175 @@ with_commas() {
   printf '%s%s' "$n" "$out"
 }
 
-# Fold's own rule for embedding cost: text bytes / 4, over every memory that is
-# not an index skip marker (a heal re-embeds each of them). Read from
-# GET /projects/:id/memories; the text is counted on this host and not kept.
-estimate_embedding_tokens() {
-  local dir="$1" ids="$2" pages
-  local -a id_list=()
-  local one
-  while IFS= read -r one; do
-    [[ -n "$one" ]] && id_list+=("$one")
-  done <<< "$ids"
-  (( ${#id_list[@]} > 0 )) || { printf '0'; return 0; }
-  pages="$(fold_sh "$dir" "$FOLD_SH_MEMORY_PAGES" "${id_list[@]}" 2>/dev/null)" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
-  awk -v marker='(no indexable content)' '
-    {
-      line = $0
-      gsub(/\\\\/, "xx", line)
-      gsub(/\\"/, "xx", line)
-      while (match(line, /"content":"[^"]*"/)) {
-        text = substr(line, RSTART + 11, RLENGTH - 12)
-        if (text != marker) { bytes += length(text) }
-        line = substr(line, RSTART + RLENGTH)
-      }
-    }
-    END { printf "%d", int(bytes / 4) }' <<< "$pages"
+# --- Estimating what a rebuild sends -----------------------------------------
+# Computed the way Fold's heal builds each row's text (Fold Community
+# services/memory.rs, heal_missing_rows and rebuild_file_embed_source): a chunk
+# row sends the whole source lines line_start..line_end of its file plus its
+# summary; any other row sends its stored content; index skip markers send
+# nothing. Fold's heal had no size cap per row; the release named in
+# FOLD_HEAL_CAP_SINCE caps each row at FOLD_HEAL_CAP_BYTES, and the estimate
+# follows whichever Fold is installed. It is an upper estimate: rows whose file
+# changed since indexing are counted although the heal defers them.
+FOLD_HEAL_CAP_BYTES=12288
+# The first Fold release whose heal caps each row (bump to its final version).
+FOLD_HEAL_CAP_SINCE="0.6.3-practice.5"
+
+# Rows from one page of GET /projects/:id/memories (one JSON body per line):
+# "C<TAB><file><TAB><line_start><TAB><line_end><TAB><summary bytes>" for a chunk
+# row, "N<TAB>-<TAB>0<TAB>0<TAB><content bytes>" for any other row.
+# shellcheck disable=SC2016  # an awk program
+FOLD_AWK_ROWS='
+function str(o, k,   p) {
+  p = "\"" k "\":\""
+  if (!match(o, p "[^\"]*\"")) return ""
+  return substr(o, RSTART + length(p), RLENGTH - length(p) - 1)
+}
+function num(o, k,   p) {
+  p = "\"" k "\":"
+  if (!match(o, p "[0-9]+")) return 0
+  return substr(o, RSTART + length(p), RLENGTH - length(p)) + 0
+}
+{
+  line = $0
+  gsub(/\\\\/, "xx", line)
+  gsub(/\\"/, "xx", line)
+  n = split(line, objs, /\{"id":"/)
+  for (i = 2; i <= n; i++) {
+    o = objs[i]
+    content = str(o, "content")
+    if (content == "(no indexable content)") continue
+    fp = str(o, "file_path")
+    if (str(o, "source") == "file" && fp != "" && index(o, "\"chunk_index\":") > 0)
+      printf "C\t%s/%s\t%d\t%d\t%d\n", root, fp, num(o, "line_start"), num(o, "line_end"), length(content)
+    else
+      printf "N\t-\t0\t0\t%d\n", length(content)
+  }
+}'
+# Sums the rows (sorted by file, so each file is read once, keeping only line
+# lengths); prints the total bytes, or exits 4 when a page could not be read.
+# shellcheck disable=SC2016  # an awk program
+FOLD_AWK_SUM='
+BEGIN { FS = "\t" }
+function load(f,   l) {
+  for (k in pre) delete pre[k]
+  nl = 0; pre[0] = 0; cur = f
+  while ((getline l < f) > 0) { nl++; pre[nl] = pre[nl - 1] + length(l) }
+  close(f)
+}
+function add(b) { if (cap > 0 && b > cap) b = cap; total += b }
+$1 == "ERR" { err = 1; next }
+$1 == "N" { add($5 + 0); next }
+$1 == "C" {
+  if ($2 != cur) load($2)
+  s = $3 + 0; e = $4 + 0; span = 0
+  if (s >= 1 && e >= s && e <= nl) span = pre[e] - pre[s - 1] + (e - s)
+  add(span + $5)
+}
+END { if (err) exit 4; printf "%d\n", total }'
+# In the fold container: $1 rows program, $2 sum program, $3 cap (0 = none),
+# then project id and root path pairs. Only the total and progress lines leave.
+# shellcheck disable=SC2016  # expanded by the container's shell
+FOLD_SH_ESTIMATE='rows="$1"; sum="$2"; cap="$3"; shift 3; all=$(($# / 2)); n=0; tab="$(printf "\t")"
+while [ $# -ge 2 ]; do
+  pid="$1"; root="$2"; shift 2; n=$((n + 1)); off=0
+  while :; do
+    body="$(api "http://127.0.0.1:3030/projects/$pid/memories?limit=100&offset=$off")" || { echo ERR; break 2; }
+    case "$body" in *"\"memories\":["*) ;; *) echo ERR; break 2 ;; esac
+    case "$body" in *"\"memories\":[]"*) break ;; esac
+    printf "%s\n" "$body" | awk -v root="$root" "$rows"
+    off=$((off + 100))
+  done
+  printf "  estimating: %s of %s project(s) read\n" "$n" "$all" >&2
+done | sort -t "$tab" -k2,2 | awk -v cap="$cap" "$sum"'
+
+# Project id and root path, one pair per line ("<id> <root>"), all pages.
+# shellcheck disable=SC2016
+FOLD_SH_PROJECT_ROOTS='off=0; while :; do body="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off")" || exit 4; case "$body" in *"\"projects\":["*) ;; *) exit 4 ;; esac; rows="$(printf "%s" "$body" | sed "s/{\"id\":\"/\n{\"id\":\"/g" | sed -n "s/^{\"id\":\"\([^\"]*\)\".*\"root_path\":\"\([^\"]*\)\".*/\1 \2/p")"; [ -n "$rows" ] || break; printf "%s\n" "$rows"; off=$((off + 100)); done'
+
+# The Fold version this install runs: FOLD_IMAGE's tag, else FOLD_VERSION, else
+# the compose default.
+installed_fold_version() {
+  local dir="$1" v
+  v="$(read_env_value "${dir}/.env" "FOLD_IMAGE" || true)"
+  [[ -n "$v" ]] && v="$(extract_image_tag "$v")"
+  [[ -n "$v" ]] || v="$(read_env_value "${dir}/.env" "FOLD_VERSION" || true)"
+  if [[ -z "$v" && -f "${dir}/docker-compose.yml" ]]; then
+    v="$(read_compose_default "${dir}/docker-compose.yml" "FOLD_VERSION" || true)"
+  fi
+  printf '%s' "${v#v}"
+}
+
+# True when Fold version $1 is FOLD_HEAL_CAP_SINCE or later. practice.N is
+# compared as a number (practice.10 is after practice.5); a release without a
+# pre-release tag is after every pre-release of the same version. Anything else
+# (unknown, or an unfamiliar tag) counts as uncapped, which estimates higher.
+fold_heal_is_capped() {
+  local v="$1" since="$FOLD_HEAL_CAP_SINCE" base_cmp v_pre since_pre
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || return 1
+  base_cmp="$(semver_cmp "${v%%-*}" "${since%%-*}")"
+  [[ "$base_cmp" == "1" ]] && return 0
+  [[ "$base_cmp" == "0" ]] || return 1
+  v_pre=""; [[ "$v" == *-* ]] && v_pre="${v#*-}"
+  since_pre=""; [[ "$since" == *-* ]] && since_pre="${since#*-}"
+  [[ -n "$v_pre" ]] || return 0
+  [[ -n "$since_pre" ]] || return 1
+  if [[ "$v_pre" =~ ^practice\.([0-9]+)$ && "$since_pre" =~ ^practice\.([0-9]+)$ ]]; then
+    local vn="${v_pre#practice.}" sn="${since_pre#practice.}"
+    (( 10#$vn >= 10#$sn ))
+    return
+  fi
+  return 1
+}
+
+# The one place bytes become tokens: from Fold's usual bytes / 4 to its own
+# dense-text ratio of bytes / 1.5 (Fold Community indexer.rs). With the per-row
+# cap of 12,288 bytes the high end is at most 8,192 tokens a row. Providers count
+# their own way, so the line says the count may differ. Prints "<low> <high>".
+token_range_from_bytes() {
+  local bytes="$1"
+  printf '%s %s' "$(( bytes / 4 ))" "$(( bytes * 2 / 3 ))"
+}
+
+# Published input prices, US dollars per million tokens, for the embedding model
+# Fold uses by default with each key (checked 18 Dec 2026):
+#   GOOGLE_API_KEY, gemini-embedding-001, paid tier: 0.15; free tier: free of charge.
+#     https://aistudio.google.com/docs/pricing
+#   OPENROUTER_API_KEY, openai/text-embedding-3-small: 0.02.
+#     https://openrouter.ai/openai/text-embedding-3-small
+EMBED_PRICE_PER_M_GOOGLE_API_KEY="0.15"
+EMBED_PRICE_PER_M_OPENROUTER_API_KEY="0.02"
+
+# The cost line for the high end of the estimate, by provider variable.
+print_rebuild_cost() {
+  local var="$1" tokens="$2" price cost
+  case "$var" in
+    GOOGLE_API_KEY) price="$EMBED_PRICE_PER_M_GOOGLE_API_KEY" ;;
+    OPENROUTER_API_KEY) price="$EMBED_PRICE_PER_M_OPENROUTER_API_KEY" ;;
+    *) printf '%s\n' "$MSG_REBUILD_COST_OLLAMA"; return 0 ;;
+  esac
+  cost="$(awk -v t="$tokens" -v p="$price" 'BEGIN { c = t * p / 1000000; if (c < 0.01) print "under US$0.01"; else printf "about US$%.2f", c }')"
+  if [[ "$var" == "GOOGLE_API_KEY" ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_COST_GEMINI_FMT\n" "$cost" "$price"
+  else
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_COST_OPENROUTER_FMT\n" "$cost" "$price"
+  fi
+}
+
+# Total bytes a rebuild of the projects in $2 ("<id> <root>" lines) would send.
+estimate_rebuild_bytes() {
+  local dir="$1" pairs="$2" cap=0 id root
+  local -a args=()
+  fold_heal_is_capped "$(installed_fold_version "$dir")" && cap="$FOLD_HEAL_CAP_BYTES"
+  while read -r id root; do
+    [[ -n "$id" ]] && args+=("$id" "$root")
+  done <<< "$pairs"
+  (( ${#args[@]} > 0 )) || { printf '0'; return 0; }
+  local total
+  total="$(fold_sh "$dir" "$FOLD_SH_ESTIMATE" "$FOLD_AWK_ROWS" "$FOLD_AWK_SUM" "$cap" "${args[@]}")" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
+  [[ "$total" =~ ^[0-9]+$ ]] || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
+  printf '%s' "$total"
 }
 
 # Heals every project in $2 (one id per line) and waits for each job to end.
@@ -1206,26 +1352,37 @@ rebuild_vectors() {
     # shellcheck disable=SC2059
     die "$(printf "$MSG_REBUILD_INCOMPLETE_FMT" "$((count - done_count))" "$REBUILD_TIMEOUT_S")" 1
   fi
-  trap - INT TERM
+  trap 'exit 130' INT TERM
 }
 
-read_project_ids() {
-  local dir="$1" ids
-  ids="$(fold_sh "$dir" "$FOLD_SH_PROJECT_IDS" 2>/dev/null)" || die "$MSG_SWITCH_READ_FAILED" 1
-  printf '%s' "$ids"
+# "<id> <root path>" per project, all pages; stops on any answer that is not a project list.
+read_project_pairs() {
+  local dir="$1" pairs
+  pairs="$(fold_sh "$dir" "$FOLD_SH_PROJECT_ROOTS" 2>/dev/null)" || die "$MSG_SWITCH_READ_FAILED" 1
+  printf '%s' "$pairs"
 }
 
-# The estimate line, then the y/N question.
+# The estimate line, then the y/N question. Ctrl-C here changes nothing: no
+# heal has started.
 confirm_rebuild() {
-  local dir="$1" ids="$2" var="$3" question="$4" estimate
-  estimate="$(estimate_embedding_tokens "$dir" "$ids")"
+  local dir="$1" pairs="$2" var="$3" question="$4" bytes low high version cap_note="none"
+  printf '%s\n' "$MSG_REBUILD_ESTIMATING"
+  bytes="$(estimate_rebuild_bytes "$dir" "$pairs")"
+  read -r low high <<< "$(token_range_from_bytes "$bytes")"
   # shellcheck disable=SC2059
-  printf "$MSG_REBUILD_ESTIMATE_FMT\n" "$(with_commas "$estimate")" "$(fold_embedding_name "$var")" "$var"
+  printf "$MSG_REBUILD_ESTIMATE_FMT\n" "$(with_commas "$low")" "$(with_commas "$high")" "$(fold_embedding_name "$var")" "$var"
+  print_rebuild_cost "$var" "$high"
+  if (( OPT_VERBOSE == 1 )); then
+    version="$(installed_fold_version "$dir")"
+    fold_heal_is_capped "$version" && cap_note="$FOLD_HEAL_CAP_BYTES bytes a row"
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_ESTIMATE_DETAIL_FMT\n" "$bytes" "$cap_note" "${version:-unknown}"
+  fi
   confirm_or_stop "$question"
 }
 
 switch_embedding_provider() {
-  local install_dir="$1" env_file="$1/.env" current_var current_name target_name ids count
+  local install_dir="$1" env_file="$1/.env" current_var current_name target_name pairs ids count
   fold_embedding_from_flags
   [[ -n "$FOLD_EMBED_VAR" ]] || die "$MSG_SWITCH_NEEDS_FLAG" 2
   current_var="$(current_fold_embedding_var "$env_file")"
@@ -1237,10 +1394,11 @@ switch_embedding_provider() {
     die "$(printf "$MSG_SWITCH_SAME_FMT" "$current_name" "$current_name")" 2
   fi
   fold_answers "$install_dir" || die "$MSG_SWITCH_FOLD_DOWN" 1
-  ids="$(read_project_ids "$install_dir")"
+  pairs="$(read_project_pairs "$install_dir")"
+  ids="$(cut -d' ' -f1 <<< "$pairs")"
   count="$(grep -c . <<< "$ids" || true)"
   # shellcheck disable=SC2059
-  confirm_rebuild "$install_dir" "$ids" "$FOLD_EMBED_VAR" "$(printf "$MSG_SWITCH_CONFIRM_FMT" "$current_name" "$target_name" "$count")"
+  confirm_rebuild "$install_dir" "$pairs" "$FOLD_EMBED_VAR" "$(printf "$MSG_SWITCH_CONFIRM_FMT" "$current_name" "$target_name" "$count")"
 
   # 1. The old provider row goes, so the new one is seeded from .env on start.
   printf '%s\n' "$MSG_SWITCH_STEP_REMOVE"
@@ -1288,14 +1446,15 @@ switch_embedding_provider() {
 }
 
 rebuild_embeddings() {
-  local install_dir="$1" current_var ids count
+  local install_dir="$1" current_var pairs ids count
   current_var="$(current_fold_embedding_var "$install_dir/.env")"
   [[ -n "$current_var" ]] || die "$MSG_SWITCH_NO_CURRENT" 2
   fold_answers "$install_dir" || die "$MSG_SWITCH_FOLD_DOWN" 1
-  ids="$(read_project_ids "$install_dir")"
+  pairs="$(read_project_pairs "$install_dir")"
+  ids="$(cut -d' ' -f1 <<< "$pairs")"
   count="$(grep -c . <<< "$ids" || true)"
   # shellcheck disable=SC2059
-  confirm_rebuild "$install_dir" "$ids" "$current_var" "$(printf "$MSG_REBUILD_CONFIRM_FMT" "$count" "$(fold_embedding_name "$current_var")")"
+  confirm_rebuild "$install_dir" "$pairs" "$current_var" "$(printf "$MSG_REBUILD_CONFIRM_FMT" "$count" "$(fold_embedding_name "$current_var")")"
   rebuild_vectors "$install_dir" "$ids"
   # shellcheck disable=SC2059
   printf "$MSG_REBUILD_DONE_FMT\n" "$count"
@@ -1358,6 +1517,10 @@ parse_args() {
         ;;
       --yes|-y)
         OPT_YES=1
+        shift
+        ;;
+      --verbose)
+        OPT_VERBOSE=1
         shift
         ;;
       --fold-ollama-url)
@@ -1431,6 +1594,9 @@ main() {
   TMP_WORK_DIR="$(mktemp -d)"
 
   if (( OPT_SWITCH_EMBEDDING == 1 || OPT_REBUILD_EMBEDDINGS == 1 )); then
+    # Ctrl-C or TERM stops at once (the EXIT trap still cleans up and cancels any
+    # heal started); the shared trap would run cleanup and carry on.
+    trap 'exit 130' INT TERM
     local switch_dir
     switch_dir="$(CDPATH='' cd -- "${OPT_DIR%/}" && pwd)"
     [[ -f "${switch_dir}/.env" ]] || die "Cannot find ${switch_dir}/.env. Pass --dir <install-dir>." 1

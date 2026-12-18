@@ -1951,6 +1951,7 @@ case "$*" in
     snippet="$1"; shift
     exec env -i PATH="${STUB_SW_FOLD_BIN}:/usr/bin:/bin" STUB_SW_STATE="$S" ADMIN_API_KEY="${STUB_SW_TOKEN}" \
       STUB_SW_EXPECT_AUTH="${STUB_SW_EXPECT_AUTH:-$STUB_SW_TOKEN}" STUB_SW_HEAL_FAIL="${STUB_SW_HEAL_FAIL:-}" \
+      STUB_SW_MEM_FAIL="${STUB_SW_MEM_FAIL:-}" STUB_SW_MEM_SLOW="${STUB_SW_MEM_SLOW:-}" \
       STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
       sh -c "$snippet" "$@"
     ;;
@@ -1994,13 +1995,23 @@ case "$method $path" in
   "GET /projects?limit=100&offset="*)
     off="${path##*offset=}"
     body="{\"projects\":["; sep=""
-    for id in $(sed -n "$((off + 1)),$((off + 100))p" "$S/projects"); do body="$body$sep{\"id\":\"$id\",\"slug\":\"s-$id\"}"; sep=","; done
+    for id in $(sed -n "$((off + 1)),$((off + 100))p" "$S/projects"); do body="$body$sep{\"id\":\"$id\",\"slug\":\"s-$id\",\"name\":\"n\",\"provider\":\"local\",\"root_path\":\"$S/ws\",\"memory_count\":5}"; sep=","; done
     reply 200 "$body],\"total\":0}" ;;
   "GET /projects/"*"/memories?limit=100&offset=0")
-    # Three memories of 400 bytes (one with escaped quotes and a backslash), one skip marker.
-    x400="$(printf '%400s' '' | tr ' ' x)"
-    q398="$(printf '%396s' '' | tr ' ' q)"
-    reply 200 "{\"memories\":[{\"id\":\"m1\",\"content\":\"$x400\"},{\"id\":\"m2\",\"content\":\"$x400\"},{\"id\":\"m3\",\"content\":\"a\\\"$q398\\\\\"},{\"id\":\"m4\",\"content\":\"(no indexable content)\"}],\"total\":4}" ;;
+    pid="${path#/projects/}"; pid="${pid%%/*}"
+    [ "$pid" = "$STUB_SW_MEM_FAIL" ] && reply 500 '{"error":"boom"}'
+    [ -n "$STUB_SW_MEM_SLOW" ] && sleep "$STUB_SW_MEM_SLOW"
+    # m1: an agent memory (400 B); m2: a chunk of a one-line 100,000 B file (summary 100 B);
+    # m3: a chunk of lines 2-3 of a small file (9 B span, summary 10 B); m4: a skip marker;
+    # m5: content with escaped quotes and a backslash (counted as 401 B).
+    x400="$(printf '%400s' '' | tr ' ' x)"; s100="$(printf '%100s' '' | tr ' ' s)"
+    q396="$(printf '%396s' '' | tr ' ' q)"
+    m1="{\"id\":\"m1\",\"project_id\":\"$pid\",\"memory_type\":\"general\",\"title\":null,\"content\":\"$x400\",\"source\":\"agent\",\"file_path\":null,\"metadata\":{},\"line_start\":null,\"line_end\":null}"
+    m2="{\"id\":\"m2\",\"project_id\":\"$pid\",\"memory_type\":\"codebase\",\"title\":\"long.json\",\"content\":\"$s100\",\"source\":\"file\",\"file_path\":\"long.json\",\"metadata\":{\"chunk_index\":0,\"content_hash\":\"h\"},\"line_start\":1,\"line_end\":1}"
+    m3="{\"id\":\"m3\",\"project_id\":\"$pid\",\"memory_type\":\"codebase\",\"title\":null,\"content\":\"tttttttttt\",\"source\":\"file\",\"file_path\":\"small.txt\",\"metadata\":{\"chunk_index\":1},\"line_start\":2,\"line_end\":3}"
+    m4="{\"id\":\"m4\",\"project_id\":\"$pid\",\"memory_type\":\"codebase\",\"title\":null,\"content\":\"(no indexable content)\",\"source\":\"file\",\"file_path\":\"big.bin\",\"metadata\":{},\"line_start\":null,\"line_end\":null}"
+    m5="{\"id\":\"m5\",\"project_id\":\"$pid\",\"memory_type\":\"general\",\"title\":null,\"content\":\"a\\\"$q396\\\\\",\"source\":\"agent\",\"file_path\":null,\"metadata\":{},\"line_start\":null,\"line_end\":null}"
+    reply 200 "{\"memories\":[$m1,$m2,$m3,$m4,$m5],\"total\":5}" ;;
   "GET /projects/"*"/memories?limit=100&offset="*)
     reply 200 '{"memories":[],"total":4}' ;;
   "POST /projects/"*"/heal")
@@ -2027,6 +2038,9 @@ sw_setup() {
   mkdir -p "${SW_STATE}/volumes/arc_fold-data" "${SW_STATE}/volumes/arc_qdrant-data" "${SW_ROOT}/inst"
   printf 'fold-db-keep\n' > "${SW_STATE}/volumes/arc_fold-data/fold.db"
   printf 'old-vectors\n' > "${SW_STATE}/volumes/arc_qdrant-data/collection.bin"
+  mkdir -p "${SW_STATE}/ws"
+  printf '%100000s\n' '' | tr ' ' z > "${SW_STATE}/ws/long.json"
+  printf 'aaaa\nbbbbbb\ncc\n' > "${SW_STATE}/ws/small.txt"
   printf 'pg1 gemini\npg2 gemini\n' > "${SW_STATE}/providers"
   : > "${SW_STATE}/projects"
   local i
@@ -2112,8 +2126,9 @@ if command -v script >/dev/null 2>&1; then
   set -e
   assert_contains "$out" "Switching Fold from Google Gemini to Ollama rebuilds the memory search vectors of 150 project(s). It makes embedding calls only, no language-model calls, and keeps Fold's data." "10f: the question names both providers and the project count"
   assert_contains "$out" "Continue? [y/N]" "10f: the question defaults to no"
-  assert_contains "$out" "Estimated embedding use: about 45,037 tokens, sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate names the provider and its .env variable"
-  est_at="$(grep -n 'Estimated embedding use' <<< "$out" | head -n 1 | cut -d: -f1)"
+  assert_contains "$out" "Estimated tokens: up to about 3,784,500 to 10,092,000 (the provider's own count may differ), sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate counts whole source lines, names the provider and its .env variable"
+  assert_contains "$out" "Runs on your Ollama: no API cost." "10l: an Ollama switch says it has no API cost"
+  est_at="$(grep -n 'Estimated tokens' <<< "$out" | head -n 1 | cut -d: -f1)"
   ask_at="$(grep -n 'Continue? \[y/N\]' <<< "$out" | head -n 1 | cut -d: -f1)"
   if [[ -n "$est_at" && -n "$ask_at" ]] && (( est_at <= ask_at )); then
     pass "10l: the estimate comes before the y/N question"
@@ -2152,7 +2167,9 @@ assert_not_contains "$out" "$SW_TOKEN" "10g: the token is never printed"
 assert_not_contains "$(cat "${SW_STATE}/docker.log")" "$SW_TOKEN" "10g: the token is never on a host command line"
 assert_not_contains "$out" "AIzaSwitchTestKey" "10g: the old key is never printed"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "ARGV AUTH" "10g: the token reaches curl over stdin, never its command line"
-assert_contains "$out" "Estimated embedding use: about 45,037 tokens, sent to Ollama (OLLAMA_URL in .env)." "10l: the estimate shows with --yes too"
+assert_contains "$out" "Estimated tokens: up to about 3,784,500 to 10,092,000" "10l: the estimate shows with --yes too"
+assert_not_contains "$out" "zzzzzzzzzz" "10u: no file text leaves the fold container"
+assert_not_contains "$(cat "${SW_STATE}/docker.log")" "zzzzzzzzzz" "10u: no file text reaches a host command line"
 dl="$(cat "${SW_STATE}/docker.log")"
 # fold sh calls, in order: project ids, memory pages (the estimate), provider removal, heals.
 del_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 3p | cut -d: -f1)"
@@ -2290,6 +2307,61 @@ set -e
 assert_eq "$rc" "1" "10q: one failed heal stops the rebuild at once"
 assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_STATE}/api.log")" "149" "10q: the 149 still running are cancelled"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "POST /status/jobs/job-proj-7/cancel" "10q: the failed one needs no cancel"
+
+# 10s. The estimate follows the installed Fold: the capped heal (practice.5 and later)
+#      sends at most 12,288 B a row; practice.4 is uncapped.
+sw_setup
+printf 'FOLD_VERSION=0.6.3-practice.5\n' >> "${SW_ROOT}/inst/.env"
+set +e
+out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10s: a capped estimate runs"
+# 150 x (400 + min(12288, 100000 + 100) + 19 + 401) = 1,966,200 B
+assert_contains "$out" "Estimated tokens: up to about 491,550 to 1,310,800 (the provider's own count may differ), sent to Google Gemini (GOOGLE_API_KEY in .env)." "10s: practice.5 caps each row at 12,288 B"
+assert_contains "$out" "Cost at published prices: about US\$0.20 on a paid Gemini key (US\$0.15 per million tokens); no charge on the free tier, within its limits." "10s: the Gemini cost line is the high end at published prices"
+assert_contains "$out" "Estimate detail: 1966200 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5." "10s: --verbose gives the byte total for the VM match test"
+sw_setup
+printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.4\nFOLD_VERSION=0.6.3-practice.5\n' >> "${SW_ROOT}/inst/.env"
+out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"
+assert_contains "$out" "Estimate detail: 15138000 bytes to send; per-row cap: none; Fold 0.6.3-practice.4." "10s: FOLD_IMAGE's practice.4 tag wins and is uncapped"
+assert_contains "$out" "Cost at published prices: about US\$1.51 on a paid Gemini key" "10s: the uncapped Gemini cost"
+sw_setup
+printf 'FOLD_VERSION=0.6.3-practice.10\n' >> "${SW_ROOT}/inst/.env"
+out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"
+assert_contains "$out" "per-row cap: 12288 bytes a row; Fold 0.6.3-practice.10." "10s: practice.10 counts as after practice.5"
+sw_setup
+sed -i 's/^GOOGLE_API_KEY=.*/GOOGLE_API_KEY=/; s/^OPENROUTER_API_KEY=.*/OPENROUTER_API_KEY=sk-or-test/' "${SW_ROOT}/inst/.env" # secret-scan-ok: fake test value
+out="$(sw_run --rebuild-embeddings --yes </dev/null)"
+assert_contains "$out" "Cost at published prices: about US\$0.20 (US\$0.02 per million tokens)." "10s: the OpenRouter cost line"
+
+# 10t. An estimate that can't be made stops before anything changes.
+sw_setup
+before="$(sw_env_sum)"
+set +e
+out="$(STUB_SW_MEM_FAIL=proj-3 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10t: a failed estimate stops the switch"
+assert_contains "$out" "could not estimate the rebuild" "10t: the failure says so"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10t: no provider is removed"
+assert_eq "$(sw_env_sum)" "$before" "10t: .env is unchanged"
+
+# 10v. TERM during the estimate (before the y/N) stops cleanly: nothing removed, started or changed.
+sw_setup
+before="$(sw_env_sum)"
+env PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" STUB_SW_MEM_SLOW=0.2 \
+  ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT}/inst/upgrade.sh" --switch-embedding-provider \
+  --fold-ollama-url http://ollama.test:11434 --yes > "${SW_ROOT}/bg.out" 2>&1 </dev/null &
+pid=$!
+for _ in $(seq 1 40); do grep -q 'memories' "${SW_STATE}/api.log" && break; sleep 0.25; done
+kill -TERM "$pid" 2>/dev/null
+set +e
+wait "$pid"; rc=$?
+set -e
+assert_eq "$rc" "130" "10v: TERM during the estimate stops at once"
+sleep 1
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10v: no provider is removed"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "/heal" "10v: no heal is started"
+assert_eq "$(sw_env_sum)" "$before" "10v: .env is unchanged"
 
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"
