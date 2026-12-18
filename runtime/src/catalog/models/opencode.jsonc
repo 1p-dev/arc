@@ -482,6 +482,9 @@
     // read, $6.25 write against Opus 5.5's $4/$20, $0.20, $5, the same 1M context, 128K output and inputs. Opus 5.5
     // cannot switch thinking off (4.6 could), as on anthropic.jsonc, where the operator's decision moves the pins.
     "claude-opus-4-5": "claude-opus-5-5",
+    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
+    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
+    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
     "claude-opus-4-6": "claude-opus-5-5",
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",

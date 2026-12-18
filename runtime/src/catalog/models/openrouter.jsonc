@@ -904,6 +904,9 @@
     // OpenRouter costs less ($4/$20, $0.20 cache reads, $5 cache writes, against Opus 4.6's $5/$25, $0.50 and $6.25;
     // the rows' own figures from https://openrouter.ai/api/v1/models) with the same 1M context and 128K output. It
     // cannot switch thinking off (4.6 could), so the operator's decision moves these pins.
+    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
+    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
+    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
     "anthropic/claude-opus-4.6": "anthropic/claude-opus-5.5",
     // GPT-6.1 Sol -> GPT-6.2 Sol, 2026-11-18: the same $2/$10, $0.10 cache reads and $2.50 cache writes on OpenRouter,
     // the newer model, the same context, output, inputs and efforts (https://openrouter.ai/api/v1/models, read

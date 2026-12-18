@@ -462,6 +462,9 @@
     // Opus 4.6's $5/$25, $0.50 and $10; https://platform.claude.com/docs/en/about-claude/pricing) and is the newer
     // model, with the same 1M context and 128K output. Opus 5.5 cannot switch thinking off (4.6 could), so the
     // operator's decision, not the cheaper-and-better rule alone, moves pins to it. Its other id `opus-4.6` follows it.
+    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
+    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
+    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
     "claude-opus-4-6": "claude-opus-5-5",
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
@@ -502,8 +505,9 @@
     "haiku-3.5": "claude-haiku-5-5",
     "claude-haiku-3-5": "claude-haiku-5-5",
     // Anthropic's own spelling of Haiku 3.5 (claude-3-5-haiku-20241022, and the bare id old chats were pinned to);
-    // a dated snapshot of it follows the bare key.
+    // a dated snapshot of it follows the bare key. `-latest` was its alias and is not a dated snapshot, so it is named.
     "claude-3-5-haiku": "claude-haiku-5-5",
+    "claude-3-5-haiku-latest": "claude-haiku-5-5",
   },
   "removed": [],
   // Paused rows, kept here in FULL so they come back cleanly. They are not current rows, so they are neither

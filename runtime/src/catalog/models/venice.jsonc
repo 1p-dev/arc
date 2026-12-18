@@ -565,6 +565,9 @@
     // Claude Opus 4.6 retired from Arc on 2026-12-17 (operator: "Retire it", for every install). On Venice it was $5/$25,
     // $0.50 cache read, $6.25 write, 1M context, 128K output, efforts low/medium/high (read 2026-11-29); Opus 5.5 here is
     // $4/$20, $0.20, $5, with the same context, output, inputs and efforts, and the newer model.
+    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
+    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
+    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
     "claude-opus-4-6": "claude-opus-5-5",
     // Claude Sonnet 5 -> Sonnet 5.5 (2026-10-07): at Venice's list of 2026-10-27 both are $2 in and $10 out with a
     // $2.50 cache write, and Sonnet 5.5's cache read is $0.10 against Sonnet 5's $0.20 (https://api.venice.ai/api/v1/models).

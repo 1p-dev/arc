@@ -276,10 +276,13 @@ describe("manualOnly rows: manual selection and unchanged automatic routing", ()
     }
     expect(curatedCanonicalModelId("anthropic", "opus-4.6")).toBe("opus-4.6");
     const haiku = familyRow("anthropic", "claude-haiku-5.5");
-    for (const id of ["claude-3-5-haiku", "claude-3-5-haiku-20241022"]) {
+    for (const id of ["claude-3-5-haiku", "claude-3-5-haiku-20241022", "claude-3-5-haiku-latest"]) {
       expect(isCuratedModel("anthropic", id), id).toBe(false);
       expect(curatedSuccessor("anthropic", id), id).toBe(haiku.id);
     }
+    expect(curatedSuccessor("anthropic-vertex", "claude-3-5-haiku@20241022")).toBe(
+      familyRow("anthropic-vertex", "claude-haiku-5.5").id,
+    );
     // Older Opus ids keep moving to Opus 5.5; retired Copilot Opus 4.6 stays superseded too.
     const opus55 = familyRow("anthropic", "claude-opus-5.5");
     for (const oldId of ["claude-opus-4-5", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "opus-4.5"]) {

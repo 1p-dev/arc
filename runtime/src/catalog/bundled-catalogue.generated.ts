@@ -12,7 +12,7 @@
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
   "revision": 236,
-  "news": "Claude Opus 4.6 is retired on every provider; chats pinned to it move to Opus 5.5 (cheaper, same context).",
+  "news": "Claude Opus 4.6 is retired on every provider; chats pinned to it move to Opus 5.5 (same context).",
   "newsHistory": [
     {
       "revision": 224,
@@ -43,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "b56f3ac623d67eb65f1cc1e8b479800b3fbdacb699430106622c92d610d70adb",
-      "url": "anthropic.b56f3ac623d67eb6.json"
+      "sha256": "ef1f9d1d65775ce4585e24d5b2f44824fa08f8eae66c9e2dde84e16e4ba470d9",
+      "url": "anthropic.ef1f9d1d65775ce4.json"
     },
     {
       "id": "openai",
@@ -153,8 +153,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "d45a98b649eeafb29332de80f4602d07501eedc994afc928923cfb6d48d7c48f",
-      "url": "anthropic-vertex.d45a98b649eeafb2.json"
+      "sha256": "708dc6dff51f121796b404c166f4ef22090da8482f99fede67be39337f1e52c3",
+      "url": "anthropic-vertex.708dc6dff51f1217.json"
     },
     {
       "id": "volcengine-plan",
@@ -1506,7 +1506,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-haiku-4-5": "claude-haiku-5-5",
     "haiku-3.5": "claude-haiku-5-5",
     "claude-haiku-3-5": "claude-haiku-5-5",
-    "claude-3-5-haiku": "claude-haiku-5-5"
+    "claude-3-5-haiku": "claude-haiku-5-5",
+    "claude-3-5-haiku-latest": "claude-haiku-5-5"
   },
   "removed": [],
   "disabled": [
@@ -10138,12 +10139,12 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-haiku-4-5": "claude-haiku-5-5",
     "claude-haiku-4-5@20251001": "claude-haiku-5-5",
     "claude-haiku-3-5": "claude-haiku-5-5",
+    "claude-3-5-haiku@20241022": "claude-haiku-5-5",
     "claude-opus-4-5@20251101": "claude-opus-5-5",
     "claude-opus-4-1@20250805": "claude-opus-5-5",
     "claude-opus-4@20250514": "claude-opus-5-5",
     "claude-sonnet-4-5@20250929": "claude-sonnet-5-5",
-    "claude-sonnet-4@20250514": "claude-sonnet-5-5",
-    "claude-3-5-haiku@20241022": "claude-haiku-5-5"
+    "claude-sonnet-4@20250514": "claude-sonnet-5-5"
   },
   "removed": [],
   "disabled": []
