@@ -129,7 +129,6 @@ function stubCliProxyAdapter(): VirtualAccountAdapter {
 
 /** Verifies the real bundled catalogue carries the manualOnly rows under test (no synthetic catalogue rows). */
 function assertBundledManualOnlyRows(): void {
-  expect(isCuratedManualOnly("anthropic", "claude-opus-4-6")).toBe(true);
   expect(isCuratedManualOnly("openai", "gpt-6.3-astra")).toBe(true);
   expect(isCuratedManualOnly("openai-codex", "gpt-6.3-astra")).toBe(true);
   expect(isCuratedManualOnly("anthropic", "claude-opus-5-5")).toBe(false);
@@ -198,29 +197,22 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
   it("carries manualOnly from canonical curated rows in virtual-account synthesis and metadata registration", () => {
     assertBundledManualOnlyRows();
 
-    const claudeViaCliProxy = synthesizeVirtualAccountModel({
+    // Effort-suffixed spellings (CLIProxyAPI's "(high)", Antigravity's "-high") resolve to the same manualOnly row.
+    const gpt63ParenViaCliProxy = synthesizeVirtualAccountModel({
       provider: "cliproxy",
-      modelId: "claude-opus-4-6",
+      modelId: "gpt-6.3-astra(high)",
       accountKind: "subscription",
     });
-    expect(claudeViaCliProxy.canonicalRef).toBe("anthropic/claude-opus-4-6");
-    expect(claudeViaCliProxy.manualOnly).toBe(true);
+    expect(gpt63ParenViaCliProxy.canonicalRef).toBe("openai/gpt-6.3-astra");
+    expect(gpt63ParenViaCliProxy.manualOnly).toBe(true);
 
-    const claudeParenViaCliProxy = synthesizeVirtualAccountModel({
-      provider: "cliproxy",
-      modelId: "claude-opus-4-6(high)",
-      accountKind: "subscription",
-    });
-    expect(claudeParenViaCliProxy.canonicalRef).toBe("anthropic/claude-opus-4-6");
-    expect(claudeParenViaCliProxy.manualOnly).toBe(true);
-
-    const claudeViaAntigravity = synthesizeVirtualAccountModel({
+    const gpt63ViaAntigravity = synthesizeVirtualAccountModel({
       provider: "google-antigravity",
-      modelId: "claude-opus-4-6-high",
+      modelId: "gpt-6.3-astra-high",
       accountKind: "subscription",
     });
-    expect(claudeViaAntigravity.canonicalRef).toBe("anthropic/claude-opus-4-6");
-    expect(claudeViaAntigravity.manualOnly).toBe(true);
+    expect(gpt63ViaAntigravity.canonicalRef).toBe("openai/gpt-6.3-astra");
+    expect(gpt63ViaAntigravity.manualOnly).toBe(true);
 
     const gpt63ViaCliProxy = synthesizeVirtualAccountModel({
       provider: "cliproxy",
@@ -262,7 +254,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
         "cliproxy:via:cliproxy:a1": makeVirtualAccount({
           provider: "cliproxy",
           prefix: "a1",
-          servedModels: ["claude-opus-4-6", "gpt-6.3-astra", "gpt-6.2-astra"],
+          servedModels: ["gpt-6.3-astra(high)", "gpt-6.3-astra", "gpt-6.2-astra"],
         }),
       },
     };
@@ -272,7 +264,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
       >[0],
       store,
     );
-    expect(getDiscoveredModelMetadata("cliproxy", "claude-opus-4-6")?.manualOnly).toBe(true);
+    expect(getDiscoveredModelMetadata("cliproxy", "gpt-6.3-astra(high)")?.manualOnly).toBe(true);
     expect(getDiscoveredModelMetadata("cliproxy", "gpt-6.3-astra")?.manualOnly).toBe(true);
     expect(getDiscoveredModelMetadata("cliproxy", "gpt-6.2-astra")?.manualOnly).toBeUndefined();
   });
@@ -282,8 +274,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     assertBundledManualOnlyRows();
 
     const rawModels = [
-      { id: "claude-opus-4-6", ownedBy: "anthropic" },
-      { id: "claude-opus-4-6(high)", ownedBy: "anthropic" },
+      { id: "gpt-6.3-astra(high)", ownedBy: "openai" },
       { id: "gpt-6.3-astra", ownedBy: "openai" },
       { id: "gpt-6.2-astra", ownedBy: "openai" },
     ];
@@ -296,8 +287,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
       },
       { catalogLookup: createCuratedRouterCatalogueLookup(), operatorOverrides: false },
     );
-    expect(enriched.find((m) => m.id === "claude-opus-4-6")?.manualOnly).toBe(true);
-    expect(enriched.find((m) => m.id === "claude-opus-4-6(high)")?.manualOnly).toBe(true);
+    expect(enriched.find((m) => m.id === "gpt-6.3-astra(high)")?.manualOnly).toBe(true);
     expect(enriched.find((m) => m.id === "gpt-6.3-astra")?.manualOnly).toBe(true);
     expect(enriched.find((m) => m.id === "gpt-6.2-astra")?.manualOnly).toBeUndefined();
 
@@ -308,8 +298,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
       rawModels,
       enriched: enriched.map((row) => ({ ...row, manualOnly: false })),
     });
-    expect(sanitized.find((m) => m.id === "claude-opus-4-6")?.manualOnly).toBe(true);
-    expect(sanitized.find((m) => m.id === "claude-opus-4-6(high)")?.manualOnly).toBe(true);
+    expect(sanitized.find((m) => m.id === "gpt-6.3-astra(high)")?.manualOnly).toBe(true);
     expect(sanitized.find((m) => m.id === "gpt-6.3-astra")?.manualOnly).toBe(true);
     expect(sanitized.find((m) => m.id === "gpt-6.2-astra")?.manualOnly).toBeUndefined();
 
@@ -347,18 +336,16 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     );
 
     const catalog = await loadModelCatalog({ config: {} as PlayerOneConfig, useCache: false });
-    const opusEntry = catalog.find((m) => m.provider === "cliproxy" && m.id === "claude-opus-4-6");
-    const opusHighEntry = catalog.find((m) => m.provider === "cliproxy" && m.id === "claude-opus-4-6(high)");
+    const gpt63HighEntry = catalog.find((m) => m.provider === "cliproxy" && m.id === "gpt-6.3-astra(high)");
     const gpt63Entry = catalog.find((m) => m.provider === "cliproxy" && m.id === "gpt-6.3-astra");
     const gpt62Entry = catalog.find((m) => m.provider === "cliproxy" && m.id === "gpt-6.2-astra");
 
-    expect(opusEntry?.manualOnly).toBe(true);
-    expect(opusHighEntry?.manualOnly).toBe(true);
+    expect(gpt63HighEntry?.manualOnly).toBe(true);
     expect(gpt63Entry?.manualOnly).toBe(true);
     expect(gpt62Entry?.manualOnly).toBeUndefined();
   });
 
-  it("skips manualOnly Claude and GPT-6.3 Astra router/virtual-account rows in Auto candidates", () => {
+  it("skips manualOnly GPT-6.3 Astra router/virtual-account rows, effort-suffixed spellings included, in Auto candidates", () => {
     const dir = freshStores();
     assertBundledManualOnlyRows();
 
@@ -368,7 +355,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
         "cliproxy:via:cliproxy:a1": makeVirtualAccount({
           provider: "cliproxy",
           prefix: "a1",
-          servedModels: ["claude-opus-4-6", "claude-opus-5-5", "gpt-6.3-astra", "gpt-6.2-astra"],
+          servedModels: ["gpt-6.3-astra(high)", "claude-opus-5-5", "gpt-6.3-astra", "gpt-6.2-astra"],
         }),
         "openai-codex:via:cliproxy:a6": makeVirtualAccount({
           provider: "openai-codex",
@@ -378,14 +365,14 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
         "google-antigravity:via:cliproxy:a8": makeVirtualAccount({
           provider: "google-antigravity",
           prefix: "a8",
-          servedModels: ["claude-opus-4-6-high", "claude-opus-4-6-thinking", "claude-sonnet-5-5-high"],
+          servedModels: ["gpt-6.3-astra-high", "gpt-6.3-astra-thinking", "claude-sonnet-5-5-high"],
         }),
       },
     };
     saveAuthProfileStore(store, dir);
 
     const cliproxyRows = autoModelRowsForProvider("cliproxy").map((r) => r.id);
-    expect(cliproxyRows).not.toContain("claude-opus-4-6");
+    expect(cliproxyRows).not.toContain("gpt-6.3-astra(high)");
     expect(cliproxyRows).not.toContain("gpt-6.3-astra");
     expect(cliproxyRows).toContain("claude-opus-5-5");
     expect(cliproxyRows).toContain("gpt-6.2-astra");
@@ -395,16 +382,16 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     expect(codexRows).not.toContain("gpt-6.3-astra");
     expect(codexRows).toContain("gpt-6.2-astra");
 
-    // Virtual accounts under google-antigravity must skip Claude manualOnly variants too.
+    // Virtual accounts under google-antigravity must skip suffixed manualOnly variants too.
     const agRows = autoModelRowsForProvider("google-antigravity").map((r) => r.id);
-    expect(agRows).not.toContain("claude-opus-4-6-high");
-    expect(agRows).not.toContain("claude-opus-4-6-thinking");
+    expect(agRows).not.toContain("gpt-6.3-astra-high");
+    expect(agRows).not.toContain("gpt-6.3-astra-thinking");
     expect(agRows).toContain("claude-sonnet-5-5-high");
 
     // Even a narrowed Auto list (`only`) must not admit manualOnly rows.
-    const only = new Set(["cliproxy/claude-opus-4-6", "cliproxy/gpt-6.3-astra", "cliproxy/gpt-6.2-astra"]);
+    const only = new Set(["cliproxy/gpt-6.3-astra(high)", "cliproxy/gpt-6.3-astra", "cliproxy/gpt-6.2-astra"]);
     const narrowedRows = autoModelRowsForProvider("cliproxy", { only }).map((r) => r.id);
-    expect(narrowedRows).not.toContain("claude-opus-4-6");
+    expect(narrowedRows).not.toContain("gpt-6.3-astra(high)");
     expect(narrowedRows).not.toContain("gpt-6.3-astra");
     expect(narrowedRows).toContain("gpt-6.2-astra");
     const narrowedChoices = autoModelChoices({
@@ -418,7 +405,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
       "cliproxy/gpt-6.2-astra",
     ]);
 
-    // Full autoModelChoices across cliproxy + openai-codex + google-antigravity excludes both manualOnly families.
+    // Full autoModelChoices across cliproxy + openai-codex + google-antigravity excludes the manualOnly family.
     const choices = autoModelChoices({
       providers: ["cliproxy", "openai-codex", "google-antigravity"],
       ignored: new Set(),
@@ -427,12 +414,11 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     });
     const keys = choices.map((c) => c.key);
     const allRefs = choices.flatMap((c) => c.rows.map((r) => `${r.provider}/${r.id}`));
-    expect(keys).not.toContain("claude-opus-4.6");
     expect(keys).not.toContain("gpt-6.3-astra");
-    expect(allRefs).not.toContain("cliproxy/claude-opus-4-6");
+    expect(allRefs).not.toContain("cliproxy/gpt-6.3-astra(high)");
     expect(allRefs).not.toContain("cliproxy/gpt-6.3-astra");
     expect(allRefs).not.toContain("openai-codex/gpt-6.3-astra");
-    expect(allRefs).not.toContain("google-antigravity/claude-opus-4-6-high");
+    expect(allRefs).not.toContain("google-antigravity/gpt-6.3-astra-high");
     expect(allRefs).toContain("cliproxy/gpt-6.2-astra");
     expect(allRefs).toContain("cliproxy/claude-opus-5-5");
   });
@@ -451,15 +437,15 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
           discoverModels: async () => ({
             getAll: () => [
               {
-                id: "claude-opus-4-6",
-                name: "Claude Opus 4.6",
+                id: "gpt-6.3-astra(high)",
+                name: "GPT-6.3 Astra (high)",
                 provider: "cliproxy",
-                api: "anthropic-messages",
-                contextWindow: 1_000_000,
+                api: "openai-responses",
+                contextWindow: 1_050_000,
                 maxTokens: 128_000, // secret-scan-ok: model output token limit field
                 reasoning: true,
                 input: ["text", "image"],
-                cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+                cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
               },
               {
                 id: "gpt-6.3-astra",
@@ -491,23 +477,23 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     // Note: no setDiscoveredModelMetadata needed — matching by id alone must still exclude manualOnly.
     await primeRouterCatalog({} as PlayerOneConfig);
 
-    // 1. Implicit default, provider flagships, and routed keys skip claude-opus-4-6 and gpt-6.3-astra.
+    // 1. Implicit default, provider flagships, and routed keys skip gpt-6.3-astra(high) and gpt-6.3-astra.
     expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["cliproxy/gpt-6.2-astra"]);
     expect(resolveProviderFlagships({})["cliproxy"]).toBe("gpt-6.2-astra");
     const routed = collectRoutedModelKeys({});
-    expect(routed.has("cliproxy/claude-opus-4-6")).toBe(false);
+    expect(routed.has("cliproxy/gpt-6.3-astra(high)")).toBe(false);
     expect(routed.has("cliproxy/gpt-6.3-astra")).toBe(false);
     expect(routed.has("cliproxy/gpt-6.2-astra")).toBe(true);
 
-    // 2. Pick-by-need (cheap / fast) never picks cliproxy/claude-opus-4-6 or cliproxy/gpt-6.3-astra.
+    // 2. Pick-by-need (cheap / fast) never picks cliproxy/gpt-6.3-astra(high) or cliproxy/gpt-6.3-astra.
     const cheapRoute = resolveRoute({ cfg: {}, context: { need: "cheap" } });
     const fastRoute = resolveRoute({ cfg: {}, context: { need: "fast" } });
-    expect(chainOf(cheapRoute)).not.toContain("cliproxy/claude-opus-4-6");
+    expect(chainOf(cheapRoute)).not.toContain("cliproxy/gpt-6.3-astra(high)");
     expect(chainOf(cheapRoute)).not.toContain("cliproxy/gpt-6.3-astra");
-    expect(chainOf(fastRoute)).not.toContain("cliproxy/claude-opus-4-6");
+    expect(chainOf(fastRoute)).not.toContain("cliproxy/gpt-6.3-astra(high)");
     expect(chainOf(fastRoute)).not.toContain("cliproxy/gpt-6.3-astra");
 
-    // Pick-by-need on virtual accounts (openai-codex and anthropic via cliproxy) also excludes manualOnly rows.
+    // Pick-by-need on a virtual account (openai-codex via cliproxy) also excludes manualOnly rows.
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -515,11 +501,6 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
           provider: "openai-codex",
           prefix: "a6",
           servedModels: ["gpt-6.2-astra", "gpt-6.3-astra", "gpt-6.2-sol"],
-        }),
-        "anthropic:via:cliproxy:a1": makeVirtualAccount({
-          provider: "anthropic",
-          prefix: "a1",
-          servedModels: ["claude-opus-4-6", "claude-haiku-5-5", "claude-sonnet-5-5"],
         }),
       },
     };
@@ -532,17 +513,9 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
       });
       const codexRefs = codexPick.ref ? pickChainEntries(codexPick) : [];
       expect(codexRefs.join(",")).not.toContain("gpt-6.3-astra");
-
-      const claudePick = pickFor(need, {
-        cfg: {},
-        account: { provider: "anthropic", profileId: "anthropic:via:cliproxy:a1" },
-        attended: true,
-      });
-      const claudeRefs = claudePick.ref ? pickChainEntries(claudePick) : [];
-      expect(claudeRefs.join(",")).not.toContain("claude-opus-4-6");
     }
 
-    // 3. Hand picks still work for both cliproxy/claude-opus-4-6 and cliproxy/gpt-6.3-astra (and stay under controls).
+    // 3. Hand picks still work for both cliproxy/gpt-6.3-astra and cliproxy/gpt-6.3-astra(high) (and stay under controls).
     await setSessionRoute("agent:main:hand-pick-63", { models: ["cliproxy/gpt-6.3-astra"] }, "operator");
     const hand63 = resolveRoute({
       cfg: {},
@@ -551,13 +524,13 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     expect(hand63.source).toBe("session");
     expect(chainOf(hand63)).toEqual(["cliproxy/gpt-6.3-astra"]);
 
-    await setSessionRoute("agent:main:hand-pick-opus46", { models: ["cliproxy/claude-opus-4-6"] }, "operator");
-    const handOpus = resolveRoute({
+    await setSessionRoute("agent:main:hand-pick-63-high", { models: ["cliproxy/gpt-6.3-astra(high)"] }, "operator");
+    const hand63High = resolveRoute({
       cfg: {},
-      context: { agentId: "main", sessionId: "agent:main:hand-pick-opus46" },
+      context: { agentId: "main", sessionId: "agent:main:hand-pick-63-high" },
     });
-    expect(handOpus.source).toBe("session");
-    expect(chainOf(handOpus)).toEqual(["cliproxy/claude-opus-4-6"]);
+    expect(hand63High.source).toBe("session");
+    expect(chainOf(hand63High)).toEqual(["cliproxy/gpt-6.3-astra(high)"]);
 
     setModelIgnored("cliproxy/gpt-6.3-astra", true);
     const ignored63 = resolveRoute({
@@ -575,12 +548,12 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
             baseUrl: "http://127.0.0.1:8317/v1",
             models: [
               {
-                id: "claude-opus-4-6",
-                name: "Claude Opus 4.6",
+                id: "gpt-6.3-astra(high)",
+                name: "GPT-6.3 Astra (high)",
                 reasoning: true,
                 input: ["text"],
-                cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
-                contextWindow: 1_000_000,
+                cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+                contextWindow: 1_050_000,
                 maxTokens: 128_000, // secret-scan-ok: model output token limit field
               },
               {
@@ -641,7 +614,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     const automatic = await harnessArcDefaultModel({
       ...common,
       listServed: async () => [
-        { model: { provider: "cliproxy", id: "claude-opus-4-6" } },
+        { model: { provider: "cliproxy", id: "gpt-6.3-astra(high)" } },
         { model: { provider: "cliproxy", id: "gpt-6.3-astra" } },
         { model: { provider: "cliproxy", id: "gpt-6.2-astra" } },
       ],
@@ -651,7 +624,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     const onlyManual = await harnessArcDefaultModel({
       ...common,
       listServed: async () => [
-        { model: { provider: "cliproxy", id: "claude-opus-4-6" } },
+        { model: { provider: "cliproxy", id: "gpt-6.3-astra(high)" } },
         { model: { provider: "cliproxy", id: "gpt-6.3-astra" } },
       ],
     });

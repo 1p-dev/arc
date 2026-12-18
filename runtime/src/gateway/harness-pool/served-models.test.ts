@@ -298,34 +298,35 @@ describe("the models a routed harness may name, from its routing profile", () =>
   });
 
   it("never falls back onto a manualOnly row on a built-in plan profile while keeping pins working", async () => {
-    const opus46Only = async () => [
-      { model: { provider: "anthropic", id: "claude-opus-4-6", api: "anthropic-messages" } },
-    ];
+    const manual = curatedRowsForProvider("openai-codex").find((row) => row.manualOnly === true);
+    const other = curatedRowsForProvider("openai-codex").find((row) => row.manualOnly !== true);
+    expect(manual, "openai-codex ships a manualOnly row").toBeDefined();
+    const manualOnlyServed = async () => [{ model: { provider: "openai-codex", id: manual!.id, api: manual!.api } }];
     const builtInFallback = await readHarnessEndpointModels({
-      harness: "claude",
-      listServed: opus46Only,
+      harness: "codex",
+      listServed: manualOnlyServed,
       readCandidates: () => ({
-        profile: "claude-code",
+        profile: "codex",
         builtIn: true as const,
-        providers: ["anthropic"],
-        models: [{ provider: "anthropic", id: "claude-opus-5-5" }],
+        providers: ["openai-codex"],
+        models: [{ provider: "openai-codex", id: other!.id }],
       }),
       ready: () => true,
     });
     expect(builtInFallback.main).toBeUndefined();
 
     const explicitPin = await readHarnessEndpointModels({
-      harness: "claude",
-      pinned: "anthropic/claude-opus-4-6",
-      listServed: opus46Only,
+      harness: "codex",
+      pinned: `openai-codex/${manual!.id}`,
+      listServed: manualOnlyServed,
       readCandidates: () => ({
-        pinned: { provider: "anthropic", id: "claude-opus-4-6" },
-        providers: ["anthropic"],
-        models: [{ provider: "anthropic", id: "claude-opus-4-6" }],
+        pinned: { provider: "openai-codex", id: manual!.id },
+        providers: ["openai-codex"],
+        models: [{ provider: "openai-codex", id: manual!.id }],
       }),
       ready: () => true,
     });
-    expect(explicitPin.main).toBe("claude-opus-4-6");
+    expect(explicitPin.main).toBe(manual!.id);
   });
 
   it("carries the winning fallback entry's thinking level onto HarnessEndpointModels and resolves effort for configured anthropic-messages providers", async () => {

@@ -56,7 +56,15 @@ afterEach(() => {
 
 describe("isRetiredCatalogueModel", () => {
   it("treats superseded Claude ids as retired, on the maker and on a router's own provider", () => {
-    for (const id of ["claude-opus-4", "claude-opus-4-5", "claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-4-5"]) {
+    for (const id of [
+      "claude-opus-4",
+      "claude-opus-4-5",
+      "claude-opus-4-6",
+      "claude-opus-4-7",
+      "claude-opus-4-8",
+      "claude-sonnet-4-5",
+      "claude-3-5-haiku",
+    ]) {
       expect(isRetiredCatalogueModel("anthropic", id), id).toBe(true);
       expect(isRetiredCatalogueModel("google-antigravity", id), `antigravity ${id}`).toBe(true);
       expect(isRetiredCatalogueModel("cliproxy", id), `cliproxy ${id}`).toBe(true);
@@ -70,6 +78,9 @@ describe("isRetiredCatalogueModel", () => {
     expect(isRetiredCatalogueModel("cliproxy", "claude-opus-4-7(high)")).toBe(true);
     expect(isRetiredCatalogueModel("cliproxy", "claude-opus-4.5")).toBe(true);
     expect(isRetiredCatalogueModel("cliproxy", "claude-opus-4.5-20251101")).toBe(true);
+    expect(isRetiredCatalogueModel("cliproxy", "claude-opus-4.6")).toBe(true);
+    expect(isRetiredCatalogueModel("google-antigravity", "claude-opus-4-6-thinking")).toBe(true);
+    expect(isRetiredCatalogueModel("anthropic", "claude-3-5-haiku-20241022")).toBe(true);
     expect(isRetiredCatalogueModel("anthropic", "claude-opus-4-1-20250805")).toBe(true);
     expect(isRetiredCatalogueModel("cliproxy", "anthropic/claude-opus-4-7")).toBe(true);
   });
@@ -98,8 +109,10 @@ describe("isRetiredCatalogueModel", () => {
   });
 
   it("keeps current rows, manual-only ones included, and ids the catalogue has never heard of", () => {
-    // Opus 4.6 is a current (manual-only, legacy) row: catalogued, so not retired.
-    expect(isRetiredCatalogueModel("anthropic", "claude-opus-4-6")).toBe(false);
+    // GPT-6.3 Astra is a current (manual-only) row: catalogued, so not retired, on its maker and through a router.
+    expect(isRetiredCatalogueModel("openai", "gpt-6.3-astra")).toBe(false);
+    expect(isRetiredCatalogueModel("openai-codex", "gpt-6.3-astra")).toBe(false);
+    expect(isRetiredCatalogueModel("cliproxy", "gpt-6.3-astra")).toBe(false);
     expect(isRetiredCatalogueModel("anthropic", "claude-opus-5-5")).toBe(false);
     expect(isRetiredCatalogueModel("google-antigravity", "claude-opus-5-5-high")).toBe(false);
     expect(isRetiredCatalogueModel("anthropic", "claude-router-only-preview")).toBe(false);
@@ -133,7 +146,8 @@ describe("router account model rows", () => {
     expect(rows.map((row) => row.definition.id)).toEqual(CPA_CLAUDE_LIST);
     const byId = new Map(rows.map((row) => [row.definition.id, row]));
     expect(byId.get("claude-opus-5-5")?.canonicalRef).toBe("anthropic/claude-opus-5-5");
-    expect(byId.get("claude-opus-4-6")?.manualOnly).toBe(true);
+    // Opus 4.6 is superseded since catalogue revision 236: still registered, no longer a manual-only row.
+    expect(byId.get("claude-opus-4-6")?.manualOnly).toBeUndefined();
     expect(byId.get("claude-router-only-preview")?.canonicalRef).toBeUndefined();
   });
 });

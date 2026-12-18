@@ -291,69 +291,10 @@
       // (platform.claude.com/docs/en/models/haiku-5-5/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/opus-4-6 (read
-    // 2026-11-29): Claude Opus 4.6, GA, released 2026-02-05, retirement not sooner than 2027-02-05; 1,000,000 input
-    // and 128,000 output tokens; text, images and documents in; global and regional endpoints. Pricing from
-    // https://cloud.google.com/model-garden/partner-models/pricing (read 2026-11-29): Global $5/$25, cache hit $0.50,
-    // 1h cache write $10 (5m $6.25); regional/multi-region 1.1x ($5.50/$27.50). Restored 2026-11-29 for explicit
-    // selection; Opus 5.5 stays recommended.
-    {
-      "id": "claude-opus-4-6",
-      "name": "Claude Opus 4.6",
-      "family": "claude-opus-4.6",
-      "manualOnly": true,
-      "minRuntimeVersion": "4.0.45",
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": ["text", "image", "document"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 5,
-        "output": 25,
-        "cacheRead": 0.5,
-        "cacheWrite": 10,
-      },
-      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 6,
-      // speed 3 at minimal.
-      "grades": { "power": 6, "speed": 3, "speedBasis": "estimate" },
-      "tokenizerFamily": "anthropic-pre-4.7",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native",
-      },
-      "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
-        "native": "off",
-        "default": "high",
-        "adaptive": true,
-        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort.",
-      },
-      "compat": {
-        "anthropicAdaptiveThinking": true,
-      },
-      "thinkingOff": {
-        "type": "disabled",
-      },
-      "params": {
-        "cache_control": {
-          "type": "ephemeral",
-          "ttl": "1h",
-        },
-      },
-      "releasedAt": "2026-02-05",
-      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) for explicit selection",
-      "description": "Claude Opus 4.6 (5 Feb 2026) on Google Cloud Vertex AI: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision, PDF input and adaptive thinking (off by default, effort up to max). Uses the pre-4.7 tokenizer. Global $5/$25 per 1M tokens with $0.50 cache reads and $10 one-hour cache writes.",
-      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/opus-4-6",
-      // Anthropic's model page, "Reliable knowledge cutoff": May 2025
-      // (platform.claude.com/docs/en/models/opus-4-6/overview)
-      "knowledgeCutoff": "2025-05",
-    },
   ],
   // The same successors as the anthropic provider's, for the ids this extension used to ship (claude-sonnet-4-6;
-  // claude-opus-4-6 restored as a current row on 2026-11-29) and every older Claude a Vertex pin may name, including
-  // Vertex's @-dated spellings from Anthropic's table.
+  // claude-opus-4-6, a current row again from 2026-11-29 until its retirement on 2026-12-17) and every older Claude a
+  // Vertex pin may name, including Vertex's @-dated spellings from Anthropic's table.
   "superseded": {
     // Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same global $2 / $10, $0.20 cache hit (Sonnet 5.5's fell to $0.10 on
     // 2026-10-07) and $4 one-hour cache write, and the newer model. Every Sonnet id that pointed at Sonnet 5 now points at Sonnet 5.5, one step.
@@ -361,6 +302,14 @@
     "claude-opus-4": "claude-opus-5-5",
     "claude-opus-4-1": "claude-opus-5-5",
     "claude-opus-4-5": "claude-opus-5-5",
+    // Claude Opus 4.6, a current row again from 2026-11-29, was retired from Arc on 2026-12-17 (operator: "Retire it", for every install):
+    // Global $5/$25, $0.50 cache hits, $10 one-hour writes (Model Garden pricing, read 2026-11-29) against Opus 5.5's
+    // $4/$20, $0.20, $8, the same 1M context, 128K output and inputs. Opus 5.5 cannot switch thinking off (4.6 could), as
+    // on anthropic.jsonc, where the operator's decision moves the pins.
+    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
+    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
+    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
+    "claude-opus-4-6": "claude-opus-5-5",
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
@@ -382,6 +331,8 @@
     "claude-haiku-4-5": "claude-haiku-5-5",
     "claude-haiku-4-5@20251001": "claude-haiku-5-5",
     "claude-haiku-3-5": "claude-haiku-5-5",
+    // Vertex's own @-dated spelling of Haiku 3.5, from Anthropic's table.
+    "claude-3-5-haiku@20241022": "claude-haiku-5-5",
     "claude-opus-4-5@20251101": "claude-opus-5-5",
     "claude-opus-4-1@20250805": "claude-opus-5-5",
     "claude-opus-4@20250514": "claude-opus-5-5",
