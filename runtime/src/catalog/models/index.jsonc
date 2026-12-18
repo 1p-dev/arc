@@ -23,7 +23,7 @@
 {
   "schemaVersion": 1,
   "revision": 236,
-  "news": null,
+  "news": "Claude Opus 4.6 is retired on every provider; chats pinned to it move to Opus 5.5 (cheaper, same context).",
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
   // publish gate refuses one that drops or edits a published item, unless that publish passes --replace-news.

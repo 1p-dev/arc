@@ -12,7 +12,7 @@
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
   "revision": 236,
-  "news": null,
+  "news": "Claude Opus 4.6 is retired on every provider; chats pinned to it move to Opus 5.5 (cheaper, same context).",
   "newsHistory": [
     {
       "revision": 224,
