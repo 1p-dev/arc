@@ -1220,8 +1220,9 @@ function num(o, k,   p) {
 # shellcheck disable=SC2016  # an awk program
 FOLD_AWK_SUM='
 BEGIN { FS = "\t" }
-# The first file maps each row path to its resolved path (readlink -m).
-FNR == NR { real[$1] = $2; next }
+# The file named by -v map maps each row path to its resolved path (readlink -m).
+# Matched by name: FNR == NR would also match every row when the map is empty.
+FILENAME == map { real[$1] = $2; next }
 # Reads a file only when its resolved path is inside the workspaces mount, so
 # "..", an absolute file_path or an escaping symlink reads nothing (span 0).
 function load(f,   l, r) {
@@ -1248,6 +1249,8 @@ END { if (err) exit 4; printf "%d\n", total }'
 # shellcheck disable=SC2016  # expanded by the container's shell
 FOLD_SH_ESTIMATE='export LC_ALL=C; rows="$1"; sum="$2"; cap="$3"; prefix="$4"; shift 4; all=$(($# / 2)); n=0; tab="$(printf "\t")"
 work="$(mktemp -d)" || exit 4
+trap "rm -rf \"\$work\"" EXIT
+trap "exit 4" INT TERM
 while [ $# -ge 2 ]; do
   pid="$1"; root="$2"; shift 2; n=$((n + 1)); off=0
   while :; do
@@ -1261,9 +1264,8 @@ while [ $# -ge 2 ]; do
 done > "$work/rows"
 grep "^C" "$work/rows" | cut -f2 | sort -u > "$work/paths" || echo ERR >> "$work/rows"
 xargs -d "\n" -r readlink -m -- < "$work/paths" > "$work/real" || echo ERR >> "$work/rows"
-paste "$work/paths" "$work/real" > "$work/map"
-{ sort -t "$tab" -k2,2 "$work/rows" || echo ERR; } | awk -v cap="$cap" -v prefix="$prefix" "$sum" "$work/map" -
-rc=$?; rm -rf "$work"; exit $rc'
+paste "$work/paths" "$work/real" > "$work/map" || echo ERR >> "$work/rows"
+{ sort -t "$tab" -k2,2 "$work/rows" || echo ERR; } | awk -v cap="$cap" -v prefix="$prefix" -v map="$work/map" "$sum" "$work/map" -'
 
 # Project id and root path from one page of GET /projects: "<id> <root>", with
 # "-" for a project that has no root path (it is still estimated and healed).

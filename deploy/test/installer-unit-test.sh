@@ -1960,7 +1960,7 @@ case "$*" in
       STUB_SW_EXPECT_AUTH="${STUB_SW_EXPECT_AUTH:-$STUB_SW_TOKEN}" STUB_SW_HEAL_FAIL="${STUB_SW_HEAL_FAIL:-}" \
       STUB_SW_MEM_FAIL="${STUB_SW_MEM_FAIL:-}" STUB_SW_MEM_SLOW="${STUB_SW_MEM_SLOW:-}" \
       STUB_SW_EVIL="${STUB_SW_EVIL:-}" STUB_SW_EVIL_ROOT="${STUB_SW_EVIL_ROOT:-}" STUB_SW_NULL_ROOT="${STUB_SW_NULL_ROOT:-}" \
-      STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
+      STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" STUB_SW_NOCHUNK="${STUB_SW_NOCHUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
       STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
       sh -c "$snippet" "$@"
     ;;
@@ -2036,6 +2036,8 @@ case "$method $path" in
       # m8: a chunk of a line of 4 two-byte characters (8 B) with a 1 B summary.
       extra="$extra,{\"id\":\"m8\",\"content\":\"u\",\"source\":\"file\",\"file_path\":\"utf8.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
     fi
+    # Agent memories only: no chunk rows at all, so the estimate's path map is empty.
+    if [ -n "$STUB_SW_NOCHUNK" ]; then reply 200 "{\"memories\":[$m1,$m5],\"total\":2}"; fi
     [ -n "$STUB_SW_SHRUNK" ] && m3="$(printf '%s' "$m3" | sed 's/"line_end":3/"line_end":4/')"
     reply 200 "{\"memories\":[$m1,$m2,$m3,$m4,$m5$extra],\"total\":5}" ;;
   "GET /projects/"*"/memories?limit=100&offset="*)
@@ -2424,6 +2426,21 @@ assert_contains "$out" "Estimate detail: 15139350 bytes to send" "10y: a UTF-8 l
 sw_setup
 out="$(STUB_SW_SHRUNK=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
 assert_contains "$out" "Estimate detail: 15138000 bytes to send" "10y: a span past the end of a shrunk file still counts the lines left"
+
+# 10z. With no chunk rows the estimate's path map is empty: other rows still count,
+#      and a page that fails on the first project still fails the estimate.
+sw_setup
+out="$(STUB_SW_NOCHUNK=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
+assert_contains "$out" "Estimate detail: 120150 bytes to send" "10z: agent-only memories are counted (150 x (400 + 401) B)"
+sw_setup
+before="$(sw_env_sum)"
+set +e
+out="$(STUB_SW_MEM_FAIL=proj-1 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10z: a failure on the first project fails the estimate (never 0 tokens)"
+assert_contains "$out" "could not estimate the rebuild" "10z: the failure says so"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10z: no provider is removed"
+assert_eq "$(sw_env_sum)" "$before" "10z: .env is unchanged"
 
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"
