@@ -38,6 +38,9 @@ MSG_RESTORE_VERSION_MISMATCH_FMT='Refusing to restore: %s is from v%s, not v%s.
 Pass a backup taken on v%s, or run ./restore.sh %s directly to restore v%s.'
 
 MSG_HEADER_ARC_FMT='Arc upgrade: v%s -> v%s'
+MSG_INTERRUPTED_FMT='Interrupted: nothing was replaced; Arc v%s is as it was.'
+MSG_INTERRUPTED_RESTARTED_FMT='Interrupted during the backup: nothing was replaced, and Arc v%s was started again. The unfinished backup folder is marked incomplete and cannot be restored.'
+MSG_INTERRUPTED_AFTER_APPLY_FMT='Interrupted: Arc v%s was already applied and started, so that step was finished; the smoke check was skipped. Check it with: ./smoke-check.sh'
 
 MSG_FOLD_EMBEDDING_MISSING_FMT='Error: this Arc has no embedding provider for its memory search (Fold), so the upgrade stops here. Nothing was changed.
 Re-run with one:
@@ -208,7 +211,33 @@ cleanup() {
     rm -rf "$TMP_WORK_DIR"
   fi
 }
-trap cleanup EXIT INT TERM
+# Ctrl-C or TERM stops the upgrade (a trap that only ran cleanup let it carry on
+# past the backup into the replace). Before the apply nothing has been replaced,
+# and a stack the backup stopped is started again; during the apply the apply
+# and restart finish first, so an install is never left half replaced.
+UPGRADE_PHASE=""
+UPGRADE_DIR=""
+UPGRADE_CURRENT_VER=""
+UPGRADE_STACK_STOPPED=0
+UPGRADE_SIGNAL_PENDING=0
+on_upgrade_signal() {
+  if [[ "$UPGRADE_PHASE" == "apply" ]]; then
+    UPGRADE_SIGNAL_PENDING=1
+    return 0
+  fi
+  trap - INT TERM
+  if (( UPGRADE_STACK_STOPPED == 1 )) && [[ -n "$UPGRADE_DIR" ]]; then
+    (cd "$UPGRADE_DIR" && docker compose up -d >/dev/null 2>&1) || true
+    # shellcheck disable=SC2059
+    printf "\n$MSG_INTERRUPTED_RESTARTED_FMT\n" "$UPGRADE_CURRENT_VER" >&2
+  elif [[ -n "$UPGRADE_CURRENT_VER" ]]; then
+    # shellcheck disable=SC2059
+    printf "\n$MSG_INTERRUPTED_FMT\n" "$UPGRADE_CURRENT_VER" >&2
+  fi
+  exit 130
+}
+trap cleanup EXIT
+trap on_upgrade_signal INT TERM
 
 # ============================================================================
 # HELPERS
@@ -796,6 +825,7 @@ take_backup() {
   ) || return 1
 
   printf '%s\n' "$MSG_BACKUP_STOPPING"
+  UPGRADE_STACK_STOPPED=1
   stop_stack_and_verify_clean_exit "$install_dir" "$current_ver" || return 1
 
   # shellcheck disable=SC2059
@@ -1807,6 +1837,9 @@ main() {
     exit 0
   fi
 
+  UPGRADE_DIR="$install_dir"
+  UPGRADE_CURRENT_VER="$current_ver"
+
   # 5. Pre-pull target images while the live stack stays running.
   local pull_compose_args=(-f "${stage_dir}/docker-compose.yml")
   if [[ -f "${install_dir}/docker-compose.override.yml" ]]; then
@@ -1831,6 +1864,8 @@ main() {
   fi
 
   # 7. Apply staged deploy files (never touching .env or docker-compose.override.yml) and updated pins.
+  # From here until the stack is started again, a signal is held until the end.
+  UPGRADE_PHASE="apply"
   # Back up .env to .env.pre-upgrade.<ts> (0600) first, write .env.new.$$ under umask 077, and
   # mv -f atomically onto .env so a mid-write failure never truncates .env.
   local upgrade_ok=1
@@ -1897,6 +1932,13 @@ main() {
     ); then
       upgrade_ok=0
     fi
+  fi
+  UPGRADE_PHASE=""
+  UPGRADE_STACK_STOPPED=0
+  if (( UPGRADE_SIGNAL_PENDING == 1 && upgrade_ok == 1 )); then
+    # shellcheck disable=SC2059
+    printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$target_ver" >&2
+    exit 130
   fi
 
   if (( upgrade_ok == 1 && OPT_SKIP_SMOKE == 0 )); then

@@ -177,6 +177,7 @@ case "${1:-}" in
       echo "${STUB_DU_KB:-64} /src"
       exit 0
     elif [[ "$cmd" == "tar" && "${2:-}" == "czf" ]]; then
+      sleep "${STUB_RUN_SLEEP:-0}"
       archive_path="$3"
       if [[ "$archive_path" == "-" ]]; then
         tar -czf - -C "${STATE}/volumes/${src_vol}" .
@@ -222,6 +223,7 @@ case "${1:-}" in
         if [[ -n "$env_file_arg" && -f "$env_file_arg" ]]; then
           cp "$env_file_arg" "${STATE}/last-pull.env"
         fi
+        sleep "${STUB_COMPOSE_PULL_SLEEP:-0}"
         exit "${STUB_COMPOSE_PULL_RC:-0}"
         ;;
       ps)
@@ -2365,6 +2367,81 @@ assert_eq "$(sw_env_sum)" "$before" "10v: .env is unchanged"
 
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"
+
+# ============================================================================
+# 11. Ctrl-C or TERM stops an upgrade or install (cleanup alone used to carry on)
+# ============================================================================
+
+echo "=== 11. Stopping an upgrade or install ==="
+
+SIG_BIN="${WORK_ROOT}/sig-bin"
+SIG_STATE="${WORK_ROOT}/sig-state"
+make_docker_stub "$SIG_BIN" "$SIG_STATE"
+sig_setup() {
+  rm -rf "$SIG_DIR" "${SIG_STATE}/volumes"
+  mkdir -p "${SIG_STATE}/volumes/arc_player-one-home" "${SIG_STATE}/volumes/arc_player-one-state" "${SIG_STATE}/volumes/arc_fold-data" "${SIG_STATE}/volumes/arc_qdrant-data"
+  printf 'k\n' > "${SIG_STATE}/volumes/arc_player-one-home/keyring.json"
+  printf 's\n' > "${SIG_STATE}/volumes/arc_player-one-state/vault.db"
+  PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --version v4.1.0 --dir "$SIG_DIR" \
+    --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice "${PROV[@]}" >/dev/null 2>&1
+  : > "${SIG_STATE}/docker.log"
+}
+# Starts a command in the background, waits until the docker log shows $1, sends TERM.
+sig_run_and_term() {
+  local marker="$1"
+  shift
+  env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "$@" > "${WORK_ROOT}/sig.out" 2>&1 </dev/null &
+  local pid=$! rc
+  for _ in $(seq 1 60); do grep -q -- "$marker" "${SIG_STATE}/docker.log" 2>/dev/null && break; sleep 0.25; done
+  kill -TERM "$pid" 2>/dev/null
+  set +e
+  wait "$pid"; rc=$?
+  set -e
+  printf '%s' "$rc"
+}
+SIG_DIR="${WORK_ROOT}/sig-inst"
+
+# 11a. TERM during the image pull: exit 130, nothing replaced.
+sig_setup
+env_before="$(sha256sum "${SIG_DIR}/.env" | awk '{print $1}')"
+rc="$(STUB_COMPOSE_PULL_SLEEP=2 sig_run_and_term "pull" "${SIG_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}")"
+out="$(cat "${WORK_ROOT}/sig.out")"
+assert_eq "$rc" "130" "11a: TERM during the pull stops the upgrade"
+assert_contains "$out" "Interrupted: nothing was replaced; Arc v4.1.0 is as it was." "11a: the stop says nothing was replaced"
+assert_eq "$(sha256sum "${SIG_DIR}/.env" | awk '{print $1}')" "$env_before" "11a: .env is unchanged"
+assert_not_contains "$(cat "${SIG_STATE}/docker.log")" "compose up -d" "11a: no containers are recreated"
+assert_eq "$(find "$SIG_DIR" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "0" "11a: the apply never started"
+
+# 11b. TERM during the backup: exit 130, nothing replaced, the stopped stack started again.
+sig_setup
+env_before="$(sha256sum "${SIG_DIR}/.env" | awk '{print $1}')"
+rc="$(STUB_RUN_SLEEP=2 STUB_PS_IDS="arc-gateway-1" sig_run_and_term "tar czf" "${SIG_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/sig-bkp" --skip-smoke --tarball-url "file://${TGZ_420}")"
+out="$(cat "${WORK_ROOT}/sig.out")"
+assert_eq "$rc" "130" "11b: TERM during the backup stops the upgrade"
+assert_contains "$out" "Interrupted during the backup: nothing was replaced, and Arc v4.1.0 was started again." "11b: the stop says the old stack was started again"
+assert_eq "$(sha256sum "${SIG_DIR}/.env" | awk '{print $1}')" "$env_before" "11b: .env is unchanged"
+dl="$(cat "${SIG_STATE}/docker.log")"
+stop_at="$(grep -n 'stop' <<< "$dl" | head -n 1 | cut -d: -f1)"
+up_at="$(grep -n 'compose up -d' <<< "$dl" | tail -n 1 | cut -d: -f1)"
+if [[ -n "$stop_at" && -n "$up_at" ]] && (( up_at > stop_at )); then
+  pass "11b: the stack the backup stopped is started again"
+else
+  fail "11b: stack not restarted after the stop (stop=$stop_at up=$up_at)"
+fi
+assert_eq "$(find "${WORK_ROOT}/sig-bkp" -name '.incomplete' | wc -l | tr -d ' ')" "1" "11b: the unfinished backup stays marked incomplete"
+assert_eq "$(find "$SIG_DIR" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "0" "11b: the apply never started"
+
+# 11c. TERM during the install's pull: exit 130, nothing started.
+rm -rf "${WORK_ROOT}/sig-install"
+: > "${SIG_STATE}/docker.log"
+rc="$(STUB_COMPOSE_PULL_SLEEP=2 sig_run_and_term "pull" "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --version v4.1.0 \
+  --dir "${WORK_ROOT}/sig-install" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice "${PROV[@]}")"
+assert_eq "$rc" "130" "11c: TERM during the install's pull stops the install"
+assert_not_contains "$(cat "${SIG_STATE}/docker.log")" "compose up -d" "11c: nothing is started"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
