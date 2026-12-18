@@ -784,6 +784,8 @@ export function createFoldApi(gateway: GatewayClient) {
       description?: string;
       include?: string[];
       exclude?: string[];
+      /** Queue the first index when the attach makes a new Fold project. */
+      initialIndex?: boolean;
     }) => requestPayload<FoldProject>(gateway, "fold.attach", params),
 
     detachWorkspace: (workspaceId: string) =>

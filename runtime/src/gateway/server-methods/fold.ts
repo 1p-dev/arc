@@ -101,16 +101,26 @@ export const foldHandlers: GatewayRequestHandlers = {
   },
 
   "fold.attach": async ({ params, respond }) => {
-    const { workspaceId, slug, name, description, include, exclude } = params as {
+    const { workspaceId, slug, name, description, include, exclude, initialIndex } = params as {
       workspaceId: string;
       slug?: string;
       name?: string;
       description?: string;
       include?: string[];
       exclude?: string[];
+      /** Queue the first index of a newly made project; the Knowledge tab sends it after its cost dialog. */
+      initialIndex?: unknown;
     };
     try {
-      const project = await foldAttach({ workspaceId, slug, name, description, include, exclude });
+      const project = await foldAttach({
+        workspaceId,
+        slug,
+        name,
+        description,
+        include,
+        exclude,
+        initialIndex: initialIndex === true,
+      });
       respond(true, project);
     } catch (error) {
       respond(false, { error: "fold_attach_failed", message: (error as Error).message });

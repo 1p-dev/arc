@@ -655,6 +655,20 @@ describe("the delayed fold-heal block", () => {
     }
   }
 
+  it("attaches agent workspaces to Fold only once Fold answers", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    foldAnswers();
+    await bootAndSettle(cfgWithWorkspace());
+    await settleFoldHeal();
+
+    // Compose starts Fold after the gateway is healthy, so an attach during
+    // boot proper always failed on a fresh install; it now follows the wait.
+    const at = (name: string) => stepMocks.order.indexOf(name);
+    expect(at("fold-attach")).toBeGreaterThan(at("wait-for-fold"));
+    expect(at("fold-attach")).toBeLessThan(at("fold-heal-sweep"));
+    expect(stepMocks.order.filter((s) => s === "fold-attach")).toHaveLength(1);
+  });
+
   it("times its steps with the wrapper that still records after wind-down", async () => {
     writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
     foldAnswers();

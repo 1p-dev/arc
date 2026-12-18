@@ -156,6 +156,7 @@ describe("fold.* core handlers", () => {
       description: "d",
       include: ["a"],
       exclude: ["b"],
+      initialIndex: false,
     });
 
     holders.manager.foldAttach.mockRejectedValue(new Error("no such workspace"));

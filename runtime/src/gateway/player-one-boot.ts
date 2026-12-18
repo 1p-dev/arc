@@ -528,23 +528,9 @@ export function runPlayerOneBootSequence({
           log.info(`[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`);
         }
         await workspaceAutoPinMain(resolveDefaultAgentId(config));
-        signal.throwIfAborted();
-
-        // Auto-attach Fold to every agent workspace's `fold/` subdir if it
-        // isn't already attached. Best-effort; never blocks startup. Skips
-        // silently when Fold is not configured (no FOLD_URL).
-        try {
-          const { ensureFoldAttachedForAgentWorkspaces } = await import("../knowledge/fold-manager.js");
-          const fa = await bootTime("fold:auto-attach", () => ensureFoldAttachedForAgentWorkspaces(log));
-          if (fa.attached > 0) {
-            log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
-          }
-          if (fa.failed > 0) {
-            log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
-          }
-        } catch (err) {
-          log.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
+        // The Fold auto-attach of agent workspaces runs in the fold-heal block
+        // below, once Fold answers: here it ran before the fold container was
+        // up (compose starts Fold after the gateway is healthy) and failed.
       }
 
       signal.throwIfAborted();
@@ -831,6 +817,23 @@ export function runPlayerOneBootSequence({
       // marker stays unwritten so the next boot retries.
       if (!(await waitForFold({ logger: log, signal }))) {
         return;
+      }
+      signal.throwIfAborted();
+      // Attach Fold to every agent workspace's `fold/` subdir that has no
+      // project yet, now that Fold answers. A new project queues its first
+      // index (foldAttach's initialIndex). Best effort, every boot; an
+      // attached workspace is skipped.
+      try {
+        const { ensureFoldAttachedForAgentWorkspaces } = await import("../knowledge/fold-manager.js");
+        const fa = await bootTimeLate("fold-heal:auto-attach", () => ensureFoldAttachedForAgentWorkspaces(log));
+        if (fa.attached > 0) {
+          log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
+        }
+        if (fa.failed > 0) {
+          log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
+        }
+      } catch (err) {
+        log.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
       }
       signal.throwIfAborted();
       const sweep = await bootTimeLate("fold-heal:binding-sweep", () =>

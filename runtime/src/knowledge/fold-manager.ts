@@ -104,6 +104,20 @@ export async function foldAttach(params: {
    * Omit for legacy behaviour (index workspace root).
    */
   subdir?: string;
+  /**
+   * Queue one incremental index when this call CREATES the Fold project.
+   * Fold gives a new local project no initial scan and its watcher is off,
+   * so without this the files already in the folder are never indexed; only
+   * later changes reach Fold through the change notifier. An attach that
+   * finds its project already bound queues nothing.
+   *
+   * Callers pass it only where the cost is small or agreed: an agent's own
+   * `fold/` corpus, a restore of a workspace that was indexed before, and the
+   * Knowledge tab's "Index this workspace", whose dialog has told the
+   * operator that Fold reads every file. Any other attach of a workspace
+   * root leaves indexing to the operator, as before.
+   */
+  initialIndex?: boolean;
 }): Promise<FoldProject> {
   const client = await getFoldClient();
   if (!client) {
@@ -198,6 +212,20 @@ export async function foldAttach(params: {
     now,
     params.workspaceId,
   );
+
+  if (params.initialIndex) {
+    // Best effort: the attach itself has succeeded and is stored. A failed
+    // queue leaves the project as it was before this change (indexed on the
+    // next change or rebuild), so it is reported, not thrown.
+    try {
+      await client.reindexProject(project.id);
+    } catch (err) {
+      console.warn(
+        `[fold-attach] attached ${wsName} (${params.workspaceId}) but could not queue its first index: ` +
+          (err instanceof Error ? err.message : String(err)),
+      );
+    }
+  }
 
   return project;
 }
@@ -996,7 +1024,7 @@ export async function ensureFoldAttachedForAgentWorkspaces(
   let failed = 0;
   for (const row of eligibleRows) {
     try {
-      await foldAttach({ workspaceId: row.id, subdir: "fold" });
+      await foldAttach({ workspaceId: row.id, subdir: "fold", initialIndex: true });
       attached++;
       logger?.info?.(`[fold-auto-attach] attached agent workspace ${row.name} (${row.id}) to fold/`);
     } catch (err) {
