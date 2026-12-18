@@ -291,12 +291,13 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-} # secret-scan-ok: env interpolation only
       OLLAMA_URL: ${OLLAMA_URL:-}
       OPENROUTER_LLM_ENABLED: "false"
-      # Route Fold's LLM calls through the runtime's passthrough agent.
-      LLM_PROVIDER_PLAYER_ONE_TYPE: openai_compat
-      LLM_PROVIDER_PLAYER_ONE_BASE_URL: http://gateway:18789/v1
-      LLM_PROVIDER_PLAYER_ONE_MODEL: agent:passthrough
-      LLM_PROVIDER_PLAYER_ONE_API_KEY: "${PLAYER_ONE_GATEWAY_TOKEN}"
-      LLM_PROVIDER_PLAYER_ONE_PRIORITY: "1"
+      # Route Fold's LLM calls through the runtime's passthrough agent. Fold takes the
+      # label up to the next underscore, so it must stay one word (ARC).
+      LLM_PROVIDER_ARC_TYPE: openai_compat
+      LLM_PROVIDER_ARC_BASE_URL: http://gateway:18789/v1
+      LLM_PROVIDER_ARC_MODEL: agent:passthrough
+      LLM_PROVIDER_ARC_API_KEY: "${PLAYER_ONE_GATEWAY_TOKEN}"
+      LLM_PROVIDER_ARC_PRIORITY: "1"
       # Indexing is driven by the runtime's change notifier rather than an in-container watcher.
       FILE_WATCHER_ENABLED: "false"
     volumes:

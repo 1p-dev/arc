@@ -1319,6 +1319,17 @@ done
 assert_contains "$fold_block" '"host.docker.internal:host-gateway"' "9a: fold service maps host.docker.internal to the Docker host"
 assert_not_contains "$fold_block" "EMBEDDING_DIMENSION" "9a: fold service leaves EMBEDDING_DIMENSION to Fold"
 
+# Fold reads LLM_PROVIDER_<LABEL>_<FIELD> and takes the label up to the next
+# underscore, so a two-word label (PLAYER_ONE) becomes "player", has no TYPE,
+# and is skipped without a word: Fold then has no LLM and pauses every job.
+llm_keys="$(grep -oE '^ +LLM_PROVIDER_[A-Za-z0-9_]+:' <<< "$fold_block" | tr -d ' :' || true)"
+assert_eq "$([[ -n "$llm_keys" ]] && echo yes || echo no)" "yes" "9a: fold service sets an LLM provider"
+llm_bad="$(grep -vE '^LLM_PROVIDER_[A-Z0-9]+_(TYPE|BASE_URL|MODEL|API_KEY|PRIORITY|EXTRA_HEADERS)$' <<< "$llm_keys" || true)"
+assert_eq "$llm_bad" "" "9a: every LLM_PROVIDER_ key has a one-word label Fold can parse"
+while IFS= read -r llm_label; do
+  assert_contains "$llm_keys" "LLM_PROVIDER_${llm_label}_TYPE" "9a: LLM provider label ${llm_label} has the TYPE Fold requires"
+done < <(sed -E 's/^LLM_PROVIDER_([A-Z0-9]+)_.*/\1/' <<< "$llm_keys" | sort -u)
+
 # Run the fold entrypoint's own shell line with the Fold binary swapped for `env`,
 # to prove empty provider variables never reach Fold (Fold seeds an empty one as a provider).
 # shellcheck disable=SC2016
