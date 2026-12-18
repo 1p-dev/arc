@@ -11,6 +11,8 @@
  *     via `askForAccess` / `operatorDeviceTurn`), applying through the shared store writers on approval.
  * - `check_pool_capability`: check whether the active pool can serve a `(kind, modelRef)` via `evaluateAvailability`,
  *   returning the exact verdict reason and a concrete alternative pool (with payer) when unavailable.
+ * - `set_pool_placement`: a pool's account placement. Every turn, the operator's own chat included, raises a
+ *   `pool-assign` card (`targetKind: "placement"`), and only the operator's yes writes it.
  * - `set_placement_stop`: the install's placement stop (`auth.placement.stopPercentLeft`, D-1217), the operator's to
  *   set: every turn, the operator's own chat included, raises a `pool-assign` card (`targetKind: "placement-stop"`),
  *   as `harness_pools` does for the quota hold, and only the operator's yes writes it.
@@ -32,7 +34,6 @@ import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { turnIsInside } from "../../sessions/message-origin.js";
 import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
 import {
   type ActivePoolResolutionDeps,
@@ -42,7 +43,6 @@ import {
   evaluatePoolCapabilityWithAlternative,
   resolveActivePoolForContext,
 } from "../routing/active-pool.js";
-import { applyPoolPlacementChange } from "../routing/pool-assign-request.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -51,7 +51,6 @@ import {
   normalizeAccountPoolPlacement,
   readAccountPool,
 } from "../routing/pools-store.js";
-import { readRunTurnOrigin } from "../turn-origin.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
 import {
   describeOperatorDeviceDenial,
@@ -394,33 +393,9 @@ export async function runRoutingPoolAction(
       }
     }
 
-    const origin = turn.origin ?? (turn.runId?.trim() ? readRunTurnOrigin(turn.runId.trim()) : { passedOn: true });
-    const isDirectOperatorTurn =
-      turnIsInside(origin) && !origin.passedOn && !(origin.scheduledJobs && origin.scheduledJobs.length > 0);
-    if (isDirectOperatorTurn) {
-      try {
-        // Direct operator turns write placement in-process through the same
-        // `applyPoolPlacementChange` + `finishOperatorPoolsWrite()` path that
-        // approved `pool-assign` confirm cards use, so `pools.update` stays
-        // strictly owner-connection-only (T-1208).
-        const applied = applyPoolPlacementChange(
-          { poolId, placement: nextPlacement },
-          deps.readPool ? { readPool: deps.readPool } : {},
-        );
-        if (!applied.ok) {
-          return err("not_found", applied.message);
-        }
-        return ok({
-          poolId: applied.pool.id,
-          placement: applied.pool.placement ?? null,
-          pool: applied.pool,
-        });
-      } catch (error) {
-        return err("update_failed", error instanceof Error ? error.message : String(error));
-      }
-    }
-
-    // Agent, teammate, or scheduled-job turns raise a `pool-assign` confirm card instead of mutating pools silently.
+    // Every turn raises a `pool-assign` card, the operator's own chat included: an agent steered inside that chat
+    // must not change how a pool's accounts are used with no yes. Only the operator's Approve writes it
+    // (`applyPoolAssignRequest`).
     const targetPool = resolvePoolSummary(poolId, readPool);
     if (!targetPool) {
       return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);

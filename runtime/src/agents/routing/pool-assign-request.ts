@@ -119,9 +119,8 @@ function assertLivePoolMatches(
 }
 
 /**
- * Persist a pool placement change in-process, used both by approved
- * `pool-assign` confirm cards and by the `routing` tool's direct-operator-turn
- * `set_pool_placement` path (T-1208). Preserves the lost-`routing.db` invariant
+ * Persist a pool placement change in-process, for an approved `pool-assign`
+ * card (`routing set_pool_placement` always asks on one). Preserves the lost-`routing.db` invariant
  * by finishing through `finishOperatorPoolsWrite()` and never seeding legacy
  * accounts into Default while `isRoutingStorePoolsLost()` is active.
  */
