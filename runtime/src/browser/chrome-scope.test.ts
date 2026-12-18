@@ -262,8 +262,10 @@ describe("browser systemd scope platform and environment gating", () => {
 });
 
 describe("browser scope config and schema", () => {
-  it("defaults to absolute 3G MemoryHigh and 4G MemoryMax", () => {
-    expect(resolveBrowserScopePolicy(undefined)).toEqual({
+  const GiB = 1024 ** 3;
+
+  it("keeps 3G MemoryHigh and 4G MemoryMax defaults on a 31 GB host", () => {
+    expect(resolveBrowserScopePolicy(undefined, { totalMemoryBytes: 31 * GiB })).toEqual({
       enabled: true,
       memoryHigh: "3G",
       memoryMax: "4G",
@@ -271,18 +273,47 @@ describe("browser scope config and schema", () => {
     expect(resolveBrowserConfig(undefined).scope).toEqual(resolveBrowserScopePolicy(undefined));
   });
 
+  it("clamps default caps on a small host (8 GB -> 2G / 2457M) while never clamping explicit sizes", () => {
+    expect(resolveBrowserScopePolicy(undefined, { totalMemoryBytes: 8 * GiB })).toEqual({
+      enabled: true,
+      memoryHigh: "2G",
+      memoryMax: "2457M",
+    });
+    expect(
+      resolveBrowserScopePolicy({ scope: { memoryHigh: "3G", memoryMax: "4G" } }, { totalMemoryBytes: 8 * GiB }),
+    ).toEqual({
+      enabled: true,
+      memoryHigh: "3G",
+      memoryMax: "4G",
+    });
+    expect(resolveBrowserScopePolicy({ scope: { memoryHigh: "3G" } }, { totalMemoryBytes: 8 * GiB })).toEqual({
+      enabled: true,
+      memoryHigh: "3G",
+      memoryMax: "4G",
+    });
+    expect(resolveBrowserScopePolicy({ scope: { memoryMax: "5G" } }, { totalMemoryBytes: 8 * GiB })).toEqual({
+      enabled: true,
+      memoryHigh: "2G",
+      memoryMax: "5G",
+    });
+  });
+
   it("accepts absolute overrides and clamps default memoryHigh when only a smaller memoryMax is set", () => {
-    expect(resolveBrowserScopePolicy({ scope: { memoryHigh: "2G", memoryMax: "3G" } })).toEqual({
+    expect(
+      resolveBrowserScopePolicy({ scope: { memoryHigh: "2G", memoryMax: "3G" } }, { totalMemoryBytes: 31 * GiB }),
+    ).toEqual({
       enabled: true,
       memoryHigh: "2G",
       memoryMax: "3G",
     });
-    expect(resolveBrowserScopePolicy({ scope: { memoryMax: "2G" } })).toEqual({
+    expect(resolveBrowserScopePolicy({ scope: { memoryMax: "2G" } }, { totalMemoryBytes: 31 * GiB })).toEqual({
       enabled: true,
       memoryHigh: "1536M",
       memoryMax: "2G",
     });
-    expect(resolveBrowserScopePolicy({ scope: { enabled: false } }).enabled).toBe(false);
+    expect(resolveBrowserScopePolicy({ scope: { enabled: false } }, { totalMemoryBytes: 31 * GiB }).enabled).toBe(
+      false,
+    );
   });
 
   it("rejects percentage-of-RAM values, invalid sizes, inverted bounds, and unknown keys", () => {

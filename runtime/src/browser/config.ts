@@ -13,11 +13,11 @@ import { resolveUserPath } from "../utils.js";
 import type { BrowserWatchdogPolicy } from "./action-watchdog.js";
 import {
   type BrowserScopePolicy,
-  DEFAULT_BROWSER_SCOPE_MEMORY_HIGH,
   DEFAULT_BROWSER_SCOPE_MEMORY_MAX,
   DEFAULT_BROWSER_SCOPE_POLICY,
-  formatSystemdMemoryMiB,
+  formatSystemdMemorySize,
   parseSystemdAbsoluteMemoryBytes,
+  resolveDefaultBrowserScopePolicy,
 } from "./chrome-scope.js";
 import {
   DEFAULT_PLAYER_ONE_BROWSER_COLOR,
@@ -137,25 +137,46 @@ export function resolveBrowserWatchdogPolicy(cfg: BrowserConfig | undefined): Br
   };
 }
 
-export function resolveBrowserScopePolicy(cfg: BrowserConfig | undefined): BrowserScopePolicy {
+export function resolveBrowserScopePolicy(
+  cfg: BrowserConfig | undefined,
+  opts?: { totalMemoryBytes?: number },
+): BrowserScopePolicy {
   const enabled = cfg?.scope?.enabled !== false;
+  const defaults = resolveDefaultBrowserScopePolicy(opts?.totalMemoryBytes);
   const rawHigh = cfg?.scope?.memoryHigh?.trim();
   const rawMax = cfg?.scope?.memoryMax?.trim();
   const parsedHigh = parseSystemdAbsoluteMemoryBytes(rawHigh);
   const parsedMax = parseSystemdAbsoluteMemoryBytes(rawMax);
 
-  const memoryMax = parsedMax !== null && rawMax ? rawMax : DEFAULT_BROWSER_SCOPE_MEMORY_MAX;
-  const maxBytes = parsedMax ?? parseSystemdAbsoluteMemoryBytes(DEFAULT_BROWSER_SCOPE_MEMORY_MAX)!;
+  const defaultMaxBytes = parseSystemdAbsoluteMemoryBytes(defaults.memoryMax)!;
+  const unclampedDefaultMaxBytes = parseSystemdAbsoluteMemoryBytes(DEFAULT_BROWSER_SCOPE_MEMORY_MAX)!;
+
+  let memoryMax: string;
+  let maxBytes: number;
+  if (parsedMax !== null && rawMax) {
+    memoryMax = rawMax;
+    maxBytes = parsedMax;
+  } else if (parsedHigh !== null && rawHigh && parsedHigh > defaultMaxBytes) {
+    // Never let a host-clamped default MemoryMax undercut an explicit MemoryHigh.
+    if (parsedHigh <= unclampedDefaultMaxBytes) {
+      memoryMax = DEFAULT_BROWSER_SCOPE_MEMORY_MAX;
+      maxBytes = unclampedDefaultMaxBytes;
+    } else {
+      memoryMax = rawHigh;
+      maxBytes = parsedHigh;
+    }
+  } else {
+    memoryMax = defaults.memoryMax;
+    maxBytes = defaultMaxBytes;
+  }
 
   let memoryHigh: string;
   if (parsedHigh !== null && rawHigh) {
     memoryHigh = parsedHigh <= maxBytes ? rawHigh : memoryMax;
   } else {
-    const defaultHighBytes = parseSystemdAbsoluteMemoryBytes(DEFAULT_BROWSER_SCOPE_MEMORY_HIGH)!;
+    const defaultHighBytes = parseSystemdAbsoluteMemoryBytes(defaults.memoryHigh)!;
     memoryHigh =
-      defaultHighBytes <= maxBytes
-        ? DEFAULT_BROWSER_SCOPE_MEMORY_HIGH
-        : formatSystemdMemoryMiB(Math.floor(maxBytes * 0.75));
+      defaultHighBytes <= maxBytes ? defaults.memoryHigh : formatSystemdMemorySize(Math.floor(maxBytes * 0.75));
   }
 
   return {

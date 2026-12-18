@@ -32,10 +32,10 @@ import {
 import { normalizeCdpWsUrl } from "./cdp.js";
 import {
   buildBrowserSystemdScopeLaunch,
-  DEFAULT_BROWSER_SCOPE_POLICY,
   isBrowserScopeLaunchFailure,
   probeBrowserSystemdScopeAvailability,
   readProcessBrowserScopeUnit,
+  resolveDefaultBrowserScopePolicy,
   stopBrowserSystemdScope,
   verifyProcessInBrowserScope,
 } from "./chrome-scope.js";
@@ -487,7 +487,7 @@ export async function launchPlayerOneChrome(
     HOME: os.homedir(),
     ...opts?.env,
   };
-  const scopePolicy = resolved.scope ?? DEFAULT_BROWSER_SCOPE_POLICY;
+  const scopePolicy = resolved.scope ?? resolveDefaultBrowserScopePolicy();
   let scopeAvailability = probeBrowserSystemdScopeAvailability({
     env: spawnEnv,
     policy: scopePolicy,

@@ -1,10 +1,13 @@
 import { execFile, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_BROWSER_SCOPE_MEMORY_HIGH = "3G";
 export const DEFAULT_BROWSER_SCOPE_MEMORY_MAX = "4G";
+export const DEFAULT_BROWSER_SCOPE_MEMORY_HIGH_HOST_FRACTION = 0.25;
+export const DEFAULT_BROWSER_SCOPE_MEMORY_MAX_HOST_FRACTION = 0.3;
 
 /**
  * Matches an absolute systemd memory size (`K`, `M`, `G`, `T` IEC binary units).
@@ -60,6 +63,41 @@ export function parseSystemdAbsoluteMemoryBytes(raw: string | undefined): number
 export function formatSystemdMemoryMiB(bytes: number): string {
   const mib = Math.max(1, Math.floor(bytes / (1024 * 1024)));
   return `${mib}M`;
+}
+
+export function formatSystemdMemorySize(bytes: number): string {
+  const mib = Math.max(1, Math.floor(bytes / (1024 * 1024)));
+  if (mib % 1024 === 0) {
+    return `${mib / 1024}G`;
+  }
+  return `${mib}M`;
+}
+
+const DEFAULT_BROWSER_SCOPE_MEMORY_HIGH_BYTES = 3 * 1024 ** 3;
+const DEFAULT_BROWSER_SCOPE_MEMORY_MAX_BYTES = 4 * 1024 ** 3;
+
+/**
+ * Computes the default browser scope caps clamped to the host's physical RAM:
+ * `MemoryHigh = min(3G, 25% of total RAM)` and `MemoryMax = min(4G, 30% of total RAM)`.
+ * Explicitly configured sizes are never clamped.
+ */
+export function resolveDefaultBrowserScopePolicy(totalMemoryBytes = os.totalmem()): BrowserScopePolicy {
+  if (!Number.isFinite(totalMemoryBytes) || totalMemoryBytes <= 0) {
+    return { ...DEFAULT_BROWSER_SCOPE_POLICY };
+  }
+  const highBytes = Math.min(
+    DEFAULT_BROWSER_SCOPE_MEMORY_HIGH_BYTES,
+    Math.floor(totalMemoryBytes * DEFAULT_BROWSER_SCOPE_MEMORY_HIGH_HOST_FRACTION),
+  );
+  const maxBytes = Math.min(
+    DEFAULT_BROWSER_SCOPE_MEMORY_MAX_BYTES,
+    Math.floor(totalMemoryBytes * DEFAULT_BROWSER_SCOPE_MEMORY_MAX_HOST_FRACTION),
+  );
+  return {
+    enabled: true,
+    memoryHigh: formatSystemdMemorySize(Math.min(highBytes, maxBytes)),
+    memoryMax: formatSystemdMemorySize(maxBytes),
+  };
 }
 
 export function sanitizeBrowserScopeProfileName(profileName: string): string {
