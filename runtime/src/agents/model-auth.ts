@@ -354,6 +354,12 @@ export async function resolveApiKeyForProvider(params: {
   // The turn the key is for, on every path (T-1207): what the caller passed joined with the run's scope, else an
   // unknown turn. No context is never no check.
   const turnContext = effectiveTurnUseContext(params.turnContext);
+  // The pool the key is for: the caller's own, else the one the turn pays from (`TurnUseContext.poolId`), so a side call
+  // that names an account of its chat's pool is not judged against Default Pool. Default is no id here (it reads as
+  // none, as ever), and a caller outside any turn that names no pool stays on the operator's own reading.
+  const turnPoolId =
+    params.turnContext === OUTSIDE_ANY_TURN || !isHardPoolFenceId(turnContext.poolId) ? undefined : turnContext.poolId;
+  const poolId = params.poolId?.trim() || turnPoolId;
   const excludeManagedInfrastructure = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
     return {
@@ -430,14 +436,14 @@ export async function resolveApiKeyForProvider(params: {
     throw new Error(`Provider "${provider}" does not use an API-key credential.`);
   }
 
-  const hasHardPoolFence = isHardPoolFenceId(params.poolId);
+  const hasHardPoolFence = isHardPoolFenceId(poolId);
   const explicitProfileAllowed =
     !params.allowedProfiles || (profileId ? params.allowedProfiles.includes(profileId) : false);
   const explicitProfileInPool = (() => {
     if (!profileId) {
       return true;
     }
-    const effectivePoolId = params.poolId?.trim();
+    const effectivePoolId = poolId;
     // Operator account probes and model discovery pass an explicit profileId outside any turn
     // (`OUTSIDE_ANY_TURN`) with no poolId and no routableFor so an unplaced or named-pool account
     // can be tested or discovered directly.
@@ -502,7 +508,7 @@ export async function resolveApiKeyForProvider(params: {
     store,
     provider,
     ...(params.modelId ? { modelId: params.modelId } : {}),
-    ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(poolId ? { poolId } : {}),
     preferredProfile:
       preferredProfile && (!params.allowedProfiles || params.allowedProfiles.includes(preferredProfile))
         ? preferredProfile
@@ -618,10 +624,10 @@ export async function resolveApiKeyForProvider(params: {
 
   if (params.allowedProfiles !== undefined || hasHardPoolFence || poolFenced) {
     throw new FailoverError(
-      params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+      poolId === UNREADABLE_ACCOUNT_POOL_ID
         ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
         : hasHardPoolFence || poolFenced
-          ? `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`
+          ? `No eligible auth profile in pool "${poolId ?? "default"}" for provider "${provider}".`
           : `No eligible allowed auth profile found for provider "${provider}".`,
       {
         reason: "auth",

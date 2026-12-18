@@ -12,7 +12,12 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
-import { accountUseRefusal, accountUseRefusalMessage } from "../auth-profiles/account-use-refusal.js";
+import {
+  accountUseRefusal,
+  accountUseRefusalMessage,
+  accountUseSubject,
+} from "../auth-profiles/account-use-refusal.js";
+import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
 import {
   onlyWhenPickedMessage,
@@ -25,9 +30,11 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
+import { isHardPoolFenceId, readAccountPool, UNREADABLE_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
 import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
+import { describeNotInPool } from "./provider-access-message.js";
 import { getProvider, type ProviderRecord } from "./store.js";
 import { getVirtualAccountAdapter, isVirtualAccountProfileId } from "./virtual-account-adapter.js";
 
@@ -65,7 +72,13 @@ import { getVirtualAccountAdapter, isVirtualAccountProfileId } from "./virtual-a
  * from here (judge/service.ts), so there is one copy of each.
  */
 
-/** Why a provider cannot be used for a part: a closed set, read as a value, never as a sentence. */
+/**
+ * Why a provider cannot be used for a part: a closed set, read as a value, never as a sentence.
+ *
+ * `not-in-pool` (not `not-connected`): the provider has accounts, and the pool this call's turn pays from (`poolId` of
+ * its context, `agents/turn-use-scope.ts`) holds none of them, or has the kind switched off. The call never reaches into
+ * another pool: each kind runs its own refusal fallback, and the message names the account and the pool.
+ */
 export const PROVIDER_ACCESS_REASONS = [
   "not-connected",
   "switched-off",
@@ -75,6 +88,7 @@ export const PROVIDER_ACCESS_REASONS = [
   "not-for-others",
   "not-for-unattended",
   "only-when-picked",
+  "not-in-pool",
 ] as const;
 export type ProviderAccessReason = (typeof PROVIDER_ACCESS_REASONS)[number];
 
@@ -172,7 +186,10 @@ export type ProviderAccessUse = {
   allowed?: boolean;
   /** Optional model id on `provider` so per-model owner billing overrides are resolved accurately. */
   modelId?: string;
-  /** Optional active Account Pool id forwarded to account selection and key lookup when the caller scopes by pool. */
+  /**
+   * The Account Pool the caller's chat pays from, for a caller outside any turn scope. The turn's own pool (its
+   * `poolId`, from the run's scope or `turnContext`) wins when it has one: one pool answer per call.
+   */
   poolId?: string;
   /**
    * The turn the key is for (`agents/turn-use-scope.ts`): an account its switches keep from the turn is passed over.
@@ -335,6 +352,9 @@ function accountFromStore(
     }
     return { usable: false, reason: "accounts-off" };
   };
+  // The pool the turn pays from (its context's `poolId`): the selector reads that pool's list and no other, so a call
+  // inside a chat on one pool never takes an account the chat's pool does not hold. No pool known: Default, as before.
+  const poolId = params.turn.poolId;
   const select = (exclude: ReadonlySet<string> | undefined) =>
     selectAuthProfile({
       store,
@@ -342,8 +362,8 @@ function accountFromStore(
       exclude: offInArc.length > 0 ? new Set([...(exclude ?? []), ...offInArc]) : exclude,
       preferredProfile: params.preferredProfile,
       ...(params.modelId ? { modelId: params.modelId } : {}),
-      ...(params.poolId ? { poolId: params.poolId } : {}),
       now: params.now,
+      ...(poolId ? { poolId } : {}),
     });
   // The kind's place, judged among the accounts this call can be handed (API keys): one kept out of the kind is
   // passed over while another may serve it, and a sign-in that serves the kind never hides a key the call can use.
@@ -422,6 +442,75 @@ function keptOutOfKind(
   );
 }
 
+/**
+ * Why the pool this turn pays from cannot serve `provider` for `kind`, or undefined when it can (or no pool is known:
+ * Default, as a call with no turn reads it). The provider HAS accounts (the caller answered `not-connected` before),
+ * so a pool that holds none of them, or has the kind switched off, is `not-in-pool`: never `not-connected`, and the
+ * call never reaches into another pool. A pool that cannot be read is `unavailable`: temporary absence never moves a
+ * payer into another pool. The message names the account and the pool, for the turn's own person only.
+ */
+function refusalForPool(params: {
+  store: AuthProfileStore;
+  provider: string;
+  accounts: readonly string[];
+  kind: RoutableKind | undefined;
+  turn: TurnUseContext;
+  now: number;
+}): ProviderAccessRefused | undefined {
+  const { store, provider, accounts, kind, turn, now } = params;
+  const poolId = turn.poolId;
+  if (!poolId) {
+    return undefined;
+  }
+  if (poolId === UNREADABLE_ACCOUNT_POOL_ID) {
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  let pool: ReturnType<typeof readAccountPool>;
+  try {
+    pool = readAccountPool(poolId);
+  } catch (err) {
+    log.warn(`evt=provider_access_pool_unreadable pool=${poolId} error=${formatErrorMessage(err)}`);
+    return { ok: false, provider, reason: "unavailable" };
+  }
+  if (!pool && !isHardPoolFenceId(poolId)) {
+    // Default before any pool row exists, or while the store cannot open: the selector's own rule (no list to read).
+    return undefined;
+  }
+  const poolName = pool?.name;
+  const lacksKind = Boolean(kind && pool?.disabledKinds?.[kind] === true);
+  if (!lacksKind) {
+    // The pool's answer is the selector's own (`selectAuthProfile` reads this order with the turn's pool): whatever that
+    // pool offers a call, Default's payer fallbacks included, it offers here. Only when that order is empty while the
+    // provider's own accounts, read by the same order with no pool's list (`listed`), are not is the pool the reason;
+    // any other empty answer is left to the later checks, which name their own reason.
+    if (resolveAuthProfileOrder({ store, provider, poolId, now }).length > 0) {
+      return undefined;
+    }
+    if (resolveAuthProfileOrder({ store, provider, listed: accounts, now }).length === 0) {
+      return undefined;
+    }
+  }
+  const profileId = accounts[0];
+  log.debug(
+    `evt=provider_access_not_in_pool provider=${provider} pool=${poolId} kind=${kind ?? "any"} lacksKind=${lacksKind}`,
+  );
+  return {
+    ok: false,
+    provider,
+    reason: "not-in-pool",
+    ...(profileId ? { profileId } : {}),
+    message: describeNotInPool({
+      provider,
+      ...(poolName ? { poolName } : {}),
+      outside: turn.outside,
+      lacksKind,
+      // A kind switched off in the pool is the pool's word on the provider, not on one account: the provider is named,
+      // never an account the pool may not hold (`accounts[0]` can be another pool's).
+      ...(profileId && !lacksKind ? { account: accountUseSubject(store, profileId) } : {}),
+    }),
+  };
+}
+
 /** Which account would serve, or why none can: the access decision without reading a key. */
 export type ProviderAccessStatus = { ok: true; provider: string; profileId: string } | ProviderAccessRefused;
 
@@ -460,7 +549,18 @@ export function providerAccessStatus(
   params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): ProviderAccessStatus {
-  return accessStatusForTurn(params, effectiveTurnUseContext(params.turnContext), deps);
+  return accessStatusForTurn(params, turnOfCall(params), deps);
+}
+
+/**
+ * The turn a call is judged for, with the one pool it pays from: the turn's own (the run's scope, else the context the
+ * call passes), else the `poolId` a caller outside any turn scope names for its chat, else none (Default). A pool the
+ * caller names never replaces the turn's.
+ */
+function turnOfCall(params: Pick<ProviderAccessUse, "turnContext" | "poolId">): TurnUseContext {
+  const turn = effectiveTurnUseContext(params.turnContext);
+  const named = params.poolId?.trim().toLowerCase();
+  return turn.poolId || !named ? turn : { ...turn, poolId: named };
 }
 
 /** `providerAccessStatus` for a turn already judged (`effectiveTurnUseContext`), so the key is read for the same one. */
@@ -492,6 +592,10 @@ function accessStatusForTurn(
   }
   if (isProviderSwitchedOff(provider, deps)) {
     return refuse("switched-off");
+  }
+  const notInPool = refusalForPool({ store, provider, accounts, kind: params.kind, turn, now: deps.now() });
+  if (notInPool) {
+    return notInPool;
   }
   const signIns = new Set(
     accounts.filter((profileId) => !isApiKeyCredentialForAccess(store.profiles[profileId], params.kind)),
@@ -539,7 +643,6 @@ function accessStatusForTurn(
     automatic: params.automatic,
     allowed: params.allowed,
     ...(params.modelId ? { modelId: params.modelId } : {}),
-    ...(params.poolId ? { poolId: params.poolId } : {}),
     turn,
   });
   if (!account.usable) {
@@ -588,7 +691,7 @@ export async function resolveProviderAccess(
   params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<ProviderAccess> {
-  const turn = effectiveTurnUseContext(params.turnContext);
+  const turn = turnOfCall(params);
   const status = accessStatusForTurn(params, turn, deps);
   if (!status.ok) {
     return status;
@@ -601,7 +704,7 @@ export async function resolveProviderAccess(
       profileId,
       cfg: params.cfg,
       agentDir: params.agentDir,
-      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(turn.poolId ? { poolId: turn.poolId } : {}),
       turnContext: turn,
     });
   } catch (err) {

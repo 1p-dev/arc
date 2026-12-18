@@ -10,6 +10,7 @@ import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-re
 import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
 import { isHeldRunOfSession, readHeldRunTurnUseContext } from "../../agents/turn-origin.js";
+import { withTurnPool } from "../../agents/turn-use-context-of-run.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
 import { loadConfig } from "../../config/config.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT, turnUseContext } from "../../sessions/turn-use-context.js";
@@ -111,7 +112,10 @@ export function resolveDictationTurnUseContext(params: {
   }
   const trimmedKey = sessionKey?.trim();
   if (trimmedKey) {
-    return turnUseContext(withSessionPassOnMark({ origin: "operator", passedOn: true }, trimmedKey));
+    return withTurnPool(
+      turnUseContext(withSessionPassOnMark({ origin: "operator", passedOn: true }, trimmedKey)),
+      trimmedKey,
+    );
   }
   const trimmedAgent = agentId?.trim();
   if (trimmedAgent && resolveAgentLocalResourcePrincipal(trimmedAgent) !== "local") {

@@ -34,6 +34,10 @@ function preflight(senderId: string) {
   });
 }
 
+// The turn also carries the pool the guild session's chat pays from, read as its run reads it; nothing here sets a
+// session, agent or project pool, so it is Default.
+const OUTSIDE_ON_DEFAULT = { unattended: false, outside: true, poolId: "default" };
+
 beforeEach(() => {
   seen.turns = [];
 });
@@ -41,11 +45,11 @@ beforeEach(() => {
 describe("Discord's audio preflight transcribes in its message's turn (T-1207)", () => {
   it("a contact's guild voice note is transcribed as an outsider's turn", async () => {
     await expect(preflight(CONTACT_ID)).resolves.toMatchObject({ transcript: "hey bot" });
-    expect(seen.turns).toEqual([{ unattended: false, outside: true }]);
+    expect(seen.turns).toEqual([OUTSIDE_ON_DEFAULT]);
   });
 
   it("the owner's guild voice note is outside too: a shared chat passes no inside origin on, as its run reads it", async () => {
     await preflight(OWNER_ID);
-    expect(seen.turns).toEqual([{ unattended: false, outside: true }]);
+    expect(seen.turns).toEqual([OUTSIDE_ON_DEFAULT]);
   });
 });

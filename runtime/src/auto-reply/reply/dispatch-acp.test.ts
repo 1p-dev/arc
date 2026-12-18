@@ -452,9 +452,10 @@ describe("tryDispatchAcpReply", () => {
     await runDispatch({ bodyForAgent: "check in", isHeartbeat: true });
     await runDispatch({ bodyForAgent: "carry on" });
 
+    // Each turn also carries the pool its chat pays from: Default here, as the test store sets none.
     expect(seen).toEqual([
-      { unattended: true, outside: false },
-      { unattended: false, outside: false },
+      { unattended: true, outside: false, poolId: "default" },
+      { unattended: false, outside: false, poolId: "default" },
     ]);
   });
 

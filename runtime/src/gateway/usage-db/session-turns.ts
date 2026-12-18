@@ -1,5 +1,7 @@
 import { isCliProxyRouterTrace } from "../../agents/providers/cliproxy-trace.js";
 import { normaliseServedModelName, readInternalServedModel } from "../../agents/providers/served-model-capture.js";
+import { resolveTurnPoolIdOfSession } from "../../agents/routing/session-pool-scope.js";
+import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { normalizeUsage, type UsageLike } from "../../agents/usage.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { recordUsageEvent } from "./store.js";
@@ -69,12 +71,22 @@ function readTimestamp(value: unknown): number | undefined {
   return undefined;
 }
 
+function poolOfTurn(input: SessionTurnInput, sessionKey: string): { poolId?: string } {
+  const poolId =
+    input.poolId?.trim() ||
+    currentTurnUseScope()?.poolId ||
+    (input.now === undefined ? resolveTurnPoolIdOfSession({ sessionKey }) : undefined);
+  return poolId ? { poolId } : {};
+}
+
 export type SessionTurnInput = {
   sessionKey: string;
   /** Durable transcript message id; doubles as the idempotency key. */
   messageId: string;
   message: unknown;
   channel?: string;
+  /** The pool the turn was paid from, when the caller knows it; else the turn's scope, else the session's own now. */
+  poolId?: string;
   /** Overrides the message's own timestamp, for backfill from a known day. */
   now?: number;
 };
@@ -150,6 +162,9 @@ export function recordSessionTurn(input: SessionTurnInput): boolean {
       : undefined,
     // The router the trace's auth index belongs to: an auth index is only unique within one router.
     ...(typeof typed.provider === "string" && typed.provider.trim() ? { routerProvider: typed.provider } : {}),
+    // Which pool paid: given, else the turn's scope, else (a live turn only: a backfill of an older day would label it
+    // with today's pool) the one the session's chat resolves now.
+    ...poolOfTurn(input, sessionKey),
     now: input.now ?? readTimestamp(typed.timestamp),
   });
 }

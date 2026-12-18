@@ -25,7 +25,7 @@ import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js"
 // The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
 // is gone; its history is under that path if you need it.
 // See engram: 2026-06-01-two-agent-command-implementations.
-import { readTurnUseContextOfRun } from "../agents/turn-use-context-of-run.js";
+import { readTurnUseContextOfRun, withTurnPool } from "../agents/turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
@@ -145,7 +145,7 @@ import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
-import { isPoolListFenced } from "../agents/routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
@@ -1586,10 +1586,13 @@ async function agentCommandInternalAdmitted(
         };
         const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
         // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
-        const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
-          ...turnEntry,
-          trigger: "user",
-        });
+        const useContext = withTurnPool(
+          turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
+            ...turnEntry,
+            trigger: "user",
+          }),
+          sessionKey,
+        );
         opts.onTurnUseContext?.(useContext);
         const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
         if (agentUseRefusal) {
@@ -2054,6 +2057,7 @@ async function agentCommandInternalAdmitted(
     // accounts it uses (T-1207).
     const autoTurnContext = readTurnUseContextOfRun({
       sessionKey,
+      poolId: effectiveTurnPoolId ?? DEFAULT_ACCOUNT_POOL_ID,
       inputProvenance: opts.inputProvenance,
       inputSystemEntry: opts.inputSystemEntry,
       inputSystemEntries: opts.inputSystemEntries,
@@ -2874,6 +2878,7 @@ async function agentCommandInternalAdmitted(
       // model whose accounts are all switched off for it; handed to the caller for its own side calls (T-1207).
       const runTurnContext = readTurnUseContextOfRun({
         sessionKey,
+        poolId: effectiveRunPoolId ?? DEFAULT_ACCOUNT_POOL_ID,
         inputProvenance: opts.inputProvenance,
         inputSystemEntry: opts.inputSystemEntry,
         inputSystemEntries: opts.inputSystemEntries,

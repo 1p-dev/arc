@@ -97,11 +97,14 @@ afterEach(() => {
 describe("the turn an inbound message starts, read before its run (T-1207)", () => {
   it("a contact's direct message whose session has no row yet is outside", () => {
     // The media step runs before `initSessionState`, so the session the key names has no row.
-    expect(inboundTurnUseContext({ ctx: dm(CONTACT_ID), cfg: CFG })).toEqual({ unattended: false, outside: true });
+    expect(inboundTurnUseContext({ ctx: dm(CONTACT_ID), cfg: CFG })).toMatchObject({
+      unattended: false,
+      outside: true,
+    });
   });
 
   it("the owner's direct message is inside", () => {
-    expect(inboundTurnUseContext({ ctx: dm(OWNER_ID), cfg: CFG })).toEqual({ unattended: false, outside: false });
+    expect(inboundTurnUseContext({ ctx: dm(OWNER_ID), cfg: CFG })).toMatchObject({ unattended: false, outside: false });
   });
 
   const cases: Array<[string, MsgContext, string, string]> = [

@@ -62,8 +62,13 @@ const KINDLESS_CALLS: Record<string, { count: number; why: string }> = {
     why: "a pool the operator listed: its accounts are named one by one, each its own pick, the same as model@profile",
   },
   "src/agents/providers/provider-access.ts": {
-    count: 1,
-    why: "accountFromStore's selector: its kind is judged by keptOutOfKind and onlyWhenPickedRefusal beside it",
+    count: 3,
+    why:
+      "accountFromStore's selector: its kind is judged by keptOutOfKind and onlyWhenPickedRefusal beside it. " +
+      "refusalForPool's two orders (the turn's pool, then the provider's own accounts as `listed`) choose no account: " +
+      "they only ask whether each is empty, to name not-in-pool, and the selector after them judges the kind. " +
+      "Partitioning them by kind would turn an only-when-picked or kept-out refusal into not-in-pool " +
+      "(provider-access.pool.test.ts pins it)",
   },
 };
 

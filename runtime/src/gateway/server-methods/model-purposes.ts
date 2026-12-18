@@ -172,7 +172,9 @@ export type PurposeUnusableReason =
   /** Every account that could serve is off for unattended work, and nobody is watching the turn (T-1207). */
   | "not-for-unattended"
   /** The account placed for this use can't serve, and the others are only used when picked (T-1207). */
-  | "only-when-picked";
+  | "only-when-picked"
+  /** The pool the turn pays from holds none of the provider's accounts, or has this use switched off (the seam's answer). */
+  | "not-in-pool";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime

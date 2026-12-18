@@ -26,9 +26,13 @@ export type ChatMeaningQuery =
   | { ok: true; model: string; values: number[] }
   | { ok: false; why: "off" | "cannot-serve" | "timeout" | "failed" };
 
-/** The turn's facts the opened embedder was judged by, as part of its reuse key. */
+/**
+ * The turn's facts the opened embedder was judged by, as part of its reuse key: its switches, and the pool it pays
+ * from, so an embedder opened on one pool's account never serves a chat on another (a turn with no pool known reads
+ * Default, and is keyed apart from a named one).
+ */
 function turnUseKey(context: TurnUseContext): string {
-  return `outside=${context.outside}:unattended=${context.unattended}`;
+  return `outside=${context.outside}:unattended=${context.unattended}:pool=${context.poolId ?? "default"}`;
 }
 
 let opened: { key: string; changedAt?: string; at: number; result: KindEmbedderResult } | null = null;

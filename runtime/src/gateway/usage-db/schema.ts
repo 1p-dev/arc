@@ -96,6 +96,21 @@ function ensureServedModelColumn(db: DatabaseSync): void {
 }
 
 /**
+ * Additive column recording the account pool a call was paid from (the pool the chat's turn resolved,
+ * `TurnUseContext.poolId`; `default` for Default Pool).
+ *
+ * Null for rows written before this, for a call made with no turn behind it (the operator's own screens, proxy and
+ * system calls that carry none), and for any call whose pool could not be known. Events only: per-pool figures are
+ * read from the 30-day event window, so no rollup carries it. It exists so a roll can be checked from the records:
+ * which pool paid for what.
+ */
+function ensurePoolColumn(db: DatabaseSync): void {
+  if (!columnNames(db, "usage_events").has("pool_id")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN pool_id TEXT");
+  }
+}
+
+/**
  * Stamp the moment this instance started metering system model calls.
  *
  * Figures before and after are not measured the same way -- compaction and its
@@ -262,6 +277,7 @@ export function migrateUsageDb(db: DatabaseSync): void {
   ensureTurnColumns(db);
   ensureRouterTraceColumns(db);
   ensureServedModelColumn(db);
+  ensurePoolColumn(db);
   ensureMeteringStamp(db, Date.now());
   importLegacyApiKeyUsage(db);
 }

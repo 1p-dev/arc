@@ -132,7 +132,7 @@ export interface JudgementTarget {
  */
 export type JudgementAccount =
   | ProviderAccount
-  /** Every account that could serve is refused for this turn by its own switch (T-1207): the seam's sentence names it. */
+  /** Every account that could serve is refused for this turn by its own switch, or the turn's pool holds none: the seam's sentence names it. */
   | { usable: false; reason: "accounts-refused-for-turn"; message: string };
 
 /**
@@ -158,7 +158,9 @@ export function judgementAccountFor(
   if (status.reason === "kept-out") {
     return { usable: false, reason: "accounts-kept-out" };
   }
-  if (accountUseRefusalOfReason(status.reason) !== undefined) {
+  // A turn's own refusal, or a pool that holds none of the provider's accounts: the seam's sentence names the account
+  // (and the pool), and the chain moves to its next row or the caller's own fallback, never to another pool's account.
+  if (accountUseRefusalOfReason(status.reason) !== undefined || status.reason === "not-in-pool") {
     return {
       usable: false,
       reason: "accounts-refused-for-turn",
@@ -249,17 +251,33 @@ function judgementErrorForAccountReport(error: JudgementError, target: Judgement
 }
 
 /**
+ * The one pool a judgement call pays from: the turn's (`TurnUseContext.poolId`, from the run's scope), else the `poolId`
+ * a caller outside any turn scope names for its chat, else none (Default Pool). Every step of a call reads this answer:
+ * the lists, the account, the key, a prepared target's reuse and the failover chain. A pool the caller names never
+ * replaces the turn's.
+ */
+function withJudgePool<T extends { poolId?: string }>(params: T): T {
+  const poolId = effectiveTurnUseContext(undefined).poolId || params.poolId?.trim().toLowerCase() || undefined;
+  if (poolId === params.poolId) {
+    return params;
+  }
+  const { poolId: _named, ...rest } = params;
+  return (poolId ? { ...rest, poolId } : rest) as T;
+}
+
+/**
  * Production wiring: a decision provider is used on its connection and on
  * nothing else, through the provider access seam (agents/providers/
  * provider-access.ts): connected means it has an account in the credential
  * store, and its key and endpoint are the seam's. A key in the environment or
  * inline in the config is never used (operator, 2026-11-12).
  */
-export function productionDeps(params: {
+export function productionDeps(called: {
   cfg?: PlayerOneConfig;
   agentDir?: string;
   poolId?: string;
 }): JudgeServiceDeps {
+  const params = withJudgePool(called);
   // Memoize synchronous per-provider and store lookups for the lifetime of this
   // single resolution pass: `judgementCandidates` and `accountUse` query every
   // chain/offered provider repeatedly on the same tick, and each uncached check
@@ -606,7 +624,7 @@ function splitRef(ref: string): JudgementTarget {
  */
 export function judgementCandidates(
   params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string; poolId?: string },
-  deps: JudgeServiceDeps = productionDeps(params),
+  deps: JudgeServiceDeps = productionDeps(withJudgePool(params)),
 ): JudgementTarget[] {
   const pinned = params.model?.trim();
   if (!pinned) {
@@ -644,7 +662,7 @@ export function judgementCandidates(
 /** Which decision model would answer first right now, or null when none can (judgementCandidates). */
 export function resolveJudgementTarget(
   params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string; poolId?: string },
-  deps: JudgeServiceDeps = productionDeps(params),
+  deps: JudgeServiceDeps = productionDeps(withJudgePool(params)),
 ): JudgementTarget | null {
   return judgementCandidates(params, deps)[0] ?? null;
 }
@@ -733,9 +751,10 @@ export type JudgeParams = {
  * calls fall back across the decision chain on wire failures.
  */
 export async function prepareJudgeTarget(
-  params: Pick<JudgeParams, "automatic" | "cfg" | "agentDir" | "poolId"> & { model: string },
+  called: Pick<JudgeParams, "automatic" | "cfg" | "agentDir" | "poolId"> & { model: string },
   deps?: JudgeServiceDeps,
 ): Promise<PreparedJudgeTarget> {
+  const params = withJudgePool(called);
   if (!params.model.trim()) {
     throw new JudgementError("invalid_request", "prepareJudgeTarget requires a pinned model");
   }
@@ -771,6 +790,8 @@ function canReusePreparedTarget(
   if (Boolean(params.automatic) && !prepared.automatic) {
     return false;
   }
+  // A target prepared on one pool's account never serves a call that pays from another. Both sides are the one pool
+  // answer (`withJudgePool`): the turn's, else the caller's.
   if (normalizeJudgePoolId(params.poolId) !== normalizeJudgePoolId(prepared.poolId)) {
     return false;
   }
@@ -778,7 +799,8 @@ function canReusePreparedTarget(
   return (!current.outside || prepared.turn.outside) && (!current.unattended || prepared.turn.unattended);
 }
 
-export async function judge(params: JudgeParams, deps?: JudgeServiceDeps): Promise<JudgementResult> {
+export async function judge(called: JudgeParams, deps?: JudgeServiceDeps): Promise<JudgementResult> {
+  const params = withJudgePool(called);
   const nowFn = deps?.now ?? params.prepared?.deps.now ?? Date.now;
   const started = nowFn();
   try {

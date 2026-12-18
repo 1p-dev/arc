@@ -1042,13 +1042,13 @@ describe("Use in Arc & outsider turn wiring (T-1206)", () => {
           internal: { apiKeyCaller: { keyId: "ak_1" } },
         } as unknown as GatewayRequestHandlerOptions["client"],
       }),
-    ).toEqual({ unattended: false, outside: true });
+    ).toMatchObject({ unattended: false, outside: true });
     expect(
       resolveDictationTurnUseContext({
         client: { connId: "c4", connect: { scopes: ["operator.admin"] } } as GatewayRequestHandlerOptions["client"],
         sessionKey: "agent:main:telegram:group:12345",
       }),
-    ).toEqual({ unattended: false, outside: true });
+    ).toMatchObject({ unattended: false, outside: true });
 
     const createLiveSession = vi.fn(() => ({
       connect: async () => {},
@@ -1610,9 +1610,9 @@ describe("Dictation turnContext forwarding & non-owner refusal (T-1212)", () => 
       true,
       expect.objectContaining({ mode: "live", provider: "elevenlabs", model: "scribe_v2_realtime" }),
     );
-    expect(seenConnectedTurn.at(-1)).toEqual({ outside: false, unattended: false });
-    expect(seenResolveTurn.at(-1)).toEqual({ outside: false, unattended: false });
-    expect(seenChainScope.at(-1)).toEqual({ outside: false, unattended: false });
+    expect(seenConnectedTurn.at(-1)).toMatchObject({ outside: false, unattended: false });
+    expect(seenResolveTurn.at(-1)).toMatchObject({ outside: false, unattended: false });
+    expect(seenChainScope.at(-1)).toMatchObject({ outside: false, unattended: false });
     closeDictationSessionsForConn("conn-t1212-owner");
 
     // 2) Non-owner connection (missing operator.admin scope) -> judged outside; ElevenLabs refused, never promoted to live.
@@ -1623,8 +1623,8 @@ describe("Dictation turnContext forwarding & non-owner refusal (T-1212)", () => 
       client: { connId: "conn-t1212-non-owner", connect: { scopes: ["operator.write"] } },
       context: { broadcastToConnIds: vi.fn() },
     } as unknown as GatewayRequestHandlerOptions);
-    expect(seenConnectedTurn.at(-1)).toEqual({ outside: true, unattended: false });
-    expect(seenChainScope.at(-1)).toEqual({ outside: true, unattended: false });
+    expect(seenConnectedTurn.at(-1)).toMatchObject({ outside: true, unattended: false });
+    expect(seenChainScope.at(-1)).toMatchObject({ outside: true, unattended: false });
     expect(respondNonOwner).toHaveBeenCalledWith(
       true,
       expect.objectContaining({ mode: "chunked", provider: "player-one-voice" }),
@@ -1639,7 +1639,7 @@ describe("Dictation turnContext forwarding & non-owner refusal (T-1212)", () => 
       client: { connId: "conn-t1212-group", connect: { scopes: ["operator.admin"] } },
       context: { broadcastToConnIds: vi.fn() },
     } as unknown as GatewayRequestHandlerOptions);
-    expect(seenConnectedTurn.at(-1)).toEqual({ outside: true, unattended: false });
+    expect(seenConnectedTurn.at(-1)).toMatchObject({ outside: true, unattended: false });
     expect(respondGroup).toHaveBeenCalledWith(
       true,
       expect.objectContaining({ mode: "chunked", provider: "player-one-voice" }),

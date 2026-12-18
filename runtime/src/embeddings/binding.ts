@@ -47,6 +47,7 @@ const BOUND_CAUSES: readonly BoundCause[] = [
   "unavailable",
   "needs-api-key",
   "kept-out",
+  "not-in-pool",
   "does-not-embed",
 ];
 

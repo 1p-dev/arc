@@ -35,8 +35,15 @@ export type TurnEntryFacts = {
   trigger?: string;
 };
 
-/** Whether the turn is nobody's watched work, and whether it came from outside. */
-export type TurnUseContext = { unattended: boolean; outside: boolean };
+/**
+ * Whether the turn is nobody's watched work, and whether it came from outside; and, where the run that holds the turn
+ * resolved one, the account pool it pays from (`poolId`, the answer of `agents/routing/active-pool.ts`, `"default"`
+ * for Default Pool). `poolId` is not a flag: it rides the context so every side call a turn makes (web search, the
+ * decision model, embeddings, images, speech) is paid from the chat's own pool, wherever the turn travels (a lane's
+ * task, a hand-back to a caller outside the run). Absent means no pool is known, and the call reads Default Pool as it
+ * always has.
+ */
+export type TurnUseContext = { unattended: boolean; outside: boolean; poolId?: string };
 
 /** The kinds of input a person's own message never is: another session's, the runtime's own, another instance's. */
 const NOT_A_PERSONS_MESSAGE = new Set<string>(["inter_session", "internal_system", "remote_peer"]);

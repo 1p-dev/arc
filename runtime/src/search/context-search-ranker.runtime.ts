@@ -16,8 +16,8 @@ import { answerWithin, reasonOf, runHelperChatChain } from "../agents/routing/he
 import { judgementPin, type HelperAttempt, type HelperChoice } from "../agents/routing/helper-model.js";
 import {
   createHelperModelChooser,
-  resolveHelperPoolScope,
   type HelperModelContext,
+  withHelperPoolScope,
 } from "../agents/routing/helper-model.runtime.js";
 import { SEARCH_RANKING_ROUTING_SCOPE } from "../agents/routing/needs.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
@@ -81,19 +81,20 @@ async function runJudgementRanker(
   // fails over across connected decision models; explicit operator routing
   // rules (`step: "rule"`) stay pinned and never fail over.
   const pin = choice.step === "rule" ? judgementPin(choice) : {};
-  const poolScope = resolveHelperPoolScope(ctx);
   try {
     const { state, questions } = buildJudgeRequest(brief, keyed);
+    // The ranking call pays from the pool of the chat it ranks for (its scope's, else the context's).
     const result = await answerWithin(
-      judge({
-        state,
-        questions,
-        ...pin,
-        cfg: ctx.config,
-        agentDir: ctx.agentDir,
-        ...(poolScope.poolId ? { poolId: poolScope.poolId } : {}),
-        deadlineMs,
-      }),
+      withHelperPoolScope(ctx, () =>
+        judge({
+          state,
+          questions,
+          ...pin,
+          cfg: ctx.config,
+          agentDir: ctx.agentDir,
+          deadlineMs,
+        }),
+      ),
       deadlineMs + 500,
       "the ranker",
     );

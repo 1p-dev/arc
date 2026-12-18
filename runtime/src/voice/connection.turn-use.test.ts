@@ -47,7 +47,7 @@ describe("the turn a live call is (T-1207)", () => {
   it("is inside for the operator's own call in their own chat", () => {
     expect(
       voiceCallTurnContext({ startedByOrigin: "operator", transport: "browser", sessionKey: "agent:main:main" }),
-    ).toEqual(INSIDE);
+    ).toMatchObject(INSIDE);
   });
 
   it("is an unknown turn, outside, when no call is registered (a tunnel start the gateway never recorded)", () => {

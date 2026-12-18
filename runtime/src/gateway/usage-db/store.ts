@@ -1,3 +1,5 @@
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
+import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { getUsageDb, usageStatement } from "./database.js";
 import type { PromptSummary } from "./prompt-summary.js";
 import { readMeteringChangedAt, USAGE_EVENT_RETENTION_DAYS, USAGE_EVENT_ROW_CEILING } from "./schema.js";
@@ -57,6 +59,11 @@ export type UsageEventInput = {
    * `usage_rollups` and never returned by `listUsageEvents` (`usage.log`).
    */
   servedModel?: string;
+  /**
+   * The account pool the call was paid from (`default` for Default Pool). Absent: the pool of the turn the call is made
+   * in (`currentTurnUseScope`), else none is recorded. Stored in `usage_events.pool_id` only.
+   */
+  poolId?: string;
   now?: number;
 };
 
@@ -131,6 +138,12 @@ function nullableText(value: string | undefined | null): string | null {
  * Returns whether a row was actually written: false when the input was
  * unusable, and false when the event key says this call is already recorded.
  */
+/** The pool a row records: null when none is known, and null for a pool that could not be read, which says nothing of who paid. */
+function poolIdForRow(poolId: string | undefined): string | null {
+  const id = nullableText(poolId?.toLowerCase());
+  return id === UNREADABLE_ACCOUNT_POOL_ID ? null : id;
+}
+
 export function recordUsageEvent(input: UsageEventInput): boolean {
   const subjectId = input.subjectId.trim();
   const model = input.model.trim();
@@ -159,8 +172,8 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
           cost_usd, duration_ms, outcome, streaming, tool_calls,
           prompt_chars, prompt_msgs, prompt_sha, preview, event_key,
-          router_auth_index, router_request_id, router_provider, served_model)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          router_auth_index, router_request_id, router_provider, served_model, pool_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -188,6 +201,7 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       nullableText(input.routerTrace?.requestId),
       input.routerTrace ? nullableText(input.routerProvider?.trim().toLowerCase()) : null,
       nullableText(input.servedModel),
+      poolIdForRow(input.poolId ?? currentTurnUseScope()?.poolId),
     );
 
     if (Number(inserted.changes ?? 0) === 0) {
