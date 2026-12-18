@@ -160,9 +160,13 @@ describe("foldAttach initialIndex", () => {
     await foldAttach({ workspaceId: "capped", subdir: "fold", initialIndex: true });
 
     expect(foldMock.updateProject).toHaveBeenCalledWith("capped-proj", { max_file_bytes: 2_097_152 });
-    expect(foldMock.updateProject.mock.invocationCallOrder[0]).toBeLessThan(
-      foldMock.reindexProject.mock.invocationCallOrder[0],
-    );
+    // Create, then cap, then the first index: an index queued before the cap
+    // would run at the server's larger default.
+    const createdAt = foldMock.createProject.mock.invocationCallOrder[0];
+    const cappedAt = foldMock.updateProject.mock.invocationCallOrder[0];
+    const indexedAt = foldMock.reindexProject.mock.invocationCallOrder[0];
+    expect(createdAt).toBeLessThan(cappedAt);
+    expect(cappedAt).toBeLessThan(indexedAt);
   });
 
   it("never caps a project that was already bound", async () => {

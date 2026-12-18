@@ -165,6 +165,8 @@ Then run `docker compose up -d`. `./smoke-check.sh` prints a warning (not a fail
 
 Set the provider before Fold's first start with one: Fold copies it from `.env` into its own database then, and later picks up only a new key for that same provider. To add or switch to a different provider later, use Fold's provider API (`/providers/embedding`; see Fold Community's provider docs) and reindex, since vectors from different providers don't mix.
 
+Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
+
 ### Voice bot (`--profile voice-bot`)
 
 To enable real-time voice calls in the same Compose stack:

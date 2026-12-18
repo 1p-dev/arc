@@ -141,6 +141,8 @@ Fold indexes nothing until something is bound to it. Agent workspaces are attach
 
 After the first attach, changes are pushed by the runtime's notifier rather than noticed by Fold, which is why the watcher is off in step 2.
 
+A workspace attach that makes a new Fold project first sets that project's `max_file_bytes` to 2 MiB, then queues its first index. A per-project value overrides Fold's server-wide `INDEXING_MAX_FILE_BYTES` default. Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
+
 Expected result: the item reads Ready with a last-indexed timestamp and a non-zero memory count, and its token usage appears under Indexing.
 
 ## Health checks
