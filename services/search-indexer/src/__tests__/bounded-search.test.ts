@@ -1,7 +1,7 @@
 /**
  * One search must not be able to hold the indexer. The production wedge: a search filtered
  * to one session holding 75k messages, with common words and a prefix last term
- * (`operator answered "What should 4.0.71 wait for"`). SQLite drove the session filter from
+ * (shape: `user asked "Which build should 9.9.99 run for"`). SQLite drove the session filter from
  * its index and re-ran the whole MATCH, prefix expansion included, once per row of the
  * session, on the server's only thread, so indexing and every other caller queued behind it.
  *
@@ -57,7 +57,7 @@ function tempDir(): string {
 }
 
 const WORDS = (
-  "the a for what should wait operator answered close outcome hold default reason release version " +
+  "the a for user asked which build should run note pass release version " +
   "agent session message search index query build test run check fix merge main branch deploy gateway " +
   "is it to of and in on that this with from by at be we you they not have has had do does done"
 ).split(" ");
@@ -68,7 +68,7 @@ function seedWedgeShape(db: Database, total: number, inBigSession: number): void
   const rnd = (): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   const text = (n: number): string =>
     Array.from({ length: n }, () =>
-      rnd() < 0.08 ? `4.0.${Math.floor(rnd() * 90)}` : WORDS[Math.floor(rnd() * WORDS.length)],
+      rnd() < 0.08 ? `9.9.${Math.floor(rnd() * 90)}` : WORDS[Math.floor(rnd() * WORDS.length)],
     ).join(" ");
   const insert = db.prepare(`INSERT INTO search_documents
     (doc_id, type, source_id, scope_key, title, body, session_key, session_title, lineage, seq, chunk_no,
@@ -139,14 +139,15 @@ async function postSearch(
   return { status: res.status, json, ms: performance.now() - started };
 }
 
-// The two production triggers, word for word, each with the session filter.
+// Made-up queries in the production triggers' shape (a quoted phrase ending in a short
+// prefix-expanded word, a dotted version, 9-11 common words), each with the session filter.
 const TRIGGERS = [
-  { q: 'operator answered "What should 4.0.71 wait for"', type: "session_message" },
-  { q: "4.0.71 wait for close outcome Hold Default owner reason" },
+  { q: 'user asked "Which build should 9.9.99 run for"', type: "session_message" },
+  { q: "9.9.99 run for merge check pass main branch note" },
 ];
 
 describe("session-scoped search on a big session", () => {
-  it("answers the production triggers fast, inside the session only", async () => {
+  it("answers queries of the production triggers' shape fast, inside the session only", async () => {
     const { url } = await startServer({ seed: (db) => seedWedgeShape(db, 8_000, 4_000) });
     for (const trigger of TRIGGERS) {
       const { status, json, ms } = await postSearch(url, {
@@ -166,8 +167,8 @@ describe("session-scoped search on a big session", () => {
 
 describe("any-word fallback cap", () => {
   it("drops short tokens, bare numbers and repeats, and keeps at most eight terms", () => {
-    expect(toFtsQuery("4.0.71 wait for close outcome Hold Default owner reason", true)).toBe(
-      '"wait" OR "for" OR "close" OR "outcome" OR "hold" OR "default" OR "owner" OR "reason"*',
+    expect(toFtsQuery("9.9.99 run for merge check pass main branch note", true)).toBe(
+      '"run" OR "for" OR "merge" OR "check" OR "pass" OR "main" OR "branch" OR "note"*',
     );
     expect(toFtsQuery("a b c d e f g h i j k l m n o p q r s t u v w x y z alpha beta", true)).toBe(
       '"alpha" OR "beta"*',
@@ -177,12 +178,12 @@ describe("any-word fallback cap", () => {
   });
 
   it("falls back to the one word left when the query had several", () => {
-    expect(toFtsQuery("4.0.71 wedged", true)).toBe('"wedged"*');
+    expect(toFtsQuery("9.9.99 wedged", true)).toBe('"wedged"*');
     expect(toFtsQuery("db lock", true)).toBe('"lock"*');
   });
 
   it("keeps the strict form unchanged", () => {
-    expect(toFtsQuery("4.0.71 wait for")).toBe('"4" "0" "71" "wait" "for"*');
+    expect(toFtsQuery("9.9.99 run for")).toBe('"9" "9" "99" "run" "for"*');
   });
 
   it("runs no type-only match when nothing is left to OR", async () => {
@@ -190,7 +191,7 @@ describe("any-word fallback cap", () => {
     // No strict hit, and nothing long enough for the any-word form: no fallback runs,
     // and it must never fall back to `tags:session_message` alone (the whole session).
     const { status, json } = await postSearch(url, {
-      q: "4.0.71 zz",
+      q: "9.9.99 zz",
       type: "session_message",
       filter: `session_key = "${BIG_SESSION}"`,
       limit: 8,

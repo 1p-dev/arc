@@ -131,10 +131,10 @@ const OR_MAX_TERMS = 8;
 export function toFtsQuery(raw: string, orMode = false): string {
   const all = raw.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   // The any-word form is capped: each OR term adds its whole posting list to the set that
-  // is ranked, so short tokens and bare numbers ("4", "0", "71" from "4.0.71") are dropped,
+  // is ranked, so short tokens and bare numbers ("9", "99" from "9.9.99") are dropped,
   // repeats are dropped, and at most OR_MAX_TERMS terms are kept. With nothing left, or when
   // the query had only one distinct word (the strict form already), there is no fallback;
-  // one word left from several ("4.0.71 wedged" -> "wedged"*) is a real, cheap fallback.
+  // one word left from several ("9.9.99 wedged" -> "wedged"*) is a real, cheap fallback.
   const tokens = orMode
     ? [...new Set(all.filter((tok) => tok.length >= 3 && !/^\p{N}+$/u.test(tok)))].slice(0, OR_MAX_TERMS)
     : all;
