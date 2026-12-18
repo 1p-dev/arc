@@ -60,7 +60,7 @@ The `LLM_PROVIDER_PLAYER_ONE_*` block sends Fold back to the runtime for the sum
 
 `FILE_WATCHER_ENABLED` is read by Fold without any prefix. A `FOLD_`-prefixed spelling is inert, so a stack that believes it has turned the watcher off with `FOLD_FILE_WATCHER_ENABLED` has not. It is off here because indexing is driven from the runtime side, which keeps the pipeline the same on a developer's machine as in a hosted deployment.
 
-Mount the workspace root into Fold read only at whatever path you intend to use as its prefix (`/data/workspaces` in the shipped stack). The image runs as the `fold` user, and the compose entrypoint chowns the top level of `/data` before dropping to it.
+Mount the workspace root into Fold read only at whatever path you intend to use as its prefix (`/player-one/workspaces` in the shipped stack, which mounts only the `workspaces` subpath of `player-one-home`, so the vault keys, sign-in stores and settings beside it are not in Fold's container). Fold runs as the runtime's own user (uid 1000), because the runtime writes workspace folders 700 and files 600: the compose entrypoint starts as root, gives every file in `/data` to 1000:1000 (`chown -h`, so links are never followed), then drops to that user with `setpriv`.
 
 Expected result: the container's health check passes. `GET /health` on port 3030 answers with a 2xx.
 

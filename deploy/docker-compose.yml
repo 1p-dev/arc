@@ -6,6 +6,9 @@
 #   # or build locally from this repository:
 #   docker compose up -d --build
 #
+# Requires Docker Engine 26.0+ and Docker Compose 2.26.0+ (the fold service mounts
+# one subpath of a volume, which older versions reject for the whole file).
+#
 # Optional profiles:
 #   docker compose --profile fold up -d
 #   docker compose --profile voice-bot up -d
@@ -273,7 +276,18 @@ services:
       - -c
       # Fold treats an empty embedding variable as a configured provider and seeds
       # it on first start, which then blocks a key added later. Unset empty ones.
-      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENAI_API_KEY:-}" ] || unset OPENAI_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; find /data -maxdepth 1 -exec chown fold:fold {} + 2>/dev/null; exec su -s /bin/sh fold -c /app/fold'
+      # Compose older than 2.26 accepts volume.subpath but ignores it and mounts the
+      # whole home volume, keys included. Refuse to start unless /player-one holds
+      # only the workspaces folder and that folder is not the volume's root (its
+      # vault-keys, 1p.json and workspaces entries), and neither path is a symlink.
+      # Any failure to look, including an unlistable workspaces folder, also refuses.
+      # A refusal holds the container up and unhealthy (sleep, never exit), so it does
+      # not restart in a loop and `docker compose ps` and the smoke check show it.
+      # Fold runs as uid:gid 1000:1000, the gateway's own user, because the gateway
+      # writes workspace folders 700 and files 600. Starting as root first lets it
+      # hand fold-data to that user on every start, which also moves an install
+      # whose Fold ran as the image's own `fold` user (uid 999) over without data loss.
+      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; refuse_wide_mount() { echo "FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold." >&2; exec sleep infinity; }; [ ! -L /player-one ] && [ ! -L /player-one/workspaces ] || refuse_wide_mount; fold_top="$$(ls -A /player-one 2>/dev/null)" || refuse_wide_mount; [ "$$fold_top" = "workspaces" ] && [ -d /player-one/workspaces ] || refuse_wide_mount; ls -A /player-one/workspaces >/dev/null 2>&1 || refuse_wide_mount; for fold_marker in vault-keys 1p.json workspaces; do if [ -e "/player-one/workspaces/$$fold_marker" ] || [ -L "/player-one/workspaces/$$fold_marker" ]; then refuse_wide_mount; fi; done; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENAI_API_KEY:-}" ] || unset OPENAI_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; find /data \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 -- {} + || { echo "FATAL: cannot give /data to uid 1000" >&2; exit 1; }; export HOME=/data; exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'
     networks:
       - arc
     extra_hosts:
@@ -299,9 +313,19 @@ services:
       LLM_PROVIDER_PLAYER_ONE_PRIORITY: "1"
       # Indexing is driven by the runtime's change notifier rather than an in-container watcher.
       FILE_WATCHER_ENABLED: "false"
+      # Files over this size are skipped (with a skip record) rather than embedded and summarised.
+      INDEXING_MAX_FILE_BYTES: ${INDEXING_MAX_FILE_BYTES:-2097152}
     volumes:
       - fold-data:/data
-      - player-one-home:/player-one:ro
+      # Workspaces only, read-only. The rest of player-one-home (the vault keyring,
+      # auth stores, settings) is not in this container at all; never widen this.
+      - type: volume
+        source: player-one-home
+        target: /player-one/workspaces
+        read_only: true
+        volume:
+          subpath: workspaces
+          nocopy: true
     depends_on:
       qdrant:
         condition: service_started

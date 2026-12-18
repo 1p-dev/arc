@@ -6,7 +6,7 @@ Use the compose route for anything you intend to keep. Running the runtime from 
 
 ## Before you start
 
-- A Linux host with Docker and the Compose plugin, git, and enough memory for the stack: the runtime, a headless Chromium it starts on demand, the indexer, Fold and Qdrant. Eight gigabytes is a sensible floor.
+- A Linux host with Docker Engine 26.0 or later and the Compose plugin 2.26.0 or later (the Compose file mounts one subpath of a volume into Fold, which older versions reject), git, and enough memory for the stack: the runtime, a headless Chromium it starts on demand, the indexer, Fold and Qdrant. Eight gigabytes is a sensible floor.
 - A hostname the browser can reach if this is more than a local trial, and a reverse proxy or DNS pointing it at the port you choose below.
 - An account with an AI provider to connect once the app is up. Nothing in Player One answers until one is connected, and the credential goes into the vault from the app rather than into a file.
 
@@ -60,7 +60,7 @@ Verify the installation with `./smoke-check.sh`.
 
 Expected result: `./smoke-check.sh` passes, `docker compose ps` shows every service up, and `gateway` reads `healthy` once its warm-up has finished (typically 30–90 seconds on first start).
 
-State lives in Docker named volumes (`player-one-home`, `player-one-state`, `player-one-tools`, `search-indexer-data`, plus `fold-data` and `qdrant-data` when `--profile fold` is enabled). [deploy/README.md](../../../deploy/README.md) documents what lives in each volume, backups, and forward-only migrations, and [Anatomy of a tenant installation](../architecture/tenant-instance.md) says what each part of it is.
+State lives in Docker named volumes (`player-one-home`, `player-one-state`, `player-one-tools`, `search-indexer-data`, plus `fold-data` and `qdrant-data` when `--profile fold` is enabled). Fold mounts only the `workspaces` folder of `player-one-home`, read-only, and runs as the gateway's user, so it reads workspaces and memory notes but never the vault keys, sign-in stores, settings or chat histories. [deploy/README.md](../../../deploy/README.md) documents what lives in each volume, backups, and forward-only migrations, and [Anatomy of a tenant installation](../architecture/tenant-instance.md) says what each part of it is.
 
 ## 4. Sign in
 
