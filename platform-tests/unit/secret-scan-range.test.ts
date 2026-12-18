@@ -1,6 +1,8 @@
 /**
- * `scripts/secret-scan.mjs --range`: the hand audit of a span of history. The
- * scan itself runs only in the pre-commit hook; there is no CI copy.
+ * `scripts/secret-scan.mjs --range`: the hand audit of a span of history, and
+ * the public CI step in `.github/workflows/pr-check-public.yml`, which adds
+ * `--config` (the base commit's allowlist) and `--hide-values` (no fragment of
+ * a found value in a public log).
  *
  * The contract: the lines each commit in the range ADDS are scanned, one commit
  * at a time, so a secret added and removed inside the range is still found (it
@@ -48,8 +50,8 @@ function commit(name: string, file: string, content: string): void {
   commits[name] = git("rev-parse", "HEAD");
 }
 
-function scan(range: string) {
-  const result = spawnSync(process.execPath, [SCRIPT, "--range", range], { cwd: repo, encoding: "utf8" });
+function scan(range: string, ...extra: string[]) {
+  const result = spawnSync(process.execPath, [SCRIPT, "--range", range, ...extra], { cwd: repo, encoding: "utf8" });
   return { status: result.status, out: `${result.stdout}${result.stderr}` };
 }
 
@@ -93,5 +95,42 @@ describe("secret-scan --range", () => {
     expect(scan(`${"0".repeat(40)}..${commits.clean}`).status).toBe(2);
     const missing = spawnSync(process.execPath, [SCRIPT, "--range"], { cwd: repo, encoding: "utf8" });
     expect(missing.status).toBe(2);
+  });
+
+  it("with --hide-values names commit, file, line, rule and fingerprint, and no part of the value", () => {
+    const { status, out } = scan(`${commits.base}..${commits.clean}`, "--hide-values");
+    expect(status).toBe(1);
+    expect(out).toContain(`${commits.adds.slice(0, 12)} config.txt:1  [GitHub token]`);
+    expect(out).toMatch(/rule=github-token {3}fingerprint=[0-9a-f]{12}/);
+    // Neither the masked head ("ghp_…") nor the masked tail of the token.
+    expect(out).not.toContain("ghp_");
+    expect(out).not.toContain(`${TOKEN.slice(-2)}   fingerprint`);
+    expect(out).not.toContain("…");
+    // Control: without the flag the masked fragment is printed.
+    expect(scan(`${commits.base}..${commits.clean}`).out).toContain("ghp_…");
+  });
+
+  it("with --config reads that allowlist, not the checkout's own .secret-scan.json", () => {
+    const fp = /fingerprint=([0-9a-f]{12})/.exec(scan(`${commits.base}..${commits.clean}`).out)?.[1];
+    expect(fp).toMatch(/^[0-9a-f]{12}$/);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "secret-scan-config-"));
+    try {
+      const allowing = path.join(dir, "allowing.json");
+      const empty = path.join(dir, "empty.json");
+      fs.writeFileSync(allowing, JSON.stringify({ allowFingerprints: [fp] }));
+      fs.writeFileSync(empty, "{}");
+      // The checkout's own allowlist clears the finding (as a PR could make it do) ...
+      fs.writeFileSync(path.join(repo, ".secret-scan.json"), JSON.stringify({ allowFingerprints: [fp] }));
+      expect(scan(`${commits.base}..${commits.clean}`).status).toBe(0);
+      // ... but a named config without it still fails, and a named one with it passes.
+      expect(scan(`${commits.base}..${commits.clean}`, "--config", empty).status).toBe(1);
+      expect(scan(`${commits.base}..${commits.clean}`, `--config=${allowing}`).status).toBe(0);
+      // A named config that is missing, or no path at all, is an error, never the defaults.
+      expect(scan(`${commits.base}..${commits.clean}`, "--config", path.join(dir, "missing.json")).status).toBe(2);
+      expect(scan(`${commits.base}..${commits.clean}`, "--config").status).toBe(2);
+    } finally {
+      fs.rmSync(path.join(repo, ".secret-scan.json"), { force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
