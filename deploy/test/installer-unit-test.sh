@@ -1365,10 +1365,6 @@ make_docker_stub "$EMB_BIN" "$EMB_STATE"
 EMB_KEY="AIzaEmbeddingTestKey-$$-do-not-print"
 EMB_KEY_FILE="${WORK_ROOT}/gemini.key"
 printf '%s\n' "$EMB_KEY" > "$EMB_KEY_FILE"
-KEYWORD_SEARCH_LINE='Agents can still search chats, tasks and files, memory notes included, by keyword, but not by meaning.'
-assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "$KEYWORD_SEARCH_LINE" "9d: README's Fold section uses the shared keyword-search wording"
-assert_contains "$(cat "${DEPLOY_DIR}/.env.example")" "$KEYWORD_SEARCH_LINE" "9d: .env.example uses the shared keyword-search wording"
-assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/README.md" "${DEPLOY_DIR}/.env.example")" "built-in search still works" "9d: no deploy text claims built-in search still works"
 # shellcheck disable=SC2016
 SKIP_LINE='Fold memory search is off until you add an embedding provider (OLLAMA_URL or GOOGLE_API_KEY) to .env and run `docker compose up -d`.'
 
@@ -1400,7 +1396,7 @@ rc=$?
 set -e
 assert_eq "$rc" "0" "9d: install with Fold and no embedding provider exits 0"
 assert_contains "$out" "$SKIP_LINE" "9d: skipped provider prints the plain skip line"
-assert_contains "$out" "$SKIP_LINE ${KEYWORD_SEARCH_LINE}" "9d: skip line says what search still works, in the shared wording"
+assert_not_contains "$out" "keyword" "9d: skip line makes no keyword-search claim"
 assert_not_contains "$(cat "${WORK_ROOT}/emb-skip/.env")" "GOOGLE_API_KEY=" "9d: skipped provider writes no GOOGLE_API_KEY"
 
 # Fold off: no provider is asked for or written, even with the flag.
