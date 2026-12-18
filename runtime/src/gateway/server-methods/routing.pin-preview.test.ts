@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { clearMigratedModelRefs, writeMigratedModelRefs } from "../../agents/routing/migration-redirects.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { curatedSuccessor } from "../../catalog/curated-models.js";
@@ -86,6 +87,7 @@ describe("routing.test's pin block", () => {
     setRoutingDbPathForTests(path.join(root, "routing.db"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     setPlayerOneDbPathForTests(path.join(root, "1p.db"));
+    clearMigratedModelRefs();
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue([]);
@@ -134,6 +136,25 @@ describe("routing.test's pin block", () => {
     chat({ providerOverride: "anthropic", modelOverride: NEW_OPUS });
     const answer = await ask({ chatSessionKey: CHAT_KEY });
     expect(answer.pin).toEqual({ model: `anthropic/${NEW_OPUS}`, chosenBy: { by: "you" } });
+  });
+
+  it("names a migrated pin's new ref with migratedFrom, and no supersededFrom when the new ref is current", async () => {
+    writeMigratedModelRefs({ [`cliproxy/${NEW_OPUS}`]: `anthropic/${NEW_OPUS}` });
+    const stored = chat({ providerOverride: "cliproxy", modelOverride: NEW_OPUS });
+    const answer = await ask({ chatSessionKey: CHAT_KEY });
+    expect(answer.pin).toEqual({
+      model: `anthropic/${NEW_OPUS}`,
+      migratedFrom: `cliproxy/${NEW_OPUS}`,
+      chosenBy: { by: "you" },
+    });
+    expect(stored).toMatchObject({ providerOverride: "cliproxy", modelOverride: NEW_OPUS });
+    expect(storeWrites).not.toHaveBeenCalled();
+  });
+
+  it("reports a pin on a model the catalogue has never heard of as stored, moving nothing", async () => {
+    chat({ providerOverride: "anthropic", modelOverride: "claude-not-a-model-9" });
+    const answer = await ask({ chatSessionKey: CHAT_KEY });
+    expect(answer.pin).toEqual({ model: "anthropic/claude-not-a-model-9", chosenBy: { by: "you" } });
   });
 
   it("has no pin block for a chat that follows routing, and the route keeps its own answer either way", async () => {

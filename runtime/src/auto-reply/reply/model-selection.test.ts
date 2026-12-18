@@ -742,6 +742,28 @@ describe("createModelSelectionState logs its decision", () => {
     expect(line).toContain("pinFrom=anthropic/claude-opus-5");
   });
 
+  it("has no pinFrom when something above the pin decided, even though the pin moved", async () => {
+    const sessionKey = "agent:main:telegram:direct:43";
+    const sessionEntry = makeEntry({ providerOverride: "anthropic", modelOverride: "claude-opus-5" });
+    await createModelSelectionState({
+      cfg: {} as PlayerOneConfig,
+      agentId: "main",
+      agentCfg: undefined,
+      sessionEntry,
+      sessionStore: { [sessionKey]: sessionEntry },
+      sessionKey,
+      defaultProvider: "openai",
+      defaultModel: "gpt-4o-mini",
+      provider: "openai",
+      model: "gpt-4o-mini",
+      hasModelDirective: false,
+      hasResolvedSentryModelOverride: true,
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("by=heartbeat");
+    expect(lines[0]).not.toContain("pinFrom=");
+  });
+
   it("has no pinFrom for a pin that did not move", async () => {
     const line = await decide(makeEntry({ providerOverride: "openai", modelOverride: "gpt-4o" }));
     expect(line).not.toContain("pinFrom=");

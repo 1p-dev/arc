@@ -86,7 +86,12 @@ export type ModelRouteDecision = {
   pinBy?: ModelPinnedBy;
   /** The route the router resolved for the run, whether or not it decided. */
   route?: ResolvedRoute;
-  /** The pin as stored, `provider/model`, when this run moved it off a superseded model onto `model`. */
+  /**
+   * The pin as stored, `provider/model`, when this run moved it off a superseded model and the pin decided
+   * (`by` is `pin`). Opening a chat (`chat.activity`, `chat.history`) moves and stores the pin before any turn,
+   * so a turn after that has none to name: the move's own `moved chat … from superseded <old> to <new>` line,
+   * logged by whichever path moved it, is the trace either way.
+   */
   pinFrom?: string;
   /** A named account the run is held to (a chat's chosen account), as stored. */
   account?: string;
@@ -98,7 +103,8 @@ export type ModelRouteDecision = {
  * route passed over, with each reason counted. `model=` is what the run starts
  * on. `routed=` is the router's own pick, logged only when something above the
  * router decided (a pin, a caller): it is NOT the model that served. `pinFrom=`
- * is the stored pin when this run moved it off a superseded model.
+ * is the stored pin when this run's pin decided and the run moved it off a
+ * superseded model.
  */
 export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
   const route = input.route;

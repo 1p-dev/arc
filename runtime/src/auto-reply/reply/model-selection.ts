@@ -589,7 +589,7 @@ export async function createModelSelectionState(params: {
           : "route",
     ...(pinRan ? { pinBy: readModelInitiatedBy(sessionEntry?.modelInitiatedBy) ?? "you" } : {}),
     // The first read above is the one that moves a superseded pin; the second sees it already moved.
-    ...(initialStoredOverride?.supersededFrom ? { pinFrom: initialStoredOverride.supersededFrom } : {}),
+    ...(pinRan && initialStoredOverride?.supersededFrom ? { pinFrom: initialStoredOverride.supersededFrom } : {}),
     ...(params.route ? { route: params.route } : {}),
     ...(sessionEntry?.authProfileOverride ? { account: sessionEntry.authProfileOverride } : {}),
   });

@@ -2592,7 +2592,7 @@ async function agentCommandInternalAdmitted(
             ? "voice-route"
             : "route",
       ...(pinRan ? { pinBy: readModelInitiatedBy(sessionEntry?.modelInitiatedBy) ?? "you" } : {}),
-      ...(pinReconcile.supersededFrom ? { pinFrom: pinReconcile.supersededFrom } : {}),
+      ...(pinRan && pinReconcile.supersededFrom ? { pinFrom: pinReconcile.supersededFrom } : {}),
       route,
       ...(sessionEntryForRun?.authProfileOverride ? { account: sessionEntryForRun.authProfileOverride } : {}),
     });
