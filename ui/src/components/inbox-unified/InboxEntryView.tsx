@@ -155,8 +155,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       messages,
       loading: entry.loading,
       working,
-      onReplied: (result: { runId: string }) => {
-        noteReplyRun(result.runId);
+      onReplied: (result: { runId: string; sessionKey?: string }) => {
+        noteReplyRun(result.runId, result.sessionKey);
         onChanged();
       },
       // Only the live composer's words count: the read-only one a settle puts in its place has none of his.

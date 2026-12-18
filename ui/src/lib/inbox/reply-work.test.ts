@@ -5,9 +5,11 @@ import {
   REPLY_SIGN_CEILING_MS,
   REPLY_WAIT_GRACE_MS,
   agentRunSignal,
+  anotherRunAhead,
   chatActiveRunId,
   chatEndedRunId,
   dropRunsEndedBefore,
+  markReplyRunAhead,
   markReplyRunEnded,
   markReplyRunStarted,
   nextReplyWorkChangeAt,
@@ -60,15 +62,27 @@ describe("reply-work: reading the reply run's frames", () => {
 describe("reply-work: what the entry shows", () => {
   const t0 = 1797500702079;
 
-  it("shows the plain sign at once, says it waits when the run has not started after the grace, and runs once it starts", () => {
+  it("shows the plain sign at once, says it waits only with another run ahead after the grace, and runs once it starts", () => {
     let runs = noteReplyRunWork(NO_REPLY_RUNS, RUN, t0);
     expect(replyWorkOf(runs, t0)).toBe("starting");
+    // Not known to be queued: no timer to wait on, and the plain sign however long the start takes.
+    expect(nextReplyWorkChangeAt(runs, t0)).toBe(t0 + REPLY_SIGN_CEILING_MS);
+    expect(replyWorkOf(runs, t0 + 70_000)).toBe("starting");
+    // Frank's 10:45 reply waited 70 s behind Mai's busy turn (17 Dec): another run was ahead of it.
+    runs = markReplyRunAhead(runs, RUN, true);
     expect(replyWorkOf(runs, t0 + REPLY_WAIT_GRACE_MS - 1)).toBe("starting");
     expect(nextReplyWorkChangeAt(runs, t0)).toBe(t0 + REPLY_WAIT_GRACE_MS);
-    // Frank's 10:45 reply waited 70 s behind Mai's busy turn (17 Dec).
     expect(replyWorkOf(runs, t0 + 70_000)).toBe("waiting");
     runs = markReplyRunStarted(runs, RUN);
     expect(replyWorkOf(runs, t0 + 70_100)).toBe("running");
+  });
+
+  it("never says it waits for an idle agent whose run is slow to start (Roll 159: the start came at 2.4 s)", () => {
+    const runs = markReplyRunAhead(noteReplyRunWork(NO_REPLY_RUNS, RUN, t0), RUN, false);
+    expect(replyWorkOf(runs, t0 + 2_400)).toBe("starting");
+    expect(replyWorkOf(markReplyRunStarted(runs, RUN), t0 + 2_400)).toBe("running");
+    // A started run's word is the server's frame, not a late read's.
+    expect(markReplyRunAhead(markReplyRunStarted(runs, RUN), RUN, true).get(RUN)?.ahead).toBe(false);
   });
 
   it("holds the sign after the run's end until a read that began after it, then shows nothing", () => {
@@ -99,7 +113,8 @@ describe("reply-work: what the entry shows", () => {
   it("runs while any of two replies runs, and keeps a tracked run's state when it is noted again", () => {
     let runs = noteReplyRunWork(NO_REPLY_RUNS, "run-a", t0);
     runs = markReplyRunStarted(runs, "run-a");
-    runs = noteReplyRunWork(runs, "run-b", t0 + 5_000);
+    // The second reply queues behind the first, on the same session.
+    runs = markReplyRunAhead(noteReplyRunWork(runs, "run-b", t0 + 5_000), "run-b", true);
     expect(replyWorkOf(runs, t0 + 10_000)).toBe("running");
     expect(noteReplyRunWork(runs, "run-a", t0 + 9_000)).toBe(runs);
     runs = dropRunsEndedBefore(markReplyRunEnded(runs, "run-a", t0 + 20_000), t0 + 21_000);
@@ -111,5 +126,39 @@ describe("reply-work: what the entry shows", () => {
     expect(markReplyRunStarted(runs, "other")).toBe(runs);
     expect(markReplyRunEnded(runs, "other", t0)).toBe(runs);
     expect(noteReplyRunWork(runs, "", t0)).toBe(runs);
+  });
+});
+
+describe("reply-work: whether another run is ahead, from sessions.active", () => {
+  // As `sessions.active` answers (runtime/src/gateway/server-methods/sessions.ts, listActiveSessionRuns).
+  const active = (runs: Array<{ sessionKey: string; runId: string }>) => ({
+    ts: 1797500702100,
+    runs: runs.map((r, i) => ({
+      sessionKey: r.sessionKey,
+      sessionId: `sess-${i}`,
+      runId: r.runId,
+      agentId: "main",
+      projectId: "default",
+      startedAt: 1797500690000 + i,
+      origin: "chat",
+    })),
+    queue: { budget: 4, reservedInteractive: 1, executing: runs.length, backgroundHeld: 0, holds: [], waiting: [] },
+    resources: null,
+  });
+
+  it("is ahead when another run is going on the reply's own session", () => {
+    expect(anotherRunAhead(active([{ sessionKey: SESSION, runId: "run-busy" }]), SESSION, RUN)).toBe(true);
+  });
+
+  it("is not ahead with nothing running, with only the reply's own run, or with runs of other chats", () => {
+    expect(anotherRunAhead(active([]), SESSION, RUN)).toBe(false);
+    expect(anotherRunAhead(active([{ sessionKey: SESSION, runId: RUN }]), SESSION, RUN)).toBe(false);
+    expect(anotherRunAhead(active([{ sessionKey: "agent:lumi:aa:0b9d", runId: "run-other" }]), SESSION, RUN)).toBe(false);
+  });
+
+  it("matches the session however its case is written, and cannot tell from an answer with no run list", () => {
+    expect(anotherRunAhead(active([{ sessionKey: SESSION.toUpperCase(), runId: "run-busy" }]), SESSION, RUN)).toBe(true);
+    expect(anotherRunAhead({}, SESSION, RUN)).toBeNull();
+    expect(anotherRunAhead(null, SESSION, RUN)).toBeNull();
   });
 });

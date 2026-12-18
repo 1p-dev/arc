@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   hiddenCardActions: null as null | Record<string, readonly string[]>,
   runAction: vi.fn(async () => undefined),
   respond: { ok: true, payload: { ok: true } } as Record<string, unknown>,
+  active: { ts: 0, runs: [] as unknown[], queue: {}, resources: null } as Record<string, unknown>,
 }));
 
 const gateway = vi.hoisted(() => ({
@@ -28,6 +29,7 @@ const gateway = vi.hoisted(() => ({
     if (method === "operator.inboxThread" || method === "operator.inboxThreadAll") return { ok: true, payload: state.thread };
     if (method === "operator.respondToRequest") return state.respond;
     if (method === "operator.explainRequest") return { ok: true, payload: { ok: true, explained: true } };
+    if (method === "sessions.active") return { ok: true, payload: state.active };
     return { ok: true, payload: {} };
   }),
   on: vi.fn(() => () => {}),
@@ -119,6 +121,7 @@ beforeEach(() => {
   state.threadProps = null;
   state.runAction.mockClear();
   state.respond = { ok: true, payload: { ok: true } };
+  state.active = { ts: 0, runs: [], queue: {}, resources: null };
   vi.mocked(toast).mockClear();
   vi.mocked(toast.error).mockClear();
 });
@@ -235,6 +238,28 @@ describe("the Inbox entry view", () => {
     mount("others");
     await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
     expect(state.inboxEntry?.working ?? null).toBeNull();
+  });
+
+  it("says a reply waits its turn only when the agent's session is busy with another run, from the accept's session", async () => {
+    const replySession = "agent:planner:main";
+    // As sessions.active answers (listActiveSessionRuns): Lumi is mid-answer on the reply's own session.
+    state.active = {
+      ts: Date.now(),
+      runs: [{ sessionKey: replySession, sessionId: "s-1", runId: "run-busy", agentId: "planner", projectId: "default", startedAt: Date.now() - 20_000, origin: "chat" }],
+      queue: { budget: 4, reservedInteractive: 1, executing: 1, backgroundHeld: 0, holds: [], waiting: [] },
+      resources: null,
+    };
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.requestId).toBe("req-1"));
+    const entry = state.inboxEntry as unknown as { onReplied: (result: Record<string, unknown>) => void };
+    // As operator.replyToRequest answers (server-methods/operator.ts).
+    act(() =>
+      entry.onReplied({ requestId: "req-1", runId: "run-8", userMessageId: "m-8", sessionKey: replySession, replyTurnAt: new Date().toISOString(), request: { id: "req-1" } }),
+    );
+    expect(state.inboxEntry?.working).toBe("starting");
+    await waitFor(() => expect(sent("sessions.active")).toHaveLength(1));
+    await waitFor(() => expect(state.inboxEntry?.working).toBe("waiting"), { timeout: 3000 });
   });
 
   it("answers by button with the entry's revision, then the list reads again", async () => {

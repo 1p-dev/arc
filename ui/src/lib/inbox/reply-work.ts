@@ -9,12 +9,16 @@
  * it. A run whose end never comes (a restart that cut it) stops showing at the server's own "no reply yet" point.
  */
 
-/** What the entry shows: the plain working sign ("starting", "running"), or the queued wait ("waiting"). */
+/**
+ * What the entry shows: the plain working sign ("starting", "running"), or the queued wait ("waiting"). It waits only
+ * when another run is known to be ahead on the reply's session (`sessions.active` after the accept): an idle agent's
+ * run can take more than the grace to start, and must not read as queued meanwhile.
+ */
 export type ReplyWork = "starting" | "waiting" | "running";
 
 /**
- * How long an accepted reply may go without its run starting before the entry says it is waiting. An idle agent
- * starts within a moment, so its reply never flashes the waiting words.
+ * How long an accepted reply with another run ahead of it may go without its own run starting before the entry says
+ * it is waiting, so a run ahead that ends at once never flashes the waiting words.
  */
 export const REPLY_WAIT_GRACE_MS = 1200;
 /** The server's own "no reply yet" point (runtime `INBOX_NO_REPLY_YET_MS`): past it the sign goes by itself. */
@@ -26,6 +30,8 @@ type ReplyRun = {
   /** When the reply was sent (accept time, or the server's `replyTurnAt`). */
   since: number;
   started: boolean;
+  /** Whether another run was ahead of it on its session when it was accepted: unknown until read, and unknown stays plain. */
+  ahead?: boolean;
   /** When its end frame came. The sign stays until the read after it, or the hold runs out. */
   endedAt?: number;
 };
@@ -48,6 +54,30 @@ export function markReplyRunStarted(runs: ReplyRuns, runId: string): ReplyRuns {
   const next = new Map(runs);
   next.set(runId, { ...run, started: true });
   return next;
+}
+
+/** What the accept's `sessions.active` read said: another run is ahead of this one on its session, or not. */
+export function markReplyRunAhead(runs: ReplyRuns, runId: string, ahead: boolean): ReplyRuns {
+  const run = runs.get(runId);
+  if (!run || run.started || run.ahead === ahead) return runs;
+  const next = new Map(runs);
+  next.set(runId, { ...run, ahead });
+  return next;
+}
+
+/**
+ * From a `sessions.active` answer (`{ runs: [{ sessionKey, runId, ... }] }`), whether a run other than this reply's is
+ * running on its session, or null when the answer has no run list to read.
+ */
+export function anotherRunAhead(payload: unknown, sessionKey: string, runId: string): boolean | null {
+  const runs = record(payload)?.runs;
+  if (!Array.isArray(runs)) return null;
+  const session = sessionKey.trim().toLowerCase();
+  return runs.some((entry) => {
+    const run = record(entry);
+    if (!run || typeof run.sessionKey !== "string" || typeof run.runId !== "string") return false;
+    return run.sessionKey.trim().toLowerCase() === session && run.runId !== runId;
+  });
 }
 
 export function markReplyRunEnded(runs: ReplyRuns, runId: string, now: number): ReplyRuns {
@@ -81,8 +111,8 @@ export function replyWorkOf(runs: ReplyRuns, now: number): ReplyWork | null {
   for (const run of runs.values()) {
     if (!isLive(run, now)) continue;
     if (run.started) return "running";
-    if (now - run.since < REPLY_WAIT_GRACE_MS) starting = true;
-    else waiting = true;
+    if (run.ahead === true && now - run.since >= REPLY_WAIT_GRACE_MS) waiting = true;
+    else starting = true;
   }
   if (starting) return "starting";
   return waiting ? "waiting" : null;
@@ -98,7 +128,7 @@ export function nextReplyWorkChangeAt(runs: ReplyRuns, now: number): number | nu
     if (!isLive(run, now)) continue;
     consider(run.since + REPLY_SIGN_CEILING_MS);
     if (run.endedAt !== undefined) consider(run.endedAt + REPLY_END_HOLD_MS);
-    else if (!run.started) consider(run.since + REPLY_WAIT_GRACE_MS);
+    else if (!run.started && run.ahead === true) consider(run.since + REPLY_WAIT_GRACE_MS);
   }
   return next;
 }

@@ -11,6 +11,24 @@ import { useInboxEntryFrom, type InboxEntrySources } from "./useInboxEntry";
 /** The reply target's session, as the gateway stamps it on the reply run's frames. */
 const SESSION = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
 
+/** As `sessions.active` answers (runtime/src/gateway/server-methods/sessions.ts, listActiveSessionRuns): the runs going now. */
+function activeRuns(runs: Array<{ sessionKey: string; runId: string }>) {
+  return {
+    ts: Date.now(),
+    runs: runs.map((r, i) => ({
+      sessionKey: r.sessionKey,
+      sessionId: `sess-${i}`,
+      runId: r.runId,
+      agentId: "main",
+      projectId: "default",
+      startedAt: Date.now() - 30_000,
+      origin: "chat",
+    })),
+    queue: { budget: 4, reservedInteractive: 1, executing: runs.length, backgroundHeld: 0, holds: [], waiting: [] },
+    resources: null,
+  };
+}
+
 function rig(request: Record<string, unknown> = { id: "req-1", status: "pending", unread: true }) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const arc = new Set<(change: unknown) => void>();
@@ -18,7 +36,12 @@ function rig(request: Record<string, unknown> = { id: "req-1", status: "pending"
   const agent = new Set<(event: unknown) => void>();
   let revision = 1;
   // What the server holds now: a test changes it between reads, as the server's own writes would.
-  const server = { request: { ...request } as Record<string, unknown>, messages: [] as unknown[] };
+  const server = {
+    request: { ...request } as Record<string, unknown>,
+    messages: [] as unknown[],
+    active: activeRuns([]) as unknown,
+    activeFails: false,
+  };
   const api = createInboxApi(async (method, params) => {
     calls.push({ method, params });
     if (method === "operator.inboxThread" || method === "operator.inboxThreadAll") {
@@ -36,6 +59,10 @@ function rig(request: Record<string, unknown> = { id: "req-1", status: "pending"
           request: { ...req, id: params.id },
         },
       };
+    }
+    if (method === "sessions.active") {
+      if (server.activeFails) return { ok: false, error: { code: "UNAVAILABLE", message: "gateway busy" } };
+      return { ok: true, payload: server.active };
     }
     return { ok: true, payload: {} };
   });
@@ -82,9 +109,11 @@ describe("useInboxEntry: the working sign for a reply", () => {
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.replyWork).toBeNull();
 
-      // Accepted: the server has recorded the reply turn and queued it behind Mai's running turn.
+      // Accepted: the server has recorded the reply turn and queued it behind Mai's running turn, which
+      // `sessions.active` shows on the reply's session.
+      r.server.active = activeRuns([{ sessionKey: SESSION, runId: "run-busy" }]);
       Object.assign(r.server.request, answering("run-1"));
-      act(() => result.current.noteReplyRun("run-1"));
+      act(() => result.current.noteReplyRun("run-1", SESSION));
       expect(result.current.replyWork).toBe("starting");
       await act(async () => {
         await vi.advanceTimersByTimeAsync(REPLY_WAIT_GRACE_MS + 20);
@@ -108,6 +137,47 @@ describe("useInboxEntry: the working sign for a reply", () => {
       });
       await waitFor(() => expect(result.current.thread?.messages).toHaveLength(1));
       expect(result.current.replyWork).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the plain sign for an idle agent whose run is slow to start (Roll 159: the start came at 2.4 s)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      // Nothing runs on the reply's session; another chat's run is no reason to wait.
+      r.server.active = activeRuns([{ sessionKey: "agent:lumi:aa:0b9d4c1e", runId: "run-elsewhere" }]);
+      Object.assign(r.server.request, answering("run-idle"));
+      act(() => result.current.noteReplyRun("run-idle", SESSION));
+      await waitFor(() => expect(r.calls.some((c) => c.method === "sessions.active")).toBe(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_400);
+      });
+      expect(result.current.replyWork).toBe("starting");
+      act(() => r.emitAgent(lifecycle("run-idle", "start")));
+      expect(result.current.replyWork).toBe("running");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the plain sign, never the waiting words, when the runs can't be read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      r.server.activeFails = true;
+      Object.assign(r.server.request, answering("run-unread"));
+      act(() => result.current.noteReplyRun("run-unread", SESSION));
+      await waitFor(() => expect(r.calls.some((c) => c.method === "sessions.active")).toBe(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_WAIT_GRACE_MS * 5);
+      });
+      expect(result.current.replyWork).toBe("starting");
     } finally {
       vi.useRealTimers();
     }
