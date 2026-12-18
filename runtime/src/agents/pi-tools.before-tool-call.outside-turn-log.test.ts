@@ -65,6 +65,18 @@ describe("an outside-turn refusal at tool dispatch", () => {
     ]);
   });
 
+  it("names a dispatch with no run, turn or context, and never prints a blank id", async () => {
+    await runBeforeToolCallHook({
+      toolName: "exec",
+      params: {},
+      ctx: { enforceOutsideTurnGate: true, sessionKey: " ", agentId: "" },
+    });
+
+    expect(refusedLines()).toEqual([
+      "evt=outside-turn-refused tool=exec runId=none sessionKey=none agentId=none source=none heldTurn=false",
+    ]);
+  });
+
   it("writes nothing for an inside turn or an allowlisted tool", async () => {
     holdRunTurnOrigin("run-inside", { origin: "operator", passedOn: false }, SESSION_KEY);
     holdRunTurnOrigin("run-outside", { origin: "remote", passedOn: false }, SESSION_KEY);

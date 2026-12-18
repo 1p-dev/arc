@@ -260,7 +260,14 @@ export function isOutsideTurnForGate(
 export function describeOutsideTurnRefusal(
   ctx: Pick<OutsideTurnGateContext, "turnOrigin" | "runId" | "useContext">,
 ): string {
-  const source = ctx.turnOrigin !== undefined ? "turn" : ctx.runId !== undefined ? "run" : "context";
+  const source =
+    ctx.turnOrigin !== undefined
+      ? "turn"
+      : ctx.runId !== undefined
+        ? "run"
+        : ctx.useContext !== undefined
+          ? "context"
+          : "none";
   // A run this process holds no turn for reads as outside at the gate (`readRunTurnOrigin`); say so rather than
   // printing the empty origin that stands in for it.
   const turn =

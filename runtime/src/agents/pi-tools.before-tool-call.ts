@@ -147,8 +147,8 @@ export async function runBeforeToolCallHook(args: {
     if (!verdict.allowed) {
       // One line per refusal, so a turn wrongly read as outside shows in the log and not only in its transcript.
       log.info(
-        `evt=outside-turn-refused tool=${toolName} runId=${args.ctx?.runId ?? "none"} ` +
-          `sessionKey=${args.ctx?.sessionKey ?? "none"} agentId=${args.ctx?.agentId ?? "none"} ` +
+        `evt=outside-turn-refused tool=${toolName} runId=${args.ctx?.runId?.trim() || "none"} ` +
+          `sessionKey=${args.ctx?.sessionKey?.trim() || "none"} agentId=${args.ctx?.agentId?.trim() || "none"} ` +
           describeOutsideTurnRefusal({
             turnOrigin: args.ctx?.turnOrigin,
             runId: args.ctx?.runId,
