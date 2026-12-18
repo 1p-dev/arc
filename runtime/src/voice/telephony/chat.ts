@@ -24,6 +24,7 @@
  * unfiled. Either way the call is answered on Default and a log line says why.
  */
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
+import { mutateSessionStoreEntry } from "../../config/sessions/store.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -32,12 +33,30 @@ import { getProject } from "../../projects/store.js";
 
 const log = createSubsystemLogger("phone-lines");
 
+async function defaultStampTelephonyOrigin(sessionKey: string): Promise<void> {
+  const loaded = loadSessionEntry(sessionKey);
+  if (!loaded.storePath) {
+    return;
+  }
+  await mutateSessionStoreEntry({
+    storePath: loaded.storePath,
+    sessionKey: loaded.canonicalKey,
+    mutate: (existing) => {
+      if (!existing || existing.messageOrigin !== undefined) {
+        return undefined;
+      }
+      return { ...existing, messageOrigin: "phone" };
+    },
+  });
+}
+
 export type EnsureTelephonyChatDeps = {
   loadSessionEntry: typeof loadSessionEntry;
   recordExternalUserActivity: typeof recordExternalUserActivity;
   ensureSessionInputTarget: typeof ensureSessionInputTarget;
   fileStarterSession: typeof fileStarterSession;
   getProject: (projectId: string) => unknown;
+  stampTelephonyOrigin: (sessionKey: string) => Promise<void>;
 };
 
 const DEFAULT_DEPS: EnsureTelephonyChatDeps = {
@@ -46,6 +65,7 @@ const DEFAULT_DEPS: EnsureTelephonyChatDeps = {
   ensureSessionInputTarget,
   fileStarterSession,
   getProject,
+  stampTelephonyOrigin: defaultStampTelephonyOrigin,
 };
 
 /** Make sure the call's chat exists. Returns whether this call created it. */
@@ -61,6 +81,8 @@ export async function ensureTelephonyChat(
   await resolved.recordExternalUserActivity({ sessionKey: params.sessionKey, agentId: params.agentId });
   fileCallChat(params.sessionKey, params.projectId?.trim(), resolved);
   const target = await resolved.ensureSessionInputTarget({ sessionKey: params.sessionKey });
+  // Record the telephony origin on the brand-new row so ended or post-restart phone calls never lose `"phone"`.
+  await resolved.stampTelephonyOrigin(target.sessionKey);
   return { created: true, sessionId: target.sessionId };
 }
 

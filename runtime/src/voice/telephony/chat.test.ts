@@ -19,7 +19,7 @@ describe("ensureTelephonyChat", () => {
     expect(ensureSessionInputTarget).not.toHaveBeenCalled();
   });
 
-  it("bears a new chat: the catalogue row first, then the entry and transcript bound to it", async () => {
+  it("bears a new chat: the catalogue row first, then the entry and transcript bound to it, then stamps phone origin", async () => {
     const order: string[] = [];
     const result = await ensureTelephonyChat(
       { sessionKey: "agent:main:voice:call-9", agentId: "main" },
@@ -33,9 +33,31 @@ describe("ensureTelephonyChat", () => {
           order.push(`target:${input.sessionKey}`);
           return { sessionKey: input.sessionKey, sessionId: "new-9" };
         }) as never,
+        stampTelephonyOrigin: async (sessionKey: string) => {
+          order.push(`origin:${sessionKey}`);
+        },
       },
     );
     expect(result).toEqual({ created: true, sessionId: "new-9" });
-    expect(order).toEqual(["row:agent:main:voice:call-9:main", "target:agent:main:voice:call-9"]);
+    expect(order).toEqual([
+      "row:agent:main:voice:call-9:main",
+      "target:agent:main:voice:call-9",
+      "origin:agent:main:voice:call-9",
+    ]);
+  });
+
+  it("never stamps telephony origin onto an existing chat", async () => {
+    const stampTelephonyOrigin = vi.fn();
+    const result = await ensureTelephonyChat(
+      { sessionKey: "agent:main:main", agentId: "main" },
+      {
+        loadSessionEntry: (() => ({ entry: { sessionId: "existing-1" } })) as never,
+        recordExternalUserActivity: vi.fn() as never,
+        ensureSessionInputTarget: vi.fn() as never,
+        stampTelephonyOrigin,
+      },
+    );
+    expect(result).toEqual({ created: false, sessionId: "existing-1" });
+    expect(stampTelephonyOrigin).not.toHaveBeenCalled();
   });
 });

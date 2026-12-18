@@ -43,6 +43,8 @@ import { curatedCatalogueRevision, curatedDefaultFor, curatedKindModels } from "
  */
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
+import { isVoiceSessionKey } from "../../sessions/session-key-utils.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { resolveOperatorIdForClient } from "../../sidebar/operator-participation.js";
 import { endVoiceBotCall, getVoiceBotCall, startVoiceBotCall } from "../../voice/bot-http.js";
@@ -363,6 +365,37 @@ async function stampCallOwner(sessionKey: string, scopes: readonly string[] | nu
   }
 }
 
+async function readIsNewVoiceSessionRow(sessionKey: string): Promise<boolean> {
+  if (!isVoiceSessionKey(sessionKey)) {
+    return false;
+  }
+  try {
+    const { hasExistingVoiceSessionRow } = await import("../voice-call-owner-authority.js");
+    return !hasExistingVoiceSessionRow(sessionKey);
+  } catch {
+    return false;
+  }
+}
+
+async function stampNewBrowserVoiceOrigin(params: {
+  sessionKey: string;
+  origin: MessageOrigin;
+  isNewRow: boolean;
+  transport?: string;
+}): Promise<void> {
+  if (!params.isNewRow) {
+    return;
+  }
+  try {
+    const { stampVoiceSessionOrigin } = await import("../voice-call-owner-authority.js");
+    await stampVoiceSessionOrigin(params);
+  } catch (error) {
+    logVoice.warn(
+      `voice call ${params.sessionKey}: origin stamp failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 function voiceSessionLookup(params: unknown): { sessionKey?: string; callId?: string; instanceId?: string } {
   return {
     sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
@@ -678,6 +711,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
       if (!preexistingCall) {
         const deferPrime = readVoiceParam(params, "deferPrime", "defer_prime") === true;
         if (!deferPrime) {
+          const isNewVoiceRow = await readIsNewVoiceSessionRow(session.sessionKey);
           try {
             await primeVoiceCall(session);
           } catch (error) {
@@ -688,6 +722,12 @@ export const voiceHandlers: GatewayRequestHandlers = {
             });
             throw error;
           }
+          await stampNewBrowserVoiceOrigin({
+            sessionKey: session.sessionKey,
+            origin: session.startedByOrigin ?? "api",
+            isNewRow: isNewVoiceRow,
+            transport: session.transport,
+          });
           await stampCallOwner(session.sessionKey, client?.connect?.scopes);
         }
         if (supportsPreparationAck) {
@@ -733,7 +773,14 @@ export const voiceHandlers: GatewayRequestHandlers = {
           message: "Voice session not found or replaced by a newer call.",
         });
       }
+      const isNewVoiceRow = await readIsNewVoiceSessionRow(session.sessionKey);
       const result = await primeVoiceCall(session);
+      await stampNewBrowserVoiceOrigin({
+        sessionKey: session.sessionKey,
+        origin: session.startedByOrigin ?? "api",
+        isNewRow: isNewVoiceRow,
+        transport: session.transport,
+      });
       await stampCallOwner(session.sessionKey, client?.connect?.scopes);
       respond(true, {
         runId: result.runId,
