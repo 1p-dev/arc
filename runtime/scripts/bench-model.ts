@@ -1,4 +1,4 @@
-import { completeSimple, getModel, type Model } from "@earendil-works/pi-ai";
+import { completeSimple, getModel, type Model } from "@earendil-works/pi-ai/compat";
 
 type Usage = {
   input?: number;

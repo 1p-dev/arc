@@ -13,8 +13,8 @@ if (!urlRaw || !token) {
   process.exit(1);
 }
 
-async function main() {
-  const url = resolveGatewayUrl(urlRaw);
+async function main(gatewayUrlRaw: string) {
+  const url = resolveGatewayUrl(gatewayUrlRaw);
   const { request, waitOpen, close } = createGatewayWsClient({
     url: url.toString(),
     onEvent: (evt) => {
@@ -72,4 +72,4 @@ async function main() {
   close();
 }
 
-await main();
+await main(urlRaw);

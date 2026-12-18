@@ -147,10 +147,10 @@ export async function runTeammateQueue(
       targetKey = named.key;
     } else if (options.callGateway) {
       try {
-        const resolved = (await options.callGateway({
+        const resolved = await options.callGateway<{ key?: string } | undefined>({
           method: "sessions.resolve",
           params: { label: rawLabel },
-        })) as { key?: string } | undefined;
+        });
         if (typeof resolved?.key === "string" && resolved.key.trim()) {
           targetKey = resolved.key.trim();
         } else {
