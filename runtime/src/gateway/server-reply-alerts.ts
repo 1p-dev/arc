@@ -3,6 +3,8 @@ import { PRODUCT_NAME } from "../canon/product-name.js";
 import { pretendOriginOf } from "../channels/operator/pretend-origin.js";
 import { sessionIndexGet } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
+import { isHookIngressSessionKeyForAgent } from "../cron/isolated-agent/run-project.js";
+import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createReplyAlertService,
@@ -111,7 +113,10 @@ export function readReplyChatFacts(sessionKey: string): ReplyChatFacts {
   }
   const pretend = pretendOriginOf({ kind: "agent", agentId, sessionKey });
   const hasParent = Boolean(row?.leadKey?.trim()) || (row?.depth ?? 0) > 0;
-  const workerSession = isWorkerReplySessionKey(sessionKey) || hasParent;
+  // Top-level chats no person types in fail closed too: Engram's memory sleeps
+  // and a webhook's own ingress chat both read as `chat` by their keys.
+  const notAPersonsChat = isEngramAgentId(agentId) || isHookIngressSessionKeyForAgent(sessionKey, agentId);
+  const workerSession = isWorkerReplySessionKey(sessionKey) || hasParent || notAPersonsChat;
   return {
     chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
     agentId,
