@@ -181,7 +181,7 @@ describe("long >8 MiB turn-start stamping and post-restart verification", () => 
     const turnStartId = "ts-operator-long-1";
     const sessionFile = await seedSessionRow("main", sessionKey, {
       sessionId: "sess-long-op",
-      lastTurnStart: { sessionId: "sess-long-op", turnStartId, origin: "operator", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-long-op", turnStartId, origin: "operator" },
     });
 
     const sm = guardSessionManager(SessionManager.open(sessionFile), {
@@ -235,7 +235,7 @@ describe("long >8 MiB turn-start stamping and post-restart verification", () => 
     const turnStartId = "ts-operator-steered-1";
     const sessionFile = await seedSessionRow("main", sessionKey, {
       sessionId: "sess-long-steered",
-      lastTurnStart: { sessionId: "sess-long-steered", turnStartId, origin: "operator", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-long-steered", turnStartId, origin: "operator" },
     });
 
     // Write the opening user + assistant message (flushing the file to disk), followed by >9 MiB of
@@ -315,7 +315,6 @@ describe("long >8 MiB turn-start stamping and post-restart verification", () => 
         sessionId: "sess-failed-write",
         turnStartId: oldTurnStartId,
         origin: "operator",
-        at: Date.now(),
       },
     });
 
@@ -354,7 +353,7 @@ describe("long >8 MiB turn-start stamping and post-restart verification", () => 
     const sessionFile = await seedSessionRow("worker", sessionKey, {
       sessionId: "sess-direct-long",
       messageOrigin: "operator",
-      lastTurnStart: { sessionId: "sess-direct-long", turnStartId, origin: "direct", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-direct-long", turnStartId, origin: "direct" },
     });
 
     const sm = guardSessionManager(SessionManager.open(sessionFile), {
