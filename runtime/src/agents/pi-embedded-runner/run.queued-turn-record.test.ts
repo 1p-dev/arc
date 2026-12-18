@@ -351,4 +351,104 @@ describe("a run queued in its session lane is not the session's latest turn", ()
     attempts.release[0]?.();
     await inside;
   });
+
+  it("an inside run withdrawn after it took the session lane does not make the outside turn's continuation inside", async () => {
+    const lane = serialSessionLane();
+    const attempts = scriptAttempts(2);
+
+    const outside = runOn("run-outside", { inputProvenance: REMOTE_PEER_MESSAGE });
+    await attempts.entered[0];
+    const withdraw = new AbortController();
+    const queuedInside = runOn("run-queued-inside", {
+      inputProvenance: INSIDE_MESSAGE,
+      senderIsOwner: false,
+      withdrawSignal: withdraw.signal,
+    });
+    await lane.enqueuedOnSessionLane(2);
+    // Withdrawn while it waits: it reaches the session lane but goes no further, and touches no transcript.
+    withdraw.abort();
+    attempts.release[0]?.();
+    await outside;
+    await expect(queuedInside).rejects.toMatchObject({ name: "CommandLaneWithdrawnError" });
+
+    // The outside turn is still the session's latest, so its lock grant stays outside.
+    const grant = runOn("run-lock-grant", LOCK_GRANT);
+    await attempts.entered[1];
+    attempts.release[1]?.();
+    await grant;
+    expect(attempts.seen.map((entry) => entry.runId)).toEqual(["run-outside", "run-lock-grant"]);
+    expect(attempts.seen[1]?.origin).not.toBe("operator");
+    expect(attempts.seen[1]?.ownerTools).toEqual([false, false, false, false]);
+    expect(lastTurn.readSessionLastTurn([SESSION_KEY])?.inputProvenance?.origin).not.toBe("operator");
+  });
+
+  it("a run waiting on the global lane when the gateway restarts leaves the row naming the last real turn", async () => {
+    const attempts = scriptAttempts(1);
+    let globalCalls = 0;
+    let reachedGlobalWait!: () => void;
+    const waitingOnGlobal = new Promise<void>((resolve) => {
+      reachedGlobalWait = resolve;
+    });
+    mockedEnqueueCommandInLane.mockImplementation((lane: string, task: () => unknown) => {
+      if (lane === "session-lane") {
+        return task();
+      }
+      globalCalls += 1;
+      if (globalCalls === 1) {
+        return task();
+      }
+      // The second run has the session lane but waits for the global lane (a busy installation); it never gets it.
+      reachedGlobalWait();
+      return new Promise(() => undefined);
+    });
+
+    const inside = runOn("run-inside", { inputProvenance: INSIDE_MESSAGE, senderIsOwner: false });
+    await attempts.entered[0];
+    const realTurnStart = attempts.seen[0]?.turnStartId;
+    writeTranscriptOfRunningTurn(realTurnStart!);
+    attempts.release[0]?.();
+    await inside;
+
+    void runOn("run-waiting-global", { inputProvenance: UNSTAMPED_MESSAGE });
+    await waitingOnGlobal;
+    expect(lastTurn.readSessionLastTurn([SESSION_KEY])?.inputProvenance?.origin).toBe("operator");
+    simulateGatewayRestart();
+
+    const storePath = paths.resolveStorePath(undefined, { agentId: AGENT_ID });
+    const row = store.loadSessionStore(storePath, "test:read-row", { skipCache: true })[SESSION_KEY];
+    expect(row?.lastTurnStart?.turnStartId).toBe(realTurnStart);
+    const resumed = turnOrigin.readTurnOrigin({ sessionKey: SESSION_KEY, ...RESTART_RESUME });
+    expect(resumed.origin).toBe("operator");
+  });
+
+  it("a stale lock grant that is skipped leaves the row naming the last real turn, so a restart still verifies", async () => {
+    serialSessionLane();
+    const attempts = scriptAttempts(1);
+
+    const inside = runOn("run-inside", { inputProvenance: INSIDE_MESSAGE, senderIsOwner: false });
+    await attempts.entered[0];
+    const realTurnStart = attempts.seen[0]?.turnStartId;
+    expect(realTurnStart).toEqual(expect.any(String));
+    writeTranscriptOfRunningTurn(realTurnStart!);
+    attempts.release[0]?.();
+    await inside;
+
+    // A grant for a claim that is no longer held: the run is skipped before it touches the session.
+    const skipped = await runOn("run-stale-grant", {
+      inputSystemEntry: {
+        type: "lock",
+        text: "The lock you asked for is yours now.",
+        data: { event: "granted", claimId: "claim-no-longer-held" },
+      },
+    });
+    expect(skipped.payloads).toEqual([]);
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
+
+    simulateGatewayRestart();
+    const storePath = paths.resolveStorePath(undefined, { agentId: AGENT_ID });
+    const row = store.loadSessionStore(storePath, "test:read-row", { skipCache: true })[SESSION_KEY];
+    expect(row?.lastTurnStart?.turnStartId).toBe(realTurnStart);
+    const resumed = turnOrigin.readTurnOrigin({ sessionKey: SESSION_KEY, ...RESTART_RESUME });
+    expect(resumed.origin).toBe("operator");
+  });
 });

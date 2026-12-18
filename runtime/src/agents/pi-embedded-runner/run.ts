@@ -576,27 +576,30 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
   let releaseTurnOrigin: (() => void) | undefined;
   let releaseInboundReadGrant: (() => void) | undefined;
-  // Under the session lane, never before it: a run becomes its session's latest turn only once it holds the lane.
-  // A run still waiting behind the running turn must not replace that turn's record, or what continues the running
-  // turn (a lock grant, a runtime notice, a restart's resume) is judged by the waiting run's origin: an outside turn
-  // would pass as inside when an inside message waits behind it, and after a restart the row would name a turn the
-  // transcript never shows, so the resume would read as outside. A queued run that never starts records nothing.
+  // A run becomes its session's latest turn only once it really starts: past the session lane, the global lane and
+  // its turn slot, and past every exit that touches no transcript (withdrawn, a stale lock grant, the disk
+  // safeguard). A run still waiting, or one that leaves without starting, must not replace the running or previous
+  // turn's record, or what continues that turn (a lock grant, a runtime notice, a restart's resume) is judged by the
+  // waiting run's origin: an outside turn would pass as inside when an inside message waits behind it.
+  // The in-memory record and the held origin are taken together, synchronously, here (`becomeSessionLatestTurn`).
+  // The row's record (`persistSessionTurnStart`) is written later still, just before the first attempt: after a
+  // restart it must name a turn the transcript can show, or the resume reads as outside.
+  const becomeSessionLatestTurn = () => {
+    // What shaped this turn's request, for a run that only compacts to repeat (run/session-last-turn.ts).
+    recordSessionLastTurn(params);
+    // And the turn origin its tools are judged by (`latestRunOfSession` included).
+    releaseTurnOrigin?.();
+    releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
+      senderIsOwner: params.senderIsOwner === true,
+    });
+  };
   const enqueueSessionWithTurnOrigin: typeof enqueueSession = (task, opts) =>
     enqueueSession(async () => {
-      // What shaped this turn's request, for a run that only compacts to repeat (run/session-last-turn.ts).
-      recordSessionLastTurn(params);
-      // And on its row, before the run, so a system entry after a restart continues this turn and not the one before
-      // it (run/session-last-turn-store.ts, `persistSessionTurnStart`).
-      await persistSessionTurnStart(params);
-      // And the turn origin its tools are judged by, so a queued turn cannot overwrite `latestRunOfSession` while an
-      // active turn is running.
-      releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
-        senderIsOwner: params.senderIsOwner === true,
-      });
       try {
         return await task();
       } finally {
-        releaseTurnOrigin();
+        releaseTurnOrigin?.();
+        releaseTurnOrigin = undefined;
       }
     }, opts);
   // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered as the global lane calls
@@ -729,6 +732,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 startedAtMs: started,
               });
             }
+            // Past every exit that leaves the session untouched: from here this run is its session's latest turn.
+            becomeSessionLatestTurn();
             ensureRuntimePluginsLoadedForAgent({
               agentId: workspaceResolution.agentId,
               load: () =>
@@ -2094,6 +2099,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     effectiveModel.id,
                   ),
                 });
+              // On its row, just before the first attempt and after every refusal that writes no transcript, so a
+              // system entry after a restart continues this turn and not the one before it, and never names a run that
+              // stopped short (run/session-last-turn-store.ts, `persistSessionTurnStart`).
+              await persistSessionTurnStart(params);
               while (true) {
                 if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
                   const message = `Exceeded retry limit after ${runLoopIterations} attempts (max=${MAX_RUN_LOOP_ITERATIONS}).`;
