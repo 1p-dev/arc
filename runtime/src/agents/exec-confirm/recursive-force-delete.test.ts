@@ -821,10 +821,15 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
   });
 
   it("keeps an unquoted here-document body counting as the shell's: `${S:=-r}` in it assigns", () => {
-    // Only the parsed reading: the refused (loose) reading misses this shape
-    // before and after the 2026-12-18 change alike.
+    // Bash expands the body in the current shell when a builtin reads it, so
+    // `S` is `-r` at the rm (`rm -f -r zz`). Only the parsed reading: the
+    // refused (loose) reading misses this family before and after the
+    // 2026-12-18 change alike, and is its own item.
+    expect(judged("S=; : <<EOF\n${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
+    expect(judged("S=/srv/x; true <<EOF\n${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
+    // An external program's body is expanded in its child, so `S` stays as it
+    // was; held all the same on the parsed reading (a conservative hold).
     expect(judged("S=; cat > /tmp/n.txt <<EOF\n${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
-    expect(judged("S=/srv/x; cat > /tmp/n.txt <<EOF\nS=-r ${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
   });
 
   it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
