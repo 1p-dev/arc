@@ -115,7 +115,9 @@ function noTargetsListed(payload: ConfirmRequiredPayload): string {
   if (payload.targets.length > 0) {
     return "";
   }
-  const reasons = [...new Set(payload.unresolved.map((entry) => `${entry.operand}: ${entry.reason}`))];
+  const reasons = [
+    ...new Set(payload.unresolved.map((entry) => `${entry.operand.replace(/\s+/gu, " ")}: ${entry.reason}`)),
+  ];
   return reasons.length > 0
     ? ` No target is listed, because ${reasons.join("; ")}.`
     : " No target is listed: the delete names no path the guard could read, so check the command itself.";

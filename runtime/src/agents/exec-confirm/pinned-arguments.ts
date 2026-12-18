@@ -295,7 +295,7 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
         afterDoubleDash = true;
       }
     } else if (
-      (resolved.kind === "glob" && (afterDoubleDash || NON_FLAG_GLOB_START.test(resolved.pattern))) ||
+      (resolved.kind === "glob" && NON_FLAG_GLOB_START.test(resolved.pattern)) ||
       isSafeQuotedNonFlagWord(word) ||
       (pins && isSafePidWord(command, word)) ||
       isSafeHomeRelativePath(word, variable)
@@ -311,7 +311,12 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
   return !isRecursiveForceDelete(argv);
 }
 
-/** `plainDelete` for a parsed segment that runs `rm`, wherever in its words. */
+/**
+ * `plainDelete` for a parsed segment that runs `rm`, wherever in its words:
+ * every word named `rm` must start a plain delete, as in the loose scan. A
+ * launcher's option value can be named `rm` too (`env -u rm -- rm -f "$X"`),
+ * and its `--` is not rm's.
+ */
 export function pinnedToPlainDelete(
   command: string,
   segments: readonly ExecCommandSegment[],
@@ -319,10 +324,11 @@ export function pinnedToPlainDelete(
 ): boolean {
   const rmStart = command.indexOf(segment.raw);
   const words = lexShellWords(segment.raw)[0] ?? [];
-  const program = words.findIndex((word) => programNameOf(bare(word)) === "rm");
-  if (rmStart < 0 || program < 0) {
+  const places = words.flatMap((word, index) => (programNameOf(bare(word)) === "rm" ? [index] : []));
+  if (rmStart < 0 || places.length === 0) {
     return false;
   }
   const commands = segments.map((entry) => ({ argv: argvOf(entry), programDynamic: entry.programDynamic }));
-  return plainDelete(command, rmStart, words.slice(program + 1), linePinsNames(command, commands));
+  const pins = linePinsNames(command, commands);
+  return places.every((place) => plainDelete(command, rmStart, words.slice(place + 1), pins));
 }

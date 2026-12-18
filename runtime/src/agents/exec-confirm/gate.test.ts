@@ -316,6 +316,33 @@ describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
     ]);
   });
 
+  it.each([
+    "S=$PWD/build\nsource /dev/stdin <<'EOF'\nS=/\nEOF\nrm -rf \"$S\"",
+    "S=$PWD/build\n. /dev/stdin <<'EOF'\nS=/\nEOF\nrm -rf \"$S\"",
+    'S=$PWD/build; eval "$(cat <<\'EOF\'\nS=/\nEOF\n)"; rm -rf "$S"',
+  ])("leaves %j unresolved: a body the shell runs can set the name", async (command) => {
+    const first = await gate(command);
+
+    expect(first.kind).toBe("required");
+    if (first.kind !== "required") {
+      return;
+    }
+    expect(first.payload.targets).toEqual([]);
+    expect(first.payload.unresolved.map((entry) => entry.operand)).toContain('"$S"');
+  });
+
+  it("keeps the lead line on one line when an unresolved operand spans lines", async () => {
+    const first = await gate('rm -rf "$1\nfoo"');
+
+    expect(first.kind).toBe("required");
+    if (first.kind !== "required") {
+      return;
+    }
+    const text = buildConfirmRequiredResult(first.payload).content[0];
+    const whole = text?.type === "text" ? text.text : "";
+    expect(whole.indexOf("\n")).toBe(whole.indexOf("\n{"));
+  });
+
   it("says in its lead line why no target is listed, never an empty list alone", async () => {
     const first = await gate('rm -rf "$1"');
 

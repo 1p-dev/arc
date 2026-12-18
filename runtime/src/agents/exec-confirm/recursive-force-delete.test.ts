@@ -671,6 +671,17 @@ const OPS_NEIGHBOURS_THAT_ASK = [
   "S=/srv/x; cat <<'EOF' | bash\nS=-r\nEOF\nrm -f $S zz",
   // The operator's decision stands for the same heredoc line with S from $HOME.
   opsHeredocLine("$HOME/scratch"),
+  // A launcher's option value named rm, and the launcher's own `--`, are not
+  // rm's: the real rm after them is judged (review of the `--` change).
+  'env -u rm -- rm -f "$X" /tmp/v',
+  'env -C /tmp/rm -- rm -f "$X" /tmp/v',
+  'sudo -u rm -- rm -f "$X" /tmp/v',
+  'xargs -I rm -- rm -f "$X"',
+  'env -u rm -- rm -f "$HOME/x"',
+  'X=-r; env -u rm -- rm -f "$X" /tmp/v',
+  // A quoted here-document body that `source` or `.` runs is code.
+  "source /dev/stdin <<'EOF'\nrm -rf /tmp/v\nEOF",
+  ". /dev/stdin <<'EOF'\nrm -rf /tmp/v\nEOF",
 ];
 
 describe("a recursive forced delete, for the agent-confirm gate", () => {
@@ -830,6 +841,9 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
     // An external program's body is expanded in its child, so `S` stays as it
     // was; held all the same on the parsed reading (a conservative hold).
     expect(judged("S=; cat > /tmp/n.txt <<EOF\n${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
+    // `${IFS:=x}` in an unquoted body sets an empty IFS to `x`, so `$S`
+    // splits into `/tmp/` and `-r` (`rm -f /tmp/ -r zz`).
+    expect(judged("S=/tmp/x-r; : <<EOF\n${IFS:=x}\nEOF\nrm -f $S zz").parsed).toBe(true);
   });
 
   it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
@@ -854,6 +868,12 @@ describe("what a recursive forced delete acts on", () => {
       'T=$(mktemp -d)\nscp -q "host-a:a.jpg" "$T/a.jpg"\nfile "$T/a.jpg"; md5sum "$T/a.jpg"\nscp -q "$T/a.jpg" "host-b:b.jpg"\nrm -rf "$T"',
     );
     expect(scan.refs.map((ref) => ref.word)).toEqual(['"$T"']);
+    expect(scan.unresolved).toEqual([]);
+  });
+
+  it("lists the operands of the rm a launcher runs, not of a launcher option named rm", () => {
+    const scan = operandsOf("env -u rm -- rm -rf /tmp/v");
+    expect(scan.refs.map((ref) => ref.word)).toEqual(["/tmp/v"]);
     expect(scan.unresolved).toEqual([]);
   });
 
