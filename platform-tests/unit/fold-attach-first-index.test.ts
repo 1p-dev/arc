@@ -48,6 +48,7 @@ afterAll(() => {
 const foldMock = {
   getProject: vi.fn(),
   createProject: vi.fn(),
+  updateProject: vi.fn(),
   reindexProject: vi.fn(),
 };
 
@@ -147,6 +148,51 @@ describe("foldAttach initialIndex", () => {
     await foldAttach({ workspaceId: "gone", initialIndex: true });
 
     expect(foldMock.reindexProject).toHaveBeenCalledWith("gone-new");
+  });
+
+  it("caps a new project at 2 MiB per file before its first index", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("capped");
+    foldMock.createProject.mockResolvedValue(project("capped-proj"));
+    foldMock.updateProject.mockResolvedValue(project("capped-proj"));
+    foldMock.reindexProject.mockResolvedValue({});
+
+    await foldAttach({ workspaceId: "capped", subdir: "fold", initialIndex: true });
+
+    expect(foldMock.updateProject).toHaveBeenCalledWith("capped-proj", { max_file_bytes: 2_097_152 });
+    expect(foldMock.updateProject.mock.invocationCallOrder[0]).toBeLessThan(
+      foldMock.reindexProject.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("never caps a project that was already bound", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("old", { foldProjectId: "old-proj" });
+    foldMock.getProject.mockResolvedValue(project("old-proj"));
+
+    await foldAttach({ workspaceId: "old", initialIndex: true });
+
+    expect(foldMock.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("keeps the attach but skips the first index when the cap cannot be set", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("uncapped");
+    foldMock.createProject.mockResolvedValue(project("uncapped-proj"));
+    foldMock.updateProject.mockRejectedValue(new Error("Fold API PUT /projects/uncapped-proj failed (500)"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const got = await foldAttach({ workspaceId: "uncapped", subdir: "fold", initialIndex: true });
+
+    expect(got).toMatchObject({ id: "uncapped-proj" });
+    expect(foldMock.reindexProject).not.toHaveBeenCalled();
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
+    const row = getDb().prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get("uncapped") as {
+      foldProjectId: string;
+    };
+    expect(row.foldProjectId).toBe("uncapped-proj");
+    expect(warn.mock.calls.flat().join(" ")).toContain("could not cap its file size");
+    warn.mockRestore();
   });
 
   it("keeps the attach when queueing the index fails", async () => {

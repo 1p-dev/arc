@@ -98,6 +98,9 @@ function foldPathContains(parent: string, child: string): boolean {
  */
 export const FOLD_BINDING_ACTION = "fold_binding";
 
+/** The largest file a workspace project made by `foldAttach` indexes: 2 MiB. */
+export const FOLD_NEW_PROJECT_MAX_FILE_BYTES = 2 * 1024 * 1024;
+
 export async function foldAttach(params: {
   workspaceId: string;
   slug?: string;
@@ -220,6 +223,25 @@ export async function foldAttach(params: {
     throw lastCreateErr ?? new Error(`fold_slug_exhausted: no free Fold slug for workspace '${baseSlug}'`);
   }
 
+  // Cap the new project's file size before anything is indexed. Fold takes
+  // the cap only by update (its create request has no such field), and a
+  // per-project value overrides the server-wide default (25 MiB unless the
+  // install sets INDEXING_MAX_FILE_BYTES). Setting it here, on a project that
+  // holds nothing yet, prunes nothing; a server-wide cap instead applied to
+  // files already indexed on every project. Projects already bound are never
+  // touched. If the cap cannot be set, the first index is not queued: it
+  // would otherwise run at the server's larger default.
+  let capped = true;
+  try {
+    await client.updateProject(project.id, { max_file_bytes: FOLD_NEW_PROJECT_MAX_FILE_BYTES });
+  } catch (err) {
+    capped = false;
+    console.warn(
+      `[fold-attach] attached ${wsName} (${params.workspaceId}) but could not cap its file size, so its first index was not queued: ` +
+        (err instanceof Error ? err.message : String(err)),
+    );
+  }
+
   // Store the Fold project ID + subdir on the workspace row
   const now = new Date().toISOString();
   db.prepare("UPDATE workspaces SET foldProjectId = ?, foldSubdir = ?, updatedAt = ? WHERE id = ?").run(
@@ -234,7 +256,7 @@ export async function foldAttach(params: {
   // after the attach never reached Fold.
   emitWorkspaceUpdated(params.workspaceId, { action: FOLD_BINDING_ACTION });
 
-  if (params.initialIndex) {
+  if (params.initialIndex && capped) {
     // Best effort: the attach itself has succeeded and is stored. A failed
     // queue leaves the project as it was before this change (indexed on the
     // next change or rebuild), so it is reported, not thrown.
