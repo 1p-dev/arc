@@ -180,6 +180,22 @@ describe("inbox model", () => {
     expect(expired.outcomeSummary).toContain("Expired unanswered");
   });
 
+  it("names the agent that closed an entry, with its own outcome line, never \"you\"", () => {
+    // The row as the runtime's toRequest sends a closed entry: the agent's outcome and closedAt, no answer.
+    const closedAt = new Date(NOW - 7 * MIN).toISOString();
+    const closed = model.historyRowOf(
+      makeRequest("c1", { status: "closed", outcome: "Sent the draft to the printer", closedAt, updatedAt: closedAt, readAt: closedAt }),
+      NOW,
+    );
+    expect([closed.outcomeKind, closed.outcomeLabel]).toEqual(["settled_in_conversation", "Settled"]);
+    expect(closed.outcomeSummary).toMatch(/^Sent the draft to the printer · Ada, \d{1,2}:\d{2}$/);
+    expect(closed.outcomeSummary).not.toMatch(/\byou\b/);
+    expect(closed.settledMs).toBe(Date.parse(closedAt));
+
+    const noLine = model.historyRowOf(makeRequest("c2", { status: "closed", closedAt, updatedAt: closedAt }), NOW);
+    expect(noLine.outcomeSummary).toMatch(/^Settled in conversation · Ada, \d{1,2}:\d{2}$/);
+  });
+
   it("follows server row.unread strictly when present and falls back to state only when absent", () => {
     const readQuestion = model.waitingRowOf(makeRequest("r-read", { unread: false }), NOW);
     expect(readQuestion.state).toBe("waiting");

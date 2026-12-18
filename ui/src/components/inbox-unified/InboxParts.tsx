@@ -42,7 +42,7 @@ export type InboxKind = "question" | "command" | "vault" | "share" | "takeon" | 
  * How the row's state word is marked: "ask" waits on the operator's answer (a red dot), "working" means the agent is
  * on his reply, "new" a reply he hasn't read. Unmarked words are quiet.
  */
-export type InboxStateMark = "ask" | "working" | "new";
+export type InboxStateMark = "ask" | "working" | "new" | "updated";
 
 export type InboxItem = {
   /** Unique across every kind ("entry:<id>", "approval:<id>", ...). */
