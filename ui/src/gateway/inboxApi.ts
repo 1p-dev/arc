@@ -175,6 +175,14 @@ export function createInboxApi(request: InboxRequester) {
       return call<InboxReplyResult>("operator.replyToRequest", body, "Could not send your reply.");
     },
 
+    /**
+     * The runs going now (`sessions.active`), read once after a reply is accepted: another run on the reply's session
+     * means the reply waits its turn.
+     */
+    activeRuns() {
+      return call<{ runs?: unknown }>("sessions.active", {}, "Could not check the agent's runs.");
+    },
+
     /** "Explain more": the asking chat is asked to explain. Not an answer. */
     explain(requestId: string) {
       return call<{ explained?: boolean }>("operator.explainRequest", { requestId }, "Could not ask for more.");

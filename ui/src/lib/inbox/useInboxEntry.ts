@@ -19,6 +19,8 @@ import {
   chatActiveRunId,
   chatEndedRunId,
   dropRunsEndedBefore,
+  anotherRunAhead,
+  markReplyRunAhead,
   markReplyRunEnded,
   markReplyRunStarted,
   nextReplyWorkChangeAt,
@@ -46,8 +48,11 @@ export type InboxEntryState = {
   error: string;
   /** Read the entry again now. */
   refresh: () => Promise<void>;
-  /** A reply the server accepted: its run's end reads the entry again. */
-  noteReplyRun: (runId: string) => void;
+  /**
+   * A reply the server accepted: its run's end reads the entry again. With its session, one `sessions.active` read
+   * says whether another run is ahead of it, which is the only case the sign says it waits its turn.
+   */
+  noteReplyRun: (runId: string, sessionKey?: string) => void;
   /** The agent is working on a reply sent here: its run is starting, waiting its turn, or running. */
   replyWork: ReplyWork | null;
 };
@@ -108,6 +113,9 @@ export function useInboxEntryFrom(
   // The runs the sign shows, for the event handlers.
   const runsRef = useRef<ReplyRuns>(currentRuns.runs);
   runsRef.current = currentRuns.runs;
+  // The entry in view, so a read that comes back after another entry opened changes nothing.
+  const keyRef = useRef(key);
+  keyRef.current = key;
 
   const updateRuns = useCallback(
     (change: (runs: ReplyRuns) => ReplyRuns) => {
@@ -236,15 +244,25 @@ export function useInboxEntryFrom(
   }, [onArcChanged, onChat, onAgent, onStatus, noteEnded, updateRuns]);
 
   const noteReplyRun = useCallback(
-    (runId: string) => {
+    (runId: string, sessionKey?: string) => {
       if (runId) {
         replyRuns.current.add(runId);
         // A run that already ended (a quick answer that beat the accept back) shows nothing.
         if (!endedRuns.current.has(runId)) updateRuns((prior) => noteReplyRunWork(prior, runId, nowRef.current()));
+        // Is another run ahead of it on its session? A failed or unreadable answer leaves it unknown: the plain sign.
+        const session = sessionKey?.trim();
+        if (session) {
+          const askedFor = key;
+          void api.activeRuns().then((res) => {
+            if (keyRef.current !== askedFor || !res.ok) return;
+            const ahead = anotherRunAhead(res.payload, session, runId);
+            if (ahead !== null) updateRuns((prior) => markReplyRunAhead(prior, runId, ahead));
+          });
+        }
       }
       void refreshRef.current();
     },
-    [updateRuns],
+    [api, key, updateRuns],
   );
 
   // The sign changes with time alone at the waiting grace, the end hold and the ceiling: one timer for the next.
