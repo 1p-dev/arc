@@ -6,10 +6,11 @@
 #   # or build locally from this repository:
 #   docker compose up -d --build
 #
-# Optional profiles:
-#   docker compose --profile fold up -d
+# Fold Community (memory search) and qdrant are part of Arc and always start.
+# Fold needs one embedding provider in .env (see README, "Memory search").
+#
+# Optional profile:
 #   docker compose --profile voice-bot up -d
-#   docker compose --profile fold --profile voice-bot up -d
 #
 # Full documentation: deploy/README.md
 
@@ -207,9 +208,9 @@ services:
       SEARCH_INDEXER_URL: http://search-indexer:4318
       SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-} # secret-scan-ok: env interpolation only
 
-      # Optional Fold semantic indexing (set FOLD_URL=http://fold:3030 and
-      # FOLD_TOKEN when enabling --profile fold; leave unset to run without Fold)
-      FOLD_URL: ${FOLD_URL:-}
+      # Fold memory search, part of Arc. Without FOLD_TOKEN in .env, start.sh
+      # makes one on the fold-secret volume and Fold reads the same file.
+      FOLD_URL: ${FOLD_URL:-http://fold:3030}
       FOLD_TOKEN: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
       FOLD_WORKSPACE_PREFIX: ${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}
 
@@ -222,6 +223,8 @@ services:
       - player-one-home:/home/node/.1p
       - player-one-state:/data/state
       - player-one-tools:/data/tools
+      # Holds only Fold's admin token; the gateway and fold are the only mounts.
+      - fold-secret:/run/fold-secret # secret-scan-ok: volume name and path only
     shm_size: "512mb"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:18789/health"]
@@ -262,18 +265,23 @@ services:
       gateway:
         condition: service_healthy
 
-  # ── Optional: Fold semantic memory (--profile fold) ───
+  # ── Fold Community: Arc's memory search ───────────────
   fold:
-    profiles: ["fold"]
     image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
     restart: unless-stopped
     user: "0:0"
     entrypoint:
       - /bin/sh
       - -c
+      # Fold's admin token is FOLD_TOKEN from .env, or else the one the gateway
+      # made on the fold-secret volume.
       # Fold treats an empty embedding variable as a configured provider and seeds
       # it on first start, which then blocks a key added later. Unset empty ones.
-      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENAI_API_KEY:-}" ] || unset OPENAI_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; find /data -maxdepth 1 -exec chown fold:fold {} + 2>/dev/null; exec su -s /bin/sh fold -c /app/fold'
+      # With no provider at all Fold would index with placeholder vectors that are
+      # useless for search, so it waits instead: up but unhealthy (sleep, never
+      # exit, so no restart loop), with one plain line in its log, until a
+      # provider is in .env and `docker compose up -d` recreates it.
+      - 'if [ -z "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] && [ -r /run/fold-secret/token ]; then ADMIN_BOOTSTRAP_TOKEN="$$(cat /run/fold-secret/token)"; ADMIN_API_KEY="$$ADMIN_BOOTSTRAP_TOKEN"; export ADMIN_BOOTSTRAP_TOKEN ADMIN_API_KEY; fi; [ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: Fold has no admin token: set FOLD_TOKEN in .env, or start the gateway so it makes one" >&2; exit 1; }; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; if [ -z "$${GOOGLE_API_KEY:-}$${OPENROUTER_API_KEY:-}$${OLLAMA_URL:-}" ]; then echo "Fold is waiting for an embedding provider, so memory search in Arc is off. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d" >&2; exec sleep infinity; fi; find /data -maxdepth 1 -exec chown fold:fold {} + 2>/dev/null; exec su -s /bin/sh fold -c /app/fold' # secret-scan-ok: variable names and a token file path only
     networks:
       - arc
     extra_hosts:
@@ -285,9 +293,10 @@ services:
       QDRANT_URL: http://qdrant:6334
       ADMIN_BOOTSTRAP_TOKEN: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
       ADMIN_API_KEY: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
-      # Embedding provider for Fold's semantic search: set one in .env (see README).
+      # Fold's embedding provider: exactly one of these three in .env (see README).
+      # OPENAI_API_KEY is deliberately not passed: Fold would also turn it on as
+      # an LLM, with no switch to stop that, and it is the gateway's model key.
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-} # secret-scan-ok: env interpolation only
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-} # secret-scan-ok: env interpolation only
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-} # secret-scan-ok: env interpolation only
       OLLAMA_URL: ${OLLAMA_URL:-}
       OPENROUTER_LLM_ENABLED: "false"
@@ -301,6 +310,7 @@ services:
       FILE_WATCHER_ENABLED: "false"
     volumes:
       - fold-data:/data
+      - fold-secret:/run/fold-secret:ro # secret-scan-ok: volume name and path only
       - player-one-home:/player-one:ro
     depends_on:
       qdrant:
@@ -315,7 +325,6 @@ services:
       retries: 3
 
   qdrant:
-    profiles: ["fold"]
     image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.13.6}
     restart: unless-stopped
     environment:
@@ -365,6 +374,7 @@ volumes:
   player-one-tools:
   search-indexer-data:
   fold-data:
+  fold-secret:
   qdrant-data:
 
 networks:
