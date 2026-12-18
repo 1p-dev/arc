@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NEW_CHAT_TITLE } from "@/components/session-helpers";
 import { waitingRowOf, historyRowOf } from "@/lib/inbox/inbox-model";
 import type { PendingExecApproval } from "@/gateway/execApprovals";
 import type { MailboxAlert } from "@/gateway/jobsApi";
@@ -189,7 +190,7 @@ describe("Inbox rows", () => {
     expect(replyAlertDetails({ title: null, pinLabel: "Pinned name", lastText: "Hi" }).chatTitle).toBe("Pinned name");
     expect(replyAlertDetails({ title: "agent:mai:aa:1", lastText: "Hi" })).toEqual({ preview: "Hi" });
     expect(replyAlertDetails({ title: "  ", lastText: "Hi" })).toEqual({ preview: "Hi" });
-    expect(replyAlertDetails({ title: "New Chat", lastText: "Hi" })).toEqual({ preview: "Hi" });
+    expect(replyAlertDetails({ title: NEW_CHAT_TITLE, lastText: "Hi" })).toEqual({ preview: "Hi" });
     // No text, or text that cleans to nothing: no preview.
     expect(replyAlertDetails({ title: "ARC Local", lastText: null })).toEqual({ chatTitle: "ARC Local" });
     expect(replyAlertDetails({ title: "ARC Local", lastText: "  \n\n " })).toEqual({ chatTitle: "ARC Local" });
