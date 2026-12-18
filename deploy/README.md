@@ -172,11 +172,22 @@ If Fold has never had a provider (it is waiting, and `./smoke-check.sh` says so)
 
 ### Changing the embedding provider
 
-> **Not yet run on a real install.** These steps follow Fold Community's code and will be checked on a test machine.
+> **Not yet run on a real install.** The command and the steps follow Fold Community's code and will be checked on a test machine.
 
-Fold keeps the provider it first started with, and vectors from different models don't mix, so `./upgrade.sh` refuses to switch. Switching by hand rebuilds only the vectors (`qdrant-data`) from the summaries Fold already holds: embedding calls only, no calls to your language model. **Never remove `fold-data`:** it holds Fold's project registrations, which Arc points at, memories with no file behind them, and the summaries.
+Fold keeps the provider it first started with, and vectors from different models don't mix, so a version upgrade refuses to switch. A switch rebuilds only the vectors (`qdrant-data`) from the summaries Fold already holds: embedding calls only, no calls to your language model. **Never remove `fold-data`:** it holds Fold's project registrations, which Arc points at, memories with no file behind them, and the summaries.
 
-Memory search returns nothing for a project until its rebuild has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)). Run these from your install folder, one block at a time:
+Memory search returns nothing for a project until its rebuild has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)). Then, from your install folder, pass the new provider's flag:
+
+```bash
+cd ~/arc
+./upgrade.sh --switch-embedding-provider --fold-ollama-url http://host.docker.internal:11434
+```
+
+It asks once (y/N, with the number of projects; `--yes` skips the question), removes Fold's old provider, removes `qdrant-data` only, writes the new provider to `.env` and empties the other two (the previous `.env` is kept as `.env.pre-switch.<time>`, mode 600), starts Arc, and rebuilds every project's vectors, waiting until each has finished. Fold's token stays inside the Fold container throughout. If it stops part way, finish with `./upgrade.sh --rebuild-embeddings`.
+
+#### By hand
+
+The same steps, one block at a time:
 
 ```bash
 cd ~/arc

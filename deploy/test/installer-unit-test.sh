@@ -1883,6 +1883,267 @@ assert_eq "$rc" "1" "9l: smoke-check fails when Fold never answers"
 assert_contains "$out" "[FAIL] Fold container /health check failed after waiting " "9l: Fold timeout says how long it waited"
 assert_eq "$(( $(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null || echo 0) > 1 ))" "1" "9l: smoke-check retried Fold before giving up"
 
+# ============================================================================
+# 10. upgrade.sh --switch-embedding-provider and --rebuild-embeddings
+# ============================================================================
+
+echo "=== 10. Switching Fold's embedding provider ==="
+
+SW_ROOT="${WORK_ROOT}/switch"
+SW_BIN="${SW_ROOT}/bin"
+SW_FOLD_BIN="${SW_ROOT}/fold-bin"
+SW_STATE="${SW_ROOT}/state"
+SW_TOKEN="fold_swtoken1_neverprintedonthehost" # secret-scan-ok: fake test value
+mkdir -p "$SW_BIN" "$SW_FOLD_BIN"
+
+# docker: logs every call; `compose exec -T fold sh -c <snippet> sh <args>` runs the
+# snippet here with the fake Fold curl, the token only in its environment, as in the
+# container. Volumes are folders under $STUB/volumes.
+cat > "${SW_BIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+set -uo pipefail
+S="${STUB_SW_STATE:?}"
+printf '%s\n' "$*" >> "${S}/docker.log"
+if [[ "${1:-}" == "volume" ]]; then
+  case "${2:-}" in
+    inspect) [[ -d "${S}/volumes/${3:-}" ]]; exit $? ;;
+    rm) rm -rf "${S}/volumes/${3:?}"; exit 0 ;;
+  esac
+  exit 0
+fi
+[[ "${1:-}" == "compose" ]] || exit 0
+shift
+case "$*" in
+  "stop fold qdrant") rm -f "${S}/fold-up"; exit 0 ;;
+  "up -d") [[ "${STUB_SW_FOLD_STAYS_DOWN:-0}" == "1" ]] || touch "${S}/fold-up"; mkdir -p "${S}/volumes/arc_qdrant-data"; exit 0 ;;
+  "exec -T fold curl -sf --max-time 10 http://127.0.0.1:3030/health") [[ -e "${S}/fold-up" ]]; exit $? ;;
+  "exec -T fold sh -c "*)
+    [[ -e "${S}/fold-up" ]] || exit 1
+    shift 5
+    snippet="$1"; shift
+    exec env -i PATH="${STUB_SW_FOLD_BIN}:/usr/bin:/bin" STUB_SW_STATE="$S" ADMIN_API_KEY="${STUB_SW_TOKEN}" \
+      STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
+      sh -c "$snippet" "$@"
+    ;;
+esac
+exit 0
+STUB
+# curl inside "fold": the parts of Fold's API the switch uses, with state on disk.
+cat > "${SW_FOLD_BIN}/curl" <<'FAKE'
+#!/bin/sh
+S="$STUB_SW_STATE"
+method=GET; out=""; fmt=""; url=""; auth=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) method="$2"; shift 2 ;;
+    -o) out="$2"; shift 2 ;;
+    -w) fmt="$2"; shift 2 ;;
+    -H) auth="$2"; shift 2 ;;
+    --max-time) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+[ "$auth" = "Authorization: Bearer $ADMIN_API_KEY" ] || { echo '{"error":"unauthorized"}'; exit 0; }
+path="${url#http://127.0.0.1:3030}"
+echo "$method $path" >> "$S/api.log"
+code=200
+case "$method $path" in
+  "GET /providers/embedding")
+    body="["; sep=""
+    while read -r id name; do [ -n "$id" ] && body="$body$sep{\"id\":\"$id\",\"name\":\"$name\",\"enabled\":true,\"config\":{}}" && sep=","; done < "$S/providers"
+    body="$body]" ;;
+  "DELETE /providers/embedding/"*)
+    id="${path##*/}"; grep -v "^$id " "$S/providers" > "$S/providers.new"; mv "$S/providers.new" "$S/providers"; code=204; body="" ;;
+  "GET /projects?limit=100&offset="*)
+    off="${path##*offset=}"
+    body="{\"projects\":["; sep=""
+    for id in $(sed -n "$((off + 1)),$((off + 100))p" "$S/projects"); do body="$body$sep{\"id\":\"$id\",\"slug\":\"s-$id\"}"; sep=","; done
+    body="$body],\"total\":0}" ;;
+  "POST /projects/"*"/heal")
+    id="${path#/projects/}"; id="${id%/heal}"; echo "$id" >> "$S/heals"
+    body="{\"job_id\":\"job-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}" ;;
+  "GET /status/jobs/"*)
+    job="${path##*/}"; st="$STUB_SW_JOB_STATUS"
+    [ "job-$STUB_SW_FAIL_PROJECT" = "$job" ] && st=failed
+    body="{\"id\":\"$job\",\"job_type\":\"heal\",\"status\":\"$st\"}" ;;
+  *) code=404; body="{}" ;;
+esac
+if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
+[ -n "$fmt" ] && printf "$(printf '%s' "$fmt" | sed "s/%{http_code}/$code/")"
+exit 0
+FAKE
+chmod +x "${SW_BIN}/docker" "${SW_FOLD_BIN}/curl"
+
+# A Gemini install with 150 Fold projects and two provider rows.
+sw_setup() {
+  rm -rf "$SW_STATE" "${SW_ROOT}/inst"
+  mkdir -p "${SW_STATE}/volumes/arc_fold-data" "${SW_STATE}/volumes/arc_qdrant-data" "${SW_ROOT}/inst"
+  printf 'fold-db-keep\n' > "${SW_STATE}/volumes/arc_fold-data/fold.db"
+  printf 'old-vectors\n' > "${SW_STATE}/volumes/arc_qdrant-data/collection.bin"
+  printf 'pg1 gemini\npg2 gemini\n' > "${SW_STATE}/providers"
+  : > "${SW_STATE}/projects"
+  local i
+  for i in $(seq 1 150); do printf 'proj-%s\n' "$i" >> "${SW_STATE}/projects"; done
+  : > "${SW_STATE}/api.log"; : > "${SW_STATE}/heals"; : > "${SW_STATE}/docker.log"
+  touch "${SW_STATE}/fold-up"
+  cp "${DEPLOY_DIR}/upgrade.sh" "${SW_ROOT}/inst/upgrade.sh"
+  printf 'ARC_VERSION=4.2.0\nFOLD_URL=http://fold:3030\nGOOGLE_API_KEY=AIzaSwitchTestKey\nOPENROUTER_API_KEY=\n' > "${SW_ROOT}/inst/.env" # secret-scan-ok: fake test value
+  chmod 600 "${SW_ROOT}/inst/.env"
+}
+sw_run() {
+  PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT}/inst/upgrade.sh" "$@" 2>&1
+}
+sw_env_sum() { sha256sum "${SW_ROOT}/inst/.env" | awk '{print $1}'; }
+
+# 10a. Argument checks.
+sw_setup
+set +e
+out="$(sw_run --switch-embedding-provider </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10a: a switch with no provider flag is refused"
+assert_contains "$out" "--switch-embedding-provider needs the new provider" "10a: the refusal names the three flags"
+set +e
+out="$(sw_run v4.3.0 --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10a: a switch with a version is refused"
+assert_contains "$out" "take no version" "10a: the version refusal says why"
+
+# 10b. Same provider: nothing to switch, nothing touched, and the way to finish a stopped switch.
+sw_setup
+before="$(sw_env_sum)"
+set +e
+out="$(sw_run --switch-embedding-provider --fold-gemini-key-file "$EMB_KEY_FILE" --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10b: switching to the provider Fold already uses is refused"
+assert_contains "$out" "Fold already uses Google Gemini for embeddings, so there is nothing to switch. Nothing was changed." "10b: the refusal names the current provider"
+assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10b: the refusal names the rebuild for a stopped switch"
+assert_eq "$(wc -c < "${SW_STATE}/api.log" | tr -d ' ')" "0" "10b: Fold's API is not called"
+assert_eq "$(sw_env_sum)" "$before" "10b: .env is unchanged"
+
+# 10c. No current provider: nothing to switch from.
+sw_setup
+sed -i '/^GOOGLE_API_KEY=/d' "${SW_ROOT}/inst/.env"
+set +e
+out="$(sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10c: a switch with no current provider is refused"
+assert_contains "$out" "has no embedding provider yet, so there is nothing to switch from" "10c: the refusal says to add one instead"
+
+# 10d. Fold not answering: stop before anything changes.
+sw_setup
+rm -f "${SW_STATE}/fold-up"
+before="$(sw_env_sum)"
+set +e
+out="$(sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10d: a switch with Fold down stops"
+assert_contains "$out" "Fold is not answering" "10d: the stop says Fold is not answering"
+assert_eq "$(sw_env_sum)" "$before" "10d: .env is unchanged"
+assert_eq "$([[ -d "${SW_STATE}/volumes/arc_qdrant-data" ]] && echo kept || echo gone)" "kept" "10d: the vectors are kept"
+
+# 10e. No terminal and no --yes: stop after counting, before anything changes.
+sw_setup
+before="$(sw_env_sum)"
+set +e
+out="$(setsid -w env PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+  ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT}/inst/upgrade.sh" --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 </dev/null 2>&1)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10e: without a terminal or --yes the switch stops"
+assert_contains "$out" "Re-run with --yes to go ahead. Nothing was changed." "10e: the stop names --yes"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10e: no provider is removed"
+assert_eq "$(sw_env_sum)" "$before" "10e: .env is unchanged"
+
+# 10f. Answering n at the y/N question cancels with nothing changed; the question names the project count.
+if command -v script >/dev/null 2>&1; then
+  sw_setup
+  before="$(sw_env_sum)"
+  sw_cmd="env PATH='${SW_BIN}:$PATH' STUB_SW_STATE='${SW_STATE}' STUB_SW_FOLD_BIN='${SW_FOLD_BIN}' STUB_SW_TOKEN='${SW_TOKEN}' ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 '${SW_ROOT}/inst/upgrade.sh' --switch-embedding-provider --fold-ollama-url http://ollama.test:11434"
+  set +e
+  out="$({ sleep 1; printf 'n\n'; } | script -qec "$sw_cmd" /dev/null 2>&1)"
+  set -e
+  assert_contains "$out" "Switching Fold from Google Gemini to Ollama rebuilds the memory search vectors of 150 project(s). It makes embedding calls only, no language-model calls, and keeps Fold's data." "10f: the question names both providers and the project count"
+  assert_contains "$out" "Continue? [y/N]" "10f: the question defaults to no"
+  assert_contains "$out" "Cancelled. Nothing was changed." "10f: n cancels"
+  assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10f: a cancelled switch removes no provider"
+  assert_eq "$(sw_env_sum)" "$before" "10f: a cancelled switch leaves .env unchanged"
+else
+  fail "script command not available to test the switch question"
+fi
+
+# 10g. The switch, Gemini to Ollama, with --yes.
+sw_setup
+set +e
+out="$(sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434/ --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10g: the switch completes"
+assert_contains "$out" "Done: Fold now uses Ollama for embeddings, and the vectors of 150 project(s) were rebuilt." "10g: the switch says what it did"
+assert_eq "$(grep -c '^DELETE /providers/embedding/' "${SW_STATE}/api.log")" "2" "10g: every old provider row is removed"
+assert_eq "$(wc -l < "${SW_STATE}/providers" | tr -d ' ')" "0" "10g: Fold's provider table is left empty for the new one to seed"
+assert_eq "$(cat "${SW_STATE}/volumes/arc_fold-data/fold.db")" "fold-db-keep" "10g: fold-data is kept"
+assert_not_contains "$(cat "${SW_STATE}/docker.log")" "arc_fold-data" "10g: fold-data is never touched"
+assert_contains "$(cat "${SW_STATE}/docker.log")" "volume rm arc_qdrant-data" "10g: qdrant-data (the vectors) is removed"
+assert_eq "$([[ -e "${SW_STATE}/volumes/arc_qdrant-data/collection.bin" ]] && echo old || echo fresh)" "fresh" "10g: the old vectors are gone"
+assert_eq "$(grep -c '^OLLAMA_URL=http://ollama.test:11434$' "${SW_ROOT}/inst/.env")" "1" "10g: .env gets the new provider"
+assert_eq "$(grep -c '^GOOGLE_API_KEY=$' "${SW_ROOT}/inst/.env")" "1" "10g: .env empties the old provider"
+assert_eq "$(grep -c '^OPENROUTER_API_KEY=$' "${SW_ROOT}/inst/.env")" "1" "10g: the third provider stays empty"
+assert_eq "$(stat -c '%a' "${SW_ROOT}/inst/.env")" "600" "10g: .env stays mode 600"
+pre_switch="$(find "${SW_ROOT}/inst" -maxdepth 1 -name '.env.pre-switch.*' | head -n 1)"
+assert_eq "$(stat -c '%a' "$pre_switch" 2>/dev/null)" "600" "10g: the previous .env is kept, mode 600"
+assert_eq "$(sort -u "${SW_STATE}/heals" | wc -l | tr -d ' ')" "150" "10g: every project, across both pages, is healed"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "reindex" "10g: no reindex (it would re-summarise through the model)"
+assert_not_contains "$out" "$SW_TOKEN" "10g: the token is never printed"
+assert_not_contains "$(cat "${SW_STATE}/docker.log")" "$SW_TOKEN" "10g: the token is never on a host command line"
+assert_not_contains "$out" "AIzaSwitchTestKey" "10g: the old key is never printed"
+dl="$(cat "${SW_STATE}/docker.log")"
+del_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 2p | cut -d: -f1)"
+stop_at="$(grep -n '^compose stop fold qdrant$' <<< "$dl" | head -n 1 | cut -d: -f1)"
+up_at="$(grep -n '^compose up -d$' <<< "$dl" | head -n 1 | cut -d: -f1)"
+heal_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 3p | cut -d: -f1)"
+if [[ -n "$del_at" && -n "$stop_at" && -n "$up_at" && -n "$heal_at" ]] && (( del_at < stop_at && stop_at < up_at && up_at < heal_at )); then
+  pass "10g: remove the provider, then stop and wipe, then start, then heal"
+else
+  fail "10g: switch steps out of order (remove=$del_at stop=$stop_at up=$up_at heal=$heal_at)"
+fi
+
+# 10h. A heal that fails is named, and the rebuild can be run again.
+sw_setup
+set +e
+out="$(STUB_SW_FAIL_PROJECT=proj-7 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10h: a failed heal fails the switch"
+assert_contains "$out" "1 project(s) did not finish rebuilding" "10h: the failure counts the projects left"
+assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10h: the failure names the rebuild"
+: > "${SW_STATE}/heals"
+set +e
+out="$(sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10h: --rebuild-embeddings finishes the job"
+assert_contains "$out" "Done: the vectors of 150 project(s) were rebuilt." "10h: the rebuild says what it did"
+assert_eq "$(sort -u "${SW_STATE}/heals" | wc -l | tr -d ' ')" "150" "10h: the rebuild heals every project"
+assert_not_contains "$(cat "${SW_STATE}/docker.log")" "volume rm arc_fold-data" "10h: the rebuild never touches fold-data"
+
+# 10i. Heals that never end stop at the time limit with a plain line.
+sw_setup
+set +e
+out="$(STUB_SW_JOB_STATUS=running ARC_REBUILD_TIMEOUT_S=0 sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10i: heals still running at the limit fail the rebuild"
+assert_contains "$out" "150 project(s) did not finish rebuilding (failed, or still waiting after 0 seconds)" "10i: the limit is named"
+
+# 10j. Fold that doesn't come back after the switch names the way to finish.
+sw_setup
+set +e
+out="$(STUB_SW_FOLD_STAYS_DOWN=1 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10j: Fold not coming back fails the switch"
+assert_contains "$out" "Fold did not come back" "10j: the failure says so"
+assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10j: the failure names the rebuild"
+
+# The version upgrade's switch refusal now points at the switch.
+assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"
+
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
 if (( FAIL > 0 )); then

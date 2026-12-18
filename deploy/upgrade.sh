@@ -5,6 +5,8 @@
 #   ./upgrade.sh <version> [--backup | --no-backup] [--restore <backup-dir>]
 #   (add --fold-gemini-key-file <path>, --fold-openrouter-key-file <path> or
 #   --fold-ollama-url <url> when this Arc has no embedding provider for Fold yet)
+#   ./upgrade.sh --switch-embedding-provider <one provider flag> [--yes]
+#   ./upgrade.sh --rebuild-embeddings [--yes]
 #
 # Sends no telemetry. Refuses "latest". Refuses downgrades without --restore.
 
@@ -46,8 +48,32 @@ MSG_FOLD_EMBEDDING_BOTH='Choose one embedding provider for Fold: pass only one o
 MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT='Cannot read Fold embedding key file: %s'
 MSG_FOLD_EMBEDDING_KEY_FILE_EMPTY_FMT='Fold embedding key file is empty: %s'
 MSG_FOLD_OLLAMA_URL_INVALID_FMT='Invalid Ollama URL "%s": use http://host:port or https://host:port.'
-MSG_FOLD_EMBEDDING_SWITCH_REFUSED_FMT='Error: this Arc'"'"'s Fold already uses %s for embeddings. Moving to another provider needs its index rebuilt, which upgrade.sh does not do. Nothing was changed.
-To switch, follow README, "Changing the embedding provider". To keep %s, re-run without the provider flag (or pass a new key for the same provider).'
+MSG_FOLD_EMBEDDING_SWITCH_REFUSED_FMT='Error: this Arc'"'"'s Fold already uses %s for embeddings. Moving to another provider needs its index rebuilt, so a version upgrade does not do it. Nothing was changed.
+To switch, run ./upgrade.sh --switch-embedding-provider with the new provider'"'"'s flag. To keep %s, re-run without the provider flag (or pass a new key for the same provider).'
+
+MSG_SWITCH_NEEDS_FLAG='Error: --switch-embedding-provider needs the new provider: pass one of --fold-gemini-key-file <path>, --fold-openrouter-key-file <path> or --fold-ollama-url <url>.'
+MSG_SWITCH_NO_VERSION='Error: --switch-embedding-provider and --rebuild-embeddings take no version. Upgrade first, then switch.'
+MSG_SWITCH_NO_CURRENT='Error: this Arc'"'"'s Fold has no embedding provider yet, so there is nothing to switch from. Add one at your next upgrade with the same flag (./upgrade.sh <version> --fold-...), or put it in .env and run: docker compose up -d'
+MSG_SWITCH_SAME_FMT='Error: this Arc'"'"'s Fold already uses %s for embeddings, so there is nothing to switch. Nothing was changed.
+For a new key for %s, pass it at your next upgrade (./upgrade.sh <version> with the same flag). If an earlier switch stopped before its rebuild finished, run: ./upgrade.sh --rebuild-embeddings'
+MSG_SWITCH_FOLD_DOWN='Error: Fold is not answering, so its embedding provider can'"'"'t be switched. Start Arc (docker compose up -d), check ./smoke-check.sh, then try again. Nothing was changed.'
+MSG_SWITCH_READ_FAILED='Error: could not read Fold'"'"'s projects (GET /projects). Nothing was changed.'
+MSG_SWITCH_CONFIRM_FMT='Switching Fold from %s to %s rebuilds the memory search vectors of %s project(s). It makes embedding calls only, no language-model calls, and keeps Fold'"'"'s data. Memory search finds nothing in a project until its rebuild has finished. Continue? [y/N] '
+MSG_REBUILD_CONFIRM_FMT='Rebuilding the memory search vectors of %s project(s) with %s. It makes embedding calls only, no language-model calls. Continue? [y/N] '
+MSG_SWITCH_NEEDS_YES='Error: no terminal to confirm on. Re-run with --yes to go ahead. Nothing was changed.'
+MSG_SWITCH_CANCELLED='Cancelled. Nothing was changed.'
+MSG_SWITCH_REMOVE_FAILED='Error: Fold did not remove its old embedding provider. Nothing else was changed; try again.'
+MSG_SWITCH_STEP_REMOVE='Removing Fold'"'"'s old embedding provider...'
+MSG_SWITCH_STEP_WIPE='Stopping Fold and qdrant and removing the old vectors (qdrant-data only; Fold'"'"'s data is kept)...'
+MSG_SWITCH_STEP_ENV_FMT='Writing the new provider to %s (previous copy: %s)...'
+MSG_SWITCH_STEP_START='Starting Fold with the new provider...'
+MSG_SWITCH_START_FAILED='Error: Fold did not come back. Check docker compose logs fold, then finish with: ./upgrade.sh --rebuild-embeddings'
+MSG_REBUILD_STEP_FMT='Rebuilding vectors for %s project(s)...'
+MSG_REBUILD_PROGRESS_FMT='  %s of %s project(s) rebuilt'
+MSG_SWITCH_DONE_FMT='Done: Fold now uses %s for embeddings, and the vectors of %s project(s) were rebuilt.'
+MSG_REBUILD_DONE_FMT='Done: the vectors of %s project(s) were rebuilt.'
+MSG_REBUILD_INCOMPLETE_FMT='Error: %s project(s) did not finish rebuilding (failed, or still waiting after %s seconds). Memory search in those projects stays thin.
+Check docker compose logs fold, then run again: ./upgrade.sh --rebuild-embeddings'
 
 MSG_PREFLIGHT_RAM_FMT='Memory check failed: found %s GB RAM; Arc requires at least 8 GB.
 No upgrade changes were applied. To continue anyway, re-run with --force-preflight.'
@@ -142,6 +168,9 @@ OPT_FOLD_OLLAMA_URL=""
 OPT_FOLD_GEMINI_KEY_FILE=""
 OPT_FOLD_OPENROUTER_KEY_FILE=""
 OPT_FOLD_PROVIDER_FLAGS=0
+OPT_SWITCH_EMBEDDING=0
+OPT_REBUILD_EMBEDDINGS=0
+OPT_YES=0
 
 # Same thresholds as install.sh.
 MIN_RAM_MIB=7500
@@ -185,6 +214,13 @@ Options:
                             Give Fold an OpenRouter API key from file
   --fold-ollama-url <url>   Give Fold your own Ollama (e.g. http://host.docker.internal:11434)
                             Needed once, when this Arc has no embedding provider yet.
+  --switch-embedding-provider
+                            Move Fold to the provider given by one of the three flags
+                            above: removes the old provider, rebuilds the vectors only
+                            (qdrant-data) and keeps Fold's data. Takes no version.
+  --rebuild-embeddings      Rebuild every project's vectors with the current provider
+                            (finishes a switch that stopped part way). Takes no version.
+  --yes                     Go ahead without the y/N question (switch and rebuild)
   --dry-run                 Print steps without modifying the stack
   -h, --help                Show this help
 EOF
@@ -959,6 +995,198 @@ run_preflight() {
 }
 
 # ============================================================================
+# SWITCHING AND REBUILDING FOLD'S EMBEDDINGS
+# ============================================================================
+# Everything that needs Fold's admin token runs inside the fold container, which
+# reads it there (.env's FOLD_TOKEN as ADMIN_API_KEY, or the gateway's file), so
+# the token never reaches this host's command lines or output. fold-data is never
+# touched: it holds Fold's project registrations, memories with no file behind
+# them and the summaries. Only qdrant-data (the vectors) is rebuilt, by a heal
+# per project: embedding calls only, no language-model calls.
+
+# shellcheck disable=SC2016  # expanded by the container's shell
+FOLD_SH_TOKEN='tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; [ -n "$tok" ] || { echo "Fold has no admin token" >&2; exit 3; }; api() { curl -s --max-time 30 -H "Authorization: Bearer $tok" "$@"; }'
+# One project id per line, all pages.
+# shellcheck disable=SC2016
+FOLD_SH_PROJECT_IDS='off=0; while :; do body="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off")" || exit 4; case "$body" in "{"*) ;; *) exit 4 ;; esac; ids="$(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ] || break; printf "%s\n" "$ids"; off=$((off + 100)); done'
+# Removes every embedding provider row; prints one HTTP code per row.
+# shellcheck disable=SC2016
+FOLD_SH_REMOVE_PROVIDERS='body="$(api http://127.0.0.1:3030/providers/embedding)" || exit 4; case "$body" in "["*) ;; *) exit 4 ;; esac; for id in $(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do api -o /dev/null -w "%{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id"; done'
+# Queues a heal for project $1; prints Fold's answer (holds job_id).
+# shellcheck disable=SC2016
+FOLD_SH_HEAL='api -X POST "http://127.0.0.1:3030/projects/$1/heal"'
+# Prints the status of job $1.
+# shellcheck disable=SC2016
+FOLD_SH_JOB='api "http://127.0.0.1:3030/status/jobs/$1"'
+
+SWITCH_FOLD_WAIT_S="${ARC_SWITCH_FOLD_WAIT_S:-180}"
+REBUILD_TIMEOUT_S="${ARC_REBUILD_TIMEOUT_S:-3600}"
+REBUILD_POLL_S="${ARC_REBUILD_POLL_S:-5}"
+
+# Runs a shell snippet in the fold container (stdin closed): fold_sh <dir> <snippet> [args].
+fold_sh() {
+  local dir="$1" snippet="$2"
+  shift 2
+  (cd "$dir" && docker compose exec -T fold sh -c "${FOLD_SH_TOKEN}; ${snippet}" sh "$@" </dev/null)
+}
+
+fold_answers() {
+  (cd "$1" && docker compose exec -T fold curl -sf --max-time 10 http://127.0.0.1:3030/health >/dev/null 2>&1 </dev/null)
+}
+
+wait_for_fold() {
+  local dir="$1" deadline=$((SECONDS + SWITCH_FOLD_WAIT_S))
+  while ! fold_answers "$dir"; do
+    (( SECONDS < deadline )) || return 1
+    sleep 2
+  done
+}
+
+confirm_or_stop() {
+  local prompt="$1" reply=""
+  (( OPT_YES == 1 )) && return 0
+  if [[ -t 0 ]]; then
+    read -r -p "$prompt" reply || reply=""
+  elif ( exec </dev/tty ) 2>/dev/null; then
+    printf '%s' "$prompt" > /dev/tty
+    read -r reply < /dev/tty || reply=""
+  else
+    die "$MSG_SWITCH_NEEDS_YES" 2
+  fi
+  case "$reply" in
+    [Yy]|[Yy][Ee][Ss]) return 0 ;;
+  esac
+  printf '%s\n' "$MSG_SWITCH_CANCELLED"
+  exit 1
+}
+
+# Heals every project in $2 (one id per line) and waits for each job to end.
+rebuild_vectors() {
+  local dir="$1" ids="$2" count id answer job status done_count=0 waiting=0
+  count="$(grep -c . <<< "$ids" || true)"
+  # shellcheck disable=SC2059
+  printf "$MSG_REBUILD_STEP_FMT\n" "$count"
+  local -a jobs=()
+  while IFS= read -r id; do
+    [[ -n "$id" ]] || continue
+    answer="$(fold_sh "$dir" "$FOLD_SH_HEAL" "$id" 2>/dev/null || true)"
+    job="$(grep -o '"job_id":"[^"]*"' <<< "$answer" | head -n 1 | cut -d'"' -f4 || true)"
+    jobs+=("${job:-none}")
+  done <<< "$ids"
+  local deadline=$((SECONDS + REBUILD_TIMEOUT_S)) idx
+  local -a ended=()
+  for idx in "${!jobs[@]}"; do ended[idx]=0; done
+  while :; do
+    waiting=0
+    for idx in "${!jobs[@]}"; do
+      (( ended[idx] == 0 )) || continue
+      job="${jobs[$idx]}"
+      if [[ "$job" == "none" ]]; then
+        ended[idx]=2
+        continue
+      fi
+      status="$(fold_sh "$dir" "$FOLD_SH_JOB" "$job" 2>/dev/null | grep -o '"status":"[a-z_]*"' | head -n 1 | cut -d'"' -f4 || true)"
+      case "$status" in
+        completed) ended[idx]=1; done_count=$((done_count + 1)) ;;
+        failed|cancelled) ended[idx]=2 ;;
+        *) waiting=$((waiting + 1)) ;;
+      esac
+    done
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_PROGRESS_FMT\n" "$done_count" "$count"
+    (( waiting > 0 )) || break
+    (( SECONDS < deadline )) || break
+    sleep "$REBUILD_POLL_S"
+  done
+  if (( done_count < count )); then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_REBUILD_INCOMPLETE_FMT" "$((count - done_count))" "$REBUILD_TIMEOUT_S")" 1
+  fi
+}
+
+read_project_ids() {
+  local dir="$1" ids
+  ids="$(fold_sh "$dir" "$FOLD_SH_PROJECT_IDS" 2>/dev/null)" || die "$MSG_SWITCH_READ_FAILED" 1
+  printf '%s' "$ids"
+}
+
+switch_embedding_provider() {
+  local install_dir="$1" env_file="$1/.env" current_var current_name target_name ids count
+  fold_embedding_from_flags
+  [[ -n "$FOLD_EMBED_VAR" ]] || die "$MSG_SWITCH_NEEDS_FLAG" 2
+  current_var="$(current_fold_embedding_var "$env_file")"
+  [[ -n "$current_var" ]] || die "$MSG_SWITCH_NO_CURRENT" 2
+  current_name="$(fold_embedding_name "$current_var")"
+  target_name="$(fold_embedding_name "$FOLD_EMBED_VAR")"
+  if [[ "$current_var" == "$FOLD_EMBED_VAR" ]]; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_SWITCH_SAME_FMT" "$current_name" "$current_name")" 2
+  fi
+  fold_answers "$install_dir" || die "$MSG_SWITCH_FOLD_DOWN" 1
+  ids="$(read_project_ids "$install_dir")"
+  count="$(grep -c . <<< "$ids" || true)"
+  # shellcheck disable=SC2059
+  confirm_or_stop "$(printf "$MSG_SWITCH_CONFIRM_FMT" "$current_name" "$target_name" "$count")"
+
+  # 1. The old provider row goes, so the new one is seeded from .env on start.
+  printf '%s\n' "$MSG_SWITCH_STEP_REMOVE"
+  local codes
+  codes="$(fold_sh "$install_dir" "$FOLD_SH_REMOVE_PROVIDERS" 2>/dev/null)" || die "$MSG_SWITCH_REMOVE_FAILED" 1
+  if grep -qv '^2[0-9][0-9]$' <<< "$codes" && [[ -n "$codes" ]]; then
+    die "$MSG_SWITCH_REMOVE_FAILED" 1
+  fi
+
+  # 2. The vectors go; fold-data stays.
+  printf '%s\n' "$MSG_SWITCH_STEP_WIPE"
+  local project_name
+  project_name="$(read_env_value "$env_file" "COMPOSE_PROJECT_NAME" || true)"
+  [[ -n "$project_name" ]] || project_name="arc"
+  (
+    cd "$install_dir"
+    docker compose stop fold qdrant >/dev/null
+    docker compose rm -f qdrant >/dev/null
+  )
+  if docker volume inspect "${project_name}_qdrant-data" >/dev/null 2>&1; then
+    docker volume rm "${project_name}_qdrant-data" >/dev/null
+  fi
+
+  # 3. The new provider in .env, the other two emptied (atomic, mode 600, old copy kept).
+  local ts staged previous
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  previous="${install_dir}/.env.pre-switch.${ts}"
+  staged="${install_dir}/.env.switch.$$"
+  (umask 077 && cp -p "$env_file" "$previous" && chmod 600 "$previous" && cp "$env_file" "$staged" && chmod 600 "$staged")
+  apply_fold_embedding "$staged"
+  # shellcheck disable=SC2059
+  printf "$MSG_SWITCH_STEP_ENV_FMT\n" "$env_file" "$previous"
+  mv -f "$staged" "$env_file"
+
+  # 4. Start: Fold seeds the new provider into its empty provider table.
+  printf '%s\n' "$MSG_SWITCH_STEP_START"
+  (cd "$install_dir" && docker compose up -d >/dev/null)
+  wait_for_fold "$install_dir" || die "$MSG_SWITCH_START_FAILED" 1
+
+  # 5. A heal per project rebuilds its vectors from the stored summaries.
+  rebuild_vectors "$install_dir" "$ids"
+  # shellcheck disable=SC2059
+  printf "$MSG_SWITCH_DONE_FMT\n" "$target_name" "$count"
+}
+
+rebuild_embeddings() {
+  local install_dir="$1" current_var ids count
+  current_var="$(current_fold_embedding_var "$install_dir/.env")"
+  [[ -n "$current_var" ]] || die "$MSG_SWITCH_NO_CURRENT" 2
+  fold_answers "$install_dir" || die "$MSG_SWITCH_FOLD_DOWN" 1
+  ids="$(read_project_ids "$install_dir")"
+  count="$(grep -c . <<< "$ids" || true)"
+  # shellcheck disable=SC2059
+  confirm_or_stop "$(printf "$MSG_REBUILD_CONFIRM_FMT" "$count" "$(fold_embedding_name "$current_var")")"
+  rebuild_vectors "$install_dir" "$ids"
+  # shellcheck disable=SC2059
+  printf "$MSG_REBUILD_DONE_FMT\n" "$count"
+}
+
+# ============================================================================
 # ARGUMENT PARSING
 # ============================================================================
 
@@ -1005,6 +1233,18 @@ parse_args() {
         OPT_FORCE_PREFLIGHT=1
         shift
         ;;
+      --switch-embedding-provider)
+        OPT_SWITCH_EMBEDDING=1
+        shift
+        ;;
+      --rebuild-embeddings)
+        OPT_REBUILD_EMBEDDINGS=1
+        shift
+        ;;
+      --yes|-y)
+        OPT_YES=1
+        shift
+        ;;
       --fold-ollama-url)
         [[ $# -ge 2 ]] || die "Missing value for --fold-ollama-url" 2
         OPT_FOLD_OLLAMA_URL="$2"
@@ -1045,7 +1285,12 @@ parse_args() {
     esac
   done
 
-  if [[ -z "$OPT_TARGET_VERSION" ]]; then
+  if (( OPT_SWITCH_EMBEDDING == 1 || OPT_REBUILD_EMBEDDINGS == 1 )); then
+    [[ -z "$OPT_TARGET_VERSION" ]] || die "$MSG_SWITCH_NO_VERSION" 2
+    if (( OPT_SWITCH_EMBEDDING == 1 && OPT_REBUILD_EMBEDDINGS == 1 )); then
+      die "Error: pass --switch-embedding-provider or --rebuild-embeddings, not both." 2
+    fi
+  elif [[ -z "$OPT_TARGET_VERSION" ]]; then
     usage >&2
     exit 2
   fi
@@ -1065,6 +1310,18 @@ parse_args() {
 main() {
   parse_args "$@"
   TMP_WORK_DIR="$(mktemp -d)"
+
+  if (( OPT_SWITCH_EMBEDDING == 1 || OPT_REBUILD_EMBEDDINGS == 1 )); then
+    local switch_dir
+    switch_dir="$(CDPATH='' cd -- "${OPT_DIR%/}" && pwd)"
+    [[ -f "${switch_dir}/.env" ]] || die "Cannot find ${switch_dir}/.env. Pass --dir <install-dir>." 1
+    if (( OPT_SWITCH_EMBEDDING == 1 )); then
+      switch_embedding_provider "$switch_dir"
+    else
+      rebuild_embeddings "$switch_dir"
+    fi
+    exit 0
+  fi
 
   local target_ver
   target_ver="$(normalize_version "$OPT_TARGET_VERSION")"
