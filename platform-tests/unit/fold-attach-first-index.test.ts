@@ -121,6 +121,34 @@ describe("foldAttach initialIndex", () => {
     expect(foldMock.reindexProject).not.toHaveBeenCalled();
   });
 
+  it("keeps a live binding when Fold fails for another reason than not-found", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("blip", { foldProjectId: "blip-proj" });
+    foldMock.getProject.mockRejectedValue(new Error("Fold API GET /projects/blip-proj failed (503)"));
+
+    await expect(foldAttach({ workspaceId: "blip", initialIndex: true })).rejects.toThrow("(503)");
+
+    expect(foldMock.createProject).not.toHaveBeenCalled();
+    expect(foldMock.reindexProject).not.toHaveBeenCalled();
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
+    const row = getDb().prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get("blip") as {
+      foldProjectId: string;
+    };
+    expect(row.foldProjectId).toBe("blip-proj");
+  });
+
+  it("makes and indexes a new project when the bound one is confirmed gone", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("gone", { foldProjectId: "gone-proj" });
+    foldMock.getProject.mockRejectedValue(new Error("Fold API GET /projects/gone-proj failed (404)"));
+    foldMock.createProject.mockResolvedValue(project("gone-new"));
+    foldMock.reindexProject.mockResolvedValue({});
+
+    await foldAttach({ workspaceId: "gone", initialIndex: true });
+
+    expect(foldMock.reindexProject).toHaveBeenCalledWith("gone-new");
+  });
+
   it("keeps the attach when queueing the index fails", async () => {
     const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
     await seedWorkspace("flaky");
@@ -193,6 +221,19 @@ describe("the workspace watcher hears about a binding change", () => {
     stop();
 
     expect(events.map((e) => [e.workspaceId, e.payload?.action])).toEqual([["announce", FOLD_BINDING_ACTION]]);
+  });
+
+  it("an attach that finds its project bound announces nothing", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("quiet", { foldProjectId: "quiet-proj" });
+    foldMock.getProject.mockResolvedValue(project("quiet-proj"));
+    const { events, stop } = await collectUpdates();
+
+    await foldAttach({ workspaceId: "quiet", initialIndex: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    stop();
+
+    expect(events).toEqual([]);
   });
 
   it("the search indexer skips that action, by the same name", async () => {

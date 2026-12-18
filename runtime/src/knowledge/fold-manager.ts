@@ -146,8 +146,16 @@ export async function foldAttach(params: {
   if (row.foldProjectId) {
     try {
       return await client.getProject(row.foldProjectId as string);
-    } catch {
-      // Fold project was deleted externally -- allow re-attach
+    } catch (err) {
+      // Only a confirmed not-found means the project was deleted externally,
+      // and only then is a new one made. Any other failure (Fold down, a
+      // timeout) must not replace a live binding with a duplicate project,
+      // which would also queue its first index: rethrow, as
+      // attachFoldToMemorySystem does.
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/\(404\)|not[_ ]?found/i.test(msg)) {
+        throw err;
+      }
     }
   }
 
