@@ -1950,6 +1950,7 @@ case "$*" in
     shift 5
     snippet="$1"; shift
     exec env -i PATH="${STUB_SW_FOLD_BIN}:/usr/bin:/bin" STUB_SW_STATE="$S" ADMIN_API_KEY="${STUB_SW_TOKEN}" \
+      STUB_SW_EXPECT_AUTH="${STUB_SW_EXPECT_AUTH:-$STUB_SW_TOKEN}" STUB_SW_HEAL_FAIL="${STUB_SW_HEAL_FAIL:-}" \
       STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
       sh -c "$snippet" "$@"
     ;;
@@ -1960,46 +1961,63 @@ STUB
 cat > "${SW_FOLD_BIN}/curl" <<'FAKE'
 #!/bin/sh
 S="$STUB_SW_STATE"
-method=GET; out=""; fmt=""; url=""; auth=""
+method=GET; out=""; fmt=""; url=""; cfg=""; fail=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method="$2"; shift 2 ;;
     -o) out="$2"; shift 2 ;;
     -w) fmt="$2"; shift 2 ;;
-    -H) auth="$2"; shift 2 ;;
+    -K) [ "$2" = "-" ] && cfg="$(cat)"; shift 2 ;;
+    -H) case "$2" in *uthorization*) echo "ARGV AUTH" >> "$S/api.log" ;; esac; shift 2 ;;
     --max-time) shift 2 ;;
+    -fsS|-f|-sf) fail=1; shift ;;
     -*) shift ;;
     *) url="$1"; shift ;;
   esac
 done
-[ "$auth" = "Authorization: Bearer $ADMIN_API_KEY" ] || { echo '{"error":"unauthorized"}'; exit 0; }
 path="${url#http://127.0.0.1:3030}"
+reply() { # code body
+  if [ -n "$out" ]; then printf '%s' "$2" > "$out"; else printf '%s' "$2"; fi
+  [ -n "$fmt" ] && printf "$(printf '%s' "$fmt" | sed "s/%{http_code}/$1/")"
+  if [ "$fail" = 1 ] && [ "$1" -ge 400 ]; then exit 22; fi
+  exit 0
+}
+[ "$cfg" = "header = \"Authorization: Bearer $STUB_SW_EXPECT_AUTH\"" ] || reply 401 '{"error":"unauthorized"}'
 echo "$method $path" >> "$S/api.log"
-code=200
 case "$method $path" in
   "GET /providers/embedding")
     body="["; sep=""
     while read -r id name; do [ -n "$id" ] && body="$body$sep{\"id\":\"$id\",\"name\":\"$name\",\"enabled\":true,\"config\":{}}" && sep=","; done < "$S/providers"
-    body="$body]" ;;
+    reply 200 "$body]" ;;
   "DELETE /providers/embedding/"*)
-    id="${path##*/}"; grep -v "^$id " "$S/providers" > "$S/providers.new"; mv "$S/providers.new" "$S/providers"; code=204; body="" ;;
+    id="${path##*/}"; grep -v "^$id " "$S/providers" > "$S/providers.new"; mv "$S/providers.new" "$S/providers"; reply 204 "" ;;
   "GET /projects?limit=100&offset="*)
     off="${path##*offset=}"
     body="{\"projects\":["; sep=""
     for id in $(sed -n "$((off + 1)),$((off + 100))p" "$S/projects"); do body="$body$sep{\"id\":\"$id\",\"slug\":\"s-$id\"}"; sep=","; done
-    body="$body],\"total\":0}" ;;
+    reply 200 "$body],\"total\":0}" ;;
+  "GET /projects/"*"/memories?limit=100&offset=0")
+    # Three memories of 400 bytes (one with escaped quotes and a backslash), one skip marker.
+    x400="$(printf '%400s' '' | tr ' ' x)"
+    q398="$(printf '%396s' '' | tr ' ' q)"
+    reply 200 "{\"memories\":[{\"id\":\"m1\",\"content\":\"$x400\"},{\"id\":\"m2\",\"content\":\"$x400\"},{\"id\":\"m3\",\"content\":\"a\\\"$q398\\\\\"},{\"id\":\"m4\",\"content\":\"(no indexable content)\"}],\"total\":4}" ;;
+  "GET /projects/"*"/memories?limit=100&offset="*)
+    reply 200 '{"memories":[],"total":4}' ;;
   "POST /projects/"*"/heal")
-    id="${path#/projects/}"; id="${id%/heal}"; echo "$id" >> "$S/heals"
-    body="{\"job_id\":\"job-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}" ;;
+    id="${path#/projects/}"; id="${id%/heal}"
+    [ "$id" = "$STUB_SW_HEAL_FAIL" ] && reply 500 '{"error":"boom"}'
+    echo "$id" >> "$S/heals"
+    reply 200 "{\"job_id\":\"job-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}" ;;
+  "POST /status/jobs/"*"/cancel")
+    job="${path#/status/jobs/}"; job="${job%/cancel}"; touch "$S/cancelled-$job"
+    reply 200 "{\"id\":\"$job\",\"status\":\"cancelled\"}" ;;
   "GET /status/jobs/"*)
     job="${path##*/}"; st="$STUB_SW_JOB_STATUS"
     [ "job-$STUB_SW_FAIL_PROJECT" = "$job" ] && st=failed
-    body="{\"id\":\"$job\",\"job_type\":\"heal\",\"status\":\"$st\"}" ;;
-  *) code=404; body="{}" ;;
+    [ -e "$S/cancelled-$job" ] && st=cancelled
+    reply 200 "{\"id\":\"$job\",\"job_type\":\"heal_embeddings\",\"status\":\"$st\"}" ;;
+  *) reply 404 "{}" ;;
 esac
-if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
-[ -n "$fmt" ] && printf "$(printf '%s' "$fmt" | sed "s/%{http_code}/$code/")"
-exit 0
 FAKE
 chmod +x "${SW_BIN}/docker" "${SW_FOLD_BIN}/curl"
 
@@ -2014,6 +2032,7 @@ sw_setup() {
   local i
   for i in $(seq 1 150); do printf 'proj-%s\n' "$i" >> "${SW_STATE}/projects"; done
   : > "${SW_STATE}/api.log"; : > "${SW_STATE}/heals"; : > "${SW_STATE}/docker.log"
+  rm -f "${SW_STATE}"/cancelled-*
   touch "${SW_STATE}/fold-up"
   cp "${DEPLOY_DIR}/upgrade.sh" "${SW_ROOT}/inst/upgrade.sh"
   printf 'ARC_VERSION=4.2.0\nFOLD_URL=http://fold:3030\nGOOGLE_API_KEY=AIzaSwitchTestKey\nOPENROUTER_API_KEY=\n' > "${SW_ROOT}/inst/.env" # secret-scan-ok: fake test value
@@ -2093,6 +2112,14 @@ if command -v script >/dev/null 2>&1; then
   set -e
   assert_contains "$out" "Switching Fold from Google Gemini to Ollama rebuilds the memory search vectors of 150 project(s). It makes embedding calls only, no language-model calls, and keeps Fold's data." "10f: the question names both providers and the project count"
   assert_contains "$out" "Continue? [y/N]" "10f: the question defaults to no"
+  assert_contains "$out" "Estimated embedding use: about 45,037 tokens, sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate names the provider and its .env variable"
+  est_at="$(grep -n 'Estimated embedding use' <<< "$out" | head -n 1 | cut -d: -f1)"
+  ask_at="$(grep -n 'Continue? \[y/N\]' <<< "$out" | head -n 1 | cut -d: -f1)"
+  if [[ -n "$est_at" && -n "$ask_at" ]] && (( est_at <= ask_at )); then
+    pass "10l: the estimate comes before the y/N question"
+  else
+    fail "10l: estimate not before the question (estimate=$est_at question=$ask_at)"
+  fi
   assert_contains "$out" "Cancelled. Nothing was changed." "10f: n cancels"
   assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10f: a cancelled switch removes no provider"
   assert_eq "$(sw_env_sum)" "$before" "10f: a cancelled switch leaves .env unchanged"
@@ -2124,11 +2151,14 @@ assert_not_contains "$(cat "${SW_STATE}/api.log")" "reindex" "10g: no reindex (i
 assert_not_contains "$out" "$SW_TOKEN" "10g: the token is never printed"
 assert_not_contains "$(cat "${SW_STATE}/docker.log")" "$SW_TOKEN" "10g: the token is never on a host command line"
 assert_not_contains "$out" "AIzaSwitchTestKey" "10g: the old key is never printed"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "ARGV AUTH" "10g: the token reaches curl over stdin, never its command line"
+assert_contains "$out" "Estimated embedding use: about 45,037 tokens, sent to Ollama (OLLAMA_URL in .env)." "10l: the estimate shows with --yes too"
 dl="$(cat "${SW_STATE}/docker.log")"
-del_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 2p | cut -d: -f1)"
+# fold sh calls, in order: project ids, memory pages (the estimate), provider removal, heals.
+del_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 3p | cut -d: -f1)"
 stop_at="$(grep -n '^compose stop fold qdrant$' <<< "$dl" | head -n 1 | cut -d: -f1)"
 up_at="$(grep -n '^compose up -d$' <<< "$dl" | head -n 1 | cut -d: -f1)"
-heal_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 3p | cut -d: -f1)"
+heal_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 4p | cut -d: -f1)"
 if [[ -n "$del_at" && -n "$stop_at" && -n "$up_at" && -n "$heal_at" ]] && (( del_at < stop_at && stop_at < up_at && up_at < heal_at )); then
   pass "10g: remove the provider, then stop and wipe, then start, then heal"
 else
@@ -2159,6 +2189,8 @@ out="$(STUB_SW_JOB_STATUS=running ARC_REBUILD_TIMEOUT_S=0 sw_run --rebuild-embed
 set -e
 assert_eq "$rc" "1" "10i: heals still running at the limit fail the rebuild"
 assert_contains "$out" "150 project(s) did not finish rebuilding (failed, or still waiting after 0 seconds)" "10i: the limit is named"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_STATE}/api.log")" "150" "10i: every heal still running at the limit is cancelled"
+assert_contains "$out" "Cancelled the rebuild of 150 project(s), so Fold makes no further embedding calls for them" "10i: the cancel is reported"
 
 # 10j. Fold that doesn't come back after the switch names the way to finish.
 sw_setup
@@ -2168,6 +2200,96 @@ set -e
 assert_eq "$rc" "1" "10j: Fold not coming back fails the switch"
 assert_contains "$out" "Fold did not come back" "10j: the failure says so"
 assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10j: the failure names the rebuild"
+
+# 10m. Fold refusing the token (401): stop, never "0 projects".
+sw_setup
+set +e
+out="$(STUB_SW_EXPECT_AUTH=fold_other123_x sw_run --rebuild-embeddings --yes </dev/null)"; rc=$? # secret-scan-ok: fake test value
+set -e
+assert_eq "$rc" "1" "10m: a rebuild Fold refuses (401) fails"
+assert_contains "$out" "could not read Fold's projects" "10m: the refusal is named, not counted as 0 projects"
+assert_not_contains "$out" "0 project(s) were rebuilt" "10m: no false success"
+
+# 10n. --dry-run is refused rather than ignored.
+sw_setup
+before="$(sw_env_sum)"
+for mode in --switch-embedding-provider --rebuild-embeddings; do
+  set +e
+  if [[ "$mode" == "--rebuild-embeddings" ]]; then
+    out="$(sw_run "$mode" --dry-run --yes </dev/null)"; rc=$?
+  else
+    out="$(sw_run "$mode" --fold-ollama-url http://ollama.test:11434 --dry-run --yes </dev/null)"; rc=$?
+  fi
+  set -e
+  assert_eq "$rc" "2" "10n: ${mode} --dry-run is refused"
+  assert_contains "$out" "--dry-run does not cover" "10n: ${mode} --dry-run says so"
+done
+assert_eq "$(wc -c < "${SW_STATE}/api.log" | tr -d ' ')" "0" "10n: a refused dry run calls nothing"
+assert_eq "$(sw_env_sum)" "$before" "10n: a refused dry run leaves .env unchanged"
+
+# 10o. --rebuild-embeddings takes no provider flag.
+set +e
+out="$(sw_run --rebuild-embeddings --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10o: --rebuild-embeddings with a provider flag is refused"
+assert_contains "$out" "takes no provider flag" "10o: the refusal says why"
+
+# 10p. TERM (as from Ctrl-C) during the rebuild cancels every heal started, and says which.
+sw_switch_bg() { # starts a switch in the background of this shell; its pid is in $!
+  env PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+    STUB_SW_JOB_STATUS=running ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=1 ARC_REBUILD_TIMEOUT_S=600 \
+    "${SW_ROOT}/inst/upgrade.sh" "$@" > "${SW_ROOT}/bg.out" 2>&1 </dev/null &
+}
+sw_setup
+sw_switch_bg --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes
+pid=$!
+for _ in $(seq 1 60); do
+  [[ "$(wc -l < "${SW_STATE}/heals" | tr -d ' ')" == "150" ]] && grep -q '^GET /status/jobs/' "${SW_STATE}/api.log" && break
+  sleep 0.5
+done
+kill -TERM "$pid" 2>/dev/null
+set +e
+wait "$pid"; rc=$?
+set -e
+out="$(cat "${SW_ROOT}/bg.out")"
+assert_eq "$rc" "130" "10p: TERM during the rebuild stops the switch"
+assert_contains "$out" "Stopping: cancelling the rebuild..." "10p: the stop says it is cancelling"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_STATE}/api.log")" "150" "10p: every heal started is cancelled"
+assert_eq "$(find "$SW_STATE" -maxdepth 1 -name 'cancelled-job-*' | wc -l | tr -d ' ')" "150" "10p: Fold sees all 150 cancels"
+assert_contains "$out" "Cancelled the rebuild of 150 project(s), so Fold makes no further embedding calls for them (jobs: job-proj-1 job-proj-2" "10p: the cancelled jobs are listed"
+assert_not_contains "$out" "could not confirm" "10p: every cancel is read back as cancelled"
+
+# 10p. The same for --rebuild-embeddings.
+sw_setup
+sw_switch_bg --rebuild-embeddings --yes
+pid=$!
+for _ in $(seq 1 60); do
+  [[ "$(wc -l < "${SW_STATE}/heals" | tr -d ' ')" == "150" ]] && grep -q '^GET /status/jobs/' "${SW_STATE}/api.log" && break
+  sleep 0.5
+done
+kill -TERM "$pid" 2>/dev/null
+set +e
+wait "$pid"; rc=$?
+set -e
+assert_eq "$rc" "130" "10p: TERM during --rebuild-embeddings stops it"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_STATE}/api.log")" "150" "10p: --rebuild-embeddings cancels every heal started"
+
+# 10q. A failure part way cancels what was started: a heal Fold won't start, and a heal that fails.
+sw_setup
+set +e
+out="$(STUB_SW_JOB_STATUS=running STUB_SW_HEAL_FAIL=proj-10 sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10q: a heal Fold won't start fails the rebuild"
+assert_contains "$out" "Fold did not start the rebuild of project proj-10." "10q: the project is named"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_STATE}/api.log")" "9" "10q: the 9 heals already started are cancelled"
+assert_contains "$out" "Cancelled the rebuild of 9 project(s)" "10q: the cancel is reported"
+sw_setup
+set +e
+out="$(STUB_SW_JOB_STATUS=running STUB_SW_FAIL_PROJECT=proj-7 ARC_REBUILD_TIMEOUT_S=600 sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10q: one failed heal stops the rebuild at once"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_STATE}/api.log")" "149" "10q: the 149 still running are cancelled"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "POST /status/jobs/job-proj-7/cancel" "10q: the failed one needs no cancel"
 
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"

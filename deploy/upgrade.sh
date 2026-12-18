@@ -62,6 +62,14 @@ MSG_SWITCH_CONFIRM_FMT='Switching Fold from %s to %s rebuilds the memory search 
 MSG_REBUILD_CONFIRM_FMT='Rebuilding the memory search vectors of %s project(s) with %s. It makes embedding calls only, no language-model calls. Continue? [y/N] '
 MSG_SWITCH_NEEDS_YES='Error: no terminal to confirm on. Re-run with --yes to go ahead. Nothing was changed.'
 MSG_SWITCH_CANCELLED='Cancelled. Nothing was changed.'
+MSG_SWITCH_ESTIMATE_FAILED='Error: could not read Fold'"'"'s memories to estimate the rebuild (GET /projects/<id>/memories). Nothing was changed.'
+MSG_REBUILD_ESTIMATE_FMT='Estimated embedding use: about %s tokens, sent to %s (%s in .env).'
+MSG_REBUILD_STOPPING='Stopping: cancelling the rebuild...'
+MSG_REBUILD_CANCELLED_FMT='Cancelled the rebuild of %s project(s), so Fold makes no further embedding calls for them (jobs: %s). Start it again with: ./upgrade.sh --rebuild-embeddings'
+MSG_REBUILD_CANCEL_UNCONFIRMED_FMT='Warning: could not confirm these rebuild jobs were cancelled, and Fold may keep making embedding calls for them: %s. Check docker compose logs fold, and cancel them as README, "Changing the embedding provider" shows.'
+MSG_REBUILD_START_FAILED_FMT='Error: Fold did not start the rebuild of project %s.'
+MSG_SWITCH_NO_DRY_RUN='Error: --dry-run does not cover --switch-embedding-provider or --rebuild-embeddings. Nothing was changed.'
+MSG_REBUILD_NO_PROVIDER_FLAG='Error: --rebuild-embeddings uses the current provider and takes no provider flag. To move to another provider, use --switch-embedding-provider.'
 MSG_SWITCH_REMOVE_FAILED='Error: Fold did not remove its old embedding provider. Nothing else was changed; try again.'
 MSG_SWITCH_STEP_REMOVE='Removing Fold'"'"'s old embedding provider...'
 MSG_SWITCH_STEP_WIPE='Stopping Fold and qdrant and removing the old vectors (qdrant-data only; Fold'"'"'s data is kept)...'
@@ -178,8 +186,15 @@ MIN_DISK_GIB=15
 
 TMP_WORK_DIR=""
 TMP_ENV_NEW=""
+# Heal jobs this run started and has not seen end (see rebuild_vectors).
+SWITCH_DIR=""
+HEAL_JOBS_OPEN=()
 
 cleanup() {
+  # Never leave a heal running unattended: it keeps spending on a paid key.
+  if (( ${#HEAL_JOBS_OPEN[@]} > 0 )) && declare -F cancel_open_heals >/dev/null; then
+    cancel_open_heals
+  fi
   if [[ -n "${TMP_ENV_NEW:-}" && -e "$TMP_ENV_NEW" ]]; then
     rm -f "$TMP_ENV_NEW"
   fi
@@ -999,30 +1014,43 @@ run_preflight() {
 # SWITCHING AND REBUILDING FOLD'S EMBEDDINGS
 # ============================================================================
 # Everything that needs Fold's admin token runs inside the fold container, which
-# reads it there (.env's FOLD_TOKEN as ADMIN_API_KEY, or the gateway's file), so
-# the token never reaches this host's command lines or output. fold-data is never
-# touched: it holds Fold's project registrations, memories with no file behind
-# them and the summaries. Only qdrant-data (the vectors) is rebuilt, by a heal
-# per project: embedding calls only, no language-model calls.
+# reads it there (.env's FOLD_TOKEN as ADMIN_API_KEY, or the gateway's file), and
+# hands it to curl over stdin (-K -), so it is on no command line, host or
+# container. fold-data is never touched: it holds Fold's project registrations,
+# memories with no file behind them and the summaries. Only qdrant-data (the
+# vectors) is rebuilt, by a heal per project: embedding calls only.
+#
+# A heal job ignores a project pause and resumes itself about 30 s after a rate
+# limit, so it keeps spending on a paid key until it ends or is cancelled. Every
+# heal started here is cancelled again on Ctrl-C, TERM or any failure.
 
 # shellcheck disable=SC2016  # expanded by the container's shell
-FOLD_SH_TOKEN='tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; [ -n "$tok" ] || { echo "Fold has no admin token" >&2; exit 3; }; api() { curl -s --max-time 30 -H "Authorization: Bearer $tok" "$@"; }'
-# One project id per line, all pages.
+FOLD_SH_TOKEN='tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; [ -n "$tok" ] || { echo "Fold has no admin token" >&2; exit 3; }; api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS --max-time 30 -K - "$@"; }'
+# One project id per line, all pages; fails unless every page is a project list.
 # shellcheck disable=SC2016
-FOLD_SH_PROJECT_IDS='off=0; while :; do body="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off")" || exit 4; case "$body" in "{"*) ;; *) exit 4 ;; esac; ids="$(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ] || break; printf "%s\n" "$ids"; off=$((off + 100)); done'
+FOLD_SH_PROJECT_IDS='off=0; while :; do body="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off")" || exit 4; case "$body" in *"\"projects\":["*) ;; *) exit 4 ;; esac; ids="$(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ] || break; printf "%s\n" "$ids"; off=$((off + 100)); done'
+# Every memory page of the projects given as arguments, one JSON body per line.
+# shellcheck disable=SC2016
+FOLD_SH_MEMORY_PAGES='for p in "$@"; do off=0; while :; do body="$(api "http://127.0.0.1:3030/projects/$p/memories?limit=100&offset=$off")" || exit 4; case "$body" in *"\"memories\":["*) ;; *) exit 4 ;; esac; case "$body" in *"\"memories\":[]"*) break ;; esac; printf "%s\n" "$body"; off=$((off + 100)); done; done'
 # Removes every embedding provider row; prints one HTTP code per row.
 # shellcheck disable=SC2016
-FOLD_SH_REMOVE_PROVIDERS='body="$(api http://127.0.0.1:3030/providers/embedding)" || exit 4; case "$body" in "["*) ;; *) exit 4 ;; esac; for id in $(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do api -o /dev/null -w "%{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id"; done'
+FOLD_SH_REMOVE_PROVIDERS='body="$(api http://127.0.0.1:3030/providers/embedding)" || exit 4; case "$body" in "["*) ;; *) exit 4 ;; esac; for id in $(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do api -o /dev/null -w "%{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id" || exit 4; done'
 # Queues a heal for project $1; prints Fold's answer (holds job_id).
 # shellcheck disable=SC2016
 FOLD_SH_HEAL='api -X POST "http://127.0.0.1:3030/projects/$1/heal"'
 # Prints the status of job $1.
 # shellcheck disable=SC2016
 FOLD_SH_JOB='api "http://127.0.0.1:3030/status/jobs/$1"'
+# Cancels each job given, then reads it back; prints "<job> <status>" per job.
+# shellcheck disable=SC2016
+FOLD_SH_CANCEL='for j in "$@"; do api -o /dev/null -X POST "http://127.0.0.1:3030/status/jobs/$j/cancel" 2>/dev/null; st="$(api "http://127.0.0.1:3030/status/jobs/$j" 2>/dev/null | grep -o "\"status\":\"[a-z_]*\"" | head -n 1 | cut -d\" -f4)"; printf "%s %s\n" "$j" "${st:-unknown}"; done'
 
 SWITCH_FOLD_WAIT_S="${ARC_SWITCH_FOLD_WAIT_S:-180}"
 REBUILD_TIMEOUT_S="${ARC_REBUILD_TIMEOUT_S:-3600}"
 REBUILD_POLL_S="${ARC_REBUILD_POLL_S:-5}"
+
+# Heal jobs started by this run and not yet seen to end; cancelled on any exit
+# that comes before they all end.
 
 # Runs a shell snippet in the fold container (stdin closed): fold_sh <dir> <snippet> [args].
 fold_sh() {
@@ -1043,6 +1071,38 @@ wait_for_fold() {
   done
 }
 
+# Cancels every open heal job and says which; run from the EXIT, INT and TERM paths.
+cancel_open_heals() {
+  (( ${#HEAL_JOBS_OPEN[@]} > 0 )) || return 0
+  local -a jobs=("${HEAL_JOBS_OPEN[@]}")
+  HEAL_JOBS_OPEN=()
+  local result line job status cancelled=() unconfirmed=()
+  result="$(fold_sh "$SWITCH_DIR" "$FOLD_SH_CANCEL" "${jobs[@]}" 2>/dev/null || true)"
+  for job in "${jobs[@]}"; do
+    line="$(grep -m 1 "^${job} " <<< "$result" || true)"
+    status="${line#* }"
+    case "$status" in
+      cancelled|completed|failed) cancelled+=("$job") ;;
+      *) unconfirmed+=("$job") ;;
+    esac
+  done
+  if (( ${#cancelled[@]} > 0 )); then
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_CANCELLED_FMT\n" "${#cancelled[@]}" "${cancelled[*]}" >&2
+  fi
+  if (( ${#unconfirmed[@]} > 0 )); then
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_CANCEL_UNCONFIRMED_FMT\n" "${unconfirmed[*]}" >&2
+  fi
+}
+
+on_rebuild_signal() {
+  trap - INT TERM
+  printf '\n%s\n' "$MSG_REBUILD_STOPPING" >&2
+  cancel_open_heals
+  exit 130
+}
+
 confirm_or_stop() {
   local prompt="$1" reply=""
   (( OPT_YES == 1 )) && return 0
@@ -1061,10 +1121,50 @@ confirm_or_stop() {
   exit 1
 }
 
+# 1234567 -> 1,234,567
+with_commas() {
+  local n="$1" out=""
+  while (( ${#n} > 3 )); do
+    out=",${n: -3}${out}"
+    n="${n:0:${#n}-3}"
+  done
+  printf '%s%s' "$n" "$out"
+}
+
+# Fold's own rule for embedding cost: text bytes / 4, over every memory that is
+# not an index skip marker (a heal re-embeds each of them). Read from
+# GET /projects/:id/memories; the text is counted on this host and not kept.
+estimate_embedding_tokens() {
+  local dir="$1" ids="$2" pages
+  local -a id_list=()
+  local one
+  while IFS= read -r one; do
+    [[ -n "$one" ]] && id_list+=("$one")
+  done <<< "$ids"
+  (( ${#id_list[@]} > 0 )) || { printf '0'; return 0; }
+  pages="$(fold_sh "$dir" "$FOLD_SH_MEMORY_PAGES" "${id_list[@]}" 2>/dev/null)" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
+  awk -v marker='(no indexable content)' '
+    {
+      line = $0
+      gsub(/\\\\/, "xx", line)
+      gsub(/\\"/, "xx", line)
+      while (match(line, /"content":"[^"]*"/)) {
+        text = substr(line, RSTART + 11, RLENGTH - 12)
+        if (text != marker) { bytes += length(text) }
+        line = substr(line, RSTART + RLENGTH)
+      }
+    }
+    END { printf "%d", int(bytes / 4) }' <<< "$pages"
+}
+
 # Heals every project in $2 (one id per line) and waits for each job to end.
+# Every job started is cancelled again if this stops before they all end.
 rebuild_vectors() {
   local dir="$1" ids="$2" count id answer job status done_count=0 waiting=0
   count="$(grep -c . <<< "$ids" || true)"
+  (( count > 0 )) || return 0
+  SWITCH_DIR="$dir"
+  trap on_rebuild_signal INT TERM
   # shellcheck disable=SC2059
   printf "$MSG_REBUILD_STEP_FMT\n" "$count"
   local -a jobs=()
@@ -1072,9 +1172,12 @@ rebuild_vectors() {
     [[ -n "$id" ]] || continue
     answer="$(fold_sh "$dir" "$FOLD_SH_HEAL" "$id" 2>/dev/null || true)"
     job="$(grep -o '"job_id":"[^"]*"' <<< "$answer" | head -n 1 | cut -d'"' -f4 || true)"
-    jobs+=("${job:-none}")
+    # shellcheck disable=SC2059
+    [[ -n "$job" ]] || die "$(printf "$MSG_REBUILD_START_FAILED_FMT" "$id")" 1
+    jobs+=("$job")
+    HEAL_JOBS_OPEN+=("$job")
   done <<< "$ids"
-  local deadline=$((SECONDS + REBUILD_TIMEOUT_S)) idx
+  local deadline=$((SECONDS + REBUILD_TIMEOUT_S)) idx failed=0
   local -a ended=()
   for idx in "${!jobs[@]}"; do ended[idx]=0; done
   while :; do
@@ -1082,20 +1185,20 @@ rebuild_vectors() {
     for idx in "${!jobs[@]}"; do
       (( ended[idx] == 0 )) || continue
       job="${jobs[$idx]}"
-      if [[ "$job" == "none" ]]; then
-        ended[idx]=2
-        continue
-      fi
       status="$(fold_sh "$dir" "$FOLD_SH_JOB" "$job" 2>/dev/null | grep -o '"status":"[a-z_]*"' | head -n 1 | cut -d'"' -f4 || true)"
       case "$status" in
         completed) ended[idx]=1; done_count=$((done_count + 1)) ;;
-        failed|cancelled) ended[idx]=2 ;;
+        failed|cancelled) ended[idx]=2; failed=$((failed + 1)) ;;
         *) waiting=$((waiting + 1)) ;;
       esac
     done
+    HEAL_JOBS_OPEN=()
+    for idx in "${!jobs[@]}"; do
+      (( ended[idx] == 0 )) && HEAL_JOBS_OPEN+=("${jobs[$idx]}")
+    done
     # shellcheck disable=SC2059
     printf "$MSG_REBUILD_PROGRESS_FMT\n" "$done_count" "$count"
-    (( waiting > 0 )) || break
+    (( waiting > 0 && failed == 0 )) || break
     (( SECONDS < deadline )) || break
     sleep "$REBUILD_POLL_S"
   done
@@ -1103,12 +1206,22 @@ rebuild_vectors() {
     # shellcheck disable=SC2059
     die "$(printf "$MSG_REBUILD_INCOMPLETE_FMT" "$((count - done_count))" "$REBUILD_TIMEOUT_S")" 1
   fi
+  trap - INT TERM
 }
 
 read_project_ids() {
   local dir="$1" ids
   ids="$(fold_sh "$dir" "$FOLD_SH_PROJECT_IDS" 2>/dev/null)" || die "$MSG_SWITCH_READ_FAILED" 1
   printf '%s' "$ids"
+}
+
+# The estimate line, then the y/N question.
+confirm_rebuild() {
+  local dir="$1" ids="$2" var="$3" question="$4" estimate
+  estimate="$(estimate_embedding_tokens "$dir" "$ids")"
+  # shellcheck disable=SC2059
+  printf "$MSG_REBUILD_ESTIMATE_FMT\n" "$(with_commas "$estimate")" "$(fold_embedding_name "$var")" "$var"
+  confirm_or_stop "$question"
 }
 
 switch_embedding_provider() {
@@ -1127,7 +1240,7 @@ switch_embedding_provider() {
   ids="$(read_project_ids "$install_dir")"
   count="$(grep -c . <<< "$ids" || true)"
   # shellcheck disable=SC2059
-  confirm_or_stop "$(printf "$MSG_SWITCH_CONFIRM_FMT" "$current_name" "$target_name" "$count")"
+  confirm_rebuild "$install_dir" "$ids" "$FOLD_EMBED_VAR" "$(printf "$MSG_SWITCH_CONFIRM_FMT" "$current_name" "$target_name" "$count")"
 
   # 1. The old provider row goes, so the new one is seeded from .env on start.
   printf '%s\n' "$MSG_SWITCH_STEP_REMOVE"
@@ -1152,15 +1265,16 @@ switch_embedding_provider() {
   fi
 
   # 3. The new provider in .env, the other two emptied (atomic, mode 600, old copy kept).
-  local ts staged previous
+  local ts previous
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
   previous="${install_dir}/.env.pre-switch.${ts}"
-  staged="${install_dir}/.env.switch.$$"
-  (umask 077 && cp -p "$env_file" "$previous" && chmod 600 "$previous" && cp "$env_file" "$staged" && chmod 600 "$staged")
-  apply_fold_embedding "$staged"
+  TMP_ENV_NEW="${install_dir}/.env.switch.$$"
+  (umask 077 && cp -p "$env_file" "$previous" && chmod 600 "$previous" && cp "$env_file" "$TMP_ENV_NEW" && chmod 600 "$TMP_ENV_NEW")
+  apply_fold_embedding "$TMP_ENV_NEW"
   # shellcheck disable=SC2059
   printf "$MSG_SWITCH_STEP_ENV_FMT\n" "$env_file" "$previous"
-  mv -f "$staged" "$env_file"
+  mv -f "$TMP_ENV_NEW" "$env_file"
+  TMP_ENV_NEW=""
 
   # 4. Start: Fold seeds the new provider into its empty provider table.
   printf '%s\n' "$MSG_SWITCH_STEP_START"
@@ -1181,7 +1295,7 @@ rebuild_embeddings() {
   ids="$(read_project_ids "$install_dir")"
   count="$(grep -c . <<< "$ids" || true)"
   # shellcheck disable=SC2059
-  confirm_or_stop "$(printf "$MSG_REBUILD_CONFIRM_FMT" "$count" "$(fold_embedding_name "$current_var")")"
+  confirm_rebuild "$install_dir" "$ids" "$current_var" "$(printf "$MSG_REBUILD_CONFIRM_FMT" "$count" "$(fold_embedding_name "$current_var")")"
   rebuild_vectors "$install_dir" "$ids"
   # shellcheck disable=SC2059
   printf "$MSG_REBUILD_DONE_FMT\n" "$count"
@@ -1290,6 +1404,10 @@ parse_args() {
     [[ -z "$OPT_TARGET_VERSION" ]] || die "$MSG_SWITCH_NO_VERSION" 2
     if (( OPT_SWITCH_EMBEDDING == 1 && OPT_REBUILD_EMBEDDINGS == 1 )); then
       die "Error: pass --switch-embedding-provider or --rebuild-embeddings, not both." 2
+    fi
+    (( OPT_DRY_RUN == 0 )) || die "$MSG_SWITCH_NO_DRY_RUN" 2
+    if (( OPT_REBUILD_EMBEDDINGS == 1 && OPT_FOLD_PROVIDER_FLAGS > 0 )); then
+      die "$MSG_REBUILD_NO_PROVIDER_FLAG" 2
     fi
   elif [[ -z "$OPT_TARGET_VERSION" ]]; then
     usage >&2

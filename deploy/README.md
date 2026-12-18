@@ -183,7 +183,9 @@ cd ~/arc
 ./upgrade.sh --switch-embedding-provider --fold-ollama-url http://host.docker.internal:11434
 ```
 
-It asks once (y/N, with the number of projects; `--yes` skips the question), removes Fold's old provider, removes `qdrant-data` only, writes the new provider to `.env` and empties the other two (the previous `.env` is kept as `.env.pre-switch.<time>`, mode 600), starts Arc, and rebuilds every project's vectors, waiting until each has finished. Fold's token stays inside the Fold container throughout. If it stops part way, finish with `./upgrade.sh --rebuild-embeddings`.
+First it shows the estimated embedding use, in tokens, and the provider and `.env` variable it will be sent to: Fold's rule of about 4 bytes of text per token, over every memory it re-embeds. A large workspace can be tens of millions of tokens, which a paid key bills for. Then it asks once (y/N, with the number of projects; `--yes` skips the question), removes Fold's old provider, removes `qdrant-data` only, writes the new provider to `.env` and empties the other two (the previous `.env` is kept as `.env.pre-switch.<time>`, mode 600), starts Arc, and rebuilds every project's vectors, waiting until each has finished. Fold's token stays inside the Fold container throughout.
+
+**Stopping cancels the rebuild.** Fold's rebuild jobs ignore a project pause and start again by themselves after a rate limit, so they would keep spending on a paid key. Ctrl-C, or any failure part way, cancels every rebuild job the command started and lists them. Start it again with `./upgrade.sh --rebuild-embeddings`, which shows the same estimate and asks first.
 
 #### By hand
 
@@ -223,6 +225,18 @@ while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -
   off=$((off + 100))
 done'
 ```
+
+To stop a rebuild by hand, cancel its jobs. Pausing a project does not stop them:
+
+```bash
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+for job in $(api "http://127.0.0.1:3030/status/jobs?status=active&job_type=heal_embeddings&limit=100" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
+  api -o /dev/null -w "cancelled $job: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/status/jobs/$job/cancel"
+done'
+```
+
+Run it again until it cancels nothing.
 
 If you set `COMPOSE_PROJECT_NAME` in `.env`, use that name instead of `arc` in `arc_qdrant-data`.
 
