@@ -1588,7 +1588,7 @@ out="$(emb_install "${WORK_ROOT}/emb-nofold" --no-fold --fold-gemini-key-file "$
 rc=$?
 set -e
 assert_eq "$rc" "2" "9e: --no-fold is refused"
-assert_contains "$out" "Fold memory search is part of Arc and can't be left out." "9e: --no-fold refusal says why"
+assert_contains "$out" "Error: Fold memory search is part of Arc and can't be left out." "9e: --no-fold refusal says why"
 assert_eq "$([[ -e "${WORK_ROOT}/emb-nofold" ]] && echo yes || echo no)" "no" "9e: --no-fold makes no install folder"
 
 # Ollama URL: written to .env; an Ollama that does not answer is a warning, not a failure.

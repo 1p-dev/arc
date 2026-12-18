@@ -12,7 +12,7 @@ You are adding three containers to a runtime that is already serving.
 | `fold` | `ghcr.io/1p-dev/fold-community` | 3030 | `fold.db`, and it reads the workspace files it indexes |
 | `search-indexer` | built from `services/search-indexer/` | 4318 | one SQLite database: the FTS5 index, the cursors and the last fifty runs |
 
-All three are defined in `deploy/docker-compose.yml` beside the runtime (`search-indexer` by default; Fold and Qdrant under `--profile fold`), so a single-host deployment can bring the lot up with `docker compose --profile fold up -d`. The steps below name them one at a time, because the common case is adding search to a runtime that already exists. `services/search-indexer/docker-compose.example.yml` is the indexer on its own.
+All three are defined in `deploy/docker-compose.yml` beside the runtime, and all three start by default (Fold is part of Arc), so a single-host deployment brings the lot up with `docker compose up -d`. The steps below name them one at a time, because the common case is adding search to a runtime that already exists. `services/search-indexer/docker-compose.example.yml` is the indexer on its own.
 
 This layer is not set up by asking the assistant. Once it is running the assistant drives the same runtime methods the Admin pages use, so checking an index or rebuilding one is a question you can ask it, and the pages below are where you confirm the answer.
 
@@ -24,7 +24,7 @@ This layer is not set up by asking the assistant. Once it is running the assista
 
 ## 1. Generate the two shared secrets
 
-Fold takes one admin key and the indexer takes one API key. Both are shared between the service and the runtime, so generate them before anything starts.
+Fold takes one admin key and the indexer takes one API key. Both are shared between the service and the runtime, so generate them before anything starts. In the shipped stack the installer writes `FOLD_TOKEN`; an `.env` without one gets it from the runtime's `start.sh`, which makes it once on the `fold-secret` volume that only the runtime and Fold mount.
 
 `FOLD_TOKEN` has a shape Fold recognises, `fold_{8 hex}_{secret}`, and `deploy/.env.example` carries the generator:
 
@@ -56,7 +56,7 @@ Three of those repay a second look.
 
 The two admin variables carry the same value on purpose: the first bootstraps the key, the second is what is checked afterwards. Point them at one token and the runtime uses that token for everything.
 
-The `LLM_PROVIDER_PLAYER_ONE_*` block sends Fold back to the runtime for the summarising and embedding it needs, so indexing runs on the installation's own provider accounts rather than a second set of keys. The endpoint is governed by `gateway.http.endpoints.chatCompletions.enabled`, which the container bootstrap in `runtime/src/config/container-bootstrap.ts` enables when it is absent. `OPENROUTER_API_KEY` is passed through for an installation that would rather Fold used an account of its own; the shipped stack sets `OPENROUTER_LLM_ENABLED` to `false` and routes through the runtime instead.
+The `LLM_PROVIDER_PLAYER_ONE_*` block sends Fold back to the runtime for the summarising it needs, so summaries run on the installation's own provider accounts rather than a second set of keys. The endpoint is governed by `gateway.http.endpoints.chatCompletions.enabled`, which the container bootstrap in `runtime/src/config/container-bootstrap.ts` enables when it is absent. Embeddings are separate: Fold needs exactly one embedding provider, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL` (see "Memory search" in [deploy/README.md](../../../deploy/README.md)). Without one, the shipped entrypoint holds Fold, up but unhealthy, rather than let it index with placeholder vectors. The shipped stack sets `OPENROUTER_LLM_ENABLED` to `false`, so an OpenRouter key is used for embeddings only, and it does not pass `OPENAI_API_KEY` to Fold, which would also turn it on as a language model.
 
 `FILE_WATCHER_ENABLED` is read by Fold without any prefix. A `FOLD_`-prefixed spelling is inert, so a stack that believes it has turned the watcher off with `FOLD_FILE_WATCHER_ENABLED` has not. It is off here because indexing is driven from the runtime side, which keeps the pipeline the same on a developer's machine as in a hosted deployment.
 

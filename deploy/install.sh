@@ -119,7 +119,7 @@ MSG_FOLD_OLLAMA_NOTE='Ollama must be running where Fold can reach it, with the m
 MSG_PROMPT_FOLD_OLLAMA_URL='Ollama URL [http://host.docker.internal:11434]: '
 MSG_FOLD_EMBEDDING_CHOICE_INVALID='Please enter 1, 2 or 3.'
 MSG_FOLD_KEY_EMPTY='A key is needed. Paste it, or press Ctrl+C to stop.'
-MSG_FOLD_REQUIRED="Fold memory search is part of Arc and can't be left out."
+MSG_FOLD_REQUIRED="Error: Fold memory search is part of Arc and can't be left out."
 MSG_FOLD_EMBEDDING_MISSING='Error: Arc'"'"'s memory search needs an embedding provider. Re-run with one of:
   --fold-gemini-key-file <path>      a Google Gemini API key (free: https://aistudio.google.com/apikey)
   --fold-openrouter-key-file <path>  an OpenRouter API key

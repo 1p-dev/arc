@@ -47,7 +47,7 @@ MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT='Cannot read Fold embedding key file:
 MSG_FOLD_EMBEDDING_KEY_FILE_EMPTY_FMT='Fold embedding key file is empty: %s'
 MSG_FOLD_OLLAMA_URL_INVALID_FMT='Invalid Ollama URL "%s": use http://host:port or https://host:port.'
 MSG_FOLD_EMBEDDING_SWITCH_REFUSED_FMT='Error: this Arc'"'"'s Fold already uses %s for embeddings. Moving to another provider needs its index rebuilt, which upgrade.sh does not do. Nothing was changed.
-To keep %s, re-run without the provider flag (or pass a new key for the same provider).'
+To switch, follow README, "Changing the embedding provider". To keep %s, re-run without the provider flag (or pass a new key for the same provider).'
 
 MSG_PREFLIGHT_RAM_FMT='Memory check failed: found %s GB RAM; Arc requires at least 8 GB.
 No upgrade changes were applied. To continue anyway, re-run with --force-preflight.'

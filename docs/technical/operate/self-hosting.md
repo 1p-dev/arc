@@ -1,6 +1,6 @@
 # Self-hosting
 
-This page installs a complete Player One installation on one machine with Docker Compose: the runtime with the vault broker inside it, the web UI, a reverse proxy, the search indexer, and optional profiles for Fold with Qdrant (`--profile fold`) and the voice bot (`--profile voice-bot`). See [deploy/README.md](../../../deploy/README.md) for the full per-service environment reference, volume layout, and smoke check. For what a customer meets afterwards, start at [Your installation](https://docs.1p.dev/parts/your-installation/).
+This page installs a complete Player One installation on one machine with Docker Compose: the runtime with the vault broker inside it, the web UI, a reverse proxy, the search indexer, Fold with Qdrant for memory search (part of Arc, always started), and an optional profile for the voice bot (`--profile voice-bot`). See [deploy/README.md](../../../deploy/README.md) for the full per-service environment reference, volume layout, and smoke check. For what a customer meets afterwards, start at [Your installation](https://docs.1p.dev/parts/your-installation/).
 
 Use the compose route for anything you intend to keep. Running the runtime from source, on [Setting up a development environment](../develop/setup.md), is for editing the code; it reaches a chat without the services and leaves search, semantic memory and voice unconfigured.
 
@@ -32,7 +32,7 @@ Fill in the five required values. Generate every secret with `openssl rand -hex 
 | `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_SEED_PASSWORD` | The first operator account, created on first start. Both must be set or no user is created |
 | `PLAYER_ONE_PUBLIC_URL` | The address the browser will use to reach the installation: `http://localhost:8080` for a local trial, or `https://<your hostname>` behind your own TLS proxy |
 
-Optional values (`HTTP_PORT`, `SEARCH_INDEXER_API_KEY`, `FOLD_URL`/`FOLD_TOKEN` for `--profile fold`, `VOICE_BOT_URL`/`VOICE_BOT_PUBLIC_URL` for `--profile voice-bot`) work untouched out of the box and are documented per service in [deploy/README.md](../../../deploy/README.md).
+Fold needs one embedding provider (`GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL`; the installer asks for it). Optional values (`HTTP_PORT`, `SEARCH_INDEXER_API_KEY`, `FOLD_URL`/`FOLD_TOKEN`, `VOICE_BOT_URL`/`VOICE_BOT_PUBLIC_URL` for `--profile voice-bot`) work untouched out of the box and are documented per service in [deploy/README.md](../../../deploy/README.md).
 
 One line in the file offers a place for a provider API key. Leave it unset and connect the account in the app in step 5, so the credential lands in the encrypted vault rather than in a file on disk.
 
@@ -54,13 +54,13 @@ Verify the installation with `./smoke-check.sh`.
 | `ui` | The web app, built from `Dockerfile.ui` |
 | `gateway` | The runtime, built from the root `Dockerfile`, with the vault broker and the document toolchain inside the image |
 | `search-indexer` | The full-text index over chats, jobs, agents, skills and workspace files |
-| `fold` *(optional, `--profile fold`)* | The memory store behind search by meaning, using the runtime's own model accounts through its endpoint |
-| `qdrant` *(optional, `--profile fold`)* | Fold's vector store |
+| `fold` | The memory store behind search by meaning, part of Arc; summaries use the runtime's own model accounts through its endpoint, embeddings use the one embedding provider in `.env` |
+| `qdrant` | Fold's vector store |
 | `voice-bot` *(optional, `--profile voice-bot`)* | Real-time voice call service exposed at `/voice-bot` |
 
 Expected result: `./smoke-check.sh` passes, `docker compose ps` shows every service up, and `gateway` reads `healthy` once its warm-up has finished (typically 30–90 seconds on first start).
 
-State lives in Docker named volumes (`player-one-home`, `player-one-state`, `player-one-tools`, `search-indexer-data`, plus `fold-data` and `qdrant-data` when `--profile fold` is enabled). [deploy/README.md](../../../deploy/README.md) documents what lives in each volume, backups, and forward-only migrations, and [Anatomy of a tenant installation](../architecture/tenant-instance.md) says what each part of it is.
+State lives in Docker named volumes (`player-one-home`, `player-one-state`, `player-one-tools`, `search-indexer-data`, `fold-data`, `qdrant-data`, and `fold-secret` for Fold's token when `.env` has none). [deploy/README.md](../../../deploy/README.md) documents what lives in each volume, backups, and forward-only migrations, and [Anatomy of a tenant installation](../architecture/tenant-instance.md) says what each part of it is.
 
 ## 4. Sign in
 
