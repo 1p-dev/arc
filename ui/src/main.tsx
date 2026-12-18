@@ -3,6 +3,7 @@ import App from "./App.tsx";
 import { applyChatTextSizeMirror } from "./lib/chat-text-size";
 import { markInstalledApp, markStatusBar } from "./lib/installed-app";
 import { listenForInstallOffer } from "./lib/install-prompt";
+import { markPageHidden } from "./lib/page-hidden";
 import { markPhoneFrameHeight } from "./mobile/frame-height";
 import { migrateLegacyBrowserStorage } from "./lib/legacy-browser-storage";
 import { AppCrashScreen } from "./components/AppCrashScreen";
@@ -10,6 +11,10 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { relayPlatformReauth } from "./lib/platform-reauth";
 import "./index.css";
 
+// Before the first render: suppress CSS animations and transitions while the
+// page is hidden so removed rows are not retained on an unticking timeline
+// (lib/page-hidden.ts, index.css).
+markPageHidden();
 // Before the first render: the installed app's class (index.css, #873), and what
 // the iPhone's status bar asks of the page (lib/installed-app.ts).
 markInstalledApp();
