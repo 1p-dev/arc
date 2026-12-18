@@ -596,7 +596,9 @@ ensure_fold_token() {
             log "WARNING: could not make a Fold token; memory search stays off until FOLD_TOKEN is set in .env."
             return 0
         fi
-        if ! (umask 077 && printf 'fold_%s_%s' "$fold_prefix" "$fold_secret" > "$fold_secret_dir/token.tmp" \
+        # A stale token.tmp would keep its own mode through the redirect: remove it first.
+        if ! (umask 077 && rm -f "$fold_secret_dir/token.tmp" \
+            && printf 'fold_%s_%s' "$fold_prefix" "$fold_secret" > "$fold_secret_dir/token.tmp" \
             && mv -f "$fold_secret_dir/token.tmp" "$fold_secret_dir/token"); then
             rm -f "$fold_secret_dir/token.tmp"
             log "WARNING: could not write the Fold token; memory search stays off until FOLD_TOKEN is set in .env."
