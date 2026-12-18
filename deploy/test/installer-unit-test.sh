@@ -1963,6 +1963,7 @@ case "$*" in
       STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" STUB_SW_NOCHUNK="${STUB_SW_NOCHUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
       STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
       STUB_SW_DEFERRED="${STUB_SW_DEFERRED:-}" STUB_SW_REINDEX_POLLS="${STUB_SW_REINDEX_POLLS:-0}" \
+      STUB_SW_STATUS_FAIL_AFTER_FIRST="${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" \
       sh -c "$snippet" "$@"
     ;;
 esac
@@ -2074,6 +2075,9 @@ case "$method $path" in
       pfile="$S/status-polls-$pid"
       pcount=0; [ -f "$pfile" ] && pcount="$(cat "$pfile")"
       pcount=$((pcount + 1)); printf '%s' "$pcount" > "$pfile"
+      if [ "$pcount" -gt 1 ] && [ "${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" = "1" ]; then
+        reply 500 '{"error":"transient"}'
+      fi
       if [ "$pcount" -le "$STUB_SW_REINDEX_POLLS" ]; then
         inprog="true"; rj_st="running"
       fi
@@ -2124,7 +2128,7 @@ sw_setup() {
 }
 sw_run() {
   ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
-    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT}/inst/upgrade.sh" "$@" 2>&1
+    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S="${ARC_REBUILD_POLL_S:-0}" "${SW_ROOT}/inst/upgrade.sh" "$@" 2>&1
 }
 sw_env_sum() { sha256sum "${SW_ROOT}/inst/.env" | awk '{print $1}'; }
 
@@ -2519,6 +2523,106 @@ sw_setup
 out="$(STUB_SW_DEFERRED="proj-3:4:2:proj-3" sw_run --rebuild-embeddings --yes </dev/null)"
 assert_contains "$out" "Project proj-3: 4 rows in 2 files couldn't be rebuilt; search won't find them until those files change." "10aa: --rebuild-embeddings also reports deferred rows without duplicating id"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "/reindex" "10aa: --rebuild-embeddings never runs the forced rebuild automatically"
+
+# Wait loop hitting deadline (and transient status failure on retry): never hangs,
+# caps sleep to remaining deadline, preserves already-observed deferred rows, and
+# prints the still-running note. Use 2 projects so heals finish well before the 2s deadline.
+sw_setup
+printf 'proj-1\nproj-2\n' > "${SW_STATE}/projects"
+t0=$SECONDS
+set +e
+out="$(STUB_SW_DEFERRED="proj-2:9:2:Docs" STUB_SW_REINDEX_POLLS=99 STUB_SW_STATUS_FAIL_AFTER_FIRST=1 \
+  ARC_REBUILD_TIMEOUT_S=2 ARC_REBUILD_POLL_S=10 sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+elapsed=$((SECONDS - t0))
+assert_eq "$rc" "0" "10aa: deadline during follow-up reindex still finishes cleanly"
+assert_contains "$out" "Waiting for Fold's follow-up reindex on 1 project(s)..." "10aa: prints wait line when deadline has time left"
+assert_eq "$(grep -c '^GET /projects/proj-2/status$' "${SW_STATE}/api.log")" "2" "10aa: retried status poll once before deadline without a post-deadline poll"
+assert_contains "$out" "Note: Fold's follow-up reindex is still running on 1 project(s); the counts below are from the heal." "10aa: prints still-running note on deadline expiry"
+assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files couldn't be rebuilt; search won't find them until those files change." "10aa: preserves already-observed deferred rows on deadline/transient failure"
+if (( elapsed < 8 )); then
+  pass "10aa: wait loop caps sleep to remaining deadline (${elapsed}s < 10s poll)"
+else
+  fail "10aa: wait loop did not cap sleep (${elapsed}s >= 8s)"
+fi
+
+# When deadline is already reached before the wait loop starts, skip "Waiting..." and
+# still print both the still-running note and the deferred rows without an extra poll.
+sw_setup
+out="$(STUB_SW_DEFERRED="proj-2:9:2:Docs" STUB_SW_REINDEX_POLLS=99 ARC_REBUILD_TIMEOUT_S=0 sw_run --rebuild-embeddings --yes </dev/null)"
+assert_not_contains "$out" "Waiting for Fold's follow-up reindex" "10aa: skips Waiting line when deadline is already reached"
+assert_eq "$(grep -c '^GET /projects/proj-2/status$' "${SW_STATE}/api.log")" "1" "10aa: makes no post-deadline status poll"
+assert_contains "$out" "Note: Fold's follow-up reindex is still running on 1 project(s); the counts below are from the heal." "10aa: prints still-running note when deadline was already reached"
+assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files couldn't be rebuilt" "10aa: still reports deferred rows when deadline was already reached"
+
+# shell_quote_arg (default bash and compat32 / Bash 3.2) and printed command quoting
+# for project IDs with apostrophes, shell metacharacters, spaces, and glob chars.
+sq_check_mode() {
+  local mode="$1" sample quoted roundtrip
+  for sample in "proj-2" "o'reilly" "a';echo PWNED;#" "proj with spaces" "proj[1]{2}"; do
+    quoted="$(bash -c '
+      if [[ "$1" == "compat32" ]]; then shopt -s compat32; fi
+      # shellcheck disable=SC1090
+      source <(sed -e "s/^main \"\\\$@\"\$//" "$2")
+      shell_quote_arg "$3"
+    ' _ "$mode" "${DEPLOY_DIR}/upgrade.sh" "$sample")"
+    roundtrip="$(sh -c "printf '%s' $quoted")"
+    assert_eq "$roundtrip" "$sample" "10aa: shell_quote_arg ($mode) round-trips [$sample]"
+  done
+}
+sq_check_mode "default"
+if bash -c 'shopt -s compat32' 2>/dev/null; then
+  sq_check_mode "compat32"
+fi
+# Verify printed command uses curl -g and passes hostile id + spaced id verbatim.
+pout="$(bash -c '
+  source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+  sep=$'\''\x1f'\''
+  REBUILD_REINDEX_WAITING=0
+  REBUILD_DEFERRED_ROWS=(
+    "7${sep}2${sep}a'\'';echo PWNED;#${sep}My \"Docs\" \\ v1"
+    "3${sep}1${sep}proj with spaces${sep}Team [A]"
+  )
+  print_deferred_heals
+' _ "${DEPLOY_DIR}/upgrade.sh")"
+assert_contains "$pout" 'Project My "Docs" \ v1 (a'\'';echo PWNED;#): 7 rows in 2 files' "10aa: preserves spaces, escaped quotes and backslashes in label and id"
+assert_contains "$pout" 'Project Team [A] (proj with spaces): 3 rows in 1 file' "10aa: preserves spaces in project id and brackets in name"
+assert_contains "$pout" "curl -fsS -g -K -" "10aa: printed command passes -g (--globoff) to curl"
+hostile_cmd="$(grep 'docker compose exec -T fold' <<< "$pout" | head -n 1 | sed 's/^[[:space:]]*//')"
+# Run the printed command in a real sh with a stub docker that prints the final project-id arg.
+mkdir -p "${SW_ROOT}/qbin"
+cat > "${SW_ROOT}/qbin/docker" <<'QBIN'
+#!/bin/sh
+shift 8
+printf 'ARG1=%s\n' "$1"
+QBIN
+chmod +x "${SW_ROOT}/qbin/docker"
+dummy_out="$(PATH="${SW_ROOT}/qbin:$PATH" sh -c "$hostile_cmd" 2>&1)"
+assert_eq "$dummy_out" "ARG1=a';echo PWNED;#" "10aa: hostile id in printed command never executes injected shell"
+
+# FOLD_AWK_HEAL_STATUS: inline escape handling, ENVIRON pid with backslashes/spaces,
+# US delimiter, and fail-soft shapes on both awk and mawk (when installed).
+awk_status_check() {
+  local awk_bin="$1" sep=$'\x1f' got
+  # shellcheck disable=SC1090
+  source <(sed -n "/^FOLD_AWK_HEAL_STATUS=/,/^}'\$/p" "${DEPLOY_DIR}/upgrade.sh")
+  got="$(printf '%s' '{"project":{"id":"proj with space","name":"My \"Docs\" \\ v1"},"indexing":{"in_progress":false},"recent_jobs":[{"id":"j1","job_type":"reindex_repo","status":"completed"}],"heal":{"result":{"rows_missing":20,"reembedded":8,"deferred":12,"files_deferred":3,"failed":0}}}' \
+    | FOLD_PID="proj with space" "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "0${sep}12${sep}3${sep}proj with space${sep}My \"Docs\" \\ v1" "10aa ($awk_bin): unescapes quotes/backslashes in project.name and preserves spaces in pid"
+  got="$(printf '%s' '{"meta":{"nested":[1,{"heal":{"result":{"deferred":999}}}]},"project":{"description":"{\"heal\":{\"result\":{\"deferred\":88}}}"},"recent_jobs":[{"id":"j2","note":"escaped \"}\" brace","job_type":"reindex_repo","status":"pending"}],"heal":{"result":{"deferred":2,"files_deferred":1}}}' \
+    | FOLD_PID='p\n\t\\id' "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "1${sep}2${sep}1${sep}p\\n\\t\\\\id${sep}" "10aa ($awk_bin): ignores nested/string-embedded heal and passes backslashes in pid via ENVIRON"
+  got="$(printf '%s' '{"project":{"id":"p1","name":"Ok"},"heal":null}' | FOLD_PID="p1" "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "0${sep}0${sep}0${sep}p1${sep}Ok" "10aa ($awk_bin): fail-soft on heal: null"
+  got="$(printf '%s' '{"project":{"id":"p1","name":"Ok"},"heal":{"status":"completed","result":null}}' | FOLD_PID="p1" "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "0${sep}0${sep}0${sep}p1${sep}Ok" "10aa ($awk_bin): fail-soft on heal.result: null"
+  got="$(printf '%s' '{"project":{"id":"p1"}}' | FOLD_PID="p1" "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "0${sep}0${sep}0${sep}p1${sep}" "10aa ($awk_bin): fail-soft on missing heal and missing project.name"
+}
+awk_status_check awk
+if command -v mawk >/dev/null 2>&1; then
+  awk_status_check mawk
+fi
 
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"

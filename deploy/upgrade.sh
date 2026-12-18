@@ -1074,7 +1074,7 @@ run_preflight() {
 # heal started here is cancelled again on Ctrl-C, TERM or any failure.
 
 # shellcheck disable=SC2016  # expanded by the container's shell
-FOLD_SH_TOKEN='tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; [ -n "$tok" ] || { echo "Fold has no admin token" >&2; exit 3; }; api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS --max-time 30 -K - "$@"; }'
+FOLD_SH_TOKEN='tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; [ -n "$tok" ] || { echo "Fold has no admin token" >&2; exit 3; }; api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS -g --max-time 30 -K - "$@"; }'
 # Removes every embedding provider row; prints one HTTP code per row.
 # shellcheck disable=SC2016
 FOLD_SH_REMOVE_PROVIDERS='body="$(api http://127.0.0.1:3030/providers/embedding)" || exit 4; case "$body" in "["*) ;; *) exit 4 ;; esac; for id in $(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do api -o /dev/null -w "%{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id" || exit 4; done'
@@ -1086,6 +1086,7 @@ FOLD_SH_HEAL='api -X POST "http://127.0.0.1:3030/projects/$1/heal"'
 FOLD_SH_JOB='api "http://127.0.0.1:3030/status/jobs/$1"'
 # Extracts heal.result (deferred, files_deferred), whether a follow-up reindex
 # is still active, and the project name from one GET /projects/:id/status body.
+# Prints US-delimited (\037): "<active>\037<deferred>\037<files_deferred>\037<pid>\037<name>".
 # POSIX/mawk-compatible (the fold container is debian:bookworm-slim).
 # shellcheck disable=SC2016  # an awk program
 FOLD_AWK_HEAL_STATUS='
@@ -1094,23 +1095,27 @@ function trim_ws(s) {
   sub(/[ \t\r\n]+$/, "", s)
   return s
 }
-function top_val(s, k,   n, i, ch, inq, b, a, ks, ke, key, vs, ve, bd, ad, q) {
+function scan_str(s, pos, n,   i, ch, esc) {
+  esc = 0
+  for (i = pos + 1; i <= n; i++) {
+    ch = substr(s, i, 1)
+    if (esc) { esc = 0; continue }
+    if (ch == "\\") { esc = 1; continue }
+    if (ch == "\"") return i
+  }
+  return 0
+}
+function top_val(s, k,   n, i, ch, b, a, ke, key, vs, ve, bd, ad, q, esc) {
   n = length(s)
-  inq = 0; b = 0; a = 0
+  b = 0; a = 0
   for (i = 1; i <= n; i++) {
     ch = substr(s, i, 1)
-    if (inq) {
-      if (ch == "\"") inq = 0
-      continue
-    }
     if (ch == "\"") {
+      ke = scan_str(s, i, n)
+      if (ke == 0) return ""
       if (b == 1 && a == 0) {
-        ks = i + 1
-        ke = index(substr(s, ks), "\"")
-        if (ke == 0) return ""
-        key = substr(s, ks, ke - 1)
-        i = ks + ke - 1
-        vs = i + 1
+        key = substr(s, i + 1, ke - i - 1)
+        vs = ke + 1
         while (vs <= n && substr(s, vs, 1) ~ /[ \t\r\n]/) vs++
         if (substr(s, vs, 1) == ":") {
           vs++
@@ -1118,10 +1123,15 @@ function top_val(s, k,   n, i, ch, inq, b, a, ks, ke, key, vs, ve, bd, ad, q) {
           if (key == k) {
             ch = substr(s, vs, 1)
             if (ch == "{" || ch == "[") {
-              bd = 0; ad = 0; q = 0
+              bd = 0; ad = 0; q = 0; esc = 0
               for (ve = vs; ve <= n; ve++) {
                 ch = substr(s, ve, 1)
-                if (q) { if (ch == "\"") q = 0; continue }
+                if (q) {
+                  if (esc) { esc = 0; continue }
+                  if (ch == "\\") { esc = 1; continue }
+                  if (ch == "\"") q = 0
+                  continue
+                }
                 if (ch == "\"") q = 1
                 else if (ch == "{") bd++
                 else if (ch == "}") { bd--; if (bd == 0 && ad == 0) return substr(s, vs, ve - vs + 1) }
@@ -1130,9 +1140,9 @@ function top_val(s, k,   n, i, ch, inq, b, a, ks, ke, key, vs, ve, bd, ad, q) {
               }
               return ""
             } else if (ch == "\"") {
-              ke = index(substr(s, vs + 1), "\"")
-              if (ke == 0) return ""
-              return substr(s, vs, ke + 1)
+              ve = scan_str(s, vs, n)
+              if (ve == 0) return ""
+              return substr(s, vs, ve - vs + 1)
             } else {
               for (ve = vs; ve <= n; ve++) {
                 ch = substr(s, ve, 1)
@@ -1142,10 +1152,10 @@ function top_val(s, k,   n, i, ch, inq, b, a, ks, ke, key, vs, ve, bd, ad, q) {
             }
           }
           i = vs - 1
+          continue
         }
-      } else {
-        inq = 1
       }
+      i = ke
     } else if (ch == "{") b++
     else if (ch == "}") b--
     else if (ch == "[") a++
@@ -1154,18 +1164,36 @@ function top_val(s, k,   n, i, ch, inq, b, a, ks, ke, key, vs, ve, bd, ad, q) {
   return ""
 }
 function uint_val(v) { return (v ~ /^[0-9]+$/) ? (v + 0) : 0 }
-function unquote(v) {
-  if (substr(v, 1, 1) == "\"" && substr(v, length(v), 1) == "\"")
-    return substr(v, 2, length(v) - 2)
-  return ""
+function unquote(v,   n, i, ch, nx, out) {
+  n = length(v)
+  if (n < 2 || substr(v, 1, 1) != "\"" || substr(v, n, 1) != "\"") return ""
+  out = ""
+  for (i = 2; i < n; i++) {
+    ch = substr(v, i, 1)
+    if (ch == "\\" && i + 1 < n) {
+      i++
+      nx = substr(v, i, 1)
+      if (nx == "\"" || nx == "\\" || nx == "/") out = out nx
+      else if (nx == "t" || nx == "r" || nx == "n") out = out " "
+      else out = out "\\" nx
+    } else {
+      out = out ch
+    }
+  }
+  return out
 }
-function reindex_running(arr,   n, i, ch, inq, d, start, it, jt, st) {
+function reindex_running(arr,   n, i, ch, q, esc, d, start, it, jt, st) {
   if (substr(arr, 1, 1) != "[") return 0
-  n = length(arr); inq = 0; d = 0; start = 0
+  n = length(arr); q = 0; esc = 0; d = 0; start = 0
   for (i = 1; i <= n; i++) {
     ch = substr(arr, i, 1)
-    if (inq) { if (ch == "\"") inq = 0; continue }
-    if (ch == "\"") { inq = 1; continue }
+    if (q) {
+      if (esc) { esc = 0; continue }
+      if (ch == "\\") { esc = 1; continue }
+      if (ch == "\"") q = 0
+      continue
+    }
+    if (ch == "\"") { q = 1; continue }
     if (ch == "{") {
       if (d == 0) start = i
       d++
@@ -1184,8 +1212,8 @@ function reindex_running(arr,   n, i, ch, inq, d, start, it, jt, st) {
 }
 { s = s $0 "\n" }
 END {
-  gsub(/\\\\/, "xx", s)
-  gsub(/\\"/, "xx", s)
+  pid = ENVIRON["FOLD_PID"]
+  gsub(/[\037\r\n]/, "", pid)
   heal = top_val(s, "heal")
   res = (substr(heal, 1, 1) == "{") ? top_val(heal, "result") : ""
   deferred = (substr(res, 1, 1) == "{") ? uint_val(top_val(res, "deferred")) : 0
@@ -1195,16 +1223,14 @@ END {
   if (!active) active = reindex_running(top_val(s, "recent_jobs"))
   proj = top_val(s, "project")
   pname = (substr(proj, 1, 1) == "{") ? unquote(top_val(proj, "name")) : ""
-  gsub(/[\t\r\n]+/, " ", pname)
+  gsub(/[\037\t\r\n]+/, " ", pname)
   pname = trim_ws(pname)
-  if (pname != "")
-    printf "%s %d %d %d %s\n", pid, active, deferred, files_def, pname
-  else
-    printf "%s %d %d %d\n", pid, active, deferred, files_def
+  printf "%d\037%d\037%d\037%s\037%s\n", active, deferred, files_def, pid, pname
 }'
 # Reads GET /projects/:id/status for every project id given; $1 is FOLD_AWK_HEAL_STATUS.
+# Passes pid via FOLD_PID (ENVIRON) so backslashes in pid are never interpreted by awk -v.
 # shellcheck disable=SC2016
-FOLD_SH_HEAL_STATUS='prog="$1"; shift; for pid in "$@"; do body="$(api "http://127.0.0.1:3030/projects/$pid/status" 2>/dev/null)" || continue; printf "%s\n" "$body" | awk -v pid="$pid" "$prog"; done'
+FOLD_SH_HEAL_STATUS='prog="$1"; shift; for pid in "$@"; do body="$(api "http://127.0.0.1:3030/projects/$pid/status" 2>/dev/null)" || continue; printf "%s\n" "$body" | FOLD_PID="$pid" awk "$prog"; done'
 # Cancels each job given, then reads it back; prints "<job> <status>" per job.
 # shellcheck disable=SC2016
 FOLD_SH_CANCEL='for j in "$@"; do api -o /dev/null -X POST "http://127.0.0.1:3030/status/jobs/$j/cancel" 2>/dev/null; st="$(api "http://127.0.0.1:3030/status/jobs/$j" 2>/dev/null | grep -o "\"status\":\"[a-z_]*\"" | head -n 1 | cut -d\" -f4)"; printf "%s %s\n" "$j" "${st:-unknown}"; done'
@@ -1504,16 +1530,17 @@ estimate_rebuild_bytes() {
   printf '%s' "$total"
 }
 
-# Deferred rows from the last rebuild_vectors run (each entry: "<id> <deferred> <files_deferred> [name]").
+# Deferred rows from the last rebuild_vectors run (each entry US-delimited:
+# "<deferred>\x1f<files_deferred>\x1f<id>\x1f<name>").
 REBUILD_DEFERRED_ROWS=()
 REBUILD_REINDEX_WAITING=0
 
 shell_quote_arg() {
-  local s="$1"
+  local s="$1" sq="'" rep="'\\''"
   if [[ "$s" =~ ^[A-Za-z0-9._:/-]+$ ]]; then
     printf '%s' "$s"
   else
-    printf "'%s'" "${s//\'/\'\\\'\'}"
+    printf "'%s'" "${s//$sq/$rep}"
   fi
 }
 
@@ -1532,61 +1559,78 @@ read_heal_results() {
   done <<< "$ids"
   (( ${#pids[@]} > 0 )) || return 0
 
-  local out active deferred files_def pname wpid matched
+  local sep=$'\x1f'
+  local out active deferred files_def pname idx wpid wrow matched rem sleep_s
   local -a waiting_pids=()
+  local -a waiting_rows=()
   local -a done_rows=()
-  local -a still=()
+  local -a still_pids=()
+  local -a still_rows=()
   out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${pids[@]}" 2>/dev/null || true)"
-  while read -r pid active deferred files_def pname; do
+  while IFS="$sep" read -r active deferred files_def pid pname; do
     [[ -n "$pid" ]] || continue
     [[ "$deferred" =~ ^[0-9]+$ ]] || continue
     (( deferred > 0 )) || continue
     if [[ "$active" == "1" ]]; then
       waiting_pids+=("$pid")
+      waiting_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
     else
-      done_rows+=("${pid} ${deferred} ${files_def} ${pname}")
+      done_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
     fi
   done <<< "$out"
 
-  if (( ${#waiting_pids[@]} > 0 )); then
+  if (( ${#waiting_pids[@]} > 0 && SECONDS < deadline )); then
     # shellcheck disable=SC2059
     printf "$MSG_REBUILD_REINDEX_WAIT_FMT\n" "${#waiting_pids[@]}"
     while (( ${#waiting_pids[@]} > 0 && SECONDS < deadline )); do
-      sleep "$REBUILD_POLL_S"
+      rem=$((deadline - SECONDS))
+      sleep_s="$REBUILD_POLL_S"
+      if [[ "$sleep_s" =~ ^[0-9]+$ ]] && (( sleep_s > rem )); then
+        sleep_s="$rem"
+      fi
+      sleep "$sleep_s"
       out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${waiting_pids[@]}" 2>/dev/null || true)"
-      still=()
-      for wpid in "${waiting_pids[@]}"; do
+      still_pids=()
+      still_rows=()
+      for idx in "${!waiting_pids[@]}"; do
+        wpid="${waiting_pids[$idx]}"
+        wrow="${waiting_rows[$idx]}"
         matched=0
-        while read -r pid active deferred files_def pname; do
+        while IFS="$sep" read -r active deferred files_def pid pname; do
           [[ "$pid" == "$wpid" ]] || continue
           matched=1
           if [[ "$active" == "1" ]]; then
-            still+=("$wpid")
+            still_pids+=("$wpid")
+            if [[ "$deferred" =~ ^[0-9]+$ ]] && (( deferred > 0 )); then
+              still_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
+            else
+              still_rows+=("$wrow")
+            fi
           elif [[ "$deferred" =~ ^[0-9]+$ ]] && (( deferred > 0 )); then
-            done_rows+=("${pid} ${deferred} ${files_def} ${pname}")
+            done_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
           fi
           break
         done <<< "$out"
         if (( matched == 0 )); then
-          still+=("$wpid")
+          still_pids+=("$wpid")
+          still_rows+=("$wrow")
         fi
       done
-      if (( ${#still[@]} > 0 )); then
-        waiting_pids=("${still[@]}")
+      if (( ${#still_pids[@]} > 0 )); then
+        waiting_pids=("${still_pids[@]}")
+        waiting_rows=("${still_rows[@]}")
       else
         waiting_pids=()
+        waiting_rows=()
       fi
     done
-    if (( ${#waiting_pids[@]} > 0 )); then
-      REBUILD_REINDEX_WAITING="${#waiting_pids[@]}"
-      out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${waiting_pids[@]}" 2>/dev/null || true)"
-      while read -r pid active deferred files_def pname; do
-        [[ -n "$pid" ]] || continue
-        [[ "$deferred" =~ ^[0-9]+$ ]] || continue
-        (( deferred > 0 )) || continue
-        done_rows+=("${pid} ${deferred} ${files_def} ${pname}")
-      done <<< "$out"
-    fi
+  fi
+
+  if (( ${#waiting_pids[@]} > 0 )); then
+    REBUILD_REINDEX_WAITING="${#waiting_pids[@]}"
+    for wrow in "${waiting_rows[@]}"; do
+      done_rows+=("$wrow")
+    done
   fi
 
   if (( ${#done_rows[@]} > 0 )); then
@@ -1603,9 +1647,10 @@ print_deferred_heals() {
     # shellcheck disable=SC2059
     printf "$MSG_REBUILD_REINDEX_STILL_RUNNING_FMT\n" "$REBUILD_REINDEX_WAITING"
   fi
+  local sep=$'\x1f'
   local entry pid deferred files_def pname label row_word file_word pronoun files_ref cmd
   for entry in "${REBUILD_DEFERRED_ROWS[@]}"; do
-    read -r pid deferred files_def pname <<< "$entry"
+    IFS="$sep" read -r deferred files_def pid pname <<< "$entry"
     label="$pid"
     if [[ -n "$pname" && "$pname" != "$pid" ]]; then
       label="${pname} (${pid})"
@@ -1615,7 +1660,7 @@ print_deferred_heals() {
     pronoun="them"; (( deferred == 1 )) && pronoun="it"
     files_ref="those files change"; (( files_def == 1 )) && files_ref="that file changes"
     # shellcheck disable=SC2016  # expanded by the container's shell when the user runs it
-    cmd='docker compose exec -T fold sh -c '\''tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS -K - -X POST -H "Content-Type: application/json" -d "{\"force\":true}" "http://127.0.0.1:3030/projects/$1/reindex"'\'' sh '"$(shell_quote_arg "$pid")"
+    cmd='docker compose exec -T fold sh -c '\''tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS -g -K - -X POST -H "Content-Type: application/json" -d "{\"force\":true}" "http://127.0.0.1:3030/projects/$1/reindex"'\'' sh '"$(shell_quote_arg "$pid")"
     printf '\n'
     # shellcheck disable=SC2059
     printf "$MSG_REBUILD_DEFERRED_FMT\n" \
