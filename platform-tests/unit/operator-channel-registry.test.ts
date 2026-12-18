@@ -41,6 +41,7 @@ import {
   type OperatorChannelTargets,
   type OperatorRequest,
 } from "../../runtime/src/channels/operator/registry.js";
+import { installOperatorChatBridge } from "../../runtime/src/channels/operator/request-entries.js";
 import {
   clearNotificationChannelsForTests,
   registerMessagingNotificationChannels,
@@ -434,6 +435,40 @@ describe("operator-channel: cancelOperatorRequestByDedupeKey (E9)", () => {
       ok: false,
       error: "not_found",
     });
+  });
+
+  it("suppresses the chat withdrawal turn when notifyReplyTarget is false", async () => {
+    configure({}, {});
+    const deliverTurn = vi.fn(async () => {});
+    const uninstall = installOperatorChatBridge({
+      appendPassive: async () => {},
+      deliverTurn,
+      chatTitle: () => "Chat",
+    });
+    try {
+      const keyed = await askOperator({
+        question: "permission bell?",
+        source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:bell-test" },
+        dedupeKey: "permission-request:silent-1",
+        expectReply: false,
+      });
+
+      await expect(
+        cancelOperatorRequestByDedupeKey({
+          dedupeKey: "permission-request:silent-1",
+          reason: "expired",
+          notifyReplyTarget: false,
+        }),
+      ).resolves.toEqual({ ok: true });
+
+      expect(deliverTurn).not.toHaveBeenCalled();
+      const row = getDb()
+        .prepare("SELECT status, cancelReason FROM operator_requests WHERE id = ?")
+        .get(keyed.requestId) as { status: string; cancelReason: string | null };
+      expect(row).toEqual({ status: "cancelled", cancelReason: "expired" });
+    } finally {
+      uninstall();
+    }
   });
 });
 

@@ -30,6 +30,7 @@ import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { stopRegisteredHostAppsForGatewayShutdown } from "../agents/tools/host-app/shutdown-state.js";
 import { startHostAppsAutostartOnce } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
+import { runtimeNoticeOriginForSession } from "../agents/turn-origin.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
@@ -2575,6 +2576,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         steerMode: params.steerMode,
         input: operatorRequestTurnInput(params.input),
       }),
+    resolveNoticeOrigin: (params) => runtimeNoticeOriginForSession(params),
     deliverReplyTurn: inboxReplyBridge.deliverReplyTurn,
     resolveReplySession: inboxReplyBridge.resolveReplySession,
     inspectReplyTarget: inboxReplyBridge.inspectReplyTarget,

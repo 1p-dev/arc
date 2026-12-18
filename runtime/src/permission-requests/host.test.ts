@@ -192,9 +192,12 @@ describe("applying an approved change", () => {
 });
 
 describe("the bell", () => {
-  it("rings in the notifications panel for the asking chat, once per request, and is withdrawn on an answer", async () => {
+  it("rings in the notifications panel for the asking chat, once per request, and clears silently with the settlement reason", async () => {
+    mocks.cancelByKey.mockClear();
     await host.ringBell?.(record({}));
-    await host.clearBell?.(record({}));
+    await host.clearBell?.(record({}), "approved");
+    await host.clearBell?.(record({}), "denied");
+    await host.clearBell?.(record({}), "expired");
 
     expect(mocks.askOperator).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -204,7 +207,21 @@ describe("the bell", () => {
         expectReply: false,
       }),
     );
-    expect(mocks.cancelByKey).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: "permission-request:req-1" }));
+    expect(mocks.cancelByKey).toHaveBeenNthCalledWith(1, {
+      dedupeKey: "permission-request:req-1",
+      reason: "answered on the card",
+      notifyReplyTarget: false,
+    });
+    expect(mocks.cancelByKey).toHaveBeenNthCalledWith(2, {
+      dedupeKey: "permission-request:req-1",
+      reason: "declined on the card",
+      notifyReplyTarget: false,
+    });
+    expect(mocks.cancelByKey).toHaveBeenNthCalledWith(3, {
+      dedupeKey: "permission-request:req-1",
+      reason: "expired",
+      notifyReplyTarget: false,
+    });
   });
 });
 

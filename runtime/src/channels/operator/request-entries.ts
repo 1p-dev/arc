@@ -37,6 +37,7 @@ import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
+import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { InboxBodyCardSnapshot } from "./card-lifting.js";
 import type {
@@ -157,14 +158,28 @@ export type OperatorChatBridge = {
       /**
        * The turn's explicit origin (`sessions/message-origin.ts`): `"operator"`
        * when answered or dismissed directly over the operator's own connection
-       * for the asking chat itself, or an explicit outside origin (`"api"`,
-       * `"contact"`, etc.) for non-operator answers, cross-session `replyTo`
-       * turns, CLI dismissals, and agent-initiated `closed`/`withdrawn` notices
-       * so they never inherit the target chat's last turn.
+       * for the asking chat itself, a runtime-narrowed notice origin for
+       * same-session withdrawal notices, or an explicit outside origin (`"api"`,
+       * `"contact"`, etc.) for non-operator callers, cross-session `replyTo`
+       * turns, and agent-initiated `closed`/`withdrawn` notices so they never
+       * inherit the target chat's last turn.
        */
       origin?: MessageOrigin;
+      scheduledJobs?: string[];
+      scheduledJobMakers?: ScheduledJobMakers;
     };
   }) => Promise<unknown>;
+  /**
+   * Resolve the origin and scheduled-job lineage for a runtime-authored
+   * operator-request notice (such as `withdrawn`) using
+   * `runtimeNoticeOriginForSession` (narrowed by both session ceiling and
+   * latest verified turn stamp). Absent or throwing fails closed.
+   */
+  resolveNoticeOrigin?: (params: { sessionKey: string; sourceSessionKeys?: readonly string[] }) => {
+    origin?: MessageOrigin;
+    scheduledJobs?: string[];
+    scheduledJobMakers?: ScheduledJobMakers;
+  };
   /**
    * Dedicated follow-up-only (`steerMode: "defer"`) reply delivery for
    * `operator.replyToRequest`, supporting workspace attachments and returning
@@ -246,6 +261,8 @@ export function operatorRequestTurnInput(
     modelContextLimit: input.modelContextLimit,
     data: input.data,
     ...(input.origin ? { origin: input.origin } : {}),
+    ...(input.scheduledJobs?.length ? { scheduledJobs: input.scheduledJobs } : {}),
+    ...(input.scheduledJobMakers ? { scheduledJobMakers: input.scheduledJobMakers } : {}),
   };
 }
 
@@ -1283,10 +1300,12 @@ export async function tellChatOperatorRequestClosed(params: {
 
 /**
  * Tell the reply target that this inbox entry was withdrawn/cancelled. Skipped
- * when the chat withdrawing the entry is the reply target itself (no self-echo);
- * always delivered when `replyTo` is a different session or when cancelled from
- * outside. Always carries an explicit outside origin (`"api"`) so it never
- * inherits the target chat's last turn.
+ * when the chat withdrawing the entry is the reply target itself (no self-echo).
+ * Explicit non-operator RPC cancellations and cross-session withdrawals carry
+ * explicit `"api"`; same-session runtime/operator cancellations resolve their
+ * origin through `bridge.resolveNoticeOrigin` (narrowed by both session ceiling
+ * and latest verified turn stamp) and mark `data.originRecorded: true` so a
+ * stampless/outside target fails closed instead of inheriting `lastTurnOrigin`.
  */
 export async function tellChatOperatorRequestWithdrawn(params: {
   request: OperatorRequest;
@@ -1294,6 +1313,7 @@ export async function tellChatOperatorRequestWithdrawn(params: {
   via?: string;
   from?: OperatorAnswerSender;
   withdrawnBySessionKey?: string;
+  cancelOrigin?: MessageOrigin;
 }): Promise<boolean> {
   const { request } = params;
   const chat = operatorRequestReplyTarget(request);
@@ -1309,6 +1329,30 @@ export async function tellChatOperatorRequestWithdrawn(params: {
     ...(trimmedReason ? [`Reason: ${bounded(trimmedReason, MAX_EXCERPT)}`] : []),
     `This entry is no longer waiting for an answer.`,
   ];
+  const sourceChat = operatorRequestSourceChat(request.source);
+  // Defense-in-depth: any agent-session withdrawer that passed the self-echo
+  // check above is cross-session even if a future caller supplies one directly.
+  const crossSession = !sameChat(chat, sourceChat) || Boolean(params.withdrawnBySessionKey);
+  let origin: MessageOrigin | undefined;
+  let scheduledJobs: string[] | undefined;
+  let scheduledJobMakers: ScheduledJobMakers | undefined;
+  if (params.cancelOrigin) {
+    origin = params.cancelOrigin;
+  } else if (crossSession) {
+    origin = "api";
+  } else if (bridge.resolveNoticeOrigin) {
+    try {
+      const resolved = bridge.resolveNoticeOrigin({ sessionKey: chat });
+      origin = resolved.origin;
+      scheduledJobs = resolved.scheduledJobs;
+      scheduledJobMakers = resolved.scheduledJobMakers;
+    } catch {
+      // Fail closed: origin stays undefined with originRecorded: true (outside).
+    }
+  } else {
+    // No origin resolver installed (e.g. minimal unit-test bridge): fail closed.
+    origin = "api";
+  }
   return await guarded(bridge, `withdrawn notice for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -1321,15 +1365,20 @@ export async function tellChatOperatorRequestWithdrawn(params: {
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
-        origin: "api",
-        data: entryData({
-          event: "withdrawn",
-          request,
-          kind: request.expectReply === false ? "notice" : "ask",
-          bridge,
-          via: params.via ?? "in-app",
-          uiMessage: `Inbox entry withdrawn ${where}`,
-        }),
+        ...(origin ? { origin } : {}),
+        ...(scheduledJobs?.length ? { scheduledJobs } : {}),
+        ...(scheduledJobMakers ? { scheduledJobMakers } : {}),
+        data: {
+          ...entryData({
+            event: "withdrawn",
+            request,
+            kind: request.expectReply === false ? "notice" : "ask",
+            bridge,
+            via: params.via ?? "in-app",
+            uiMessage: `Inbox entry withdrawn ${where}`,
+          }),
+          originRecorded: true,
+        },
       },
     }),
   );
