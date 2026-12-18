@@ -89,16 +89,28 @@ const { voiceHandlers } = await import("./voice.js");
 const ALICE = HOUSE_SPEECH_VOICES.elevenlabs;
 
 /** `voice.session.start` from this connection, with these params; what the call was started with. */
-async function startFrom(client: unknown, params: Record<string, unknown>) {
+async function startFrom(
+  client: unknown,
+  params: Record<string, unknown>,
+  options?: { omitDefaultSessionKey?: boolean },
+) {
   let result: { ok: boolean; error?: unknown } = { ok: false };
   await voiceHandlers["voice.session.start"]({
-    params: { agentId: "main", sessionKey: "agent:main:voice:origin", ...params },
+    params: {
+      agentId: "main",
+      ...(options?.omitDefaultSessionKey ? {} : { sessionKey: "agent:main:voice:origin" }),
+      ...params,
+    },
     client,
     respond(ok: boolean, _payload?: unknown, error?: unknown) {
       result = { ok, error };
     },
   } as never);
-  return { result, started: startVoiceSession.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined };
+  return {
+    result,
+    started: startVoiceSession.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined,
+    session: startVoiceSession.mock.results.at(-1)?.value as Record<string, unknown> | undefined,
+  };
 }
 
 beforeEach(() => {
@@ -114,11 +126,19 @@ beforeEach(() => {
   hasExistingVoiceSessionRow.mockReset().mockReturnValue(false);
   stampVoiceSessionOrigin.mockReset().mockResolvedValue(true);
   stampCallOwnerAuthority.mockReset().mockResolvedValue(true);
-  startVoiceSession.mockReset().mockImplementation((input: Record<string, unknown>) => ({
-    ...input,
-    sessionKey: "agent:main:voice:origin",
-    callId: "call-1",
-  }));
+  startVoiceSession.mockReset().mockImplementation((input: Record<string, unknown>) => {
+    const callId = typeof input.callId === "string" && input.callId.trim() ? input.callId.trim() : "call-1";
+    const agentId = typeof input.agentId === "string" && input.agentId.trim() ? input.agentId.trim() : "main";
+    const sessionKey =
+      typeof input.sessionKey === "string" && input.sessionKey.trim()
+        ? input.sessionKey.trim()
+        : `agent:${agentId}:voice:${callId}`;
+    return {
+      ...input,
+      sessionKey,
+      callId,
+    };
+  });
 });
 
 afterEach(() => {
@@ -232,7 +252,7 @@ describe("who started a call, at voice.session.start", () => {
     );
   });
 
-  it("records startedOnNewRow at voice.session.start so deferred voice.session.prime still stamps origin after VoiceOrb sessions.patch", async () => {
+  it("records startedOnNewRow on the resolved sessionKey at voice.session.start and never upgrades an existing callId row", async () => {
     // 1. Brand-new :voice: chat with deferPrime: true records startedOnNewRow: true at start time.
     hasExistingVoiceSessionRow.mockReturnValueOnce(false);
     const deferred = await startFrom(
@@ -240,7 +260,7 @@ describe("who started a call, at voice.session.start", () => {
       { sessionKey: "agent:main:voice:orb-new", deferPrime: true },
     );
     expect(deferred.result.error).toBeUndefined();
-    expect(deferred.started?.startedOnNewRow).toBe(true);
+    expect(deferred.session?.startedOnNewRow).toBe(true);
     expect(stampVoiceSessionOrigin).not.toHaveBeenCalled();
 
     // 2. Even if VoiceOrb calls sessions.patch before voice.session.prime (so the row now exists),
@@ -279,7 +299,22 @@ describe("who started a call, at voice.session.start", () => {
       { sessionKey: "agent:main:voice:preexisting", startedOnNewRow: true },
     );
     expect(existing.result.error).toBeUndefined();
-    expect(existing.started?.startedOnNewRow).toBeUndefined();
+    expect(existing.session?.startedOnNewRow).toBeUndefined();
+    expect(stampVoiceSessionOrigin).not.toHaveBeenCalled();
+
+    // 4. Omitting sessionKey and passing a callId whose :voice: row already exists (e.g. an old telephony call)
+    //    checks the resolved key agent:main:voice:<callId> and never marks startedOnNewRow or stamps origin.
+    stampVoiceSessionOrigin.mockClear();
+    hasExistingVoiceSessionRow.mockClear();
+    hasExistingVoiceSessionRow.mockReturnValueOnce(true);
+    const byCallId = await startFrom(
+      { connect: { scopes: ["operator.admin"] } },
+      { callId: "old-phone-call" },
+      { omitDefaultSessionKey: true },
+    );
+    expect(byCallId.result.error).toBeUndefined();
+    expect(hasExistingVoiceSessionRow).toHaveBeenCalledWith("agent:main:voice:old-phone-call");
+    expect(byCallId.session?.startedOnNewRow).toBeUndefined();
     expect(stampVoiceSessionOrigin).not.toHaveBeenCalled();
   });
 });

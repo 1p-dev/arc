@@ -622,15 +622,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const startedByOrigin = voiceCallStarterOrigin(client);
       const startedByOperatorId =
         startedByOrigin === "operator" ? (resolveOperatorIdForClient(client) ?? undefined) : undefined;
-      // Check whether the `:voice:` row is brand-new BEFORE returning the key to the client: VoiceOrb patches
-      // pending session settings between `voice.session.start` (`deferPrime: true`) and `voice.session.prime`.
-      const startedOnNewRow =
-        !preexistingCall && (requestedSessionKey ? await readIsNewVoiceSessionRow(requestedSessionKey) : true);
       const session = startVoiceSession({
         // Who started the call, from this connection (`voice/call-starter-origin.ts`), never the request body.
         startedByOrigin,
         ...(startedByOperatorId ? { startedByOperatorId } : {}),
-        ...(startedOnNewRow ? { startedOnNewRow: true } : {}),
         agentId: requestAgentId,
         callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
         instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
@@ -682,6 +677,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
             ? (params.metadata as Record<string, unknown>)
             : undefined,
       });
+      // Check whether the resolved `:voice:` row is brand-new BEFORE returning the key to the client (and before
+      // `assignInitialSessionProject` or `primeVoiceCall`): VoiceOrb patches pending settings before
+      // `voice.session.prime`, and a request omitting `sessionKey` can still name an existing `:voice:` row via
+      // `callId`.
+      if (!preexistingCall && (await readIsNewVoiceSessionRow(session.sessionKey))) {
+        session.startedOnNewRow = true;
+      }
       // The call's line, once per start (voice/resolver/log.ts).
       logCallRoute({
         sessionKey: session.sessionKey,

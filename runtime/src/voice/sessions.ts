@@ -145,8 +145,9 @@ export type VoiceSessionRecord = {
   /** Operator id of the authenticated human who started this call, when `startedByOrigin === "operator"`. */
   startedByOperatorId?: string;
   /**
-   * Server-set at `voice.session.start`: true when no session row existed before this call began, so a deferred
-   * `voice.session.prime` still knows the row was born with this call even if the UI patched settings first.
+   * Server-set on the live record in `voice.session.start` (never accepted in `VoiceSessionStartInput`): true when no
+   * session row existed for the resolved `sessionKey` before this call began, so a deferred `voice.session.prime`
+   * still knows the row was born with this call even if the UI patched settings first.
    */
   startedOnNewRow?: boolean;
 };
@@ -189,8 +190,6 @@ export type VoiceSessionStartInput = {
   startedByOrigin?: MessageOrigin;
   /** Operator id of the authenticated human who started this call, when `startedByOrigin === "operator"`. */
   startedByOperatorId?: string;
-  /** Server-set at `voice.session.start`: true when no session row existed before this call began. */
-  startedOnNewRow?: boolean;
 };
 
 export type VoiceSessionLookup = {
@@ -483,7 +482,7 @@ function buildRecord(
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
     ...startedByFieldsFor(input, existing, transport),
-    ...((existing ? existing.startedOnNewRow : input.startedOnNewRow) === true ? { startedOnNewRow: true } : {}),
+    ...(existing?.startedOnNewRow === true ? { startedOnNewRow: true } : {}),
   };
 }
 
