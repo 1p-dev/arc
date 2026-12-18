@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast unit tests for deploy/install.sh, deploy/upgrade.sh, and deploy/restore.sh.
+# Fast unit tests for deploy/install.sh, deploy/upgrade.sh, deploy/restore.sh, and deploy/smoke-check.sh.
 # Runs anywhere with bash, tar, openssl, and sha256sum/shasum (no Docker daemon required).
 
 set -euo pipefail
@@ -475,6 +475,8 @@ assert_contains "$(cat "${UPG_STATE}/docker.log")" "compose up -d" "exit 137 res
 assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "exit 137 leaves ARC_VERSION untouched"
 
 # Clean upgrade with backup: verify stop order (fold -> qdrant -> rest), no fastembed-cache, Fold notes link, perms
+# Also seed Fold embedding provider values the operator added: the upgrade must keep them as written.
+printf 'GOOGLE_API_KEY=upgrade-keeps-this-gemini-key\nOLLAMA_URL=http://host.docker.internal:11434\n' >> "${INSTALL_DIR}/.env" # secret-scan-ok: fake test value
 : > "${UPG_STATE}/docker.log"
 BACKUP_PARENT="${WORK_ROOT}/backups-clean"
 out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
@@ -487,6 +489,8 @@ assert_contains "$out" "https://github.com/1p-dev/fold-community/blob/v0.6.4/doc
 assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" ".env updated to ARC_VERSION=4.2.0"
 assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.4" ".env updated FOLD_VERSION from versions.env"
 assert_not_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=" "upgrade leaves FOLD_IMAGE unset by default"
+assert_eq "$(grep -c '^GOOGLE_API_KEY=upgrade-keeps-this-gemini-key$' "${INSTALL_DIR}/.env")" "1" "upgrade keeps GOOGLE_API_KEY in .env unchanged" # secret-scan-ok: fake test value
+assert_eq "$(grep -c '^OLLAMA_URL=http://host.docker.internal:11434$' "${INSTALL_DIR}/.env")" "1" "upgrade keeps OLLAMA_URL in .env unchanged"
 
 # Verify stop order in docker.log: stop fold < stop qdrant < stop rest
 stop_lines="$(grep 'compose.*stop' "${UPG_STATE}/docker.log")"
@@ -859,6 +863,28 @@ if command -v script >/dev/null 2>&1; then
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "ARC_VERSION=4.1.0" "piped TTY install pins ARC_VERSION=4.1.0"
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_USERNAME=bob" "piped TTY install captures username from /dev/tty"
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_PASSWORD=tty-secret-99" "piped TTY install captures hidden password from /dev/tty"
+  assert_not_contains "$(cat "${PIPED_TTY_DIR}/.env")" "COMPOSE_PROFILES=fold" "piped TTY install honours n at the Fold prompt"
+  assert_not_contains "$out" "Fold memory search needs an embedding provider" "piped TTY install with Fold off asks for no embedding provider"
+
+  # 6f. Fold on interactively: the provider menu, then a hidden Gemini key that is written but never shown.
+  PIPED_TTY_FOLD_DIR="${WORK_ROOT}/inst-piped-tty-fold"
+  out="$({
+    sleep 0.4; printf '%s\n' "$PIPED_TTY_FOLD_DIR"
+    sleep 0.6; printf 'bob\n'
+    sleep 0.3; printf 'tty-secret-99\n'
+    sleep 0.3; printf 'tty-secret-99\n'
+    sleep 0.3; printf 'http://localhost:8080\n'
+    sleep 0.3; printf 'y\n'
+    sleep 0.3; printf '2\n'
+    sleep 0.3; printf 'tty-gemini-key-77\n'
+    sleep 0.3; printf 'n\n'
+  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)" # secret-scan-ok: fake test value
+  assert_contains "$out" "1) Your own Ollama (stays on your machines)" "interactive Fold install offers your own Ollama first"
+  assert_contains "$out" "this sends your text to Google for embedding" "interactive Fold install says Gemini sends text to Google"
+  assert_contains "$(cat "${PIPED_TTY_FOLD_DIR}/.env")" "COMPOSE_PROFILES=fold" "interactive Fold install enables Fold"
+  assert_contains "$(cat "${PIPED_TTY_FOLD_DIR}/.env")" "GOOGLE_API_KEY=tty-gemini-key-77" "interactive Gemini key written to .env" # secret-scan-ok: fake test value
+  assert_not_contains "$out" "tty-gemini-key-77" "interactive Gemini key input is hidden" # secret-scan-ok: fake test value
+  assert_not_contains "$out" "Fold memory search is off" "interactive Gemini choice prints no skip line"
 else
   fail "script command not available to test piped TTY install"
 fi
@@ -1278,6 +1304,277 @@ assert_eq "$rc" "1" "8j: forced tar apply failure exits 1"
 assert_eq "$env_sha_j_after" "$env_sha_j_before" "8j: forced tar apply failure leaves .env byte-identical"
 assert_contains "$out" "./restore.sh" "8j: forced tar apply failure prints restore hint"
 assert_contains "$out" ".env.pre-upgrade." "8j: forced tar apply failure prints .env.pre-upgrade path"
+
+# ============================================================================
+# 9. Fold embedding provider: compose passthrough, installer flags, smoke warning
+# ============================================================================
+
+echo "=== 9. Fold embedding provider ==="
+
+COMPOSE_FILE="${DEPLOY_DIR}/docker-compose.yml"
+fold_block="$(awk '/^  fold:$/{on=1; print; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")"
+for var in GOOGLE_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY OLLAMA_URL; do
+  assert_contains "$fold_block" "      ${var}: \${${var}:-}" "9a: fold service passes ${var} through, empty by default"
+done
+assert_contains "$fold_block" '"host.docker.internal:host-gateway"' "9a: fold service maps host.docker.internal to the Docker host"
+assert_not_contains "$fold_block" "EMBEDDING_DIMENSION" "9a: fold service leaves EMBEDDING_DIMENSION to Fold"
+
+# Run the fold entrypoint's own shell line with the Fold binary swapped for `env`,
+# to prove empty provider variables never reach Fold (Fold seeds an empty one as a provider).
+# shellcheck disable=SC2016
+entry_line="$(grep -F -- '- '"'"'[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ]' <<< "$fold_block" | head -n 1)"
+entry_line="${entry_line#*- \'}"
+entry_line="${entry_line%\'}"
+entry_line="${entry_line//\$\$/\$}"
+entry_line="${entry_line/find \/data/true}"
+entry_line="${entry_line/exec su -s \/bin\/sh fold -c \/app\/fold/exec env}"
+if [[ "$entry_line" == *"exec env" && "$entry_line" == *"; true "* ]]; then
+  pass "9b: fold entrypoint line found and made runnable"
+else
+  fail "9b: fold entrypoint line not found or changed shape: ${entry_line}"
+fi
+entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY= OPENAI_API_KEY= OPENROUTER_API_KEY= OLLAMA_URL=http://ollama.test:11434 sh -c "$entry_line" 2>&1)" # secret-scan-ok: fake test value
+for var in GOOGLE_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
+  assert_not_contains "$entry_env" "${var}=" "9b: fold entrypoint unsets empty ${var}"
+done
+assert_contains "$entry_env" "OLLAMA_URL=http://ollama.test:11434" "9b: fold entrypoint keeps a set OLLAMA_URL"
+entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=gk-set OLLAMA_URL= sh -c "$entry_line" 2>&1)"
+assert_contains "$entry_env" "GOOGLE_API_KEY=gk-set" "9b: fold entrypoint keeps a set GOOGLE_API_KEY"
+assert_not_contains "$entry_env" "OLLAMA_URL=" "9b: fold entrypoint unsets empty OLLAMA_URL"
+# shellcheck disable=SC2016  # fake test value is literal
+entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=-z OPENAI_API_KEY='a b #$x "q" '"'"'s' OLLAMA_URL=-n sh -c "$entry_line" 2>&1)" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "GOOGLE_API_KEY=-z" "9b: fold entrypoint keeps a key that looks like a test flag" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "OPENAI_API_KEY=a b #\$x \"q\" 's" "9b: fold entrypoint keeps a key with spaces, #, \$ and quotes" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "OLLAMA_URL=-n" "9b: fold entrypoint keeps OLLAMA_URL=-n"
+
+# Installer: real installs against the stub docker, from the v4.1.0 tarball.
+EMB_BIN="${WORK_ROOT}/emb-bin"
+EMB_STATE="${WORK_ROOT}/emb-state"
+make_docker_stub "$EMB_BIN" "$EMB_STATE"
+EMB_KEY="AIzaEmbeddingTestKey-$$-do-not-print"
+EMB_KEY_FILE="${WORK_ROOT}/gemini.key"
+printf '%s\n' "$EMB_KEY" > "$EMB_KEY_FILE"
+# shellcheck disable=SC2016
+SKIP_LINE='Fold memory search is off until you add an embedding provider (OLLAMA_URL or GOOGLE_API_KEY) to .env and run `docker compose up -d`.'
+
+emb_install() {
+  local dir="$1"
+  shift
+  PATH="${EMB_BIN}:$PATH" STUB_DOCKER_STATE="$EMB_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --dir "$dir" \
+    --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice "$@" 2>&1
+}
+
+# Gemini key from a file: written to .env (mode 600), never echoed.
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-gemini" --with-fold --fold-embedding-key-file "$EMB_KEY_FILE")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9c: install with --fold-embedding-key-file exits 0"
+assert_eq "$(stat -c '%a' "${WORK_ROOT}/emb-gemini/.env" 2>/dev/null)" "600" "9c: .env holding the Gemini key is mode 600"
+assert_eq "$(grep -c "^GOOGLE_API_KEY=${EMB_KEY}\$" "${WORK_ROOT}/emb-gemini/.env" 2>/dev/null)" "1" "9c: Gemini key written to .env as GOOGLE_API_KEY" # secret-scan-ok: fake test value
+assert_not_contains "$(cat "${WORK_ROOT}/emb-gemini/.env" 2>/dev/null)" "OLLAMA_URL=" "9c: Gemini choice writes no OLLAMA_URL"
+assert_not_contains "$out" "$EMB_KEY" "9c: installer output never shows the Gemini key"
+assert_not_contains "$out" "Fold memory search is off" "9c: no skip line when a key is given"
+
+# No provider: the plain skip line, and the install still succeeds.
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-skip" --with-fold)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9d: install with Fold and no embedding provider exits 0"
+assert_contains "$out" "$SKIP_LINE" "9d: skipped provider prints the plain skip line"
+assert_not_contains "$out" "keyword" "9d: skip line makes no keyword-search claim"
+assert_not_contains "$(cat "${WORK_ROOT}/emb-skip/.env")" "GOOGLE_API_KEY=" "9d: skipped provider writes no GOOGLE_API_KEY"
+
+# Fold off: no provider is asked for or written, even with the flag.
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-nofold" --no-fold --fold-embedding-key-file "$EMB_KEY_FILE")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9e: install without Fold exits 0"
+assert_not_contains "$(cat "${WORK_ROOT}/emb-nofold/.env" 2>/dev/null)" "GOOGLE_API_KEY" "9e: Fold off writes no embedding key"
+assert_not_contains "$out" "Fold memory search" "9e: Fold off prints no provider prompt or skip line"
+
+# Ollama URL: written to .env; an Ollama that does not answer is a warning, not a failure.
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-ollama" --with-fold --fold-ollama-url "http://127.0.0.1:9/")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9f: install with an unreachable Ollama still exits 0"
+assert_eq "$(grep -c '^OLLAMA_URL=http://127.0.0.1:9$' "${WORK_ROOT}/emb-ollama/.env" 2>/dev/null)" "1" "9f: Ollama URL written to .env without trailing slash"
+assert_contains "$out" "Warning: Ollama did not answer at http://127.0.0.1:9" "9f: unreachable Ollama prints a warning"
+assert_not_contains "$out" "Fold memory search is off" "9f: no skip line when Ollama is chosen"
+
+# Flag errors.
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-both" --with-fold --fold-ollama-url http://127.0.0.1:9 --fold-embedding-key-file "$EMB_KEY_FILE")"
+rc=$?
+set -e
+assert_eq "$rc" "2" "9g: both provider flags are refused"
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-badurl" --with-fold --fold-ollama-url 'http://x;touch /tmp/pwned')"
+rc=$?
+set -e
+assert_eq "$rc" "2" "9g: malformed Ollama URL is refused"
+: > "${WORK_ROOT}/empty.key"
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-emptykey" --with-fold --fold-embedding-key-file "${WORK_ROOT}/empty.key")"
+rc=$?
+set -e
+assert_eq "$rc" "2" "9g: empty key file is refused"
+assert_eq "$([[ -e "${WORK_ROOT}/emb-emptykey/.env" ]] && echo yes || echo no)" "no" "9g: empty key file writes no .env"
+
+# Key file edge cases: surrounding spaces and tabs are dropped, a path with spaces and a
+# symlink work, and a whitespace-only file or a directory is refused before any .env.
+EMB_KEY_DIR="${WORK_ROOT}/key dir"
+mkdir -p "$EMB_KEY_DIR"
+printf ' \t%s \t\r\n' "$EMB_KEY" > "${EMB_KEY_DIR}/gemini key.txt"
+ln -s "${EMB_KEY_DIR}/gemini key.txt" "${WORK_ROOT}/gemini-key-link"
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-padded" --with-fold --fold-embedding-key-file "${WORK_ROOT}/gemini-key-link")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9j: key file behind a symlink, in a path with spaces, is read"
+assert_eq "$(grep -c "^GOOGLE_API_KEY=${EMB_KEY}\$" "${WORK_ROOT}/emb-padded/.env" 2>/dev/null)" "1" "9j: spaces and tabs around the key are dropped" # secret-scan-ok: fake test value
+assert_eq "$(find "${WORK_ROOT}/emb-padded" -maxdepth 1 -name '.env.tmp.*' | wc -l | tr -d ' ')" "0" "9j: no .env temp file left behind"
+printf ' \t \n' > "${WORK_ROOT}/blank.key"
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-blankkey" --with-fold --fold-embedding-key-file "${WORK_ROOT}/blank.key")"
+rc=$?
+set -e
+assert_eq "$rc" "2" "9j: whitespace-only key file is refused"
+assert_eq "$([[ -e "${WORK_ROOT}/emb-blankkey/.env" ]] && echo yes || echo no)" "no" "9j: whitespace-only key file writes no .env"
+set +e
+out="$(emb_install "${WORK_ROOT}/emb-dirkey" --with-fold --fold-embedding-key-file "$EMB_KEY_DIR")"
+rc=$?
+set -e
+assert_eq "$rc" "2" "9j: a directory as key file is refused"
+assert_contains "$out" "Cannot read Fold embedding key file" "9j: directory refusal says so plainly"
+
+# Running the installer under `bash -x` must not trace the key.
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -x "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive \
+  --dir "${WORK_ROOT}/emb-xtrace" --with-fold --fold-embedding-key-file "$EMB_KEY_FILE" 2>&1)"
+assert_contains "$out" "GOOGLE_API_KEY=<set, not shown>" "9k: bash -x dry run still reads the key file"
+assert_not_contains "$out" "$EMB_KEY" "9k: bash -x never traces the key"
+
+# Dry run: says a key will be written, never its value; host.docker.internal is checked as localhost.
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/emb-dry" \
+  --with-fold --fold-embedding-key-file "$EMB_KEY_FILE" 2>&1)"
+assert_contains "$out" "GOOGLE_API_KEY=<set, not shown>" "9h: dry-run says the Gemini key will be written"
+assert_not_contains "$out" "$EMB_KEY" "9h: dry-run never prints the Gemini key"
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/emb-dry2" \
+  --with-fold --fold-ollama-url http://host.docker.internal:11434 2>&1)"
+assert_contains "$out" "OLLAMA_URL=http://host.docker.internal:11434" "9h: dry-run shows the Ollama URL"
+assert_contains "$out" "curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags" "9h: dry-run checks a host Ollama from the host as 127.0.0.1"
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/emb-dry3" --with-fold 2>&1)"
+assert_contains "$out" "(no Fold embedding provider)" "9h: dry-run says no provider will be written"
+assert_contains "$out" "$SKIP_LINE" "9h: dry-run without a provider prints the skip line"
+
+# smoke-check.sh: a Fold with no embedding provider is a warning, not a failure.
+SMK_DIR="${WORK_ROOT}/smoke"
+SMK_BIN="${WORK_ROOT}/smoke-bin"
+mkdir -p "$SMK_DIR" "$SMK_BIN"
+cp "${DEPLOY_DIR}/smoke-check.sh" "${DEPLOY_DIR}/docker-compose.yml" "$SMK_DIR/"
+cat > "${SMK_BIN}/curl" <<'CURLSTUB'
+#!/usr/bin/env bash
+# Stub curl for smoke-check.sh: a healthy Arc on http://arc.test.
+out_file="" hdr_file="" fmt="" url=""
+while (( $# > 0 )); do
+  case "$1" in
+    -o) out_file="$2"; shift 2 ;;
+    -D) hdr_file="$2"; shift 2 ;;
+    -w) fmt="$2"; shift 2 ;;
+    --max-time) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+case "$url" in
+  *127.0.0.1:8081*) exit 7 ;;
+  */health) body='{"ok":true}'; code=200 ;;
+  */) body='<div id="root"></div>'; code=200 ;;
+  *) body='{}'; code=401 ;;
+esac
+if [[ -n "$hdr_file" ]]; then
+  printf 'Content-Security-Policy: default-src self\r\nX-Content-Type-Options: nosniff\r\n' > "$hdr_file"
+fi
+if [[ -n "$out_file" && "$out_file" != /dev/null ]]; then printf '%s' "$body" > "$out_file"; fi
+fmt="${fmt//'%{http_code}'/$code}"
+fmt="${fmt//'%{content_type}'/application/json}"
+printf '%s' "$fmt"
+CURLSTUB
+cat > "${SMK_BIN}/docker" <<'DOCKERSTUB'
+#!/usr/bin/env bash
+# Stub docker for smoke-check.sh: all services running; Fold readiness from STUB_FOLD_READY.
+args="$*"
+case "$args" in
+  *" ps --services --status running"*) printf '%s\n' traefik ui gateway search-indexer fold qdrant ;;
+  *"exec -T fold curl -sf http://127.0.0.1:3030/health")
+    # Fold not listening yet: fail the first STUB_FOLD_HEALTH_FAILS calls (counted in a file).
+    if [[ -n "${STUB_FOLD_COUNT_FILE:-}" ]]; then
+      n=$(( $(cat "$STUB_FOLD_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
+      printf '%s\n' "$n" > "$STUB_FOLD_COUNT_FILE"
+      (( n > ${STUB_FOLD_HEALTH_FAILS:-0} )) || exit 1
+    fi
+    exit 0
+    ;;
+  *"exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready") printf '%s' "${STUB_FOLD_READY:-}" ;;
+esac
+exit 0
+DOCKERSTUB
+chmod +x "${SMK_BIN}/curl" "${SMK_BIN}/docker"
+
+READY_NONE='{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null},{"name":"embeddings","status":"degraded","latency_ms":0,"message":"No embedding providers configured, using fallback"}]}'
+READY_FAILING='{"ready":true,"checks":[{"name":"embeddings","status":"degraded","latency_ms":0,"message":"Embedding provider unavailable (3 consecutive failures; last: 400)"}]}'
+READY_OK='{"ready":true,"checks":[{"name":"embeddings","status":"healthy","latency_ms":0,"message":null}]}'
+
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_READY="$READY_NONE" SMOKE_TIMEOUT_S=1 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9i: smoke-check passes when Fold has no embedding provider"
+assert_contains "$out" "[WARN] Fold has no embedding provider, so its memory search is off. Add OLLAMA_URL (your own Ollama) or GOOGLE_API_KEY (a free Gemini key) to .env" "9i: smoke-check warns and names the missing embedding provider"
+assert_contains "$out" "0 failed, 1 warning(s)" "9i: smoke-check summary counts the warning"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_READY="$READY_FAILING" SMOKE_TIMEOUT_S=1 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9i: smoke-check passes when Fold's embedding provider is failing"
+assert_contains "$out" "[WARN] Fold's embedding provider is not answering" "9i: smoke-check warns about a failing provider"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_READY="$READY_OK" SMOKE_TIMEOUT_S=1 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9i: smoke-check passes with a working provider"
+assert_contains "$out" "[PASS] Fold has an embedding provider" "9i: smoke-check reports a working provider"
+assert_not_contains "$out" "[WARN]" "9i: no warning with a working provider"
+
+# Fold starts listening a few seconds after `docker compose up` returns: the smoke check waits for it.
+rm -f "${WORK_ROOT}/fold-health-count"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_READY="$READY_NONE" STUB_FOLD_COUNT_FILE="${WORK_ROOT}/fold-health-count" \
+  STUB_FOLD_HEALTH_FAILS=2 SMOKE_TIMEOUT_S=20 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9l: smoke-check waits for a Fold that comes up late"
+assert_contains "$out" "[PASS] Fold container /health returned 200 (after " "9l: smoke-check says how long it waited for Fold"
+assert_eq "$(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null)" "3" "9l: smoke-check asked Fold until it answered"
+assert_contains "$out" "[WARN] Fold has no embedding provider" "9l: the embedding warning still follows a late Fold"
+rm -f "${WORK_ROOT}/fold-health-count"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_READY="$READY_NONE" STUB_FOLD_COUNT_FILE="${WORK_ROOT}/fold-health-count" \
+  STUB_FOLD_HEALTH_FAILS=1000 SMOKE_TIMEOUT_S=3 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "9l: smoke-check fails when Fold never answers"
+assert_contains "$out" "[FAIL] Fold container /health check failed after waiting " "9l: Fold timeout says how long it waited"
+assert_eq "$(( $(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null || echo 0) > 1 ))" "1" "9l: smoke-check retried Fold before giving up"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

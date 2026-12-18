@@ -24,8 +24,11 @@ To install a specific release or run unattended, pass flags directly to the scri
 ```bash
 curl -fsSL https://1p.dev/install | bash -s -- \
   --non-interactive --install-docker --username admin --password-file /path/to/password \
-  --url https://arc.example.com --with-fold --no-voice
+  --url https://arc.example.com --with-fold --no-voice \
+  --fold-ollama-url http://host.docker.internal:11434
 ```
+
+When you choose Fold, the installer asks once for its embedding provider: your own Ollama URL, a free Google Gemini API key (hidden input), or skip. Unattended installs pass `--fold-ollama-url <url>` or `--fold-embedding-key-file <path>` (a file holding the Gemini key; the key itself never goes on the command line). See [Fold embedding provider](#fold-embedding-provider).
 
 ## Upgrading
 
@@ -140,11 +143,27 @@ To enable semantic memory search with Fold and Qdrant:
    printf "fold_%s_%s\n" "$(openssl rand -hex 4)" "$(openssl rand -base64 32 | tr -d '/+=' | head -c 32)"
    ```
 
-3. Start the stack with the `fold` profile:
+3. Give Fold an embedding provider in `deploy/.env` (see [Fold embedding provider](#fold-embedding-provider)).
+4. Start the stack with the `fold` profile:
 
    ```bash
    docker compose --profile fold up -d
    ```
+
+#### Fold embedding provider
+
+Fold needs an embedding provider; summaries use Arc's own model. Fold's semantic search turns text into vectors with an embedding provider, and Fold Community has no built-in one. Without a provider, Fold starts and Arc keeps working, but Fold memory search is off: Fold-backed searches return an error, not results. Arc's built-in search (the SQLite FTS5 `search-indexer`) still works. Fold's summaries and other LLM calls go through Arc's own model via the gateway passthrough (`LLM_PROVIDER_PLAYER_ONE_*`), which needs no extra key.
+
+Choose one provider and set it in `deploy/.env`:
+
+1. **Your own Ollama** (stays on your machines): `OLLAMA_URL=http://host.docker.internal:11434`, after running `ollama pull nomic-embed-text` on that machine. The `fold` service maps `host.docker.internal` to the Docker host, so an Ollama on the same host works on Linux as well as Docker Desktop and Colima.
+2. **A free Google Gemini API key**: `GOOGLE_API_KEY=<key>`, from [Google AI Studio](https://aistudio.google.com/apikey). Note: this sends your text to Google for embedding.
+
+Fold also reads `OPENAI_API_KEY` and `OPENROUTER_API_KEY` for embeddings. If you set more than one, Fold indexes with the first in this order: Gemini, OpenAI, OpenRouter, Ollama.
+
+Then run `docker compose up -d`. `./smoke-check.sh` prints a warning (not a failure) while Fold has no working embedding provider.
+
+Set the provider before Fold's first start with one: Fold copies it from `.env` into its own database then, and later picks up only a new key for that same provider. To add or switch to a different provider later, use Fold's provider API (`/providers/embedding`; see Fold Community's provider docs) and reindex, since vectors from different providers don't mix.
 
 ### Voice bot (`--profile voice-bot`)
 
@@ -222,12 +241,15 @@ To enable real-time voice calls in the same Compose stack:
 | `FOLD_TOKEN` | Required with profile | — | Admin bootstrap token and API key (`fold_<8-hex>_<secret>`). |
 | `FOLD_VERSION` | Optional | `0.6.3` | Pinned Fold Community tag used by default (`ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}`). |
 | `FOLD_IMAGE` | Optional | `ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}` | Override the Fold container image directly (leave unset to follow `FOLD_VERSION`). |
-| `OPENROUTER_API_KEY` | Optional | *(empty)* | Optional OpenRouter key for remote embeddings (when unset, Fold calls the runtime passthrough agent). |
+| `OLLAMA_URL` | One embedding provider needed for search | *(empty)* | Your own Ollama for Fold's embeddings (`nomic-embed-text`), e.g. `http://host.docker.internal:11434`. See [Fold embedding provider](#fold-embedding-provider). |
+| `GOOGLE_API_KEY` | One embedding provider needed for search | *(empty)* | Free Google Gemini API key for Fold's embeddings (sends your text to Google). |
+| `OPENAI_API_KEY` | Optional | *(empty)* | OpenAI key for Fold's embeddings. |
+| `OPENROUTER_API_KEY` | Optional | *(empty)* | OpenRouter key for Fold's embeddings only. Fold's LLM calls always use the gateway passthrough below. |
 | `PORT` | Internal | `3030` | HTTP listen port inside the Compose network. |
 | `DATABASE_PATH` | Internal | `/data/fold.db` | Fold SQLite metadata database on `fold-data`. |
 | `QDRANT_URL` | Internal | `http://qdrant:6334` | Qdrant gRPC endpoint. |
 | `FILE_WATCHER_ENABLED` | Internal | `false` | Keeps indexing driven by the runtime's change notifier. |
-| `LLM_PROVIDER_PLAYER_ONE_*` | Internal | *(set in Compose)* | Wires Fold to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. |
+| `LLM_PROVIDER_PLAYER_ONE_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
 
 ### Qdrant (`qdrant`, `--profile fold`)
 
