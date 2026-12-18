@@ -208,45 +208,6 @@
       // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Claude. https://ai-gateway.vercel.sh/v1/models (read 2026-11-29): anthropic/claude-opus-4.6, context_window
-    // 1000000, max_tokens 128000, $5/$25, cache reads $0.50, five-minute cache writes $6.25 (regional eu/us 1.1x at
-    // $5.50/$27.50), reasoning_options toggle plus effort ["none", "low", "medium", "high", "max"]. Restored
-    // 2026-11-29 for explicit selection; Opus 5.5 stays recommended.
-    {
-      "id": "anthropic/claude-opus-4.6",
-      "name": "Claude Opus 4.6",
-      "family": "claude-opus-4.6",
-      "manualOnly": true,
-      "minRuntimeVersion": "4.0.45",
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": ["text", "image"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
-      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 6,
-      // speed 3 at minimal.
-      "grades": { "power": 6, "speed": 3, "speedBasis": "estimate" },
-      "tokenizerFamily": "vercel-anthropic-pre-4.7",
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
-        "native": "off",
-        "default": "high",
-        "adaptive": true,
-        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort.",
-      },
-      "compat": { "anthropicAdaptiveThinking": true },
-      "thinkingOff": { "type": "disabled" },
-      // Claude Opus 4.6's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-02-05",
-      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) through Vercel",
-      "description": "Claude Opus 4.6 through Vercel AI Gateway: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision and adaptive thinking (off by default, effort up to max), at Anthropic's own price. Uses the pre-4.7 tokenizer. $5/$25 per 1M tokens, $0.50 cache reads, $6.25 cache writes.",
-      "docs": "https://vercel.com/ai-gateway/models/anthropic/claude-opus-4.6",
-      // Anthropic's model page, "Reliable knowledge cutoff": May 2025
-      // (platform.claude.com/docs/en/models/opus-4-6/overview)
-      "knowledgeCutoff": "2025-05",
-    },
     // Closed: OpenAI, Azure and Bedrock serve it at OpenAI's price. Vercel lists efforts none through max.
     // Above 272K prompt tokens OpenAI bills double input (Vercel's `prompt_tiers`); the flat cost shape carries the
     // standard rate, as openai.jsonc does.
@@ -719,10 +680,13 @@
     // as capable, as the makers' own files move them (anthropic.jsonc, openai.jsonc, google.jsonc). Prices are
     // Vercel's list prices, read on 2026-09-24. The first three are the extension's old hand-written list, whose
     // default was Claude Opus 4.6.
-    // Claude Opus 4 ($15/$75), 4.5, 4.7, 4.8 and 5 ($5/$25) -> Opus 5.5 ($4/$20). Opus 4.6 restored as a current row
-    // on 2026-11-29.
+    // Claude Opus 4 ($15/$75), 4.5, 4.6, 4.7, 4.8 and 5 ($5/$25) -> Opus 5.5 ($4/$20). Opus 4.6 was a current row again
+    // from 2026-11-29 and was retired from Arc on 2026-12-17 (operator: "Retire it", for every install): $5/$25, $0.50 cache reads, $6.25
+    // writes (read 2026-11-29) against Opus 5.5's $4/$20, $0.20, $5, the same 1M context, 128K output and inputs. Opus
+    // 5.5 cannot switch thinking off (4.6 could), as on anthropic.jsonc, where the operator's decision moves the pins.
     "anthropic/claude-opus-4": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-4.5": "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-4.6": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-4.7": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-4.8": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-5": "anthropic/claude-opus-5.5",

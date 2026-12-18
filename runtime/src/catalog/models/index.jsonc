@@ -22,7 +22,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 235,
+  "revision": 236,
   "news": null,
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
@@ -162,14 +162,6 @@
       "grades": { "overall": 10, "reasoning": 9, "coding": 10 },
       "evidence": "independent",
       "reference": "anthropic/claude-opus-5-5",
-    },
-    // Independent from Epoch AI's capability fit read on 2026-11-29 (import-epoch.mjs; ECI 156.34): overall 7,
-    // reasoning 6 (7 benchmarks), coding 7 (MirrorCode, GSO-Bench, Terminal Bench), agent 7 (Terminal Bench).
-    "claude-opus-4.6": {
-      "name": "Claude Opus 4.6",
-      "grades": { "overall": 7, "reasoning": 6, "coding": 7, "agent": 7 },
-      "evidence": "independent",
-      "reference": "anthropic/claude-opus-4-6",
     },
     // Maker-reported agent, from the maker's own published results (read 2026-09-25, re-read 2026-09-28):
     //   OSWorld 2.0 41.7: OSWorld 2.0 strict pass rate on the authors' August 2026 task release, adaptive thinking at

@@ -174,44 +174,6 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-01",
     },
-    // Claude on the Messages API. https://opencode.ai/zen/v1/models and https://opencode.ai/docs/console/models/
-    // (read 2026-11-29): id claude-opus-4-6, released 2026-02-05, context 1000000, output 128000, text/image/pdf in,
-    // $5/$25, cache read $0.50, cache write $6.25, reasoning.effort ["low", "medium", "high", "max"]. Restored
-    // 2026-11-29 for explicit selection; Opus 5.5 stays recommended.
-    {
-      "id": "claude-opus-4-6",
-      "name": "Claude Opus 4.6",
-      "family": "claude-opus-4.6",
-      "manualOnly": true,
-      "minRuntimeVersion": "4.0.45",
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": ["text", "image", "document"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
-      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 6,
-      // speed 3 at minimal.
-      "grades": { "power": 6, "speed": 3, "speedBasis": "estimate" },
-      "tokenizerFamily": "opencode-anthropic-pre-4.7",
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
-        "native": "off",
-        "default": "high",
-        "adaptive": true,
-        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort.",
-      },
-      "compat": { "anthropicAdaptiveThinking": true },
-      "thinkingOff": { "type": "disabled" },
-      // Claude Opus 4.6's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-02-05",
-      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) through OpenCode Zen",
-      "description": "Claude Opus 4.6 through OpenCode Zen: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision, PDF input and adaptive thinking (off by default, effort up to max), at Anthropic's own price. Uses the pre-4.7 tokenizer. $5/$25 per 1M tokens, $0.50 cache reads, $6.25 cache writes.",
-      // Anthropic's model page, "Reliable knowledge cutoff": May 2025
-      // (platform.claude.com/docs/en/models/opus-4-6/overview)
-      "knowledgeCutoff": "2025-05",
-    },
     // GPT on the Responses API. $2/$10, cache reads $0.20, cache writes $2.50 up to 272K tokens; Zen bills $4/$15 above
     // that, which the flat cost shape cannot hold. The context is 1.05M, 922K of it input (models.dev). models.dev
     // lists its effort as none, low, medium, high, xhigh and max; off sends "none".
@@ -515,9 +477,12 @@
     // Older ids Zen still serves, each moved to a row here that costs the same or less on Zen's pricing table and is
     // at least as capable, as the makers' own files move them (anthropic.jsonc, openai.jsonc, google.jsonc,
     // zai.jsonc). Claude Opus 4.6 was the old onboarding default.
-    // Claude Opus 4.5, 4.7, 4.8 and 5 ($5/$25) -> Opus 5.5 ($4/$20). Claude Opus 4.6 restored as a current row on
-    // 2026-11-29.
+    // Claude Opus 4.5, 4.6, 4.7, 4.8 and 5 ($5/$25) -> Opus 5.5 ($4/$20). Opus 4.6 was a current row again from
+    // 2026-11-29 and was retired from Arc on 2026-12-17 (operator: "Retire it", for every install): $5/$25, $0.50 cache
+    // read, $6.25 write against Opus 5.5's $4/$20, $0.20, $5, the same 1M context, 128K output and inputs. Opus 5.5
+    // cannot switch thinking off (4.6 could), as on anthropic.jsonc, where the operator's decision moves the pins.
     "claude-opus-4-5": "claude-opus-5-5",
+    "claude-opus-4-6": "claude-opus-5-5",
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",

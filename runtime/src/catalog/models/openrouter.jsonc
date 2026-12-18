@@ -193,44 +193,6 @@
       // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Closed: the Anthropic endpoint at Anthropic's price. https://openrouter.ai/api/v1/models (read 2026-11-29):
-    // anthropic/claude-opus-4.6, context_length 1000000, max_completion_tokens 128000, $5/$25, cache read $0.50,
-    // cache write $6.25 (five-minute; one-hour $10), reasoning mandatory false, default_enabled false,
-    // supported_efforts ["max", "high", "medium", "low", "none"]. Added 2026-11-29 for explicit selection; Opus 5.5
-    // stays recommended.
-    {
-      "id": "anthropic/claude-opus-4.6",
-      "name": "Claude Opus 4.6",
-      "family": "claude-opus-4.6",
-      "manualOnly": true,
-      "minRuntimeVersion": "4.0.45",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": ["text", "image"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      // $5/$25; cache reads $0.50; cache writes $6.25 (the five-minute writes the extension's cache markers request).
-      "cost": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
-      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 6,
-      // speed 3 at low.
-      "grades": { "power": 6, "speed": 3, "speedBasis": "estimate" },
-      "tokenizerFamily": "openrouter-anthropic-pre-4.7",
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      "effort": {
-        "levels": ["off", "low", "medium", "high"],
-        "native": "off",
-        "default": "medium",
-        "note": "Thinking is off by default; effort is low, medium or high on OpenRouter, and off sends none.",
-      },
-      // Claude Opus 4.6's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-02-05",
-      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) through OpenRouter",
-      "description": "Claude Opus 4.6 through OpenRouter: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output and vision, at Anthropic's own price. Uses the pre-4.7 tokenizer. $5/$25 per 1M tokens, $0.50 cache reads, $6.25 cache writes.",
-      "docs": "https://openrouter.ai/anthropic/claude-opus-4.6",
-      // Anthropic's model page, "Reliable knowledge cutoff": May 2025
-      // (platform.claude.com/docs/en/models/opus-4-6/overview)
-      "knowledgeCutoff": "2025-05",
-    },
     // Closed: the OpenAI endpoint at OpenAI's price. "none" is among its efforts, so off is genuine.
     {
       "id": "openai/gpt-6-sol",
@@ -938,6 +900,11 @@
     // OpenRouter (https://openrouter.ai/api/v1/models, read 2026-09-28; Sonnet 5.5's reads fell to $0.10 on
     // 2026-10-07), and the newer model.
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
+    // Claude Opus 4.6 retired from Arc on 2026-12-17 (operator: "Retire it"), as on Anthropic's own file. Opus 5.5 on
+    // OpenRouter costs less ($4/$20, $0.20 cache reads, $5 cache writes, against Opus 4.6's $5/$25, $0.50 and $6.25;
+    // the rows' own figures from https://openrouter.ai/api/v1/models) with the same 1M context and 128K output. It
+    // cannot switch thinking off (4.6 could), so the operator's decision moves these pins.
+    "anthropic/claude-opus-4.6": "anthropic/claude-opus-5.5",
     // GPT-6.1 Sol -> GPT-6.2 Sol, 2026-11-18: the same $2/$10, $0.10 cache reads and $2.50 cache writes on OpenRouter,
     // the newer model, the same context, output, inputs and efforts (https://openrouter.ai/api/v1/models, read
     // 2026-11-18). GPT-6 Sol stays: it can switch thinking off.
