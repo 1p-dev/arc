@@ -144,6 +144,11 @@ export type VoiceSessionRecord = {
   startedByOrigin?: MessageOrigin;
   /** Operator id of the authenticated human who started this call, when `startedByOrigin === "operator"`. */
   startedByOperatorId?: string;
+  /**
+   * Server-set at `voice.session.start`: true when no session row existed before this call began, so a deferred
+   * `voice.session.prime` still knows the row was born with this call even if the UI patched settings first.
+   */
+  startedOnNewRow?: boolean;
 };
 
 export type VoiceSessionStartInput = {
@@ -184,6 +189,8 @@ export type VoiceSessionStartInput = {
   startedByOrigin?: MessageOrigin;
   /** Operator id of the authenticated human who started this call, when `startedByOrigin === "operator"`. */
   startedByOperatorId?: string;
+  /** Server-set at `voice.session.start`: true when no session row existed before this call began. */
+  startedOnNewRow?: boolean;
 };
 
 export type VoiceSessionLookup = {
@@ -476,6 +483,7 @@ function buildRecord(
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
     ...startedByFieldsFor(input, existing, transport),
+    ...((existing ? existing.startedOnNewRow : input.startedOnNewRow) === true ? { startedOnNewRow: true } : {}),
   };
 }
 
@@ -583,7 +591,13 @@ function realtimeFields(
  * given, or the tools, which only the voice bot uses.
  */
 export function browserVoiceSession(session: VoiceSessionRecord): VoiceSessionRecord {
-  const { realtimeInstructions: _instructions, realtimeTools: _tools, realtimeContext: _context, ...rest } = session;
+  const {
+    realtimeInstructions: _instructions,
+    realtimeTools: _tools,
+    realtimeContext: _context,
+    startedOnNewRow: _startedOnNewRow,
+    ...rest
+  } = session;
   return rest;
 }
 

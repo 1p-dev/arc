@@ -60,4 +60,24 @@ describe("ensureTelephonyChat", () => {
     expect(result).toEqual({ created: false, sessionId: "existing-1" });
     expect(stampTelephonyOrigin).not.toHaveBeenCalled();
   });
+
+  it("leaves a newly created agent:main:main or bound dashboard chat unstamped so it never turns into phone", async () => {
+    for (const sessionKey of ["agent:main:main", "agent:main:aa:bound-chat-1"]) {
+      const stampTelephonyOrigin = vi.fn();
+      const result = await ensureTelephonyChat(
+        { sessionKey, agentId: "main" },
+        {
+          loadSessionEntry: (() => ({ entry: undefined })) as never,
+          recordExternalUserActivity: vi.fn(async () => "chat-main") as never,
+          ensureSessionInputTarget: vi.fn(async (input: { sessionKey: string }) => ({
+            sessionKey: input.sessionKey,
+            sessionId: "new-main",
+          })) as never,
+          stampTelephonyOrigin,
+        },
+      );
+      expect(result).toEqual({ created: true, sessionId: "new-main" });
+      expect(stampTelephonyOrigin, `${sessionKey} must stay unstamped`).not.toHaveBeenCalled();
+    }
+  });
 });

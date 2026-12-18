@@ -622,10 +622,15 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const startedByOrigin = voiceCallStarterOrigin(client);
       const startedByOperatorId =
         startedByOrigin === "operator" ? (resolveOperatorIdForClient(client) ?? undefined) : undefined;
+      // Check whether the `:voice:` row is brand-new BEFORE returning the key to the client: VoiceOrb patches
+      // pending session settings between `voice.session.start` (`deferPrime: true`) and `voice.session.prime`.
+      const startedOnNewRow =
+        !preexistingCall && (requestedSessionKey ? await readIsNewVoiceSessionRow(requestedSessionKey) : true);
       const session = startVoiceSession({
         // Who started the call, from this connection (`voice/call-starter-origin.ts`), never the request body.
         startedByOrigin,
         ...(startedByOperatorId ? { startedByOperatorId } : {}),
+        ...(startedOnNewRow ? { startedOnNewRow: true } : {}),
         agentId: requestAgentId,
         callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
         instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
@@ -711,7 +716,6 @@ export const voiceHandlers: GatewayRequestHandlers = {
       if (!preexistingCall) {
         const deferPrime = readVoiceParam(params, "deferPrime", "defer_prime") === true;
         if (!deferPrime) {
-          const isNewVoiceRow = await readIsNewVoiceSessionRow(session.sessionKey);
           try {
             await primeVoiceCall(session);
           } catch (error) {
@@ -725,7 +729,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
           await stampNewBrowserVoiceOrigin({
             sessionKey: session.sessionKey,
             origin: session.startedByOrigin ?? "api",
-            isNewRow: isNewVoiceRow,
+            isNewRow: session.startedOnNewRow === true,
             transport: session.transport,
           });
           await stampCallOwner(session.sessionKey, client?.connect?.scopes);
@@ -773,12 +777,11 @@ export const voiceHandlers: GatewayRequestHandlers = {
           message: "Voice session not found or replaced by a newer call.",
         });
       }
-      const isNewVoiceRow = await readIsNewVoiceSessionRow(session.sessionKey);
       const result = await primeVoiceCall(session);
       await stampNewBrowserVoiceOrigin({
         sessionKey: session.sessionKey,
         origin: session.startedByOrigin ?? "api",
-        isNewRow: isNewVoiceRow,
+        isNewRow: session.startedOnNewRow === true,
         transport: session.transport,
       });
       await stampCallOwner(session.sessionKey, client?.connect?.scopes);

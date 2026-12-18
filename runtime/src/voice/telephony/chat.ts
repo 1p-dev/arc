@@ -30,6 +30,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { fileStarterSession } from "../../projects/starter-session-project.js";
 import { getProject } from "../../projects/store.js";
+import { isVoiceSessionKey } from "../../sessions/session-key-utils.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -81,8 +82,11 @@ export async function ensureTelephonyChat(
   await resolved.recordExternalUserActivity({ sessionKey: params.sessionKey, agentId: params.agentId });
   fileCallChat(params.sessionKey, params.projectId?.trim(), resolved);
   const target = await resolved.ensureSessionInputTarget({ sessionKey: params.sessionKey });
-  // Record the telephony origin on the brand-new row so ended or post-restart phone calls never lose `"phone"`.
-  await resolved.stampTelephonyOrigin(target.sessionKey);
+  // Record the telephony origin only on brand-new per-call `:voice:` rows so ended or post-restart phone calls never
+  // lose `"phone"` — never on `agent:<id>:main` or a bound dashboard chat, whose row origin is immutable.
+  if (isVoiceSessionKey(target.sessionKey)) {
+    await resolved.stampTelephonyOrigin(target.sessionKey);
+  }
   return { created: true, sessionId: target.sessionId };
 }
 

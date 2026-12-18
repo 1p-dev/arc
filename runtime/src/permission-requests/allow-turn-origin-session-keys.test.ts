@@ -231,18 +231,27 @@ describe("post-Allow turn origin across real session key shapes", () => {
     expect(routingVerdict).toEqual({ allowed: true });
   });
 
-  it("fails closed on a Telegram DM when channelChatOwnerCheck is not registered or says no", async () => {
+  it("fails closed on a Telegram DM when channelChatOwnerCheck returns false or throws", async () => {
     const key = "agent:main:telegram:default:direct:owner-tg";
     await seedSessionRow("main", key);
-    // Default in beforeEach returns false; also test unregistered undefined via explicit refusal.
     const { delivered, routingVerdict } = await raiseAndApproveInChat(key);
     expect(delivered.input.origin).toBeUndefined();
     expect(routingVerdict).toMatchObject({ allowed: false, code: OUTSIDE_TURN_ERROR_CODE });
+
+    registerChannelChatOwnerCheck(() => {
+      throw new Error("channel plugin not ready");
+    });
+    const thrownResult = await raiseAndApproveInChat(key);
+    expect(thrownResult.delivered.input.origin).toBeUndefined();
+    expect(thrownResult.routingVerdict).toMatchObject({ allowed: false, code: OUTSIDE_TURN_ERROR_CODE });
   });
 
-  it("refuses routing after Allow in a contact DM, stranger DM, group chat, email DM, and hosted session", async () => {
+  it("refuses routing after Allow in a contact DM, stranger DM, group chat, email/IRC DM, and hosted session", async () => {
     registerChannelChatOwnerCheck(
-      (chat) => (chat.channel === "telegram" && chat.peerId === "owner-tg") || chat.channel === "email",
+      (chat) =>
+        (chat.channel === "telegram" && chat.peerId === "owner-tg") ||
+        chat.channel === "email" ||
+        chat.channel === "irc",
     );
 
     const cases = [
@@ -250,6 +259,7 @@ describe("post-Allow turn origin across real session key shapes", () => {
       { label: "stranger WhatsApp DM", key: "agent:main:whatsapp:default:direct:stranger-9" },
       { label: "Telegram group chat", key: "agent:main:telegram:group:-100123456" },
       { label: "email DM (non-operator channel)", key: "agent:main:email:inbox:direct:owner@example.com" },
+      { label: "IRC DM (non-operator channel)", key: "agent:main:irc:default:direct:owner-irc" },
       { label: "hosted A2A session", key: "agent:main:a2a:hosted-session-1" },
     ];
 

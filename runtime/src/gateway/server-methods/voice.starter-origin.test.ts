@@ -17,6 +17,9 @@ const {
   startVoiceSession,
   getVoiceSession,
   resolveRealtimeVoiceSession,
+  hasExistingVoiceSessionRow,
+  stampVoiceSessionOrigin,
+  stampCallOwnerAuthority,
 } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
   connectedVoiceProviders: vi.fn(),
@@ -25,6 +28,15 @@ const {
   startVoiceSession: vi.fn(),
   getVoiceSession: vi.fn(),
   resolveRealtimeVoiceSession: vi.fn(),
+  hasExistingVoiceSessionRow: vi.fn(() => false),
+  stampVoiceSessionOrigin: vi.fn(async () => true),
+  stampCallOwnerAuthority: vi.fn(async () => true),
+}));
+
+vi.mock("../voice-call-owner-authority.js", () => ({
+  hasExistingVoiceSessionRow,
+  stampVoiceSessionOrigin,
+  stampCallOwnerAuthority,
 }));
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
@@ -99,6 +111,9 @@ beforeEach(() => {
   resolveVoiceConnection.mockReset().mockResolvedValue(connection);
   getVoiceSession.mockReset().mockReturnValue(undefined);
   resolveRealtimeVoiceSession.mockReset().mockResolvedValue(undefined);
+  hasExistingVoiceSessionRow.mockReset().mockReturnValue(false);
+  stampVoiceSessionOrigin.mockReset().mockResolvedValue(true);
+  stampCallOwnerAuthority.mockReset().mockResolvedValue(true);
   startVoiceSession.mockReset().mockImplementation((input: Record<string, unknown>) => ({
     ...input,
     sessionKey: "agent:main:voice:origin",
@@ -215,5 +230,56 @@ describe("who started a call, at voice.session.start", () => {
         senderIsOwner: false,
       }),
     );
+  });
+
+  it("records startedOnNewRow at voice.session.start so deferred voice.session.prime still stamps origin after VoiceOrb sessions.patch", async () => {
+    // 1. Brand-new :voice: chat with deferPrime: true records startedOnNewRow: true at start time.
+    hasExistingVoiceSessionRow.mockReturnValueOnce(false);
+    const deferred = await startFrom(
+      { connect: { scopes: ["operator.admin"] } },
+      { sessionKey: "agent:main:voice:orb-new", deferPrime: true },
+    );
+    expect(deferred.result.error).toBeUndefined();
+    expect(deferred.started?.startedOnNewRow).toBe(true);
+    expect(stampVoiceSessionOrigin).not.toHaveBeenCalled();
+
+    // 2. Even if VoiceOrb calls sessions.patch before voice.session.prime (so the row now exists),
+    //    voice.session.prime reads startedOnNewRow from the live record and stamps operator origin.
+    hasExistingVoiceSessionRow.mockReturnValue(true);
+    getVoiceSession.mockReturnValueOnce({
+      agentId: "main",
+      sessionKey: "agent:main:voice:orb-new",
+      callId: "call-orb",
+      instanceId: "inst-orb",
+      transport: "webrtc",
+      startedByOrigin: "operator",
+      startedOnNewRow: true,
+    });
+    let primeResult: { ok: boolean; error?: unknown } = { ok: false };
+    await voiceHandlers["voice.session.prime"]({
+      params: { sessionKey: "agent:main:voice:orb-new", callId: "call-orb", instanceId: "inst-orb" },
+      client: { connect: { scopes: ["operator.admin"] } },
+      respond(ok: boolean, _payload?: unknown, error?: unknown) {
+        primeResult = { ok, error };
+      },
+    } as never);
+    expect(primeResult.ok).toBe(true);
+    expect(stampVoiceSessionOrigin).toHaveBeenCalledWith({
+      sessionKey: "agent:main:voice:orb-new",
+      origin: "operator",
+      isNewRow: true,
+      transport: "webrtc",
+    });
+
+    // 3. A preexisting :voice: row ignores any client-supplied startedOnNewRow param and does not stamp.
+    stampVoiceSessionOrigin.mockClear();
+    hasExistingVoiceSessionRow.mockReturnValueOnce(true);
+    const existing = await startFrom(
+      { connect: { scopes: ["operator.admin"] } },
+      { sessionKey: "agent:main:voice:preexisting", startedOnNewRow: true },
+    );
+    expect(existing.result.error).toBeUndefined();
+    expect(existing.started?.startedOnNewRow).toBeUndefined();
+    expect(stampVoiceSessionOrigin).not.toHaveBeenCalled();
   });
 });
