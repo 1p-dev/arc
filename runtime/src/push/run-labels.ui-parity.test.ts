@@ -26,6 +26,12 @@ describe("the run status's tool labels match the web client's", () => {
     expect(runToolLabel(name)).toBe(ui.toolProgressLabel(name));
   });
 
+  // Named here as well as in the table, so a tool the web labels and this copy misses goes red, not quiet.
+  it.each([["ui_show"], ["ui_update"]])("a card tool, listed in both: %s", (name) => {
+    expect(RUN_TOOL_LABEL_NAMES).toContain(name);
+    expect(runToolLabel(name)).toBe(ui.toolProgressLabel(name));
+  });
+
   it.each([["some_new_tool"], ["oc_custom_thing"], ["sandbox_probe"], ["harness_edit"], ["harness_tool"]])(
     "a tool neither table lists: %s",
     (name) => {
