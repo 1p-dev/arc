@@ -733,6 +733,20 @@ describe("createModelSelectionState logs its decision", () => {
     expect(line).toContain("pinBy=agent");
   });
 
+  it("names the stored pin when this turn moved it off a superseded model", async () => {
+    const { curatedSuccessor } = await import("../../catalog/curated-models.js");
+    const successor = curatedSuccessor("anthropic", "claude-opus-5")!;
+    const line = await decide(makeEntry({ providerOverride: "anthropic", modelOverride: "claude-opus-5" }));
+    expect(line).toContain(`model=anthropic/${successor}`);
+    expect(line).toContain("by=pin");
+    expect(line).toContain("pinFrom=anthropic/claude-opus-5");
+  });
+
+  it("has no pinFrom for a pin that did not move", async () => {
+    const line = await decide(makeEntry({ providerOverride: "openai", modelOverride: "gpt-4o" }));
+    expect(line).not.toContain("pinFrom=");
+  });
+
   it("names a channel's own model when it stands in for the route", async () => {
     const line = await decide(makeEntry(), { provider: "xai", model: "grok-4" });
     expect(line).toContain("model=xai/grok-4");

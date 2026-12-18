@@ -86,15 +86,19 @@ export type ModelRouteDecision = {
   pinBy?: ModelPinnedBy;
   /** The route the router resolved for the run, whether or not it decided. */
   route?: ResolvedRoute;
+  /** The pin as stored, `provider/model`, when this run moved it off a superseded model onto `model`. */
+  pinFrom?: string;
   /** A named account the run is held to (a chat's chosen account), as stored. */
   account?: string;
 };
 
 /**
  * The fields of a chat-family decision line: the model, what decided it, the
- * route's tier and rule (and the route's own model when something above it
- * decided), the named account, and how many configured rows the route passed
- * over, with each reason counted.
+ * route's tier and rule, the named account, and how many configured rows the
+ * route passed over, with each reason counted. `model=` is what the run starts
+ * on. `routed=` is the router's own pick, logged only when something above the
+ * router decided (a pin, a caller): it is NOT the model that served. `pinFrom=`
+ * is the stored pin when this run moved it off a superseded model.
  */
 export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
   const route = input.route;
@@ -112,6 +116,7 @@ export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
     model: model ?? "none",
     by: input.by,
     ...((input.by === "pin" || input.by === "chat-pin") && input.pinBy ? { pinBy: input.pinBy } : {}),
+    ...(input.pinFrom ? { pinFrom: input.pinFrom } : {}),
     ...(route ? { route: route.source } : {}),
     ...(route?.matchedRuleId ? { rule: route.matchedRuleId } : {}),
     ...(route?.autoPick ? { autoPick: route.autoPick.ruleId ?? "default" } : {}),

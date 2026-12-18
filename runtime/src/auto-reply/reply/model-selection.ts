@@ -27,7 +27,7 @@ import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
-import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
+import { reconcileSessionModelPinDetailed } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import type { ThinkLevel } from "./directives.js";
@@ -85,6 +85,8 @@ export type StoredModelOverride = {
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   source: "session" | "parent";
+  /** The pin as stored, `provider/model`, when this read moved it off a superseded model. */
+  supersededFrom?: string;
 };
 
 function resolveModelOverrideFromEntry(entry?: SessionEntry): {
@@ -136,7 +138,7 @@ export function resolveStoredModelOverride(params: {
   const effectivePoolId = params.poolId?.trim() || params.sessionEntry?.poolId?.trim() || undefined;
   // A pin on a superseded model moves to its successor before it is read, and
   // a pin on a per-token key to a subscription the operator's order puts first.
-  reconcileSessionModelPin({
+  const { supersededFrom } = reconcileSessionModelPinDetailed({
     entry: params.sessionEntry,
     cfg: params.cfg,
     storePath: params.storePath,
@@ -145,7 +147,7 @@ export function resolveStoredModelOverride(params: {
   });
   const direct = resolveModelOverrideFromEntry(params.sessionEntry);
   if (direct) {
-    return { ...direct, source: "session" };
+    return { ...direct, source: "session", ...(supersededFrom ? { supersededFrom } : {}) };
   }
   const parentKey = resolveParentSessionKeyCandidate({
     sessionKey: params.sessionKey,
@@ -156,7 +158,7 @@ export function resolveStoredModelOverride(params: {
   }
   // Point-query the parent entry (O(1)) rather than materialising the whole store.
   const parentEntry = SessionStore.get(params.storePath, parentKey);
-  reconcileSessionModelPin({
+  const parentReconcile = reconcileSessionModelPinDetailed({
     entry: parentEntry,
     cfg: params.cfg,
     storePath: params.storePath,
@@ -167,7 +169,11 @@ export function resolveStoredModelOverride(params: {
   if (!parentOverride) {
     return null;
   }
-  return { ...parentOverride, source: "parent" };
+  return {
+    ...parentOverride,
+    source: "parent",
+    ...(parentReconcile.supersededFrom ? { supersededFrom: parentReconcile.supersededFrom } : {}),
+  };
 }
 
 function scoreFuzzyMatch(params: {
@@ -582,6 +588,8 @@ export async function createModelSelectionState(params: {
           ? "channel-override"
           : "route",
     ...(pinRan ? { pinBy: readModelInitiatedBy(sessionEntry?.modelInitiatedBy) ?? "you" } : {}),
+    // The first read above is the one that moves a superseded pin; the second sees it already moved.
+    ...(initialStoredOverride?.supersededFrom ? { pinFrom: initialStoredOverride.supersededFrom } : {}),
     ...(params.route ? { route: params.route } : {}),
     ...(sessionEntry?.authProfileOverride ? { account: sessionEntry.authProfileOverride } : {}),
   });
