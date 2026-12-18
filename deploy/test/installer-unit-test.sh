@@ -1526,16 +1526,25 @@ cat > "${SMK_BIN}/docker" <<'DOCKERSTUB'
 args="$*"
 case "$args" in
   *" ps --services --status running"*)
-    if [[ "${STUB_FOLD_REFUSED:-0}" == "1" ]]; then
+    if [[ "${STUB_FOLD_REFUSED:-0}" == "1" && "${STUB_FOLD_RUNNING:-0}" != "1" ]]; then
       printf '%s\n' traefik ui gateway search-indexer qdrant
     else
       printf '%s\n' traefik ui gateway search-indexer fold qdrant
     fi
     ;;
   *" ps -a --services"*) printf '%s\n' traefik ui gateway search-indexer fold qdrant ;;
-  *" logs --no-color --tail 50 fold")
+  *" ps -a -q fold") echo "fold-cid" ;;
+  "inspect -f {{.State.StartedAt}} fold-cid") echo "2026-12-18T10:00:00.000000000Z" ;;
+  *" logs "*" fold")
     if [[ "${STUB_FOLD_REFUSED:-0}" == "1" ]]; then
-      echo "fold-1  | FATAL: Fold will not start: this Docker Compose is too old to limit Fold to your workspaces (it would see your keys). Update Docker Compose to 2.26 or later, then run docker compose up -d."
+      echo "FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold."
+    fi
+    # An older start's refusal: only shown when the read is not scoped to this start.
+    if [[ "${STUB_FOLD_OLD_REFUSAL:-0}" == "1" && "$args" != *" --since 2026-12-18T10:00:00.000000000Z "* ]]; then
+      echo "FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold."
+    fi
+    if [[ "${STUB_FOLD_QUOTED:-0}" == "1" ]]; then
+      echo "INFO indexed a note quoting: FATAL: Fold will not start: this Docker is too old"
     fi
     ;;
   *"exec -T fold curl -sf http://127.0.0.1:3030/health")
@@ -1608,10 +1617,31 @@ out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_REFUSED=1 SMOKE_TIMEOUT_S=60 "${SMK_DIR
 rc=$?
 set -e
 assert_eq "$rc" "1" "9m: smoke-check fails when Fold refused to start"
-assert_contains "$out" "[FAIL] Fold refused to start: this Docker Compose is too old to limit Fold to your workspaces (it would see your keys). Update Docker Compose to 2.26 or later, then run docker compose up -d. Arc itself is running; only Fold memory search is off." "9m: smoke-check gives the refusal and the fix"
+assert_contains "$out" "[FAIL] Fold refused to start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold. Arc itself is running; only Fold memory search is off." "9m: smoke-check gives the refusal and the fix"
 assert_contains "$out" "[PASS] Compose service 'gateway' is running" "9m: the gateway still checks out"
 assert_contains "$out" "[PASS] Compose service 'ui' is running" "9m: the UI still checks out"
 assert_eq "$(( SECONDS - smk_start < 20 ))" "1" "9m: smoke-check does not wait out its timeout on a refused Fold"
+# The real refused state: the container is up (holding) and listed as running.
+smk_start=$SECONDS
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_REFUSED=1 STUB_FOLD_RUNNING=1 SMOKE_TIMEOUT_S=60 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "9m: a refused Fold that is up and holding fails the smoke check"
+assert_contains "$out" "[FAIL] Fold refused to start: this Docker is too old" "9m: a holding refused Fold is named"
+assert_eq "$(( SECONDS - smk_start < 20 ))" "1" "9m: a holding refused Fold is reported at once"
+# A healthy Fold that starts slowly, with an older start's refusal in its log, or a quote
+# of the marker mid-line, must still be waited for and pass.
+for mode in STUB_FOLD_OLD_REFUSAL STUB_FOLD_QUOTED; do
+  rm -f "${WORK_ROOT}/fold-health-count"
+  set +e
+  out="$(PATH="${SMK_BIN}:$PATH" env "${mode}=1" STUB_FOLD_READY="$READY_OK" STUB_FOLD_COUNT_FILE="${WORK_ROOT}/fold-health-count" \
+    STUB_FOLD_HEALTH_FAILS=2 SMOKE_TIMEOUT_S=20 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "9m: ${mode}: a slow healthy Fold still passes"
+  assert_not_contains "$out" "Fold refused to start" "9m: ${mode}: no false refusal"
+done
 
 # ============================================================================
 # 10. Fold reads workspaces only, as the gateway's user; Docker version floor
@@ -1706,9 +1736,9 @@ assert_not_contains "$out" "FOLD-STARTED" "10b: Fold never starts on data it can
 # Wide-mount guard: Compose older than 2.26 ignores volume.subpath and mounts the whole
 # home volume. Fold must refuse to start (before any chown) unless /player-one holds only
 # workspaces/ and that folder is not the volume's root.
-GUARD_MSG="FATAL: Fold will not start: this Docker Compose is too old to limit Fold to your workspaces (it would see your keys). Update Docker Compose to 2.26 or later, then run docker compose up -d."
+GUARD_MSG="FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold."
 # A refusal holds the container with `exec sleep infinity`; here it exits 3 instead.
-assert_contains "$fold_entry" 'then run docker compose up -d." >&2; exec sleep infinity; }' "10e: a refusal holds the container up instead of exiting into a restart loop"
+assert_contains "$fold_entry" 'then run docker compose up -d --force-recreate fold." >&2; exec sleep infinity; }' "10e: a refusal holds the container up instead of exiting into a restart loop"
 assert_eq "$(grep -o 'exec sleep infinity' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10e: only the refusal holds the container"
 run_guard() {
   # $1: the folder that stands in for /player-one
@@ -1758,11 +1788,23 @@ printf 'x\n' > "${GR}/file/workspaces"
 guard_refuses "workspaces is a file" "${GR}/file"
 mkdir -p "${GR}/empty"
 guard_refuses "empty /player-one" "${GR}/empty"
+mkdir -p "${GR}/dotfile/workspaces"
+printf 'v4\n' > "${GR}/dotfile/.player-one-volume-ownership-v4"
+guard_refuses "a dotfile beside workspaces" "${GR}/dotfile"
+mkdir -p "${GR}/ws-link" "${GR}/elsewhere"
+ln -s "${GR}/elsewhere" "${GR}/ws-link/workspaces"
+guard_refuses "workspaces is a symlink" "${GR}/ws-link"
+ln -s "${GR}/ok" "${GR}/root-link"
+guard_refuses "/player-one is a symlink" "${GR}/root-link"
 if [[ "$(id -u)" != "0" ]]; then
   mkdir -p "${GR}/closed/workspaces"
   chmod 000 "${GR}/closed"
   guard_refuses "a /player-one it cannot list" "${GR}/closed"
   chmod 755 "${GR}/closed"
+  mkdir -p "${GR}/closed-ws/workspaces/vault-keys"
+  chmod 000 "${GR}/closed-ws/workspaces"
+  guard_refuses "a workspaces folder it cannot list" "${GR}/closed-ws"
+  chmod 755 "${GR}/closed-ws/workspaces"
 fi
 
 # Docker floor: install.sh and upgrade.sh stop before changing anything on an old Docker.
