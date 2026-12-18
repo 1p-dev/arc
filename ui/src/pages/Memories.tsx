@@ -1347,19 +1347,36 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
   const [fullReindexOpen, setFullReindexOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
+  // Polls, a finished action and a new slug can overlap, and Fold's health
+  // check can take up to 30 s: only the latest load may write what it read.
+  const loadSeqRef = useRef(0);
   const loadStatus = useCallback(async () => {
     if (gatewayStatus !== "connected") return;
+    const seq = ++loadSeqRef.current;
     try {
       const next = await api.getMemoryStatus(detail.slug);
+      if (loadSeqRef.current !== seq) return;
       setStatus(next);
       setError(null);
-      setServer(next.health === "dead_binding" ? await api.getStatus().catch(() => null) : null);
+      const nextServer = next.health === "dead_binding" ? await api.getStatus().catch(() => null) : null;
+      if (loadSeqRef.current !== seq) return;
+      setServer(nextServer);
     } catch {
+      if (loadSeqRef.current !== seq) return;
+      // No fresh reading: drop the last server reading with it, so no hint
+      // outlives the read it came from.
+      setServer(null);
       setError("Could not refresh the search index.");
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) setLoading(false);
     }
   }, [api, detail.slug, gatewayStatus]);
+
+  // A different Space: nothing read for the last one applies, and its loads in flight are dropped.
+  useEffect(() => {
+    loadSeqRef.current += 1;
+    setServer(null);
+  }, [detail.slug]);
 
   const loadUsage = useCallback(async () => {
     if (gatewayStatus !== "connected") return;

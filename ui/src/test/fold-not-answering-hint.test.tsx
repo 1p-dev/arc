@@ -7,7 +7,7 @@
  * hosted install never sends `selfHosted`, so it never shows there.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
     getMemoryStatus: vi.fn(),
     getMemoryUsage: vi.fn(),
   },
+  /** The tab's status poll, kept so a test can fire the next one by hand. */
+  poll: null as null | (() => Promise<void> | void),
 }));
 
 vi.mock("@/gateway/foldApi", async (importOriginal) => ({
@@ -30,7 +32,11 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useGatewayStatus: () => ({ status: "connected" }),
 }));
-vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: () => undefined }));
+vi.mock("@/gateway/useVisiblePolling", () => ({
+  useVisiblePolling: (fn: () => Promise<void> | void) => {
+    state.poll = fn;
+  },
+}));
 // The strip needs the site-assist provider and has nothing to do with the hint.
 vi.mock("@/components/fold/FoldUnindexedStrip", () => ({ FoldUnindexedStrip: () => null }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -153,6 +159,40 @@ describe("Memory Space Fold tab: not-answering hint", () => {
     state.api.getStatus.mockRejectedValue(new Error("gateway"));
     await renderTab();
     await waitFor(() => expect(state.api.getStatus).toHaveBeenCalledTimes(1));
+    expect(hint()).toBeNull();
+  });
+
+  it("drops the hint when a later refresh fails, rather than keeping it beside the error", async () => {
+    state.api.getMemoryStatus.mockResolvedValueOnce(binding("dead_binding"));
+    state.api.getStatus.mockResolvedValue({ configured: true, healthy: false, selfHosted: true });
+    await renderTab();
+    await waitFor(() => expect(hint()).not.toBeNull());
+
+    state.api.getMemoryStatus.mockRejectedValueOnce(new Error("gateway"));
+    await act(async () => {
+      await state.poll?.();
+    });
+    expect(await screen.findByText("Could not refresh the search index.")).toBeInTheDocument();
+    expect(hint()).toBeNull();
+  });
+
+  it("ignores a slow down reading that lands after a newer reading saw Fold answer", async () => {
+    let finishSlow: (server: FoldStatus) => void = () => undefined;
+    state.api.getMemoryStatus.mockResolvedValue(binding("dead_binding"));
+    state.api.getStatus
+      .mockReturnValueOnce(new Promise<FoldStatus>((resolve) => (finishSlow = resolve)))
+      .mockResolvedValueOnce({ configured: true, healthy: true, selfHosted: true });
+    await renderTab();
+    await waitFor(() => expect(state.api.getStatus).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      await state.poll?.();
+    });
+    expect(state.api.getStatus).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      finishSlow({ configured: true, healthy: false, selfHosted: true });
+      await Promise.resolve();
+    });
     expect(hint()).toBeNull();
   });
 
