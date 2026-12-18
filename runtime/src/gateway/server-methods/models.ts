@@ -9,6 +9,7 @@ import {
 } from "../../agents/auth-profiles/routability.js";
 import {
   routerConnectionsOffInArc,
+  routerListedProviders,
   routerRowsServedByAccounts,
 } from "../../agents/auth-profiles/router-connection-rows.js";
 import {
@@ -27,6 +28,7 @@ import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { isRetiredCatalogueModel } from "../../agents/providers/discovered-model-metadata.js";
 import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { providersStoreRevision } from "../../agents/providers/store.js";
@@ -363,28 +365,36 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
   // A router connection's own row that a synced account in a real service serves is left out: that account lists
   // the model from its service (Option A, D-1203). Rows no such account serves stay. Fail-open: hides nothing.
   // A connection whose plain pool reaches an account off in Arc lists none of its own rows (Use in Arc 03 row 7).
-  const { authStore, servedByAccounts, connectionsOff } = (() => {
+  // A router's row for an id the catalogue retired (superseded, removed or paused) is left out too: routers keep
+  // listing ids Arc has dropped. Display only: the row stays registered, so pins and routing are unchanged.
+  const { authStore, servedByAccounts, connectionsOff, routerProviders } = (() => {
     try {
       const store = ensureAuthProfileStore(agentDir);
       return {
         authStore: store,
         servedByAccounts: routerRowsServedByAccounts(store),
         connectionsOff: routerConnectionsOffInArc(store),
+        routerProviders: routerListedProviders(store),
       };
     } catch {
       return {
         authStore: undefined as AuthProfileStore | undefined,
         servedByAccounts: new Map<string, Set<string>>(),
         connectionsOff: new Set<string>(),
+        routerProviders: new Set<string>(),
       };
     }
   })();
   const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
   const base =
-    servedByAccounts.size > 0 || connectionsOff.size > 0
+    servedByAccounts.size > 0 || connectionsOff.size > 0 || routerProviders.size > 0
       ? allowed.filter((entry) => {
           const provider = normalizeProviderIdForAuth(entry.provider);
-          return !connectionsOff.has(provider) && !servedByAccounts.get(provider)?.has(entry.id.toLowerCase());
+          return (
+            !connectionsOff.has(provider) &&
+            !servedByAccounts.get(provider)?.has(entry.id.toLowerCase()) &&
+            !(routerProviders.has(provider) && isRetiredCatalogueModel(entry.provider, entry.id))
+          );
         })
       : allowed;
   // Annotate reachability-by-routing so pickers can show "manual only" on

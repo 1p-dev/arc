@@ -14,6 +14,7 @@
 import { snapshotAccountNameState } from "../../agents/auth-profiles/adapter-naming.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
+import { isCataloguedRouterModel } from "../../agents/providers/discovered-model-metadata.js";
 import type {
   RouterDerivedAccount,
   RouterManagementView,
@@ -54,7 +55,10 @@ export type RouterAccountView = RouterUpstreamAccount & {
 
 export type RouterUpstreamAccountsView = Omit<RouterUpstream, "accounts" | "models"> & {
   accounts: RouterAccountView[];
-  /** How many of the router's model ids this service serves. */
+  /**
+   * How many of the router's model ids this service serves that are current rows of Arc's catalogue. An id the
+   * catalogue retired, or has never listed, is left out of the count.
+   */
   modelCount: number;
 };
 
@@ -73,6 +77,13 @@ export type RouterAccountsDeps = {
   readUsage?: typeof readRouterAccountUsage;
   now?: () => number;
 };
+
+/** Whether a router id names a current row of Arc's catalogue, read on the service's own id and then its company. */
+function isCataloguedUpstreamModel(upstream: Pick<RouterUpstream, "id" | "company">, modelId: string): boolean {
+  return [upstream.id, upstream.company].some(
+    (provider) => typeof provider === "string" && isCataloguedRouterModel(provider, modelId),
+  );
+}
 
 /** Build `RouterUpstream[]` from stored virtual accounts and the latest adapter snapshot cache. */
 export function buildVirtualAccountUpstreams(
@@ -253,7 +264,7 @@ export function readRouterAccounts(provider: string, deps: RouterAccountsDeps = 
     usageDays: USAGE_EVENT_RETENTION_DAYS,
     upstreams: upstreams.map(({ accounts, models, ...upstream }) => ({
       ...upstream,
-      modelCount: models.length,
+      modelCount: models.filter((modelId) => isCataloguedUpstreamModel(upstream, modelId)).length,
       accounts: accounts.map((account) => {
         const served = usage.get(account.ref);
         const profileId = derivedByRef.get(account.ref);

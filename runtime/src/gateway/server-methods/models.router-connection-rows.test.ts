@@ -53,12 +53,12 @@ function routerStore(accounts: Record<string, unknown> = {}): AuthProfileStore {
   } as unknown as AuthProfileStore;
 }
 
-async function listedProviders(): Promise<string[]> {
+async function listedProviders(catalog: ModelCatalogEntry[] = CATALOG): Promise<string[]> {
   const respond = vi.fn();
   await modelsHandlers["models.list"]({
     params: {},
     respond: respond as never,
-    context: { loadGatewayModelCatalog: async () => CATALOG } as never,
+    context: { loadGatewayModelCatalog: async () => catalog } as never,
     client: null,
     req: { type: "req", id: "req-list", method: "models.list" },
     isWebchatConnect: () => false,
@@ -147,6 +147,37 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
     );
     // The unprefixed row no synced account serves would go to the router's plain pool, which may choose a2.
     expect(await listedProviders()).toEqual(["anthropic/claude-opus-5-5", "openai/gpt-test-a"]);
+  });
+
+  it("leaves out a router's rows for ids the catalogue retired, and keeps current and unknown ones", async () => {
+    // CLIProxyAPI's built-in Claude list: Opus 4.7 and Sonnet 4.5 are superseded and Sonnet 4.6 is paused, Opus 4.6 is
+    // a current manual-only row, and the preview id is one the catalogue has never listed.
+    const served = [
+      "claude-opus-4-6",
+      "claude-opus-4-7",
+      "claude-opus-5-5",
+      "claude-sonnet-4-5",
+      "claude-sonnet-4-6",
+      "claude-router-only-preview",
+    ];
+    const catalog: ModelCatalogEntry[] = [
+      ...served.map((id) => ({ id, name: id, provider: "anthropic" })),
+      // An unprefixed account's rows stay on the connection: its retired ids go too.
+      { id: "claude-opus-4-8", name: "claude-opus-4-8", provider: "cliproxy" },
+      { id: "gemini-4-neon-high", name: "Gemini 4 Neon", provider: "cliproxy" },
+      { id: "gpt-test-a", name: "A", provider: "openai" },
+    ];
+    saveAuthProfileStore(
+      routerStore({ "anthropic:via:cliproxy:a1": account("anthropic", "a1", served) }),
+      resolvePlayerOneCodingAgentDir(),
+    );
+    expect(await listedProviders(catalog)).toEqual([
+      "anthropic/claude-opus-4-6",
+      "anthropic/claude-opus-5-5",
+      "anthropic/claude-router-only-preview",
+      "cliproxy/gemini-4-neon-high",
+      "openai/gpt-test-a",
+    ]);
   });
 
   it("keeps a router's rows while it has no synced account, so its models stay reachable", async () => {

@@ -70,3 +70,26 @@ export function routerConnectionsOffInArc(store: AuthProfileStore): Set<string> 
   }
   return off;
 }
+
+/**
+ * Providers whose model rows come from a router: each router account's own service (Claude, ChatGPT, Antigravity...)
+ * and the router connection's provider. Lists leave a retired catalogue id out of these providers' rows, because a
+ * router keeps listing ids Arc has dropped; a direct account's rows are the catalogue's current rows already.
+ */
+export function routerListedProviders(store: AuthProfileStore): Set<string> {
+  const providers = new Set<string>();
+  const profiles = store.profiles ?? {};
+  for (const credential of Object.values(profiles)) {
+    if (!isVirtualAccountCredential(credential)) {
+      continue;
+    }
+    if (typeof credential.provider === "string" && credential.provider.trim()) {
+      providers.add(normalizeProviderIdForAuth(credential.provider));
+    }
+    const connection = profiles[credential.via.connectionProfileId];
+    if (typeof connection?.provider === "string" && connection.provider.trim()) {
+      providers.add(normalizeProviderIdForAuth(connection.provider));
+    }
+  }
+  return providers;
+}
