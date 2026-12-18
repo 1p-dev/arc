@@ -7,7 +7,7 @@ import type { TurnUseContext } from "../../../sessions/turn-use-context.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { normalizeToolName } from "../../tool-policy-shared.js";
-import { readRunTurnOrigin } from "../../turn-origin.js";
+import { readHeldRunTurnOrigin, readRunTurnOrigin } from "../../turn-origin.js";
 
 /**
  * THE ONE DISPATCH GATE FOR OUTSIDE TURNS (T-1207-owner-flag-at-dispatch).
@@ -251,6 +251,38 @@ export function isOutsideTurnForGate(
     return ctx.useContext.outside !== false;
   }
   return true;
+}
+
+/**
+ * Why a refused dispatch's turn read as outside, for its log line: the turn's origin (or that no turn was held) and the
+ * marks that made it outside. Identifiers and enum values only, never message content.
+ */
+export function describeOutsideTurnRefusal(
+  ctx: Pick<OutsideTurnGateContext, "turnOrigin" | "runId" | "useContext">,
+): string {
+  const source = ctx.turnOrigin !== undefined ? "turn" : ctx.runId !== undefined ? "run" : "context";
+  // A run this process holds no turn for reads as outside at the gate (`readRunTurnOrigin`); say so rather than
+  // printing the empty origin that stands in for it.
+  const turn =
+    ctx.turnOrigin !== undefined
+      ? ctx.turnOrigin
+      : ctx.runId !== undefined
+        ? readHeldRunTurnOrigin(ctx.runId)
+        : undefined;
+  if (turn === undefined) {
+    return ctx.runId !== undefined || ctx.useContext === undefined
+      ? `source=${source} heldTurn=false`
+      : `source=${source} useContextOutside=${ctx.useContext.outside !== false}`;
+  }
+  const marks = [
+    `origin=${turn.origin ?? "none"}`,
+    ...(turn.unverifiedReason ? [`unverified=${turn.unverifiedReason}`] : []),
+    ...(turn.sessionRefused ? ["sessionRefused=true"] : []),
+    ...(turn.unreadable ? ["unreadable=true"] : []),
+    ...(turn.doorDefault ? ["doorDefault=true"] : []),
+    ...(turn.passedOn ? ["passedOn=true"] : []),
+  ];
+  return `source=${source} ${marks.join(" ")}`;
 }
 
 /**

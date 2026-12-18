@@ -8,7 +8,7 @@ import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
 import { isPlainObject } from "../utils.js";
 import { normalizeToolName } from "./tool-policy.js";
 import type { AnyAgentTool } from "./tools/common.js";
-import { checkOutsideTurnToolCall } from "./tools/policy/outside-turn-gate.js";
+import { checkOutsideTurnToolCall, describeOutsideTurnRefusal } from "./tools/policy/outside-turn-gate.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 export type HookContext = {
@@ -145,6 +145,16 @@ export async function runBeforeToolCallHook(args: {
       sandboxed: args.ctx?.sandboxed,
     });
     if (!verdict.allowed) {
+      // One line per refusal, so a turn wrongly read as outside shows in the log and not only in its transcript.
+      log.info(
+        `evt=outside-turn-refused tool=${toolName} runId=${args.ctx?.runId ?? "none"} ` +
+          `sessionKey=${args.ctx?.sessionKey ?? "none"} agentId=${args.ctx?.agentId ?? "none"} ` +
+          describeOutsideTurnRefusal({
+            turnOrigin: args.ctx?.turnOrigin,
+            runId: args.ctx?.runId,
+            useContext: args.ctx?.useContext,
+          }),
+      );
       return {
         blocked: true,
         code: verdict.code,
