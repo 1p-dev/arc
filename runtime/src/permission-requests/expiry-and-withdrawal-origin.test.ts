@@ -385,7 +385,7 @@ describe("permission-request expiry and bell clearing in owner chat", () => {
     const turnStartId = "ts-owner-1";
     const transcript = await seedSessionRow("main", ownerChat, {
       sessionId: "sess-owner-expiry",
-      lastTurnStart: { sessionId: "sess-owner-expiry", turnStartId, origin: "operator", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-owner-expiry", turnStartId, origin: "operator" },
     });
     writeStampedUserTurn(transcript, turnStartId);
     recordLastTurn(ownerChat, { kind: "external_user", origin: "operator" });
@@ -420,7 +420,7 @@ describe("permission-request expiry and bell clearing in owner chat", () => {
 
     // Exactly one permission-request expired notice reaches the chat, stamped operator.
     expect(captured).toHaveLength(1);
-    const expiryTurn = captured[0]!;
+    const expiryTurn = captured[0];
     expect(expiryTurn.channel).toBe("permission-request");
     expect(expiryTurn.input.type).toBe(PERMISSION_REQUEST_ENTRY_TYPE);
     expect(expiryTurn.input.data).toMatchObject({ event: "expired", originRecorded: true });
@@ -437,7 +437,7 @@ describe("permission-request expiry and bell clearing in owner chat", () => {
     const turnStartId = "ts-owner-2";
     const transcript = await seedSessionRow("main", ownerChat, {
       sessionId: "sess-owner-resolve",
-      lastTurnStart: { sessionId: "sess-owner-resolve", turnStartId, origin: "operator", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-owner-resolve", turnStartId, origin: "operator" },
     });
     writeStampedUserTurn(transcript, turnStartId);
     // Even if a prior turn in memory was api, an operator UI click on the card stays operator.
@@ -464,9 +464,9 @@ describe("permission-request expiry and bell clearing in owner chat", () => {
     });
     expect(captured.filter((t) => t.channel === "operator-request")).toEqual([]);
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.input.origin).toBe("operator");
-    expect(captured[0]!.input.data).toMatchObject({ event: "approved", originRecorded: true });
-    const approvedGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(captured[0].input.origin).toBe("operator");
+    expect(captured[0].input.data).toMatchObject({ event: "approved", originRecorded: true });
+    const approvedGate = runDeliveredTurnThroughGate(captured[0]);
     expect(approvedGate.resolvedOrigin).toBe("operator");
     assertOwnerToolsAllowed(approvedGate.runId, "main");
 
@@ -492,8 +492,8 @@ describe("permission-request expiry and bell clearing in owner chat", () => {
     });
     expect(captured.filter((t) => t.channel === "operator-request")).toEqual([]);
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.input.origin).toBe("operator");
-    expect(captured[0]!.input.data).toMatchObject({ event: "denied", originRecorded: true });
+    expect(captured[0].input.origin).toBe("operator");
+    expect(captured[0].input.data).toMatchObject({ event: "denied", originRecorded: true });
 
     // 3. Non-operator admin caller (CLI) resolves -> origin "api" -> tools refused as outside_turn.
     captured = [];
@@ -511,8 +511,8 @@ describe("permission-request expiry and bell clearing in owner chat", () => {
     const cliRes = await resolveViaRpc({ id: r3.record.id, decision: "deny" }, CLI_CLIENT);
     expect(cliRes.ok).toBe(true);
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.input.origin).toBe("api");
-    const cliGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(captured[0].input.origin).toBe("api");
+    const cliGate = runDeliveredTurnThroughGate(captured[0]);
     expect(cliGate.resolvedOrigin).toBe("api");
     assertOwnerToolsRefused(cliGate.runId, "main");
   });
@@ -524,7 +524,7 @@ describe("tellChatOperatorRequestWithdrawn origin stamping", () => {
     const turnStartId = "ts-owner-w1";
     const transcript = await seedSessionRow("main", ownerChat, {
       sessionId: "sess-owner-withdraw",
-      lastTurnStart: { sessionId: "sess-owner-withdraw", turnStartId, origin: "operator", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-owner-withdraw", turnStartId, origin: "operator" },
     });
     writeStampedUserTurn(transcript, turnStartId);
     recordLastTurn(ownerChat, { kind: "external_user", origin: "operator" });
@@ -536,7 +536,7 @@ describe("tellChatOperatorRequestWithdrawn origin stamping", () => {
     await cancelOperatorRequest({ requestId: asked.requestId, reason: "superseded" });
 
     expect(captured).toHaveLength(1);
-    const withdrawnTurn = captured[0]!;
+    const withdrawnTurn = captured[0];
     expect(withdrawnTurn.channel).toBe("operator-request");
     expect(withdrawnTurn.input.data).toMatchObject({ event: "withdrawn", originRecorded: true });
     expect(withdrawnTurn.input.origin).toBe("operator");
@@ -553,7 +553,7 @@ describe("tellChatOperatorRequestWithdrawn origin stamping", () => {
       const ts = `ts-${key}`;
       const file = await seedSessionRow("main", key, {
         sessionId: `sess-${key}`,
-        lastTurnStart: { sessionId: `sess-${key}`, turnStartId: ts, origin: "operator", at: Date.now() },
+        lastTurnStart: { sessionId: `sess-${key}`, turnStartId: ts, origin: "operator" },
       });
       writeStampedUserTurn(file, ts);
       recordLastTurn(key, { kind: "external_user", origin: "operator" });
@@ -612,7 +612,7 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     const transcript = await seedSessionRow("worker", subagentChat, {
       sessionId: "sess-subagent-direct",
       messageOrigin: "operator",
-      lastTurnStart: { sessionId: "sess-subagent-direct", turnStartId, origin: "direct", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-subagent-direct", turnStartId, origin: "direct" },
     });
     writeStampedUserTurn(transcript, turnStartId, "relayed direct contact message");
     recordLastTurn(subagentChat, { kind: "inter_session", origin: "direct" });
@@ -635,10 +635,10 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
 
     await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_WINDOW_MS + 100);
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.channel).toBe("permission-request");
-    expect(captured[0]!.input.origin).toBe("direct");
-    expect(captured[0]!.input.data).toMatchObject({ event: "expired", originRecorded: true });
-    const expiryGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(captured[0].channel).toBe("permission-request");
+    expect(captured[0].input.origin).toBe("direct");
+    expect(captured[0].input.data).toMatchObject({ event: "expired", originRecorded: true });
+    const expiryGate = runDeliveredTurnThroughGate(captured[0]);
     expect(expiryGate.resolvedOrigin).toBe("direct");
     assertOwnerToolsRefused(expiryGate.runId, "worker");
 
@@ -650,10 +650,10 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     });
     await cancelOperatorRequest({ requestId: asked.requestId, reason: "withdrawn" });
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.channel).toBe("operator-request");
-    expect(captured[0]!.input.origin).toBe("direct");
-    expect(captured[0]!.input.data).toMatchObject({ event: "withdrawn", originRecorded: true });
-    const withdrawGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(captured[0].channel).toBe("operator-request");
+    expect(captured[0].input.origin).toBe("direct");
+    expect(captured[0].input.data).toMatchObject({ event: "withdrawn", originRecorded: true });
+    const withdrawGate = runDeliveredTurnThroughGate(captured[0]);
     expect(withdrawGate.resolvedOrigin).toBe("direct");
     assertOwnerToolsRefused(withdrawGate.runId, "worker");
 
@@ -678,9 +678,9 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     expect(settled).toBe(1);
 
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.input.origin).toBe("direct");
-    expect(captured[0]!.input.data).toMatchObject({ event: "expired", originRecorded: true });
-    const restoredGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(captured[0].input.origin).toBe("direct");
+    expect(captured[0].input.data).toMatchObject({ event: "expired", originRecorded: true });
+    const restoredGate = runDeliveredTurnThroughGate(captured[0]);
     expect(restoredGate.resolvedOrigin).toBe("direct");
     assertOwnerToolsRefused(restoredGate.runId, "worker");
   });
@@ -697,7 +697,7 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     });
     await cancelOperatorRequest({ requestId: asked.requestId, reason: "withdrawn" });
     expect(captured).toHaveLength(1);
-    const withdrawn = captured[0]!;
+    const withdrawn = captured[0];
     expect(withdrawn.input.origin).toBeUndefined();
     expect(withdrawn.input.data).toMatchObject({ event: "withdrawn", originRecorded: true });
     expect(isSelfOriginatingSystemEntry(withdrawn.input)).toBe(true);
@@ -711,7 +711,7 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     const ts = "ts-owner-share-1";
     const file = await seedSessionRow("main", ownerChat, {
       sessionId: "sess-owner-share",
-      lastTurnStart: { sessionId: "sess-owner-share", turnStartId: ts, origin: "operator", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-owner-share", turnStartId: ts, origin: "operator" },
     });
     writeStampedUserTurn(file, ts);
     recordLastTurn(ownerChat, { kind: "external_user", origin: "operator" });
@@ -727,10 +727,10 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     expect(foreign.ok).toBe(true);
     await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_WINDOW_MS + 100);
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.input.origin).toBe("remote");
-    expect(captured[0]!.input.data).toMatchObject({ event: "expired", originRecorded: true });
-    expect(isSelfOriginatingSystemEntry(captured[0]!.input)).toBe(true);
-    const foreignGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(captured[0].input.origin).toBe("remote");
+    expect(captured[0].input.data).toMatchObject({ event: "expired", originRecorded: true });
+    expect(isSelfOriginatingSystemEntry(captured[0].input)).toBe(true);
+    const foreignGate = runDeliveredTurnThroughGate(captured[0]);
     expect(foreignGate.resolvedOrigin).toBe("remote");
     assertOwnerToolsRefused(foreignGate.runId, "main");
 
@@ -743,7 +743,7 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     const ts = "ts-owner-share-resolve-1";
     const file = await seedSessionRow("main", ownerChat, {
       sessionId: "sess-owner-share-resolve",
-      lastTurnStart: { sessionId: "sess-owner-share-resolve", turnStartId: ts, origin: "operator", at: Date.now() },
+      lastTurnStart: { sessionId: "sess-owner-share-resolve", turnStartId: ts, origin: "operator" },
     });
     writeStampedUserTurn(file, ts);
     recordLastTurn(ownerChat, { kind: "external_user", origin: "operator" });
@@ -763,9 +763,9 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     }
     expect((await resolveViaRpc({ id: approvedCard.record.id, decision: "approve" }, WEB_UI_CLIENT)).ok).toBe(true);
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.input.origin).toBe("remote");
-    expect(captured[0]!.input.data).toMatchObject({ event: "approved", originRecorded: true });
-    const approvedGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(captured[0].input.origin).toBe("remote");
+    expect(captured[0].input.data).toMatchObject({ event: "approved", originRecorded: true });
+    const approvedGate = runDeliveredTurnThroughGate(captured[0]);
     expect(approvedGate.resolvedOrigin).toBe("remote");
     assertOwnerToolsRefused(approvedGate.runId, "main");
 
@@ -785,9 +785,9 @@ describe("laundering guard: outsider-originated paths stay outside", () => {
     }
     expect((await resolveViaRpc({ id: deniedCard.record.id, decision: "deny" }, WEB_UI_CLIENT)).ok).toBe(true);
     expect(captured).toHaveLength(1);
-    expect(captured[0]!.input.origin).toBe("remote");
-    expect(captured[0]!.input.data).toMatchObject({ event: "denied", originRecorded: true });
-    const deniedGate = runDeliveredTurnThroughGate(captured[0]!);
+    expect(captured[0].input.origin).toBe("remote");
+    expect(captured[0].input.data).toMatchObject({ event: "denied", originRecorded: true });
+    const deniedGate = runDeliveredTurnThroughGate(captured[0]);
     expect(deniedGate.resolvedOrigin).toBe("remote");
     assertOwnerToolsRefused(deniedGate.runId, "main");
   });
