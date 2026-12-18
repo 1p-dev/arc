@@ -143,7 +143,7 @@ The check is the one `ui_verify` takes (`exists`, `valueEquals`, `enabled` or `s
 - `role` is the computer's own name for the control and differs between Windows and a Mac, so take it from a table rather than guessing it. A role on its own is a whole `find` when the window holds one element of that role, which is how you reach a Mac text area, whose label is its own text.
 - The `snapshotAfter` table comes back whatever the check said, with fresh tokens: act on those next, with no snapshot call between steps.
 - An `input_type` that answers `confirmed` has already read the value back, so give it no `valueEquals`. Check what the typing should cause instead.
-- A check whose element matches nothing answers `unsatisfied` for `exists` and `unknown (target_missing)` for the other three: the action did not work, or the element is named differently or has gone. Read the table rather than pressing again.
+- A check whose element matches nothing answers `unsatisfied` for `exists` and `unknown (target_missing)` for the other three: the action did not work, or the element is named differently or has gone. Read the table, or take a `ui_snapshot` when none came back, rather than pressing again.
 - `unknown (untrusted_source)` means the computer will not vouch for that control's value; the new Notepad's editor is one. Waiting does not change it: read the value in the table.
 - When the check or the table could not be run, the result says so and the action still stands: look again, never send it a second time.
 
