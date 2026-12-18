@@ -40,3 +40,10 @@ export function inboxPathFor(params: { tab?: InboxView; entryId?: string | null 
   if (params.tab === "others") return `${INBOX_PATH}/${INBOX_TAB_SEGMENTS.others}`;
   return INBOX_PATH;
 }
+
+/** Whether a path is an open entry's page (`/inbox/<entry>`), not a list's (`/inbox`, `/inbox/history`, `/inbox/others`). */
+export function isInboxEntryPath(pathname: string): boolean {
+  if (!pathname.startsWith(`${INBOX_PATH}/`)) return false;
+  const segment = pathname.slice(INBOX_PATH.length + 1).replace(/\/+$/, "");
+  return segment !== "" && !segment.includes("/") && segment !== INBOX_TAB_SEGMENTS.history && segment !== INBOX_TAB_SEGMENTS.others;
+}

@@ -97,6 +97,7 @@ vi.mock("@/lib/inbox/useInboxList", async () => ({
 import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { whenLabel } from "@/components/inbox-unified/inbox-items";
+import { INBOX_PANEL_WIDTH } from "@/components/inbox-unified/InboxSurfaces";
 
 function emitWebAlert(payload: unknown) {
   for (const handler of mocks.listeners.get("notification.web.alert") ?? []) handler(payload);
@@ -312,6 +313,15 @@ describe("The Inbox panel's place", () => {
     expect(panel.style.left).toBe("");
     // Above the page's own layers (a chat's tabs sit at z-40 at most): the modal layer is z-50.
     expect(panel.closest("[data-player-one-modal-layer]")).toHaveClass("z-50");
+  });
+
+  it("is 90% of the window wide and 88% tall, still clear of its edges (Frank, 18 Dec 2026: a bit bigger)", () => {
+    renderInboxApp();
+    openPanel();
+    const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
+    expect(panel.style.height).toBe("88vh");
+    // jsdom's style parser drops `min()`, so the width is read from what the panel is given.
+    expect(INBOX_PANEL_WIDTH).toBe("min(90vw, calc(100vw - 64px))");
   });
 });
 

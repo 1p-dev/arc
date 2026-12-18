@@ -34,6 +34,8 @@ import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
   CurrentReplyContext,
+  ComposerSheetContext,
+  ENTRY_SHEET_COLUMN_CLASS,
   OutboardAvatarsContext,
   hasOutboardAvatarRoom,
   offeredTranscriptActions,
@@ -400,6 +402,10 @@ interface ThreadProps {
   /** Open at the top instead of the newest message (an Inbox entry: its card leads, and is what is read first). The
    *  newest rows are followed only once the reader is at the end. */
   openAtTop?: boolean;
+  /** An Inbox entry (its card in `emptyNotice` and `leading`): the reply box takes the card's column and shape, and
+   *  is the card's foot while nothing is said yet (ComposerSheetContext); the avatars stay in their rows, inside the
+   *  card's column. Absent, every chat's composer and avatars are as they were. */
+  entrySheet?: boolean;
 }
 
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms, or at
@@ -734,6 +740,7 @@ const Thread = ({
   hideQuickActions,
   leading,
   openAtTop = false,
+  entrySheet = false,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -864,7 +871,7 @@ const Thread = ({
   // Whether the viewport is wide enough for the avatars outside the reading
   // column; measured, because the sidebar and the preview panes decide the
   // thread's width, not the window's.
-  const [outboardAvatarRoom, setOutboardAvatarRoom] = useState(true);
+  const [outboardAvatarRoom, setOutboardAvatarRoom] = useState(!entrySheet);
   useLayoutEffect(() => {
     const el = viewportRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -875,14 +882,15 @@ const Thread = ({
     // avatar rows, then every operator row lost or gained its avatar row
     // (about 20 px), a second reflow the reader saw. The value rarely
     // changes, and an unchanged one costs nothing.
+    // An Inbox entry's rows keep their avatars inside the card's column, whatever the width (the panel's 1296).
     const observer = new ResizeObserver(() => {
-      const room = hasOutboardAvatarRoom(el.clientWidth);
+      const room = !entrySheet && hasOutboardAvatarRoom(el.clientWidth);
       flushSync(() => setOutboardAvatarRoom(room));
     });
     observer.observe(el);
-    setOutboardAvatarRoom(hasOutboardAvatarRoom(el.clientWidth));
+    setOutboardAvatarRoom(!entrySheet && hasOutboardAvatarRoom(el.clientWidth));
     return () => observer.disconnect();
-  }, []);
+  }, [entrySheet]);
   // What a tap on Voice call found missing (VoiceOrb's onSetupNeeded): a card above the composer, gone on dismiss,
   // on its button, on the next call and on another chat.
   const [voiceSetupNeed, setVoiceSetupNeed] = useState<VoiceSetupNeed | null>(null);
@@ -1621,7 +1629,10 @@ const Thread = ({
   // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. The agent strip
   // above the composer and the chat's controls beside it stand in it, so they line up with the input.
   const composerFlat = sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);
-  const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto";
+  const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : entrySheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[795px] mx-auto";
+  // An entry's reply box: the card's foot while the thread is empty, a card of its own once there is a conversation.
+  // A read-only entry has no box, so nothing joins its card.
+  const composerSheet = entrySheet && !readOnly ? (messageCount === 0 ? "joined" : "apart") : null;
   // Share and the Chat settings gear (ChatControlsDock): in the strip beside the centred input where the thread is
   // wide enough for it on both sides (CHAT_STRIP_MIN_THREAD_PX), in the top-left ⋮'s menu wherever the input is edge
   // to edge or the thread is narrower. A read-only chat's note stands in the same column as the input would. The
@@ -1640,6 +1651,7 @@ const Thread = ({
     <ChatControlsDockContext.Provider value={chatDock}>
     <CompactLayoutContext.Provider value={!!squeezed}>
     <OutboardAvatarsContext.Provider value={outboardAvatarRoom}>
+    <ComposerSheetContext.Provider value={composerSheet}>
     <HomeQuickActionsSlotContext.Provider value={homeQuickActionsSlot}>
     <HomeNoticesSlotContext.Provider value={noticeRoom >= MIN_HOME_NOTICE_ROOM_PX ? homeNoticesSlot : null}>
     <LatestTodoCallContext.Provider value={latestTodoCallKey}>
@@ -2051,6 +2063,7 @@ const Thread = ({
     </LatestTodoCallContext.Provider>
     </HomeNoticesSlotContext.Provider>
     </HomeQuickActionsSlotContext.Provider>
+    </ComposerSheetContext.Provider>
     </OutboardAvatarsContext.Provider>
     </CompactLayoutContext.Provider>
     </ChatControlsDockContext.Provider>

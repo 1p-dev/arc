@@ -16,10 +16,12 @@ import type { QuestionExplain } from "@/components/operator/QuestionActions";
 import { ReplyText } from "@/components/assistant-ui/thread/smart-text";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { LabelledDivider } from "@/components/chat-settings/LabelledDivider";
+import { PictureFrameContext } from "@/components/assistant-ui/thread/contexts";
 import { EXPLAIN_FAILURE_WORDS, type ExplainResult } from "@/lib/operator-explain";
 import { CHOICE_LABEL_CHARS } from "@/lib/question-choices";
 import type { EntryCard } from "@/lib/inbox/inbox-entry-thread";
 import { cn } from "@/lib/utils";
+import { ENTRY_BODY_PICTURES } from "./inbox-pictures";
 
 export type InboxEntryCardWho = { name: string; avatarUrl: string; project: string };
 
@@ -58,6 +60,9 @@ export type InboxEntryCardProps = {
   onDismiss: () => void;
   onMarkUnread: () => void;
   compact?: boolean;
+  /** The reply box stands right under the card as its foot (before any reply): the card's bottom is square, so the
+   *  two read as one sheet. */
+  joined?: boolean;
 };
 
 type Explaining = { phase: "idle" } | { phase: "asking" } | { phase: "asked" } | { phase: "error"; message: string };
@@ -188,14 +193,17 @@ export function InboxEntryCard({
   onDismiss,
   onMarkUnread,
   compact = false,
+  joined = false,
 }: InboxEntryCardProps) {
   const [showEarlier, setShowEarlier] = useState(false);
   const busy = decide?.busy === true;
   return (
+    <PictureFrameContext.Provider value={ENTRY_BODY_PICTURES}>
     <section
       data-testid="inbox-entry-card"
+      data-joined={joined ? "" : undefined}
       aria-label="The entry"
-      className={cn("mx-auto w-full max-w-[720px] rounded-2xl bg-card text-left shadow-surface", compact ? "p-4" : "p-5")}
+      className={cn("mx-auto w-full max-w-[720px] rounded-2xl bg-card text-left shadow-surface", joined && "rounded-b-none", compact ? "p-4" : "p-5")}
     >
       {/* Wraps rather than cuts: on a phone the project and the due date go to a second line, never to "…". */}
       <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -298,6 +306,7 @@ export function InboxEntryCard({
         </div>
       ) : null}
     </section>
+    </PictureFrameContext.Provider>
   );
 }
 
@@ -311,6 +320,8 @@ export function InboxEntryLeading({
   messages,
   onToggle,
   compact = false,
+  joined = false,
+  phone = false,
 }: {
   children: ReactNode;
   /** "none" before any reply (no line at all), "open" with replies, "folded" once settled. */
@@ -318,10 +329,18 @@ export function InboxEntryLeading({
   messages: number;
   onToggle?: () => void;
   compact?: boolean;
+  /** The card and the reply box are one sheet (before any reply, on a page or the panel): no gap between them, and
+   *  the card takes the box's column, `min(720, pane - 32)`. A phone keeps its own (the box is already its foot). */
+  joined?: boolean;
+  /** On a phone the card runs edge to edge like the reply box, with a conversation too (out of the thread's 10px). */
+  phone?: boolean;
 }) {
   return (
-    <div data-testid="inbox-entry-leading" className={cn("w-full", compact ? "pt-1" : "pt-2", conversation === "none" && "pb-4")}>
-      {children}
+    <div
+      data-testid="inbox-entry-leading"
+      className={cn("w-full", compact ? "pt-1" : "pt-2", conversation === "none" && !joined && "pb-4", joined && "px-4")}
+    >
+      {phone && conversation === "open" ? <div className="-mx-[10px]">{children}</div> : children}
       {conversation === "none" ? null : (
         <div className="mx-auto mt-6 w-full max-w-[720px]">
           {conversation === "folded" ? (
