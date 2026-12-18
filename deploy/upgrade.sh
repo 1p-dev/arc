@@ -90,6 +90,12 @@ MSG_SWITCH_DONE_FMT='Done: Fold now uses %s for embeddings, and the vectors of %
 MSG_REBUILD_DONE_FMT='Done: the vectors of %s project(s) were rebuilt.'
 MSG_REBUILD_INCOMPLETE_FMT='Error: %s project(s) did not finish rebuilding (failed, or still waiting after %s seconds). Memory search in those projects stays thin.
 Check docker compose logs fold, then run again: ./upgrade.sh --rebuild-embeddings'
+MSG_REBUILD_REINDEX_WAIT_FMT='Waiting for Fold'"'"'s follow-up reindex on %s project(s)...'
+MSG_REBUILD_REINDEX_STILL_RUNNING_FMT='Note: Fold'"'"'s follow-up reindex is still running on %s project(s); the counts below are from the heal.'
+MSG_REBUILD_DEFERRED_FMT='Project %s: %s %s in %s %s couldn'"'"'t be rebuilt; search won'"'"'t find %s until %s.
+A full rebuild of this project fixes it, but re-summarises every file and spends LLM tokens as well as embeddings.
+To run a full rebuild (POST /projects/%s/reindex with {"force":true}):
+  %s'
 
 MSG_PREFLIGHT_RAM_FMT='Memory check failed: found %s GB RAM; Arc requires at least 8 GB.
 No upgrade changes were applied. To continue anyway, re-run with --force-preflight.'
@@ -1078,6 +1084,127 @@ FOLD_SH_HEAL='api -X POST "http://127.0.0.1:3030/projects/$1/heal"'
 # Prints the status of job $1.
 # shellcheck disable=SC2016
 FOLD_SH_JOB='api "http://127.0.0.1:3030/status/jobs/$1"'
+# Extracts heal.result (deferred, files_deferred), whether a follow-up reindex
+# is still active, and the project name from one GET /projects/:id/status body.
+# POSIX/mawk-compatible (the fold container is debian:bookworm-slim).
+# shellcheck disable=SC2016  # an awk program
+FOLD_AWK_HEAL_STATUS='
+function trim_ws(s) {
+  sub(/^[ \t\r\n]+/, "", s)
+  sub(/[ \t\r\n]+$/, "", s)
+  return s
+}
+function top_val(s, k,   n, i, ch, inq, b, a, ks, ke, key, vs, ve, bd, ad, q) {
+  n = length(s)
+  inq = 0; b = 0; a = 0
+  for (i = 1; i <= n; i++) {
+    ch = substr(s, i, 1)
+    if (inq) {
+      if (ch == "\"") inq = 0
+      continue
+    }
+    if (ch == "\"") {
+      if (b == 1 && a == 0) {
+        ks = i + 1
+        ke = index(substr(s, ks), "\"")
+        if (ke == 0) return ""
+        key = substr(s, ks, ke - 1)
+        i = ks + ke - 1
+        vs = i + 1
+        while (vs <= n && substr(s, vs, 1) ~ /[ \t\r\n]/) vs++
+        if (substr(s, vs, 1) == ":") {
+          vs++
+          while (vs <= n && substr(s, vs, 1) ~ /[ \t\r\n]/) vs++
+          if (key == k) {
+            ch = substr(s, vs, 1)
+            if (ch == "{" || ch == "[") {
+              bd = 0; ad = 0; q = 0
+              for (ve = vs; ve <= n; ve++) {
+                ch = substr(s, ve, 1)
+                if (q) { if (ch == "\"") q = 0; continue }
+                if (ch == "\"") q = 1
+                else if (ch == "{") bd++
+                else if (ch == "}") { bd--; if (bd == 0 && ad == 0) return substr(s, vs, ve - vs + 1) }
+                else if (ch == "[") ad++
+                else if (ch == "]") { ad--; if (bd == 0 && ad == 0) return substr(s, vs, ve - vs + 1) }
+              }
+              return ""
+            } else if (ch == "\"") {
+              ke = index(substr(s, vs + 1), "\"")
+              if (ke == 0) return ""
+              return substr(s, vs, ke + 1)
+            } else {
+              for (ve = vs; ve <= n; ve++) {
+                ch = substr(s, ve, 1)
+                if (ch ~ /[],}[ \t\r\n]/) break
+              }
+              return substr(s, vs, ve - vs)
+            }
+          }
+          i = vs - 1
+        }
+      } else {
+        inq = 1
+      }
+    } else if (ch == "{") b++
+    else if (ch == "}") b--
+    else if (ch == "[") a++
+    else if (ch == "]") a--
+  }
+  return ""
+}
+function uint_val(v) { return (v ~ /^[0-9]+$/) ? (v + 0) : 0 }
+function unquote(v) {
+  if (substr(v, 1, 1) == "\"" && substr(v, length(v), 1) == "\"")
+    return substr(v, 2, length(v) - 2)
+  return ""
+}
+function reindex_running(arr,   n, i, ch, inq, d, start, it, jt, st) {
+  if (substr(arr, 1, 1) != "[") return 0
+  n = length(arr); inq = 0; d = 0; start = 0
+  for (i = 1; i <= n; i++) {
+    ch = substr(arr, i, 1)
+    if (inq) { if (ch == "\"") inq = 0; continue }
+    if (ch == "\"") { inq = 1; continue }
+    if (ch == "{") {
+      if (d == 0) start = i
+      d++
+    } else if (ch == "}") {
+      d--
+      if (d == 0 && start > 0) {
+        it = substr(arr, start, i - start + 1)
+        jt = unquote(top_val(it, "job_type"))
+        st = unquote(top_val(it, "status"))
+        if (jt == "reindex_repo" && (st == "pending" || st == "running" || st == "retry")) return 1
+        start = 0
+      }
+    }
+  }
+  return 0
+}
+{ s = s $0 "\n" }
+END {
+  gsub(/\\\\/, "xx", s)
+  gsub(/\\"/, "xx", s)
+  heal = top_val(s, "heal")
+  res = (substr(heal, 1, 1) == "{") ? top_val(heal, "result") : ""
+  deferred = (substr(res, 1, 1) == "{") ? uint_val(top_val(res, "deferred")) : 0
+  files_def = (substr(res, 1, 1) == "{") ? uint_val(top_val(res, "files_deferred")) : 0
+  idx = top_val(s, "indexing")
+  active = (substr(idx, 1, 1) == "{" && top_val(idx, "in_progress") == "true") ? 1 : 0
+  if (!active) active = reindex_running(top_val(s, "recent_jobs"))
+  proj = top_val(s, "project")
+  pname = (substr(proj, 1, 1) == "{") ? unquote(top_val(proj, "name")) : ""
+  gsub(/[\t\r\n]+/, " ", pname)
+  pname = trim_ws(pname)
+  if (pname != "")
+    printf "%s %d %d %d %s\n", pid, active, deferred, files_def, pname
+  else
+    printf "%s %d %d %d\n", pid, active, deferred, files_def
+}'
+# Reads GET /projects/:id/status for every project id given; $1 is FOLD_AWK_HEAL_STATUS.
+# shellcheck disable=SC2016
+FOLD_SH_HEAL_STATUS='prog="$1"; shift; for pid in "$@"; do body="$(api "http://127.0.0.1:3030/projects/$pid/status" 2>/dev/null)" || continue; printf "%s\n" "$body" | awk -v pid="$pid" "$prog"; done'
 # Cancels each job given, then reads it back; prints "<job> <status>" per job.
 # shellcheck disable=SC2016
 FOLD_SH_CANCEL='for j in "$@"; do api -o /dev/null -X POST "http://127.0.0.1:3030/status/jobs/$j/cancel" 2>/dev/null; st="$(api "http://127.0.0.1:3030/status/jobs/$j" 2>/dev/null | grep -o "\"status\":\"[a-z_]*\"" | head -n 1 | cut -d\" -f4)"; printf "%s %s\n" "$j" "${st:-unknown}"; done'
@@ -1377,10 +1504,131 @@ estimate_rebuild_bytes() {
   printf '%s' "$total"
 }
 
+# Deferred rows from the last rebuild_vectors run (each entry: "<id> <deferred> <files_deferred> [name]").
+REBUILD_DEFERRED_ROWS=()
+REBUILD_REINDEX_WAITING=0
+
+shell_quote_arg() {
+  local s="$1"
+  if [[ "$s" =~ ^[A-Za-z0-9._:/-]+$ ]]; then
+    printf '%s' "$s"
+  else
+    printf "'%s'" "${s//\'/\'\\\'\'}"
+  fi
+}
+
+# After heals finish, read each project's GET /projects/:id/status (heal.result,
+# not /status/jobs/:id which has no result field), wait for any change-detected
+# reindex Fold queued for projects with deferred rows, and record projects with
+# deferred > 0 in REBUILD_DEFERRED_ROWS.
+read_heal_results() {
+  local dir="$1" ids="$2" deadline="$3"
+  REBUILD_DEFERRED_ROWS=()
+  REBUILD_REINDEX_WAITING=0
+  local -a pids=()
+  local pid
+  while IFS= read -r pid; do
+    [[ -n "$pid" ]] && pids+=("$pid")
+  done <<< "$ids"
+  (( ${#pids[@]} > 0 )) || return 0
+
+  local out active deferred files_def pname wpid matched
+  local -a waiting_pids=()
+  local -a done_rows=()
+  local -a still=()
+  out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${pids[@]}" 2>/dev/null || true)"
+  while read -r pid active deferred files_def pname; do
+    [[ -n "$pid" ]] || continue
+    [[ "$deferred" =~ ^[0-9]+$ ]] || continue
+    (( deferred > 0 )) || continue
+    if [[ "$active" == "1" ]]; then
+      waiting_pids+=("$pid")
+    else
+      done_rows+=("${pid} ${deferred} ${files_def} ${pname}")
+    fi
+  done <<< "$out"
+
+  if (( ${#waiting_pids[@]} > 0 )); then
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_REINDEX_WAIT_FMT\n" "${#waiting_pids[@]}"
+    while (( ${#waiting_pids[@]} > 0 && SECONDS < deadline )); do
+      sleep "$REBUILD_POLL_S"
+      out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${waiting_pids[@]}" 2>/dev/null || true)"
+      still=()
+      for wpid in "${waiting_pids[@]}"; do
+        matched=0
+        while read -r pid active deferred files_def pname; do
+          [[ "$pid" == "$wpid" ]] || continue
+          matched=1
+          if [[ "$active" == "1" ]]; then
+            still+=("$wpid")
+          elif [[ "$deferred" =~ ^[0-9]+$ ]] && (( deferred > 0 )); then
+            done_rows+=("${pid} ${deferred} ${files_def} ${pname}")
+          fi
+          break
+        done <<< "$out"
+        if (( matched == 0 )); then
+          still+=("$wpid")
+        fi
+      done
+      if (( ${#still[@]} > 0 )); then
+        waiting_pids=("${still[@]}")
+      else
+        waiting_pids=()
+      fi
+    done
+    if (( ${#waiting_pids[@]} > 0 )); then
+      REBUILD_REINDEX_WAITING="${#waiting_pids[@]}"
+      out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${waiting_pids[@]}" 2>/dev/null || true)"
+      while read -r pid active deferred files_def pname; do
+        [[ -n "$pid" ]] || continue
+        [[ "$deferred" =~ ^[0-9]+$ ]] || continue
+        (( deferred > 0 )) || continue
+        done_rows+=("${pid} ${deferred} ${files_def} ${pname}")
+      done <<< "$out"
+    fi
+  fi
+
+  if (( ${#done_rows[@]} > 0 )); then
+    REBUILD_DEFERRED_ROWS=("${done_rows[@]}")
+  fi
+}
+
+# Prints per-project guidance for rows Fold's heal deferred (never runs a
+# forced reindex automatically, because it re-summarises every file via LLM).
+print_deferred_heals() {
+  (( ${#REBUILD_DEFERRED_ROWS[@]} > 0 )) || return 0
+  if (( REBUILD_REINDEX_WAITING > 0 )); then
+    printf '\n'
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_REINDEX_STILL_RUNNING_FMT\n" "$REBUILD_REINDEX_WAITING"
+  fi
+  local entry pid deferred files_def pname label row_word file_word pronoun files_ref cmd
+  for entry in "${REBUILD_DEFERRED_ROWS[@]}"; do
+    read -r pid deferred files_def pname <<< "$entry"
+    label="$pid"
+    if [[ -n "$pname" && "$pname" != "$pid" ]]; then
+      label="${pname} (${pid})"
+    fi
+    row_word="rows"; (( deferred == 1 )) && row_word="row"
+    file_word="files"; (( files_def == 1 )) && file_word="file"
+    pronoun="them"; (( deferred == 1 )) && pronoun="it"
+    files_ref="those files change"; (( files_def == 1 )) && files_ref="that file changes"
+    # shellcheck disable=SC2016  # expanded by the container's shell when the user runs it
+    cmd='docker compose exec -T fold sh -c '\''tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS -K - -X POST -H "Content-Type: application/json" -d "{\"force\":true}" "http://127.0.0.1:3030/projects/$1/reindex"'\'' sh '"$(shell_quote_arg "$pid")"
+    printf '\n'
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_DEFERRED_FMT\n" \
+      "$label" "$(with_commas "$deferred")" "$row_word" "$(with_commas "$files_def")" "$file_word" "$pronoun" "$files_ref" "$pid" "$cmd"
+  done
+}
+
 # Heals every project in $2 (one id per line) and waits for each job to end.
 # Every job started is cancelled again if this stops before they all end.
 rebuild_vectors() {
   local dir="$1" ids="$2" count id answer job status done_count=0 waiting=0
+  REBUILD_DEFERRED_ROWS=()
+  REBUILD_REINDEX_WAITING=0
   count="$(grep -c . <<< "$ids" || true)"
   (( count > 0 )) || return 0
   SWITCH_DIR="$dir"
@@ -1427,6 +1675,7 @@ rebuild_vectors() {
     die "$(printf "$MSG_REBUILD_INCOMPLETE_FMT" "$((count - done_count))" "$REBUILD_TIMEOUT_S")" 1
   fi
   trap 'exit 130' INT TERM
+  read_heal_results "$dir" "$ids" "$deadline"
 }
 
 # "<id> <root path>" per project, all pages; stops on any answer that is not a project list.
@@ -1517,6 +1766,7 @@ switch_embedding_provider() {
   rebuild_vectors "$install_dir" "$ids"
   # shellcheck disable=SC2059
   printf "$MSG_SWITCH_DONE_FMT\n" "$target_name" "$count"
+  print_deferred_heals
 }
 
 rebuild_embeddings() {
@@ -1532,6 +1782,7 @@ rebuild_embeddings() {
   rebuild_vectors "$install_dir" "$ids"
   # shellcheck disable=SC2059
   printf "$MSG_REBUILD_DONE_FMT\n" "$count"
+  print_deferred_heals
 }
 
 # ============================================================================

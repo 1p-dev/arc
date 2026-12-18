@@ -1962,6 +1962,7 @@ case "$*" in
       STUB_SW_EVIL="${STUB_SW_EVIL:-}" STUB_SW_EVIL_ROOT="${STUB_SW_EVIL_ROOT:-}" STUB_SW_NULL_ROOT="${STUB_SW_NULL_ROOT:-}" \
       STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" STUB_SW_NOCHUNK="${STUB_SW_NOCHUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
       STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
+      STUB_SW_DEFERRED="${STUB_SW_DEFERRED:-}" STUB_SW_REINDEX_POLLS="${STUB_SW_REINDEX_POLLS:-0}" \
       sh -c "$snippet" "$@"
     ;;
 esac
@@ -1971,12 +1972,13 @@ STUB
 cat > "${SW_FOLD_BIN}/curl" <<'FAKE'
 #!/bin/sh
 S="$STUB_SW_STATE"
-method=GET; out=""; fmt=""; url=""; cfg=""; fail=0
+method=GET; out=""; fmt=""; url=""; cfg=""; data=""; fail=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method="$2"; shift 2 ;;
     -o) out="$2"; shift 2 ;;
     -w) fmt="$2"; shift 2 ;;
+    -d) data="$2"; shift 2 ;;
     -K) [ "$2" = "-" ] && cfg="$(cat)"; shift 2 ;;
     -H) case "$2" in *uthorization*) echo "ARGV AUTH" >> "$S/api.log" ;; esac; shift 2 ;;
     --max-time) shift 2 ;;
@@ -1993,7 +1995,11 @@ reply() { # code body
   exit 0
 }
 [ "$cfg" = "header = \"Authorization: Bearer $STUB_SW_EXPECT_AUTH\"" ] || reply 401 '{"error":"unauthorized"}'
-echo "$method $path" >> "$S/api.log"
+if [ -n "$data" ]; then
+  echo "$method $path $data" >> "$S/api.log"
+else
+  echo "$method $path" >> "$S/api.log"
+fi
 case "$method $path" in
   "GET /providers/embedding")
     body="["; sep=""
@@ -2047,6 +2053,37 @@ case "$method $path" in
     [ "$id" = "$STUB_SW_HEAL_FAIL" ] && reply 500 '{"error":"boom"}'
     echo "$id" >> "$S/heals"
     reply 200 "{\"job_id\":\"job-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}" ;;
+  "GET /projects/"*"/status")
+    pid="${path#/projects/}"; pid="${pid%/status}"
+    def=0; fdef=0; pname="$pid"; inprog="false"; rj_st="completed"
+    if [ -n "$STUB_SW_DEFERRED" ]; then
+      old_ifs="$IFS"; IFS=,
+      for spec in $STUB_SW_DEFERRED; do
+        case "$spec" in
+          "$pid":*)
+            rest="${spec#"$pid":}"
+            def="${rest%%:*}"; rest="${rest#*:}"
+            fdef="${rest%%:*}"; rest="${rest#*:}"
+            [ -n "$rest" ] && pname="$rest"
+            ;;
+        esac
+      done
+      IFS="$old_ifs"
+    fi
+    if [ "$def" -gt 0 ] && [ "${STUB_SW_REINDEX_POLLS:-0}" -gt 0 ]; then
+      pfile="$S/status-polls-$pid"
+      pcount=0; [ -f "$pfile" ] && pcount="$(cat "$pfile")"
+      pcount=$((pcount + 1)); printf '%s' "$pcount" > "$pfile"
+      if [ "$pcount" -le "$STUB_SW_REINDEX_POLLS" ]; then
+        inprog="true"; rj_st="running"
+      fi
+    fi
+    rj="{\"id\":\"job-$pid\",\"job_type\":\"heal_embeddings\",\"status\":\"completed\"}"
+    [ "$def" -gt 0 ] && rj="{\"id\":\"rj-$pid\",\"job_type\":\"reindex_repo\",\"status\":\"$rj_st\"},$rj"
+    reply 200 "{\"project\":{\"id\":\"$pid\",\"slug\":\"s-$pid\",\"name\":\"$pname\"},\"indexing\":{\"in_progress\":$inprog},\"recent_jobs\":[$rj],\"heal\":{\"job_id\":\"job-$pid\",\"status\":\"completed\",\"rows_missing\":$((def + 5)),\"rows_processed\":$((def + 5)),\"rows_failed\":0,\"result\":{\"rows_missing\":$((def + 5)),\"reembedded\":5,\"deferred\":$def,\"files_deferred\":$fdef,\"failed\":0}}}" ;;
+  "POST /projects/"*"/reindex")
+    pid="${path#/projects/}"; pid="${pid%/reindex}"
+    reply 200 "{\"job_id\":\"reindex-$pid\",\"message\":\"Reindex queued\"}" ;;
   "POST /status/jobs/"*"/cancel")
     job="${path#/status/jobs/}"; job="${job%/cancel}"; touch "$S/cancelled-$job"
     reply 200 "{\"id\":\"$job\",\"status\":\"cancelled\"}" ;;
@@ -2079,7 +2116,7 @@ sw_setup() {
   local i
   for i in $(seq 1 150); do printf 'proj-%s\n' "$i" >> "${SW_STATE}/projects"; done
   : > "${SW_STATE}/api.log"; : > "${SW_STATE}/heals"; : > "${SW_STATE}/docker.log"
-  rm -f "${SW_STATE}"/cancelled-*
+  rm -f "${SW_STATE}"/cancelled-* "${SW_STATE}"/status-polls-*
   touch "${SW_STATE}/fold-up"
   cp "${DEPLOY_DIR}/upgrade.sh" "${SW_ROOT}/inst/upgrade.sh"
   printf 'ARC_VERSION=4.2.0\nFOLD_URL=http://fold:3030\nGOOGLE_API_KEY=AIzaSwitchTestKey\nOPENROUTER_API_KEY=\n' > "${SW_ROOT}/inst/.env" # secret-scan-ok: fake test value
@@ -2441,6 +2478,47 @@ assert_eq "$rc" "1" "10z: a failure on the first project fails the estimate (nev
 assert_contains "$out" "could not estimate the rebuild" "10z: the failure says so"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10z: no provider is removed"
 assert_eq "$(sw_env_sum)" "$before" "10z: .env is unchanged"
+
+# 10aa. Rows deferred by Fold's heal: read from GET /projects/<id>/status -> heal.result
+#       after heals and any queued follow-up reindex finish; reported per project with the
+#       exact force-reindex command; never run automatically; silent when deferred == 0.
+sw_setup
+out="$(sw_run --rebuild-embeddings --yes </dev/null)"
+assert_not_contains "$out" "couldn't be rebuilt" "10aa: silent when no project has deferred rows"
+assert_contains "$(cat "${SW_STATE}/api.log")" "GET /projects/proj-1/status" "10aa: reads GET /projects/<id>/status after heals"
+
+sw_setup
+set +e
+out="$(STUB_SW_DEFERRED="proj-2:12:3:Docs,proj-5:1:1:Notes" STUB_SW_REINDEX_POLLS=1 \
+  sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10aa: switch with deferred rows still completes"
+assert_contains "$out" "Waiting for Fold's follow-up reindex on 2 project(s)..." "10aa: waits for Fold's queued follow-up reindex before reporting"
+assert_eq "$(grep -c '^GET /projects/proj-2/status$' "${SW_STATE}/api.log")" "2" "10aa: polls proj-2 status until its queued reindex completes"
+assert_eq "$(grep -c '^GET /projects/proj-1/status$' "${SW_STATE}/api.log")" "1" "10aa: does not re-poll projects with no deferred rows"
+assert_contains "$out" "Project Docs (proj-2): 12 rows in 3 files couldn't be rebuilt; search won't find them until those files change." "10aa: reports plural deferred rows and files per project"
+assert_contains "$out" "Project Notes (proj-5): 1 row in 1 file couldn't be rebuilt; search won't find it until that file changes." "10aa: reports singular deferred row and file per project"
+assert_contains "$out" "A full rebuild of this project fixes it, but re-summarises every file and spends LLM tokens as well as embeddings." "10aa: warns that a full rebuild re-summarises every file and spends LLM tokens"
+assert_contains "$out" 'To run a full rebuild (POST /projects/proj-2/reindex with {"force":true}):' "10aa: names Fold's force-reindex endpoint for proj-2"
+assert_contains "$out" 'To run a full rebuild (POST /projects/proj-5/reindex with {"force":true}):' "10aa: names Fold's force-reindex endpoint for proj-5"
+assert_not_contains "$out" "Project proj-1:" "10aa: does not report projects with deferred == 0"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "/reindex" "10aa: never runs the forced rebuild automatically"
+# Verify the printed force-reindex command itself works when run by a user.
+printed_cmd="$(grep 'docker compose exec -T fold' <<< "$out" | grep 'sh proj-2$' | head -n 1 | sed 's/^[[:space:]]*//')"
+assert_contains "$printed_cmd" "projects/\$1/reindex" "10aa: printed command targets the project reindex endpoint"
+set +e
+cmd_out="$(PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" bash -c "$printed_cmd" 2>&1)"; cmd_rc=$?
+set -e
+assert_eq "$cmd_rc" "0" "10aa: the printed force-reindex command runs cleanly"
+assert_contains "$(cat "${SW_STATE}/api.log")" 'POST /projects/proj-2/reindex {"force":true}' "10aa: the printed command posts force:true to Fold"
+assert_not_contains "$cmd_out" "$SW_TOKEN" "10aa: running the printed command never prints the token"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "ARGV AUTH" "10aa: the printed command keeps Fold's token off curl's argv"
+
+# Same readback on --rebuild-embeddings (also checks project name equal to id).
+sw_setup
+out="$(STUB_SW_DEFERRED="proj-3:4:2:proj-3" sw_run --rebuild-embeddings --yes </dev/null)"
+assert_contains "$out" "Project proj-3: 4 rows in 2 files couldn't be rebuilt; search won't find them until those files change." "10aa: --rebuild-embeddings also reports deferred rows without duplicating id"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "/reindex" "10aa: --rebuild-embeddings never runs the forced rebuild automatically"
 
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"

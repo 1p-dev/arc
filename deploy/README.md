@@ -187,6 +187,8 @@ First it estimates what the rebuild sends, and to which provider and `.env` vari
 
 **Stopping cancels the rebuild.** Fold's rebuild jobs ignore a project pause and start again by themselves after a rate limit, so they would keep spending on a paid key. Ctrl-C, or any failure part way, cancels every rebuild job the command started and lists them. Start it again with `./upgrade.sh --rebuild-embeddings`, which shows the same estimate and asks first.
 
+**Rows that couldn't be rebuilt in place.** If Fold defers any rows (for example, files indexed under an older chunker or a different chunk size), the command waits for Fold's follow-up reindex to finish and then reports, per project, how many rows in how many files couldn't be rebuilt and the command to run a forced full rebuild (`POST /projects/<id>/reindex` with `{"force":true}`). A forced rebuild re-summarises every file in that project (using LLM tokens as well as embeddings), so `./upgrade.sh` never runs it automatically.
+
 #### By hand
 
 The same steps, one block at a time:
