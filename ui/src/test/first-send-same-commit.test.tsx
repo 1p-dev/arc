@@ -228,13 +228,23 @@ async function sendAndReadKeydownTask(container: HTMLElement, text: string): Pro
   return shot(container);
 }
 
+// jsdom has no scrollTo, and the thread viewport's auto-scroll calls it from observer and frame callbacks.
+const ownScrollTo = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTo");
+
 beforeEach(() => {
   chat.set([]);
   gateway.calls = [];
   commits.length = 0;
   localStorage.clear();
+  Element.prototype.scrollTo = vi.fn() as typeof Element.prototype.scrollTo;
 });
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  // Let any frame or observer callback queued before the unmount run against the stub, then put jsdom back.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  if (ownScrollTo) Object.defineProperty(Element.prototype, "scrollTo", ownScrollTo);
+  else delete (Element.prototype as { scrollTo?: unknown }).scrollTo;
+});
 
 describe("the first send after a load", () => {
   it("never commits an empty composer without the message, in the keydown task or after", async () => {
