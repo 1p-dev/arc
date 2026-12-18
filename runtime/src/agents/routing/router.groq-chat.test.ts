@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { MANAGED_GROQ_PROFILE_MARKER } from "../../vault/managed-infrastructure-credentials.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
@@ -21,6 +22,8 @@ import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "
 const MANAGED_GROQ_ID = "groq:easy-infrastructure";
 const OPERATOR_GROQ_ID = "groq:default";
 const GROQ_MODEL_REF = "groq/llama-3.3-70b-versatile";
+/** Any current Anthropic chat row: the primary the chains below lead with. */
+const ANTHROPIC = realCatalogue.recommended("anthropic");
 
 const GROQ_CHAT_MODEL = {
   id: "llama-3.3-70b-versatile",
@@ -106,17 +109,17 @@ describe("Groq live-discovered chat routing vs platform-managed Groq transcripti
     expect(providersInStore(store)).toEqual(["anthropic", "groq"]);
 
     // Without a Default Pool row in account_pools.
-    seedRouting(["anthropic/claude-opus-4-6", GROQ_MODEL_REF]);
+    seedRouting([ANTHROPIC.ref, GROQ_MODEL_REF]);
     const routeNoPool = resolveRoute({ cfg: {}, context: {} });
-    expect(routeNoPool.primary).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+    expect(routeNoPool.primary).toEqual({ provider: "anthropic", model: ANTHROPIC.id });
     expect(routeNoPool.fallbacks).toContain(GROQ_MODEL_REF);
 
     // With a Default Pool row in account_pools (the production v4.0.51 / main state).
-    seedRouting(["anthropic/claude-opus-4-6", GROQ_MODEL_REF], {
+    seedRouting([ANTHROPIC.ref, GROQ_MODEL_REF], {
       withDefaultPoolOrder: ["anthropic:default", OPERATOR_GROQ_ID],
     });
     const routeWithPool = resolveRoute({ cfg: {}, context: {} });
-    expect(routeWithPool.primary).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+    expect(routeWithPool.primary).toEqual({ provider: "anthropic", model: ANTHROPIC.id });
     expect(routeWithPool.fallbacks).toContain(GROQ_MODEL_REF);
 
     const verdict = evaluateAvailability(
@@ -160,11 +163,11 @@ describe("Groq live-discovered chat routing vs platform-managed Groq transcripti
       "anthropic:default": { type: "api_key", provider: "anthropic", key: "sk-ant-test" }, // secret-scan-ok
     });
     saveAuthProfileStore(withAnthropic);
-    seedRouting(["anthropic/claude-opus-4-6", GROQ_MODEL_REF], {
+    seedRouting([ANTHROPIC.ref, GROQ_MODEL_REF], {
       withDefaultPoolOrder: ["anthropic:default"],
     });
     const withFallback = resolveRoute({ cfg: {}, context: {} });
-    expect(withFallback.primary).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+    expect(withFallback.primary).toEqual({ provider: "anthropic", model: ANTHROPIC.id });
     expect(withFallback.fallbacks).toEqual([]);
 
     // Availability verdict refuses Groq chat on managed-only store.
@@ -272,11 +275,11 @@ describe("Groq live-discovered chat routing vs platform-managed Groq transcripti
         [OPERATOR_GROQ_ID]: { type: "api_key", provider: "groq", key: "gsk-operator-key" }, // secret-scan-ok
       },
     });
-    seedRouting(["anthropic/claude-opus-4-6", GROQ_MODEL_REF], {
+    seedRouting([ANTHROPIC.ref, GROQ_MODEL_REF], {
       withDefaultPoolOrder: ["anthropic:default", OPERATOR_GROQ_ID],
     });
     const explicitChain = resolveRoute({ cfg: cfgWhisperFirst, context: {} });
-    expect(explicitChain.primary).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+    expect(explicitChain.primary).toEqual({ provider: "anthropic", model: ANTHROPIC.id });
     expect(explicitChain.fallbacks).toContain(GROQ_MODEL_REF);
   });
 

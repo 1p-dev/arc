@@ -150,8 +150,9 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
   });
 
   it("leaves out a router's rows for ids the catalogue retired, and keeps current and unknown ones", async () => {
-    // CLIProxyAPI's built-in Claude list: Opus 4.7 and Sonnet 4.5 are superseded and Sonnet 4.6 is paused, Opus 4.6 is
-    // a current manual-only row, and the preview id is one the catalogue has never listed.
+    // CLIProxyAPI's built-in Claude list: Opus 4.6 (since catalogue revision 236), Opus 4.7 and Sonnet 4.5 are
+    // superseded and Sonnet 4.6 is paused, and the preview id is one the catalogue has never listed. GPT-6.3 Astra is a
+    // current manual-only row: it stays.
     const served = [
       "claude-opus-4-6",
       "claude-opus-4-7",
@@ -165,6 +166,7 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
       // An unprefixed account's rows stay on the connection: its retired ids go too.
       { id: "claude-opus-4-8", name: "claude-opus-4-8", provider: "cliproxy" },
       { id: "gemini-4-neon-high", name: "Gemini 4 Neon", provider: "cliproxy" },
+      { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", provider: "cliproxy" },
       { id: "gpt-test-a", name: "A", provider: "openai" },
     ];
     saveAuthProfileStore(
@@ -172,10 +174,10 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
       resolvePlayerOneCodingAgentDir(),
     );
     expect(await listedProviders(catalog)).toEqual([
-      "anthropic/claude-opus-4-6",
       "anthropic/claude-opus-5-5",
       "anthropic/claude-router-only-preview",
       "cliproxy/gemini-4-neon-high",
+      "cliproxy/gpt-6.3-astra",
       "openai/gpt-test-a",
     ]);
   });
