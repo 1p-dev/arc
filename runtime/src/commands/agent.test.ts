@@ -32,6 +32,7 @@ import {
 } from "../agents/providers/virtual-account-adapter.js";
 import { __testing as decisionLogTesting } from "../agents/routing/decision-log.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "../agents/routing/pools-store.js";
+import * as routerModule from "../agents/routing/router.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { flagModelUnavailable, writeRoutingTable } from "../agents/routing/store.js";
 import {
@@ -2276,6 +2277,35 @@ describe("agentCommand", () => {
       await agentCommand({ message: "hi", to: "+1555" }, runtime);
 
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
+    });
+  });
+
+  it("routes a run as the project its ingress names, in place of the session's filing", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
+      mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {} } });
+      const route = vi.spyOn(routerModule, "resolveRoute");
+      try {
+        await agentCommand(
+          { message: "hi", to: "+1555", runContext: { routing: { surface: "fold", projectId: "p-space" } } },
+          runtime,
+        );
+        // The turn's own route is the call naming its session; other lookups ask for an agent's defaults.
+        const turnProjects = () =>
+          route.mock.calls.flatMap(([params]) => (params.context.sessionId ? [params.context.projectId] : []));
+        const named = turnProjects();
+        expect(named.length).toBeGreaterThan(0);
+        expect(named.every((projectId) => projectId === "p-space")).toBe(true);
+
+        route.mockClear();
+        await agentCommand({ message: "hi", to: "+1555" }, runtime);
+        const filed = turnProjects();
+        expect(filed.length).toBeGreaterThan(0);
+        expect(filed).not.toContain("p-space");
+      } finally {
+        route.mockRestore();
+      }
     });
   });
 

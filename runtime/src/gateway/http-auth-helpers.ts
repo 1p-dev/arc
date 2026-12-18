@@ -1,7 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { API_KEY_TOKEN_PREFIX, type ApiKeyRecord, resolveApiKeyByToken, touchApiKeyUsage } from "./api-keys-store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
-import { authorizeHttpGatewayConnect, isLocalDirectRequest, type ResolvedGatewayAuth } from "./auth.js";
+import {
+  authorizeHttpGatewayConnect,
+  isLocalDirectRequest,
+  type GatewayAuthResult,
+  type ResolvedGatewayAuth,
+} from "./auth.js";
 import { sendGatewayAuthFailure } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
 import {
@@ -12,7 +17,8 @@ import {
 import type { OperatorScope } from "./method-scopes.js";
 
 export type GatewayBearerAuthorization =
-  | Readonly<{ kind: "gateway" }>
+  /** `method` is how the caller signed in (`GatewayAuthResult.method`): the gateway's own token or password, an API key and so on. */
+  | Readonly<{ kind: "gateway"; method?: GatewayAuthResult["method"] }>
   | Readonly<{ kind: "platform-caller"; actor: string }>;
 
 export type GatewayRouteBearerAuthorization =
@@ -23,8 +29,6 @@ export type GatewayRouteBearerAuthorization =
     }>
   /** A telephony provider's line key (api-keys scope `phone-line`); admitted only where the route opts in. */
   | Readonly<{ kind: "phone-line-key"; key: ApiKeyRecord }>;
-
-const GATEWAY_BEARER_AUTHORIZATION = Object.freeze({ kind: "gateway" } as const);
 
 function hasForwardingHeaders(req: IncomingMessage): boolean {
   return Object.keys(req.headers).some(
@@ -65,7 +69,7 @@ export async function authorizeGatewayBearerRequestResultOrReply(params: {
   if (authResult.method === "platform-caller") {
     return Object.freeze({ kind: "platform-caller", actor: authResult.user ?? "" } as const);
   }
-  return GATEWAY_BEARER_AUTHORIZATION;
+  return Object.freeze({ kind: "gateway", method: authResult.method } as const);
 }
 
 export async function authorizeGatewayBearerRequestOrReply(params: {

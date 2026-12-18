@@ -1990,9 +1990,9 @@ async function agentCommandInternalAdmitted(
     const runContext = resolveAgentRunContext(opts);
     const messageChannel = resolveMessageChannel(runContext.messageChannel, opts.replyChannel ?? opts.channel);
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
-    const sessionProjectId = sessionKey
-      ? routingProjectIdForSession(sessionKey, (key) => getSessionProjectId(key))
-      : undefined;
+    const sessionProjectId =
+      runContext.routing?.projectId?.trim() ||
+      (sessionKey ? routingProjectIdForSession(sessionKey, (key) => getSessionProjectId(key)) : undefined);
     const isOnboardingKickoffTurn = isOnboardingKickoffSystemEntry(opts.inputSystemEntry);
     const routingContext = applyOnboardingKickoffRouting(
       {

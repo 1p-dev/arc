@@ -7,43 +7,34 @@
  * pool then comes from the ordinary resolution (`resolveActivePoolForContext`),
  * the same one `routing simulate agentId=engram projectId=<p>` reports.
  *
- * Which project, by the kind of space:
- * - An agent's own space follows its owner's projects. An owner that is in
- *   projects by rule (primary, System or seeded agents) has no project of its
- *   own. An owner in exactly one non-Default project takes it. An owner in
- *   several works for all of them, so its space keeps the Default route.
- * - A shared space follows its project links. One non-Default link takes that
- *   project. Several whose pools agree take the first by id. Several whose
- *   pools differ are a misconfiguration and the sleep is refused rather than
- *   paid from Default.
- * - Anything else (no space, no project) keeps the Default route.
+ * Which project is the shared rule for every space's background calls
+ * (`knowledge/memory-space-routing-project.ts`). Engram's own part: a shared
+ * space whose linked projects' pools differ is a misconfiguration, and the
+ * sleep is refused rather than paid from Default.
  */
 
 import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
 import { memorySpaceProjectAssociations } from "../knowledge/memory-space-projects.js";
+import {
+  resolveMemorySpaceRoutingProject,
+  type MemorySpaceProjectPool,
+  type MemorySpaceRoutingInput,
+  type MemorySpaceRoutingProject,
+} from "../knowledge/memory-space-routing-project.js";
 import { getMemorySystem, type MemorySystemRow } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
-import { isRuleMemberAgent } from "../projects/store.js";
-import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
+import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 
 const log = createSubsystemLogger("engram");
 
-export type EngramSleepProjectPool = { projectId: string; projectName: string; poolId: string };
+export type EngramSleepProjectPool = MemorySpaceProjectPool;
 
-export type EngramSleepRoutingProject =
-  | { kind: "none"; slug?: string; reason: string }
-  | { kind: "project"; slug: string; projectId: string }
-  | { kind: "pools_differ"; slug: string; projects: EngramSleepProjectPool[] };
+export type EngramSleepRoutingProject = MemorySpaceRoutingProject;
 
 /** What decides a sleep's project: the space's kind, owner and projects. */
-export type EngramSleepSpace = {
-  slug: string;
-  kind: "agent" | "shared";
-  ownerAgentId: string | null;
-  projects: ReadonlyArray<{ id: string; name: string }>;
-};
+export type EngramSleepSpace = MemorySpaceRoutingInput;
 
 export type EngramSleepRoutingDeps = {
   readSpace?: (slug: string) => Pick<MemorySystemRow, "memory_id" | "space_kind" | "owner_agent_id"> | null;
@@ -71,47 +62,19 @@ function defaultProjectPoolId(projectId: string): string {
   return resolveActivePoolForContext({ agentId: ENGRAM_AGENT_ID, projectId }).poolId;
 }
 
-/** The project a sleep of this space is routed as (rules at the top of this file). */
+/** The project a sleep of this space is routed as (the shared rule, `knowledge/memory-space-routing-project.ts`). */
 export function resolveEngramSpaceRoutingProject(
   space: EngramSleepSpace,
   deps: Pick<EngramSleepRoutingDeps, "isRuleMemberAgent" | "projectPoolId"> = {},
 ): EngramSleepRoutingProject {
-  const { slug } = space;
-  const projects = [...new Map(space.projects.map((project) => [project.id, project])).values()]
-    .filter((project) => project.id !== DEFAULT_PROJECT_ID)
-    .toSorted((left, right) => left.id.localeCompare(right.id));
-  if (projects.length === 0) {
-    return { kind: "none", slug, reason: "no_project" };
-  }
-  const ownerAgentId = space.kind === "agent" ? space.ownerAgentId?.trim() || null : null;
-  if (space.kind === "agent") {
-    if (!ownerAgentId) {
-      return { kind: "none", slug, reason: "no_owner" };
-    }
-    if ((deps.isRuleMemberAgent ?? isRuleMemberAgent)(ownerAgentId)) {
-      return { kind: "none", slug, reason: "owner_in_projects_by_rule" };
-    }
-    if (projects.length === 1) {
-      return { kind: "project", slug, projectId: projects[0].id };
-    }
-    log.info(
-      `evt=engram-sleep-route-shared-owner slug=${slug} owner=${ownerAgentId} projects=${projects.map((project) => project.id).join(",")} route=default`,
-    );
-    return { kind: "none", slug, reason: "owner_in_several_projects" };
-  }
-  if (projects.length === 1) {
-    return { kind: "project", slug, projectId: projects[0].id };
-  }
-  const poolOf = deps.projectPoolId ?? defaultProjectPoolId;
-  const pools = projects.map((project) => ({
-    projectId: project.id,
-    projectName: project.name,
-    poolId: poolOf(project.id),
-  }));
-  if (new Set(pools.map((entry) => entry.poolId)).size === 1) {
-    return { kind: "project", slug, projectId: pools[0].projectId };
-  }
-  return { kind: "pools_differ", slug, projects: pools };
+  return resolveMemorySpaceRoutingProject(space, {
+    projectPoolId: deps.projectPoolId ?? defaultProjectPoolId,
+    ...(deps.isRuleMemberAgent ? { isRuleMemberAgent: deps.isRuleMemberAgent } : {}),
+    onOwnerInSeveralProjects: ({ slug, ownerAgentId, projectIds }) =>
+      log.info(
+        `evt=engram-sleep-route-shared-owner slug=${slug} owner=${ownerAgentId} projects=${projectIds.join(",")} route=default`,
+      ),
+  });
 }
 
 /** The project a sleep session is routed as, read from its key's space. */
