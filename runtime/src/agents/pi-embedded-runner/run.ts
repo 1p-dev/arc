@@ -193,7 +193,7 @@ import {
   persistSessionLastTurn,
   persistSessionTurnStart,
 } from "./run/session-last-turn-store.js";
-import { recordSessionLastTurn } from "./run/session-last-turn.js";
+import { isSessionTurnRun, recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
 import { classifySelectionFailure } from "./selection-failure.js";
@@ -506,8 +506,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     poolId: input.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID,
   };
   // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
-  // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
-  const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };
+  // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`). Runs that are not turns of
+  // the session (such as hidden `pre-compaction-check`, dry-run, compact-only, or auth probes) never record
+  // `lastTurnStart` and therefore get no turn-start id; heartbeats keep theirs so outside wakes fail closed.
+  const minted: RunEmbeddedPiAgentParams = {
+    ...input,
+    turnStartId: isSessionTurnRun(input) ? turnStartIdForRun(input) : undefined,
+  };
   const params: RunEmbeddedPiAgentParams = minted.inputProvenance
     ? {
         ...minted,

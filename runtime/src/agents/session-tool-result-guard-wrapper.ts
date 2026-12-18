@@ -18,7 +18,7 @@ import {
   type TeamChatRunContext,
 } from "../sessions/team-chat.js";
 import { withoutTransientImages } from "../sessions/transient-images.js";
-import { stampTurnStartOnUserMessage } from "../sessions/turn-start-stamp.js";
+import { stampTurnStartOnMessage } from "../sessions/turn-start-stamp.js";
 import { applyUiResponseStampToUserMessage, type UiResponseStamp } from "../ui-cards/stamp.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 
@@ -41,7 +41,7 @@ export function guardSessionManager(
     agentId?: string;
     sessionKey?: string;
     clientMessageId?: string;
-    /** The run's turn-start id, stamped on every user-role message it persists (`sessions/turn-start-transcript.ts`). */
+    /** The run's runtime-minted turn-start id, stamped on user, assistant, and steered custom messages (`sessions/turn-start-transcript.ts`). */
     turnStartId?: string;
     /** A card press: persisted on the user message as `uiResponse`, read on the wire as `__playerOne.uiResponse`. */
     uiResponse?: UiResponseStamp;
@@ -98,8 +98,13 @@ export function guardSessionManager(
       }
     : undefined;
 
+  // Hidden pre-compaction-check runs do not record `lastTurnStart` on the row,
+  // so their tool-calling assistant rows must never stamp a new turn-start id.
+  const effectiveTurnStartId = opts?.omitAssistantTextPersistence ? undefined : opts?.turnStartId;
+
   const guard = installSessionToolResultGuard(sessionManager, {
     sessionKey: opts?.sessionKey,
+    turnStartId: effectiveTurnStartId,
     transformMessageForPersistence: (message) => {
       // This typed internal entry is already complete. Do not decorate it as
       // the visible user/team-chat turn that immediately precedes it.
@@ -108,7 +113,7 @@ export function guardSessionManager(
       }
       const transformed = applyTeamChatToPersistedMessage(
         stripTeamChatModelEnvelopeFromAssistantMessage(
-          stampTurnStartOnUserMessage(
+          stampTurnStartOnMessage(
             applyInputProvenanceToUserMessage(
               applyReplyToMessageFlag(
                 applyUiResponseStampToUserMessage(
@@ -119,7 +124,7 @@ export function guardSessionManager(
               ),
               opts?.inputProvenance,
             ),
-            opts?.turnStartId,
+            effectiveTurnStartId,
           ),
         ),
         opts?.teamChat,

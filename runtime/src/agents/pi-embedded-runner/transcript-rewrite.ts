@@ -11,7 +11,7 @@ import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.j
 import { rehydrateTailSessionManagerFromDisk } from "../../sessions/session-manager-tail.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { publishSessionTranscriptEntryRemap } from "../../sessions/transcript-mutations.js";
-import { getRawSessionAppendMessage } from "../session-tool-result-guard.js";
+import { getRawSessionAppendCustomMessage, getRawSessionAppendMessage } from "../session-tool-result-guard.js";
 import { acquireSessionWriteLock } from "../session-write-lock.js";
 import { log } from "./logger.js";
 
@@ -37,8 +37,9 @@ function appendBranchEntry(params: {
   entry: SessionBranchEntry;
   rewrittenEntryIds: ReadonlyMap<string, string>;
   appendMessage: SessionManagerLike["appendMessage"];
+  appendCustomMessage: SessionManagerLike["appendCustomMessageEntry"];
 }): string {
-  const { sessionManager, entry, rewrittenEntryIds, appendMessage } = params;
+  const { sessionManager, entry, rewrittenEntryIds, appendMessage, appendCustomMessage } = params;
   if (entry.type === "message") {
     return appendMessage(entry.message as Parameters<typeof sessionManager.appendMessage>[0]);
   }
@@ -61,7 +62,7 @@ function appendBranchEntry(params: {
     return sessionManager.appendCustomEntry(entry.customType, entry.data);
   }
   if (entry.type === "custom_message") {
-    return sessionManager.appendCustomMessageEntry(entry.customType, entry.content, entry.display, entry.details);
+    return appendCustomMessage(entry.customType, entry.content, entry.display, entry.details);
   }
   if (entry.type === "session_info") {
     if (entry.name) {
@@ -164,6 +165,7 @@ export function rewriteTranscriptEntriesInSessionManager(params: {
   // Maintenance rewrites should preserve the exact requested history without
   // re-running persistence hooks or size truncation on replayed messages.
   const appendMessage = getRawSessionAppendMessage(params.sessionManager);
+  const appendCustomMessage = getRawSessionAppendCustomMessage(params.sessionManager);
   const rewrittenEntryIds = new Map<string, string>();
   for (let index = matchedIndices[0]; index < branch.length; index++) {
     const entry = branch[index];
@@ -175,6 +177,7 @@ export function rewriteTranscriptEntriesInSessionManager(params: {
             entry,
             rewrittenEntryIds,
             appendMessage,
+            appendCustomMessage,
           })
         : appendMessage(replacement as Parameters<typeof params.sessionManager.appendMessage>[0]);
     rewrittenEntryIds.set(entry.id, newEntryId);
