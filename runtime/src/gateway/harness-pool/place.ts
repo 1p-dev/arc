@@ -15,6 +15,7 @@ import {
   placeSessionAccount,
   type SessionPlacementDeps,
 } from "../../agents/auth-profiles/place-session-account.js";
+import { formatPlacementWhy, type PlacementWhy } from "../../agents/auth-profiles/placer.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -36,6 +37,8 @@ export type HarnessPlacement = {
   sessionKey: string;
   /** Optional placement dependency overrides for deterministic tests. */
   deps?: Partial<SessionPlacementDeps>;
+  /** Told why the placer chose, for the placement log. */
+  explain?: (why: PlacementWhy) => void;
 };
 
 export type HarnessPlacer = (params: HarnessPlacement) => string | undefined;
@@ -50,6 +53,7 @@ const defaultPlacer: HarnessPlacer = (params) =>
     ...(params.poolId ? { poolId: params.poolId } : {}),
     now: params.now,
     mayUseReserved: params.role === "manager",
+    ...(params.explain ? { explain: params.explain } : {}),
     ...(params.deps ? { deps: { ...liveDeps(params.cfg), ...params.deps } } : {}),
   });
 
@@ -66,9 +70,19 @@ export function placeHarnessAccount(params: HarnessPlacement): string | undefine
     return undefined;
   }
   try {
-    const placed = placer(params);
+    let why: PlacementWhy | undefined;
+    const placed = placer({
+      ...params,
+      explain: (next) => {
+        why = next;
+        params.explain?.(next);
+      },
+    });
     if (placed && params.listed.includes(placed)) {
-      log.info(`evt=harness-pool-placed session=${params.sessionKey} provider=${params.provider} profile=${placed}`);
+      // The reason and every candidate's readings as weighed, so a placement can be explained from the log alone.
+      log.info(
+        `evt=harness-pool-placed session=${params.sessionKey} provider=${params.provider} profile=${placed}${why ? ` ${formatPlacementWhy(why)}` : ""}`,
+      );
       return placed;
     }
     if (placed) {

@@ -10,11 +10,13 @@
  * many sessions were placed on it lately. It knows nothing about any provider.
  *
  * - `spread` (the default) takes the account with the most room left in its
- *   primary window, weighted by its plan; an account past its stop point takes
- *   no new session while another has room. Room about to reset is used first:
- *   an open account whose later counted window (a week) resets within
- *   `RESET_SOON_MS` is placed before any account whose does not, since that
- *   room is lost at the reset if no session uses it (D-1217).
+ *   scarcest counted window (the fuller of the 5-hour window and the week),
+ *   weighted by its plan; an account past its stop point takes no new session
+ *   while another has room. Room about to reset is used first: an open account
+ *   whose later counted window (a week) resets within `RESET_SOON_MS`, with
+ *   more room left than it is expected to use before that reset, is placed
+ *   before any account without such room, since that room is lost at the reset
+ *   if no session uses it (D-1217).
  * - `fill` takes the first account in the operator's order, as before.
  * - `reserve` is spread over every account but one, which only sessions that
  *   may use it take while the others have room. Off unless configured.
@@ -60,6 +62,15 @@ export const RECENT_PLACEMENT_PERCENT = 5;
  */
 export const RESET_SOON_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * What a weight-1 account is expected to use of a later counted window per hour until its reset, for the reset-soon
+ * rule: room is "about to expire" only when it is more than this rate, over the plan's weight, times the hours left.
+ * Fixed and on the high side on purpose: a Max 20x carrying the arc's coders used about 1.8% of its week an hour on
+ * 18 Dec 2026, and a higher rate only makes the rule jump ahead less often. Room the expected use would take anyway is
+ * left to the plain scarcest-window score, so it is not spent early on new long sessions that then hit the wall.
+ */
+export const RESET_SOON_USE_PERCENT_PER_HOUR = 2;
+
 export type PlacementCandidate = {
   profileId: string;
   profile: PlacementProfile;
@@ -81,6 +92,31 @@ export type PlaceAccountParams = {
   stopPercentLeft?: number;
   /** For the reset-soon rule; default now. */
   now?: number;
+  /** Told why the account was chosen and how every candidate was weighed, for the placement log. */
+  explain?: (why: PlacementWhy) => void;
+};
+
+/** Why the placer chose its account, for the log: the deciding rule and every candidate as it was weighed. */
+export type PlacementWhy = {
+  /**
+   * `reset-soon`: the most room among accounts whose room would expire unused. `most-room`: the lowest score.
+   * `order`: the lowest score was shared, and the operator's order decided. `all-past-stop`: every account was past its
+   * stop. `fill`: the fill strategy's first open account.
+   */
+  reason: "reset-soon" | "most-room" | "order" | "all-past-stop" | "fill";
+  considered: readonly PlacementConsidered[];
+};
+
+export type PlacementConsidered = {
+  profileId: string;
+  /** Lower is more room (`score`). */
+  score: number;
+  /** A fresh reading; false when the account was weighed at an assumed figure. */
+  known: boolean;
+  pastStop: boolean;
+  resetSoon: boolean;
+  /** The counted windows as weighed: primary first. */
+  windows: readonly UsageWindow[];
 };
 
 export type Placement = {
@@ -177,13 +213,18 @@ function isPastStop(weighed: Weighed, rules: Rules): boolean {
  * sessions only by its weighted room, as before.
  */
 function resetsSoon(weighed: Weighed, rules: Rules): boolean {
-  return (
-    weighed.known &&
-    weighed.candidate.profile.stopNewAt === undefined &&
-    weighed.windows
-      .slice(1)
-      .some((w) => typeof w.resetAt === "number" && w.resetAt > rules.now && w.resetAt - rules.now <= RESET_SOON_MS)
-  );
+  if (!weighed.known || weighed.candidate.profile.stopNewAt !== undefined) {
+    return false;
+  }
+  const perHour = RESET_SOON_USE_PERCENT_PER_HOUR / weightOf(weighed);
+  return weighed.windows.slice(1).some((w) => {
+    if (typeof w.resetAt !== "number" || w.resetAt <= rules.now || w.resetAt - rules.now > RESET_SOON_MS) {
+      return false;
+    }
+    // Room the account would use before the reset anyway is not about to expire.
+    const expectedUse = (perHour * (w.resetAt - rules.now)) / (60 * 60 * 1000);
+    return rules.stopUsedPercent - w.usedPercent > expectedUse;
+  });
 }
 
 /** True when a candidate has a fresh counted window reading at or past 100% (real limit reached). */
@@ -193,27 +234,54 @@ function isAtLimit(candidate: PlacementCandidate): boolean {
   );
 }
 
-/** Lower is more room: the primary window's use plus the recent placements, over the plan's weight. */
+function weightOf(weighed: Weighed): number {
+  const { weight } = weighed.candidate.profile;
+  return weight > 0 ? weight : DEFAULT_PLACEMENT_PROFILE.weight;
+}
+
+/**
+ * Lower is more room: the fullest counted window's use (the scarcer of the 5-hour window and the week), plus the
+ * recent placements, over the plan's weight. An account with an empty 5-hour window and 7% of its week left has 7% of
+ * room, not 100% (D-1217: spread prefers the account with the most room).
+ */
 function score(weighed: Weighed): number {
-  const { profile, recentPlacements } = weighed.candidate;
-  const weight = profile.weight > 0 ? profile.weight : DEFAULT_PLACEMENT_PROFILE.weight;
-  return ((weighed.windows[0]?.usedPercent ?? 0) + RECENT_PLACEMENT_PERCENT * recentPlacements) / weight;
+  const used = Math.max(0, ...weighed.windows.map((w) => w.usedPercent));
+  return (used + RECENT_PLACEMENT_PERCENT * weighed.candidate.recentPlacements) / weightOf(weighed);
+}
+
+function byRoom(a: Weighed, b: Weighed): number {
+  return score(a) - score(b) || Number(b.known) - Number(a.known);
 }
 
 /** The most room; at an equal score a freshly read account beats one that is not, then the operator's order decides. */
-function mostRoom(weighed: readonly Weighed[]): string | undefined {
-  return weighed.toSorted((a, b) => score(a) - score(b) || Number(b.known) - Number(a.known) || a.index - b.index)[0]
-    ?.candidate.profileId;
+function mostRoom(weighed: readonly Weighed[]): { pick?: Weighed; byOrder: boolean } {
+  const [pick, next] = weighed.toSorted((a, b) => byRoom(a, b) || a.index - b.index);
+  return { ...(pick ? { pick } : {}), byOrder: pick !== undefined && next !== undefined && byRoom(pick, next) === 0 };
 }
 
-function spread(candidates: readonly PlacementCandidate[], rules: Rules): Placement {
+function spread(
+  candidates: readonly PlacementCandidate[],
+  rules: Rules,
+  explain?: (why: PlacementWhy) => void,
+): Placement {
   const weighed = weigh(candidates);
   const open = weighed.filter((w) => !isPastStop(w, rules));
-  if (open.length > 0) {
-    const expiring = open.filter((w) => resetsSoon(w, rules));
-    return { profileId: mostRoom(expiring.length > 0 ? expiring : open), allPastStop: false };
-  }
-  return { profileId: mostRoom(weighed), allPastStop: weighed.length > 0 };
+  const expiring = open.filter((w) => resetsSoon(w, rules));
+  const pool = expiring.length > 0 ? expiring : open.length > 0 ? open : weighed;
+  const { pick, byOrder } = mostRoom(pool);
+  const allPastStop = open.length === 0 && weighed.length > 0;
+  explain?.({
+    reason: allPastStop ? "all-past-stop" : expiring.length > 0 ? "reset-soon" : byOrder ? "order" : "most-room",
+    considered: weighed.map((w) => ({
+      profileId: w.candidate.profileId,
+      score: score(w),
+      known: w.known,
+      pastStop: isPastStop(w, rules),
+      resetSoon: expiring.includes(w),
+      windows: w.windows,
+    })),
+  });
+  return { profileId: pick?.candidate.profileId, allPastStop };
 }
 
 export function placeAccount(params: PlaceAccountParams): Placement {
@@ -224,6 +292,17 @@ export function placeAccount(params: PlaceAccountParams): Placement {
   }
   if (strategy === "fill") {
     const open = candidates.find((c) => !isAtLimit(c));
+    params.explain?.({
+      reason: open ? "fill" : "all-past-stop",
+      considered: weigh(candidates).map((w) => ({
+        profileId: w.candidate.profileId,
+        score: score(w),
+        known: w.known,
+        pastStop: isAtLimit(w.candidate),
+        resetSoon: false,
+        windows: w.windows,
+      })),
+    });
     if (open) {
       return { profileId: open.profileId, allPastStop: false };
     }
@@ -237,10 +316,40 @@ export function placeAccount(params: PlaceAccountParams): Placement {
       (w) => w.candidate.profileId !== reserve.profileId && !isPastStop(w, rules),
     );
     if (othersOpen) {
-      return spread(others, rules);
+      return spread(others, rules, params.explain);
     }
   }
-  return spread(candidates, rules);
+  return spread(candidates, rules, params.explain);
+}
+
+function percent(value: number): string {
+  return `${Math.round(value * 10) / 10}%`;
+}
+
+/**
+ * The placement log's account fields: the reason, then every candidate as `<id>(score=…,<window>=<used>[@<reset>],…)`
+ * with `stale` for an assumed reading, `stop` past its stop and `soon` in the reset-soon group. Identifiers and figures
+ * only; window labels have their spaces replaced so the line stays one `key=value` list.
+ */
+export function formatPlacementWhy(why: PlacementWhy): string {
+  const accounts = why.considered.map((c) => {
+    const parts = [`score=${Math.round(c.score * 10) / 10}`];
+    for (const w of c.windows) {
+      const reset = typeof w.resetAt === "number" ? `@${new Date(w.resetAt).toISOString().slice(0, 16)}Z` : "";
+      parts.push(`${w.label.replace(/[\s,()=]+/g, "_")}=${percent(w.usedPercent)}${reset}`);
+    }
+    if (!c.known) {
+      parts.push("stale");
+    }
+    if (c.pastStop) {
+      parts.push("stop");
+    }
+    if (c.resetSoon) {
+      parts.push("soon");
+    }
+    return `${c.profileId}(${parts.join(",")})`;
+  });
+  return `reason=${why.reason} candidates=${accounts.join(";")}`;
 }
 
 /**
