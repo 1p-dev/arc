@@ -172,22 +172,46 @@ If Fold has never had a provider (it is waiting, and `./smoke-check.sh` says so)
 
 ### Changing the embedding provider
 
-Fold keeps the provider it first started with, and vectors from different models don't mix, so moving to another provider means rebuilding Fold's index. `./upgrade.sh` refuses to do it. To switch by hand:
+> **Not yet run on a real install.** These steps follow Fold Community's code and will be checked on a test machine.
 
-> **Before you start:** this removes Fold's index (`fold-data` and `qdrant-data`). Fold builds it again from your workspaces, and memory search returns little until that has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)).
+Fold keeps the provider it first started with, and vectors from different models don't mix, so `./upgrade.sh` refuses to switch. Switching by hand rebuilds only the vectors (`qdrant-data`) from the summaries Fold already holds: embedding calls only, no calls to your language model. **Never remove `fold-data`:** it holds Fold's project registrations, which Arc points at, memories with no file behind them, and the summaries.
+
+Memory search returns nothing for a project until its rebuild has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)). Run these from your install folder, one block at a time:
 
 ```bash
 cd ~/arc
+
+# 1. Remove Fold's current embedding provider (Fold's token stays inside the container).
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+for id in $(curl -s -H "Authorization: Bearer $tok" http://127.0.0.1:3030/providers/embedding | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
+  curl -s -o /dev/null -w "removed provider $id: HTTP %{http_code}\n" -X DELETE -H "Authorization: Bearer $tok" "http://127.0.0.1:3030/providers/embedding/$id"
+done'
+
+# 2. Stop Fold and qdrant, and remove the vectors only (never arc_fold-data).
 docker compose stop fold qdrant
-docker compose rm -f fold qdrant
-docker volume rm arc_fold-data arc_qdrant-data
-# In .env: set the new provider's variable (GOOGLE_API_KEY, OPENROUTER_API_KEY
-# or OLLAMA_URL) and empty the other two.
-docker compose up -d
-./smoke-check.sh
+docker compose rm -f qdrant
+docker volume rm arc_qdrant-data
 ```
 
-If you set `COMPOSE_PROJECT_NAME` in `.env`, use that name instead of `arc` in the volume names.
+3. In `.env`, set the new provider's variable (`GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL`) and empty the other two.
+
+```bash
+# 4. Start again: Fold takes the new provider from .env.
+docker compose up -d
+./smoke-check.sh
+
+# 5. Rebuild each project's vectors from its stored summaries.
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+off=0
+while ids="$(curl -s -H "Authorization: Bearer $tok" "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ]; do
+  for id in $ids; do
+    curl -s -o /dev/null -w "rebuilding project $id: HTTP %{http_code}\n" -X POST -H "Authorization: Bearer $tok" "http://127.0.0.1:3030/projects/$id/heal"
+  done
+  off=$((off + 100))
+done'
+```
+
+If you set `COMPOSE_PROJECT_NAME` in `.env`, use that name instead of `arc` in `arc_qdrant-data`.
 
 ### Fold's token
 
@@ -334,8 +358,8 @@ All persistent data lives in Docker named volumes declared in `deploy/docker-com
 | `player-one-state` | `gateway:/data/state`, `search-indexer:/data/state:ro` | Live `1p.json` config, SQLite databases (`1p.db`, `sessions.db`, `vault.db`, `jobs/orchestration.db`, `usage.db`, `journal.db`), service credentials, cron state, and persistent tool installs under `/data/state/tools`. | **No** — holds all instance state, chats, and encrypted secrets. |
 | `player-one-tools` | `gateway:/data/tools` | Legacy tools mount preserved for older layouts. | Yes, if empty. |
 | `search-indexer-data` | `search-indexer:/data` | `search-indexer.db` SQLite FTS5 index. | **Yes** — rebuilt automatically from `player-one-home` and `player-one-state` on next start. |
-| `fold-data` | `fold:/data` | `fold.db` memory-search index metadata. | **Yes** — re-indexed from workspaces (requires re-embedding). |
-| `qdrant-data` | `qdrant:/qdrant/storage` | Qdrant vector collections. | **Yes** — rebuilt alongside `fold-data`. |
+| `fold-data` | `fold:/data` | `fold.db`: Fold's project registrations (Arc points at them), memories with no file behind them, summaries, users and tokens. | **No** — Arc's links to Fold and memories with no file would be lost. |
+| `qdrant-data` | `qdrant:/qdrant/storage` | Qdrant vector collections. | **Yes**, then rebuild the vectors (step 5 of [Changing the embedding provider](#changing-the-embedding-provider)). |
 | `fold-secret` | `gateway:/run/fold-secret`, `fold:/run/fold-secret:ro` | Fold's admin token when `.env` has no `FOLD_TOKEN`. | **Yes**, with the stack stopped — the gateway makes a new token on its next start. |
 
 Note that `vault-keys/keyring.json` lives on `player-one-home` while `vault.db` lives on `player-one-state`, so backing up `player-one-state` alone never exposes both the encrypted database and its wrapping key in one archive. Keep backups of both volumes when you want a restorable full-instance snapshot, and store the keyring backup securely.
