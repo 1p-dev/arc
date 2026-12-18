@@ -4,6 +4,7 @@ import {
   DEFAULT_PLACEMENT_PROFILE,
   formatPlacementWhy,
   isPastStopPoint,
+  PLACEMENT_LOG_CANDIDATES,
   placeAccount,
   type PlacementCandidate,
   type PlacementWhy,
@@ -614,7 +615,7 @@ describe("why the placer chose, for the placement log", () => {
     expect(explained({ strategy: "fill", candidates: [candidate("a:x")] }).reason).toBe("fill");
   });
 
-  it("writes every candidate's score, windows with their resets, and flags on one key=value line", () => {
+  it("writes the candidates by score, with windows, resets and flags, on one key=value line", () => {
     const why = explained({
       strategy: "spread",
       now: NOW,
@@ -639,10 +640,135 @@ describe("why the placer chose, for the placement log", () => {
     });
     expect(formatPlacementWhy(why)).toBe(
       "reason=most-room candidates=" +
-        "anthropic:via:cliproxy:a4(score=98,5h=5%,Week=93%@2026-12-21T07:00Z);" +
         "anthropic:via:cliproxy:a5(score=30,5h=30%,Week=2%);" +
+        "anthropic:via:cliproxy:a4(score=98,5h=5%,Week=93%@2026-12-21T07:00Z);" +
         "x:stale(score=100,5h=100%,Week=0%,stale,stop);" +
         "x:group(score=100,Claude_and_GPT_models_pro_=100%,stop)",
     );
+  });
+});
+
+// Review of the scarcer-window change: every rule that read the primary window alone, or a window by its position,
+// had to follow the score.
+describe("unread accounts, later windows and the log, under the scarcer-window score", () => {
+  const NOW = Date.UTC(2026, 11, 18, 11, 13, 0);
+  const HOUR = 60 * 60 * 1000;
+  const MAX20 = { weight: 1, windows: ["5h", "Week"] } as const;
+  const PRO75 = { weight: 0.05, stopNewAt: 75, windows: ["5h", "Week"] } as const;
+  function read(fiveHour: number, week: number, weekResetsIn = 100 * HOUR): UsageWindow[] {
+    return [
+      { label: "5h", usedPercent: fiveHour, resetAt: NOW + 2 * HOUR, accountWide: true },
+      { label: "Week", usedPercent: week, resetAt: NOW + weekResetsIn, accountWide: true },
+    ];
+  }
+  function why(params: Parameters<typeof placeAccount>[0]): { placed?: string; why: PlacementWhy } {
+    let told: PlacementWhy | undefined;
+    const placed = placeAccount({ ...params, explain: (next) => (told = next) }).profileId;
+    if (!told) {
+      throw new Error("not explained");
+    }
+    return { ...(placed ? { placed } : {}), why: told };
+  }
+
+  it("takes an unread Max as full as the fullest fresh week, so it never looks emptiest beside accounts near their wall", () => {
+    const candidates = [
+      candidate("a:d1", { profile: MAX20, windows: read(20, 93) }),
+      candidate("a:d4", { profile: MAX20, windows: read(20, 82) }),
+      candidate("a:unread", { profile: MAX20, windows: undefined }),
+    ];
+    expect(placeAccount({ strategy: "spread", candidates, now: NOW }).profileId).toBe("a:d4");
+  });
+
+  it("keeps an unread Pro out beside a fresh Max with an empty 5-hour window and 90% of its week used", () => {
+    const candidates = [
+      candidate("a:max", { profile: MAX20, windows: read(0, 90) }),
+      candidate("a:pro", { profile: PRO75, windows: undefined }),
+    ];
+    expect(placeAccount({ strategy: "spread", candidates, now: NOW }).profileId).toBe("a:max");
+  });
+
+  it("puts an unread account past the stop when every fresh one is past it on its week alone", () => {
+    const candidates = [
+      candidate("a:x", { profile: MAX20, windows: read(5, 98) }),
+      candidate("a:y", { profile: MAX20, windows: read(5, 99) }),
+      candidate("a:unread", { profile: MAX20, windows: undefined }),
+    ];
+    expect(placeAccount({ strategy: "spread", candidates, now: NOW })).toEqual({
+      profileId: "a:x",
+      allPastStop: true,
+    });
+  });
+
+  it("lets an account read with its week alone jump ahead on its reset, matched by the window's label", () => {
+    const weekOnly = candidate("a:week-only", {
+      profile: MAX20,
+      windows: [{ label: "Week", usedPercent: 70, resetAt: NOW + 3 * HOUR, accountWide: true }],
+    });
+    const roomy = candidate("a:roomy", { profile: MAX20, windows: read(10, 30) });
+    const told = why({ strategy: "spread", candidates: [roomy, weekOnly], now: NOW });
+    expect(told).toMatchObject({ placed: "a:week-only", why: { reason: "reset-soon" } });
+  });
+
+  it("never takes a 5-hour window as a later one when a provider names no windows (multi-group meters)", () => {
+    const groups = candidate("x:groups", {
+      profile: DEFAULT_PLACEMENT_PROFILE,
+      windows: [
+        { label: "Gemini Models · Week", usedPercent: 60, resetAt: NOW + 90 * HOUR },
+        { label: "Gemini Models · 5h", usedPercent: 40, resetAt: NOW + HOUR },
+        { label: "Claude and GPT models · 5h", usedPercent: 30, resetAt: NOW + HOUR },
+      ],
+    });
+    const roomy = candidate("x:roomy", { profile: DEFAULT_PLACEMENT_PROFILE, windows: windows(20) });
+    const told = why({ strategy: "spread", candidates: [roomy, groups], now: NOW });
+    expect(told).toMatchObject({ placed: "x:roomy", why: { reason: "most-room" } });
+  });
+
+  it("counts recent placements against reset-soon room, so a burst in the meter's lag does not pile onto one account", () => {
+    // 20% left, 5 h out: 10% expected. One unseen placement (5%) leaves 15% > 10%; two leave 10%, nothing to spare.
+    const soon = (recentPlacements: number) =>
+      candidate("a:soon", { profile: MAX20, windows: read(10, 80, 5 * HOUR), recentPlacements });
+    const roomy = candidate("a:roomy", { profile: MAX20, windows: read(10, 30) });
+    expect(placeAccount({ strategy: "spread", candidates: [roomy, soon(1)], now: NOW }).profileId).toBe("a:soon");
+    expect(placeAccount({ strategy: "spread", candidates: [roomy, soon(2)], now: NOW }).profileId).toBe("a:roomy");
+  });
+
+  it("writes no reset for a reset time that is not a finite date, and never throws", () => {
+    for (const resetAt of [Number.NaN, Number.POSITIVE_INFINITY, 9e15]) {
+      const odd = candidate("a:odd", {
+        profile: MAX20,
+        windows: [
+          { label: "5h", usedPercent: 10, resetAt, accountWide: true },
+          { label: "Week", usedPercent: 20, resetAt, accountWide: true },
+        ],
+      });
+      const told = why({ strategy: "spread", candidates: [odd], now: NOW });
+      expect(told.placed).toBe("a:odd");
+      expect(formatPlacementWhy(told.why)).toBe("reason=most-room candidates=a:odd(score=20,5h=10%,Week=20%)");
+    }
+  });
+
+  it("keeps the placement when explaining it fails", () => {
+    const placement = placeAccount({
+      strategy: "spread",
+      candidates: [candidate("a:x", { windows: windows(10) })],
+      explain: () => {
+        throw new Error("log sink down");
+      },
+    });
+    expect(placement).toEqual({ profileId: "a:x", allPastStop: false });
+  });
+
+  it("caps the logged candidates at the lowest scores, always keeps the chosen one, and counts the rest", () => {
+    const many = Array.from({ length: 8 }, (_, i) =>
+      candidate(`a:${i}`, { profile: MAX20, windows: read(10, 10 + i * 5) }),
+    );
+    // The fullest account is the one about to reset with room to spare: chosen, though it scores worst.
+    const chosen = candidate("a:soon", { profile: MAX20, windows: read(10, 80, 3 * HOUR) });
+    const told = why({ strategy: "spread", candidates: [...many, chosen], now: NOW });
+    expect(told.placed).toBe("a:soon");
+    const line = formatPlacementWhy(told.why);
+    expect(line.match(/a:[0-9a-z]+\(/g)).toEqual(["a:0(", "a:1(", "a:2(", "a:3(", "a:4(", "a:soon("]);
+    expect(line.endsWith(" more=3")).toBe(true);
+    expect(PLACEMENT_LOG_CANDIDATES).toBe(6);
   });
 });

@@ -59,6 +59,18 @@ const defaultPlacer: HarnessPlacer = (params) =>
 
 let placer: HarnessPlacer = defaultPlacer;
 
+/** The log fields for a placement's reason; empty when there is none or it cannot be written. Never throws. */
+function explained(why: PlacementWhy | undefined): string {
+  if (!why) {
+    return "";
+  }
+  try {
+    return ` ${formatPlacementWhy(why)}`;
+  } catch {
+    return " reason=unlogged";
+  }
+}
+
 /** The placer the pool asks, for a test; undefined puts part 4's back. */
 export function setHarnessPlacerForTests(next: HarnessPlacer | undefined): void {
   placer = next ?? defaultPlacer;
@@ -79,9 +91,9 @@ export function placeHarnessAccount(params: HarnessPlacement): string | undefine
       },
     });
     if (placed && params.listed.includes(placed)) {
-      // The reason and every candidate's readings as weighed, so a placement can be explained from the log alone.
+      // The reason and the candidates' readings as weighed, so a placement can be explained from the log alone.
       log.info(
-        `evt=harness-pool-placed session=${params.sessionKey} provider=${params.provider} profile=${placed}${why ? ` ${formatPlacementWhy(why)}` : ""}`,
+        `evt=harness-pool-placed session=${params.sessionKey} provider=${params.provider} profile=${placed}${explained(why)}`,
       );
       return placed;
     }
