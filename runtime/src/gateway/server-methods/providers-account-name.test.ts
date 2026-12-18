@@ -74,4 +74,50 @@ describe("providers.setAccountName", () => {
     expect(missing.ok).toBe(false);
     expect(missing.error?.message).toMatch(/unknown provider account/);
   });
+
+  it("renames and clears machine sign-in credentials (default home and named home) while keeping metadata", async () => {
+    store.profiles["google-antigravity:node-pc"] = {
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId: "node-pc",
+      email: "sam@example.com",
+      status: "signed-in",
+      statusAt: 100,
+      metadata: { plan: "Google AI Ultra", computerName: "work-linux" },
+    };
+    store.profiles["google-antigravity:node-pc~agy-d2"] = {
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId: "node-pc",
+      home: "agy-d2",
+      email: "alex@example.com",
+      status: "signed-in",
+      statusAt: 100,
+      metadata: { plan: "Google AI Ultra", computerName: "work-linux" },
+    };
+
+    const renamedDefault = await invoke({ profileId: "google-antigravity:node-pc", name: "  Antigravity d1  " });
+    expect(renamedDefault.ok).toBe(true);
+    expect(renamedDefault.payload).toMatchObject({ profileId: "google-antigravity:node-pc", name: "Antigravity d1" });
+    expect(store.profiles["google-antigravity:node-pc"]?.metadata).toEqual({
+      plan: "Google AI Ultra",
+      computerName: "work-linux",
+      displayName: "Antigravity d1",
+    });
+
+    const renamedHome = await invoke({ profileId: "google-antigravity:node-pc~agy-d2", name: "Antigravity d2" });
+    expect(renamedHome.ok).toBe(true);
+    expect(store.profiles["google-antigravity:node-pc~agy-d2"]?.metadata).toEqual({
+      plan: "Google AI Ultra",
+      computerName: "work-linux",
+      displayName: "Antigravity d2",
+    });
+
+    const cleared = await invoke({ profileId: "google-antigravity:node-pc~agy-d2", name: null });
+    expect(cleared.ok).toBe(true);
+    expect(store.profiles["google-antigravity:node-pc~agy-d2"]?.metadata).toEqual({
+      plan: "Google AI Ultra",
+      computerName: "work-linux",
+    });
+  });
 });
