@@ -127,6 +127,66 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
     expect(listAccountPools().length).toBe(countBefore);
   });
 
+  it("keeps a set quota hold and default machine when it migrates a record, to Default or to a named pool", () => {
+    writeHarnessPoolRecord("claude", { accounts: [], quotaHoldPercent: 0, defaultMachineId: "node-pc" });
+    expect(resolveHarnessBoundPool({ harness: "claude", store }).migrated).toBe(true);
+    expect(readHarnessPoolRecord("claude")).toMatchObject({
+      poolId: "default",
+      quotaHoldPercent: 0,
+      defaultMachineId: "node-pc",
+    });
+
+    writeHarnessPoolRecord("codex", { accounts: [], out: ["anthropic:sub-1"], quotaHoldPercent: 7 });
+    expect(resolveHarnessBoundPool({ harness: "codex", store }).migrated).toBe(true);
+    expect(readHarnessPoolRecord("codex")?.quotaHoldPercent).toBe(7);
+  });
+
+  it("never copies another pool's sign-in into the pool a migration makes, nor calls a clean list customized (D-1214)", () => {
+    const signIn = (access: string) => ({
+      type: "oauth" as const,
+      provider: "anthropic",
+      access,
+      refresh: "r",
+      expires: Date.now() + 3_600_000,
+    });
+    const shared: AuthProfileStore = {
+      version: 1,
+      profiles: { "anthropic:sub-1": signIn("a1"), "anthropic:g1": signIn("g1") },
+    };
+    const family = { familyHarnessesOf: (p: string) => (p === "anthropic" ? ["claude"] : []) };
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:sub-1"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    });
+
+    // A clean list (1p's sign-in alone) stays on Default: G1's sign-in would have joined it, and no longer does.
+    writeHarnessPoolRecord("claude", { accounts: [{ profileId: "anthropic:sub-1" }] });
+    expect(resolveHarnessBoundPool({ harness: "claude", store: shared }, family).poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+
+    // A customized list that stored G1's sign-in: the pool it becomes holds only this side's accounts.
+    writeHarnessPoolRecord("codex", {
+      accounts: [{ profileId: "anthropic:g1" }, { profileId: "anthropic:sub-1" }],
+      out: ["anthropic:gone"],
+    });
+    const migrated = resolveHarnessBoundPool(
+      { harness: "codex", store: shared },
+      { familyHarnessesOf: (p) => (p === "anthropic" ? ["codex"] : []) },
+    );
+    expect(migrated.migrated).toBe(true);
+    expect(migrated.pool.accountOrder).toEqual(["anthropic:sub-1"]);
+    expect(readAccountPool(migrated.poolId)?.accountOrder).toEqual(["anthropic:sub-1"]);
+  });
+
   it("persists poolId, routingProfile, and Mode 2 defaultMachineId via writeHarnessBinding", () => {
     writeHarnessBinding("codex", { poolId: "default", routingProfile: "codex-fast" });
     expect(readHarnessPoolRecord("codex")).toMatchObject({

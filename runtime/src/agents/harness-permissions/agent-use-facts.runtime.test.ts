@@ -11,6 +11,7 @@ const world = vi.hoisted(() => ({
   storeFails: false,
   list: [] as Array<{ profileId: string; needsOk?: true }>,
   hook: undefined as undefined | Record<string, unknown>,
+  asked: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("../agent-harness/store.js", () => ({ getAgentHarness: () => world.row }));
@@ -32,7 +33,12 @@ vi.mock("../../machines/store.js", () => ({
     name === "Studio" ? { name: "Studio", kind: "sidekick", nodeId: "node-1" } : undefined,
 }));
 vi.mock("../../config/config.js", () => ({ loadConfig: () => ({}) }));
-vi.mock("../../gateway/harness-pool/list-store.js", () => ({ readHarnessPoolList: () => world.list }));
+vi.mock("../../gateway/harness-pool/list-store.js", () => ({
+  readHarnessPoolList: (params: Record<string, unknown>) => {
+    world.asked.push(params);
+    return world.list;
+  },
+}));
 
 const { readHarnessAgentUseFacts } = await import("./agent-use-facts.runtime.js");
 
@@ -56,6 +62,7 @@ describe("readHarnessAgentUseFacts", () => {
     world.list = [];
     world.hook = HOOK;
     world.storeFails = false;
+    world.asked = [];
   });
 
   it("reads a harness agent's own account it cannot read as off: no pool stands behind it", async () => {
@@ -120,6 +127,9 @@ describe("readHarnessAgentUseFacts", () => {
     });
     world.list = [{ profileId: "kimi:plan" }, { profileId: "kimi:key" }];
     expect(await readHarnessAgentUseFacts("coder")).toMatchObject({ kind: "pooled", anyAllowed: true });
+    // Read across every pool: a session's pool may be its project's, and the pool checks the switch there too.
+    expect(world.asked.every((params) => params.anyPool === true)).toBe(true);
+    expect(world.asked.length).toBeGreaterThan(0);
   });
 
   it("is untouched for a pooled harness with nothing in its list", async () => {

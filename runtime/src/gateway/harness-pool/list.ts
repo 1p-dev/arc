@@ -6,7 +6,8 @@
  *
  * - THE FAMILY'S PLAN ACCOUNTS JOIN BY THEMSELVES: an account that cannot bill, of a provider whose plugin names the
  *   harness as its own family's (`familyHarnesses`: Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's), a
- *   later sign-in too, until someone takes it out (`out`).
+ *   later sign-in too, until someone takes it out (`out`). Never one that belongs to another Account Pool, and through
+ *   it to another project (`other-pools.ts`, D-1214).
  * - NOTHING ELSE IS IN IT UNTIL SOMEONE ADDS IT: a key that bills, or another family's account. One that can bill is in
  *   it with the operator's yes, kept beside it (`yes`: when, from where, how it billed then). One that can bill with no
  *   yes that still holds (a plan account whose id came to hold a key, or one that bills another way now) is listed as
@@ -15,7 +16,8 @@
  *   cooling account is tried last until it is back (the walk's own sorting, `agents/auth-profiles/order.ts`).
  *
  * Kept as one routing setting per harness (`list-store.ts`). A harness with no list stored has its defaults; an edit
- * stores the whole list as it then reads (`edits.ts`), so the order the operator set is the order kept.
+ * stores the list's own entries as they then read (`edits.ts`), so the order the operator set is the order kept, and
+ * an account that joined by itself is never stored by an edit that did not add it.
  */
 
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
@@ -80,6 +82,8 @@ export type HarnessListedAccount = {
   canBill: boolean;
   /** A plan account of the harness's own family: in the list by itself until someone takes it out. */
   family: boolean;
+  /** In the list by itself now and not stored in it: an edit keeps it out of what it stores. */
+  joined?: true;
   /** The operator's yes, kept with an account that can bill. */
   yes?: HarnessPoolYes;
   /** It can bill and no yes holds for how it bills now, or for the credential it holds now: listed, and never used until the operator says yes. */
@@ -177,8 +181,10 @@ export function harnessPoolList(params: {
   store: AuthProfileStore;
   cfg?: PlayerOneConfig;
   familyHarnessesOf: HarnessFamilyReader;
+  /** An account that belongs to another pool (`other-pools.ts`) never joins by itself; absent, any may. */
+  belongsElsewhere?: (profileId: string) => boolean;
 }): HarnessListedAccount[] {
-  const { harness, record, store, cfg } = params;
+  const { harness, record, store, cfg, belongsElsewhere } = params;
   const machineOnly = harnessOnMachineSignIn(harness);
   const exists = (profileId: string): boolean =>
     Object.hasOwn(store.profiles, profileId) &&
@@ -222,9 +228,10 @@ export function harnessPoolList(params: {
   const joining = providers
     .filter((provider) => providerInFamily(provider))
     .flatMap((provider) => accountOrder(store, cfg, provider))
-    .filter((id) => !listed.has(id) && !out.has(id) && exists(id))
+    .filter((id) => !listed.has(id) && !out.has(id) && exists(id) && !belongsElsewhere?.(id))
     .map((id) => describe(id))
-    .filter((account) => account.family);
+    .filter((account) => account.family)
+    .map((account) => ({ ...account, joined: true as const }));
   const firstBilling = stored.findIndex((account) => account.canBill);
   const at = firstBilling < 0 ? stored.length : firstBilling;
   return [...stored.slice(0, at), ...joining, ...stored.slice(at)];
@@ -245,9 +252,14 @@ export function usableListedAccounts(
     .map((account) => account.profileId);
 }
 
-/** The list as an edit stores it: every account it holds now, in order, each with its yes. */
+/**
+ * The list as an edit stores it: every account stored in it now, in order, each with its yes. One that joined by itself
+ * stays out, so it is never fixed in the list: it leaves again by itself when it no longer may join (another pool's).
+ */
 export function storedEntries(list: readonly HarnessListedAccount[]): HarnessPoolEntry[] {
-  return list.map((account) =>
-    account.yes ? { profileId: account.profileId, yes: account.yes } : { profileId: account.profileId },
-  );
+  return list
+    .filter((account) => !account.joined)
+    .map((account) =>
+      account.yes ? { profileId: account.profileId, yes: account.yes } : { profileId: account.profileId },
+    );
 }

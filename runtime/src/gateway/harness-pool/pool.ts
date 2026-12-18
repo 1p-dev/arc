@@ -35,12 +35,7 @@ import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusa
 import { agentsMayUseAccount } from "../../agents/auth-profiles/agent-use.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
-import {
-  DEFAULT_ACCOUNT_POOL_ID,
-  UNREADABLE_ACCOUNT_POOL_ID,
-  isPoolListFenced,
-  readAccountPool,
-} from "../../agents/routing/pools-store.js";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -62,6 +57,7 @@ import { unheldKeyTurnContext } from "./key-turn-context.js";
 import { readHarnessOnLimit } from "./limit-option.js";
 import { readHarnessPoolList } from "./list-store.js";
 import { usableListedAccounts } from "./list.js";
+import { legacyListOnDefaultSide } from "./other-pools.js";
 import { placeHarnessAccount } from "./place.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
@@ -599,22 +595,8 @@ function readHarnessListedAndPool(params: {
       ...(cfg ? { cfg } : {}),
       record: effective.record ?? null,
     });
-    const storedIds = new Set((effective.record?.accounts ?? []).map((entry) => entry.profileId));
-    const defaultPoolMembers = (() => {
-      if (!isPoolListFenced(undefined)) {
-        return undefined;
-      }
-      try {
-        return new Set(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder ?? []);
-      } catch {
-        return new Set<string>();
-      }
-    })();
-    const boundedLegacy = defaultPoolMembers
-      ? legacyAccounts.filter(
-          (account) => storedIds.has(account.profileId) || defaultPoolMembers.has(account.profileId),
-        )
-      : legacyAccounts;
+    // With no pool bound, the walk serves Default's side only (D-1214): never another pool's stored entry.
+    const boundedLegacy = legacyListOnDefaultSide(legacyAccounts, effective.record);
     const listed = usableListedAccounts(boundedLegacy, provider, store).filter(
       (profileId) =>
         !accountUseRefusal(store, profileId) &&
