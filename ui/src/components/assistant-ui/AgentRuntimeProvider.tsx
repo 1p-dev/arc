@@ -117,6 +117,27 @@ const identityConvertMessage = (msg: ThreadMessageLike): ThreadMessageLike => ms
  *  scope avoids unnecessary store re-inits. */
 const RUNTIME_ADAPTERS = { attachments: attachmentAdapter };
 
+/**
+ * Run `work` in a task of its own, after the one in which assistant-ui hands a send to React.
+ *
+ * A send empties the composer at once, and assistant-ui publishes the empty composer and the new message together,
+ * in one task it posts on a MessageChannel. A re-render of the page inside the keydown task reads the composer
+ * already empty and commits it alone, a task before the message, so the browser paints a frame with the message
+ * nowhere. Posted messages run in the order they were posted, so work posted from the send runs after that flush.
+ */
+function afterSendFlush(work: () => void): void {
+  if (typeof MessageChannel === "undefined") {
+    setTimeout(work, 0);
+    return;
+  }
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => {
+    channel.port1.close();
+    work();
+  };
+  channel.port2.postMessage(null);
+}
+
 // ---------------------------------------------------------------------------
 // Message window context -- allows Thread to trigger "load older messages"
 // (its size and slicing live in @/lib/message-window)
@@ -1462,12 +1483,16 @@ function ChatSessionRuntime({
       // and URL update via onChatStarted)
       if (!chatActiveFiredRef.current) {
         chatActiveFiredRef.current = true;
-        setChatActive(true);
-        onChatStartedRef.current?.(effectiveKey);
-        // Operator actually started a chat with this agent -> record usage
-        // (ranks the selector / agents page / quick-switch row). Fires once
-        // per chat thanks to the chatActiveFiredRef guard.
-        recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
+        // These three re-render the page, so they wait until the composer's
+        // clear and the message have committed together (see afterSendFlush).
+        afterSendFlush(() => {
+          setChatActive(true);
+          onChatStartedRef.current?.(effectiveKey);
+          // Operator actually started a chat with this agent -> record usage
+          // (ranks the selector / agents page / quick-switch row). Fires once
+          // per chat thanks to the chatActiveFiredRef guard.
+          recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
+        });
         stampNewChatProject();
         // Brand-new chat (no explicit sessionKey): drain the picker's deferred
         // overrides into this first turn. After this the picker switches to
