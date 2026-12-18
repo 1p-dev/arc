@@ -14,12 +14,16 @@ const mocks = vi.hoisted(() => ({
   getJob: vi.fn(async () => null as unknown),
   play: vi.fn(async (_tone?: string) => undefined),
   messages: [] as Array<Record<string, unknown>>,
+  catalogue: new Map<string, Record<string, unknown>>(),
 }));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({
     id: "gateway",
-    request: vi.fn(async () => ({ ok: true })),
+    status: "connected",
+    request: vi.fn(async (method: string, params?: { sessionKey?: string }) =>
+      method === "session_index.get" ? { ok: true, payload: { session: mocks.catalogue.get(params?.sessionKey ?? "") ?? null } } : { ok: true },
+    ),
     on: (event: string, handler: (payload: unknown) => void) => {
       let set = mocks.listeners.get(event);
       if (!set) {
@@ -137,6 +141,7 @@ beforeEach(() => {
   mocks.getJob.mockReset().mockResolvedValue(null);
   mocks.play.mockClear();
   mocks.messages = [];
+  mocks.catalogue.clear();
 });
 
 describe("Routed reply alerts (N-10)", () => {
@@ -167,6 +172,23 @@ describe("Routed reply alerts (N-10)", () => {
     expect(panelOpen()).toBe(false);
     openPanel();
     expect(row("reply:agent:ready:webchat:6f0c2d5e")).toBeNull();
+  });
+
+  it("names its chat and shows the reply's first line, from the chat's catalogue row", async () => {
+    mocks.catalogue.set(reply.chatId, {
+      sessionKey: reply.chatId,
+      title: "ARC Local",
+      pinLabel: null,
+      lastText: "That's open now: a new planning session on Fable 5.2, [Courier standing planning](/chat/x)\n\nMore below.",
+    });
+    renderInboxApp();
+    act(() => emitWebAlert(reply));
+    openPanel();
+
+    const listed = await within(section("Updates")).findByText("Ready replied in ARC Local");
+    const replyRow = listed.closest("[data-inbox-row]") as HTMLElement;
+    expect(within(replyRow).getByText("That's open now: a new planning session on Fable 5.2, Courier standing planning")).toBeInTheDocument();
+    expect(within(replyRow).queryByText(/More below/)).toBeNull();
   });
 
   it("keeps one row per chat, the newest", () => {
