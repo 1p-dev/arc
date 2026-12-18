@@ -526,12 +526,6 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     : turnOrigin.messageOrigin && !input.messageOrigin
       ? { ...minted, messageOrigin: turnOrigin.messageOrigin }
       : minted;
-  // What shaped this turn's request, for a run that only compacts to repeat
-  // (run/session-last-turn.ts).
-  recordSessionLastTurn(params);
-  // And on its row, before the run, so a system entry after a restart continues this turn and not the one before it
-  // (run/session-last-turn-store.ts, `persistSessionTurnStart`).
-  await persistSessionTurnStart(params);
   // A turn queued cancels the session's idle check; its end arms it again
   // from the row (agents/compaction-idle-turns.ts).
   noteIdleTurnQueued(params);
@@ -582,10 +576,20 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
   let releaseTurnOrigin: (() => void) | undefined;
   let releaseInboundReadGrant: (() => void) | undefined;
-  // Hold the run's turn origin under the session lane so a queued turn
-  // cannot overwrite `latestRunOfSession` while an active turn is running.
+  // Under the session lane, never before it: a run becomes its session's latest turn only once it holds the lane.
+  // A run still waiting behind the running turn must not replace that turn's record, or what continues the running
+  // turn (a lock grant, a runtime notice, a restart's resume) is judged by the waiting run's origin: an outside turn
+  // would pass as inside when an inside message waits behind it, and after a restart the row would name a turn the
+  // transcript never shows, so the resume would read as outside. A queued run that never starts records nothing.
   const enqueueSessionWithTurnOrigin: typeof enqueueSession = (task, opts) =>
     enqueueSession(async () => {
+      // What shaped this turn's request, for a run that only compacts to repeat (run/session-last-turn.ts).
+      recordSessionLastTurn(params);
+      // And on its row, before the run, so a system entry after a restart continues this turn and not the one before
+      // it (run/session-last-turn-store.ts, `persistSessionTurnStart`).
+      await persistSessionTurnStart(params);
+      // And the turn origin its tools are judged by, so a queued turn cannot overwrite `latestRunOfSession` while an
+      // active turn is running.
       releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
         senderIsOwner: params.senderIsOwner === true,
       });
