@@ -767,6 +767,38 @@ function blankRange(text: string, units: string[], start: number, end: number, d
   }
 }
 
+/**
+ * The line with only its top-level quoted-delimiter here-document bodies
+ * (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) that feed no shell blanked, newlines kept.
+ * Such a body is literal bytes on a program's input: no expansion in it runs,
+ * so a name written in it (Python's `\S`, a `%S` format) is no assignment the
+ * shell makes. A builtin that could turn stdin into names (`read`, `mapfile`,
+ * `source`) already stops the line pinning names (`pinned-arguments.ts`).
+ * Unquoted bodies are kept: `${S:=-r}` in one assigns.
+ */
+export function blankQuotedHeredocBodies(command: string): string {
+  if (!command.includes("<<")) {
+    return command;
+  }
+  try {
+    const units = command.split("");
+    const pieces = lexPieces(command, 0, command.length);
+    for (const [index, piece] of pieces.entries()) {
+      if (pipedToShell(pieces, index) || pieceRunsShell(piece)) {
+        continue;
+      }
+      for (const heredoc of piece.heredocs) {
+        if (heredoc.quoted && heredoc.closed && !heredoc.unreadable) {
+          blankLiteralRange(units, heredoc.body[0], heredoc.body[1]);
+        }
+      }
+    }
+    return units.join("");
+  } catch {
+    return command;
+  }
+}
+
 /** The line with its data regions (quoted arguments and non-shell heredoc bodies) blanked to spaces, newlines kept. */
 export function blankShellData(command: string): string {
   try {

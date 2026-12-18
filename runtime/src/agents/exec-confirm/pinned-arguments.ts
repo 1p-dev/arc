@@ -5,6 +5,7 @@ import {
   segmentHasDynamicProgramWord,
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
+import { blankQuotedHeredocBodies } from "./data-regions.js";
 import { ATTACHED_REDIRECT, BARE_REDIRECT, COMPOUND_KEYWORDS, wordsWithoutRedirects } from "./program-places.js";
 import { lexShellWords, scanBalanced } from "./shell-lex.js";
 import { resolveShellWord } from "./shell-words.js";
@@ -213,8 +214,13 @@ function nameMentions(command: string, name: string): number[] {
   return [...command.matchAll(new RegExp(`(?<![\\w\${-])${name}(?!\\w)`, "gu"))].map((match) => match.index ?? -1);
 }
 
-function pinnedValue(command: string, rmStart: number, name: string): string | null {
-  const mentions = nameMentions(command, name);
+/**
+ * `mentionText` is `command` with its quoted here-document bodies blanked
+ * (`blankQuotedHeredocBodies`), same length: a name in such a body is data,
+ * not a mention. Everything else is read from `command` itself.
+ */
+function pinnedValue(command: string, mentionText: string, rmStart: number, name: string): string | null {
+  const mentions = nameMentions(mentionText, name);
   if (SHELL_SET_NAME.test(name) || mentions.length !== 1 || new RegExp(`\\$\\{${name}(?:\\[|:?=)`, "u").test(command)) {
     return null;
   }
@@ -237,14 +243,16 @@ function pinnedValue(command: string, rmStart: number, name: string): string | n
  * Whether a line can pin a name at all: it holds no `eval`, `source`, `.` or
  * `IFS`, and none of its simple commands could set a name unseen. `commands`
  * are the parsed segments, or the lexed simple commands of a line the parse
- * refused.
+ * refused. The text is read without its quoted here-document bodies, which are
+ * data (a sentence ending `printed).` in one is no `.` command).
  */
 export function linePinsNames(
   command: string,
   commands: readonly { argv: readonly string[]; programDynamic?: boolean }[],
 ): boolean {
   return (
-    !PINS_NOTHING_TEXT.test(command) && !commands.some((entry) => mayAssignUnseen(entry.argv, entry.programDynamic))
+    !PINS_NOTHING_TEXT.test(blankQuotedHeredocBodies(command)) &&
+    !commands.some((entry) => mayAssignUnseen(entry.argv, entry.programDynamic))
   );
 }
 
@@ -258,7 +266,11 @@ export function linePinsNames(
 export function plainDelete(command: string, rmStart: number, args: readonly string[], pins: boolean): boolean {
   const argv = ["rm"];
   let afterDoubleDash = false;
-  const variable = (name: string) => (pins && rmStart >= 0 ? pinnedValue(command, rmStart, name) : null);
+  let mentionText: string | undefined;
+  const variable = (name: string) =>
+    pins && rmStart >= 0
+      ? pinnedValue(command, (mentionText ??= blankQuotedHeredocBodies(command)), rmStart, name)
+      : null;
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index] ?? "";
     if (BARE_REDIRECT.test(word)) {
@@ -270,6 +282,11 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
     }
     if (CUT_IN_WORD.test(word.replace(/'[^']*'|"(?:[^"\\]|\\.)*"|\\./gsu, ""))) {
       return false;
+    }
+    // After a literal `--`, rm takes every word as an operand, whatever it
+    // expands to (`rm -r -- "$g"`, `rm -- $X`): none can add a flag.
+    if (afterDoubleDash) {
+      continue;
     }
     const resolved = resolveShellWord(word, { variable });
     if (resolved.kind === "literal") {

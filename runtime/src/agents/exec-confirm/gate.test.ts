@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { analyzeCompleteShellCommand } from "../../infra/exec-approvals-allowlist.js";
 import { runExecConfirmGate, type ExecConfirmGateOutcome } from "./gate.js";
 import { resolveHardStopAnchors } from "./hard-stops.js";
+import { buildConfirmRequiredResult } from "./result.js";
 import {
   clearConfirmTokensForTest,
   consumeConfirmToken,
@@ -285,5 +286,59 @@ describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
     expect((await gate("rm -rf ~/run-logs/hold-check.marker")).kind).toBe("required");
     expect((await gate("rm -fr ~/run-logs/hold-check.marker")).kind).toBe("required");
     expect((await gate("rm -r -f ~/run-logs/hold-check.marker")).kind).toBe("required");
+  });
+
+  it("lists the target of Ops' here-document line, held only by the operator's $HOME rule (mai, 2026-12-18)", async () => {
+    // Text in the quoted bodies (`\S*`, `%S`, a sentence ending `printed).`)
+    // made `S` unknown, so the reply listed no target at all.
+    const command = [
+      "set -u; S=$HOME/scratch; ",
+      "cat > $S/seen.py <<'EOF'",
+      "# Prints counts only (the log carries query text: never printed).",
+      "P = re.search(r'POST (/search\\?\\S*)', LINE).group(1)",
+      'print("start", time.strftime("%H:%M:%S"))',
+      "EOF",
+      "python3 -m py_compile $S/seen.py && echo ok; rm -f $S/__pycache__/seen.cpython-*.pyc 2>/dev/null; date",
+    ].join("\n");
+    const first = await gate(command);
+
+    expect(first.kind).toBe("required");
+    if (first.kind !== "required") {
+      return;
+    }
+    expect(first.payload.unresolved).toEqual([]);
+    expect(first.payload.targets).toEqual([
+      expect.objectContaining({
+        operand: "$S/__pycache__/seen.cpython-*.pyc",
+        path: path.join(root, "home", "scratch", "__pycache__", "seen.cpython-*.pyc"),
+        exists: false,
+      }),
+    ]);
+  });
+
+  it("says in its lead line why no target is listed, never an empty list alone", async () => {
+    const first = await gate('rm -rf "$1"');
+
+    expect(first.kind).toBe("required");
+    if (first.kind !== "required") {
+      return;
+    }
+    expect(first.payload.targets).toEqual([]);
+    const text = buildConfirmRequiredResult(first.payload).content[0];
+    expect(text).toMatchObject({ type: "text" });
+    const lead = text?.type === "text" ? (text.text.split("\n")[0] ?? "") : "";
+    expect(lead).toContain("No target is listed, because");
+    expect(lead).toContain(first.payload.unresolved[0]?.reason ?? "(none)");
+  });
+
+  it("names no reason in the lead line when targets are listed", async () => {
+    const first = await gate("rm -rf build");
+
+    expect(first.kind).toBe("required");
+    if (first.kind !== "required") {
+      return;
+    }
+    const text = buildConfirmRequiredResult(first.payload).content[0];
+    expect(text?.type === "text" ? text.text : "").not.toContain("No target is listed");
   });
 });

@@ -235,7 +235,6 @@ const MUST_FLAG = [
   'W=; rm -f "$W"*.md zz',
   'rm -f "$W"/cpa-src-*.go',
   "rm -f /tmp/.sk-*.md $X",
-  "rm -f -- $X",
   "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f /tmp/.sk-*.md",
   // Standing-decision and splitting/option traps stay held alongside safe non-flag operands (T-1202).
   "rm -f $VAR",
@@ -586,6 +585,94 @@ const DECIDED_TO_ASK = [
   "R=/srv/runners; f=$(mktemp); { echo 'runner=$1'; echo 'case \"$runner\" in'; sed -n 38,39p $R/run-on.sh; echo 'esac'; echo 'echo \"dry pick $runner: $cands\"'; } > $f; bash $f full; bash $f light; rm -f $f",
 ];
 
+/**
+ * mai, 2026-12-18: three of Ops' clean-up lines were answered with
+ * confirm-required and `targets: []` though none was a recursive forced delete.
+ * Their paths and hosts are made generic; the shapes are kept.
+ *
+ * 1. A copy, check and remove line whose only deletes are `rm -- <names>`, no
+ *    flag. The parse refused the line, and the loose scan read each `"$A/..."`
+ *    after the `--` as a possible `-rf`.
+ * 2. `rm -r -- "$g"` in code handed to ssh, no `-f`: the same `--` gap.
+ * 3. Here-documents written to files, then `rm -f $S/...pyc` with `S` set to a
+ *    literal path. The quoted bodies were read as if they were the shell's: a
+ *    Python `\S*` and a `%S` format counted as mentions of `S`, and a sentence
+ *    ending `printed).` as a `.` command, so `S` was not pinned.
+ *
+ * After a literal `--`, rm reads every word as an operand, so nothing there
+ * can make it recursive or forced; and a quoted here-document body fed to no
+ * shell is literal data. The same line with `S=$HOME/...` still asks, by the
+ * operator's 2026-10-30 decision (`rm -f "$HOME/x"` in DECIDED_TO_ASK).
+ */
+const OPS_COPY_CHECK_REMOVE = [
+  "set -eu",
+  'A="$HOME/scratch/cold-copy"; S=/srv/big/staging-zst',
+  "echo \"free before: $(df -BM --output=avail / | tail -n1 | tr -d ' ')\"",
+  "for f in index.db index.db-wal index.db-shm; do",
+  '  cp --no-clobber -- "$S/$f.zst" "$A/$f.zst"; chmod 600 "$A/$f.zst"',
+  "done",
+  "for f in index.db index.db-wal index.db-shm; do",
+  '  want=$(cat "$A/$f.zst.sha256"); got=$(sha256sum "$A/$f.zst" | cut -d\' \' -f1); [ "$want" = "$got" ] || { echo "MISMATCH $f"; exit 3; }',
+  '  zstd -t -q "$A/$f.zst" || { echo "ZSTD-FAILED $f"; exit 4; }',
+  "done",
+  'if command -v lsof >/dev/null; then n=$(lsof -- "$A"/index.db 2>/dev/null | wc -l); else n=0; fi',
+  '{ echo "compressed"; for f in index.db index.db-wal; do echo "$(cat "$A/$f.zst.sha256")  $f.zst"; done; } > "$A/MANIFEST-zst.txt"',
+  'echo "REMOVING:"; ls -l -- "$A/index.db" "$A/index.db-wal" | awk \'{print "  "$5, $9}\' | sed "s#$A/##"',
+  'rm -- "$A/index.db" "$A/index.db-wal" "$A/index.db-shm"',
+  'rm -- "$S"/*.zst "$S"/*.zst.sha256; rmdir -- "$S"',
+  'test ! -e "$S" && echo "staging gone"',
+].join("\n");
+
+const OPS_SSH_TEARDOWN =
+  'ssh -o BatchMode=yes build.example \'set -eu; g=/home/runner/gate-1; test "$(id -un)" = runner; test -d "$g" && test ! -L "$g"; find "$g" -mindepth 1 -maxdepth 1 -printf "%f\\n" | sort; test -z "$(find "$g" ! -user runner -print -quit)"; du -sh "$g"; rm -r -- "$g"; test ! -e "$g"; echo staging-removed\'';
+
+function opsHeredocLine(scratch: string): string {
+  return [
+    `set -u; S=${scratch}; `,
+    "cat > $S/swap.sh <<'EOF'",
+    "#!/usr/bin/env bash",
+    "# Prints counts only (the log carries query text: never printed).",
+    "ts(){ date +%T.%N | cut -c1-12; }",
+    'echo "[$(ts)] done"',
+    "EOF",
+    "cat > $S/seen.py <<'EOF'",
+    "import re, time",
+    "P = re.search(r'POST (/search\\?\\S*)', LINE).group(1)",
+    'print("start", time.strftime("%H:%M:%S"))',
+    "EOF",
+    "chmod 700 $S/swap.sh; chmod 600 $S/seen.py; bash -n $S/swap.sh && python3 -m py_compile $S/seen.py && echo syntax-ok; ls -l $S/*.sh; rm -f $S/__pycache__/seen.cpython-*.pyc 2>/dev/null; date",
+  ].join("\n");
+}
+
+const OPS_PLAIN_DELETES = [OPS_COPY_CHECK_REMOVE, OPS_SSH_TEARDOWN, opsHeredocLine("/srv/scratch")];
+
+/** What still asks beside those lines: a recursive and forced rm, an rm whose flags an expansion before `--` can give, and a name a here-document can still set. */
+const OPS_NEIGHBOURS_THAT_ASK = [
+  'rm -rf -- "$g"',
+  'rm -r -f -- "$g"',
+  'rm -fr -- "$g" zz',
+  'rm --recursive --force -- "$g"',
+  "ssh h 'rm -rf -- \"$g\"'",
+  "ssh h 'rm -r -f -- \"$g\"'",
+  'rm -r "$g"',
+  'rm -f "$g"',
+  'rm -f "$X" -- zz',
+  "rm $F -- zz",
+  'rm -r $F -- "$g"',
+  "D=$1; rm -f $D $X",
+  "rm -f $(echo --) $X",
+  // A here-document a builtin reads into names, or one a shell runs, keeps the name unpinned.
+  "S=/srv/x; read S <<'EOF'\n-r\nEOF\nrm -f $S zz",
+  "S=/srv/x; mapfile -t S <<'EOF'\n-r\nEOF\nrm -f $S zz",
+  "S=/srv/x; . /dev/stdin <<'EOF'\nS=-r\nEOF\nrm -f $S zz",
+  "S=/srv/x; source /dev/stdin <<'EOF'\nS=-r\nEOF\nrm -f $S zz",
+  "S=/srv/x; eval \"$(cat <<'EOF'\nS=-r\nEOF\n)\"; rm -f $S zz",
+  // A quoted body still counts where a shell runs it.
+  "S=/srv/x; cat <<'EOF' | bash\nS=-r\nEOF\nrm -f $S zz",
+  // The operator's decision stands for the same heredoc line with S from $HOME.
+  opsHeredocLine("$HOME/scratch"),
+];
+
 describe("a recursive forced delete, for the agent-confirm gate", () => {
   it("does not read the mai lookup as a delete, the loose scan included", () => {
     expect(looselyDeletesRecursively(WEB_LOOKUP)).toBe(false);
@@ -710,6 +797,34 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
 
   it.each(DATA_THAT_RUNS)("flags %j, where the text runs", (command) => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(OPS_PLAIN_DELETES)("does not flag Ops' plain delete %j (mai, 2026-12-18)", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each([
+    // Until 2026-12-18 these were in MUST_FLAG (#836); after a literal `--` no
+    // word is an option, so an expansion there can never add `-r` or `-f`.
+    "rm -f -- $X",
+    "rm -- $X",
+    'rm -r -- "$g"',
+    'rm -r -- "$g" -f',
+    "rm -f -- $X -r",
+    "D=--; rm -f $D $X",
+  ])("does not flag %j: after a literal `--` nothing is a flag", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
+  });
+
+  it.each(OPS_NEIGHBOURS_THAT_ASK)("still flags %j beside Ops' plain deletes", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it("keeps an unquoted here-document body counting as the shell's: `${S:=-r}` in it assigns", () => {
+    // Only the parsed reading: the refused (loose) reading misses this shape
+    // before and after the 2026-12-18 change alike.
+    expect(judged("S=; cat > /tmp/n.txt <<EOF\n${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
+    expect(judged("S=/srv/x; cat > /tmp/n.txt <<EOF\nS=-r ${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
   });
 
   it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
