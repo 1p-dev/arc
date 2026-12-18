@@ -102,6 +102,9 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
+# Ctrl-C or TERM ends the restore with 130, so on_exit sees a failure and says
+# what was left part way.
+trap 'exit 130' INT TERM
 
 # ============================================================================
 # HELPERS

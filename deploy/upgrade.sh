@@ -220,12 +220,18 @@ UPGRADE_DIR=""
 UPGRADE_CURRENT_VER=""
 UPGRADE_STACK_STOPPED=0
 UPGRADE_SIGNAL_PENDING=0
+UPGRADE_TARGET_VER=""
 on_upgrade_signal() {
   if [[ "$UPGRADE_PHASE" == "apply" ]]; then
     UPGRADE_SIGNAL_PENDING=1
     return 0
   fi
   trap - INT TERM
+  if [[ "$UPGRADE_PHASE" == "post-apply" ]]; then
+    # shellcheck disable=SC2059
+    printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$UPGRADE_TARGET_VER" >&2
+    exit 130
+  fi
   if (( UPGRADE_STACK_STOPPED == 1 )) && [[ -n "$UPGRADE_DIR" ]]; then
     (cd "$UPGRADE_DIR" && docker compose up -d >/dev/null 2>&1) || true
     # shellcheck disable=SC2059
@@ -1174,6 +1180,9 @@ with_commas() {
 FOLD_HEAL_CAP_BYTES=12288
 # The first Fold release whose heal caps each row (bump to its final version).
 FOLD_HEAL_CAP_SINCE="0.6.3-practice.5"
+# Where the fold container sees the workspaces; the estimate reads no file
+# outside it.
+FOLD_WORKSPACES_MOUNT="${ARC_FOLD_WORKSPACES_MOUNT:-/player-one/workspaces/}"
 
 # Rows from one page of GET /projects/:id/memories (one JSON body per line):
 # "C<TAB><file><TAB><line_start><TAB><line_end><TAB><summary bytes>" for a chunk
@@ -1211,11 +1220,17 @@ function num(o, k,   p) {
 # shellcheck disable=SC2016  # an awk program
 FOLD_AWK_SUM='
 BEGIN { FS = "\t" }
-function load(f,   l) {
+# The first file maps each row path to its resolved path (readlink -m).
+FNR == NR { real[$1] = $2; next }
+# Reads a file only when its resolved path is inside the workspaces mount, so
+# "..", an absolute file_path or an escaping symlink reads nothing (span 0).
+function load(f,   l, r) {
   for (k in pre) delete pre[k]
   nl = 0; pre[0] = 0; cur = f
-  while ((getline l < f) > 0) { nl++; pre[nl] = pre[nl - 1] + length(l) }
-  close(f)
+  r = real[f]
+  if (r == "" || index(r, prefix) != 1) return
+  while ((getline l < r) > 0) { nl++; pre[nl] = pre[nl - 1] + length(l) }
+  close(r)
 }
 function add(b) { if (cap > 0 && b > cap) b = cap; total += b }
 $1 == "ERR" { err = 1; next }
@@ -1223,29 +1238,56 @@ $1 == "N" { add($5 + 0); next }
 $1 == "C" {
   if ($2 != cur) load($2)
   s = $3 + 0; e = $4 + 0; span = 0
-  if (s >= 1 && e >= s && e <= nl) span = pre[e] - pre[s - 1] + (e - s)
+  if (e > nl) e = nl
+  if (s >= 1 && e >= s) span = pre[e] - pre[s - 1] + (e - s)
   add(span + $5)
 }
 END { if (err) exit 4; printf "%d\n", total }'
 # In the fold container: $1 rows program, $2 sum program, $3 cap (0 = none),
-# then project id and root path pairs. Only the total and progress lines leave.
+# $4 the workspaces mount, then project id and root path pairs. Only the total and progress lines leave.
 # shellcheck disable=SC2016  # expanded by the container's shell
-FOLD_SH_ESTIMATE='rows="$1"; sum="$2"; cap="$3"; shift 3; all=$(($# / 2)); n=0; tab="$(printf "\t")"
+FOLD_SH_ESTIMATE='export LC_ALL=C; rows="$1"; sum="$2"; cap="$3"; prefix="$4"; shift 4; all=$(($# / 2)); n=0; tab="$(printf "\t")"
+work="$(mktemp -d)" || exit 4
 while [ $# -ge 2 ]; do
   pid="$1"; root="$2"; shift 2; n=$((n + 1)); off=0
   while :; do
     body="$(api "http://127.0.0.1:3030/projects/$pid/memories?limit=100&offset=$off")" || { echo ERR; break 2; }
     case "$body" in *"\"memories\":["*) ;; *) echo ERR; break 2 ;; esac
     case "$body" in *"\"memories\":[]"*) break ;; esac
-    printf "%s\n" "$body" | awk -v root="$root" "$rows"
+    printf "%s\n" "$body" | awk -v root="$root" "$rows" || { echo ERR; break 2; }
     off=$((off + 100))
   done
   printf "  estimating: %s of %s project(s) read\n" "$n" "$all" >&2
-done | sort -t "$tab" -k2,2 | awk -v cap="$cap" "$sum"'
+done > "$work/rows"
+grep "^C" "$work/rows" | cut -f2 | sort -u > "$work/paths" || echo ERR >> "$work/rows"
+xargs -d "\n" -r readlink -m -- < "$work/paths" > "$work/real" || echo ERR >> "$work/rows"
+paste "$work/paths" "$work/real" > "$work/map"
+{ sort -t "$tab" -k2,2 "$work/rows" || echo ERR; } | awk -v cap="$cap" -v prefix="$prefix" "$sum" "$work/map" -
+rc=$?; rm -rf "$work"; exit $rc'
 
-# Project id and root path, one pair per line ("<id> <root>"), all pages.
+# Project id and root path from one page of GET /projects: "<id> <root>", with
+# "-" for a project that has no root path (it is still estimated and healed).
+# shellcheck disable=SC2016  # an awk program
+FOLD_AWK_PROJECTS='
+{
+  line = $0
+  gsub(/\\\\/, "xx", line)
+  gsub(/\\"/, "xx", line)
+  n = split(line, objs, /\{"id":"/)
+  for (i = 2; i <= n; i++) {
+    o = objs[i]
+    id = substr(o, 1, index(o, "\"") - 1)
+    root = "-"
+    if (match(o, /"root_path":"[^"]*"/)) {
+      r = substr(o, RSTART + 13, RLENGTH - 14)
+      if (r != "") root = r
+    }
+    if (id != "") print id, root
+  }
+}'
+# Every project, all pages; $1 is FOLD_AWK_PROJECTS. Stops only on an empty page.
 # shellcheck disable=SC2016
-FOLD_SH_PROJECT_ROOTS='off=0; while :; do body="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off")" || exit 4; case "$body" in *"\"projects\":["*) ;; *) exit 4 ;; esac; rows="$(printf "%s" "$body" | sed "s/{\"id\":\"/\n{\"id\":\"/g" | sed -n "s/^{\"id\":\"\([^\"]*\)\".*\"root_path\":\"\([^\"]*\)\".*/\1 \2/p")"; [ -n "$rows" ] || break; printf "%s\n" "$rows"; off=$((off + 100)); done'
+FOLD_SH_PROJECT_ROOTS='off=0; while :; do body="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off")" || exit 4; case "$body" in *"\"projects\":["*) ;; *) exit 4 ;; esac; case "$body" in *"\"projects\":[]"*) break ;; esac; printf "%s\n" "$body" | awk "$1" || exit 4; off=$((off + 100)); done'
 
 # The Fold version this install runs: FOLD_IMAGE's tag, else FOLD_VERSION, else
 # the compose default.
@@ -1328,7 +1370,7 @@ estimate_rebuild_bytes() {
   done <<< "$pairs"
   (( ${#args[@]} > 0 )) || { printf '0'; return 0; }
   local total
-  total="$(fold_sh "$dir" "$FOLD_SH_ESTIMATE" "$FOLD_AWK_ROWS" "$FOLD_AWK_SUM" "$cap" "${args[@]}")" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
+  total="$(fold_sh "$dir" "$FOLD_SH_ESTIMATE" "$FOLD_AWK_ROWS" "$FOLD_AWK_SUM" "$cap" "$FOLD_WORKSPACES_MOUNT" "${args[@]}")" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
   [[ "$total" =~ ^[0-9]+$ ]] || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
   printf '%s' "$total"
 }
@@ -1388,7 +1430,7 @@ rebuild_vectors() {
 # "<id> <root path>" per project, all pages; stops on any answer that is not a project list.
 read_project_pairs() {
   local dir="$1" pairs
-  pairs="$(fold_sh "$dir" "$FOLD_SH_PROJECT_ROOTS" 2>/dev/null)" || die "$MSG_SWITCH_READ_FAILED" 1
+  pairs="$(fold_sh "$dir" "$FOLD_SH_PROJECT_ROOTS" "$FOLD_AWK_PROJECTS" 2>/dev/null)" || die "$MSG_SWITCH_READ_FAILED" 1
   printf '%s' "$pairs"
 }
 
@@ -1864,8 +1906,6 @@ main() {
   fi
 
   # 7. Apply staged deploy files (never touching .env or docker-compose.override.yml) and updated pins.
-  # From here until the stack is started again, a signal is held until the end.
-  UPGRADE_PHASE="apply"
   # Back up .env to .env.pre-upgrade.<ts> (0600) first, write .env.new.$$ under umask 077, and
   # mv -f atomically onto .env so a mid-write failure never truncates .env.
   local upgrade_ok=1
@@ -1873,8 +1913,14 @@ main() {
   apply_ts="$(date -u +%Y%m%dT%H%M%SZ)"
   local pre_upgrade_candidate="${install_dir}/.env.pre-upgrade.${apply_ts}"
   TMP_ENV_NEW="${install_dir}/.env.new.$$"
+  # From here until the stack is started again, a signal is held until the end.
+  # A terminal's Ctrl-C reaches every process in the group, so each step below
+  # runs in a subshell that ignores INT and TERM (its programs inherit that);
+  # this shell still catches them and stops once the stack is up.
+  UPGRADE_PHASE="apply"
 
   if (
+    trap '' INT TERM
     umask 077 &&
       cp -p "$env_file" "$pre_upgrade_candidate" &&
       chmod 600 "$pre_upgrade_candidate"
@@ -1887,6 +1933,7 @@ main() {
 
   if (( upgrade_ok == 1 )); then
     if ! (
+      trap '' INT TERM
       (
         cd "$stage_dir" &&
           tar -cf - --exclude='./.env' --exclude='.env' --exclude='./docker-compose.override.yml' --exclude='docker-compose.override.yml' .
@@ -1900,19 +1947,21 @@ main() {
   fi
 
   if (( upgrade_ok == 1 )); then
-    local script
-    for script in install.sh upgrade.sh restore.sh smoke-check.sh; do
-      if [[ -f "${install_dir}/${script}" ]]; then
-        if ! chmod +x "${install_dir}/${script}"; then
-          upgrade_ok=0
-          break
+    if ! (
+      trap '' INT TERM
+      for script in install.sh upgrade.sh restore.sh smoke-check.sh; do
+        if [[ -f "${install_dir}/${script}" ]]; then
+          chmod +x "${install_dir}/${script}" || exit 1
         fi
-      fi
-    done
+      done
+    ); then
+      upgrade_ok=0
+    fi
   fi
 
   if (( upgrade_ok == 1 )); then
     if ! (
+      trap '' INT TERM
       umask 077 &&
         cp "$staged_env" "$TMP_ENV_NEW" &&
         chmod 600 "$TMP_ENV_NEW" &&
@@ -1927,13 +1976,16 @@ main() {
   # 8. Recreate containers and smoke-check.
   if (( upgrade_ok == 1 )); then
     if ! (
+      trap '' INT TERM
       cd "$install_dir"
       docker compose up -d
     ); then
       upgrade_ok=0
     fi
   fi
-  UPGRADE_PHASE=""
+  # The new version is in place: a stop from here on says so, not "nothing was replaced".
+  UPGRADE_PHASE="post-apply"
+  UPGRADE_TARGET_VER="$target_ver"
   UPGRADE_STACK_STOPPED=0
   if (( UPGRADE_SIGNAL_PENDING == 1 && upgrade_ok == 1 )); then
     # shellcheck disable=SC2059

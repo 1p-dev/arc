@@ -232,7 +232,12 @@ case "${1:-}" in
         fi
         exit 0
         ;;
-      stop|up)
+      stop)
+        exit 0
+        ;;
+      up)
+        sleep "${STUB_COMPOSE_UP_SLEEP:-0}"
+        printf 'up-done\n' >> "${STATE}/docker.log"
         exit 0
         ;;
       *)
@@ -1954,6 +1959,8 @@ case "$*" in
     exec env -i PATH="${STUB_SW_FOLD_BIN}:/usr/bin:/bin" STUB_SW_STATE="$S" ADMIN_API_KEY="${STUB_SW_TOKEN}" \
       STUB_SW_EXPECT_AUTH="${STUB_SW_EXPECT_AUTH:-$STUB_SW_TOKEN}" STUB_SW_HEAL_FAIL="${STUB_SW_HEAL_FAIL:-}" \
       STUB_SW_MEM_FAIL="${STUB_SW_MEM_FAIL:-}" STUB_SW_MEM_SLOW="${STUB_SW_MEM_SLOW:-}" \
+      STUB_SW_EVIL="${STUB_SW_EVIL:-}" STUB_SW_EVIL_ROOT="${STUB_SW_EVIL_ROOT:-}" STUB_SW_NULL_ROOT="${STUB_SW_NULL_ROOT:-}" \
+      STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
       STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
       sh -c "$snippet" "$@"
     ;;
@@ -1997,7 +2004,12 @@ case "$method $path" in
   "GET /projects?limit=100&offset="*)
     off="${path##*offset=}"
     body="{\"projects\":["; sep=""
-    for id in $(sed -n "$((off + 1)),$((off + 100))p" "$S/projects"); do body="$body$sep{\"id\":\"$id\",\"slug\":\"s-$id\",\"name\":\"n\",\"provider\":\"local\",\"root_path\":\"$S/ws\",\"memory_count\":5}"; sep=","; done
+    for id in $(sed -n "$((off + 1)),$((off + 100))p" "$S/projects"); do
+      rp="\"$S/ws\""
+      [ -n "$STUB_SW_EVIL_ROOT" ] && rp="\"$S/ws/..\""
+      [ "$id" = "$STUB_SW_NULL_ROOT" ] && rp="null"
+      body="$body$sep{\"id\":\"$id\",\"slug\":\"s-$id\",\"name\":\"n\",\"provider\":\"local\",\"root_path\":$rp,\"memory_count\":5}"; sep=","
+    done
     reply 200 "$body],\"total\":0}" ;;
   "GET /projects/"*"/memories?limit=100&offset=0")
     pid="${path#/projects/}"; pid="${pid%%/*}"
@@ -2013,7 +2025,19 @@ case "$method $path" in
     m3="{\"id\":\"m3\",\"project_id\":\"$pid\",\"memory_type\":\"codebase\",\"title\":null,\"content\":\"tttttttttt\",\"source\":\"file\",\"file_path\":\"small.txt\",\"metadata\":{\"chunk_index\":1},\"line_start\":2,\"line_end\":3}"
     m4="{\"id\":\"m4\",\"project_id\":\"$pid\",\"memory_type\":\"codebase\",\"title\":null,\"content\":\"(no indexable content)\",\"source\":\"file\",\"file_path\":\"big.bin\",\"metadata\":{},\"line_start\":null,\"line_end\":null}"
     m5="{\"id\":\"m5\",\"project_id\":\"$pid\",\"memory_type\":\"general\",\"title\":null,\"content\":\"a\\\"$q396\\\\\",\"source\":\"agent\",\"file_path\":null,\"metadata\":{},\"line_start\":null,\"line_end\":null}"
-    reply 200 "{\"memories\":[$m1,$m2,$m3,$m4,$m5],\"total\":5}" ;;
+    extra=""
+    if [ -n "$STUB_SW_EVIL" ]; then
+      # m6: a chunk whose file_path climbs out of the workspace; m7: a chunk through a
+      # symlink that points outside it. Only their 10 B summaries may count.
+      extra=",{\"id\":\"m6\",\"content\":\"eeeeeeeeee\",\"source\":\"file\",\"file_path\":\"../outside.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      extra="$extra,{\"id\":\"m7\",\"content\":\"llllllllll\",\"source\":\"file\",\"file_path\":\"link.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+    fi
+    if [ -n "$STUB_SW_UTF8" ]; then
+      # m8: a chunk of a line of 4 two-byte characters (8 B) with a 1 B summary.
+      extra="$extra,{\"id\":\"m8\",\"content\":\"u\",\"source\":\"file\",\"file_path\":\"utf8.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+    fi
+    [ -n "$STUB_SW_SHRUNK" ] && m3="$(printf '%s' "$m3" | sed 's/"line_end":3/"line_end":4/')"
+    reply 200 "{\"memories\":[$m1,$m2,$m3,$m4,$m5$extra],\"total\":5}" ;;
   "GET /projects/"*"/memories?limit=100&offset="*)
     reply 200 '{"memories":[],"total":4}' ;;
   "POST /projects/"*"/heal")
@@ -2043,6 +2067,9 @@ sw_setup() {
   mkdir -p "${SW_STATE}/ws"
   printf '%100000s\n' '' | tr ' ' z > "${SW_STATE}/ws/long.json"
   printf 'aaaa\nbbbbbb\ncc\n' > "${SW_STATE}/ws/small.txt"
+  printf '\303\251\303\251\303\251\303\251\n' > "${SW_STATE}/ws/utf8.txt"
+  printf '%50000s\n' '' | tr ' ' o > "${SW_STATE}/outside.txt"
+  ln -s "${SW_STATE}/outside.txt" "${SW_STATE}/ws/link.txt"
   printf 'pg1 gemini\npg2 gemini\n' > "${SW_STATE}/providers"
   : > "${SW_STATE}/projects"
   local i
@@ -2055,7 +2082,7 @@ sw_setup() {
   chmod 600 "${SW_ROOT}/inst/.env"
 }
 sw_run() {
-  PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+  ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
     ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT}/inst/upgrade.sh" "$@" 2>&1
 }
 sw_env_sum() { sha256sum "${SW_ROOT}/inst/.env" | awk '{print $1}'; }
@@ -2122,7 +2149,7 @@ assert_eq "$(sw_env_sum)" "$before" "10e: .env is unchanged"
 if command -v script >/dev/null 2>&1; then
   sw_setup
   before="$(sw_env_sum)"
-  sw_cmd="env PATH='${SW_BIN}:$PATH' STUB_SW_STATE='${SW_STATE}' STUB_SW_FOLD_BIN='${SW_FOLD_BIN}' STUB_SW_TOKEN='${SW_TOKEN}' ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 '${SW_ROOT}/inst/upgrade.sh' --switch-embedding-provider --fold-ollama-url http://ollama.test:11434"
+  sw_cmd="env ARC_FOLD_WORKSPACES_MOUNT='${SW_STATE}/ws/' PATH='${SW_BIN}:$PATH' STUB_SW_STATE='${SW_STATE}' STUB_SW_FOLD_BIN='${SW_FOLD_BIN}' STUB_SW_TOKEN='${SW_TOKEN}' ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 '${SW_ROOT}/inst/upgrade.sh' --switch-embedding-provider --fold-ollama-url http://ollama.test:11434"
   set +e
   out="$({ sleep 1; printf 'n\n'; } | script -qec "$sw_cmd" /dev/null 2>&1)"
   set -e
@@ -2255,7 +2282,7 @@ assert_contains "$out" "takes no provider flag" "10o: the refusal says why"
 
 # 10p. TERM (as from Ctrl-C) during the rebuild cancels every heal started, and says which.
 sw_switch_bg() { # starts a switch in the background of this shell; its pid is in $!
-  env PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+  env ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
     STUB_SW_JOB_STATUS=running ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=1 ARC_REBUILD_TIMEOUT_S=600 \
     "${SW_ROOT}/inst/upgrade.sh" "$@" > "${SW_ROOT}/bg.out" 2>&1 </dev/null &
 }
@@ -2350,7 +2377,7 @@ assert_eq "$(sw_env_sum)" "$before" "10t: .env is unchanged"
 # 10v. TERM during the estimate (before the y/N) stops cleanly: nothing removed, started or changed.
 sw_setup
 before="$(sw_env_sum)"
-env PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" STUB_SW_MEM_SLOW=0.2 \
+env ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" STUB_SW_MEM_SLOW=0.2 \
   ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT}/inst/upgrade.sh" --switch-embedding-provider \
   --fold-ollama-url http://ollama.test:11434 --yes > "${SW_ROOT}/bg.out" 2>&1 </dev/null &
 pid=$!
@@ -2364,6 +2391,37 @@ sleep 1
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10v: no provider is removed"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "/heal" "10v: no heal is started"
 assert_eq "$(sw_env_sum)" "$before" "10v: .env is unchanged"
+
+# 10w. The estimate reads no file outside the workspaces: a file_path climbing out
+#      with "..", a symlink pointing out, and a root_path resolving outside read
+#      nothing (only their summaries count).
+sw_setup
+out="$(STUB_SW_EVIL=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
+# 15,138,000 B as before, plus 150 x two 10 B summaries; outside.txt (50,000 B) never.
+assert_contains "$out" "Estimate detail: 15141000 bytes to send" "10w: an escaping file_path or symlink reads nothing outside the workspaces"
+sw_setup
+out="$(STUB_SW_EVIL_ROOT=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
+# root_path ".../ws/.." resolves outside: 150 x (400 + 100 + 10 + 401) B of summaries only.
+assert_contains "$out" "Estimate detail: 136650 bytes to send" "10w: a root_path resolving outside the workspaces reads nothing"
+
+# 10x. A project with no root_path is still estimated and healed.
+sw_setup
+set +e
+out="$(STUB_SW_NULL_ROOT=proj-2 sw_run --rebuild-embeddings --yes --verbose </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10x: a rebuild with a root-less project completes"
+assert_contains "$(cat "${SW_STATE}/heals")" "proj-2" "10x: the root-less project is healed"
+assert_eq "$(sort -u "${SW_STATE}/heals" | wc -l | tr -d ' ')" "150" "10x: no project is dropped"
+# proj-2 counts its summaries only: 15,138,000 - 100,920 + 911
+assert_contains "$out" "Estimate detail: 15037991 bytes to send" "10x: the root-less project is estimated from its summaries"
+
+# 10y. Bytes, not characters, in a UTF-8 locale; a file that shrank keeps the lines it still has.
+sw_setup
+out="$(STUB_SW_UTF8=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
+assert_contains "$out" "Estimate detail: 15139350 bytes to send" "10y: a UTF-8 line counts its bytes (8 B a row, plus a 1 B summary)"
+sw_setup
+out="$(STUB_SW_SHRUNK=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
+assert_contains "$out" "Estimate detail: 15138000 bytes to send" "10y: a span past the end of a shrunk file still counts the lines left"
 
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"
@@ -2442,6 +2500,54 @@ rc="$(STUB_COMPOSE_PULL_SLEEP=2 sig_run_and_term "pull" "${DEPLOY_DIR}/install.s
   --dir "${WORK_ROOT}/sig-install" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice "${PROV[@]}")"
 assert_eq "$rc" "130" "11c: TERM during the install's pull stops the install"
 assert_not_contains "$(cat "${SIG_STATE}/docker.log")" "compose up -d" "11c: nothing is started"
+
+# 11d-e. A terminal's Ctrl-C reaches the whole process group. Started in a session of
+#        its own with INT and TERM at their defaults, as a terminal would start it.
+if command -v python3 >/dev/null 2>&1; then
+  pg_start() {
+    python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+os.setsid()
+os.execvp(sys.argv[1], sys.argv[1:])' "$@" &
+  }
+  # 11d. Ctrl-C (INT to the group) during the restart of the apply: the apply and
+  #      restart finish, then it stops with 130 and says so.
+  sig_setup
+  pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 STUB_COMPOSE_UP_SLEEP=2 \
+    "${SIG_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" > "${WORK_ROOT}/sig.out" 2>&1 </dev/null
+  pid=$!
+  for _ in $(seq 1 60); do grep -q 'compose up -d' "${SIG_STATE}/docker.log" 2>/dev/null && break; sleep 0.25; done
+  sleep 0.3
+  kill -INT -- "-$pid" 2>/dev/null
+  set +e
+  wait "$pid"; rc=$?
+  set -e
+  out="$(cat "${WORK_ROOT}/sig.out")"
+  assert_eq "$rc" "130" "11d: Ctrl-C during the apply's restart ends with 130"
+  assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11d: the restart is not killed part way"
+  assert_contains "$(cat "${SIG_DIR}/.env")" "ARC_VERSION=4.2.0" "11d: the apply is finished, not left half done"
+  assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d: the stop says the new version is in place"
+  assert_not_contains "$out" "smoke check did not pass" "11d: no false upgrade-failed message"
+
+  # 11e. TERM to the group during the smoke check after the apply: the new version is named.
+  sig_setup
+  pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 SMOKE_TIMEOUT_S=30 SMOKE_CHECK_DOCKER=0 \
+    "${SIG_DIR}/upgrade.sh" v4.2.0 --no-backup --tarball-url "file://${TGZ_420}" > "${WORK_ROOT}/sig.out" 2>&1 </dev/null
+  pid=$!
+  for _ in $(seq 1 60); do grep -q 'up-done' "${SIG_STATE}/docker.log" 2>/dev/null && break; sleep 0.25; done
+  sleep 1
+  kill -TERM -- "-$pid" 2>/dev/null
+  set +e
+  wait "$pid"; rc=$?
+  set -e
+  out="$(cat "${WORK_ROOT}/sig.out")"
+  assert_eq "$rc" "130" "11e: TERM during the smoke check ends with 130"
+  assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started" "11e: the stop names the new version"
+  assert_not_contains "$out" "nothing was replaced" "11e: never the false nothing-was-replaced line"
+else
+  fail "python3 not available to start a process group for 11d-e"
+fi
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
