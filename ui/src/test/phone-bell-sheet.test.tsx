@@ -54,13 +54,32 @@ import OperatorInbox from "@/components/OperatorInbox";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
 import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
 import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
-import { resetFakeInboxList } from "./helpers/inbox-fake-list";
+import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
 import type { BellStatus } from "@/mobile/BellSheet";
 
 let path = "";
 function LocationProbe() {
   path = useLocation().pathname;
   return null;
+}
+
+// As `operator.inboxList` sends a waiting ask (`toRequest` plus the list's fields).
+function waitingAsk(id: string, question: string) {
+  const at = new Date(Date.now() - 30 * 60_000).toISOString();
+  return {
+    id,
+    token: `req-${id}`, // secret-scan-ok: synthetic test fixture token
+    question,
+    source: { kind: "agent", agentId: "main", displayName: "Mai" },
+    urgency: "normal",
+    channels: ["in-app"],
+    status: "pending",
+    expectReply: true,
+    tags: ["source:agent", "kind:question", "recipient:operator"],
+    createdAt: at,
+    updatedAt: at,
+    revision: 1,
+  };
 }
 
 const providerPanel = vi.fn();
@@ -184,15 +203,16 @@ describe("the bell on a phone", () => {
     await waitFor(() => expect(bell()).toHaveAttribute("aria-expanded", "false"));
   });
 
-  it("is red with nothing unread while a readout has an alert, its count on the badge and the row red", async () => {
+  it("shows a readout's alert as a red dot with no number, with nothing waiting, and its row red", async () => {
     const alarmed = status();
     alarmed.readouts = alarmed.readouts.map((readout) =>
       readout.key === "providers" ? { ...readout, value: "2 alerts", alarm: true } : readout,
     );
     renderBell({ ...alarmed, alarms: 2, animate: true, attentionKey: "anthropic:auth" });
-    expect(bell()).toHaveAccessibleName("Inbox, 2 need you");
-    const badge = bell().querySelector("span.bg-destructive");
-    expect(badge).toHaveTextContent("2");
+    // The number counts Needs you only: the alerts are the dot, never a count.
+    expect(bell()).toHaveAccessibleName("Inbox, status alert");
+    expect(bell().querySelector("[data-inbox-badge]")).toBeNull();
+    expect(bell().querySelector("[data-inbox-status-alert]")).not.toBeNull();
     // A new alert shakes and rings the bell, as the readout's own control did.
     expect(bell().querySelector(".alert-bell-icon-flash")).not.toBeNull();
     expect(bell().querySelector("[data-alert-ripple]")).not.toBeNull();
@@ -201,6 +221,29 @@ describe("the bell on a phone", () => {
     expect(row("providers")).toHaveAttribute("data-bell-readout-alarm");
     expect(row("providers").querySelector("[data-bell-readout-value]")).toHaveClass("text-destructive");
     expect(row("providers")).toHaveTextContent("2 alerts, needs a look");
+  });
+
+  it("counts Needs you only, as the desktop does, with the alerts as a dot beside the number (Roll 159: 7 against 2)", async () => {
+    setInboxEntries([waitingAsk("a1", "Keep the old build?"), waitingAsk("a2", "Send the partner a word?")]);
+    renderBell(status({ alarms: 5 }));
+    await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 2 need you, status alert"));
+    expect(bell().querySelector("[data-inbox-badge]")).toHaveTextContent(/^2$/);
+    expect(bell().querySelector("[data-inbox-status-alert]")).not.toBeNull();
+  });
+
+  it("shows the dot and no number with nothing waiting and one alert", () => {
+    renderBell(status({ alarms: 1 }));
+    expect(bell()).toHaveAccessibleName("Inbox, status alert");
+    expect(bell().querySelector("[data-inbox-badge]")).toBeNull();
+    expect(bell().querySelector("[data-inbox-status-alert]")).not.toBeNull();
+  });
+
+  it("shows no dot with no alert", async () => {
+    setInboxEntries([waitingAsk("a1", "Keep the old build?")]);
+    renderBell(status({ alarms: 0 }));
+    await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 1 needs you"));
+    expect(bell().querySelector("[data-inbox-badge]")).toHaveTextContent(/^1$/);
+    expect(bell().querySelector("[data-inbox-status-alert]")).toBeNull();
   });
 
   it("on the desktop opens the Inbox panel, with no readouts counted", () => {
