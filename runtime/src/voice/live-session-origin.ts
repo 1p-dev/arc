@@ -1,5 +1,5 @@
 import type { MessageOrigin } from "../sessions/message-origin.js";
-import { TELEPHONY_TRANSPORT } from "./telephony/entries.js";
+import { TELEPHONY_TRANSPORT } from "./telephony/transport.js";
 
 /** Process-global voice session registry key (`voice/sessions.ts`). */
 const VOICE_SESSION_STATE_SYMBOL = Symbol.for("player-one.voice.session-state");
