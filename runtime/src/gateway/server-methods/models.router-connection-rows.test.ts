@@ -6,7 +6,7 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
-import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import {
   clearConfigCache,
@@ -189,6 +189,130 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
       "cliproxy/claude-opus-5-5",
       "cliproxy/gemini-4-neon-high",
       "openai/gpt-test-a",
+    ]);
+  });
+
+  it("drops retired and dated-superseded Claude ids on a client-key-only router with no management key", async () => {
+    const olderClaudeIds = [
+      "claude-3-5-haiku-20241022",
+      "claude-3-7-sonnet-20250219",
+      "claude-haiku-4-5-20251001",
+      "claude-sonnet-4-20250514",
+      "claude-sonnet-4-5-20250929",
+      "claude-sonnet-4-6",
+      "claude-sonnet-5",
+    ];
+    const catalog: ModelCatalogEntry[] = [
+      {
+        id: "claude-haiku-5-5",
+        name: "Claude Haiku 5.5",
+        provider: "cliproxy",
+        canonicalRef: "anthropic/claude-haiku-5-5",
+        capabilities: { agentic: "native", chat: "native" },
+      },
+      {
+        id: "claude-sonnet-5-5",
+        name: "Claude Sonnet 5.5",
+        provider: "cliproxy",
+        canonicalRef: "anthropic/claude-sonnet-5-5",
+        capabilities: { agentic: "native", coding: "native", reasoning: "native" },
+      },
+      ...olderClaudeIds.map((id) => ({ id, name: id, provider: "cliproxy", maker: "anthropic" })),
+    ];
+    // No management key: only the client-key connection profile exists, with zero synced virtual accounts.
+    saveAuthProfileStore(routerStore(), resolvePlayerOneCodingAgentDir());
+    const respond = vi.fn();
+    await modelsHandlers["models.list"]({
+      params: {},
+      respond: respond as never,
+      context: { loadGatewayModelCatalog: async () => catalog } as never,
+      client: null,
+      req: { type: "req", id: "req-no-mgmt", method: "models.list" },
+      isWebchatConnect: () => false,
+    });
+    const [ok, payload] = respond.mock.calls[0] as [boolean, { models: ModelCatalogEntry[] }];
+    expect(ok).toBe(true);
+    expect(payload.models.map((m) => `${m.provider}/${m.id}`).toSorted()).toEqual([
+      "cliproxy/claude-3-7-sonnet-20250219",
+      "cliproxy/claude-haiku-5-5",
+      "cliproxy/claude-sonnet-5-5",
+    ]);
+    // The one never-catalogued id stays unknown (no canonicalRef, no capabilities) and is never marked testModel.
+    const unknown = payload.models.find((m) => m.id === "claude-3-7-sonnet-20250219") as
+      | (ModelCatalogEntry & { testModel?: boolean })
+      | undefined;
+    expect(unknown?.canonicalRef).toBeUndefined();
+    expect(unknown?.capabilities).toBeUndefined();
+    expect(unknown?.testModel).toBeUndefined();
+  });
+
+  it("drops retired ids on a named router instance with no management key via providers.db type", async () => {
+    upsertProvider(
+      {
+        id: "work-router",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        api: "openai-completions",
+        discovery: true,
+        enabled: true,
+      },
+      "connect",
+    );
+    saveAuthProfileStore(
+      {
+        version: 1,
+        profiles: { "work-router:default": { type: "api_key", provider: "work-router", keyRef: KEY_REF } },
+      } as unknown as AuthProfileStore,
+      resolvePlayerOneCodingAgentDir(),
+    );
+    const catalog: ModelCatalogEntry[] = [
+      { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "work-router" },
+      { id: "claude-3-5-haiku-20241022", name: "claude-3-5-haiku-20241022", provider: "work-router" },
+      { id: "claude-3-7-sonnet-20250219", name: "claude-3-7-sonnet-20250219", provider: "work-router" },
+      { id: "claude-haiku-4-5-20251001", name: "claude-haiku-4-5-20251001", provider: "work-router" },
+      { id: "claude-sonnet-4-20250514", name: "claude-sonnet-4-20250514", provider: "work-router" },
+      { id: "claude-sonnet-4-5-20250929", name: "claude-sonnet-4-5-20250929", provider: "work-router" },
+      { id: "claude-sonnet-4-6", name: "claude-sonnet-4-6", provider: "work-router" },
+      { id: "claude-sonnet-5", name: "claude-sonnet-5", provider: "work-router" },
+    ];
+    expect(await listedProviders(catalog)).toEqual([
+      "work-router/claude-3-7-sonnet-20250219",
+      "work-router/claude-sonnet-5-5",
+    ]);
+  });
+
+  it("drops retired ids on router-enriched rows carrying mappingStatus, without filtering plain custom endpoints", async () => {
+    upsertProvider(
+      {
+        id: "lan-box",
+        type: "openai_compat",
+        baseUrl: "http://127.0.0.1:9000/v1",
+        api: "openai-completions",
+        discovery: true,
+        enabled: true,
+      },
+      "connect",
+    );
+    const catalog: ModelCatalogEntry[] = [
+      {
+        id: "claude-sonnet-5-5",
+        name: "Claude Sonnet 5.5",
+        provider: "custom-router",
+        mappingStatus: "catalogue-match",
+      },
+      { id: "claude-sonnet-4-6", name: "claude-sonnet-4-6", provider: "custom-router", mappingStatus: "unmapped" },
+      {
+        id: "claude-3-7-sonnet-20250219",
+        name: "claude-3-7-sonnet-20250219",
+        provider: "custom-router",
+        mappingStatus: "unmapped",
+      },
+      { id: "claude-sonnet-5", name: "claude-sonnet-5", provider: "lan-box" },
+    ];
+    expect(await listedProviders(catalog)).toEqual([
+      "custom-router/claude-3-7-sonnet-20250219",
+      "custom-router/claude-sonnet-5-5",
+      "lan-box/claude-sonnet-5",
     ]);
   });
 });

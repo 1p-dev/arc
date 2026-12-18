@@ -383,11 +383,10 @@ describe("client-key-only CLIProxyAPI Test with real router model list (T-1210)"
     expect(listPayload.models.find((m) => m.provider === "cliproxy" && m.id === "claude-haiku-5-5")?.testModel).toBe(
       true,
     );
-    // Claude 3.5 Haiku is superseded (to Haiku 5.5) since catalogue revision 236; the router's dated snapshot of it is
-    // still listed as the router gave it, and is never the test model.
+    // Claude 3.5 Haiku is superseded (to Haiku 5.5) since catalogue revision 236; the client-key-only router's dated
+    // snapshot of it stays registered for discovery/pins, is left out of models.list, and is never the test model.
     const retired = listPayload.models.find((m) => m.provider === "cliproxy" && m.id === "claude-3-5-haiku-20241022");
-    expect(retired).toBeDefined();
-    expect(retired?.testModel).toBeUndefined();
+    expect(retired).toBeUndefined();
 
     // When active chat models stop serving (503 auth_unavailable), Test matches chat and reports failing.
     fakeRouter.setServeActiveModels(false);
