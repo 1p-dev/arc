@@ -10,15 +10,18 @@
 // audit a span of history by hand, and what public CI runs on every pull request
 // and push to main (.github/workflows/pr-check-public.yml, with --hide-values).
 // Each commit is read on its own, so a secret added in one commit and removed in
-// the next is still found: it is in the history either way. Merge commits are
-// skipped (their parents' commits are in the range) and so are lines a rename
-// only moved.
+// the next is still found: it is in the history either way. A merge commit is
+// read as its remerge diff, so only the lines its conflict resolution (or any
+// change beyond the automatic merge) adds are scanned; a clean merge adds none.
+// Lines a rename only moved are not scanned, and the range ignores
+// .gitattributes, so a `-diff` or `binary` attribute cannot hide a text file.
 //
 // Whitelisting (four layers, see .secret-scan.json):
 //   1. allowFiles      glob paths that are never scanned
 //   2. allowedEmails / allowedEmailDomains
 //   3. allowPatterns / allowStrings / allowFingerprints
-//   4. inline pragma   add `secret-scan-ok` or `pii-ok` to the offending line
+//   4. inline pragma   add `secret-scan-ok` (any finding) or `pii-ok` (emails
+//                      only) to the offending line
 //
 // Usage:
 //   node scripts/secret-scan.mjs                     scan staged changes (hook default)
@@ -294,9 +297,11 @@ function scanLine(rel, lineNo, text) {
     }
   }
   // line-level + finding-level whitelisting
-  const pragma = /secret-scan-ok|pii-ok/i.test(text);
+  const secretPragma = /secret-scan-ok/i.test(text);
+  const piiPragma = /pii-ok/i.test(text);
   return out.filter((f) => {
-    if (pragma) return false;
+    if (secretPragma) return false;
+    if (piiPragma && f.isEmail) return false;
     if (allowStrings.has(f.value)) return false;
     if (allowPatterns.some((re) => re.test(f.value))) return false;
     f.fp = fingerprint(f.rel, f.ruleId, f.value);
@@ -317,10 +322,27 @@ function scanStaged() {
  * Each commit's header is a NUL-marked line, so a diff line can never be read
  * as one, and every finding carries the commit that added it.
  */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
 function scanRange(spec) {
   let log;
   try {
-    log = git(["log", "--no-merges", "-p", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", "--format=%x00%H", spec, "--"]);
+    log = git([
+      // The empty tree as the attribute source: the range's own .gitattributes
+      // cannot mark a text file `-diff` or `binary` and so hide its lines.
+      `--attr-source=${EMPTY_TREE}`,
+      "log",
+      "-p",
+      "--diff-merges=remerge",
+      "-U0",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--diff-filter=ACMR",
+      "--format=%x00%H",
+      spec,
+      "--",
+    ]);
   } catch (err) {
     console.error(`secret-scan: git cannot read the range ${spec}: ${err.message.split("\n")[0]}`);
     process.exit(2);
@@ -343,23 +365,37 @@ function scanDiff(diff) {
   const findings = [];
   let rel = null;
   let newLine = 0;
+  // Lines still owed by the current hunk, from its `@@ -a,b +c,d @@` header.
+  // Inside a hunk every line is content, so an added line that itself reads
+  // `++ /dev/null` (shown as `+++ /dev/null`) is scanned, never taken for a
+  // file header.
+  let oldLeft = 0;
+  let newLeft = 0;
   for (const raw of diff.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith("+")) {
+        newLeft--;
+        if (rel && !fileIsAllowed(rel)) findings.push(...scanLine(rel, newLine, raw.slice(1)));
+        newLine++;
+      } else if (raw.startsWith("-")) {
+        oldLeft--;
+      } else if (raw.startsWith(" ")) {
+        oldLeft--;
+        newLeft--;
+        newLine++;
+      }
+      continue;
+    }
     if (raw.startsWith("+++ ")) {
       const p = raw.slice(4);
       rel = p === "/dev/null" ? null : p.replace(/^b\//, "");
       continue;
     }
-    if (raw.startsWith("@@")) {
-      const mm = /\+(\d+)/.exec(raw);
-      newLine = mm ? parseInt(mm[1], 10) : 0;
-      continue;
-    }
-    if (!rel || fileIsAllowed(rel)) continue;
-    if (raw.startsWith("+") && !raw.startsWith("+++")) {
-      findings.push(...scanLine(rel, newLine, raw.slice(1)));
-      newLine++;
-    } else if (raw.startsWith(" ")) {
-      newLine++;
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+    if (hunk) {
+      oldLeft = hunk[1] === undefined ? 1 : parseInt(hunk[1], 10);
+      newLine = parseInt(hunk[2], 10);
+      newLeft = hunk[3] === undefined ? 1 : parseInt(hunk[3], 10);
     }
   }
   return findings;
