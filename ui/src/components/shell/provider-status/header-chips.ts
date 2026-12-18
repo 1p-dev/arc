@@ -270,6 +270,8 @@ export type HeaderChip = {
   countsTokens?: true;
   /** The tile's name when no account names it: a harness sign-in's computer or sanitized snapshot label. */
   name?: string;
+  /** Operator-defined name for a machine sign-in chip (`metadata.displayName`). */
+  customName?: string;
   /** The small tile face's name when it must lead with what tells the tile apart: a sign-in's own home on a computer
    *  that holds more than one sign-in. The tooltip and the detail keep `name`. */
   faceName?: string;
@@ -839,9 +841,14 @@ export function buildHeaderChips(args: {
       const family = headerFamilyLabel(snap.provider, accounts, snap.displayName);
       const { nodeId, computerName } = snap.signIn!;
       const home = snap.signIn!.home || undefined;
-      // Named by its computer. Where the computer holds more than one sign-in, a home of its own is named as the
-      // Machines tab names it, and leads on the small face, which cuts a long name short.
+      const accountEntry = snap.profileId
+        ? (profileMap[snap.profileId] ?? accounts?.byProfile[snap.profileId])
+        : undefined;
+      const customName = sanitizeTileAccountLabel(snap.signIn!.customName ?? accountEntry?.customName);
+      // Named by its operator-set display name, else its computer. Where the computer holds more than one sign-in,
+      // an unnamed home of its own is named as the Machines tab names it, and leads on the small face.
       const namesHome = home !== undefined && (signInHomesByComputer.get(signInComputerKey(snap))?.size ?? 0) > 1;
+      const defaultName = namesHome ? `${computerName} (~/${home})` : computerName;
       return {
         key: home ? `${snap.provider}:${nodeId}~${home}` : `${snap.provider}:${nodeId}`,
         family,
@@ -852,8 +859,8 @@ export function buildHeaderChips(args: {
         max: percents.length > 0 ? Math.max(...percents) : 0,
         tokenUsage: null,
         account: null,
-        name: namesHome ? `${computerName} (~/${home})` : computerName,
-        ...(namesHome ? { faceName: `~/${home} · ${computerName}` } : {}),
+        name: customName ?? defaultName,
+        ...(customName ? { customName } : namesHome ? { faceName: `~/${home} · ${computerName}` } : {}),
       };
     });
 
@@ -935,6 +942,8 @@ export type HeaderStatusTab = {
   label: string;
   /** The small tile face's name where it differs from `label` (the chip's `faceName`); the face shows `label` otherwise. */
   faceLabel?: string;
+  /** True when `label` is an operator-defined name: the tile widens so the whole name fits without truncation. */
+  hasCustomName?: boolean;
   /** The provider and the account in one line ("Claude: work@example.com"), the tile's tooltip. */
   title: string;
   chip: HeaderChip;
@@ -964,7 +973,7 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     const index = (seen.get(family) ?? 0) + 1;
     seen.set(family, index);
     const repeated = (totals.get(family) ?? 0) > 1;
-    const customName = sanitizeTileAccountLabel(chip.account?.customName);
+    const customName = sanitizeTileAccountLabel(chip.account?.customName ?? chip.customName);
     const cleanName = sanitizeTileAccountLabel(chip.name);
     const cleanEmail = sanitizeTileAccountLabel(chip.account?.email);
     // The account's name by the one rule: its name, else its email, else the provider's (told apart by a number
@@ -984,9 +993,17 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
       : isDirectAccount
         ? "Direct"
         : undefined;
-    const signInEmail = sanitizeTileAccountLabel(chip.provider?.signIn?.email);
+    const signIn = chip.provider?.signIn;
+    const signInPlace =
+      signIn && customName
+        ? signIn.home
+          ? `${signIn.computerName} (~/${signIn.home})`
+          : signIn.computerName
+        : undefined;
+    const signInEmail = sanitizeTileAccountLabel(signIn?.email);
     const title = [
       identity && identity.toLowerCase() !== family.toLowerCase() ? identity : undefined,
+      signInPlace,
       signInEmail && signInEmail.toLowerCase() !== identity?.toLowerCase() ? signInEmail : undefined,
       family,
       transport,
@@ -998,6 +1015,7 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
       value: `provider:${chip.key}`,
       label,
       ...(faceLabel ? { faceLabel } : {}),
+      ...(customName ? { hasCustomName: true } : {}),
       title,
       chip,
     };

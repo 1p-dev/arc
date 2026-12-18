@@ -182,6 +182,13 @@ import {
   MachineSignInStatusChip,
   MachineWeekLeftBar,
 } from "@/components/settings/machine-sign-in/MachineSignInRowParts";
+import { HarnessSignInsSection } from "@/components/settings/machine-sign-in/HarnessSignInsSection";
+import type {
+  HarnessesQuotaResponse,
+  HarnessesSignInsListResponse,
+  MachineQuotaSnapshot,
+  MachineSignInRecord,
+} from "@/gateway/harnessManager";
 import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
 import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
@@ -603,6 +610,8 @@ export function ProvidersSection({
   // compatibility source for providers whose usage reader already surfaced it.
   // Transient refresh failures retain last-good data and stay retryable.
   const { data: providerUsage } = useProviderUsage();
+  const [harnessSignIns, setHarnessSignIns] = useState<MachineSignInRecord[]>([]);
+  const [harnessQuotaByKey, setHarnessQuotaByKey] = useState<Record<string, MachineQuotaSnapshot>>({});
   const signedOutAccounts = useMemo(() => {
     const map: Record<string, boolean> = {};
     for (const snap of providerUsage?.providers ?? []) {
@@ -919,11 +928,35 @@ export function ProvidersSection({
               // Model list unavailable: per-model overrides still list any stored overrides.
             })
         : Promise.resolve();
-      await Promise.all([usedForTask, modelsTask]);
+      const signInsTask = !embedded
+        ? Promise.all([
+            gw.request("harnesses.signIns.list", {}).catch(() => null),
+            gw.request("harnesses.quota.get", { harness: "antigravity" }).catch(() => null),
+          ]).then(([signInsRes, quotaRes]) => {
+            if (gen !== fetchGenRef.current) return;
+            if (signInsRes?.ok && signInsRes.payload) {
+              const list = (signInsRes.payload as Partial<HarnessesSignInsListResponse>).signIns;
+              if (Array.isArray(list)) setHarnessSignIns(list);
+            }
+            if (quotaRes?.ok && quotaRes.payload) {
+              const machines = (quotaRes.payload as Partial<HarnessesQuotaResponse>).machines;
+              if (Array.isArray(machines)) {
+                const nextQuota: Record<string, MachineQuotaSnapshot> = {};
+                for (const entry of machines) {
+                  if (!entry?.nodeId || !entry.quota) continue;
+                  if (entry.storeId) nextQuota[`${entry.nodeId}:${entry.storeId}`] = entry.quota;
+                  if (!nextQuota[entry.nodeId]) nextQuota[entry.nodeId] = entry.quota;
+                }
+                setHarnessQuotaByKey(nextQuota);
+              }
+            }
+          })
+        : Promise.resolve();
+      await Promise.all([usedForTask, modelsTask, signInsTask]);
     } finally {
       if (gen === fetchGenRef.current) setLoading(false);
     }
-  }, [gw, routingApi]);
+  }, [embedded, gw, routingApi]);
 
   // Provider connection, cache flush and discovery completion can each emit a
   // catalogue change for one add operation. Serialise those reads and collapse
@@ -2237,6 +2270,12 @@ export function ProvidersSection({
           ? { ...provider, customName: customName || undefined }
           : provider;
       setProviders((current) => current.map(applyName));
+      setHarnessSignIns((current) =>
+        current.map((entry) =>
+          entry.profileId === profileId ? { ...entry, customName: customName || undefined } : entry,
+        ),
+      );
+      invalidateProviderUsage();
       toast.success(customName ? `Connection named ${customName}.` : "Connection name removed.");
     },
     [gw],
@@ -3197,6 +3236,17 @@ export function ProvidersSection({
         />
       ) : null}
 
+      {/* Installation-wide harness sign-ins (kept outside every account pool) */}
+      {!loading && !embedded && harnessSignIns.length > 0 ? (
+        <HarnessSignInsSection
+          signIns={harnessSignIns}
+          quotaByKey={harnessQuotaByKey}
+          usageSnapshots={providerUsage?.providers ?? []}
+          inRouter={inRouter}
+          onRename={handleRenameAccount}
+        />
+      ) : null}
+
       {/* Pool selector tabs (hidden when only Default Pool exists — zero pool clutter) */}
       {!loading && !embedded && hasManagedProviders ? (
         <PoolHeaderStrip
@@ -3335,7 +3385,7 @@ export function ProvidersSection({
         />
       ) : null}
 
-      {!loading && !embedded ? (
+      {!loading && !embedded && harnessSignIns.length === 0 ? (
         <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
           Computers&apos; own sign-ins are managed in{" "}
           {inRouter ? (

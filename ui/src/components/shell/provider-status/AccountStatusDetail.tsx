@@ -163,9 +163,17 @@ function AccountHeader({
     !chip.viaLabel && (chip.profileId || account) && !chip.provider?.signIn,
   );
   const chipFamily = typeof chip.family === "string" ? chip.family.trim() : "";
-  const signInEmail = chip.provider?.signIn?.email?.trim();
+  const signIn = chip.provider?.signIn;
+  const signInEmail = signIn?.email?.trim();
+  const signInPlace =
+    signIn && chip.customName
+      ? signIn.home
+        ? `${signIn.computerName} (~/${signIn.home})`
+        : signIn.computerName
+      : undefined;
   const subtitle = [
     chipFamily && !label.startsWith(chipFamily) ? chipFamily : undefined,
+    signInPlace,
     named ? account?.email : signInEmail,
     account?.orgName,
     chip.viaLabel ? `Through ${chip.viaLabel}` : isDirectAccount ? "Direct" : undefined,

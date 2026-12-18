@@ -71,6 +71,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
     setAlertMutes,
     tileStates,
     nowTick,
+    tileBasis,
     tileStyle,
     tabsListRef,
     tabScroll,
@@ -149,7 +150,14 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                     variant={null}
                     data-status-tab-value={tab.value}
                     data-tile-state={tileState.kind}
-                    style={tileStyle}
+                    data-tile-wide={tab.hasCustomName ? "true" : undefined}
+                    style={
+                      tileBasis === null
+                        ? undefined
+                        : tab.hasCustomName
+                          ? { minWidth: tileBasis, flexBasis: "auto" }
+                          : tileStyle
+                    }
                     aria-label={`${accessibleIdentity}, ${tileStateWords(tileState, nowTick)}${
                       tabMuteMode === "forever"
                         ? ", alerts muted"
@@ -158,7 +166,11 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                           : ""
                     }`}
                     title={tab.title}
-                    className={providerStatusTabClassName({ degraded: tabAlertState !== null, selected })}
+                    className={providerStatusTabClassName({
+                      degraded: tabAlertState !== null,
+                      selected,
+                      wide: Boolean(tab.hasCustomName),
+                    })}
                   >
                     <ProviderStatusTileFace
                       tab={tab}

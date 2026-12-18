@@ -535,4 +535,47 @@ describe("an Antigravity CLI sign-in's tile", () => {
     };
     expect(chipsFor([signIn()], { accounts: disabledProfileAccounts })).toEqual([]);
   });
+
+  it("uses customName on named machine sign-in tabs without faceLabel truncation and keeps computer in tooltip", () => {
+    const defaultHome = signIn({
+      profileId: "google-antigravity:node-wsl",
+      signIn: {
+        harness: "antigravity",
+        nodeId: "node-wsl",
+        computerName: "work-linux",
+        customName: "Antigravity d1",
+        agentIds: ["agy-1"],
+        email: "d1@example.com",
+      },
+    });
+    const secondHome = signIn({
+      profileId: "google-antigravity:node-wsl~agy-d2",
+      signIn: {
+        harness: "antigravity",
+        nodeId: "node-wsl",
+        home: "agy-d2",
+        computerName: "work-linux",
+        customName: "Antigravity d2",
+        agentIds: ["agy-2"],
+        email: "d2@example.com",
+      },
+    });
+    const unnamedWin = signIn({
+      profileId: "google-antigravity:node-win",
+      signIn: {
+        harness: "antigravity",
+        nodeId: "node-win",
+        computerName: "work-win",
+        agentIds: ["agy-win"],
+        email: "win@example.com",
+      },
+    });
+
+    const tabs = buildHeaderStatusTabs(chipsFor([defaultHome, secondHome, unnamedWin]));
+    expect(tabs.map((tab) => [tab.label, tab.faceLabel, tab.hasCustomName, tab.title])).toEqual([
+      ["Antigravity d1", undefined, true, "Antigravity d1 · work-linux · d1@example.com · Google"],
+      ["Antigravity d2", undefined, true, "Antigravity d2 · work-linux (~/agy-d2) · d2@example.com · Google"],
+      ["work-win", undefined, undefined, "work-win · win@example.com · Google"],
+    ]);
+  });
 });
