@@ -33,9 +33,11 @@ import { normalizeCdpWsUrl } from "./cdp.js";
 import {
   buildBrowserSystemdScopeLaunch,
   DEFAULT_BROWSER_SCOPE_POLICY,
+  isBrowserScopeLaunchFailure,
   probeBrowserSystemdScopeAvailability,
   readProcessBrowserScopeUnit,
   stopBrowserSystemdScope,
+  verifyProcessInBrowserScope,
 } from "./chrome-scope.js";
 import { type BrowserExecutable, resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
@@ -567,11 +569,17 @@ export async function launchPlayerOneChrome(
         break;
       }
       const bootstrapScopeError = bootstrap.scopeUnit ? bootstrap.readSpawnError() : null;
-      const bootstrapScopeExited =
-        Boolean(bootstrap.scopeUnit) && bootstrap.proc.exitCode !== null && bootstrap.proc.exitCode !== 0;
-      if (bootstrap.scopeUnit && (bootstrapScopeError || bootstrapScopeExited)) {
+      const bootstrapStderr = bootstrap.scopeUnit ? bootstrap.diagnostics.readStderrTail() : "";
+      if (
+        bootstrap.scopeUnit &&
+        isBrowserScopeLaunchFailure({
+          spawnError: bootstrapScopeError,
+          exitCode: bootstrap.proc.exitCode,
+          stderrTail: bootstrapStderr,
+        })
+      ) {
         markManagedBrowserStopRequested(bootstrap.proc);
-        const stderrDetail = bootstrap.diagnostics.readStderrTail().replace(/\s+/g, " ").trim();
+        const stderrDetail = bootstrapStderr.replace(/\s+/g, " ").trim();
         const reason = bootstrapScopeError
           ? bootstrapScopeError.message || String(bootstrapScopeError)
           : stderrDetail || `exit code ${bootstrap.proc.exitCode}`;
@@ -626,13 +634,19 @@ export async function launchPlayerOneChrome(
       break;
     }
     const scopeSpawnError = launched.scopeUnit ? launched.readSpawnError() : null;
-    const scopeNonZeroExit =
-      Boolean(launched.scopeUnit) && launched.proc.exitCode !== null && launched.proc.exitCode !== 0;
-    if (launched.scopeUnit && (scopeSpawnError || scopeNonZeroExit)) {
+    const scopeStderr = launched.scopeUnit ? launched.diagnostics.readStderrTail() : "";
+    if (
+      launched.scopeUnit &&
+      isBrowserScopeLaunchFailure({
+        spawnError: scopeSpawnError,
+        exitCode: launched.proc.exitCode,
+        stderrTail: scopeStderr,
+      })
+    ) {
       // Fail open to plain spawn if systemd-run could not create or enter the
       // transient scope, so managed browsing still works.
       markManagedBrowserStopRequested(launched.proc);
-      const stderrDetail = launched.diagnostics.readStderrTail().replace(/\s+/g, " ").trim();
+      const stderrDetail = scopeStderr.replace(/\s+/g, " ").trim();
       const reason = scopeSpawnError
         ? scopeSpawnError.message || String(scopeSpawnError)
         : stderrDetail || `exit code ${launched.proc.exitCode}`;
@@ -676,7 +690,18 @@ export async function launchPlayerOneChrome(
   }
 
   const pid = proc.pid ?? -1;
-  const scopeNote = scopeUnit ? ` scope=${scopeUnit}` : "";
+  let effectiveScopeUnit = scopeUnit;
+  if (effectiveScopeUnit && pid > 0) {
+    const scopeCheck = verifyProcessInBrowserScope(pid, effectiveScopeUnit);
+    if (!scopeCheck.verified && scopeCheck.reason === "escaped") {
+      log.warn(
+        `evt=browser.scope.escaped profile="${profile.name}" pid=${pid} ` +
+          `expectedScope="${effectiveScopeUnit}" observedCgroup="${scopeCheck.observedCgroup}"`,
+      );
+      effectiveScopeUnit = undefined;
+    }
+  }
+  const scopeNote = effectiveScopeUnit ? ` scope=${effectiveScopeUnit}` : "";
   log.info(
     `Player One browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} ` +
       `(pid ${pid}${scopeNote}) readyMs=${Date.now() - readyStartedAt}`,
@@ -689,7 +714,7 @@ export async function launchPlayerOneChrome(
     cdpPort: profile.cdpPort,
     startedAt,
     proc,
-    ...(scopeUnit ? { scopeUnit } : {}),
+    ...(effectiveScopeUnit ? { scopeUnit: effectiveScopeUnit } : {}),
   };
 }
 
@@ -871,7 +896,7 @@ type OwnedChromeByCdpParams = {
 async function useOwnedChromeByCdp(
   params: OwnedChromeByCdpParams,
   onOwned: (send: CdpSendFn, processIds: number[], commandTimeoutMs: number) => Promise<void>,
-): Promise<{ browserPid: number; processIds: number[] } | null> {
+): Promise<{ browserPid: number; processIds: number[]; scopeUnit?: string } | null> {
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
   if (!owner || (params.expectedPid !== undefined && owner.pid !== params.expectedPid)) {
@@ -886,6 +911,7 @@ async function useOwnedChromeByCdp(
 
   let browserPid = -1;
   let processIds: number[] = [];
+  let scopeUnit: string | undefined;
   const commandTimeoutMs = Math.max(1, Math.min(CHROME_WS_READY_TIMEOUT_MS, deadline - Date.now()));
   try {
     await withCdpSocket(
@@ -922,6 +948,9 @@ async function useOwnedChromeByCdp(
           return;
         }
         browserPid = browserPids[0];
+        // Capture the transient scope while the browser root is still alive,
+        // before onOwned (e.g. Browser.close) can cause the root to exit.
+        scopeUnit = readProcessBrowserScopeUnit(browserPid);
         processIds = Array.from(
           new Set(
             rows.map((row) => row.id).filter((pid): pid is number => Number.isSafeInteger(pid) && Number(pid) > 0),
@@ -935,7 +964,9 @@ async function useOwnedChromeByCdp(
     // Browser.close commonly tears down the socket before returning its response.
     // Once ownership was proved, callers can use the captured process identity.
   }
-  return browserPid > 0 && processIds.length > 0 ? { browserPid, processIds } : null;
+  return browserPid > 0 && processIds.length > 0
+    ? { browserPid, processIds, ...(scopeUnit ? { scopeUnit } : {}) }
+    : null;
 }
 
 export async function isOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promise<boolean> {
@@ -952,8 +983,7 @@ export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Pro
   if (!closeSent || !owned) {
     return false;
   }
-  const { browserPid, processIds } = owned;
-  const scopeUnit = readProcessBrowserScopeUnit(browserPid);
+  const { browserPid, processIds, scopeUnit } = owned;
 
   const deadline = Date.now() + Math.max(1, timeoutMs);
   const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));

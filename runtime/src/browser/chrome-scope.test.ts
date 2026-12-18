@@ -5,6 +5,7 @@ import {
   DEFAULT_BROWSER_SCOPE_MEMORY_HIGH,
   DEFAULT_BROWSER_SCOPE_MEMORY_MAX,
   DEFAULT_BROWSER_SCOPE_POLICY,
+  isBrowserScopeLaunchFailure,
   isValidBrowserScopeUnitName,
   parseSystemdAbsoluteMemoryBytes,
   probeBrowserSystemdScopeAvailability,
@@ -12,6 +13,7 @@ import {
   resetBrowserScopeProbeCacheForTests,
   sanitizeBrowserScopeProfileName,
   stopBrowserSystemdScope,
+  verifyProcessInBrowserScope,
 } from "./chrome-scope.js";
 import { resolveBrowserConfig, resolveBrowserScopePolicy } from "./config.js";
 
@@ -186,23 +188,76 @@ describe("browser systemd scope platform and environment gating", () => {
     expect(runProbe).toHaveBeenCalledTimes(1);
   });
 
-  it("marks probe failure on a systemd host as warn-worthy fail-open", () => {
+  it("marks probe failure on a systemd host as warn-worthy once and suppresses repeat warnings from cache", () => {
     const runProbe = vi.fn(() => ({ ok: false as const, detail: "ENOENT systemd-run" }));
-    const result = probeBrowserSystemdScopeAvailability({
+    const deps = {
+      pathExists: (p: string) => p === "/run/systemd/system" || p === "/run/user/1000/bus",
+      runProbe,
+    };
+    const env = { XDG_RUNTIME_DIR: "/run/user/1000" };
+    const first = probeBrowserSystemdScopeAvailability({
       platform: "linux",
-      env: { XDG_RUNTIME_DIR: "/run/user/1000" },
+      env,
       policy: DEFAULT_BROWSER_SCOPE_POLICY,
-      deps: {
-        pathExists: (p) => p === "/run/systemd/system" || p === "/run/user/1000/bus",
-        runProbe,
-      },
+      deps,
+    });
+    const second = probeBrowserSystemdScopeAvailability({
+      platform: "linux",
+      env,
+      policy: DEFAULT_BROWSER_SCOPE_POLICY,
+      deps,
     });
 
-    expect(result).toEqual({
+    expect(first).toEqual({
       available: false,
       reason: "ENOENT systemd-run",
       warnOnSkip: true,
     });
+    expect(second).toEqual({
+      available: false,
+      reason: "ENOENT systemd-run",
+      warnOnSkip: false,
+    });
+    expect(runProbe).toHaveBeenCalledTimes(1);
+    expect(runProbe).toHaveBeenCalledWith(env, DEFAULT_BROWSER_SCOPE_POLICY);
+  });
+
+  it("distinguishes systemd-run scope failures from genuine Chromium startup crashes", () => {
+    expect(
+      isBrowserScopeLaunchFailure({
+        spawnError: Object.assign(new Error("spawn systemd-run ENOENT"), { code: "ENOENT" }),
+        exitCode: null,
+        stderrTail: "",
+      }),
+    ).toBe(true);
+    expect(
+      isBrowserScopeLaunchFailure({
+        spawnError: null,
+        exitCode: 1,
+        stderrTail: "Failed to start transient scope unit: Access denied",
+      }),
+    ).toBe(true);
+    expect(
+      isBrowserScopeLaunchFailure({
+        spawnError: null,
+        exitCode: 1,
+        stderrTail: "env: 'chromium': No such file or directory",
+      }),
+    ).toBe(true);
+    expect(
+      isBrowserScopeLaunchFailure({
+        spawnError: null,
+        exitCode: 1,
+        stderrTail: "ERROR:zygote_host_impl_linux.cc] Running as root without --no-sandbox is not supported.",
+      }),
+    ).toBe(false);
+    expect(
+      isBrowserScopeLaunchFailure({
+        spawnError: null,
+        exitCode: 0,
+        stderrTail: "",
+      }),
+    ).toBe(false);
   });
 });
 
@@ -282,6 +337,36 @@ describe("browser scope cgroup inspection and stop helper", () => {
         readCgroupFile: () => "0::/player-one-browser-player-one-12ab34cd.scope\n",
       }),
     ).toBeUndefined();
+  });
+
+  it("verifies post-launch cgroup placement and detects scope escapes", () => {
+    const expected = "player-one-browser-player-one-12ab34cd.scope";
+
+    expect(
+      verifyProcessInBrowserScope(1234, expected, {
+        platform: "linux",
+        readCgroupFile: () => `0::/user.slice/user-1000.slice/user@1000.service/app.slice/${expected}\n`, // pii-ok
+      }),
+    ).toEqual({ verified: true, observedScope: expected });
+
+    expect(
+      verifyProcessInBrowserScope(1234, expected, {
+        platform: "linux",
+        readCgroupFile: () =>
+          "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1234.scope\n", // pii-ok
+      }),
+    ).toEqual({
+      verified: false,
+      reason: "escaped",
+      observedCgroup: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1234.scope", // pii-ok
+    });
+
+    expect(
+      verifyProcessInBrowserScope(1234, expected, {
+        platform: "linux",
+        readCgroupFile: () => null,
+      }),
+    ).toEqual({ verified: false, reason: "unreadable" });
   });
 
   it("stops only validated player-one-browser scopes via systemctl --user stop", async () => {

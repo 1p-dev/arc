@@ -9,6 +9,10 @@ const hoisted = vi.hoisted(() => ({
   spawn: vi.fn(),
   reachable: false,
   probeResult: { available: true } as { available: true } | { available: false; reason: string; warnOnSkip: boolean },
+  verifyResult: { verified: true, observedScope: "player-one-browser-player-one-a1b2c3d4.scope" } as
+    | { verified: true; observedScope: string }
+    | { verified: false; reason: "unreadable" }
+    | { verified: false; reason: "escaped"; observedCgroup: string },
 }));
 
 vi.mock("../logging/subsystem.js", () => {
@@ -63,6 +67,7 @@ vi.mock("./chrome-scope.js", async (importOriginal) => {
   return {
     ...original,
     probeBrowserSystemdScopeAvailability: vi.fn(() => hoisted.probeResult),
+    verifyProcessInBrowserScope: vi.fn(() => hoisted.verifyResult),
   };
 });
 
@@ -127,6 +132,7 @@ beforeEach(() => {
   hoisted.lines.length = 0;
   hoisted.reachable = false;
   hoisted.probeResult = { available: true };
+  hoisted.verifyResult = { verified: true, observedScope: "player-one-browser-player-one-a1b2c3d4.scope" };
   userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-scope-launch-"));
   fs.writeFileSync(path.join(userDataDir, "Local State"), "{}");
   fs.mkdirSync(path.join(userDataDir, "Default"));
@@ -270,5 +276,62 @@ describe("launchPlayerOneChrome systemd scope integration and fail-open", () => 
       (line) => line.level === "warn" && line.message.includes("evt=browser.scope.fallback"),
     );
     expect(warnLine?.message).toContain("systemd-run probe failed");
+  });
+
+  it("warns once and clears scopeUnit without stopping when post-CDP cgroup check observes an escape", async () => {
+    let spawnedProc: FakeChildProcess | null = null;
+    hoisted.verifyResult = {
+      verified: false,
+      reason: "escaped",
+      observedCgroup: "0::/user.slice/app.slice/app-org.chromium.Chromium-6500.scope",
+    };
+    hoisted.spawn.mockImplementation(() => {
+      hoisted.reachable = true;
+      spawnedProc = createFakeProcess(6500);
+      return spawnedProc;
+    });
+
+    const running = await launchPlayerOneChrome(resolved, makeProfile());
+
+    expect(running.pid).toBe(6500);
+    expect(running.scopeUnit).toBeUndefined();
+    expect(spawnedProc?.exitCode).toBeNull();
+    expect(spawnedProc?.signalCode).toBeNull();
+    const escapeWarns = hoisted.lines.filter(
+      (line) => line.level === "warn" && line.message.includes("evt=browser.scope.escaped"),
+    );
+    expect(escapeWarns).toHaveLength(1);
+    expect(escapeWarns[0]?.message).toContain("app-org.chromium.Chromium-6500.scope");
+  });
+
+  it("does not fall back to uncapped plain spawn on a genuine Chromium startup crash", async () => {
+    vi.useFakeTimers();
+    try {
+      hoisted.spawn.mockImplementation(() => {
+        const crashedChrome = createFakeProcess(6600);
+        setTimeout(() => {
+          crashedChrome.stderr.emit(
+            "data",
+            Buffer.from("ERROR:zygote_host_impl_linux.cc] Running as root without --no-sandbox is not supported.\n"),
+          );
+          exitProcess(crashedChrome, 1, null);
+        }, 10);
+        return crashedChrome;
+      });
+
+      const outcome = launchPlayerOneChrome(resolved, makeProfile()).then(
+        () => "launched",
+        (err: unknown) => String(err),
+      );
+      await vi.advanceTimersByTimeAsync(25_000);
+      const failure = await outcome;
+
+      expect(hoisted.spawn).toHaveBeenCalledTimes(1);
+      expect(hoisted.spawn.mock.calls[0]?.[0]).toBe("systemd-run");
+      expect(failure).toContain("Running as root without --no-sandbox is not supported");
+      expect(hoisted.lines.some((line) => line.message.includes("evt=browser.scope.fallback"))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

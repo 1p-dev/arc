@@ -16,6 +16,7 @@ const processMocks = vi.hoisted(() => ({
   readOwner: vi.fn(),
   isAlive: vi.fn(),
   groupHasLive: vi.fn(),
+  readScopeUnit: vi.fn(),
   stopScope: vi.fn(async () => true),
 }));
 
@@ -23,6 +24,7 @@ vi.mock("./chrome-scope.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("./chrome-scope.js")>();
   return {
     ...original,
+    readProcessBrowserScopeUnit: processMocks.readScopeUnit,
     stopBrowserSystemdScope: processMocks.stopScope,
   };
 });
@@ -40,6 +42,7 @@ vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
 let closeOwnedChromeByCdp: typeof import("./chrome.js").closeOwnedChromeByCdp;
 let isOwnedChromeByCdp: typeof import("./chrome.js").isOwnedChromeByCdp;
 let stopPlayerOneChrome: typeof import("./chrome.js").stopPlayerOneChrome;
+let reapUntrackedBrowserProfiles: typeof import("./server-lifecycle.js").reapUntrackedBrowserProfiles;
 
 async function withOwnedChromeCdpServer(params: {
   browserPid?: number;
@@ -126,6 +129,7 @@ async function withOwnedChromeCdpServer(params: {
 
 beforeEach(async () => {
   ({ closeOwnedChromeByCdp, isOwnedChromeByCdp, stopPlayerOneChrome } = await import("./chrome.js"));
+  ({ reapUntrackedBrowserProfiles } = await import("./server-lifecycle.js"));
   processMocks.ownerPid = 42;
   processMocks.alivePids.clear();
   processMocks.alivePids.add(42);
@@ -138,6 +142,8 @@ beforeEach(async () => {
   processMocks.groupHasLive.mockReset();
   // No process table by default: the group signal alone decides, as off Linux.
   processMocks.groupHasLive.mockReturnValue(null);
+  processMocks.readScopeUnit.mockReset();
+  processMocks.readScopeUnit.mockReturnValue(undefined);
   processMocks.stopScope.mockReset();
   processMocks.stopScope.mockResolvedValue(true);
 });
@@ -543,5 +549,81 @@ describe("owned Chromium recovery", () => {
         Object.defineProperty(process, "platform", platformDescriptor);
       }
     }
+  });
+
+  it("reaps a surviving scoped orphan at startup through stopBrowserSystemdScope on SIGKILL escalation even if root exits on Browser.close", async () => {
+    const scopeUnit = "player-one-browser-owned-orphan12.scope";
+    const events: string[] = [];
+    let rootExited = false;
+    processMocks.readScopeUnit.mockImplementation((pid: number) => {
+      // Simulate /proc/<rootPid>/cgroup disappearing as soon as Browser.close kills the root.
+      events.push(`read-scope:${pid}:${rootExited ? "gone" : "alive"}`);
+      return rootExited ? undefined : scopeUnit;
+    });
+    vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === "SIGTERM" || signal === "SIGKILL") {
+        events.push(`${pid}:${signal}`);
+      }
+      if (signal === "SIGKILL") {
+        processMocks.alivePids.delete(pid);
+      }
+      return true;
+    }) as typeof process.kill);
+    processMocks.stopScope.mockImplementation(async (unit: string) => {
+      events.push(`scope-stop:${unit}`);
+      processMocks.alivePids.clear();
+      return true;
+    });
+
+    await withOwnedChromeCdpServer({
+      onClose: () => {
+        events.push("Browser.close");
+        // Root exits cleanly on Browser.close, but renderer 43 hangs in the scope.
+        rootExited = true;
+        processMocks.alivePids.delete(42);
+      },
+      run: async (baseUrl) => {
+        const cdpPort = Number(new URL(baseUrl).port);
+        await reapUntrackedBrowserProfiles({
+          resolved: {
+            enabled: true,
+            evaluateEnabled: true,
+            controlPort: 18791,
+            cdpPortRangeStart: 18800,
+            cdpPortRangeEnd: 18899,
+            cdpProtocol: "http",
+            cdpHost: "127.0.0.1",
+            cdpIsLoopback: true,
+            remoteCdpTimeoutMs: 1500,
+            remoteCdpHandshakeTimeoutMs: 3000,
+            color: "#FF4500",
+            headless: true,
+            noSandbox: true,
+            attachOnly: false,
+            defaultProfile: "owned",
+            profiles: {
+              owned: {
+                cdpPort,
+                cdpUrl: baseUrl,
+                userDataDir: "/tmp/owned-profile",
+                driver: "player-one",
+                color: "#FF4500",
+              },
+            },
+            idleFailsafe: { enabled: true, idleMs: 3_600_000 },
+            extraArgs: [],
+          },
+          onWarn: vi.fn(),
+        });
+      },
+    });
+
+    expect(events).toEqual([
+      "read-scope:42:alive",
+      "Browser.close",
+      "43:SIGTERM",
+      "43:SIGKILL",
+      `scope-stop:${scopeUnit}`,
+    ]);
   });
 });

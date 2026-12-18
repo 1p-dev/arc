@@ -130,7 +130,7 @@ export type BrowserScopeProbeResult = { available: true } | { available: false; 
 
 export type BrowserScopeProbeDeps = {
   pathExists?: (filePath: string) => boolean;
-  runProbe?: (env: NodeJS.ProcessEnv) => { ok: true } | { ok: false; detail: string };
+  runProbe?: (env: NodeJS.ProcessEnv, policy: BrowserScopePolicy) => { ok: true } | { ok: false; detail: string };
 };
 
 const probeCache = new Map<string, BrowserScopeProbeResult>();
@@ -179,13 +179,33 @@ function hasReachableSystemdUserBus(env: NodeJS.ProcessEnv, pathExists: (filePat
   return true;
 }
 
-function defaultRunSystemdScopeProbe(env: NodeJS.ProcessEnv): { ok: true } | { ok: false; detail: string } {
-  const result = spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "--", "true"], {
-    env,
-    timeout: SYSTEMD_PROBE_TIMEOUT_MS,
-    stdio: ["ignore", "ignore", "pipe"],
-    encoding: "utf8",
-  });
+function defaultRunSystemdScopeProbe(
+  env: NodeJS.ProcessEnv,
+  policy: BrowserScopePolicy,
+): { ok: true } | { ok: false; detail: string } {
+  const result = spawnSync(
+    "systemd-run",
+    [
+      "--user",
+      "--scope",
+      "--quiet",
+      "--collect",
+      "-p",
+      `MemoryHigh=${policy.memoryHigh}`,
+      "-p",
+      `MemoryMax=${policy.memoryMax}`,
+      "-p",
+      "OOMPolicy=kill",
+      "--",
+      "true",
+    ],
+    {
+      env,
+      timeout: SYSTEMD_PROBE_TIMEOUT_MS,
+      stdio: ["ignore", "ignore", "pipe"],
+      encoding: "utf8",
+    },
+  );
   if (result.error) {
     const code = (result.error as NodeJS.ErrnoException).code;
     return {
@@ -207,7 +227,8 @@ function defaultRunSystemdScopeProbe(env: NodeJS.ProcessEnv): { ok: true } | { o
  * Checks whether managed Chromium can be wrapped in a `systemd-run --user --scope`
  * on this host. Skips cleanly without warnings on Windows, macOS, Docker, and
  * non-systemd Linux environments; probes `systemd-run --user` once per bus
- * environment and caches the result.
+ * environment and policy, and caches the result (emitting `warnOnSkip: true`
+ * only on the first failed probe).
  */
 export function probeBrowserSystemdScopeAvailability(params?: {
   platform?: NodeJS.Platform;
@@ -224,7 +245,7 @@ export function probeBrowserSystemdScopeAvailability(params?: {
     return { available: false, reason: "disabled", warnOnSkip: false };
   }
   const env = params?.env ?? process.env;
-  const cacheKey = `${platform}|${env.XDG_RUNTIME_DIR?.trim() ?? ""}|${env.DBUS_SESSION_BUS_ADDRESS?.trim() ?? ""}`;
+  const cacheKey = `${platform}|${env.XDG_RUNTIME_DIR?.trim() ?? ""}|${env.DBUS_SESSION_BUS_ADDRESS?.trim() ?? ""}|${policy.memoryHigh}|${policy.memoryMax}`;
   const cached = probeCache.get(cacheKey);
   if (cached) {
     return cached;
@@ -243,12 +264,94 @@ export function probeBrowserSystemdScopeAvailability(params?: {
   }
 
   const runProbe = params?.deps?.runProbe ?? defaultRunSystemdScopeProbe;
-  const probed = runProbe(env);
-  const result: BrowserScopeProbeResult = probed.ok
-    ? { available: true }
-    : { available: false, reason: probed.detail, warnOnSkip: true };
-  probeCache.set(cacheKey, result);
-  return result;
+  const probed = runProbe(env, policy);
+  if (probed.ok) {
+    const result: BrowserScopeProbeResult = { available: true };
+    probeCache.set(cacheKey, result);
+    return result;
+  }
+  // Cache with warnOnSkip: false so repeated launches do not repeat the same
+  // probe failure warning while the first caller still logs it once.
+  probeCache.set(cacheKey, { available: false, reason: probed.detail, warnOnSkip: false });
+  return { available: false, reason: probed.detail, warnOnSkip: true };
+}
+
+const SYSTEMD_RUN_FAILURE_RE =
+  /\b(?:systemd-run|transient|scope unit|StartTransientUnit|connect to bus|D-Bus|OOMPolicy|MemoryHigh|MemoryMax)\b|\benv:|Failed to (?:start|connect|create|set|allocate|parse|find)/i;
+
+/**
+ * Distinguishes a `systemd-run` / `env` wrapper failure from a genuine
+ * Chromium startup crash so a real browser crash is not misattributed to scope
+ * fallback and relaunched uncapped inside the gateway unit.
+ */
+export function isBrowserScopeLaunchFailure(params: {
+  spawnError: Error | null;
+  exitCode: number | null;
+  stderrTail: string;
+}): boolean {
+  if (params.spawnError) {
+    return true;
+  }
+  if (params.exitCode === null || params.exitCode === 0) {
+    return false;
+  }
+  const trimmed = params.stderrTail.trim();
+  if (!trimmed) {
+    return true;
+  }
+  return SYSTEMD_RUN_FAILURE_RE.test(trimmed);
+}
+
+export type BrowserScopeVerificationResult =
+  | { verified: true; observedScope: string }
+  | { verified: false; reason: "unreadable" }
+  | { verified: false; reason: "escaped"; observedCgroup: string };
+
+/**
+ * Verifies after launch that the Chromium root PID actually sits inside its
+ * expected `player-one-browser-*.scope` by reading `/proc/<pid>/cgroup` once.
+ * Returns `reason: "unreadable"` when `/proc/<pid>/cgroup` is unavailable
+ * (non-Linux or restricted procfs) and `reason: "escaped"` when the process is
+ * observed in another cgroup (for example `app-org.chromium.*`).
+ */
+export function verifyProcessInBrowserScope(
+  pid: number,
+  expectedScopeUnit: string,
+  opts?: {
+    platform?: NodeJS.Platform;
+    readCgroupFile?: (pid: number) => string | null;
+  },
+): BrowserScopeVerificationResult {
+  const platform = opts?.platform ?? process.platform;
+  if (
+    platform !== "linux" ||
+    !Number.isSafeInteger(pid) ||
+    pid <= 0 ||
+    !isValidBrowserScopeUnitName(expectedScopeUnit)
+  ) {
+    return { verified: false, reason: "unreadable" };
+  }
+  let content: string | null;
+  try {
+    content = opts?.readCgroupFile ? opts.readCgroupFile(pid) : fs.readFileSync(`/proc/${pid}/cgroup`, "utf8");
+  } catch {
+    return { verified: false, reason: "unreadable" };
+  }
+  if (!content || !content.trim()) {
+    return { verified: false, reason: "unreadable" };
+  }
+  for (const line of content.split(/\r?\n/)) {
+    const match = BROWSER_SCOPE_CGROUP_RE.exec(line.trim());
+    if (match?.[1] === expectedScopeUnit) {
+      return { verified: true, observedScope: expectedScopeUnit };
+    }
+  }
+  const observedCgroup = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(";");
+  return { verified: false, reason: "escaped", observedCgroup };
 }
 
 /**
