@@ -24,6 +24,7 @@ import { toSubagentWaitResult } from "./agent-wait-result.js";
 import type { ApiKeyCaller } from "./api-key-caller.js";
 import { abortChatRunById } from "./chat-abort.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
+import { filePluginRunSessionInCallerProject } from "./plugin-run-project.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import type { ErrorShape } from "./protocol/index.js";
 import { PROTOCOL_VERSION } from "./protocol/index.js";
@@ -841,6 +842,8 @@ function createGatewaySubagentRuntime(options?: {
       // A scope the caller declares outright (a telephone turn's "telephony",
       // carried through the session-input queue) wins over the role-derived one.
       const routingScope = params.routingScope?.trim() || roleRoutingScope;
+      // A new key takes the calling session's project before its first turn (`plugin-run-project.ts`).
+      filePluginRunSessionInCallerProject({ sessionKey: params.sessionKey, inputProvenance: params.inputProvenance });
       const payload = await dispatchGatewayMethod<{ runId?: string }>(
         "agent",
         {

@@ -92,6 +92,8 @@ describe("registerPhoneLine", () => {
       operatorNumbers: ["+447400123456"],
       control: vapiControl,
       flushToken: "<flush />",
+      // The project the line was registered in is kept, so its calls' chats can be filed there.
+      projectId: "project-1",
     });
     expect(receipt.modelUrl).toBe("https://tenant.example.test/v1");
     expect(receipt.webhookUrl).toBe(`https://tenant.example.test/webhooks/${line.lineId}`);

@@ -31,6 +31,7 @@ import {
   normaliseLocalPath,
   workspaceErrorMessage,
 } from "./model/coordination-context.js";
+import { fileCoordinatorSessionInJobProject } from "./model/coordinator-project.js";
 import { buildJobResumePrompt } from "./model/prompt.js";
 import { orderJobRuns } from "./model/run-order.js";
 import { clearOperatorAttention, deriveRunStatus, resumeBudgetExhausted } from "./model/safety.js";
@@ -151,6 +152,25 @@ export function operatorCallerLabel(client: GatewayClient | null | undefined): s
 }
 
 const log = getTaggedLogger("job-rpc");
+
+/** What a person sees when a job start is refused because its project cannot be read: plain, with no internal ids. */
+const JOB_PROJECT_UNAVAILABLE_MESSAGE = "Couldn't read this job's project, so it didn't start. Try again in a moment.";
+
+/**
+ * Refuse a job start whose project cannot be read: the coordinator must not run on another project's accounts. The
+ * detail goes to the log, not the person.
+ */
+function refuseJobProjectUnavailable(
+  respond: (ok: boolean, payload: Record<string, unknown>) => void,
+  jobId: string,
+  error: unknown,
+): void {
+  log.warn(
+    { evt: "job-start-project-unavailable", job: jobId, error: error instanceof Error ? error.message : String(error) },
+    "the job's project could not be read; start refused rather than run on another pool",
+  );
+  respond(false, { error: "project_unavailable", message: JOB_PROJECT_UNAVAILABLE_MESSAGE });
+}
 
 export function registerJobRpcs(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
@@ -604,6 +624,14 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     }
 
     const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+    // File the coordinator's chat under the job's project before the dashboard sends its first turn, so the turn
+    // pays from that project's pool. A project that cannot be read refuses the start rather than paying elsewhere.
+    try {
+      fileCoordinatorSessionInJobProject(jobId, sessionKey);
+    } catch (error: unknown) {
+      refuseJobProjectUnavailable(respond, jobId, error);
+      return;
+    }
     await updateRun(run.id, { status: "active", coordinatorSessionKey: sessionKey });
 
     // Short first message for the new coordinator chat. The full protocol is
@@ -1047,46 +1075,63 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
       return;
     }
     await ensureJobWorkspace(job);
+    const coordinatorAgentId = job.team.coordinator.agentId;
 
     // Lock: dedup check + create/reuse is a read-modify-write cycle
-    const { run, sessionKey } = await withJobLock(jobId, async () => {
-      const runs = await listRuns(jobId);
+    let started: { run: Run; sessionKey: string };
+    try {
+      started = await startRunUnderLock();
+    } catch (error: unknown) {
+      refuseJobProjectUnavailable(respond, jobId, error);
+      return;
+    }
+    const { run, sessionKey } = started;
 
-      // Dedup: if a run with the same instruction was created in the last 60s, reuse it
-      const recent = runs.find((r) => r.instruction === task && Date.now() - new Date(r.createdAt).getTime() < 60_000);
+    async function startRunUnderLock(): Promise<{ run: Run; sessionKey: string }> {
+      return await withJobLock(jobId, async () => {
+        const runs = await listRuns(jobId);
 
-      let run: Run;
-      if (recent) {
-        run = recent;
-        const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-        const needsUpdate = run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
-        if (needsUpdate) {
-          await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
-          run.status = "active";
+        // Dedup: if a run with the same instruction was created in the last 60s, reuse it
+        const recent = runs.find(
+          (r) => r.instruction === task && Date.now() - new Date(r.createdAt).getTime() < 60_000,
+        );
+
+        let run: Run;
+        if (recent) {
+          run = recent;
+          const sk = makeCoordinationSessionKey(coordinatorAgentId, jobId, run.id);
+          fileCoordinatorSessionInJobProject(jobId, sk);
+          const needsUpdate = run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
+          if (needsUpdate) {
+            await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
+            run.status = "active";
+            run.coordinatorSessionKey = sk;
+          }
+        } else {
+          run = {
+            id: randomUUID(),
+            jobId,
+            instruction: task,
+            createdAt: new Date().toISOString(),
+            status: "active",
+            tasks: [],
+            dependsOn: [],
+            plan: undefined,
+            summary: undefined,
+            order: runs.length,
+            coordinatorSessionKey: undefined,
+          };
+          const sk = makeCoordinationSessionKey(coordinatorAgentId, jobId, run.id);
+          // Before the run is recorded: a project that cannot be read leaves no run behind.
+          fileCoordinatorSessionInJobProject(jobId, sk);
           run.coordinatorSessionKey = sk;
+          await insertRun(run);
+          await appendJobRunId(jobId, run.id);
         }
-      } else {
-        run = {
-          id: randomUUID(),
-          jobId,
-          instruction: task,
-          createdAt: new Date().toISOString(),
-          status: "active",
-          tasks: [],
-          dependsOn: [],
-          plan: undefined,
-          summary: undefined,
-          order: runs.length,
-          coordinatorSessionKey: undefined,
-        };
-        const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-        run.coordinatorSessionKey = sk;
-        await insertRun(run);
-        await appendJobRunId(jobId, run.id);
-      }
 
-      return { run, sessionKey: run.coordinatorSessionKey! };
-    });
+        return { run, sessionKey: run.coordinatorSessionKey! };
+      });
+    }
 
     // Short first message for the new coordinator chat. The full protocol is
     // injected server-side via the before_prompt_build hook.

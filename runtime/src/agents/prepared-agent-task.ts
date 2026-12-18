@@ -5,6 +5,7 @@ import type {
   PreparedAgentTaskPreparedResult,
   PreparedAgentTaskRunResult,
 } from "../plugins/runtime/types.js";
+import { fileStarterSession } from "../projects/starter-session-project.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 
 export const PREPARED_AGENT_TASK_MAX_INPUT_BYTES = 256_000;
@@ -22,7 +23,16 @@ type PreparedAgentTaskDependencies = {
   >;
   sessionInput: import("../plugins/runtime/types.js").PluginRuntime["sessionInput"];
   randomId?: () => string;
+  /**
+   * File the task's hidden chat under the requesting chat's project, so its model calls pay from that project's pool.
+   * Throws when the project cannot be read: the task then fails rather than run on another pool.
+   */
+  fileProject?: (input: { hiddenSessionKey: string; targetSessionKey: string }) => void;
 };
+
+function fileHiddenChatInRequestingProject(input: { hiddenSessionKey: string; targetSessionKey: string }): void {
+  fileStarterSession({ sessionKey: input.hiddenSessionKey, fromSessionKey: input.targetSessionKey });
+}
 
 function assistantText(message: unknown): string | null {
   if (!message || typeof message !== "object" || (message as { role?: unknown }).role !== "assistant") {
@@ -198,6 +208,11 @@ export function createPreparedAgentTaskRuntime(
     let prepared: PreparedAgentTaskPreparedResult;
     try {
       const inputSystemEntries = await buildPreparedAgentTaskEntries(params);
+      // Before the first turn, from the chat the task works for.
+      (dependencies.fileProject ?? fileHiddenChatInRequestingProject)({
+        hiddenSessionKey,
+        targetSessionKey: params.targetSessionKey,
+      });
       const started = await dependencies.subagent.run({
         sessionKey: hiddenSessionKey,
         agentId,

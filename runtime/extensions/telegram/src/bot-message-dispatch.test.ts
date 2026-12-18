@@ -2144,4 +2144,30 @@ describe("dispatchTelegramMessage draft streaming", () => {
     expect(generateTopicLabel).not.toHaveBeenCalled();
     expect(bot.api.editForumTopic).not.toHaveBeenCalled();
   });
+
+  it("labels a DM topic on the pool of the chat it names, with the chat's own pool pin", async () => {
+    dispatchReplyWithBufferedBlockDispatcher.mockResolvedValue({ queuedFinal: true });
+    // No `systemSent`: this is the chat's first turn, and its entry carries a pool pin.
+    getSessionEntry.mockReturnValue({ poolId: "g1", poolAssignedBy: "operator" });
+    const bot = createBot();
+
+    await dispatchWithContext({
+      bot,
+      context: createContext({
+        ctxPayload: {
+          SessionKey: "agent:default:telegram:dm:local",
+          RawBody: "Need help with invoices",
+        } as TelegramMessageContext["ctxPayload"],
+      }),
+      telegramCfg: { autoTopicLabel: true },
+    });
+    await vi.waitFor(() => expect(generateTopicLabel).toHaveBeenCalled());
+
+    expect(generateTopicLabel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:default:telegram:dm:local",
+        session: expect.objectContaining({ poolId: "g1", poolAssignedBy: "operator" }),
+      }),
+    );
+  });
 });

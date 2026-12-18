@@ -13,9 +13,12 @@
  * its route entry's level (agents/routing/needs.ts).
  */
 import { jobAccount } from "../../agents/model-selection.js";
+import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
 import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
+import { getSessionProjectId } from "../../projects/store.js";
 
 export { resolveAutoTopicLabelConfig } from "./auto-topic-label-config.js";
 export type { AutoTopicLabelConfig } from "../../config/types.telegram.js";
@@ -46,8 +49,19 @@ export async function generateTopicLabel(params: {
   cfg: PlayerOneConfig;
   agentId?: string;
   agentDir?: string;
-  /** The DM's session as the caller read it: the account its label runs on. */
-  session?: { modelProvider?: string; model?: string; authProfileOverride?: string };
+  /**
+   * The DM's chat, so its label pays from the chat's pool as the chat's title does: its project is read from the key,
+   * its own pool from `session`.
+   */
+  sessionKey?: string;
+  /** The DM's session as the caller read it: the account its label runs on, and the pool it is pinned to, if any. */
+  session?: {
+    modelProvider?: string;
+    model?: string;
+    authProfileOverride?: string;
+    poolId?: string;
+    poolAssignedBy?: SessionPoolAssignedBy;
+  };
 }): Promise<string | null> {
   const { userMessage, prompt, cfg, agentId, agentDir } = params;
   // The label stays on the account the DM's chat uses (agents/model-picks.ts),
@@ -57,6 +71,17 @@ export async function generateTopicLabel(params: {
     ...(agentId ? { agentId } : {}),
     ...(params.session ? { session: params.session } : {}),
   });
+  // The chat's pool (session, agent, project, Default), as the chat titler resolves it. A project that cannot be read
+  // throws: no label is made rather than one paid from another pool.
+  const sessionKey = params.sessionKey?.trim();
+  const projectId = sessionKey ? getSessionProjectId(sessionKey) : undefined;
+  const resolvedPool = resolveActivePoolForContext({
+    ...(params.session?.poolId ? { sessionPoolId: params.session.poolId } : {}),
+    ...(params.session?.poolAssignedBy ? { sessionPoolAssignedBy: params.session.poolAssignedBy } : {}),
+    ...(agentId ? { agentId } : {}),
+    ...(projectId ? { projectId } : {}),
+  });
+  const poolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
   const text = await completeSimpleText({
     message: `${prompt}\n\n${userMessage}`,
     cfg,
@@ -65,6 +90,8 @@ export async function generateTopicLabel(params: {
     routingScope: AUTO_TITLE_ROUTING_SCOPE,
     ...(job ? { account: job.account } : {}),
     attended: true,
+    ...(poolId ? { poolId } : {}),
+    ...(projectId ? { projectId } : {}),
     // No temperature, as for chat titles (auto-title/titler.ts): a model may refuse one.
     maxTokens: 100,
     timeoutMs: TIMEOUT_MS,

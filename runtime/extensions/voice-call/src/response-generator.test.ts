@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
+
+// A pool on this install is `g1`; the generator asks core which pool a line pays from (`resolvePhoneLinePool`).
+vi.mock("player-one/plugin-sdk/speech-runtime", () => ({
+  resolvePhoneLinePool: vi.fn((params: { poolId?: string }) => (params.poolId === "g1" ? "g1" : undefined)),
+}));
 import { fixtureModel } from "../../../test/helpers/models.js";
 import { VoiceCallConfigSchema } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
 import { generateVoiceResponse } from "./response-generator.js";
 
+type RunEmbeddedPiAgentParams = Parameters<CoreAgentDeps["runEmbeddedPiAgent"]>[0];
+
 function createAgentRuntime(payloads: Array<Record<string, unknown>>) {
-  const runEmbeddedPiAgent = vi.fn(async () => ({
+  const runEmbeddedPiAgent = vi.fn(async (_params: RunEmbeddedPiAgentParams) => ({
     payloads,
     meta: { durationMs: 12, aborted: false },
   }));
@@ -37,14 +44,13 @@ function createAgentRuntime(payloads: Array<Record<string, unknown>>) {
   return { runtime, runEmbeddedPiAgent };
 }
 
-function requireEmbeddedAgentArgs(runEmbeddedPiAgent: ReturnType<typeof vi.fn>) {
-  const calls = runEmbeddedPiAgent.mock.calls as unknown[][];
-  const firstCall = calls[0];
+function requireEmbeddedAgentArgs(runEmbeddedPiAgent: ReturnType<typeof createAgentRuntime>["runEmbeddedPiAgent"]) {
+  const firstCall = runEmbeddedPiAgent.mock.calls[0];
   if (!firstCall) {
     throw new Error("voice response generator did not invoke the embedded agent");
   }
-  const args = firstCall[0] as { extraSystemPrompt?: string } | undefined;
-  if (!args?.extraSystemPrompt) {
+  const args = firstCall[0];
+  if (!args.extraSystemPrompt) {
     throw new Error("voice response generator did not pass the spoken-output contract prompt");
   }
   return args;
@@ -56,11 +62,13 @@ async function runGenerateVoiceResponse(
     runtime?: CoreAgentDeps;
     transcript?: Array<{ speaker: "user" | "bot"; text: string }>;
     responseModel?: string;
+    responsePoolId?: string;
   },
 ) {
   const voiceConfig = VoiceCallConfigSchema.parse({
     responseTimeoutMs: 5000,
     ...(overrides?.responseModel ? { responseModel: overrides.responseModel } : {}),
+    ...(overrides?.responsePoolId ? { responsePoolId: overrides.responsePoolId } : {}),
   });
   const coreConfig = {} as CoreConfig;
   const runtime = overrides?.runtime ?? createAgentRuntime(payloads).runtime;
@@ -99,6 +107,22 @@ describe("generateVoiceResponse", () => {
     expect(runEmbeddedPiAgent).toHaveBeenCalledWith(
       expect.objectContaining({ provider: model.provider, model: model.id }),
     );
+  });
+
+  it("pays from the line's pool when it exists, and from Default when it is unset or unknown", async () => {
+    const withPool = createAgentRuntime([{ text: "Hello." }]);
+    await runGenerateVoiceResponse([], { runtime: withPool.runtime, responsePoolId: "g1" });
+    expect(withPool.runEmbeddedPiAgent).toHaveBeenCalledWith(expect.objectContaining({ poolId: "g1" }));
+
+    const noPool = createAgentRuntime([{ text: "Hello." }]);
+    await runGenerateVoiceResponse([], { runtime: noPool.runtime });
+    expect(noPool.runEmbeddedPiAgent.mock.calls[0]?.[0]).not.toHaveProperty("poolId");
+
+    // A pool that is not on this install: the call is still answered, on Default.
+    const unknown = createAgentRuntime([{ text: "Hello." }]);
+    const { result } = await runGenerateVoiceResponse([], { runtime: unknown.runtime, responsePoolId: "gone" });
+    expect(result.text).toBe("Hello.");
+    expect(unknown.runEmbeddedPiAgent.mock.calls[0]?.[0]).not.toHaveProperty("poolId");
   });
 
   it("never speaks a progress note to the caller", async () => {

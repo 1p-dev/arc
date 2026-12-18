@@ -54695,6 +54695,20 @@
       "hasChildren": false
     },
     {
+      "path": "plugins.entries.voice-call.config.responsePoolId",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Response Account Pool",
+      "help": "The account pool the spoken replies pay from, as the pool of the project this line serves. Unset: the Default Pool.",
+      "hasChildren": false
+    },
+    {
       "path": "plugins.entries.voice-call.config.responseSystemPrompt",
       "kind": "plugin",
       "type": "string",

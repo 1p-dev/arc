@@ -2,6 +2,7 @@
 // Keep this list additive and scoped to symbols used under extensions/llm-task.
 
 export { definePluginEntry } from "./plugin-entry.js";
+export { resolveSessionPoolIdForSideRun } from "../agents/routing/session-side-run-pool.js";
 export { createManagedTempDir } from "../infra/managed-temp.js";
 export { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 export {

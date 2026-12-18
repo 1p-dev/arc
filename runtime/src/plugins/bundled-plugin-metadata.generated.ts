@@ -4682,6 +4682,10 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
             type: "integer",
             minimum: 1,
           },
+          responsePoolId: {
+            type: "string",
+            minLength: 1,
+          },
         },
       },
       uiHints: {
@@ -4821,6 +4825,11 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
         },
         responseTimeoutMs: {
           label: "Response Timeout (ms)",
+          advanced: true,
+        },
+        responsePoolId: {
+          label: "Response Account Pool",
+          help: "The account pool the spoken replies pay from, as the pool of the project this line serves. Unset: the Default Pool.",
           advanced: true,
         },
       },
