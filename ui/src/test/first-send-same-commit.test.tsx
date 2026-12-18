@@ -15,7 +15,7 @@
  * left committed, before any later task runs.
  */
 
-import { Profiler, useCallback, useState, type Context, type ReactNode } from "react";
+import { Profiler, useCallback, useState, type Context } from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -130,14 +130,12 @@ function UserRow() {
   );
 }
 
-/** A reader of the usage ranking above the chat, as the agent picker and sidebar are. */
-function UsageReader({ children }: { children: ReactNode }) {
-  useAgentUsage();
-  return <>{children}</>;
-}
-
-/** The chat page: the started-chat hook freezes the chat and moves the URL, as Index's handleChatStarted does. */
+/**
+ * The chat page, shaped as Index is where it matters here: it reads the usage ranking (for its agent picker), and its
+ * started-chat hook freezes the chat and moves the URL to the one it is on, as handleChatStarted does.
+ */
 function ChatPage() {
+  useAgentUsage();
   const navigate = useNavigate();
   const location = useLocation();
   const [started, setStarted] = useState<string | null>(null);
@@ -174,13 +172,11 @@ function App() {
     <Profiler id="page" onRender={() => commits.push(shot(document.body))}>
     <Ctx.Provider value={{ setChatActive }}>
       <div data-chat-active={String(chatActive)}>
-        <UsageReader>
-          <MemoryRouter initialEntries={[ROUTE]}>
-            <Routes>
-              <Route path="/chat/*" element={<ChatPage />} />
-            </Routes>
-          </MemoryRouter>
-        </UsageReader>
+        <MemoryRouter initialEntries={[ROUTE]}>
+          <Routes>
+            <Route path="/chat/*" element={<ChatPage />} />
+          </Routes>
+        </MemoryRouter>
       </div>
     </Ctx.Provider>
     </Profiler>
