@@ -40,6 +40,16 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 const log = createSubsystemLogger("fold");
 
+/**
+ * Whether this gateway runs from the self-hosted compose bundle, which sets
+ * `PLAYER_ONE_DEPLOY: compose` in its own `environment:`. The hosted chart
+ * never sets it, so anything else (unset included) reads as not self-hosted
+ * and the UI keeps its docker-command hints off.
+ */
+function selfHostedField(): { selfHosted?: true } {
+  return process.env.PLAYER_ONE_DEPLOY === "compose" ? { selfHosted: true } : {};
+}
+
 function runtimeIds(value: unknown): string[] | undefined {
   if (value === undefined) {
     return undefined;
@@ -82,9 +92,9 @@ export const foldHandlers: GatewayRequestHandlers = {
       const unindexed = foldUnindexedRpcPayload();
       if (status.configured) {
         const health = await foldHealth().catch(() => null);
-        respond(true, { ...status, healthy: !!health, version: health?.version, unindexed });
+        respond(true, { ...status, healthy: !!health, version: health?.version, unindexed, ...selfHostedField() });
       } else {
-        respond(true, { ...status, unindexed });
+        respond(true, { ...status, unindexed, ...selfHostedField() });
       }
     } catch (error) {
       respond(false, { error: "fold_status_failed", message: (error as Error).message });

@@ -218,6 +218,7 @@ services:
       PLAYER_ONE_VAULT_KEY_FILE: /home/node/.1p/vault-keys/keyring.json
       PLAYER_ONE_VAULT_AUTO_INIT: "1"
       HOME: /home/node
+      PLAYER_ONE_DEPLOY: compose
     volumes:
       - player-one-home:/home/node/.1p
       - player-one-state:/data/state
