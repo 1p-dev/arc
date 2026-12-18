@@ -1335,6 +1335,9 @@ entry_line="${entry_line#*- \'}"
 entry_line="${entry_line%\'}"
 entry_line="${entry_line//\$\$/\$}"
 entry_line="${entry_line/find \/data/true}"
+# The wide-mount guard needs a /player-one holding only workspaces/.
+mkdir -p "${WORK_ROOT}/guard-ok/player-one/workspaces"
+entry_line="${entry_line//\/player-one/${WORK_ROOT}/guard-ok/player-one}"
 entry_line="${entry_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \/app\/fold/exec env}"
 if [[ "$entry_line" == *"exec env" && "$entry_line" == *"; true "* ]]; then
   pass "9b: fold entrypoint line found and made runnable"
@@ -1522,8 +1525,21 @@ cat > "${SMK_BIN}/docker" <<'DOCKERSTUB'
 # Stub docker for smoke-check.sh: all services running; Fold readiness from STUB_FOLD_READY.
 args="$*"
 case "$args" in
-  *" ps --services --status running"*) printf '%s\n' traefik ui gateway search-indexer fold qdrant ;;
+  *" ps --services --status running"*)
+    if [[ "${STUB_FOLD_REFUSED:-0}" == "1" ]]; then
+      printf '%s\n' traefik ui gateway search-indexer qdrant
+    else
+      printf '%s\n' traefik ui gateway search-indexer fold qdrant
+    fi
+    ;;
+  *" ps -a --services"*) printf '%s\n' traefik ui gateway search-indexer fold qdrant ;;
+  *" logs --no-color --tail 50 fold")
+    if [[ "${STUB_FOLD_REFUSED:-0}" == "1" ]]; then
+      echo "fold-1  | FATAL: Fold will not start: this Docker Compose is too old to limit Fold to your workspaces (it would see your keys). Update Docker Compose to 2.26 or later, then run docker compose up -d."
+    fi
+    ;;
   *"exec -T fold curl -sf http://127.0.0.1:3030/health")
+    [[ "${STUB_FOLD_REFUSED:-0}" == "1" ]] && exit 1
     # Fold not listening yet: fail the first STUB_FOLD_HEALTH_FAILS calls (counted in a file).
     if [[ -n "${STUB_FOLD_COUNT_FILE:-}" ]]; then
       n=$(( $(cat "$STUB_FOLD_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
@@ -1584,6 +1600,19 @@ assert_eq "$rc" "1" "9l: smoke-check fails when Fold never answers"
 assert_contains "$out" "[FAIL] Fold container /health check failed after waiting " "9l: Fold timeout says how long it waited"
 assert_eq "$(( $(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null || echo 0) > 1 ))" "1" "9l: smoke-check retried Fold before giving up"
 
+# A Fold that refused a mount wider than workspaces: reported at once with the fix, and
+# the rest of Arc still checks out.
+smk_start=$SECONDS
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_REFUSED=1 SMOKE_TIMEOUT_S=60 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "9m: smoke-check fails when Fold refused to start"
+assert_contains "$out" "[FAIL] Fold refused to start: this Docker Compose is too old to limit Fold to your workspaces (it would see your keys). Update Docker Compose to 2.26 or later, then run docker compose up -d. Arc itself is running; only Fold memory search is off." "9m: smoke-check gives the refusal and the fix"
+assert_contains "$out" "[PASS] Compose service 'gateway' is running" "9m: the gateway still checks out"
+assert_contains "$out" "[PASS] Compose service 'ui' is running" "9m: the UI still checks out"
+assert_eq "$(( SECONDS - smk_start < 20 ))" "1" "9m: smoke-check does not wait out its timeout on a refused Fold"
+
 # ============================================================================
 # 10. Fold reads workspaces only, as the gateway's user; Docker version floor
 # ============================================================================
@@ -1619,7 +1648,8 @@ assert_contains "$fold_block" '      INDEXING_MAX_FILE_BYTES: ${INDEXING_MAX_FIL
 fold_entry="$(grep -F -- '- '"'"'[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ]' <<< "$fold_block" | head -n 1)"
 assert_contains "$fold_entry" "exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'" "10b: fold drops to uid:gid 1000:1000 to run Fold"
 assert_not_contains "$fold_entry" "su -s" "10b: fold no longer runs as the image's fold user"
-assert_eq "$(grep -o '; exec ' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10b: Fold is started once, by setpriv"
+assert_eq "$(grep -o '; exec setpriv ' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10b: Fold is started once, by setpriv"
+assert_eq "$(grep -o '; exec ' <<< "$fold_entry" | wc -l | tr -d ' ')" "2" "10b: the only other exec is the refusal's hold"
 
 # Ownership fix: run the entrypoint's own find/chown on a temp /data with chown stubbed.
 FOWN_DIR="${WORK_ROOT}/fold-own"
@@ -1642,6 +1672,9 @@ own_line="${own_line%\'}"
 own_line="${own_line//\$\$/\$}"
 own_line="${own_line//\/data/${FOWN_DIR}/data}"
 own_line="${own_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \/app\/fold/echo FOLD-STARTED HOME=\$HOME}"
+guard_base="$own_line"
+mkdir -p "${FOWN_DIR}/player-one/workspaces"
+own_line="${own_line//\/player-one/${FOWN_DIR}/player-one}"
 run_own() {
   # $1: the uid:gid that counts as already owned (stands in for 1000:1000)
   local line="${own_line//-uid 1000/-uid ${1%%:*}}"
@@ -1669,6 +1702,68 @@ set -e
 assert_eq "$rc" "1" "10b: a failed ownership fix stops the container"
 assert_contains "$out" "FATAL: cannot give" "10b: a failed ownership fix says so"
 assert_not_contains "$out" "FOLD-STARTED" "10b: Fold never starts on data it cannot write"
+
+# Wide-mount guard: Compose older than 2.26 ignores volume.subpath and mounts the whole
+# home volume. Fold must refuse to start (before any chown) unless /player-one holds only
+# workspaces/ and that folder is not the volume's root.
+GUARD_MSG="FATAL: Fold will not start: this Docker Compose is too old to limit Fold to your workspaces (it would see your keys). Update Docker Compose to 2.26 or later, then run docker compose up -d."
+# A refusal holds the container with `exec sleep infinity`; here it exits 3 instead.
+assert_contains "$fold_entry" 'then run docker compose up -d." >&2; exec sleep infinity; }' "10e: a refusal holds the container up instead of exiting into a restart loop"
+assert_eq "$(grep -o 'exec sleep infinity' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10e: only the refusal holds the container"
+run_guard() {
+  # $1: the folder that stands in for /player-one
+  local line="${guard_base//\/player-one/$1}"
+  line="${line/exec sleep infinity/exit 3}"
+  rm -f "${WORK_ROOT}/fold-own.log"
+  env -i PATH="${FOWN_BIN}:$PATH" FOWN_LOG="${WORK_ROOT}/fold-own.log" ADMIN_BOOTSTRAP_TOKEN=t sh -c "$line" 2>&1
+}
+guard_refuses() {
+  local label="$1" root="$2"
+  set +e
+  out="$(run_guard "$root")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "3" "10e: ${label}: Fold refuses to start"
+  assert_contains "$out" "$GUARD_MSG" "10e: ${label}: says why and how to fix it"
+  assert_not_contains "$out" "FOLD-STARTED" "10e: ${label}: Fold never starts"
+  assert_eq "$([[ -s "${WORK_ROOT}/fold-own.log" ]] && echo chowned || echo untouched)" "untouched" "10e: ${label}: nothing is re-owned"
+}
+GR="${WORK_ROOT}/guard"
+mkdir -p "${GR}/ok/workspaces/main/memory"
+set +e
+out="$(run_guard "${GR}/ok")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "10e: only workspaces/ mounted: Fold starts"
+assert_contains "$out" "FOLD-STARTED" "10e: only workspaces/ mounted: Fold starts"
+# The Compose 2.25 case: the whole home volume shows up at /player-one/workspaces.
+mkdir -p "${GR}/whole/workspaces/vault-keys" "${GR}/whole/workspaces/workspaces/main" "${GR}/whole/workspaces/agents"
+ln -s /data/state/1p.json "${GR}/whole/workspaces/1p.json"
+guard_refuses "whole home volume at workspaces" "${GR}/whole"
+mkdir -p "${GR}/keys-only/workspaces/vault-keys"
+guard_refuses "vault-keys inside workspaces" "${GR}/keys-only"
+mkdir -p "${GR}/link-only/workspaces"
+ln -s /data/state/1p.json "${GR}/link-only/workspaces/1p.json"
+guard_refuses "dangling 1p.json link inside workspaces" "${GR}/link-only"
+mkdir -p "${GR}/nested/workspaces/workspaces"
+guard_refuses "workspaces inside workspaces" "${GR}/nested"
+mkdir -p "${GR}/beside-json/workspaces"
+printf '{}\n' > "${GR}/beside-json/1p.json"
+guard_refuses "1p.json beside workspaces" "${GR}/beside-json"
+mkdir -p "${GR}/beside-keys/workspaces" "${GR}/beside-keys/vault-keys"
+guard_refuses "vault-keys beside workspaces" "${GR}/beside-keys"
+guard_refuses "no /player-one at all" "${GR}/missing"
+mkdir -p "${GR}/file"
+printf 'x\n' > "${GR}/file/workspaces"
+guard_refuses "workspaces is a file" "${GR}/file"
+mkdir -p "${GR}/empty"
+guard_refuses "empty /player-one" "${GR}/empty"
+if [[ "$(id -u)" != "0" ]]; then
+  mkdir -p "${GR}/closed/workspaces"
+  chmod 000 "${GR}/closed"
+  guard_refuses "a /player-one it cannot list" "${GR}/closed"
+  chmod 755 "${GR}/closed"
+fi
 
 # Docker floor: install.sh and upgrade.sh stop before changing anything on an old Docker.
 FLOOR_BIN="${WORK_ROOT}/floor-bin"

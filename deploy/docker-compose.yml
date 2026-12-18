@@ -276,11 +276,17 @@ services:
       - -c
       # Fold treats an empty embedding variable as a configured provider and seeds
       # it on first start, which then blocks a key added later. Unset empty ones.
+      # Compose older than 2.26 accepts volume.subpath but ignores it and mounts the
+      # whole home volume, keys included. Refuse to start unless /player-one holds
+      # only the workspaces folder and that folder is not the volume's root (its
+      # vault-keys, 1p.json and workspaces entries). Any failure to look also refuses.
+      # A refusal holds the container up and unhealthy (sleep, never exit), so it does
+      # not restart in a loop and `docker compose ps` and the smoke check show it.
       # Fold runs as uid:gid 1000:1000, the gateway's own user, because the gateway
       # writes workspace folders 700 and files 600. Starting as root first lets it
       # hand fold-data to that user on every start, which also moves an install
       # whose Fold ran as the image's own `fold` user (uid 999) over without data loss.
-      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENAI_API_KEY:-}" ] || unset OPENAI_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; find /data \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 -- {} + || { echo "FATAL: cannot give /data to uid 1000" >&2; exit 1; }; export HOME=/data; exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'
+      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; refuse_wide_mount() { echo "FATAL: Fold will not start: this Docker Compose is too old to limit Fold to your workspaces (it would see your keys). Update Docker Compose to 2.26 or later, then run docker compose up -d." >&2; exec sleep infinity; }; fold_top="$$(ls -A /player-one 2>/dev/null)" || refuse_wide_mount; [ "$$fold_top" = "workspaces" ] && [ -d /player-one/workspaces ] || refuse_wide_mount; for fold_marker in vault-keys 1p.json workspaces; do if [ -e "/player-one/workspaces/$$fold_marker" ] || [ -L "/player-one/workspaces/$$fold_marker" ]; then refuse_wide_mount; fi; done; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENAI_API_KEY:-}" ] || unset OPENAI_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; find /data \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 -- {} + || { echo "FATAL: cannot give /data to uid 1000" >&2; exit 1; }; export HOME=/data; exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'
     networks:
       - arc
     extra_hosts:
