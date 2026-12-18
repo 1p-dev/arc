@@ -6,6 +6,7 @@ import type {
   FoldRuntimeHealth,
   FoldRuntimeItem,
   FoldRuntimeTokenTotals,
+  FoldStatus,
   MemorySystemFoldStatus,
 } from "@/gateway/foldApi";
 import { cn } from "@/lib/utils";
@@ -142,6 +143,38 @@ export function foldBindingPresentation(status: MemorySystemFoldStatus | null | 
     };
   }
   return foldStatusPresentation(memoryRuntimeHealth(status)?.status ?? "ready");
+}
+
+/**
+ * Whether to tell the operator how to find out why Fold is down: Fold is
+ * configured, its health check failed, and the runtime says this is a
+ * self-hosted Compose install. A hosted install never sends `selfHosted`, so
+ * it never sees a hint it has no shell to follow; no reading means no hint.
+ */
+export function foldNotAnsweringHintShows(server: FoldStatus | null | undefined): boolean {
+  return server?.configured === true && server.healthy === false && server.selfHosted === true;
+}
+
+/**
+ * The same, for a Memory Space's Fold tab. A Fold that doesn't answer is filed
+ * as `dead_binding` there, the same as a project Fold no longer has, so the
+ * server reading tells the two apart: only a down Fold gets the hint.
+ */
+export function foldTabNotAnsweringHintShows(
+  binding: MemorySystemFoldStatus | null | undefined,
+  server: FoldStatus | null | undefined,
+): boolean {
+  return binding?.health === "dead_binding" && foldNotAnsweringHintShows(server);
+}
+
+/** One line saying why memory search is off and where to look, for a self-hosted install whose Fold is down. */
+export function FoldNotAnsweringHint({ className }: { className?: string }) {
+  return (
+    <p data-fold-not-answering-hint className={cn("text-sm text-muted-foreground", className)}>
+      Memory search is off because Fold isn&apos;t answering. Run{" "}
+      <code className="font-mono text-[0.95em]">./smoke-check.sh</code> in your Arc install folder to see why.
+    </p>
+  );
 }
 
 export function memoryRuntimeHealth(

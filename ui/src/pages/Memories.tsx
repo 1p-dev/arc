@@ -40,12 +40,14 @@ import {
   type FoldRuntimeItem,
   type FoldRuntimeRange,
   type FoldRuntimeUsage,
+  type FoldStatus,
   type MemorySystemFoldStatus,
   describeFoldSkipReasons,
   useFoldApi,
 } from "@/gateway/foldApi";
 import {
   FoldIndexProgress,
+  FoldNotAnsweringHint,
   FoldPausedNote,
   FoldResumeButton,
   FoldStatusBadge,
@@ -54,6 +56,7 @@ import {
   PauseIndexingDialog,
   foldBindingPresentation,
   foldHealthIsPaused,
+  foldTabNotAnsweringHintShows,
   formatFoldDate,
   formatFoldTokens,
   memoryRuntimeHealth,
@@ -1326,10 +1329,13 @@ function MemorySemanticSearch({ detail }: { detail: MemorySystemDetail }) {
   );
 }
 
-function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
+export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
   const api = useFoldApi();
   const { status: gatewayStatus } = useGatewayStatus();
   const [status, setStatus] = useState<MemorySystemFoldStatus | null>(null);
+  // Fold's own server reading, read only while the binding looks dead: a Fold
+  // that doesn't answer is filed as dead_binding too, and this tells them apart.
+  const [server, setServer] = useState<FoldStatus | null>(null);
   const [usage, setUsage] = useState<FoldRuntimeUsage | null>(null);
   const [range, setRange] = useState<FoldRuntimeRange>("24h");
   const [loading, setLoading] = useState(true);
@@ -1347,6 +1353,7 @@ function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
       const next = await api.getMemoryStatus(detail.slug);
       setStatus(next);
       setError(null);
+      setServer(next.health === "dead_binding" ? await api.getStatus().catch(() => null) : null);
     } catch {
       setError("Could not refresh the search index.");
     } finally {
@@ -1527,6 +1534,7 @@ function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
               ) : null}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">{binding.description}</p>
+            {foldTabNotAnsweringHintShows(status, server) ? <FoldNotAnsweringHint className="mt-1" /> : null}
             {projectId ? (
               <Link
                 to={`/admin/fold?project=${encodeURIComponent(projectId)}`}
