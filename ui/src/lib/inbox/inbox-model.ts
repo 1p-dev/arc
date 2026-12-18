@@ -63,6 +63,9 @@ export type InboxRequest = {
   answeredVia?: string | null;
   answeredFrom?: { displayName?: string | null; [key: string]: unknown } | null;
   cancelReason?: string | null;
+  /** A closed entry's line from the agent that closed it (the `questions` tool's close action), and when. */
+  outcome?: string | null;
+  closedAt?: string | number | null;
   [key: string]: unknown;
 };
 
@@ -833,8 +836,10 @@ function historyOutcomeSummary(req: Req, kind: HistoryOutcomeKind, agentName: st
     return (answerText || "Answered") + " · " + by;
   }
   if (kind === "settled_in_conversation") {
-    const lead = answerText || "Settled in conversation";
-    return atClock ? lead + " · you, " + atClock : lead;
+    // Only the agent closes an entry (the `questions` tool's close action), so the line names it, never "you".
+    const outcomeText = req && typeof req.outcome === "string" ? plainLine(req.outcome) : "";
+    const lead = outcomeText || answerText || "Settled in conversation";
+    return lead + " · " + agentName + (atClock ? ", " + atClock : "");
   }
   if (kind === "dismissed") {
     const base = "Dismissed · " + agentName + " was told";
@@ -857,6 +862,7 @@ export function historyRowOf(req: Req, now?: number, opts?: InboxRowOptions | nu
     parseMs(req && req.answeredAt) ||
     parseMs(req && req.dismissedAt) ||
     parseMs(req && req.cancelledAt) ||
+    parseMs(req && req.closedAt) ||
     parseMs(req && req.updatedAt) ||
     parseMs(req && req.createdAt);
 
