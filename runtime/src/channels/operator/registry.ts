@@ -3718,7 +3718,7 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     explicitOutsideOrigin: true,
     ...(resolved.createdFresh ? { seededFreshSession: true } : {}),
   });
-  if (!delivered.delivered || !delivered.runId || !delivered.userMessageId) {
+  if (!delivered.delivered || !delivered.userMessageId) {
     return {
       ok: false,
       error: "reply_delivery_failed",
@@ -3726,14 +3726,18 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     };
   }
 
+  // A delivered reply may have no run id: a repeat of a reply whose turn has already run has no dispatch left to
+  // read. It records none (no run would ever match a made-up one), and its thread pointer keeps the earlier pointer's
+  // run id for the same message, else the message id, which the pointer uses only to name its rows.
+  const existingThread = entryForDelivery.thread ?? [];
+  const earlierPointer = existingThread.find((p) => p.userMessageId === delivered.userMessageId);
   const pointer: InboxThreadPointer = {
     sessionKey: resolved.sessionKey,
     sessionId: delivered.sessionId || resolved.sessionId,
-    runId: delivered.runId,
+    runId: delivered.runId || earlierPointer?.runId || delivered.userMessageId,
     userMessageId: delivered.userMessageId,
     at: replyTurnAt,
   };
-  const existingThread = entryForDelivery.thread ?? [];
   const nextThread = [...existingThread.filter((p) => p.userMessageId !== pointer.userMessageId), pointer].slice(
     -MAX_INBOX_THREAD_POINTERS,
   );
@@ -3753,7 +3757,7 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
   noteOperatorReplyTurnStarted({
     requestId: existing.id,
     sessionKey: resolved.sessionKey,
-    runId: delivered.runId,
+    ...(delivered.runId ? { runId: delivered.runId } : {}),
   });
   const updated: OperatorRequest = {
     ...entryForDelivery,
