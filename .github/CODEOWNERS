@@ -1,10 +1,15 @@
-# Code owners for CI workflows, release scripts, and their guard tests.
+# Code owners for CI workflows, release scripts, the secret and identity
+# scanners CI runs with their allowlists, and their guard tests.
 # GitHub requests a review from this team on pull requests that touch these
 # paths. runtime/src/scripts/ci-workflow-runners.test.ts pins this list.
 
 /.github/                                             @1p-dev/maintainers
 /scripts/ci/                                          @1p-dev/maintainers
 /scripts/check-landing.sh                             @1p-dev/maintainers
+/scripts/secret-scan.mjs                              @1p-dev/maintainers
+/.secret-scan.json                                    @1p-dev/maintainers
+/scripts/identity-scan.mjs                            @1p-dev/maintainers
+/.identity-scan.json                                  @1p-dev/maintainers
 /runtime/src/scripts/ci-workflow-runners.test.ts      @1p-dev/maintainers
 /runtime/src/scripts/ci-pr-check-public-workflow.test.ts @1p-dev/maintainers
 /runtime/src/scripts/ci-workflow-files-parse.test.ts  @1p-dev/maintainers
