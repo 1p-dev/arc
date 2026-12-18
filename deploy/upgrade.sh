@@ -933,8 +933,9 @@ get_free_disk_gib() {
   fi
   local avail_kb
   avail_kb="$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}')"
+  # -1 when df can't say; under 1 GiB free reads as 0, which is checked.
   if [[ -z "$avail_kb" || ! "$avail_kb" =~ ^[0-9]+$ ]]; then
-    echo 0
+    echo -1
   else
     echo $(( avail_kb / 1024 / 1024 ))
   fi
@@ -952,7 +953,7 @@ run_preflight() {
     die "$(printf "$MSG_PREFLIGHT_RAM_FMT" "$ram_gb")" 1
   fi
   disk_gib="$(get_free_disk_gib "$dir")"
-  if (( disk_gib > 0 && disk_gib < MIN_DISK_GIB )); then
+  if (( disk_gib >= 0 && disk_gib < MIN_DISK_GIB )); then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PREFLIGHT_DISK_FMT" "$disk_gib" "$dir")" 1
   fi

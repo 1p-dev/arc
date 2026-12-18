@@ -1426,11 +1426,12 @@ entry_line="${entry_line#*- \'}"
 entry_line="${entry_line%%\' #*}"
 entry_line="${entry_line%\'}"
 entry_line="${entry_line//\$\$/\$}"
+entry_line="${entry_line//\'\'/\'}" # YAML's escaped single quote, as compose reads it
 entry_line="${entry_line//\/run\/fold-secret\/token/${FOLD_SECRET_TEST_DIR}/token}"
 entry_line="${entry_line/find \/data/true}"
-entry_line="${entry_line/exec sleep infinity/exit 42}"
+entry_line="${entry_line/sleep infinity &/sleep 30 \&}"
 entry_line="${entry_line/exec su -s \/bin\/sh fold -c \/app\/fold/exec env}"
-if [[ "$entry_line" == *"exec env" && "$entry_line" == *"exit 42"* && "$entry_line" == *"${FOLD_SECRET_TEST_DIR}/token"* ]]; then
+if [[ "$entry_line" == *"exec env" && "$entry_line" == *"sleep 30 &"* && "$entry_line" == *"${FOLD_SECRET_TEST_DIR}/token"* ]]; then
   pass "9b: fold entrypoint line found and made runnable"
 else
   fail "9b: fold entrypoint line not found or changed shape: ${entry_line}"
@@ -1452,18 +1453,31 @@ assert_contains "$entry_env" "OPENROUTER_API_KEY=a b #\$x \"q\" 's" "9b: fold en
 assert_contains "$entry_env" "OLLAMA_URL=-n" "9b: fold entrypoint keeps OLLAMA_URL=-n"
 
 # No provider: held (no placeholder vectors), with one plain line, never a crash loop.
-set +e
-entry_env="$(run_entry ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY= OPENROUTER_API_KEY= OLLAMA_URL=)" # secret-scan-ok: fake test value or name only
-rc=$?
-set -e
-assert_eq "$rc" "42" "9b: fold entrypoint holds Fold when it has no embedding provider"
+# The hold must end at once with exit 0 on TERM: as PID 1 a bare `sleep` ignores TERM,
+# is killed with 137 after 10 s, and upgrade.sh's backup then refuses an unclean stop.
+# held_entry <env...>: prints "held=<0|1> rc=<code> secs=<n>" after sending TERM.
+HOLD_OUT="${WORK_ROOT}/hold.out"
+held_entry() {
+  env -i PATH="$PATH" "$@" sh -c "$entry_line" > "$HOLD_OUT" 2>&1 &
+  local pid=$! held=0 start rc
+  sleep 1
+  kill -0 "$pid" 2>/dev/null && held=1
+  start=$SECONDS
+  kill -TERM "$pid" 2>/dev/null
+  wait "$pid"
+  rc=$?
+  printf 'held=%s rc=%s secs=%s' "$held" "$rc" "$((SECONDS - start))"
+}
+hold_result="$(held_entry ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY= OPENROUTER_API_KEY= OLLAMA_URL=)" # secret-scan-ok: fake test value or name only
+entry_env="$(cat "$HOLD_OUT")"
+assert_contains "$hold_result" "held=1" "9b: fold entrypoint holds Fold when it has no embedding provider"
+assert_contains "$hold_result" "rc=0" "9b: a held Fold stops with exit 0 on TERM (docker compose stop, upgrade backups)"
+assert_eq "$(( ${hold_result##*secs=} <= 1 ))" "1" "9b: a held Fold stops at once on TERM (not after a 10 s kill)"
+assert_not_contains "$entry_env" "PATH=" "9b: a held Fold never starts Fold"
 assert_contains "$entry_env" "Fold is waiting for an embedding provider, so memory search in Arc is off. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d" "9b: the hold says what to do in one plain line"
 assert_not_contains "$entry_env" "=<" "9b: the hold line has no NAME=<value> shape for a redactor to eat"
-set +e
-entry_env="$(run_entry ADMIN_BOOTSTRAP_TOKEN=t OPENAI_API_KEY=sk-only)" # secret-scan-ok: fake test value
-rc=$?
-set -e
-assert_eq "$rc" "42" "9b: an OpenAI key alone is not an embedding provider here"
+hold_result="$(held_entry ADMIN_BOOTSTRAP_TOKEN=t OPENAI_API_KEY=sk-only)" # secret-scan-ok: fake test value
+assert_contains "$hold_result" "held=1" "9b: an OpenAI key alone is not an embedding provider here"
 
 # The token: .env's FOLD_TOKEN wins; else the gateway's file; else a plain stop.
 printf 'fold_file1234_fromthevolume' > "${FOLD_SECRET_TEST_DIR}/token" # secret-scan-ok: fake test value
@@ -1508,6 +1522,7 @@ assert_eq "$(find "$TOKEN_VOL" -name 'token.tmp' | wc -l | tr -d ' ')" "0" "9m: 
 out="$(run_token_fn)"
 assert_eq "$(cat "${TOKEN_VOL}/token")" "$first_token" "9m: a later start keeps the same token"
 assert_contains "$out" "FOLD_TOKEN=${first_token}" "9m: a later start reads the same token"
+rm -f "${TOKEN_VOL}/token"
 rm -f "${TOKEN_VOL}/token"
 out="$(run_token_fn FOLD_TOKEN=fold_dotenv12_set)" # secret-scan-ok: fake test value
 assert_contains "$out" "FOLD_TOKEN=fold_dotenv12_set" "9m: a FOLD_TOKEN from .env wins" # secret-scan-ok: fake test value
@@ -1724,6 +1739,12 @@ set -e
 assert_eq "$rc" "1" "9p: upgrade stops on low disk, like install"
 assert_contains "$out" "Disk space check failed: found 5 GB free in ${UPE_DIR}; Arc requires at least 15 GB." "9p: low-disk message"
 assert_eq "$(sha256sum "${UPE_DIR}/.env" | awk '{print $1}')" "$upe_env_before" "9p: a preflight stop leaves .env untouched"
+set +e
+out="$(ARC_INSTALL_DISK_GIB_OVERRIDE=0 upg_emb "$UPE_DIR")"
+rc=$?
+set -e
+assert_eq "$rc" "1" "9p: under 1 GiB free still stops the upgrade"
+assert_contains "$out" "Disk space check failed: found 0 GB free" "9p: under 1 GiB free is named"
 out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=4096 upg_emb "$UPE_DIR" --force-preflight)"
 assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "9p: --force-preflight goes on past low RAM"
 # A new key for the same provider is written (key rotation), and never shown.
@@ -1810,6 +1831,13 @@ PROVIDERS_OK='[{"id":"p1","name":"gemini","enabled":true,"priority":1,"search_pr
 PROVIDERS_ERRORS='[{"id":"p1","name":"gemini","enabled":true,"priority":1,"search_priority":5,"auth_type":"api_key","has_api_key":true,"has_oauth_token":false,"oauth_token_expired":false,"config":{},"request_count":3,"token_count":40,"error_count":3,"last_error":"400 API key not valid","last_error_at":"2026-12-18T12:00:00Z"}]'
 PROVIDERS_DISABLED='[{"id":"p1","name":"gemini","enabled":false,"priority":1,"search_priority":5,"auth_type":"api_key","has_api_key":true,"has_oauth_token":false,"oauth_token_expired":false,"config":{},"request_count":0,"token_count":0,"error_count":0,"last_error":null,"last_error_at":null}]'
 NO_PROVIDER_FAIL="[FAIL] Fold has no embedding provider, so Arc's memory search can't work. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d"
+
+# The admin token goes to curl over stdin, never on its command line (host `ps` sees
+# container processes): no "-H Authorization" in the smoke check or the README loops.
+for f in smoke-check.sh README.md; do
+  assert_not_contains "$(cat "${DEPLOY_DIR}/${f}")" '-H "Authorization: Bearer' "9q: ${f} keeps the Fold token off curl's command line"
+done
+assert_contains "$(cat "${DEPLOY_DIR}/smoke-check.sh")" "curl -s --max-time 10 -K - http://127.0.0.1:3030/providers/embedding" "9q: smoke-check sends the token header over stdin"
 
 smoke() { PATH="${SMK_BIN}:$PATH" SMOKE_TIMEOUT_S="${SMOKE_TIMEOUT_S:-1}" "$@" "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1; }
 

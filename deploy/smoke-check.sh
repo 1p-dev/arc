@@ -187,9 +187,11 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
         if (( fold_healthy == 1 )); then
           ok "Fold container /health returned 200 (after ${fold_waited}s)"
           # The admin token stays inside the container: .env's FOLD_TOKEN, or the
-          # one the gateway made on the fold-secret volume.
+          # one the gateway made on the fold-secret volume. curl reads the header
+          # from stdin (-K -), so the token is never on a command line that host
+          # `ps` would show.
           # shellcheck disable=SC2016  # expanded by the container's shell
-          providers_body="$("${fold_compose[@]}" exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; curl -s --max-time 10 -H "Authorization: Bearer $tok" http://127.0.0.1:3030/providers/embedding' 2>/dev/null || true)"
+          providers_body="$("${fold_compose[@]}" exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s --max-time 10 -K - http://127.0.0.1:3030/providers/embedding' 2>/dev/null || true)"
           if [[ "$providers_body" != \[* ]]; then
             warn "$MSG_FOLD_PROVIDERS_UNREADABLE"
           elif ! grep -q '"enabled":true' <<<"$providers_body"; then

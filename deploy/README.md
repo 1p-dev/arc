@@ -181,10 +181,11 @@ Memory search returns nothing for a project until its rebuild has finished. Take
 ```bash
 cd ~/arc
 
-# 1. Remove Fold's current embedding provider (Fold's token stays inside the container).
+# 1. Remove Fold's current embedding provider (Fold's token stays inside the container, off every command line).
 docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
-for id in $(curl -s -H "Authorization: Bearer $tok" http://127.0.0.1:3030/providers/embedding | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
-  curl -s -o /dev/null -w "removed provider $id: HTTP %{http_code}\n" -X DELETE -H "Authorization: Bearer $tok" "http://127.0.0.1:3030/providers/embedding/$id"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+for id in $(api http://127.0.0.1:3030/providers/embedding | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
+  api -o /dev/null -w "removed provider $id: HTTP %{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id"
 done'
 
 # 2. Stop Fold and qdrant, and remove the vectors only (never arc_fold-data).
@@ -202,10 +203,11 @@ docker compose up -d
 
 # 5. Rebuild each project's vectors from its stored summaries.
 docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
 off=0
-while ids="$(curl -s -H "Authorization: Bearer $tok" "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ]; do
+while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ]; do
   for id in $ids; do
-    curl -s -o /dev/null -w "rebuilding project $id: HTTP %{http_code}\n" -X POST -H "Authorization: Bearer $tok" "http://127.0.0.1:3030/projects/$id/heal"
+    api -o /dev/null -w "rebuilding project $id: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/projects/$id/heal"
   done
   off=$((off + 100))
 done'
