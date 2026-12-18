@@ -197,7 +197,7 @@ To enable real-time voice calls in the same Compose stack:
 | `PLAYER_ONE_SEED_USERNAME` | Required | `admin` | Username for the initial operator account seeded on first boot. |
 | `PLAYER_ONE_SEED_PASSWORD` | Required | — | Password for the initial operator account seeded on first boot. |
 | `PLAYER_ONE_PUBLIC_URL` | Required | `http://localhost:8080` | Browser-facing base URL (no trailing slash), used for redirects, webhooks, and OAuth callbacks. |
-| `PLAYER_ONE_GATEWAY_URL` | Optional | `${PLAYER_ONE_PUBLIC_URL}` | Explicit browser-facing runtime URL when different from `PLAYER_ONE_PUBLIC_URL`. |
+| `PLAYER_ONE_GATEWAY_URL` | Optional | *(empty)* | Browser-facing websocket URL. Empty means `ws(s)://<PLAYER_ONE_PUBLIC_URL host>/ws`. Set it only when the browser must reach the runtime elsewhere, and include the `/ws` path. |
 | `PLAYER_ONE_CONTENT_URL` | Optional | *(empty)* | Isolated origin URL for agent-hosted web pages (for example `https://pages.example.net`). |
 | `PLAYER_ONE_CONTENT_HOST` | Optional | `content.invalid` | Hostname matching `PLAYER_ONE_CONTENT_URL`, routed to `gateway` by Traefik. |
 | `PLAYER_ONE_ROUTER_URL` | Optional | *(empty)* | Isolated origin URL for the model-router management UI (distinct from UI and content origins). |

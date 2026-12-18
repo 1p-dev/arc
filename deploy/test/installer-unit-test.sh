@@ -1587,6 +1587,49 @@ assert_eq "$rc" "1" "9l: smoke-check fails when Fold never answers"
 assert_contains "$out" "[FAIL] Fold container /health check failed after waiting " "9l: Fold timeout says how long it waited"
 assert_eq "$(( $(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null || echo 0) > 1 ))" "1" "9l: smoke-check retried Fold before giving up"
 
+# ============================================================================
+# 10. Browser gateway URL: the UI's websocket must reach /ws
+# ============================================================================
+# The runtime hands PLAYER_ONE_GATEWAY_URL to the browser as is when it is set,
+# and the UI opens exactly that. Traefik sends only /ws to the gateway; a bare
+# origin lands on the UI container. When the variable reaches the runtime empty,
+# the runtime derives ws(s)://<public host>/ws from PLAYER_ONE_PUBLIC_URL
+# (runtime/src/gateway/player-one-auth-service.ts, resolvePlayerOneGatewayUrl).
+
+echo "=== 10. Browser gateway URL ==="
+
+gateway_block="$(awk '/^  gateway:$/{on=1; print; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")"
+gw_line="$(grep -E '^ +PLAYER_ONE_GATEWAY_URL:' <<< "$gateway_block" | head -n 1)"
+gw_expr="${gw_line#*PLAYER_ONE_GATEWAY_URL: }"
+gw_expr="${gw_expr#\"}"
+gw_expr="${gw_expr%\"}"
+# shellcheck disable=SC2016
+assert_contains "$gw_expr" '${PLAYER_ONE_GATEWAY_URL' "10a: gateway service lets .env set PLAYER_ONE_GATEWAY_URL"
+
+# Expand the compose default as compose would (same ${VAR:-default} rules), with
+# only what install.sh writes to .env, then apply start.sh's own fallback line.
+gw_runtime_value() {
+  # shellcheck disable=SC2016
+  env -i PATH="$PATH" "$@" bash -c '
+    eval "v=\"$1\""
+    PLAYER_ONE_GATEWAY_URL="$v"
+    eval "$(grep -E "^export PLAYER_ONE_GATEWAY_URL=" "$2")"
+    printf "%s" "$PLAYER_ONE_GATEWAY_URL"
+  ' _ "$gw_expr" "${DEPLOY_DIR}/start.sh"
+}
+for gw_public in "http://localhost:8080" "https://arc.example.com"; do
+  gw_got="$(gw_runtime_value PLAYER_ONE_PUBLIC_URL="$gw_public")"
+  if [[ -z "$gw_got" || "$gw_got" == */ws ]]; then gw_ok=yes; else gw_ok="no (got: ${gw_got})"; fi
+  assert_eq "$gw_ok" "yes" "10b: default install at ${gw_public} hands the runtime an empty URL or one ending in /ws"
+done
+gw_got="$(gw_runtime_value PLAYER_ONE_PUBLIC_URL="http://localhost:8080" PLAYER_ONE_GATEWAY_URL="wss://arc.example.com/ws")"
+assert_eq "$gw_got" "wss://arc.example.com/ws" "10c: an operator-set PLAYER_ONE_GATEWAY_URL reaches the runtime unchanged"
+
+# An upgrade runs the installed upgrade.sh and keeps .env, so the fix must not
+# depend on a .env line: neither script may write the key.
+assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "10d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "10d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
 if (( FAIL > 0 )); then

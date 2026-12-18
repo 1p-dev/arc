@@ -181,8 +181,10 @@ services:
       PLAYER_ONE_SEED_PASSWORD: "${PLAYER_ONE_SEED_PASSWORD:?Set PLAYER_ONE_SEED_PASSWORD in deploy/.env}" # secret-scan-ok: env interpolation only
       PLAYER_ONE_PUBLIC_URL: "${PLAYER_ONE_PUBLIC_URL:?Set PLAYER_ONE_PUBLIC_URL in deploy/.env}"
 
-      # Browser-facing runtime base URL (defaults to PLAYER_ONE_PUBLIC_URL)
-      PLAYER_ONE_GATEWAY_URL: "${PLAYER_ONE_GATEWAY_URL:-${PLAYER_ONE_PUBLIC_URL}}"
+      # Browser-facing websocket URL. Leave it empty: the runtime then hands the
+      # browser ws(s)://<PLAYER_ONE_PUBLIC_URL host>/ws, the path Traefik routes
+      # to the gateway. A value set here is used as is, so it must end in /ws.
+      PLAYER_ONE_GATEWAY_URL: "${PLAYER_ONE_GATEWAY_URL:-}"
 
       # Optional isolated origins
       PLAYER_ONE_CONTENT_URL: "${PLAYER_ONE_CONTENT_URL:-}"
