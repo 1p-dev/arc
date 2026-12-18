@@ -50,8 +50,8 @@ import {
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import * as workspaceModule from "../agents/workspace.js";
 import * as memoryReminderModule from "../auto-reply/reply/agent-runner-memory.js";
-import { clampEffortLevel } from "../catalog/effort-ladder.js";
 import { curatedEffortSpec, curatedSuccessor } from "../catalog/curated-models.js";
+import { clampEffortLevel } from "../catalog/effort-ladder.js";
 import {
   closeChatCatalogDbForTests,
   ensureBoundChatSessionIdentity,
