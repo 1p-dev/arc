@@ -2069,6 +2069,8 @@ sw_setup() {
   printf 'aaaa\nbbbbbb\ncc\n' > "${SW_STATE}/ws/small.txt"
   printf '\303\251\303\251\303\251\303\251\n' > "${SW_STATE}/ws/utf8.txt"
   printf '%50000s\n' '' | tr ' ' o > "${SW_STATE}/outside.txt"
+  # Outside the workspaces, beside it: a root_path of ".../ws/.." would reach this.
+  printf '%100000s\n' '' | tr ' ' w > "${SW_STATE}/long.json"
   ln -s "${SW_STATE}/outside.txt" "${SW_STATE}/ws/link.txt"
   printf 'pg1 gemini\npg2 gemini\n' > "${SW_STATE}/providers"
   : > "${SW_STATE}/projects"
