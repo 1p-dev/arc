@@ -280,7 +280,7 @@ services:
       # writes workspace folders 700 and files 600. Starting as root first lets it
       # hand fold-data to that user on every start, which also moves an install
       # whose Fold ran as the image's own `fold` user (uid 999) over without data loss.
-      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENAI_API_KEY:-}" ] || unset OPENAI_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; find /data \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 {} + || { echo "FATAL: cannot give /data to uid 1000" >&2; exit 1; }; export HOME=/data; exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'
+      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENAI_API_KEY:-}" ] || unset OPENAI_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; find /data \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 -- {} + || { echo "FATAL: cannot give /data to uid 1000" >&2; exit 1; }; export HOME=/data; exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'
     networks:
       - arc
     extra_hosts:

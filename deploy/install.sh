@@ -97,7 +97,7 @@ If the engine is still too old, `colima delete && colima start` rebuilds the Col
 MSG_DOCKER_UPDATE_MACOS_OTHER='Update your Docker app, or install Docker Desktop from https://docs.docker.com/desktop/.'
 
 MSG_DOCKER_UPDATE_DOCKER_IO="Debian/Ubuntu docker.io package: Docker's own packages replace it. Follow https://docs.docker.com/engine/install/ubuntu/ (or /debian/), which removes docker.io first; your images, containers and volumes in /var/lib/docker are kept.
---install-docker does not do this: it only installs Docker where none is present."
+The installer's --install-docker does not do this: it only installs Docker where none is present."
 
 # shellcheck disable=SC2016  # backticks are literal text
 MSG_DOCKER_UPDATE_DOCKER_CE_APT='Docker from Docker'"'"'s repository: run `sudo apt-get update && sudo apt-get install --only-upgrade docker-ce docker-ce-cli docker-compose-plugin`.'
@@ -836,6 +836,9 @@ ensure_docker() {
     fi
   fi
 
+  # An existing Engine below the floor stops here, before any Compose plugin install.
+  check_docker_floor "$os" engine
+
   if ! run_docker compose version >/dev/null 2>&1; then
     if (( OPT_INSTALL_DOCKER == 0 )); then
       if ! prompt_yes_no "$MSG_COMPOSE_PROMPT" "y"; then
@@ -864,24 +867,33 @@ version_number() {
 }
 
 # Refuse, before anything is written, a Docker too old for docker-compose.yml.
-# A version that cannot be read only warns: Compose itself still refuses the file.
+# A known version below the floor stops; a version that cannot be read only
+# warns, since Compose itself still refuses the file.
 check_docker_floor() {
-  local os="$1"
+  local os="$1" scope="${2:-all}"
   if (( OPT_DRY_RUN == 1 )); then
-    printf '[dry-run] check Docker Engine >= %s and Docker Compose >= %s\n' "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE"
+    if [[ "$scope" == "all" ]]; then
+      printf '[dry-run] check Docker Engine >= %s and Docker Compose >= %s\n' "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE"
+    fi
     return 0
   fi
-  local engine compose
+  local engine compose too_old=0
   engine="$(version_number "$(run_docker version --format '{{.Server.Version}}' 2>/dev/null || true)")"
   compose="$(version_number "$(run_docker compose version --short 2>/dev/null || true)")"
-  if [[ -z "$engine" || -z "$compose" ]]; then
+  if [[ -n "$engine" && "$(semver_cmp "$engine" "$MIN_DOCKER_ENGINE")" == "-1" ]]; then
+    too_old=1
+  fi
+  if [[ -n "$compose" && "$(semver_cmp "$compose" "$MIN_DOCKER_COMPOSE")" == "-1" ]]; then
+    too_old=1
+  fi
+  if (( too_old == 1 )); then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_DOCKER_TOO_OLD_FMT" "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE" "${engine:-unknown}" "${compose:-unknown}" "$(docker_update_hint "$os")")" 1
+  fi
+  # "engine" scope runs before Compose is set up, so a missing Compose is expected there.
+  if [[ "$scope" == "all" && ( -z "$engine" || -z "$compose" ) ]]; then
     # shellcheck disable=SC2059
     printf "$MSG_DOCKER_VERSION_UNKNOWN_FMT\n" "$engine" "$compose" "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE" >&2
-    return 0
-  fi
-  if [[ "$(semver_cmp "$engine" "$MIN_DOCKER_ENGINE")" == "-1" || "$(semver_cmp "$compose" "$MIN_DOCKER_COMPOSE")" == "-1" ]]; then
-    # shellcheck disable=SC2059
-    die "$(printf "$MSG_DOCKER_TOO_OLD_FMT" "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE" "$engine" "$compose" "$(docker_update_hint "$os")")" 1
   fi
 }
 

@@ -216,6 +216,7 @@ case "${1:-}" in
     sub="${1:-}"
     case "$sub" in
       version)
+        [[ "${STUB_COMPOSE_MISSING:-0}" == "1" ]] && exit 1
         echo "Docker Compose version ${STUB_COMPOSE_VERSION:-v2.30.0}"
         exit 0
         ;;
@@ -1626,6 +1627,9 @@ FOWN_BIN="${WORK_ROOT}/fold-own-bin"
 mkdir -p "${FOWN_DIR}/data/repos/proj" "$FOWN_BIN"
 printf 'db\n' > "${FOWN_DIR}/data/fold.db"
 printf 'x\n' > "${FOWN_DIR}/data/repos/proj/deep.txt"
+mkdir -p "${FOWN_DIR}/outside"
+printf 'not fold data\n' > "${FOWN_DIR}/outside/secret.txt"
+ln -s "${FOWN_DIR}/outside" "${FOWN_DIR}/data/link-out"
 cat > "${FOWN_BIN}/chown" <<'STUBEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >> "${FOWN_LOG:?}"
@@ -1651,6 +1655,7 @@ assert_contains "$own_log" "1000:1000" "10b: entrypoint gives fold-data to 1000:
 assert_contains "$own_log" "${FOWN_DIR}/data/repos/proj/deep.txt" "10b: entrypoint re-owns files deep in fold-data, not only its top"
 assert_contains "$own_log" "${FOWN_DIR}/data/fold.db" "10b: entrypoint re-owns fold.db"
 assert_contains "$own_log" "-h" "10b: entrypoint never follows a symlink out of fold-data"
+assert_not_contains "$own_log" "${FOWN_DIR}/outside/secret.txt" "10b: entrypoint never descends through a symlinked folder"
 assert_contains "$out" "FOLD-STARTED HOME=${FOWN_DIR}/data" "10b: Fold starts after the ownership fix, with HOME in fold-data"
 rm -f "${WORK_ROOT}/fold-own.log"
 out="$(run_own "$(id -u):$(id -g)" || true)"
@@ -1683,20 +1688,27 @@ done
 exit 1
 STUBEOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "${COLIMA_BIN}/colima"
+# Package managers that must never run when Docker is too old: each logs its call.
+for pm in sudo apt-get brew; do
+  # shellcheck disable=SC2016  # the stub's own text stays literal
+  printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "%s" "$*" >> "${STUB_DOCKER_STATE:?}/pkg.log"\nexit 0\n' "$pm" > "${FLOOR_BIN}/${pm}"
+  chmod +x "${FLOOR_BIN}/${pm}"
+done
 chmod +x "${FLOOR_BIN}/dpkg-query" "${COLIMA_BIN}/colima"
 floor_install() {
   local os="$1" dir="$2"
   shift 2
+  # shellcheck disable=SC2086  # FLOOR_ARGS is a list of extra flags
   PATH="${FLOOR_BIN}:$PATH" STUB_DOCKER_STATE="$FLOOR_STATE" \
     ARC_INSTALL_OS_OVERRIDE="$os" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
     "$@" "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --dir "$dir" \
-    --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice --with-fold 2>&1
+    --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice --with-fold ${FLOOR_ARGS:-} 2>&1
 }
 floor_refused() {
   # $1 label, $2 install dir, rest: env assignments for the stub
   local label="$1" dir="$2"
   shift 2
-  rm -f "${FLOOR_STATE}/docker.log"
+  rm -f "${FLOOR_STATE}/docker.log" "${FLOOR_STATE}/pkg.log"
   set +e
   out="$(floor_install "${FLOOR_OS:-linux}" "$dir" env "$@")"
   rc=$?
@@ -1742,6 +1754,33 @@ set -e
 assert_eq "$rc" "0" "10c: an unreadable Engine version does not block the install"
 assert_contains "$out" "Warning: could not read the Docker Engine or Compose version" "10c: an unreadable version is warned about"
 
+# An old Engine without the Compose plugin stops before any package manager runs.
+FLOOR_ARGS=--install-docker floor_refused "old engine, no Compose, Linux" "${WORK_ROOT}/floor-nocompose-linux" STUB_ENGINE_VERSION=20.10.24 STUB_COMPOSE_MISSING=1 STUB_DPKG_PKGS=docker.io
+assert_contains "$out" "This computer has Docker Engine 20.10.24 and Docker Compose unknown." "10c: old engine, no Compose, Linux: names what it found"
+assert_eq "$(cat "${FLOOR_STATE}/pkg.log" 2>/dev/null || true)" "" "10c: old engine, no Compose, Linux: no apt-get or sudo ran"
+FLOOR_OS=macos FLOOR_ARGS=--install-docker floor_refused "old engine, no Compose, macOS" "${WORK_ROOT}/floor-nocompose-mac" STUB_ENGINE_VERSION=24.0.9 STUB_COMPOSE_MISSING=1
+assert_eq "$(cat "${FLOOR_STATE}/pkg.log" 2>/dev/null || true)" "" "10c: old engine, no Compose, macOS: no brew ran"
+# One version unreadable never hides the other being too old.
+floor_refused "old engine, unreadable Compose" "${WORK_ROOT}/floor-oldeng-devcomp" STUB_ENGINE_VERSION=25.0.3 STUB_COMPOSE_VERSION=dev
+assert_contains "$out" "This computer has Docker Engine 25.0.3 and Docker Compose unknown." "10c: old engine, unreadable Compose: names what it found"
+floor_refused "unreadable engine, old Compose" "${WORK_ROOT}/floor-deveng-oldcomp" STUB_ENGINE_VERSION=dev STUB_COMPOSE_VERSION=v2.20.0
+assert_contains "$out" "This computer has Docker Engine unknown and Docker Compose 2.20.0." "10c: unreadable engine, old Compose: names what it found"
+# Odd version strings: suffixes and two-part versions read right; text is never run.
+set +e
+out="$(floor_install linux "${WORK_ROOT}/floor-odd-ok" env STUB_ENGINE_VERSION=26.0 STUB_COMPOSE_VERSION=v2.26.0-desktop.1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "10c: Engine 26.0 and Compose v2.26.0-desktop.1 pass the floor"
+set +e
+out="$(floor_install linux "${WORK_ROOT}/floor-odd-ubuntu" env STUB_ENGINE_VERSION=26.1.3-0ubuntu1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "10c: Engine 26.1.3-0ubuntu1 passes the floor"
+# shellcheck disable=SC2016  # the command text must stay literal
+floor_refused "version text with a command" "${WORK_ROOT}/floor-odd-cmd" STUB_ENGINE_VERSION='$(touch '"${WORK_ROOT}"'/floor-ran) 25.0.0'
+assert_contains "$out" "This computer has Docker Engine 25.0.0 and" "10c: version text with a command: reads the number"
+assert_eq "$([[ -e "${WORK_ROOT}/floor-ran" ]] && echo ran || echo "not run")" "not run" "10c: version text is never run"
+
 # upgrade.sh: an old Docker stops before the backup, the pull, or any file change.
 UFLOOR_DIR="${WORK_ROOT}/floor-ok"
 env_before="$(sha256sum "${UFLOOR_DIR}/.env" | cut -d' ' -f1)"
@@ -1761,6 +1800,17 @@ for verb in pull stop up; do
   assert_eq "$(grep -c -E "^compose( .*)? ${verb}( |\$)" "${FLOOR_STATE}/docker.log" 2>/dev/null || true)" "0" "10d: upgrade.sh runs no docker compose ${verb}"
 done
 assert_eq "$(grep -c -E '^run ' "${FLOOR_STATE}/docker.log" 2>/dev/null || true)" "0" "10d: upgrade.sh starts no backup container"
+for pair in "25.0.3 dev Engine 25.0.3 and Docker Compose unknown" "dev v2.20.0 Engine unknown and Docker Compose 2.20.0"; do
+  read -r ueng ucomp uwant <<< "$pair"
+  set +e
+  out="$(PATH="${FLOOR_BIN}:$PATH" STUB_DOCKER_STATE="$FLOOR_STATE" STUB_ENGINE_VERSION="$ueng" STUB_COMPOSE_VERSION="$ucomp" \
+    ARC_UPGRADE_SKIP_NOTES_API=1 "${UFLOOR_DIR}/upgrade.sh" v4.2.0 --dir "$UFLOOR_DIR" --tarball-url "file://${TGZ_420}" --backup 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "1" "10d: upgrade.sh stops on ${ueng} / ${ucomp}"
+  assert_contains "$out" "This computer has Docker ${uwant}." "10d: upgrade.sh names ${ueng} / ${ucomp}"
+done
+assert_eq "$(sha256sum "${UFLOOR_DIR}/.env" | cut -d' ' -f1)" "$env_before" "10d: .env still unchanged after the partly unreadable runs"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
