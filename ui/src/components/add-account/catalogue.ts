@@ -77,6 +77,22 @@ export interface ProviderChoice {
 export interface ConnectedAccount {
   provider: string;
   type?: string;
+  /** Held by a router (the row's `via`): stored as the router's key, whatever plan stands behind it. */
+  viaRouter?: boolean;
+  /** What stands behind a router-held account (`account.profileSource`): "oauth" for a subscription's sign-in. */
+  profileSource?: string;
+  /** The row's `accountKind`, read only when a router-held account names no `profileSource`. */
+  accountKind?: string;
+}
+
+/**
+ * The credential type a card would have stored for this account. A router-held subscription is stored as the
+ * router's key (`type: "api_key"`), but it is a subscription's sign-in, so it belongs on the sign-in card.
+ */
+function cardTypeOf(account: ConnectedAccount): string | undefined {
+  if (!account.viaRouter) return account.type;
+  const source = account.profileSource ?? (account.accountKind === "subscription" ? "oauth" : undefined);
+  return source === "oauth" ? "oauth" : account.type;
 }
 
 export function providerChoices(
@@ -162,7 +178,10 @@ export function memoryProviderChoices(providers: readonly MemoryProviderChoice[]
   }));
 }
 
-/** How many stored accounts came from each card, by the card an account reopens (`setupIdForProvider`). */
+/**
+ * How many stored accounts came from each card (`setupIdForProvider`), a router-held subscription on its sign-in
+ * card. Reconnecting an account still reads its stored type (`ProvidersSection`), so this changes only the counts.
+ */
 export function connectedByChoice(
   accounts: readonly ConnectedAccount[],
   availableRows?: readonly ConnectableProvider[],
@@ -170,7 +189,8 @@ export function connectedByChoice(
   const defs = availableRows ? providerDefs(availableRows) : undefined;
   const counts = new Map<string, number>();
   for (const account of accounts) {
-    const id = setupIdForProvider(account, defs);
+    const type = cardTypeOf(account);
+    const id = setupIdForProvider({ provider: account.provider, ...(type ? { type } : {}) }, defs);
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;

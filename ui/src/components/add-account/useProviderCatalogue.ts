@@ -62,9 +62,28 @@ export function useConnectedAccounts(enabled = true): ConnectedAccount[] {
         if (cancelled || !Array.isArray(rows)) return;
         setAccounts(
           rows.flatMap((row): ConnectedAccount[] => {
-            const provider = (row as { provider?: unknown })?.provider;
-            const type = (row as { type?: unknown })?.type;
-            return typeof provider === "string" ? [{ provider, ...(typeof type === "string" ? { type } : {}) }] : [];
+            const fields = row as {
+              provider?: unknown;
+              type?: unknown;
+              via?: unknown;
+              accountKind?: unknown;
+              account?: { profileSource?: unknown } | null;
+            } | null;
+            const provider = fields?.provider;
+            if (typeof provider !== "string") return [];
+            const type = fields.type;
+            const viaRouter = typeof fields.via === "object" && fields.via !== null;
+            const profileSource = fields.account?.profileSource;
+            const accountKind = fields.accountKind;
+            return [
+              {
+                provider,
+                ...(typeof type === "string" ? { type } : {}),
+                ...(viaRouter ? { viaRouter } : {}),
+                ...(viaRouter && typeof profileSource === "string" ? { profileSource } : {}),
+                ...(viaRouter && typeof accountKind === "string" ? { accountKind } : {}),
+              },
+            ];
           }),
         );
       } catch {
