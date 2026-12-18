@@ -611,9 +611,7 @@ export function runPlayerOneBootSequence({
       log.warn(`[workspace] agent workspace registration failed: ${textFromUnknown(err)}`);
     }
   };
-  bootJobs.start("core-agents:provision", (signal) =>
-    provisionCoreAgents(signal).finally(markAgentWorkspacesSettled),
-  );
+  bootJobs.start("core-agents:provision", (signal) => provisionCoreAgents(signal).finally(markAgentWorkspacesSettled));
 
   // Bootstrap: ensure default workspace exists and migrate legacy job dirs.
   // Routed through the boot limiter to de-contend with the other boot tasks.

@@ -230,6 +230,7 @@ vi.mock("../knowledge/fold-heal.js", () => ({
 }));
 
 import { fillGuessedAgentProfiles } from "../agents/agent-profiles/fill.js";
+import { ensureCoreAgents } from "../agents/registry/provision.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
   isOnboardingDone,
@@ -240,7 +241,6 @@ import {
 } from "../infra/boot-state.js";
 import { EVENT_LOOP_CHECK_MS, isEventLoopMonitorRunning, stopEventLoopMonitor } from "../infra/event-loop-monitor.js";
 import { waitForFold } from "../knowledge/fold-heal.js";
-import { ensureCoreAgents } from "../agents/registry/provision.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
 import { reconcileTeamsAtBoot } from "../teams/boot.js";
