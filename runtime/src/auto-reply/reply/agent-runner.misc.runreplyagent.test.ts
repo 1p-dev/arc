@@ -14,6 +14,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore, saveSessionStore } from "../../config/sessions.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
+import { CANCELLED_TURN_MESSAGE, CommandLaneClearedError } from "../../process/command-queue.js";
 import type { TemplateContext } from "../templating.js";
 import { enqueueFollowupRun, isQueuedFollowupCancelledError, type FollowupRun, type QueueSettings } from "./queue.js";
 import { createMockTypingController } from "./test-helpers.js";
@@ -235,6 +236,18 @@ describe("runReplyAgent onAgentRunStart", () => {
     expect(result).toMatchObject({
       text: expect.stringContaining('No API key found for provider "anthropic".'),
     });
+  });
+
+  it("says a turn cancelled in its queue was cancelled, and never retries it, even behind a transient-looking wrapper", async () => {
+    // A wrapper whose own text reads as a transient 503 would otherwise start the one transient-HTTP retry.
+    runWithModelFallbackMock.mockRejectedValueOnce(
+      new Error("503 Service Unavailable", { cause: new CommandLaneClearedError("session:agent:main:main") }),
+    );
+
+    const result = await createRun({ opts: { runId: "run-lane-cleared" } });
+
+    expect(runWithModelFallbackMock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ text: CANCELLED_TURN_MESSAGE });
   });
 
   it("emits start callback when cli runner starts", async () => {

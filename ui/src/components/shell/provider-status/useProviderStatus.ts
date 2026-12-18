@@ -341,8 +341,20 @@ export function useProviderStatus() {
     const { inner, gap } = stripTrackMetrics(list);
     if (inner <= 0) return;
     // A strip that cannot hold every tile shows its arrows over its ends: its whole tiles fit between them.
-    const count = list.querySelectorAll("[data-status-tab-value]").length;
-    const holdsAll = count * STATUS_TAB_WIDTH_PX + (count - 1) * gap <= inner + 1;
+    // Named tiles widen to fit their label without truncating, so measure each wide tile's intrinsic row width
+    // (glyph + name + mark + 20px horizontal padding) rather than assuming every tile is 96px.
+    const tileEls = Array.from(list.querySelectorAll<HTMLElement>("[data-status-tab-value]"));
+    const count = tileEls.length;
+    const minNeeded =
+      tileEls.reduce((sum, el) => {
+        if (el.dataset.tileWide === "true") {
+          const rowWidth = el.firstElementChild?.getBoundingClientRect().width ?? 0;
+          return sum + Math.max(STATUS_TAB_WIDTH_PX, Math.ceil(rowWidth) + 20);
+        }
+        return sum + STATUS_TAB_WIDTH_PX;
+      }, 0) +
+      Math.max(0, count - 1) * gap;
+    const holdsAll = minNeeded <= inner + 1;
     const room = holdsAll ? inner : inner - 2 * STRIP_ARROW_ROOM_PX;
     const perPage = Math.max(1, Math.floor((room + gap + 1) / (STATUS_TAB_WIDTH_PX + gap)));
     const next = Math.max(STATUS_TAB_WIDTH_PX, (room - (perPage - 1) * gap) / perPage);
@@ -483,6 +495,7 @@ export function useProviderStatus() {
     setAlertMutes,
     tileStates,
     nowTick,
+    tileBasis,
     tileStyle,
     tabsListRef,
     tabScroll,

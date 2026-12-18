@@ -74,8 +74,8 @@ function createRegistry(entries: Array<{ provider: string; modelId: string; mode
 // id or fails, and failing honestly beats silently swapping in a model the
 // operator never chose -- the misreport class this round has been closing.
 // claude-sonnet-4-6 is parked in DISABLED and claude-opus-4-7 is superseded
-// (not curated; claude-opus-4-6 was restored as a manual-only row on
-// 2026-11-29), so neither has a current row to resolve to.
+// (not curated; so is claude-opus-4-6 since catalogue revision 236), so
+// neither has a current row to resolve to.
 //
 // The forward-compat guarantee did not vanish, it MOVED: the boot scan in
 // catalog/model-routing-check.ts rewrites a stale PERSISTED pin to the provider

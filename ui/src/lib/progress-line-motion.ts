@@ -142,7 +142,7 @@ export function writeLetters(el: HTMLElement, label: string, hint?: LetterHint):
  */
 function rippleOnce(el: HTMLElement, live: () => boolean): Promise<void> {
   const letters = Array.from(el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
-  if (letters.length === 0 || typeof letters[0].animate !== "function" || prefersReducedMotion()) {
+  if (letters.length === 0 || typeof letters[0].animate !== "function" || motionOff()) {
     return Promise.resolve();
   }
   const { rippleDipMs, rippleStaggerMs, rippleDipOpacity } = PROGRESS_MOTION;
@@ -155,7 +155,8 @@ function rippleOnce(el: HTMLElement, live: () => boolean): Promise<void> {
     (letter, index) =>
       new Promise<void>((resolve) => {
         setTimeout(() => {
-          if (!live()) return resolve();
+          // A tab hidden mid-wave: its letters still waiting never start.
+          if (!live() || documentHidden()) return resolve();
           letter
             .animate([{ opacity: 1 }, { opacity: rippleDipOpacity }, { opacity: 1 }], {
               duration: rippleDipMs,
@@ -214,6 +215,18 @@ export interface ProgressStage {
   sweep?(entry: ProgressEntry): Promise<void>;
 }
 
+/**
+ * Where a sequence waits while no line hosts it: it shows nothing, every
+ * motion lands at once, and it holds no element.
+ */
+const PARKED_STAGE: ProgressStage = {
+  setEntry() {},
+  settle() {},
+  hide() {},
+  enter: () => Promise.resolve(),
+  exit: () => Promise.resolve(),
+};
+
 type State = "empty" | "entering" | "resting" | "exiting" | "sweeping";
 
 export type ProgressLineControllerOptions = {
@@ -247,6 +260,8 @@ export class ProgressLineController {
   /** The thinking line's sweep to another phrasing, due after its rest. */
   private refreshTimer: unknown = null;
   private stopped = false;
+  /** No line hosts the sequence: it schedules nothing until one attaches. */
+  private parked = false;
   private stage: ProgressStage;
   private readonly holdFor: (entry: ProgressEntry, queued: number) => number;
   private readonly now: () => number;
@@ -285,6 +300,7 @@ export class ProgressLineController {
    */
   attach(stage: ProgressStage): void {
     this.stage = stage;
+    this.parked = false;
     trace("attach", `state=${this.state} current=${idOf(this.current)}`);
     if (!this.current) return;
     stage.setEntry(this.current);
@@ -296,6 +312,21 @@ export class ProgressLineController {
     } else {
       stage.settle();
     }
+  }
+
+  /**
+   * The line on this stage has gone while the run goes on. The sequence
+   * keeps its place for the next line to continue, but lets go of the stage
+   * (and with it the removed element) and schedules nothing until a line
+   * attaches. A stage a successor has already replaced is left alone.
+   */
+  detach(stage: ProgressStage): void {
+    if (this.stage !== stage) return;
+    trace("detach", `state=${this.state} current=${idOf(this.current)}`);
+    this.stage = PARKED_STAGE;
+    this.parked = true;
+    this.clearHold();
+    this.clearRefresh();
   }
 
   /** The latest entries; the controller re-reads them after every motion. */
@@ -353,7 +384,7 @@ export class ProgressLineController {
    */
   private armThinkingRefresh(): void {
     this.clearRefresh();
-    if (!this.current || this.current.id !== PROGRESS_THINKING_ID) return;
+    if (this.parked || !this.current || this.current.id !== PROGRESS_THINKING_ID) return;
     this.refreshTimer = this.schedule(() => {
       this.refreshTimer = null;
       void this.sweepThinking();
@@ -379,7 +410,7 @@ export class ProgressLineController {
   }
 
   private evaluate(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.parked) return;
     // A motion in flight re-evaluates when it lands; a thinking sweep is one
     // too: the next line waits for it (operator, 2026-09-06).
     if (this.state === "entering" || this.state === "exiting" || this.state === "sweeping") return;
@@ -514,6 +545,20 @@ function prefersReducedMotion(): boolean {
     : false;
 }
 
+/**
+ * A hidden page's timeline does not tick, so a Web Animation started there
+ * never finishes, and the browser keeps its element (and, once that element
+ * is removed, the whole removed subtree) until the page is shown again.
+ */
+function documentHidden(): boolean {
+  return typeof document !== "undefined" && document.hidden === true;
+}
+
+/** No motion now: the words land where they are going at once. */
+function motionOff(): boolean {
+  return prefersReducedMotion() || documentHidden();
+}
+
 /** Write a keyframe's end state straight onto the element. */
 function land(el: HTMLElement, keyframes: Keyframe[]): void {
   const last = keyframes[keyframes.length - 1] ?? {};
@@ -524,8 +569,9 @@ function land(el: HTMLElement, keyframes: Keyframe[]): void {
 }
 
 function play(el: Animatable, keyframes: Keyframe[], options: KeyframeAnimationOptions): Promise<void> {
-  // No Web Animations (jsdom), or the reader asked for none: land at once.
-  if (typeof el.animate !== "function" || prefersReducedMotion()) {
+  // No Web Animations (jsdom), the reader asked for none, or the page is
+  // hidden: land at once.
+  if (typeof el.animate !== "function" || motionOff()) {
     land(el, keyframes);
     return Promise.resolve();
   }
@@ -553,9 +599,21 @@ function cancelAnimations(el: HTMLElement): void {
 export function createDomStage(
   el: Animatable,
   write: (entry: ProgressEntry | null) => void,
-): ProgressStage & { cancel(): void } {
+): ProgressStage & { cancel(): void; dispose(): void } {
   const travel = PROGRESS_MOTION.travelPx;
-  const run = (keyframes: Keyframe[], options: KeyframeAnimationOptions) => play(el, keyframes, options);
+  /**
+   * The line has unmounted: nothing starts on this element again. A motion
+   * cut short resolves its promise, so without this its continuation (the
+   * entrance's ripple, above all) would start motion on removed letters,
+   * keeping them and the removed card under them alive for good.
+   */
+  let disposed = false;
+  const animateOn = (target: Animatable, keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+    if (!disposed) return play(target, keyframes, options);
+    land(target, keyframes);
+    return Promise.resolve();
+  };
+  const run = (keyframes: Keyframe[], options: KeyframeAnimationOptions) => animateOn(el, keyframes, options);
   // The ripple starts a while after the words land, runs wave after wave
   // with a rest between, and stops the moment the words change or leave.
   let rippleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -594,7 +652,7 @@ export function createDomStage(
     }
   };
   const wave = () => {
-    if (!rippling) return;
+    if (!rippling || disposed) return;
     const round = rippleRound;
     const live = () => rippling && round === rippleRound;
     void rippleOnce(el, live).then(() => {
@@ -606,8 +664,16 @@ export function createDomStage(
       }, PROGRESS_MOTION.ripplePauseMs);
     });
   };
+  const cancelAll = () => {
+    cancelSweep();
+    stopRipple();
+    if (typeof el.getAnimations === "function") {
+      for (const animation of el.getAnimations()) animation.cancel();
+    }
+  };
   const armRipple = () => {
     stopRipple();
+    if (disposed) return;
     rippleTimer = setTimeout(() => {
       rippleTimer = null;
       rippling = true;
@@ -658,6 +724,7 @@ export function createDomStage(
         { duration: scaled(PROGRESS_MOTION.enterMs), easing: "linear" },
       );
       return Promise.all([move, fade]).then(() => {
+        if (disposed) return;
         atRest = true;
         armRipple();
       });
@@ -719,14 +786,14 @@ export function createDomStage(
       // A wipe from the left: at each letter's turn the old one fades out
       // and the new one fades in over it, nothing moving up or down.
       const outs = leaving.map((letter, index) =>
-        play(letter, [{ opacity: 1 }, { opacity: 0 }], {
+        animateOn(letter, [{ opacity: 1 }, { opacity: 0 }], {
           duration: scaled(sweepLetterMs),
           delay: scaled(index * sweepStaggerMs),
           easing: "ease-in-out",
         }),
       );
       const ins = arriving.map((letter, index) =>
-        play(letter, [{ opacity: 0 }, { opacity: 1 }], {
+        animateOn(letter, [{ opacity: 0 }, { opacity: 1 }], {
           duration: scaled(sweepLetterMs),
           delay: scaled(index * sweepStaggerMs),
           easing: "ease-in-out",
@@ -734,7 +801,7 @@ export function createDomStage(
       );
       return Promise.all([...outs, ...ins]).then(() => {
         // Cut off by another motion meanwhile: that motion owns the words now.
-        if (sweeping !== run) return;
+        if (disposed || sweeping !== run) return;
         sweeping = null;
         old.remove();
         // The letters keep nothing of the sweep: the ripple owns their opacity.
@@ -743,12 +810,10 @@ export function createDomStage(
         if (atRest) armRipple();
       });
     },
-    cancel() {
-      cancelSweep();
-      stopRipple();
-      if (typeof el.getAnimations === "function") {
-        for (const animation of el.getAnimations()) animation.cancel();
-      }
+    cancel: cancelAll,
+    dispose() {
+      disposed = true;
+      cancelAll();
     },
   };
 }

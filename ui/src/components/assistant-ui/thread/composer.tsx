@@ -96,7 +96,7 @@ import { useAgentList, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
-import { CompactLayoutContext, HomeQuickActionsSlotContext } from "./contexts";
+import { CompactLayoutContext, ComposerSheetContext, ENTRY_SHEET_COLUMN_CLASS, HomeQuickActionsSlotContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
   ClipboardPreviewDialog,
@@ -813,6 +813,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // Squeezed side chats (wide preview, the site-assist panel) always use the
   // flat composer -- Thread publishes `squeezed` via CompactLayoutContext.
   const squeezed = useContext(CompactLayoutContext);
+  // An Inbox entry's reply box takes the entry card's column and shape (Thread's `entrySheet`); every chat's is null.
+  const sheet = useContext(ComposerSheetContext);
   // Where the landing wants the quick-action row, if it offers a place for it.
   const homeQuickActionsSlot = useContext(HomeQuickActionsSlotContext);
   // On phones the composer is always the edge-to-edge flat bar (no side padding,
@@ -1701,7 +1703,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // (private-repo/1p/plans/panels/ B7). Animated over 300 ms, it changed the transcript's height on every frame as a chat with tabs
   // opened, so the reveal's settle never saw three quiet frames and waited out its 450 ms cap (46b9349d at 1440).
   return (
-    <div className={cn("relative z-30", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : "2rem", ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+    <div className={cn("relative z-30", flat ? "px-0 w-full" : compact ? "px-1 w-full" : sheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : "2rem", ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* The hidden file inputs, mounted here and nowhere else: they must
           outlive every button that opens them, because the operating system
           keeps the page alive but not necessarily this subtree while the
@@ -1756,7 +1758,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         data-composer-active-frame={!flat && queuedCount > 0 ? "true" : undefined}
         className={cn(
           !flat && queuedCount > 0 && cn(
-            "relative z-[60] overflow-hidden rounded-t-2xl rounded-b-[40px] border border-transparent bg-card shadow-raised",
+            "relative z-[60] overflow-hidden rounded-t-2xl border border-transparent bg-card",
+            sheet ? "rounded-b-2xl shadow-surface" : "rounded-b-[40px] shadow-raised",
             COMPOSER_FRAME_HANDOFF_CLASS,
           ),
         )}
@@ -1780,6 +1783,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
           queuedCount,
           recorderOpen,
           handoffClass: COMPOSER_FRAME_HANDOFF_CLASS,
+          sheet,
         })}
       >
         <div className="flex flex-col flex-1 min-w-0">

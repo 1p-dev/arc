@@ -205,7 +205,8 @@ describe("readRouterAccounts", () => {
 
   it("counts only a service's catalogued models, leaving out retired and unknown upstream ids", () => {
     // CLIProxyAPI's built-in Claude list: Opus 4 to 4.8 and the old Sonnets beside the current rows, plus an id Arc's
-    // catalogue has never listed. Opus 4.6 is a current (manual-only) row, so it counts.
+    // catalogue has never listed. Opus 4.6 is superseded since catalogue revision 236, so only Opus 5.5 and Sonnet 5.5
+    // count.
     const claude: RouterUpstream = {
       id: "claude-code",
       company: "anthropic",
@@ -228,7 +229,7 @@ describe("readRouterAccounts", () => {
       source: "management",
     };
     const view = readRouterAccounts("cliproxy", { getUpstreams: () => [claude], readUsage: () => new Map() });
-    expect(view?.upstreams[0]?.modelCount).toBe(3);
+    expect(view?.upstreams[0]?.modelCount).toBe(2);
   });
 
   it("still lists the accounts when usage can't be read", () => {

@@ -48,6 +48,7 @@ vi.mock("../process/command-queue.js", () => ({
   waitForActiveTasks: async () => ({ drained: true }),
   resetAllLanes: vi.fn(),
   clearCommandLane: vi.fn(),
+  isCommandLaneCancelled: () => false,
 }));
 vi.mock("../process/turn-budget.js", () => ({
   resetTurnBudgetRuntime: vi.fn(),

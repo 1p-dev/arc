@@ -98,7 +98,14 @@ printf '%s\n' "$*" >> "${STATE}/docker.log"
 
 case "${1:-}" in
   info)
+    if [[ "${2:-}" == "--format" ]]; then
+      echo "${STUB_DOCKER_OS:-Ubuntu 24.04 LTS}"
+    fi
     exit "${STUB_DOCKER_INFO_RC:-0}"
+    ;;
+  version)
+    echo "${STUB_ENGINE_VERSION:-28.5.1}"
+    exit 0
     ;;
   image)
     exit 0
@@ -209,7 +216,8 @@ case "${1:-}" in
     sub="${1:-}"
     case "$sub" in
       version)
-        echo "Docker Compose version v2.30.0"
+        [[ "${STUB_COMPOSE_MISSING:-0}" == "1" ]] && exit 1
+        echo "Docker Compose version ${STUB_COMPOSE_VERSION:-v2.30.0}"
         exit 0
         ;;
       pull)
@@ -1338,22 +1346,25 @@ entry_line="${entry_line#*- \'}"
 entry_line="${entry_line%\'}"
 entry_line="${entry_line//\$\$/\$}"
 entry_line="${entry_line/find \/data/true}"
-entry_line="${entry_line/exec su -s \/bin\/sh fold -c \/app\/fold/exec env}"
+# The wide-mount guard needs a /player-one holding only workspaces/.
+mkdir -p "${WORK_ROOT}/guard-ok/player-one/workspaces"
+entry_line="${entry_line//\/player-one/${WORK_ROOT}/guard-ok/player-one}"
+entry_line="${entry_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \/app\/fold/exec env}"
 if [[ "$entry_line" == *"exec env" && "$entry_line" == *"; true "* ]]; then
   pass "9b: fold entrypoint line found and made runnable"
 else
   fail "9b: fold entrypoint line not found or changed shape: ${entry_line}"
 fi
-entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY= OPENAI_API_KEY= OPENROUTER_API_KEY= OLLAMA_URL=http://ollama.test:11434 sh -c "$entry_line" 2>&1)" # secret-scan-ok: fake test value
+entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY= OPENAI_API_KEY= OPENROUTER_API_KEY= OLLAMA_URL=http://ollama.test:11434 sh -c "$entry_line" 2>&1 || true)" # secret-scan-ok: fake test value
 for var in GOOGLE_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
   assert_not_contains "$entry_env" "${var}=" "9b: fold entrypoint unsets empty ${var}"
 done
 assert_contains "$entry_env" "OLLAMA_URL=http://ollama.test:11434" "9b: fold entrypoint keeps a set OLLAMA_URL"
-entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=gk-set OLLAMA_URL= sh -c "$entry_line" 2>&1)"
+entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=gk-set OLLAMA_URL= sh -c "$entry_line" 2>&1 || true)"
 assert_contains "$entry_env" "GOOGLE_API_KEY=gk-set" "9b: fold entrypoint keeps a set GOOGLE_API_KEY"
 assert_not_contains "$entry_env" "OLLAMA_URL=" "9b: fold entrypoint unsets empty OLLAMA_URL"
 # shellcheck disable=SC2016  # fake test value is literal
-entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=-z OPENAI_API_KEY='a b #$x "q" '"'"'s' OLLAMA_URL=-n sh -c "$entry_line" 2>&1)" # secret-scan-ok: fake test value
+entry_env="$(env -i PATH="$PATH" ADMIN_BOOTSTRAP_TOKEN=t GOOGLE_API_KEY=-z OPENAI_API_KEY='a b #$x "q" '"'"'s' OLLAMA_URL=-n sh -c "$entry_line" 2>&1 || true)" # secret-scan-ok: fake test value
 assert_contains "$entry_env" "GOOGLE_API_KEY=-z" "9b: fold entrypoint keeps a key that looks like a test flag" # secret-scan-ok: fake test value
 assert_contains "$entry_env" "OPENAI_API_KEY=a b #\$x \"q\" 's" "9b: fold entrypoint keeps a key with spaces, #, \$ and quotes" # secret-scan-ok: fake test value
 assert_contains "$entry_env" "OLLAMA_URL=-n" "9b: fold entrypoint keeps OLLAMA_URL=-n"
@@ -1525,8 +1536,30 @@ cat > "${SMK_BIN}/docker" <<'DOCKERSTUB'
 # Stub docker for smoke-check.sh: all services running; Fold readiness from STUB_FOLD_READY.
 args="$*"
 case "$args" in
-  *" ps --services --status running"*) printf '%s\n' traefik ui gateway search-indexer fold qdrant ;;
+  *" ps --services --status running"*)
+    if [[ "${STUB_FOLD_REFUSED:-0}" == "1" && "${STUB_FOLD_RUNNING:-0}" != "1" ]]; then
+      printf '%s\n' traefik ui gateway search-indexer qdrant
+    else
+      printf '%s\n' traefik ui gateway search-indexer fold qdrant
+    fi
+    ;;
+  *" ps -a --services"*) printf '%s\n' traefik ui gateway search-indexer fold qdrant ;;
+  *" ps -a -q fold") echo "fold-cid" ;;
+  "inspect -f {{.State.StartedAt}} fold-cid") echo "2026-12-18T10:00:00.000000000Z" ;;
+  *" logs "*" fold")
+    if [[ "${STUB_FOLD_REFUSED:-0}" == "1" ]]; then
+      echo "FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold."
+    fi
+    # An older start's refusal: only shown when the read is not scoped to this start.
+    if [[ "${STUB_FOLD_OLD_REFUSAL:-0}" == "1" && "$args" != *" --since 2026-12-18T10:00:00.000000000Z "* ]]; then
+      echo "FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold."
+    fi
+    if [[ "${STUB_FOLD_QUOTED:-0}" == "1" ]]; then
+      echo "INFO indexed a note quoting: FATAL: Fold will not start: this Docker is too old"
+    fi
+    ;;
   *"exec -T fold curl -sf http://127.0.0.1:3030/health")
+    [[ "${STUB_FOLD_REFUSED:-0}" == "1" ]] && exit 1
     # Fold not listening yet: fail the first STUB_FOLD_HEALTH_FAILS calls (counted in a file).
     if [[ -n "${STUB_FOLD_COUNT_FILE:-}" ]]; then
       n=$(( $(cat "$STUB_FOLD_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
@@ -1587,8 +1620,348 @@ assert_eq "$rc" "1" "9l: smoke-check fails when Fold never answers"
 assert_contains "$out" "[FAIL] Fold container /health check failed after waiting " "9l: Fold timeout says how long it waited"
 assert_eq "$(( $(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null || echo 0) > 1 ))" "1" "9l: smoke-check retried Fold before giving up"
 
+# A Fold that refused a mount wider than workspaces: reported at once with the fix, and
+# the rest of Arc still checks out.
+smk_start=$SECONDS
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_REFUSED=1 SMOKE_TIMEOUT_S=60 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "9m: smoke-check fails when Fold refused to start"
+assert_contains "$out" "[FAIL] Fold refused to start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold. Arc itself is running; only Fold memory search is off." "9m: smoke-check gives the refusal and the fix"
+assert_contains "$out" "[PASS] Compose service 'gateway' is running" "9m: the gateway still checks out"
+assert_contains "$out" "[PASS] Compose service 'ui' is running" "9m: the UI still checks out"
+assert_eq "$(( SECONDS - smk_start < 20 ))" "1" "9m: smoke-check does not wait out its timeout on a refused Fold"
+# The real refused state: the container is up (holding) and listed as running.
+smk_start=$SECONDS
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" STUB_FOLD_REFUSED=1 STUB_FOLD_RUNNING=1 SMOKE_TIMEOUT_S=60 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "9m: a refused Fold that is up and holding fails the smoke check"
+assert_contains "$out" "[FAIL] Fold refused to start: this Docker is too old" "9m: a holding refused Fold is named"
+assert_eq "$(( SECONDS - smk_start < 20 ))" "1" "9m: a holding refused Fold is reported at once"
+# A healthy Fold that starts slowly, with an older start's refusal in its log, or a quote
+# of the marker mid-line, must still be waited for and pass.
+for mode in STUB_FOLD_OLD_REFUSAL STUB_FOLD_QUOTED; do
+  rm -f "${WORK_ROOT}/fold-health-count"
+  set +e
+  out="$(PATH="${SMK_BIN}:$PATH" env "${mode}=1" STUB_FOLD_READY="$READY_OK" STUB_FOLD_COUNT_FILE="${WORK_ROOT}/fold-health-count" \
+    STUB_FOLD_HEALTH_FAILS=2 SMOKE_TIMEOUT_S=20 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "9m: ${mode}: a slow healthy Fold still passes"
+  assert_not_contains "$out" "Fold refused to start" "9m: ${mode}: no false refusal"
+done
+
 # ============================================================================
-# 10. Browser gateway URL: the UI's websocket must reach /ws
+# 10. Fold reads workspaces only, as the gateway's user; Docker version floor
+# ============================================================================
+
+echo "=== 10. Fold workspaces mount, uid, and Docker floor ==="
+
+fold_block="$(awk '/^  fold:$/{on=1; print; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")"
+fold_volumes="$(awk '/^    volumes:$/{on=1; next} on && /^    [a-z_]+:/{exit} on && !/^ *#/{print}' <<< "$fold_block")"
+# Exactly two mounts: Fold's own data, and the workspaces subpath of player-one-home, read-only.
+assert_eq "$(grep -c -E '^      - ' <<< "$fold_volumes")" "2" "10a: fold has exactly two mounts"
+assert_contains "$fold_volumes" "      - fold-data:/data" "10a: fold keeps fold-data at /data"
+expected_subpath_mount="      - type: volume
+        source: player-one-home
+        target: /player-one/workspaces
+        read_only: true
+        volume:
+          subpath: workspaces
+          nocopy: true"
+# Multi-line block: compared as one string (grep -F would match any single line).
+assert_eq "$([[ "$fold_volumes" == *"$expected_subpath_mount"* ]] && echo match || echo "no match")" "match" "10a: fold mounts only the workspaces subpath of player-one-home, read-only"
+# Guard: nothing wider than workspaces ever reaches Fold (vault keys, auth stores, 1p.json, state).
+assert_not_contains "$fold_block" "player-one-home:" "10a: fold never mounts the whole player-one-home volume"
+assert_not_contains "$fold_block" "player-one-state" "10a: fold never mounts player-one-state"
+assert_eq "$(grep -c -E '^ +subpath:' <<< "$fold_block")" "1" "10a: fold has one subpath mount"
+assert_eq "$(grep -E '^ +subpath:' <<< "$fold_block" | sed -E 's/^ +subpath: *//')" "workspaces" "10a: the subpath is exactly workspaces"
+# shellcheck disable=SC2016  # literal compose and shell text
+assert_contains "$(awk '/^  gateway:$/{on=1; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")" 'FOLD_WORKSPACE_PREFIX: ${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}' "10a: the gateway maps workspaces to where Fold mounts them"
+# shellcheck disable=SC2016  # literal compose and shell text
+assert_contains "$fold_block" '      INDEXING_MAX_FILE_BYTES: ${INDEXING_MAX_FILE_BYTES:-2097152}' "10a: fold skips files over 2 MiB by default"
+
+# Entrypoint: Fold itself runs as 1000:1000 (never root, never the image's uid 999), with no new privileges.
+# shellcheck disable=SC2016
+fold_entry="$(grep -F -- '- '"'"'[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ]' <<< "$fold_block" | head -n 1)"
+assert_contains "$fold_entry" "exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'" "10b: fold drops to uid:gid 1000:1000 to run Fold"
+assert_not_contains "$fold_entry" "su -s" "10b: fold no longer runs as the image's fold user"
+assert_eq "$(grep -o '; exec setpriv ' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10b: Fold is started once, by setpriv"
+assert_eq "$(grep -o '; exec ' <<< "$fold_entry" | wc -l | tr -d ' ')" "2" "10b: the only other exec is the refusal's hold"
+
+# Ownership fix: run the entrypoint's own find/chown on a temp /data with chown stubbed.
+FOWN_DIR="${WORK_ROOT}/fold-own"
+FOWN_BIN="${WORK_ROOT}/fold-own-bin"
+mkdir -p "${FOWN_DIR}/data/repos/proj" "$FOWN_BIN"
+printf 'db\n' > "${FOWN_DIR}/data/fold.db"
+printf 'x\n' > "${FOWN_DIR}/data/repos/proj/deep.txt"
+mkdir -p "${FOWN_DIR}/outside"
+printf 'not fold data\n' > "${FOWN_DIR}/outside/secret.txt"
+ln -s "${FOWN_DIR}/outside" "${FOWN_DIR}/data/link-out"
+cat > "${FOWN_BIN}/chown" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "${FOWN_LOG:?}"
+exit "${FOWN_RC:-0}"
+STUBEOF
+chmod +x "${FOWN_BIN}/chown"
+# shellcheck disable=SC2016
+own_line="${fold_entry#*- \'}"
+own_line="${own_line%\'}"
+own_line="${own_line//\$\$/\$}"
+own_line="${own_line//\/data/${FOWN_DIR}/data}"
+own_line="${own_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \/app\/fold/echo FOLD-STARTED HOME=\$HOME}"
+guard_base="$own_line"
+mkdir -p "${FOWN_DIR}/player-one/workspaces"
+own_line="${own_line//\/player-one/${FOWN_DIR}/player-one}"
+run_own() {
+  # $1: the uid:gid that counts as already owned (stands in for 1000:1000)
+  local line="${own_line//-uid 1000/-uid ${1%%:*}}"
+  line="${line//-gid 1000/-gid ${1##*:}}"
+  env -i PATH="${FOWN_BIN}:$PATH" FOWN_LOG="${WORK_ROOT}/fold-own.log" FOWN_RC="${FOWN_RC:-0}" ADMIN_BOOTSTRAP_TOKEN=t sh -c "$line" 2>&1
+}
+rm -f "${WORK_ROOT}/fold-own.log"
+out="$(run_own 4242:4242 || true)"
+own_log="$(cat "${WORK_ROOT}/fold-own.log" 2>/dev/null || true)"
+assert_contains "$own_log" "1000:1000" "10b: entrypoint gives fold-data to 1000:1000"
+assert_contains "$own_log" "${FOWN_DIR}/data/repos/proj/deep.txt" "10b: entrypoint re-owns files deep in fold-data, not only its top"
+assert_contains "$own_log" "${FOWN_DIR}/data/fold.db" "10b: entrypoint re-owns fold.db"
+assert_contains "$own_log" "-h" "10b: entrypoint never follows a symlink out of fold-data"
+assert_not_contains "$own_log" "${FOWN_DIR}/outside/secret.txt" "10b: entrypoint never descends through a symlinked folder"
+assert_contains "$out" "FOLD-STARTED HOME=${FOWN_DIR}/data" "10b: Fold starts after the ownership fix, with HOME in fold-data"
+rm -f "${WORK_ROOT}/fold-own.log"
+out="$(run_own "$(id -u):$(id -g)" || true)"
+assert_eq "$([[ -s "${WORK_ROOT}/fold-own.log" ]] && echo touched || echo untouched)" "untouched" "10b: entrypoint leaves files already owned by Fold's user alone"
+assert_contains "$out" "FOLD-STARTED" "10b: Fold starts when nothing needs re-owning"
+rm -f "${WORK_ROOT}/fold-own.log"
+set +e
+out="$(FOWN_RC=1 run_own 4242:4242)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "10b: a failed ownership fix stops the container"
+assert_contains "$out" "FATAL: cannot give" "10b: a failed ownership fix says so"
+assert_not_contains "$out" "FOLD-STARTED" "10b: Fold never starts on data it cannot write"
+
+# Wide-mount guard: Compose older than 2.26 ignores volume.subpath and mounts the whole
+# home volume. Fold must refuse to start (before any chown) unless /player-one holds only
+# workspaces/ and that folder is not the volume's root.
+GUARD_MSG="FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold."
+# A refusal holds the container with `exec sleep infinity`; here it exits 3 instead.
+assert_contains "$fold_entry" 'then run docker compose up -d --force-recreate fold." >&2; exec sleep infinity; }' "10e: a refusal holds the container up instead of exiting into a restart loop"
+assert_eq "$(grep -o 'exec sleep infinity' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10e: only the refusal holds the container"
+run_guard() {
+  # $1: the folder that stands in for /player-one
+  local line="${guard_base//\/player-one/$1}"
+  line="${line/exec sleep infinity/exit 3}"
+  rm -f "${WORK_ROOT}/fold-own.log"
+  env -i PATH="${FOWN_BIN}:$PATH" FOWN_LOG="${WORK_ROOT}/fold-own.log" ADMIN_BOOTSTRAP_TOKEN=t sh -c "$line" 2>&1
+}
+guard_refuses() {
+  local label="$1" root="$2"
+  set +e
+  out="$(run_guard "$root")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "3" "10e: ${label}: Fold refuses to start"
+  assert_contains "$out" "$GUARD_MSG" "10e: ${label}: says why and how to fix it"
+  assert_not_contains "$out" "FOLD-STARTED" "10e: ${label}: Fold never starts"
+  assert_eq "$([[ -s "${WORK_ROOT}/fold-own.log" ]] && echo chowned || echo untouched)" "untouched" "10e: ${label}: nothing is re-owned"
+}
+GR="${WORK_ROOT}/guard"
+mkdir -p "${GR}/ok/workspaces/main/memory"
+set +e
+out="$(run_guard "${GR}/ok")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "10e: only workspaces/ mounted: Fold starts"
+assert_contains "$out" "FOLD-STARTED" "10e: only workspaces/ mounted: Fold starts"
+# The Compose 2.25 case: the whole home volume shows up at /player-one/workspaces.
+mkdir -p "${GR}/whole/workspaces/vault-keys" "${GR}/whole/workspaces/workspaces/main" "${GR}/whole/workspaces/agents"
+ln -s /data/state/1p.json "${GR}/whole/workspaces/1p.json"
+guard_refuses "whole home volume at workspaces" "${GR}/whole"
+mkdir -p "${GR}/keys-only/workspaces/vault-keys"
+guard_refuses "vault-keys inside workspaces" "${GR}/keys-only"
+mkdir -p "${GR}/link-only/workspaces"
+ln -s /data/state/1p.json "${GR}/link-only/workspaces/1p.json"
+guard_refuses "dangling 1p.json link inside workspaces" "${GR}/link-only"
+mkdir -p "${GR}/nested/workspaces/workspaces"
+guard_refuses "workspaces inside workspaces" "${GR}/nested"
+mkdir -p "${GR}/beside-json/workspaces"
+printf '{}\n' > "${GR}/beside-json/1p.json"
+guard_refuses "1p.json beside workspaces" "${GR}/beside-json"
+mkdir -p "${GR}/beside-keys/workspaces" "${GR}/beside-keys/vault-keys"
+guard_refuses "vault-keys beside workspaces" "${GR}/beside-keys"
+guard_refuses "no /player-one at all" "${GR}/missing"
+mkdir -p "${GR}/file"
+printf 'x\n' > "${GR}/file/workspaces"
+guard_refuses "workspaces is a file" "${GR}/file"
+mkdir -p "${GR}/empty"
+guard_refuses "empty /player-one" "${GR}/empty"
+mkdir -p "${GR}/dotfile/workspaces"
+printf 'v4\n' > "${GR}/dotfile/.player-one-volume-ownership-v4"
+guard_refuses "a dotfile beside workspaces" "${GR}/dotfile"
+mkdir -p "${GR}/ws-link" "${GR}/elsewhere"
+ln -s "${GR}/elsewhere" "${GR}/ws-link/workspaces"
+guard_refuses "workspaces is a symlink" "${GR}/ws-link"
+ln -s "${GR}/ok" "${GR}/root-link"
+guard_refuses "/player-one is a symlink" "${GR}/root-link"
+if [[ "$(id -u)" != "0" ]]; then
+  mkdir -p "${GR}/closed/workspaces"
+  chmod 000 "${GR}/closed"
+  guard_refuses "a /player-one it cannot list" "${GR}/closed"
+  chmod 755 "${GR}/closed"
+  mkdir -p "${GR}/closed-ws/workspaces/vault-keys"
+  chmod 000 "${GR}/closed-ws/workspaces"
+  guard_refuses "a workspaces folder it cannot list" "${GR}/closed-ws"
+  chmod 755 "${GR}/closed-ws/workspaces"
+fi
+
+# Docker floor: install.sh and upgrade.sh stop before changing anything on an old Docker.
+FLOOR_BIN="${WORK_ROOT}/floor-bin"
+FLOOR_STATE="${WORK_ROOT}/floor-state"
+COLIMA_BIN="${WORK_ROOT}/colima-bin"
+make_docker_stub "$FLOOR_BIN" "$FLOOR_STATE"
+mkdir -p "$COLIMA_BIN"
+cat > "${FLOOR_BIN}/dpkg-query" <<'STUBEOF'
+#!/usr/bin/env bash
+pkg="${!#}"
+for p in ${STUB_DPKG_PKGS:-}; do
+  if [[ "$p" == "$pkg" ]]; then
+    printf 'install ok installed'
+    exit 0
+  fi
+done
+exit 1
+STUBEOF
+printf '#!/usr/bin/env bash\nexit 0\n' > "${COLIMA_BIN}/colima"
+# Package managers that must never run when Docker is too old: each logs its call.
+for pm in sudo apt-get brew; do
+  # shellcheck disable=SC2016  # the stub's own text stays literal
+  printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "%s" "$*" >> "${STUB_DOCKER_STATE:?}/pkg.log"\nexit 0\n' "$pm" > "${FLOOR_BIN}/${pm}"
+  chmod +x "${FLOOR_BIN}/${pm}"
+done
+chmod +x "${FLOOR_BIN}/dpkg-query" "${COLIMA_BIN}/colima"
+floor_install() {
+  local os="$1" dir="$2"
+  shift 2
+  # shellcheck disable=SC2086  # FLOOR_ARGS is a list of extra flags
+  PATH="${FLOOR_BIN}:$PATH" STUB_DOCKER_STATE="$FLOOR_STATE" \
+    ARC_INSTALL_OS_OVERRIDE="$os" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "$@" "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --dir "$dir" \
+    --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice --with-fold ${FLOOR_ARGS:-} 2>&1
+}
+floor_refused() {
+  # $1 label, $2 install dir, rest: env assignments for the stub
+  local label="$1" dir="$2"
+  shift 2
+  rm -f "${FLOOR_STATE}/docker.log" "${FLOOR_STATE}/pkg.log"
+  set +e
+  out="$(floor_install "${FLOOR_OS:-linux}" "$dir" env "$@")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "1" "10c: ${label}: install.sh stops"
+  assert_contains "$out" "Arc needs Docker Engine 26.0.0 or later and Docker Compose 2.26.0 or later." "10c: ${label}: says what is needed"
+  assert_contains "$out" "Nothing was changed. Update Docker, then run this again." "10c: ${label}: says nothing changed"
+  assert_eq "$([[ -e "$dir" ]] && echo exists || echo absent)" "absent" "10c: ${label}: no install folder, no .env"
+  assert_eq "$(grep -c -E '^compose( .*)? (pull|up)( |$)' "${FLOOR_STATE}/docker.log" 2>/dev/null || true)" "0" "10c: ${label}: nothing pulled or started"
+}
+floor_refused "old engine" "${WORK_ROOT}/floor-old-engine" STUB_ENGINE_VERSION=25.0.3
+assert_contains "$out" "This computer has Docker Engine 25.0.3 and Docker Compose 2.30.0." "10c: old engine: names the versions found"
+floor_refused "old compose" "${WORK_ROOT}/floor-old-compose" STUB_COMPOSE_VERSION=v2.24.6
+assert_contains "$out" "This computer has Docker Engine 28.5.1 and Docker Compose 2.24.6." "10c: old compose: names the versions found"
+assert_contains "$out" "Follow https://docs.docker.com/engine/install/ for your Linux distribution." "10c: other Linux: points to Docker's install docs"
+floor_refused "docker.io" "${WORK_ROOT}/floor-dockerio" STUB_ENGINE_VERSION=24.0.7 STUB_DPKG_PKGS=docker.io
+assert_contains "$out" "Debian/Ubuntu docker.io package: Docker's own packages replace it." "10c: docker.io: names the replacement"
+assert_contains "$out" "--install-docker does not do this" "10c: docker.io: does not offer --install-docker"
+floor_refused "docker-ce" "${WORK_ROOT}/floor-dockerce" STUB_COMPOSE_VERSION=v2.21.0 STUB_DPKG_PKGS="docker-ce docker-compose-plugin"
+assert_contains "$out" 'sudo apt-get install --only-upgrade docker-ce docker-ce-cli docker-compose-plugin' "10c: Docker's apt repository: gives the upgrade command"
+floor_refused "Desktop" "${WORK_ROOT}/floor-desktop" STUB_ENGINE_VERSION=25.0.5 STUB_DOCKER_OS="Docker Desktop"
+assert_contains "$out" "Docker Desktop: update it from its menu" "10c: Docker Desktop: says to update the app"
+FLOOR_OS=macos floor_refused "macOS Colima" "${WORK_ROOT}/floor-colima" PATH="${COLIMA_BIN}:${FLOOR_BIN}:$PATH" STUB_ENGINE_VERSION=24.0.9
+# shellcheck disable=SC2016  # literal compose and shell text
+assert_contains "$out" 'brew upgrade colima docker docker-compose`, then `colima update`' "10c: macOS Colima: gives the brew and colima commands"
+assert_contains "$out" "including Arc's data, so back up Arc first" "10c: macOS Colima: warns before colima delete"
+FLOOR_OS=macos floor_refused "macOS other" "${WORK_ROOT}/floor-macother" STUB_COMPOSE_VERSION=v2.20.2
+assert_contains "$out" "Update your Docker app, or install Docker Desktop" "10c: macOS without Colima: says to update the Docker app"
+
+# A current Docker passes the floor silently; an unreadable version warns and carries on.
+rm -f "${FLOOR_STATE}/docker.log"
+set +e
+out="$(floor_install linux "${WORK_ROOT}/floor-ok" env STUB_ENGINE_VERSION=26.0.0 STUB_COMPOSE_VERSION=v2.26.0)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "10c: Engine 26.0.0 and Compose 2.26.0 pass the floor"
+assert_not_contains "$out" "Arc needs Docker Engine" "10c: no floor message on a current Docker"
+assert_contains "$(cat "${FLOOR_STATE}/docker.log" 2>/dev/null)" "compose pull" "10c: install carries on past the floor"
+set +e
+out="$(floor_install linux "${WORK_ROOT}/floor-unknown" env STUB_ENGINE_VERSION=unknown)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "10c: an unreadable Engine version does not block the install"
+assert_contains "$out" "Warning: could not read the Docker Engine or Compose version" "10c: an unreadable version is warned about"
+
+# An old Engine without the Compose plugin stops before any package manager runs.
+FLOOR_ARGS=--install-docker floor_refused "old engine, no Compose, Linux" "${WORK_ROOT}/floor-nocompose-linux" STUB_ENGINE_VERSION=20.10.24 STUB_COMPOSE_MISSING=1 STUB_DPKG_PKGS=docker.io
+assert_contains "$out" "This computer has Docker Engine 20.10.24 and Docker Compose unknown." "10c: old engine, no Compose, Linux: names what it found"
+assert_eq "$(cat "${FLOOR_STATE}/pkg.log" 2>/dev/null || true)" "" "10c: old engine, no Compose, Linux: no apt-get or sudo ran"
+FLOOR_OS=macos FLOOR_ARGS=--install-docker floor_refused "old engine, no Compose, macOS" "${WORK_ROOT}/floor-nocompose-mac" STUB_ENGINE_VERSION=24.0.9 STUB_COMPOSE_MISSING=1
+assert_eq "$(cat "${FLOOR_STATE}/pkg.log" 2>/dev/null || true)" "" "10c: old engine, no Compose, macOS: no brew ran"
+# One version unreadable never hides the other being too old.
+floor_refused "old engine, unreadable Compose" "${WORK_ROOT}/floor-oldeng-devcomp" STUB_ENGINE_VERSION=25.0.3 STUB_COMPOSE_VERSION=dev
+assert_contains "$out" "This computer has Docker Engine 25.0.3 and Docker Compose unknown." "10c: old engine, unreadable Compose: names what it found"
+floor_refused "unreadable engine, old Compose" "${WORK_ROOT}/floor-deveng-oldcomp" STUB_ENGINE_VERSION=dev STUB_COMPOSE_VERSION=v2.20.0
+assert_contains "$out" "This computer has Docker Engine unknown and Docker Compose 2.20.0." "10c: unreadable engine, old Compose: names what it found"
+# Odd version strings: suffixes and two-part versions read right; text is never run.
+set +e
+out="$(floor_install linux "${WORK_ROOT}/floor-odd-ok" env STUB_ENGINE_VERSION=26.0 STUB_COMPOSE_VERSION=v2.26.0-desktop.1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "10c: Engine 26.0 and Compose v2.26.0-desktop.1 pass the floor"
+set +e
+out="$(floor_install linux "${WORK_ROOT}/floor-odd-ubuntu" env STUB_ENGINE_VERSION=26.1.3-0ubuntu1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "10c: Engine 26.1.3-0ubuntu1 passes the floor"
+# shellcheck disable=SC2016  # the command text must stay literal
+floor_refused "version text with a command" "${WORK_ROOT}/floor-odd-cmd" STUB_ENGINE_VERSION='$(touch '"${WORK_ROOT}"'/floor-ran) 25.0.0'
+assert_contains "$out" "This computer has Docker Engine 25.0.0 and" "10c: version text with a command: reads the number"
+assert_eq "$([[ -e "${WORK_ROOT}/floor-ran" ]] && echo ran || echo "not run")" "not run" "10c: version text is never run"
+
+# upgrade.sh: an old Docker stops before the backup, the pull, or any file change.
+UFLOOR_DIR="${WORK_ROOT}/floor-ok"
+env_before="$(sha256sum "${UFLOOR_DIR}/.env" | cut -d' ' -f1)"
+files_before="$(cd "$UFLOOR_DIR" && find . -print | LC_ALL=C sort)"
+rm -f "${FLOOR_STATE}/docker.log"
+set +e
+out="$(PATH="${FLOOR_BIN}:$PATH" STUB_DOCKER_STATE="$FLOOR_STATE" STUB_ENGINE_VERSION=25.0.3 STUB_DPKG_PKGS=docker.io \
+  ARC_UPGRADE_SKIP_NOTES_API=1 "${UFLOOR_DIR}/upgrade.sh" v4.2.0 --dir "$UFLOOR_DIR" --tarball-url "file://${TGZ_420}" --backup 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "10d: upgrade.sh stops on an old Docker"
+assert_contains "$out" "This computer has Docker Engine 25.0.3 and Docker Compose 2.30.0." "10d: upgrade.sh names the versions found"
+assert_contains "$out" "Debian/Ubuntu docker.io package" "10d: upgrade.sh gives the fix for this computer"
+assert_eq "$(sha256sum "${UFLOOR_DIR}/.env" | cut -d' ' -f1)" "$env_before" "10d: upgrade.sh leaves .env unchanged"
+assert_eq "$(cd "$UFLOOR_DIR" && find . -print | LC_ALL=C sort)" "$files_before" "10d: upgrade.sh adds no backup or file"
+for verb in pull stop up; do
+  assert_eq "$(grep -c -E "^compose( .*)? ${verb}( |\$)" "${FLOOR_STATE}/docker.log" 2>/dev/null || true)" "0" "10d: upgrade.sh runs no docker compose ${verb}"
+done
+assert_eq "$(grep -c -E '^run ' "${FLOOR_STATE}/docker.log" 2>/dev/null || true)" "0" "10d: upgrade.sh starts no backup container"
+for pair in "25.0.3 dev Engine 25.0.3 and Docker Compose unknown" "dev v2.20.0 Engine unknown and Docker Compose 2.20.0"; do
+  read -r ueng ucomp uwant <<< "$pair"
+  set +e
+  out="$(PATH="${FLOOR_BIN}:$PATH" STUB_DOCKER_STATE="$FLOOR_STATE" STUB_ENGINE_VERSION="$ueng" STUB_COMPOSE_VERSION="$ucomp" \
+    ARC_UPGRADE_SKIP_NOTES_API=1 "${UFLOOR_DIR}/upgrade.sh" v4.2.0 --dir "$UFLOOR_DIR" --tarball-url "file://${TGZ_420}" --backup 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "1" "10d: upgrade.sh stops on ${ueng} / ${ucomp}"
+  assert_contains "$out" "This computer has Docker ${uwant}." "10d: upgrade.sh names ${ueng} / ${ucomp}"
+done
+assert_eq "$(sha256sum "${UFLOOR_DIR}/.env" | cut -d' ' -f1)" "$env_before" "10d: .env still unchanged after the partly unreadable runs"
+
+# ============================================================================
+# 11. Browser gateway URL: the UI's websocket must reach /ws
 # ============================================================================
 # The runtime hands PLAYER_ONE_GATEWAY_URL to the browser as is when it is set,
 # and the UI opens exactly that. Traefik sends only /ws to the gateway; a bare
@@ -1596,7 +1969,7 @@ assert_eq "$(( $(cat "${WORK_ROOT}/fold-health-count" 2>/dev/null || echo 0) > 1
 # the runtime derives ws(s)://<public host>/ws from PLAYER_ONE_PUBLIC_URL
 # (runtime/src/gateway/player-one-auth-service.ts, resolvePlayerOneGatewayUrl).
 
-echo "=== 10. Browser gateway URL ==="
+echo "=== 11. Browser gateway URL ==="
 
 gateway_block="$(awk '/^  gateway:$/{on=1; print; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")"
 gw_line="$(grep -E '^ +PLAYER_ONE_GATEWAY_URL:' <<< "$gateway_block" | head -n 1)"
@@ -1604,7 +1977,7 @@ gw_expr="${gw_line#*PLAYER_ONE_GATEWAY_URL: }"
 gw_expr="${gw_expr#\"}"
 gw_expr="${gw_expr%\"}"
 # shellcheck disable=SC2016
-assert_contains "$gw_expr" '${PLAYER_ONE_GATEWAY_URL' "10a: gateway service lets .env set PLAYER_ONE_GATEWAY_URL"
+assert_contains "$gw_expr" '${PLAYER_ONE_GATEWAY_URL' "11a: gateway service lets .env set PLAYER_ONE_GATEWAY_URL"
 
 # Expand the compose default as compose would (same ${VAR:-default} rules), with
 # only what install.sh writes to .env, then apply start.sh's own fallback line.
@@ -1620,15 +1993,15 @@ gw_runtime_value() {
 for gw_public in "http://localhost:8080" "https://arc.example.com"; do
   gw_got="$(gw_runtime_value PLAYER_ONE_PUBLIC_URL="$gw_public")"
   if [[ -z "$gw_got" || "$gw_got" == */ws ]]; then gw_ok=yes; else gw_ok="no (got: ${gw_got})"; fi
-  assert_eq "$gw_ok" "yes" "10b: default install at ${gw_public} hands the runtime an empty URL or one ending in /ws"
+  assert_eq "$gw_ok" "yes" "11b: default install at ${gw_public} hands the runtime an empty URL or one ending in /ws"
 done
 gw_got="$(gw_runtime_value PLAYER_ONE_PUBLIC_URL="http://localhost:8080" PLAYER_ONE_GATEWAY_URL="wss://arc.example.com/ws")"
-assert_eq "$gw_got" "wss://arc.example.com/ws" "10c: an operator-set PLAYER_ONE_GATEWAY_URL reaches the runtime unchanged"
+assert_eq "$gw_got" "wss://arc.example.com/ws" "11c: an operator-set PLAYER_ONE_GATEWAY_URL reaches the runtime unchanged"
 
 # An upgrade runs the installed upgrade.sh and keeps .env, so the fix must not
 # depend on a .env line: neither script may write the key.
-assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "10d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
-assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "10d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

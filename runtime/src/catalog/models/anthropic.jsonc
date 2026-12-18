@@ -451,66 +451,21 @@
       // The model page, "Reliable knowledge cutoff": Jun 2026.
       "knowledgeCutoff": "2026-06",
     },
-    // Restored on 2026-11-29 (operator request): Claude Opus 4.6 remains Active (legacy, retirement not sooner than
-    // 2027-02-05) on https://platform.claude.com/docs/en/models/opus-4-6/overview and
-    // https://platform.claude.com/docs/en/about-claude/model-deprecations (read 2026-11-29). Pricing: $5/$25 in/out,
-    // $0.50 cache reads, $10 one-hour cache writes ($6.25 five-minute) from
-    // https://platform.claude.com/docs/en/about-claude/pricing (read 2026-11-29). Adaptive thinking is off by default
-    // (`thinking: {type: "disabled"}` turns it off); effort levels low, medium, high (default) and max, no xhigh
-    // (https://platform.claude.com/docs/en/build-with-claude/effort and .../thinking, read 2026-11-29). Accepts forced
-    // tool_choice with adaptive thinking (thinking.md) and sampling params when thinking is off (anthropic-request-shape
-    // strips them whenever thinking is written). Not recommended: Opus 5.5 keeps `recommended` and alias `opus`.
-    {
-      "id": "claude-opus-4-6",
-      "name": "Claude Opus 4.6",
-      "family": "claude-opus-4.6",
-      // Explicit selection only: excluded from Auto, role chains, need picks and implicit defaults; gated to 4.0.45+
-      // (v4.0.44 is the Codex-only Beta hotfix without `manualOnly` support).
-      "manualOnly": true,
-      "minRuntimeVersion": "4.0.45",
-      // Short spelling previously in `superseded`; moved here so explicit `anthropic/opus-4.6` resolves to Opus 4.6.
-      "otherIds": ["opus-4.6"],
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": ["text", "image", "document"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      // $5/$25 in/out; cache reads $0.50 (0.1x); one-hour writes $10 (2x); five-minute writes $6.25.
-      "cost": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 10 },
-      // Grades: an estimate until an Artificial Analysis API read; no AA key is held and AA pages are not read.
-      // Power 6: calibrated from Epoch AI (ECI 156.34, matching Sonnet 5's ECI 156.87 / AA v4.3.2 index 31.7 / power 6,
-      // above Sonnet 4.6's ECI 152.88 / AA v4.3.2 index 30.1 / power 5). Speed 3 at minimal: conservative estimate
-      // below Opus 5.5's measured 4 (12.05 s at low on Anthropic) and above Sonnet 4.6's max-thinking-bounded 1.
-      "grades": { "power": 6, "speed": 3, "speedBasis": "estimate" },
-      "tokenizerFamily": "anthropic-pre-4.7",
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      // 4.6 generation: adaptive thinking off by default; effort tops at "max" (no xhigh).
-      "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
-        "native": "off",
-        "default": "high",
-        "adaptive": true,
-        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort.",
-      },
-      // Declared deferred tool universe: Opus 4.6 is in Anthropic's tool search model table
-      // (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 2026-11-29).
-      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
-      "thinkingOff": { "type": "disabled" },
-      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
-      "releasedAt": "2026-02-05",
-      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) for explicit selection",
-      "description": "Claude Opus 4.6 (5 Feb 2026): Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision, PDF input and adaptive thinking (off by default, effort up to max). Uses the pre-4.7 tokenizer. $5/$25 per 1M tokens with $0.50 cache reads and $10 one-hour cache writes.",
-      "docs": "https://platform.claude.com/docs/en/models/opus-4-6/overview",
-      // Anthropic's model page, "Reliable knowledge cutoff": May 2025.
-      "knowledgeCutoff": "2025-05",
-    },
   ],
   "superseded": {
-    // Opus line -> Opus 5.5 (Opus 5 and 4.8 dropped 2026-09-22). Opus 4.6 restored as an explicit current row on
-    // 2026-11-29; all other older Opus ids stay superseded to Opus 5.5.
+    // Opus line -> Opus 5.5 (Opus 5 and 4.8 dropped 2026-09-22).
     "claude-opus-4": "claude-opus-5-5",
     "claude-opus-4-1": "claude-opus-5-5",
     "claude-opus-4-5": "claude-opus-5-5",
+    // Opus 4.6 retired from Arc on 2026-12-17 (operator: "Retire it"). It had been an explicit, manualOnly current
+    // row since 2026-11-29. Opus 5.5 costs less ($4/$20 in/out, $0.20 cache reads, $8 one-hour cache writes, against
+    // Opus 4.6's $5/$25, $0.50 and $10; https://platform.claude.com/docs/en/about-claude/pricing) and is the newer
+    // model, with the same 1M context and 128K output. Opus 5.5 cannot switch thinking off (4.6 could), so the
+    // operator's decision, not the cheaper-and-better rule alone, moves pins to it. Its other id `opus-4.6` follows it.
+    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
+    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
+    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
+    "claude-opus-4-6": "claude-opus-5-5",
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
@@ -525,9 +480,10 @@
     // version, so nothing is superseded by it yet (see its row).
     "claude-fable-5": "claude-fable-5-1",
     // Short spellings of those dropped ids, each a dropped id itself (the spelling tables in model-selection.ts and the
-    // Claude CLI backend named them until 2026-09-24). `opus-4.6` moved to `claude-opus-4-6.otherIds` on 2026-11-29.
+    // Claude CLI backend named them until 2026-09-24).
     "opus-4": "claude-opus-5-5",
     "opus-4.5": "claude-opus-5-5",
+    "opus-4.6": "claude-opus-5-5",
     "sonnet-4.0": "claude-sonnet-5-5",
     "sonnet-4.1": "claude-sonnet-5-5",
     "sonnet-4.5": "claude-sonnet-5-5",
@@ -548,6 +504,10 @@
     // superseded now, so they go one step on, to Haiku 5.5.
     "haiku-3.5": "claude-haiku-5-5",
     "claude-haiku-3-5": "claude-haiku-5-5",
+    // Anthropic's own spelling of Haiku 3.5 (claude-3-5-haiku-20241022, and the bare id old chats were pinned to);
+    // a dated snapshot of it follows the bare key. `-latest` was its alias and is not a dated snapshot, so it is named.
+    "claude-3-5-haiku": "claude-haiku-5-5",
+    "claude-3-5-haiku-latest": "claude-haiku-5-5",
   },
   "removed": [],
   // Paused rows, kept here in FULL so they come back cleanly. They are not current rows, so they are neither

@@ -19,7 +19,10 @@ vi.mock("../../agents/pi-embedded.js", () => ({
   abortEmbeddedPiRun: mocks.abortEmbeddedPiRun,
   resolveEmbeddedSessionLane: (key: string) => `session:${key.trim() || "main"}`,
 }));
-vi.mock("../../process/command-queue.js", () => ({ clearCommandLane: mocks.clearCommandLane }));
+vi.mock("../../process/command-queue.js", () => ({
+  clearCommandLane: mocks.clearCommandLane,
+  isCommandLaneCancelled: vi.fn(() => false),
+}));
 vi.mock("../../agents/subagent-registry.js", () => ({
   listSubagentRunsForController: () => [],
   markSubagentRunTerminated: () => 0,

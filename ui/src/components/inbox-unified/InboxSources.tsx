@@ -11,6 +11,7 @@ import {
   type Run,
 } from "@/gateway/jobsApi";
 import { useExecApprovals } from "@/gateway/execApprovals";
+import { loadSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { switchContactMode, useActiveContactMode } from "@/gateway/notificationsApi";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
@@ -33,6 +34,7 @@ import {
   itemFromMail,
   itemFromReplyAlert,
   itemFromShareRequest,
+  replyAlertDetails,
   splitSections,
   type InboxListItem,
   type ReplyAlert,
@@ -194,6 +196,17 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
       if (!alert) return;
       setReplyAlerts((current) => [alert, ...current.filter((entry) => entry.chatId !== alert.chatId)].slice(0, MAX_REPLY_ALERTS));
       ring("positive");
+      // The alert names only the chat: its name and the reply's first line come from the chat's catalogue row, read
+      // once now, so the row keeps the reply it announced while the chat moves on. A failed read leaves "<agent> replied".
+      void loadSessionIndexEntry(gateway, alert.chatId, { force: true })
+        .then((row) => {
+          const details = replyAlertDetails(row);
+          if (!details.chatTitle && !details.preview) return;
+          setReplyAlerts((current) =>
+            current.map((entry) => (entry.chatId === alert.chatId && entry.ts === alert.ts ? { ...entry, ...details } : entry)),
+          );
+        })
+        .catch(() => {});
     });
   }, [gateway, ring]);
   useEffect(() => {

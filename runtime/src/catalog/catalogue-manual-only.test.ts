@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { realCatalogue, type ModelHandle } from "../../test/helpers/models.js";
 import { autoModelChoices } from "../agents/auto-model/candidates.js";
 import {
   MANUAL_ONLY_MIN_RUNTIME,
@@ -33,8 +34,17 @@ import {
   toModelEntry,
 } from "./curated-models.js";
 
-const VERIFIED_OPUS_4_6_ROWS = [
+/** The shipped manualOnly rows, found by what they are rather than by name. */
+function manualOnlyRows(): ModelHandle[] {
+  const rows = realCatalogue.all().filter((model) => model.row.manualOnly === true);
+  expect(rows.length, "the real catalogue ships no manualOnly row").toBeGreaterThan(0);
+  return rows;
+}
+
+/** Claude Opus 4.6's ids on the seven providers that served it until catalogue revision 236 retired it. */
+const RETIRED_OPUS_4_6_IDS = [
   { provider: "anthropic", id: "claude-opus-4-6" },
+  { provider: "anthropic", id: "opus-4.6" },
   { provider: "anthropic-vertex", id: "claude-opus-4-6" },
   { provider: "amazon-bedrock", id: "global.anthropic.claude-opus-4-6-v1" },
   { provider: "openrouter", id: "anthropic/claude-opus-4.6" },
@@ -42,6 +52,13 @@ const VERIFIED_OPUS_4_6_ROWS = [
   { provider: "venice", id: "claude-opus-4-6" },
   { provider: "opencode", id: "claude-opus-4-6" },
 ] as const;
+
+function familyRow(provider: string, family: string): ModelHandle {
+  return realCatalogue.where(
+    `the ${family} row on ${provider}`,
+    (row) => row.provider === provider && row.family === family,
+  );
+}
 
 afterEach(() => {
   replaceCatalogue(bundledCatalogue());
@@ -140,9 +157,9 @@ describe("catalogue manualOnly schema and runtime gating", () => {
     }
   });
 
-  it("drops manualOnly Opus 4.6 rows before MANUAL_ONLY_MIN_RUNTIME and keeps them on 4.0.45+", () => {
+  it("drops the shipped manualOnly rows before MANUAL_ONLY_MIN_RUNTIME and keeps them on 4.0.45+", () => {
     const dir = catalogueSourceDir();
-    for (const { provider, id } of VERIFIED_OPUS_4_6_ROWS) {
+    for (const { provider, id } of manualOnlyRows()) {
       const raw = parseJsonc(fs.readFileSync(path.join(dir, `${provider}.jsonc`), "utf8"));
       for (const olderVersion of ["4.0.43", "4.0.44"]) {
         const readOlder = readProviderFile(raw, { provider, runtimeVersion: olderVersion, lenient: true });
@@ -236,51 +253,65 @@ describe("catalogue manualOnly schema and runtime gating", () => {
   });
 });
 
-describe("Claude Opus 4.6 manual selection and unchanged automatic routing", () => {
-  it("keeps all seven Opus 4.6 rows manually selectable with truthful capabilities", () => {
-    for (const { provider, id } of VERIFIED_OPUS_4_6_ROWS) {
+describe("manualOnly rows: manual selection and unchanged automatic routing", () => {
+  it("keeps every shipped manualOnly row manually selectable", () => {
+    for (const { provider, id, row } of manualOnlyRows()) {
       expect(isCuratedModel(provider, id), `${provider}/${id}`).toBe(true);
       expect(curatedSuccessor(provider, id), `${provider}/${id}`).toBeUndefined();
-      const row = curatedRowsForProvider(provider).find((m) => m.id === id);
-      expect(row?.manualOnly, `${provider}/${id}`).toBe(true);
-      expect(row?.minRuntimeVersion, `${provider}/${id}`).toBe(MANUAL_ONLY_MIN_RUNTIME);
-      expect(row?.capabilities, `${provider}/${id}`).toEqual({
-        agentic: "native",
-        coding: "native",
-        reasoning: "native",
-      });
-      expect(toModelEntry(row!).manualOnly, `${provider}/${id}`).toBe(true);
+      expect(row.recommended, `${provider}/${id}`).not.toBe(true);
+      expect(row.minRuntimeVersion, `${provider}/${id}`).toBe(MANUAL_ONLY_MIN_RUNTIME);
+      expect(isCuratedManualOnly(provider, id), `${provider}/${id}`).toBe(true);
+      expect(isCuratedManualOnly(provider, id.toUpperCase()), `${provider}/${id} upper case`).toBe(true);
+      expect(toModelEntry(row).manualOnly, `${provider}/${id}`).toBe(true);
+      expect(isCuratedManualOnly(provider, recommendedModelForProvider(provider)!), `${provider} default`).toBe(false);
     }
+  });
 
-    // Short spelling restores to Opus 4.6 on Anthropic; unrelated Opus IDs and retired Copilot stay superseded.
-    expect(curatedCanonicalModelId("anthropic", "opus-4.6")).toBe("claude-opus-4-6");
-    expect(curatedSuccessor("anthropic", "opus-4.6")).toBeUndefined();
-    expect(isCuratedManualOnly("anthropic", "claude-opus-4-6")).toBe(true);
-    expect(isCuratedManualOnly("anthropic", "opus-4.6")).toBe(true);
-    expect(isCuratedManualOnly("anthropic", "OPUS-4.6")).toBe(true);
-    expect(isCuratedManualOnly("anthropic", "claude-opus-5-5")).toBe(false);
+  it("retires Claude Opus 4.6 on all seven providers to that provider's Opus 5.5, and Claude 3.5 Haiku to Haiku 5.5", () => {
+    for (const { provider, id } of RETIRED_OPUS_4_6_IDS) {
+      const successor = familyRow(provider, "claude-opus-5.5");
+      expect(isCuratedModel(provider, id), `${provider}/${id}`).toBe(false);
+      expect(isCuratedManualOnly(provider, id), `${provider}/${id}`).toBe(false);
+      expect(curatedSuccessor(provider, id), `${provider}/${id}`).toBe(successor.id);
+    }
+    expect(curatedCanonicalModelId("anthropic", "opus-4.6")).toBe("opus-4.6");
+    const haiku = familyRow("anthropic", "claude-haiku-5.5");
+    for (const id of ["claude-3-5-haiku", "claude-3-5-haiku-20241022", "claude-3-5-haiku-latest"]) {
+      expect(isCuratedModel("anthropic", id), id).toBe(false);
+      expect(curatedSuccessor("anthropic", id), id).toBe(haiku.id);
+    }
+    expect(curatedSuccessor("anthropic-vertex", "claude-3-5-haiku@20241022")).toBe(
+      familyRow("anthropic-vertex", "claude-haiku-5.5").id,
+    );
+    // Older Opus ids keep moving to Opus 5.5; retired Copilot Opus 4.6 stays superseded too.
+    const opus55 = familyRow("anthropic", "claude-opus-5.5");
     for (const oldId of ["claude-opus-4-5", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "opus-4.5"]) {
-      expect(curatedSuccessor("anthropic", oldId), oldId).toBe("claude-opus-5-5");
+      expect(curatedSuccessor("anthropic", oldId), oldId).toBe(opus55.id);
     }
     expect(isCuratedModel("github-copilot", "claude-opus-4.6")).toBe(false);
-    expect(curatedSuccessor("github-copilot", "claude-opus-4.6")).toBe("claude-opus-5.5");
+    expect(curatedSuccessor("github-copilot", "claude-opus-4.6")).toBe(
+      familyRow("github-copilot", "claude-opus-5.5").id,
+    );
   });
 
   it("returns null from recommendedModelForProvider when a provider has only manualOnly rows", () => {
+    const [{ provider: manualProvider }] = manualOnlyRows();
     const base = currentCatalogue();
     replaceCatalogue({
       ...base,
       providers: base.providers.map((provider) =>
-        provider.id === "anthropic"
+        provider.id === manualProvider
           ? { ...provider, models: provider.models.filter((row) => row.manualOnly === true) }
           : provider,
       ),
     });
-    expect(recommendedModelForProvider("anthropic")).toBeNull();
+    expect(curatedRowsForProvider(manualProvider).length).toBeGreaterThan(0);
+    expect(recommendedModelForProvider(manualProvider)).toBeNull();
   });
 
   it("leaves Auto candidates, role chains, need picks, media chains and defaults byte-for-byte unchanged", () => {
-    const providers = VERIFIED_OPUS_4_6_ROWS.map((r) => r.provider);
+    const manualRows = manualOnlyRows();
+    const providers = [...new Set(manualRows.map((r) => r.provider))];
     const snapshot = () => ({
       autoRows: providers.map((p) => curatedAutoModelRows(p).map((r) => `${r.provider}/${r.id}`)),
       autoChoices: autoModelChoices({
@@ -293,9 +324,9 @@ describe("Claude Opus 4.6 manual selection and unchanged automatic routing", () 
       })),
       roles: Object.fromEntries(MODEL_ROLES.map((role) => [role, curatedModelsForRole(role)])),
       cheapApi: curatedPicksForNeed("cheap", { providers }),
-      cheapPlan: curatedPicksForNeed("cheap", { providers, servedOnPlan: new Set(["anthropic"]) }),
+      cheapPlan: curatedPicksForNeed("cheap", { providers, servedOnPlan: new Set(providers) }),
       fastApi: curatedPicksForNeed("fast", { providers }),
-      fastPlan: curatedPicksForNeed("fast", { providers, servedOnPlan: new Set(["anthropic"]) }),
+      fastPlan: curatedPicksForNeed("fast", { providers, servedOnPlan: new Set(providers) }),
       mediaImage: curatedMediaFallbackChain("image"),
       mediaDoc: curatedMediaFallbackChain("document"),
       imageGen: curatedImageGenerationChain(),
@@ -304,21 +335,22 @@ describe("Claude Opus 4.6 manual selection and unchanged automatic routing", () 
       recommended: providers.map((p) => recommendedModelForProvider(p)),
     });
 
-    const withOpus46 = snapshot();
-    const opus46Refs = new Set(VERIFIED_OPUS_4_6_ROWS.map((r) => `${r.provider}/${r.id}`));
-    for (const ref of opus46Refs) {
-      expect(withOpus46.autoRows.flat()).not.toContain(ref);
-      expect(withOpus46.roles.coding).not.toContain(ref);
-      expect(withOpus46.roles.reasoning).not.toContain(ref);
-      expect(withOpus46.cheapApi.map((p) => `${p.provider}/${p.id}`)).not.toContain(ref);
-      expect(withOpus46.fastApi.map((p) => `${p.provider}/${p.id}`)).not.toContain(ref);
-      expect(withOpus46.mediaImage).not.toContain(ref);
-      expect(withOpus46.mediaDoc).not.toContain(ref);
+    const withManualOnly = snapshot();
+    for (const { ref } of manualRows) {
+      expect(withManualOnly.autoRows.flat()).not.toContain(ref);
+      expect(withManualOnly.roles.coding).not.toContain(ref);
+      expect(withManualOnly.roles.reasoning).not.toContain(ref);
+      expect(withManualOnly.cheapApi.map((p) => `${p.provider}/${p.id}`)).not.toContain(ref);
+      expect(withManualOnly.fastApi.map((p) => `${p.provider}/${p.id}`)).not.toContain(ref);
+      expect(withManualOnly.mediaImage).not.toContain(ref);
+      expect(withManualOnly.mediaDoc).not.toContain(ref);
     }
-    expect(withOpus46.autoChoices.map((c) => c.key)).not.toContain("claude-opus-4.6");
+    for (const { row } of manualRows) {
+      expect(withManualOnly.autoChoices.map((c) => c.key)).not.toContain(row.family);
+    }
 
     replaceCatalogue(snapshotWithoutManualOnly(currentCatalogue()));
     const withoutManualOnly = snapshot();
-    expect(withOpus46).toEqual(withoutManualOnly);
+    expect(withManualOnly).toEqual(withoutManualOnly);
   });
 });

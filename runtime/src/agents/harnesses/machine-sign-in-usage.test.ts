@@ -137,4 +137,31 @@ describe("machine sign-in CLI usage entries", () => {
     expect(checked.signIn).toMatchObject({ status: "signed-in", email: "sam@example.com" });
     expect(checked.signIn).not.toHaveProperty("emailTold");
   });
+
+  it("carries the operator-defined displayName on signIn.customName and omits it when unset", () => {
+    const named = agyEntries(
+      deps({
+        agents: ON_PC,
+        store: {
+          version: 1,
+          profiles: {
+            [ID]: account("signed-in", { displayName: "Antigravity d1", plan: "Google AI Ultra" }, "sam@example.com"),
+          },
+        },
+      }),
+    )[0];
+    expect(named.signIn.customName).toBe("Antigravity d1");
+    expect(named.displayName).toBe("Google · pc");
+
+    const unnamed = agyEntries(
+      deps({
+        agents: ON_PC,
+        store: {
+          version: 1,
+          profiles: { [ID]: account("signed-in", { plan: "Google AI Ultra" }, "sam@example.com") },
+        },
+      }),
+    )[0];
+    expect(unnamed.signIn).not.toHaveProperty("customName");
+  });
 });

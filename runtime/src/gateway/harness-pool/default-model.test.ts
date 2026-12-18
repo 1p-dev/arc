@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { recommendedModelForProvider } from "../../catalog/curated-models.js";
@@ -98,35 +99,36 @@ describe("the model a harness with no model of its own is made with on Arc's acc
     expect(await choose({ s: store({}), record: { accounts: [] }, providers: ["anthropic"] })).toEqual({ own: true });
   });
 
-  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
-    "skips manualOnly rows in default fallback while still honouring explicit among selections",
-    async () => {
-      const s = store({ "anthropic:d2": signIn("anthropic") });
-      const record = { accounts: [{ profileId: "anthropic:d2" }] };
-      const skipped = await choose({
-        s,
-        record,
-        served: [
-          { model: { provider: "anthropic", id: "claude-opus-4-6" } },
-          { model: { provider: "anthropic", id: "claude-a-older" } },
-        ],
-      });
-      expect(skipped).toEqual({ own: false, model: "anthropic/claude-a-older" });
+  it("skips manualOnly rows in default fallback while still honouring explicit among selections", async () => {
+    const manual = realCatalogue.where(
+      "a manualOnly row on openai-codex",
+      (row) => row.provider === "openai-codex" && row.manualOnly === true,
+    );
+    const s = store({ "openai-codex:c1": signIn("openai-codex") });
+    const record = { accounts: [{ profileId: "openai-codex:c1" }] };
+    const skipped = await choose({
+      s,
+      record,
+      served: [
+        { model: { provider: manual.provider, id: manual.id } },
+        { model: { provider: "openai-codex", id: "gpt-5.5" } },
+      ],
+    });
+    expect(skipped).toEqual({ own: false, model: "openai-codex/gpt-5.5" });
 
-      const onlyManual = await choose({
-        s,
-        record,
-        served: [{ model: { provider: "anthropic", id: "claude-opus-4-6" } }],
-      });
-      expect(onlyManual).toEqual({ own: false });
+    const onlyManual = await choose({
+      s,
+      record,
+      served: [{ model: { provider: manual.provider, id: manual.id } }],
+    });
+    expect(onlyManual).toEqual({ own: false });
 
-      const explicitAmong = await choose({
-        s,
-        record,
-        among: ["anthropic/claude-opus-4-6"],
-        served: [{ model: { provider: "anthropic", id: "claude-opus-4-6" } }],
-      });
-      expect(explicitAmong).toEqual({ own: false, model: "anthropic/claude-opus-4-6" });
-    },
-  );
+    const explicitAmong = await choose({
+      s,
+      record,
+      among: [manual.ref],
+      served: [{ model: { provider: manual.provider, id: manual.id } }],
+    });
+    expect(explicitAmong).toEqual({ own: false, model: manual.ref });
+  });
 });

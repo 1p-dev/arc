@@ -14,12 +14,16 @@ const mocks = vi.hoisted(() => ({
   getJob: vi.fn(async () => null as unknown),
   play: vi.fn(async (_tone?: string) => undefined),
   messages: [] as Array<Record<string, unknown>>,
+  catalogue: new Map<string, Record<string, unknown>>(),
 }));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({
     id: "gateway",
-    request: vi.fn(async () => ({ ok: true })),
+    status: "connected",
+    request: vi.fn(async (method: string, params?: { sessionKey?: string }) =>
+      method === "session_index.get" ? { ok: true, payload: { session: mocks.catalogue.get(params?.sessionKey ?? "") ?? null } } : { ok: true },
+    ),
     on: (event: string, handler: (payload: unknown) => void) => {
       let set = mocks.listeners.get(event);
       if (!set) {
@@ -93,6 +97,7 @@ vi.mock("@/lib/inbox/useInboxList", async () => ({
 import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { whenLabel } from "@/components/inbox-unified/inbox-items";
+import { INBOX_PANEL_WIDTH } from "@/components/inbox-unified/InboxSurfaces";
 
 function emitWebAlert(payload: unknown) {
   for (const handler of mocks.listeners.get("notification.web.alert") ?? []) handler(payload);
@@ -137,6 +142,7 @@ beforeEach(() => {
   mocks.getJob.mockReset().mockResolvedValue(null);
   mocks.play.mockClear();
   mocks.messages = [];
+  mocks.catalogue.clear();
 });
 
 describe("Routed reply alerts (N-10)", () => {
@@ -167,6 +173,23 @@ describe("Routed reply alerts (N-10)", () => {
     expect(panelOpen()).toBe(false);
     openPanel();
     expect(row("reply:agent:ready:webchat:6f0c2d5e")).toBeNull();
+  });
+
+  it("names its chat and shows the reply's first line, from the chat's catalogue row", async () => {
+    mocks.catalogue.set(reply.chatId, {
+      sessionKey: reply.chatId,
+      title: "ARC Local",
+      pinLabel: null,
+      lastText: "That's open now: a new planning session on Fable 5.2, [Courier standing planning](/chat/x)\n\nMore below.",
+    });
+    renderInboxApp();
+    act(() => emitWebAlert(reply));
+    openPanel();
+
+    const listed = await within(section("Updates")).findByText("Ready replied in ARC Local");
+    const replyRow = listed.closest("[data-inbox-row]") as HTMLElement;
+    expect(within(replyRow).getByText("That's open now: a new planning session on Fable 5.2, Courier standing planning")).toBeInTheDocument();
+    expect(within(replyRow).queryByText(/More below/)).toBeNull();
   });
 
   it("keeps one row per chat, the newest", () => {
@@ -290,6 +313,15 @@ describe("The Inbox panel's place", () => {
     expect(panel.style.left).toBe("");
     // Above the page's own layers (a chat's tabs sit at z-40 at most): the modal layer is z-50.
     expect(panel.closest("[data-player-one-modal-layer]")).toHaveClass("z-50");
+  });
+
+  it("is 90% of the window wide and 88% tall, still clear of its edges (Frank, 18 Dec 2026: a bit bigger)", () => {
+    renderInboxApp();
+    openPanel();
+    const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
+    expect(panel.style.height).toBe("88vh");
+    // jsdom's style parser drops `min()`, so the width is read from what the panel is given.
+    expect(INBOX_PANEL_WIDTH).toBe("min(90vw, calc(100vw - 64px))");
   });
 });
 

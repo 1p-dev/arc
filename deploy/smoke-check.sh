@@ -64,6 +64,9 @@ warn() {
 MSG_FOLD_NO_EMBEDDING='Fold has no embedding provider, so its memory search is off. Add OLLAMA_URL (your own Ollama) or GOOGLE_API_KEY (a free Gemini key) to .env and run `docker compose up -d` (see README, "Fold embedding provider").'
 # shellcheck disable=SC2016
 MSG_FOLD_EMBEDDING_FAILING='Fold'"'"'s embedding provider is not answering, so its memory search is off. Check OLLAMA_URL or GOOGLE_API_KEY in .env, then run `docker compose up -d`.'
+# The fold entrypoint prints this marker when it refuses a mount wider than workspaces.
+FOLD_REFUSED_MARK='FATAL: Fold will not start: this Docker is too old'
+MSG_FOLD_REFUSED='Fold refused to start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold. Arc itself is running; only Fold memory search is off.'
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || { echo "FATAL: missing required command: $1" >&2; exit 2; }
@@ -157,16 +160,35 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
       fi
     fi
 
-    # Check optional fold profile when running or requested.
-    if [[ "${SMOKE_CHECK_FOLD:-auto}" == "1" ]] || grep -qx "fold" <<<"$running_services"; then
+    # Check optional fold profile when running, created in any state (a Fold that
+    # exits, e.g. on a missing FOLD_TOKEN, is never "running"), or requested.
+    all_services="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps -a --services 2>/dev/null || true)"
+    if [[ "${SMOKE_CHECK_FOLD:-auto}" == "1" ]] || grep -qx "fold" <<<"$running_services" || grep -qx "fold" <<<"$all_services"; then
       # `docker compose up` returns as soon as the fold container starts, before
       # Fold listens, so wait for it like the gateway, with its own SMOKE_TIMEOUT_S.
       fold_started=$SECONDS
       fold_deadline=$((SECONDS + TIMEOUT_S))
       fold_healthy=0
+      fold_refused=0
+      # Read only this container start's logs: an older start's refusal must not count.
+      fold_log_args=(logs --no-color --no-log-prefix --tail 200)
+      fold_cid="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps -a -q fold 2>/dev/null | head -n 1 || true)"
+      if [[ -n "$fold_cid" ]]; then
+        fold_started_at="$(docker inspect -f '{{.State.StartedAt}}' "$fold_cid" 2>/dev/null || true)"
+        if [[ -n "$fold_started_at" && "$fold_started_at" != 0001-01-01* ]]; then
+          fold_log_args+=(--since "$fold_started_at")
+        fi
+      fi
       while :; do
         if docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -sf http://127.0.0.1:3030/health >/dev/null 2>&1; then
           fold_healthy=1
+          break
+        fi
+        # A Fold that refused its mount never answers: say so at once rather than wait.
+        fold_logs="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" "${fold_log_args[@]}" fold 2>/dev/null || true)"
+        # Only a line that starts with the marker counts, never a quote of it.
+        if [[ $'\n'"$fold_logs" == *$'\n'"$FOLD_REFUSED_MARK"* ]]; then
+          fold_refused=1
           break
         fi
         if (( SECONDS >= fold_deadline )); then
@@ -190,6 +212,8 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
         else
           warn "Could not read Fold's embedding status from /health/ready."
         fi
+      elif (( fold_refused == 1 )); then
+        fail "$MSG_FOLD_REFUSED"
       else
         fail "Fold container /health check failed after waiting ${fold_waited}s"
       fi

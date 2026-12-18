@@ -4,6 +4,7 @@
  * `OwnSignInUsageEntry`. Provider-free; extensions supply their own display name and policy.
  */
 
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import { isUsageCooldownActive } from "../../canon/availability.js";
 import {
   MACHINE_SIGN_IN_METADATA,
@@ -79,6 +80,7 @@ export function buildOwnSignInUsageEntry(params: {
   } = params;
   const plan = account?.metadata?.[MACHINE_SIGN_IN_METADATA.plan];
   const planAt = plan ? parseMachineSignInPlanAt(account?.metadata) : undefined;
+  const customName = authProfileDisplayName(account);
   return {
     provider: harness,
     displayName,
@@ -96,6 +98,7 @@ export function buildOwnSignInUsageEntry(params: {
       nodeId: computer.nodeId,
       ...(computer.home ? { home: computer.home } : {}),
       computerName: computer.name,
+      ...(customName ? { customName } : {}),
       agentIds,
       ...(account ? { status: account.status } : {}),
       ...(account?.email ? { email: account.email } : {}),

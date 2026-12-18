@@ -48,6 +48,7 @@ export type MachineSignInStatus = (typeof MACHINE_SIGN_IN_STATUSES)[number];
 export interface MachineSignInRow {
   nodeId: string;
   computerName?: string;
+  customName?: string;
   email?: string;
   /** The address is what the person told, which nothing checked. */
   emailUnchecked?: true;
@@ -70,6 +71,7 @@ export function parseMachineSignInRow(value: unknown): MachineSignInRow | undefi
   const status = row.status;
   if (!nodeId || !(MACHINE_SIGN_IN_STATUSES as readonly unknown[]).includes(status)) return undefined;
   const computerName = text(row.computerName);
+  const customName = text(row.customName);
   const email = text(row.email);
   const plan = text(row.plan);
   const planAt = typeof row.planAt === "number" && Number.isFinite(row.planAt) && row.planAt > 0 ? row.planAt : undefined;
@@ -79,6 +81,7 @@ export function parseMachineSignInRow(value: unknown): MachineSignInRow | undefi
     status: status as MachineSignInStatus,
     statusAt: typeof row.statusAt === "number" && Number.isFinite(row.statusAt) ? row.statusAt : 0,
     ...(computerName ? { computerName } : {}),
+    ...(customName ? { customName } : {}),
     ...(email ? { email } : {}),
     ...(email && row.emailUnchecked === true ? { emailUnchecked: true as const } : {}),
     ...(plan ? { plan } : {}),
