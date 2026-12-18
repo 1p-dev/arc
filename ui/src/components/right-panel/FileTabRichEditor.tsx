@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { MarkdownPlugin } from "@platejs/markdown";
 import { useEditorRef } from "platejs/react";
 import { EditorToolbar, MarkdownEditorContent, MarkdownEditorRoot } from "@/components/MarkdownEditor";
+import "@/components/markdown/file-editor.css";
 import { MarkdownAssetsContext, type MarkdownAssets } from "@/components/markdown/plugins";
 import { QuietScroller } from "@/components/QuietScroller";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
@@ -42,7 +43,7 @@ export function FileTabRichEditor({
         <QuietScroller ref={scrollerRef} frameClassName="flex-1" className="overflow-y-auto" {...anchorScroller}>
           <div className="mx-auto max-w-3xl px-6 py-6">
             <MarkdownEditorContent
-              className="prose prose-base dark:prose-invert min-h-[50vh] max-w-none focus:outline-none"
+              className="prose prose-base dark:prose-invert md-file-editor min-h-[50vh] max-w-none focus:outline-none"
               placeholder="Start writing..."
             />
           </div>

@@ -1,0 +1,17 @@
+/* Plate renders each paragraph as div.slate-p (and each list item as div.slate-p containing ul/ol), so
+   Tailwind Typography's .prose :where(p) margin (1.25em 0 at prose-base) does not match. Scoped to
+   Markdown file editors (FileTabRichEditor, FullscreenMdEditor) so notes and card fields keep their own
+   spacing, and limited to direct children so table cells stay tight. */
+.md-file-editor > .slate-p:not(:has(> ul, > ol)) {
+  margin-top: 1.25em;
+  margin-bottom: 1.25em;
+}
+
+.md-file-editor > .slate-p:not(:has(> ul, > ol)):first-child,
+.md-file-editor > :is(h2, h3, h4, hr) + .slate-p:not(:has(> ul, > ol)) {
+  margin-top: 0;
+}
+
+.md-file-editor > .slate-p:not(:has(> ul, > ol)):last-child {
+  margin-bottom: 0;
+}
