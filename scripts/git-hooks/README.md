@@ -41,7 +41,7 @@ node scripts/identity-scan.mjs --all --public-only             # audit every pub
 node scripts/identity-scan.mjs --history --rules <file>        # audit all git history blobs + commits
 ```
 
-The secret scan runs only here, on commit: a commit that fails it is blocked. There is no CI copy (operator, 2026-10-16), so install the hooks in every clone (`sh scripts/install-git-hooks.sh`). The identity scan also runs in GitHub Actions (`.github/workflows/identity-scan.yml`) on pull requests. The `--range` form audits a span of history by hand.
+The secret scan runs here, on commit: a commit that fails it is blocked, so install the hooks in every clone (`sh scripts/install-git-hooks.sh`). Once the repository is public, it also runs in GitHub Actions (`.github/workflows/pr-check-public.yml`, before any install) over the lines each commit in a pull request or a push to main adds, with the scanner and allowlist taken from the pull request's base and `--hide-values` keeping found values out of the log. The identity scan also runs in GitHub Actions (`.github/workflows/identity-scan.yml`) on pull requests. The `--range` form also audits a span of history by hand.
 
 ## Whitelisting a false positive
 

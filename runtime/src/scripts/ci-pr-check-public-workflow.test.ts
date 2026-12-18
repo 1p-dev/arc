@@ -134,6 +134,23 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     expect(text).toContain('bash scripts/check-landing.sh --since "$BASE"');
   });
 
+  it("scans the lines each commit in the PR or push adds for secrets, before any install, without printing values", () => {
+    const steps = workflow.jobs?.["check-landing"]?.steps ?? [];
+    const names = steps.map((step) => step.name ?? step.uses ?? "");
+    const scanAt = names.indexOf("Scan added lines for secrets");
+    expect(scanAt).toBeGreaterThan(names.indexOf("Resolve diff base"));
+    expect(scanAt).toBeLessThan(names.indexOf("Install core dependencies"));
+    const scan = steps[scanAt];
+    // Runs on every event the job runs on: no step-level condition can skip it.
+    expect(scan?.if).toBeUndefined();
+    expect(scan?.run).toContain("set -euo pipefail");
+    expect(scan?.run).toContain('node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..HEAD" --hide-values');
+    // A pull request is scanned with its base commit's scanner and allowlist, never its own.
+    expect(scan?.run).toContain('git show "${BASE}:scripts/secret-scan.mjs" > "$SCAN_SCRIPT"');
+    expect(scan?.run).toContain('git show "${BASE}:.secret-scan.json" > "$SCAN_CONFIG"');
+    expect(scan?.run).not.toContain("|| true");
+  });
+
   it("avoids pipefail grep -q SIGPIPE traps on git diff checks", () => {
     expect(text).not.toMatch(/git diff[^\n]*\|\s*grep\s+-q/);
   });

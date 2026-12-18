@@ -118,6 +118,32 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # Secret guard: the pre-commit hook scans staged lines, but a commit made
+      # with the hook off still reaches a push or pull request. This scans the
+      # lines every non-merge commit in BASE..HEAD adds (on pull_request, the
+      # PR's own commits, fork PRs included; on push, the pushed commits), so a
+      # secret added and removed again inside the range still fails. Pure
+      # Node.js, before any install. On pull_request the scanner and allowlist
+      # come from the base commit, so a PR cannot weaken them to pass itself.
+      # --hide-values keeps every part of a found value out of the public log:
+      # findings name commit, file:line, rule and fingerprint.
+      - name: Scan added lines for secrets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          SCAN_SCRIPT="scripts/secret-scan.mjs"
+          SCAN_CONFIG=".secret-scan.json"
+          if [ "$EVENT_NAME" = "pull_request" ] \
+            && git cat-file -e "${BASE}:scripts/secret-scan.mjs" 2>/dev/null \
+            && git cat-file -e "${BASE}:.secret-scan.json" 2>/dev/null; then
+            SCAN_SCRIPT="$RUNNER_TEMP/secret-scan.mjs"
+            SCAN_CONFIG="$RUNNER_TEMP/secret-scan.json"
+            git show "${BASE}:scripts/secret-scan.mjs" > "$SCAN_SCRIPT"
+            git show "${BASE}:.secret-scan.json" > "$SCAN_CONFIG"
+          fi
+          node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..HEAD" --hide-values
+
       - name: Enable corepack
         run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
 
