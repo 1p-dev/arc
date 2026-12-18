@@ -3374,7 +3374,7 @@ export function ProvidersSection({
         />
       ) : null}
 
-      {/* Installation-wide harness sign-ins (below the pool account list, outside every pool) */}
+      {/* Installation-wide harness sign-ins (below the pool's accounts and API keys, outside every pool) */}
       {!loading && !embedded ? (
         harnessSignIns.length > 0 ? (
           <HarnessSignInsSection

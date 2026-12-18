@@ -420,12 +420,18 @@ describe("Accounts & Pools excludes computers' own sign-ins", () => {
     expect(rowOf("google-antigravity:node-1")).toBeNull();
     expect(document.querySelector("[data-accounts-title]")).toHaveTextContent("Accounts (1)");
 
-    // Harness sign-ins section sits below the pool's account list and stays the same across pool tabs.
+    // Harness sign-ins section sits below the pool's accounts and API keys card, and stays the same across pool tabs.
+    const poolBoundKeys = document.querySelector('[data-pool-bound-keys="default"]') as HTMLElement | null;
+    expect(poolBoundKeys).not.toBeNull();
     expect(claudeAccountRow.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(poolBoundKeys!.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(document.querySelector('[data-pool-tab="pool-client"]') as HTMLElement);
     await waitFor(() => {
+      const clientBoundKeys = document.querySelector('[data-pool-bound-keys="pool-client"]') as HTMLElement | null;
       const stillThere = document.querySelector("[data-harness-sign-ins-section]") as HTMLElement | null;
+      expect(clientBoundKeys).not.toBeNull();
       expect(stillThere).not.toBeNull();
+      expect(clientBoundKeys!.compareDocumentPosition(stillThere!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(stillThere).toHaveTextContent("3 sign-ins on 2 computers");
     });
 

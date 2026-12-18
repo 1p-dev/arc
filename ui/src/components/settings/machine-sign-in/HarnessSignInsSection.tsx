@@ -75,7 +75,7 @@ function geminiWeekUsedPercent(
 
 /**
  * Installation-wide "Harness sign-ins" section on Admin > Accounts & Pools,
- * placed below the account list and outside every account pool. Lists every machine-held
+ * placed below the pool's accounts and API keys and outside every account pool. Lists every machine-held
  * sign-in so operators can see and rename them with the same inline control
  * used on ordinary accounts.
  */
