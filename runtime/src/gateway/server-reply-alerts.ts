@@ -3,6 +3,8 @@ import { PRODUCT_NAME } from "../canon/product-name.js";
 import { pretendOriginOf } from "../channels/operator/pretend-origin.js";
 import { sessionIndexGet } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
+import { isHookIngressSessionKeyForAgent } from "../cron/isolated-agent/run-project.js";
+import { isEngramSleepSessionKey } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createReplyAlertService,
@@ -88,6 +90,17 @@ export function listChatViewers(
 }
 
 /**
+ * A top-level chat no person types in, though its key reads as `chat`: one
+ * Engram memory sleep, or a webhook's own ingress chat. Neither a reply alert
+ * nor a phone's run status is raised for it. A person's own chat with Engram
+ * is not a sleep, and a webhook routed into a person's chat is not a hook key:
+ * both stay a person's chat.
+ */
+export function isNotAPersonsChat(sessionKey: string, agentId: string): boolean {
+  return isEngramSleepSessionKey(sessionKey) || isHookIngressSessionKeyForAgent(sessionKey, agentId);
+}
+
+/**
  * What kind of chat a reply finished in, from the catalogue row and, where the
  * row is missing or the catalogue cannot be read, from the session key alone.
  */
@@ -111,7 +124,7 @@ export function readReplyChatFacts(sessionKey: string): ReplyChatFacts {
   }
   const pretend = pretendOriginOf({ kind: "agent", agentId, sessionKey });
   const hasParent = Boolean(row?.leadKey?.trim()) || (row?.depth ?? 0) > 0;
-  const workerSession = isWorkerReplySessionKey(sessionKey) || hasParent;
+  const workerSession = isWorkerReplySessionKey(sessionKey) || hasParent || isNotAPersonsChat(sessionKey, agentId);
   return {
     chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
     agentId,

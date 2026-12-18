@@ -1,4 +1,5 @@
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
+import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
 
 /**
@@ -143,6 +144,32 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
 
 export function isEngramAgentId(agentId: string | undefined): boolean {
   return agentId === ENGRAM_AGENT_ID;
+}
+
+/** The session key of one Engram memory sleep: `agent:engram:sleep:<space-slug>:<queue-id>`. */
+export function engramSleepSessionKey(slug: string, queueId: string): string {
+  return `agent:${ENGRAM_AGENT_ID}:sleep:${slug}:${queueId}`;
+}
+
+/** The space slug of an `agent:engram:sleep:<slug>:<queue-id>` key, or null. */
+export function engramSleepSlugFromSessionKey(sessionKey: string | undefined): string | null {
+  const parsed = parseAgentSessionKey(sessionKey);
+  if (parsed?.agentId !== ENGRAM_AGENT_ID) {
+    return null;
+  }
+  const parts = parsed.rest.split(":");
+  if (parts.length !== 3 || parts[0] !== "sleep" || !parts[1] || !parts[2]) {
+    return null;
+  }
+  return parts[1];
+}
+
+/**
+ * True for one Engram memory sleep's own session, which no person types in.
+ * A person's own chat with Engram (`agent:engram:aa:<id>`, `agent:engram:main`) is not one.
+ */
+export function isEngramSleepSessionKey(sessionKey: string | undefined): boolean {
+  return engramSleepSlugFromSessionKey(sessionKey) !== null;
 }
 
 /** Only a coordinator-admitted Engram turn may retain tools while using the
