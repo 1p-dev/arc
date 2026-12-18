@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DomainEvent } from "../../runtime/src/infra/domain-events/types.js";
 import { closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 
 /**
@@ -164,5 +165,43 @@ describe("which attach paths ask for the first index", () => {
     expect(read("ui/src/components/workspace/FoldIndexPrompt.tsx")).toContain(
       "api.attachWorkspace({ workspaceId, initialIndex: true })",
     );
+  });
+});
+
+describe("the workspace watcher hears about a binding change", () => {
+  // The watcher keeps each workspace's Fold binding in memory and re-reads it
+  // on `workspace.updated`. Without the event an attach on a running gateway
+  // left the watcher treating the workspace as unbound until a restart, so a
+  // file written after "Index this workspace" never reached Fold.
+  async function collectUpdates(): Promise<{ events: DomainEvent[]; stop: () => void }> {
+    const { subscribeDomainEvents } = await import("../../runtime/src/infra/domain-events/bus.js");
+    const events: DomainEvent[] = [];
+    const stop = subscribeDomainEvents((event) => {
+      if (event.type === "workspace.updated") events.push(event);
+    });
+    return { events, stop };
+  }
+
+  it("an attach that makes the project announces it", async () => {
+    const { foldAttach, FOLD_BINDING_ACTION } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("announce");
+    foldMock.createProject.mockResolvedValue(project("announce-proj"));
+    const { events, stop } = await collectUpdates();
+
+    await foldAttach({ workspaceId: "announce" });
+    await new Promise((resolve) => setImmediate(resolve));
+    stop();
+
+    expect(events.map((e) => [e.workspaceId, e.payload?.action])).toEqual([["announce", FOLD_BINDING_ACTION]]);
+  });
+
+  it("the search indexer skips that action, by the same name", async () => {
+    // A binding change touches no file, so the keyword index must not re-crawl
+    // the workspace for it. The indexer names the action as a literal rather
+    // than import the Fold layer; this keeps the two spellings together.
+    const { FOLD_BINDING_ACTION } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const repo = path.resolve(__dirname, "../..");
+    const indexer = fs.readFileSync(path.join(repo, "runtime/src/search/search-indexer.ts"), "utf8");
+    expect(indexer).toContain(`if (event.payload?.action === "${FOLD_BINDING_ACTION}") {`);
   });
 });

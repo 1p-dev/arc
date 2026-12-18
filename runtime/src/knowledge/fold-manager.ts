@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "path";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { isWithin } from "../canon/paths.js";
+import { emitWorkspaceUpdated } from "../infra/domain-events/publishers.js";
 import { foldProjectClaim } from "../memory-space-registry/index-claims.js";
 import { memorySpaceIndexMadeHere, recordMemorySpaceIndexMade } from "../memory-space-registry/index-made.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
@@ -89,6 +90,13 @@ function foldPathContains(parent: string, child: string): boolean {
 // ---------------------------------------------------------------------------
 // Attach Fold to a workspace (create project + store ID)
 // ---------------------------------------------------------------------------
+
+/**
+ * The `workspace.updated` action a Fold binding change carries. The workspace
+ * watcher re-reads the binding on it; the search indexer skips it, since the
+ * files themselves did not change.
+ */
+export const FOLD_BINDING_ACTION = "fold_binding";
 
 export async function foldAttach(params: {
   workspaceId: string;
@@ -212,6 +220,11 @@ export async function foldAttach(params: {
     now,
     params.workspaceId,
   );
+  // The workspace watcher keeps each workspace's Fold binding in memory and
+  // notifies Fold only for bound workspaces; without this event it went on
+  // seeing the workspace as unbound until the next restart, so files written
+  // after the attach never reached Fold.
+  emitWorkspaceUpdated(params.workspaceId, { action: FOLD_BINDING_ACTION });
 
   if (params.initialIndex) {
     // Best effort: the attach itself has succeeded and is stored. A failed
@@ -1098,6 +1111,7 @@ export async function foldDetach(workspaceId: string): Promise<FoldWorkspaceDeta
     now,
     workspaceId,
   );
+  emitWorkspaceUpdated(workspaceId, { action: FOLD_BINDING_ACTION });
 
   return reason === undefined ? { detached: true, projectDeleted } : { detached: true, projectDeleted, reason };
 }
