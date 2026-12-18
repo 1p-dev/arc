@@ -27,6 +27,7 @@ import {
   emitAgentEvent,
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
+import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../../process/command-queue.js";
 import { defaultRuntime } from "../../runtime.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
@@ -166,7 +167,11 @@ export function createFollowupRunner(params: {
           data: {
             phase: "error",
             endedAt: Date.now(),
-            error: error instanceof Error ? error.message : String(error),
+            error: isCommandLaneCancelled(error)
+              ? CANCELLED_TURN_MESSAGE
+              : error instanceof Error
+                ? error.message
+                : String(error),
           },
         });
       }
