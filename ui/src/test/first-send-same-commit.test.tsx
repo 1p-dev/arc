@@ -130,6 +130,15 @@ function UserRow() {
   );
 }
 
+/** The chat here holds only user messages; the thread's config needs an assistant row all the same. */
+function AssistantRow() {
+  return (
+    <div data-row="assistant">
+      <MessagePrimitive.Parts />
+    </div>
+  );
+}
+
 /**
  * The chat page, shaped as Index is where it matters here: it reads the usage ranking (for its agent picker), and its
  * started-chat hook freezes the chat and moves the URL to the one it is on, as handleChatStarted does.
@@ -151,7 +160,7 @@ function ChatPage() {
       <AgentRuntimeProvider agentName="main" sessionKey={SESSION_KEY} onChatStarted={onChatStarted}>
         <ThreadPrimitive.Root>
           <ThreadPrimitive.Viewport>
-            <ThreadPrimitive.Messages components={{ UserMessage: UserRow }} />
+            <ThreadPrimitive.Messages components={{ UserMessage: UserRow, AssistantMessage: AssistantRow }} />
           </ThreadPrimitive.Viewport>
           <ComposerPrimitive.Root>
             <ComposerPrimitive.Input data-testid="composer" submitOnEnter />
