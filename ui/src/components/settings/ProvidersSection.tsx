@@ -3236,17 +3236,6 @@ export function ProvidersSection({
         />
       ) : null}
 
-      {/* Installation-wide harness sign-ins (kept outside every account pool) */}
-      {!loading && !embedded && harnessSignIns.length > 0 ? (
-        <HarnessSignInsSection
-          signIns={harnessSignIns}
-          quotaByKey={harnessQuotaByKey}
-          usageSnapshots={providerUsage?.providers ?? []}
-          inRouter={inRouter}
-          onRename={handleRenameAccount}
-        />
-      ) : null}
-
       {/* Pool selector tabs (hidden when only Default Pool exists — zero pool clutter) */}
       {!loading && !embedded && hasManagedProviders ? (
         <PoolHeaderStrip
@@ -3385,26 +3374,37 @@ export function ProvidersSection({
         />
       ) : null}
 
-      {!loading && !embedded && harnessSignIns.length === 0 ? (
-        <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
-          Computers&apos; own sign-ins are managed in{" "}
-          {inRouter ? (
-            <Link
-              to="/admin/harnesses?tab=machines"
-              className="underline underline-offset-2 hover:text-foreground"
-            >
-              Admin › Harnesses › Machines
-            </Link>
-          ) : (
-            <a
-              href="/admin/harnesses?tab=machines"
-              className="underline underline-offset-2 hover:text-foreground"
-            >
-              Admin › Harnesses › Machines
-            </a>
-          )}
-          .
-        </p>
+      {/* Installation-wide harness sign-ins (below the pool account list, outside every pool) */}
+      {!loading && !embedded ? (
+        harnessSignIns.length > 0 ? (
+          <HarnessSignInsSection
+            signIns={harnessSignIns}
+            quotaByKey={harnessQuotaByKey}
+            usageSnapshots={providerUsage?.providers ?? []}
+            inRouter={inRouter}
+            onRename={handleRenameAccount}
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
+            Computers&apos; own sign-ins are managed in{" "}
+            {inRouter ? (
+              <Link
+                to="/admin/harnesses?tab=machines"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Admin › Harnesses › Machines
+              </Link>
+            ) : (
+              <a
+                href="/admin/harnesses?tab=machines"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Admin › Harnesses › Machines
+              </a>
+            )}
+            .
+          </p>
+        )
       ) : null}
 
       {/* Pool create / settings modal */}

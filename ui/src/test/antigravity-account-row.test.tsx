@@ -415,8 +415,19 @@ describe("Accounts & Pools excludes computers' own sign-ins", () => {
     );
 
     // Still absent from pool rows, title count, and Pool Settings modal.
+    const claudeAccountRow = rowOf("anthropic:max") as HTMLElement;
+    expect(claudeAccountRow).not.toBeNull();
     expect(rowOf("google-antigravity:node-1")).toBeNull();
     expect(document.querySelector("[data-accounts-title]")).toHaveTextContent("Accounts (1)");
+
+    // Harness sign-ins section sits below the pool's account list and stays the same across pool tabs.
+    expect(claudeAccountRow.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-pool-tab="pool-client"]') as HTMLElement);
+    await waitFor(() => {
+      const stillThere = document.querySelector("[data-harness-sign-ins-section]") as HTMLElement | null;
+      expect(stillThere).not.toBeNull();
+      expect(stillThere).toHaveTextContent("3 sign-ins on 2 computers");
+    });
 
     // Rename ~/agy-d2 inline via AccountRowName -> providers.setAccountName.
     const homeRow = document.querySelector('[data-harness-sign-in-row="google-antigravity:node-1~agy-d2"]') as HTMLElement;
