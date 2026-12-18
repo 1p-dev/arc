@@ -127,28 +127,23 @@ Clicking and typing need **Change things** with **Act on the screen** ticked. Re
 
 ### One call per step
 
-Give the action the check that proves it and `snapshotAfter: true`. All three run and one result comes back.
+Give the action the check that proves it, and `snapshotAfter: true` when you will act in that window again: all of it runs in one call and one result comes back. After the last action there, such as a form's final Save, ask for the check alone: it proves the action, and a snapshot would only add time.
 
 ```
-oc_nodes { action: "input_click", window: 331942, find: { role: "Button", label: "Save" }, exists: { role: "Button", label: "Saved" }, snapshotAfter: true }
+oc_nodes { action: "input_click", window: 331942, find: { role: "Button", label: "Save" }, exists: { role: "Button", label: "Saved" } }
 ```
 
 ```
 found Button "Save" (s00000002:4); input.click delivered via accessibility (unverifiable) on window 331942 "Report - Word" (element s00000002:4), background; check satisfied: Button "Saved" is there.
-
-window 331942 "Report - Word" (WINWORD.EXE), snapshot s00000003: 34 elements.
-
-index  role    label      value  token
-...
 ```
 
 The check is the one `ui_verify` takes (`exists`, `valueEquals`, `enabled` or `selected`, one per call, with `verifyTimeoutMs` for how long it may take to come true), and `snapshotAfter` takes `query` and `maxElements`. Pick the check whose answer decides your next move.
 
 - `find` replaces `element` on `input_click` and `input_type` when you hold no token. The label matches as a case-insensitive substring, an exact label wins over one, and exactly one match is acted on: none or several sends nothing and lists what it found.
 - `role` is the computer's own name for the control and differs between Windows and a Mac, so take it from a table rather than guessing it. A role on its own is a whole `find` when the window holds one element of that role, which is how you reach a Mac text area, whose label is its own text.
-- The table comes back whatever the check said, with fresh tokens: act on those next, with no snapshot call between steps.
+- The `snapshotAfter` table comes back whatever the check said, with fresh tokens: act on those next, with no snapshot call between steps.
 - An `input_type` that answers `confirmed` has already read the value back, so give it no `valueEquals`. Check what the typing should cause instead.
-- A check whose element matches nothing answers `unsatisfied` for `exists` and `unknown (target_missing)` for the other three: the action did not work, or the element is named differently or has gone. Read the table rather than pressing again.
+- A check whose element matches nothing answers `unsatisfied` for `exists` and `unknown (target_missing)` for the other three: the action did not work, or the element is named differently or has gone. Read the table, or take a `ui_snapshot` when none came back, rather than pressing again.
 - `unknown (untrusted_source)` means the computer will not vouch for that control's value; the new Notepad's editor is one. Waiting does not change it: read the value in the table.
 - When the check or the table could not be run, the result says so and the action still stands: look again, never send it a second time.
 
@@ -161,7 +156,7 @@ oc_nodes { action: "input_steps", window: 331942, steps: [
   { kind: "type", find: "the first name field", text: "Ada" },
   { kind: "type", find: "the email field", text: "ada@example.com" },
   { kind: "click", find: "the Save button" }
-], exists: { label: "Saved" }, snapshotAfter: true }
+], exists: { label: "Saved" } }
 ```
 
 ```
@@ -170,9 +165,6 @@ oc_nodes { action: "input_steps", window: 331942, steps: [
 3. found Button "Save" (s00000004:9) for "the Save button" (its label matched exactly); input.click delivered via accessibility (unverifiable) on window 331942 "Customer - CRM" (element s00000004:9), background.
 
 Check satisfied: "Saved" is there.
-
-window 331942 "Customer - CRM" (Crm.exe), snapshot s00000005: 28 elements.
-...
 ```
 
 - Name every element a step clicks or types into, with `find` in words ("the email field") or with `element`, a token from your last `ui_snapshot` of that window, so that the text lands in that field and nowhere else: text aimed at no element goes to whatever has the keyboard, and with a dialog up that is a field behind it. `find` also takes `{role, label}`, matched as on `input_click`.
