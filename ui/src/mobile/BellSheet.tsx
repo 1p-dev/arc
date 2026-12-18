@@ -32,7 +32,7 @@ export interface BellReadout {
 
 /** What the corner's readouts give the bell on a phone, where they leave the top row for its sheet. */
 export interface BellStatus {
-  /** Their alerts, counted on the bell's red badge with its own, and red while they last, as the segments are. */
+  /** Their alerts: a red dot on the Inbox icon while they last, as the segments are red, never added to its count. */
   alarms: number;
   /** Changes with the alerts, so a new one shakes and rings the bell again. */
   attentionKey: string;
