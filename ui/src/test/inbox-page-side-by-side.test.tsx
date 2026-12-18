@@ -164,6 +164,17 @@ describe("the Inbox page side by side", () => {
     expect(where()).toBe("/inbox");
   });
 
+  it("counts an entry the agent revised in place, as Needs you does (Roll 159: \"1 new reply\" beside Needs you 2)", async () => {
+    setInboxEntries([
+      ask("replied", "The partner's brief", 600, { replyTurnAt: created(40), agentRepliedAt: created(20), conversationState: "replied" }),
+      // As `toRequest` sends an entry revised in place and not yet read: `updated: true`, never `updatedMark`.
+      ask("revised", "Laptop install check", 300, { revision: 2, updated: true, updatedAt: created(15) }),
+    ]);
+    render(<App path="/inbox" />);
+    expect(row("revised")).not.toBeNull();
+    expect(pickOne()?.textContent).toContain("1 new reply · 1 updated");
+  });
+
   it("Open the oldest opens the oldest that needs his answer, beside the list, its row marked", async () => {
     render(<App path="/inbox" />);
     press(screen.getByRole("button", { name: "Open the oldest" }));
@@ -237,7 +248,7 @@ describe("the Inbox page side by side", () => {
 });
 
 describe("the pick-one counts", () => {
-  const item = (id: string, stateMark: "ask" | "working" | "new" | undefined, atMs: number, from = "Mai") => ({ id, stateMark, atMs, from });
+  const item = (id: string, stateMark: "ask" | "working" | "new" | "updated" | undefined, atMs: number, from = "Mai") => ({ id, stateMark, atMs, from });
 
   it("names the agent when one has them all, else says agents", () => {
     expect(pickOneSummary([item("a", "ask", 1), item("b", "working", 2), item("c", "new", 3)])).toBe(
@@ -245,6 +256,11 @@ describe("the pick-one counts", () => {
     );
     expect(pickOneSummary([item("a", "working", 1), item("b", "working", 2, "Lumi")])).toBe("2 waiting on agents");
     expect(pickOneSummary([])).toBe("");
+  });
+
+  it("counts updated rows, and rows with no state of their own as more, so the parts add up to Needs you", () => {
+    expect(pickOneSummary([item("a", "new", 1), item("b", "updated", 2)])).toBe("1 new reply · 1 updated");
+    expect(pickOneSummary([item("a", "ask", 1), item("b", undefined, 2), item("c", undefined, 3)])).toBe("1 needs your answer · 2 more");
   });
 
   it("opens the oldest ask that needs him, else the oldest of all", () => {

@@ -63,9 +63,10 @@ describe("Inbox rows", () => {
     expect(word({ replyTurnAt: at(20) })).toEqual(["You replied · no reply yet", undefined]);
     expect(word({ replyTurnAt: at(20), agentRepliedAt: at(1) })).toEqual(["New reply", "new"]);
     expect(word({ conversationState: "replied" })).toEqual(["New reply", "new"]);
-    const updated = word({ updatedMark: true, replyTurnAt: at(2) });
+    // As toRequest sends an entry revised in place: `updated: true`. Its own mark, so the pick-one line counts it.
+    const updated = word({ updated: true, replyTurnAt: at(2) });
     expect(updated[0]).toMatch(/^Updated /);
-    expect(updated[1]).toBeUndefined();
+    expect(updated[1]).toBe("updated");
   });
 
   it("carries the entry's tag and a deadline still ahead into the who line, and no deadline gone by", () => {
@@ -92,10 +93,10 @@ describe("Inbox rows", () => {
   it("gives Updated the time of the agent's change", () => {
     const now = new Date(2026, 11, 17, 11, 0).getTime();
     const updated = (at: Date) =>
-      itemFromEntry(waitingRowOf(req("u1", { updatedMark: true, updatedAt: at.toISOString(), createdAt: new Date(2026, 11, 16, 21, 46).toISOString() }), now), now);
+      itemFromEntry(waitingRowOf(req("u1", { updated: true, updatedAt: at.toISOString(), createdAt: new Date(2026, 11, 16, 21, 46).toISOString() }), now), now);
     expect(updated(new Date(2026, 11, 17, 10, 46)).kindWord).toBe("Updated 10:46");
     expect(updated(new Date(2026, 11, 16, 21, 56)).kindWord).toBe("Updated yesterday 21:56");
-    expect(updated(new Date(2026, 11, 17, 10, 46)).stateMark).toBeUndefined();
+    expect(updated(new Date(2026, 11, 17, 10, 46)).stateMark).toBe("updated");
   });
 
   it("reads the server's own mark: an edited entry as the runtime sends it says Updated with its time", () => {

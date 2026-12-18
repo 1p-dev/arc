@@ -76,7 +76,7 @@ export const ASK_STATE: Readonly<Record<Exclude<WaitingRow["state"], "info">, { 
   answering: { word: "You replied · working", mark: "working" },
   no_reply: { word: "You replied · no reply yet" },
   replied: { word: "New reply", mark: "new" },
-  updated: { word: "Updated" },
+  updated: { word: "Updated", mark: "updated" },
 });
 
 const DAY_MS = 86_400_000;
@@ -298,20 +298,25 @@ export function entryAction(raw: unknown): OperatorRequestAction | null {
 export type PickOneItem = Pick<InboxItem, "id" | "from" | "stateMark"> & { atMs: number };
 
 /**
- * "2 need your answer · 1 waiting on Mai": the waiting list's asks by where they stand. The agent is named when one
- * agent has them all, else "waiting on agents".
+ * "2 need your answer · 1 updated · 1 waiting on Mai": the waiting list's asks by where they stand. The agent is named
+ * when one agent has them all, else "waiting on agents". Rows with no state mark of their own (an approval, a reply
+ * with no answer yet) are "more", so the parts always add up to the Needs you count.
  */
 export function pickOneSummary(items: readonly PickOneItem[]): string {
   const answer = items.filter((i) => i.stateMark === "ask").length;
   const working = items.filter((i) => i.stateMark === "working");
   const replies = items.filter((i) => i.stateMark === "new").length;
+  const updated = items.filter((i) => i.stateMark === "updated").length;
+  const more = items.length - answer - working.length - replies - updated;
   const parts: string[] = [];
   if (answer) parts.push(`${answer} need${answer === 1 ? "s" : ""} your answer`);
   if (replies) parts.push(`${replies} new repl${replies === 1 ? "y" : "ies"}`);
+  if (updated) parts.push(`${updated} updated`);
   if (working.length) {
     const names = new Set(working.map((i) => i.from));
     parts.push(`${working.length} waiting on ${names.size === 1 ? [...names][0] : "agents"}`);
   }
+  if (more) parts.push(`${more} more`);
   return parts.join(" · ");
 }
 
