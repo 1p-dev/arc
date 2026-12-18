@@ -366,11 +366,6 @@ function isFallbackAbortError(err: unknown): boolean {
   if (!err || typeof err !== "object") {
     return false;
   }
-  // A turn cancelled before it ran (its queue slot cleared by a newer message, or withdrawn) is not a model failure:
-  // running it again on the next model would carry out work that was cancelled.
-  if (isCommandLaneCancelled(err)) {
-    return true;
-  }
   if (isFailoverError(err)) {
     return false;
   }
@@ -2059,6 +2054,11 @@ export async function runWithModelFallback<T>(params: {
           requiredTokens = readProjectedInputTokens();
           fits = compaction.compacted && candidatePhysicallyFits({ requiredTokens, candidateContextWindow });
         } catch (error) {
+          // A compaction cancelled in the session lane (or a user abort) cancels the turn: never skip on to the next
+          // model as if this one were too small.
+          if (isCommandLaneCancelled(error) || shouldRethrowAbort(error)) {
+            throw error;
+          }
           compactionError = error;
           lastError = error;
         }

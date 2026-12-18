@@ -1036,6 +1036,9 @@ describe("gateway agent handler", () => {
         data: expect.objectContaining({ phase: "error", error: CANCELLED_TURN_MESSAGE }),
       }),
     );
+    expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({ rawError: CANCELLED_TURN_MESSAGE }),
+    );
   });
 
   it("registers canonical private team-chat reply context for transcript delivery", async () => {

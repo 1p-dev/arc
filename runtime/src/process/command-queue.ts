@@ -16,14 +16,30 @@ export class CommandLaneCancelledError extends Error {
 export const CANCELLED_TURN_MESSAGE =
   "This turn was cancelled before it started: a newer message or a stop replaced it.";
 
-/** True for a queued command that was cancelled before it ran (`CommandLaneCancelledError`). */
+/** How deep `isCommandLaneCancelled` follows `cause`: wrappers seen in the run paths are one or two deep. */
+const CANCELLED_CAUSE_DEPTH = 8;
+
+/**
+ * True for a queued command that was cancelled before it ran (`CommandLaneCancelledError`), on the error itself or
+ * anywhere in its `cause` chain (a wrapper must not turn a cancel into a failure). Cycle-safe and depth-capped.
+ */
 export function isCommandLaneCancelled(err: unknown): boolean {
-  return (
-    err instanceof CommandLaneCancelledError ||
-    (typeof err === "object" &&
-      err !== null &&
-      (err as { commandLaneCancelled?: unknown }).commandLaneCancelled === true)
-  );
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  for (let depth = 0; depth <= CANCELLED_CAUSE_DEPTH; depth += 1) {
+    if (typeof current !== "object" || current === null || seen.has(current)) {
+      return false;
+    }
+    if (
+      current instanceof CommandLaneCancelledError ||
+      (current as { commandLaneCancelled?: unknown }).commandLaneCancelled === true
+    ) {
+      return true;
+    }
+    seen.add(current);
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 /**

@@ -51,6 +51,7 @@ import {
 } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { deferAgentTerminalError, emitAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
+import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../../process/command-queue.js";
 import { defaultRuntime } from "../../runtime.js";
 import { isChatGenerationInTrash } from "../../trash/chat-in-trash.js";
 import { isMarkdownCapableMessageChannel, resolveMessageChannel } from "../../utils/message-channel.js";
@@ -774,6 +775,11 @@ async function runAgentTurnWithFallbackUnchecked(
 
       break;
     } catch (err) {
+      // A turn cancelled in its queue (a newer message or a stop) is not a failure: say so, and never retry it.
+      if (isCommandLaneCancelled(err)) {
+        releaseTerminalFailure(err);
+        return { kind: "final", payload: { text: CANCELLED_TURN_MESSAGE } };
+      }
       const message = err instanceof Error ? err.message : String(err);
       const isBilling = isBillingErrorMessage(message);
       const isContextOverflow = !isBilling && isLikelyContextOverflowError(message);
