@@ -132,6 +132,26 @@ describe("durable ownership of a managed Chromium with no working websocket", ()
       }),
     ).toBeNull();
   });
+
+  it("captures the browser systemd scope unit on durable owner inspection when present", () => {
+    const userDataDir = makeProfileDir("scoped");
+
+    expect(
+      readDurablePlayerOneChromeOwner({
+        cdpPort: 18816,
+        userDataDir,
+        hostname: HOST,
+        isProcessAlive: (pid) => pid === OWNER_PID,
+        readCommandLine: () => managedCommandLine(userDataDir, 18816),
+        readScopeUnit: () => "player-one-browser-player-one-1234abcd.scope",
+      }),
+    ).toEqual({
+      pid: OWNER_PID,
+      hostname: HOST,
+      commandLineVerified: true,
+      scopeUnit: "player-one-browser-player-one-1234abcd.scope",
+    });
+  });
 });
 
 async function withCdpHttpEndpoint(run: (params: { cdpUrl: string; stopServing: () => void }) => Promise<void>) {
@@ -237,6 +257,78 @@ describe("stopping a durably owned Chromium without a websocket", () => {
 
     // A browser still holding the profile keeps its lock: nothing was cleared.
     expect(singletonFileExists(userDataDir, "SingletonLock")).toBe(true);
+  });
+
+  it("stops the durable owner's systemd scope only on SIGKILL escalation", async () => {
+    const cleanDir = makeProfileDir("scope-clean");
+    const escalatedDir = makeProfileDir("scope-escalated");
+    const stopScope = vi.fn(async () => true);
+
+    await withCdpHttpEndpoint(async ({ cdpUrl, stopServing }) => {
+      let alive = true;
+      spyOnProcessSignals({
+        isAlive: () => alive,
+        onSignal: (pid, signal) => {
+          if (pid === OWNER_PID && signal === "SIGTERM") {
+            alive = false;
+            stopServing();
+          }
+        },
+      });
+
+      await expect(
+        stopDurablePlayerOneChromeOwner({
+          owner: {
+            pid: OWNER_PID,
+            hostname: HOST,
+            commandLineVerified: true,
+            scopeUnit: "player-one-browser-player-one-1111aaaa.scope",
+          },
+          cdpUrl,
+          userDataDir: cleanDir,
+          timeoutMs: 200,
+          stopScope,
+        }),
+      ).resolves.toBe(true);
+      expect(stopScope).not.toHaveBeenCalled();
+    });
+
+    await withCdpHttpEndpoint(async ({ cdpUrl, stopServing }) => {
+      let alive = true;
+      const events: string[] = [];
+      spyOnProcessSignals({
+        isAlive: () => alive,
+        onSignal: (pid, signal) => {
+          events.push(`${pid}:${signal}`);
+        },
+      });
+      stopScope.mockImplementationOnce(async (unit: string) => {
+        events.push(`scope-stop:${unit}`);
+        alive = false;
+        stopServing();
+        return true;
+      });
+
+      await expect(
+        stopDurablePlayerOneChromeOwner({
+          owner: {
+            pid: OWNER_PID,
+            hostname: HOST,
+            commandLineVerified: true,
+            scopeUnit: "player-one-browser-player-one-2222bbbb.scope",
+          },
+          cdpUrl,
+          userDataDir: escalatedDir,
+          timeoutMs: 80,
+          stopScope,
+        }),
+      ).resolves.toBe(true);
+      expect(events).toEqual([
+        `${OWNER_PID}:SIGTERM`,
+        `${-OWNER_PID}:SIGKILL`,
+        "scope-stop:player-one-browser-player-one-2222bbbb.scope",
+      ]);
+    });
   });
 
   it.runIf(process.platform !== "win32")(

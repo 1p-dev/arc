@@ -16,7 +16,16 @@ const processMocks = vi.hoisted(() => ({
   readOwner: vi.fn(),
   isAlive: vi.fn(),
   groupHasLive: vi.fn(),
+  stopScope: vi.fn(async () => true),
 }));
+
+vi.mock("./chrome-scope.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./chrome-scope.js")>();
+  return {
+    ...original,
+    stopBrowserSystemdScope: processMocks.stopScope,
+  };
+});
 
 vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("./chrome.process-singleton.js")>();
@@ -129,6 +138,8 @@ beforeEach(async () => {
   processMocks.groupHasLive.mockReset();
   // No process table by default: the group signal alone decides, as off Linux.
   processMocks.groupHasLive.mockReturnValue(null);
+  processMocks.stopScope.mockReset();
+  processMocks.stopScope.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -430,5 +441,107 @@ describe("owned Chromium recovery", () => {
     });
 
     expect(closeCalls).toBe(0);
+  });
+
+  it("does not stop the systemd scope when CDP close and root SIGTERM exit cleanly", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    let alive = true;
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === "SIGTERM" && pid === processMocks.ownerPid) {
+        alive = false;
+        processMocks.alivePids.clear();
+        return true;
+      }
+      if (signal === 0 && alive) {
+        return true;
+      }
+      const err = new Error("process exited") as NodeJS.ErrnoException;
+      err.code = "ESRCH";
+      throw err;
+    }) as typeof process.kill);
+    processMocks.readOwner.mockReturnValue(null);
+
+    try {
+      const running: RunningChrome = {
+        pid: processMocks.ownerPid,
+        exe: { kind: "chromium", path: "/usr/bin/chromium" },
+        userDataDir: "/tmp/owned-profile",
+        cdpPort: 18891,
+        startedAt: Date.now(),
+        scopeUnit: "player-one-browser-player-one-a1b2c3d4.scope",
+        proc: {
+          exitCode: null,
+          signalCode: null,
+          kill: vi.fn(),
+        } as unknown as RunningChrome["proc"],
+      };
+
+      await stopPlayerOneChrome(running, 200);
+
+      expect(killSpy).toHaveBeenCalledWith(processMocks.ownerPid, "SIGTERM");
+      expect(killSpy).not.toHaveBeenCalledWith(-processMocks.ownerPid, "SIGKILL");
+      expect(processMocks.stopScope).not.toHaveBeenCalled();
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
+  });
+
+  it("stops the systemd scope only on SIGKILL escalation after root SIGTERM fails to stop the tree", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    let alive = true;
+    const events: string[] = [];
+    vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === "SIGTERM" || signal === "SIGKILL") {
+        events.push(`${pid}:${signal}`);
+      }
+      if (signal === 0 && alive) {
+        return true;
+      }
+      if (signal === 0) {
+        const err = new Error("process exited") as NodeJS.ErrnoException;
+        err.code = "ESRCH";
+        throw err;
+      }
+      return true;
+    }) as typeof process.kill);
+    processMocks.readOwner.mockReturnValue(null);
+    processMocks.stopScope.mockImplementation(async (unit: string) => {
+      events.push(`scope-stop:${unit}`);
+      alive = false;
+      processMocks.alivePids.clear();
+      return true;
+    });
+
+    try {
+      const running: RunningChrome = {
+        pid: processMocks.ownerPid,
+        exe: { kind: "chromium", path: "/usr/bin/chromium" },
+        userDataDir: "/tmp/owned-profile",
+        cdpPort: 18892,
+        startedAt: Date.now(),
+        scopeUnit: "player-one-browser-player-one-deadbeef.scope",
+        proc: {
+          exitCode: null,
+          signalCode: null,
+          kill: vi.fn(),
+        } as unknown as RunningChrome["proc"],
+      };
+
+      await stopPlayerOneChrome(running, 60);
+
+      expect(events).toEqual([
+        `${processMocks.ownerPid}:SIGTERM`,
+        `${-processMocks.ownerPid}:SIGKILL`,
+        "scope-stop:player-one-browser-player-one-deadbeef.scope",
+      ]);
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
   });
 });
