@@ -22,6 +22,12 @@ export type AuthConfig = {
     strategy?: "spread" | "fill" | "reserve";
     /** Reserve only: the account kept for managers' sessions and the operator's chats while the others have room. */
     reserve?: string;
+    /**
+     * Percent left (0-50, default 3) at which an account takes no new session, unless its provider stops its plan
+     * earlier (a Claude Pro at 75% used). 0 uses an account to its limit. The operator's to set: an agent's config
+     * write that changes it is refused (`agents/auth-profiles/placement-stop-guard.ts`).
+     */
+    stopPercentLeft?: number;
   };
   cooldowns?: {
     /** Default billing backoff (hours). Default: 5. */

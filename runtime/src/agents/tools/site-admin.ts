@@ -71,6 +71,10 @@ import {
 } from "../../update-gate/index.js";
 import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
+import {
+  PLACEMENT_STOP_AGENT_WRITE_REFUSAL,
+  changedOperatorOnlyPlacementStopPaths,
+} from "../auth-profiles/placement-stop-guard.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { ENGRAM_AGENT_ID, systemAgentRefusal } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
@@ -1213,6 +1217,8 @@ export function applyConfigOp(
   // notifications go (`push/config-write-guard.ts`), nor trusted hook mappings (`canon/outside-relay-targets.ts`).
   const gatewayBefore = section === "gateway" ? structuredClone(config.gateway) : undefined;
   const hooksBefore = section === "hooks" ? structuredClone(config.hooks) : undefined;
+  // Nor how full a paid account may get before it takes no new session (`auth-profiles/placement-stop-guard.ts`).
+  const authBefore = section === "auth" ? structuredClone(config.auth) : undefined;
 
   const updated: string[] = [];
   const unchanged: string[] = [];
@@ -1347,6 +1353,22 @@ export function applyConfigOp(
         ok: false,
         error: "operator_only",
         message: `Refusing update_config: ${refusal} (${[...controlUi, ...push].join(", ")}).`,
+      };
+    }
+  }
+
+  if (section === "auth") {
+    const changed = changedOperatorOnlyPlacementStopPaths({ auth: authBefore }, { auth: config.auth });
+    if (changed.length > 0) {
+      if (authBefore === undefined) {
+        delete config.auth;
+      } else {
+        config.auth = authBefore;
+      }
+      return {
+        ok: false,
+        error: "operator_only",
+        message: `Refusing update_config: ${PLACEMENT_STOP_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
       };
     }
   }

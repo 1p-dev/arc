@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PLACEMENT_STOP_PERCENT_LEFT } from "../canon/placement-stop.js";
 import { parseByteSize } from "../cli/parse-bytes.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
 import { INSTANCE_SIGNATURE_MCP_AUTH } from "../signed-requests/mcp-auth.js";
@@ -397,6 +398,7 @@ export const PlayerOneSchema = z
           .object({
             strategy: z.union([z.literal("spread"), z.literal("fill"), z.literal("reserve")]).optional(),
             reserve: z.string().optional(),
+            stopPercentLeft: z.number().int().min(0).max(MAX_PLACEMENT_STOP_PERCENT_LEFT).optional(),
           })
           .strict()
           .optional(),

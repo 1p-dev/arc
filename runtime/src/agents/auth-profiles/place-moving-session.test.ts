@@ -569,3 +569,87 @@ describe("a quiet session's free move under fill (T-1211)", () => {
     });
   });
 });
+
+// D-1217: the operator's stop (`auth.placement.stopPercentLeft`, 3% left by default) reaches the placer and the
+// quiet-session move from the config, and room about to reset is used first by the sessions a limit moves too.
+describe("the operator's stop, from the config", () => {
+  const cold = NOW - MIN;
+  const cfgWith = (stopPercentLeft?: number): PlayerOneConfig => ({
+    auth: { placement: { strategy: "spread", ...(stopPercentLeft !== undefined ? { stopPercentLeft } : {}) } },
+  });
+  /** A Max as the Claude provider now gives it: no stop of its own. */
+  function maxDeps(
+    usage: Record<string, { fiveHour: number; week?: number; weekResetsIn?: number }>,
+  ): SessionPlacementDeps {
+    return {
+      usageOf: (profileId) => {
+        const use = usage[profileId];
+        return use
+          ? {
+              windows: [
+                { label: "5h", usedPercent: use.fiveHour, accountWide: true },
+                {
+                  label: "Week",
+                  usedPercent: use.week ?? 0,
+                  resetAt: NOW + (use.weekResetsIn ?? 5 * 24 * HOUR),
+                  accountWide: true,
+                },
+              ],
+              fresh: true,
+            }
+          : undefined;
+      },
+      profileOf: () => ({ weight: 1, windows: ["5h", "Week"] }),
+      recent: new RecentPlacements(),
+      requestRead: () => {},
+    };
+  }
+  const move = (cfg: PlayerOneConfig, usage: Parameters<typeof maxDeps>[0]) => {
+    const row = entry({ authProfileOverride: "anthropic:d1" });
+    const moved = moveColdSessionAccount({
+      entry: row,
+      cfg,
+      store: store(),
+      provider: "anthropic",
+      cacheColdAt: cold,
+      now: NOW,
+      deps: maxDeps(usage),
+    });
+    return moved;
+  };
+
+  it("keeps a quiet session on an account at 95% by default, where the old 90% moved it", () => {
+    const usage = { [FULL]: { fiveHour: 30 }, "anthropic:d2": { fiveHour: 40 }, "anthropic:d4": { fiveHour: 10 } };
+    expect(move(cfgWith(), { ...usage, "anthropic:d1": { fiveHour: 95 } })).toBeUndefined();
+    expect(move(cfgWith(), { ...usage, "anthropic:d1": { fiveHour: 97 } })).toBe("anthropic:d4");
+  });
+
+  it("follows the setting: at 10% left it moves off 92%, and at 0 it stays on 99%", () => {
+    const usage = { [FULL]: { fiveHour: 30 }, "anthropic:d2": { fiveHour: 40 }, "anthropic:d4": { fiveHour: 10 } };
+    expect(move(cfgWith(10), { ...usage, "anthropic:d1": { fiveHour: 92 } })).toBe("anthropic:d4");
+    expect(move(cfgWith(0), { ...usage, "anthropic:d1": { fiveHour: 99 } })).toBeUndefined();
+  });
+
+  it("does not move when every other account is past the configured stop", () => {
+    const others = { [FULL]: { fiveHour: 93 }, "anthropic:d2": { fiveHour: 94 }, "anthropic:d4": { fiveHour: 91 } };
+    // At 10% left all others are past it too, so the session stays; at the default they have room.
+    expect(move(cfgWith(10), { ...others, "anthropic:d1": { fiveHour: 95 } })).toBeUndefined();
+    expect(move(cfgWith(), { ...others, "anthropic:d1": { fiveHour: 98 } })).toBe("anthropic:d4");
+  });
+
+  it("sends a session a limit moves to the account whose week resets within a day", () => {
+    const chosen = placeMovingSession({
+      cfg: cfgWith(),
+      store: store(),
+      provider: "anthropic",
+      among: ["anthropic:d2", "anthropic:d4", "anthropic:d1"],
+      now: NOW,
+      deps: maxDeps({
+        "anthropic:d2": { fiveHour: 10, week: 60, weekResetsIn: 4 * 24 * HOUR },
+        "anthropic:d4": { fiveHour: 5, week: 20, weekResetsIn: 6 * 24 * HOUR },
+        "anthropic:d1": { fiveHour: 40, week: 91, weekResetsIn: 17 * HOUR },
+      }),
+    });
+    expect(chosen).toBe("anthropic:d1");
+  });
+});

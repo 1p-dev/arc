@@ -338,6 +338,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "auth.placement": "Account Placement",
   "auth.placement.strategy": "Account Placement Strategy",
   "auth.placement.reserve": "Reserved Account",
+  "auth.placement.stopPercentLeft": "Stop At Percent Left",
   "auth.cooldowns": "Auth Cooldowns",
   acp: "ACP",
   "acp.enabled": "ACP Enabled",
