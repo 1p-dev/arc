@@ -90,6 +90,17 @@ export function listChatViewers(
 }
 
 /**
+ * A top-level chat no person types in, though its key reads as `chat`: one
+ * Engram memory sleep, or a webhook's own ingress chat. Neither a reply alert
+ * nor a phone's run status is raised for it. A person's own chat with Engram
+ * is not a sleep, and a webhook routed into a person's chat is not a hook key:
+ * both stay a person's chat.
+ */
+export function isNotAPersonsChat(sessionKey: string, agentId: string): boolean {
+  return isEngramSleepSessionKey(sessionKey) || isHookIngressSessionKeyForAgent(sessionKey, agentId);
+}
+
+/**
  * What kind of chat a reply finished in, from the catalogue row and, where the
  * row is missing or the catalogue cannot be read, from the session key alone.
  */
@@ -113,11 +124,7 @@ export function readReplyChatFacts(sessionKey: string): ReplyChatFacts {
   }
   const pretend = pretendOriginOf({ kind: "agent", agentId, sessionKey });
   const hasParent = Boolean(row?.leadKey?.trim()) || (row?.depth ?? 0) > 0;
-  // Top-level chats no person types in fail closed too: an Engram memory sleep
-  // and a webhook's own ingress chat both read as `chat` by their keys. A
-  // person's own chat with Engram is not a sleep and still alerts.
-  const notAPersonsChat = isEngramSleepSessionKey(sessionKey) || isHookIngressSessionKeyForAgent(sessionKey, agentId);
-  const workerSession = isWorkerReplySessionKey(sessionKey) || hasParent || notAPersonsChat;
+  const workerSession = isWorkerReplySessionKey(sessionKey) || hasParent || isNotAPersonsChat(sessionKey, agentId);
   return {
     chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
     agentId,
