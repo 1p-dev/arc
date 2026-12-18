@@ -78,6 +78,8 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     expect(on.pull_request?.branches).toEqual(["main"]);
     expect(on.pull_request?.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review"]);
     expect(on.pull_request?.["paths-ignore"]).toBeUndefined();
+    expect((on.pull_request as { paths?: unknown } | undefined)?.paths).toBeUndefined();
+    expect((on.push as { paths?: unknown } | undefined)?.paths).toBeUndefined();
     expect(on.push?.branches).toEqual(["main"]);
     expect(on.push?.["paths-ignore"]).toBeUndefined();
   });
@@ -144,8 +146,14 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     // Runs on every event the job runs on: no step-level condition can skip it.
     expect(scan?.if).toBeUndefined();
     expect(scan?.run).toContain("set -euo pipefail");
-    expect(scan?.run).toContain('node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..HEAD" --hide-values');
-    // A pull request is scanned with its base commit's scanner and allowlist, never its own.
+    expect(scan?.run).toContain(
+      'node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..${SCAN_HEAD}" --hide-values',
+    );
+    // A pull request is scanned up to its own head commit (HEAD^2 of the merge ref), so merges
+    // inside the PR are read too, with its base commit's scanner and allowlist, never its own;
+    // a base without them fails the step rather than falling back to the PR's copies.
+    expect(scan?.run).toContain('SCAN_HEAD="$(git rev-parse HEAD^2)"');
+    expect(scan?.run).toMatch(/::error::[^\n]*\n\s*exit 1\n/);
     expect(scan?.run).toContain('git show "${BASE}:scripts/secret-scan.mjs" > "$SCAN_SCRIPT"');
     expect(scan?.run).toContain('git show "${BASE}:.secret-scan.json" > "$SCAN_CONFIG"');
     expect(scan?.run).not.toContain("|| true");

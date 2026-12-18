@@ -62,7 +62,7 @@ set `scanEmails` to `false` to turn off email detection entirely.
 
 ## Bypass in an emergency
 
-The hook is the only place the scan runs, so a skipped scan is not caught later. Bypass only in an emergency, and run `--range` over the commits afterwards:
+Public CI scans the lines each pull request and push to main adds once the repository is public, but nothing scans a commit before it is pushed except the hook. Bypass only in an emergency, and run `--range` over the commits afterwards:
 
 ```sh
 SECRET_SCAN_DISABLE=1 git commit ...
