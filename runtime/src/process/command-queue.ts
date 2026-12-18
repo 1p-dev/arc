@@ -3,11 +3,35 @@ import { diagnosticLogger as diag, logLaneDequeue, logLaneEnqueue } from "../log
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { CommandLane } from "./lanes.js";
 /**
+ * A queued command that never ran because it was cancelled: its lane was cleared (a newer message interrupting the
+ * session) or its caller withdrew it. It is not a failure of the work it carried, so nothing that retries on failure
+ * (the model fallback walk, an account rotation) may run that work again, and no account or model is cooled for it.
+ * Check it with `isCommandLaneCancelled`, which also reads the marker across duplicated module copies.
+ */
+export class CommandLaneCancelledError extends Error {
+  readonly commandLaneCancelled = true;
+}
+
+/** What a person sees when a turn of theirs was cancelled before it started. */
+export const CANCELLED_TURN_MESSAGE =
+  "This turn was cancelled before it started: a newer message or a stop replaced it.";
+
+/** True for a queued command that was cancelled before it ran (`CommandLaneCancelledError`). */
+export function isCommandLaneCancelled(err: unknown): boolean {
+  return (
+    err instanceof CommandLaneCancelledError ||
+    (typeof err === "object" &&
+      err !== null &&
+      (err as { commandLaneCancelled?: unknown }).commandLaneCancelled === true)
+  );
+}
+
+/**
  * Dedicated error type thrown when a queued command is rejected because
  * its lane was cleared.  Callers that fire-and-forget enqueued tasks can
  * catch (or ignore) this specific type to avoid unhandled-rejection noise.
  */
-export class CommandLaneClearedError extends Error {
+export class CommandLaneClearedError extends CommandLaneCancelledError {
   constructor(lane?: string) {
     super(lane ? `Command lane "${lane}" cleared` : "Command lane cleared");
     this.name = "CommandLaneClearedError";
@@ -21,7 +45,7 @@ export class CommandLaneClearedError extends Error {
  * caller taking back one piece of queued work -- consumers surface them
  * differently ("queue cleared" vs "cancelled by you").
  */
-export class CommandLaneWithdrawnError extends Error {
+export class CommandLaneWithdrawnError extends CommandLaneCancelledError {
   constructor(lane?: string) {
     super(lane ? `Queued command withdrawn from lane "${lane}"` : "Queued command withdrawn");
     this.name = "CommandLaneWithdrawnError";

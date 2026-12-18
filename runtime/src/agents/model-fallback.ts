@@ -14,7 +14,7 @@ import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getGatewayDrainCause, isGatewayDrainingError } from "../process/command-queue.js";
+import { getGatewayDrainCause, isCommandLaneCancelled, isGatewayDrainingError } from "../process/command-queue.js";
 import {
   candidateModelFitsThread,
   formatContextFit,
@@ -366,6 +366,11 @@ function isFallbackAbortError(err: unknown): boolean {
   if (!err || typeof err !== "object") {
     return false;
   }
+  // A turn cancelled before it ran (its queue slot cleared by a newer message, or withdrawn) is not a model failure:
+  // running it again on the next model would carry out work that was cancelled.
+  if (isCommandLaneCancelled(err)) {
+    return true;
+  }
   if (isFailoverError(err)) {
     return false;
   }
@@ -545,7 +550,7 @@ async function runFallbackCandidate<T>(params: {
       provider: params.provider,
       model: params.model,
     });
-    if (shouldRethrowAbort(err) && !normalizedFailover) {
+    if (isCommandLaneCancelled(err) || (shouldRethrowAbort(err) && !normalizedFailover)) {
       throw err;
     }
     return { ok: false, error: normalizedFailover ?? err };

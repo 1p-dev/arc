@@ -36,6 +36,7 @@ import {
 import { routingProjectIdForSession } from "../engram/sleep-routing-project.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
+import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../process/command-queue.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { turnUseContext } from "../sessions/turn-use-context.js";
 import {
@@ -3158,7 +3159,11 @@ async function agentCommandInternalAdmitted(
             phase: "error",
             startedAt,
             endedAt: nowEnded,
-            error: isModelFallbackFailureError(err) ? formatTerminalModelFailureForUser(err) : String(err),
+            error: isModelFallbackFailureError(err)
+              ? formatTerminalModelFailureForUser(err)
+              : isCommandLaneCancelled(err)
+                ? CANCELLED_TURN_MESSAGE
+                : String(err),
             ...(isModelFallbackFailureError(err) ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
             ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
           },

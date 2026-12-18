@@ -50,6 +50,7 @@ import { resolveMessageChannelSelection } from "../../infra/outbound/channel-sel
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
+import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
 import { hasSessionProjectAssignment, setSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
@@ -467,7 +468,11 @@ function dispatchAgentRunFromGateway(params: {
           stream: "lifecycle",
           data: {
             phase: "error",
-            error: isModelFallbackFailureError(err) ? formatTerminalModelFailureForUser(err) : failureMessage,
+            error: isModelFallbackFailureError(err)
+              ? formatTerminalModelFailureForUser(err)
+              : isCommandLaneCancelled(err)
+                ? CANCELLED_TURN_MESSAGE
+                : failureMessage,
             endedAt: nowEnded,
             ...(isModelFallbackFailureError(err) ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
             ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
