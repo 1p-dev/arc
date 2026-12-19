@@ -61,8 +61,8 @@ MSG_SWITCH_SAME_FMT='Error: this Arc'"'"'s Fold already uses %s for embeddings, 
 For a new key for %s, pass it at your next upgrade (./upgrade.sh <version> with the same flag). If an earlier switch stopped before its rebuild finished, run: ./upgrade.sh --rebuild-embeddings'
 MSG_SWITCH_FOLD_DOWN='Error: Fold is not answering, so its embedding provider can'"'"'t be switched. Start Arc (docker compose up -d), check ./smoke-check.sh, then try again. Nothing was changed.'
 MSG_SWITCH_READ_FAILED='Error: could not read Fold'"'"'s projects (GET /projects). Nothing was changed.'
-MSG_SWITCH_CONFIRM_FMT='Switching Fold from %s to %s rebuilds the memory search vectors of %s project(s). It makes embedding calls only, no language-model calls, and keeps Fold'"'"'s data. Memory search finds nothing in a project until its rebuild has finished. Continue? [y/N] '
-MSG_REBUILD_CONFIRM_FMT='Rebuilding the memory search vectors of %s project(s) with %s. It makes embedding calls only, no language-model calls. Continue? [y/N] '
+MSG_SWITCH_CONFIRM_FMT='Switching Fold from %s to %s rebuilds the memory search vectors of %s project(s) and keeps Fold'"'"'s data. Unchanged files: embedding calls only. Files that changed since they were indexed, or that failed before, are re-indexed, which also calls your language model. Memory search finds nothing in a project until its rebuild has finished. Continue? [y/N] '
+MSG_REBUILD_CONFIRM_FMT='Rebuilding the memory search vectors of %s project(s) with %s. Unchanged files: embedding calls only. Files that changed since they were indexed, or that failed before, are re-indexed, which also calls your language model. Continue? [y/N] '
 MSG_SWITCH_NEEDS_YES='Error: no terminal to confirm on. Re-run with --yes to go ahead. Nothing was changed.'
 MSG_SWITCH_CANCELLED='Cancelled. Nothing was changed.'
 MSG_SWITCH_ESTIMATE_FAILED='Error: could not estimate the rebuild from Fold'"'"'s memories and files (GET /projects/<id>/memories). Nothing was changed.'
@@ -90,8 +90,9 @@ MSG_SWITCH_DONE_FMT='Done: Fold now uses %s for embeddings, and the vectors of %
 MSG_REBUILD_DONE_FMT='Done: the vectors of %s project(s) were rebuilt.'
 MSG_REBUILD_INCOMPLETE_FMT='Error: %s project(s) did not finish rebuilding (failed, or still waiting after %s seconds). Memory search in those projects stays thin.
 Check docker compose logs fold, then run again: ./upgrade.sh --rebuild-embeddings'
-MSG_REBUILD_REINDEX_WAIT_FMT='Waiting for Fold'"'"'s follow-up reindex on %s project(s)...'
-MSG_REBUILD_REINDEX_STILL_RUNNING_FMT='Note: Fold'"'"'s follow-up reindex is still running on %s project(s); the counts below are from the heal.'
+MSG_REBUILD_REINDEX_WAIT_FMT='Waiting for Fold'"'"'s follow-up reindex on %s project(s) (%s %s in %s %s %s being re-indexed)...'
+MSG_REBUILD_REINDEX_STILL_RUNNING_FMT='Note: Fold'"'"'s follow-up reindex is still running on %s project(s).'
+MSG_REBUILD_REINDEXING_FMT='Project %s: %s %s in %s %s %s being re-indexed.'
 MSG_REBUILD_DEFERRED_FMT='Project %s: %s %s in %s %s couldn'"'"'t be rebuilt; search won'"'"'t find %s until %s.
 A full rebuild of this project fixes it, but re-summarises every file and spends LLM tokens as well as embeddings.
 To run a full rebuild (POST /projects/%s/reindex with {"force":true}):
@@ -1263,6 +1264,12 @@ END {
 # Passes pid via FOLD_PID (ENVIRON) so backslashes in pid are never interpreted by awk -v.
 # shellcheck disable=SC2016
 FOLD_SH_HEAL_STATUS='prog="$1"; shift; for pid in "$@"; do body="$(api "http://127.0.0.1:3030/projects/$pid/status" 2>/dev/null)" || continue; printf "%s\n" "$body" | FOLD_PID="$pid" awk "$prog"; done'
+# Checks GET /projects/:id/jobs for active (pending/running/retry/paused)
+# reindex_repo jobs for each project id. Prints US-delimited (\037):
+# "<active>\037<pid>" (1 when any reindex_repo job is active or on HTTP error,
+# 0 when jobs is empty).
+# shellcheck disable=SC2016
+FOLD_SH_REINDEX_ACTIVE='sep="$(printf "\037")"; for pid in "$@"; do body="$(api "http://127.0.0.1:3030/projects/$pid/jobs?job_type=reindex_repo&status=active&limit=100" 2>/dev/null)" || { printf "1%s%s\n" "$sep" "$pid"; continue; }; case "$body" in *"\"jobs\":[]"*) printf "0%s%s\n" "$sep" "$pid" ;; *"\"jobs\":["*) printf "1%s%s\n" "$sep" "$pid" ;; *) printf "1%s%s\n" "$sep" "$pid" ;; esac; done'
 # Cancels each job given, then reads it back; prints "<job> <status>" per job.
 # shellcheck disable=SC2016
 FOLD_SH_CANCEL='for j in "$@"; do api -o /dev/null -X POST "http://127.0.0.1:3030/status/jobs/$j/cancel" 2>/dev/null; st="$(api "http://127.0.0.1:3030/status/jobs/$j" 2>/dev/null | grep -o "\"status\":\"[a-z_]*\"" | head -n 1 | cut -d\" -f4)"; printf "%s %s\n" "$j" "${st:-unknown}"; done'
@@ -1664,8 +1671,10 @@ estimate_rebuild_bytes() {
 
 # Deferred rows from the last rebuild_vectors run (each entry US-delimited:
 # "<deferred>\x1f<files_deferred>\x1f<id>\x1f<name>").
+# REBUILD_REINDEXING_ROWS holds projects whose follow-up reindex_repo is still
+# active; REBUILD_DEFERRED_ROWS holds rows still deferred after the second heal.
 REBUILD_DEFERRED_ROWS=()
-REBUILD_REINDEX_WAITING=0
+REBUILD_REINDEXING_ROWS=()
 
 shell_quote_arg() {
   local s="$1" sq="'" rep="'\\''"
@@ -1676,14 +1685,19 @@ shell_quote_arg() {
   fi
 }
 
-# After heals finish, read each project's GET /projects/:id/status (heal.result,
-# not /status/jobs/:id which has no result field), wait for any change-detected
-# reindex Fold queued for projects with deferred rows, and record projects with
-# deferred > 0 in REBUILD_DEFERRED_ROWS.
+# After heals finish, read each project's GET /projects/:id/status (heal.result).
+# For any project with deferred > 0:
+#   1. Poll GET /projects/:id/jobs?job_type=reindex_repo&status=active&limit=100
+#      until Fold's follow-up change-detected reindex finishes (bounded by deadline).
+#      Projects still re-indexing at deadline go to REBUILD_REINDEXING_ROWS.
+#   2. Once the follow-up reindex finishes, run POST /projects/:id/heal once more
+#      (cheap: only touches rows still without vectors) and re-read heal.result.
+#      Rows cleared by the reindex are dropped; only rows still deferred after the
+#      second heal go to REBUILD_DEFERRED_ROWS.
 read_heal_results() {
   local dir="$1" ids="$2" deadline="$3"
   REBUILD_DEFERRED_ROWS=()
-  REBUILD_REINDEX_WAITING=0
+  REBUILD_REINDEXING_ROWS=()
   local -a pids=()
   local pid
   while IFS= read -r pid; do
@@ -1693,27 +1707,57 @@ read_heal_results() {
 
   local sep=$'\x1f'
   local out active deferred files_def pname idx wpid wrow matched rem sleep_s
-  local -a waiting_pids=()
-  local -a waiting_rows=()
-  local -a done_rows=()
-  local -a still_pids=()
-  local -a still_rows=()
+  local -a cand_pids=()
+  local -a cand_rows=()
   out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${pids[@]}" 2>/dev/null || true)"
   while IFS="$sep" read -r active deferred files_def pid pname; do
     [[ -n "$pid" ]] || continue
     [[ "$deferred" =~ ^[0-9]+$ ]] || continue
     (( deferred > 0 )) || continue
-    if [[ "$active" == "1" ]]; then
-      waiting_pids+=("$pid")
-      waiting_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
-    else
-      done_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
-    fi
+    cand_pids+=("$pid")
+    cand_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
   done <<< "$out"
+  (( ${#cand_pids[@]} > 0 )) || return 0
+
+  local -a waiting_pids=()
+  local -a waiting_rows=()
+  local -a ready_pids=()
+  local -a ready_rows=()
+  local -a still_pids=()
+  local -a still_rows=()
+
+  # Check GET /projects/:id/jobs for active follow-up reindex_repo jobs.
+  out="$(fold_sh "$dir" "$FOLD_SH_REINDEX_ACTIVE" "${cand_pids[@]}" 2>/dev/null || true)"
+  for idx in "${!cand_pids[@]}"; do
+    wpid="${cand_pids[$idx]}"
+    wrow="${cand_rows[$idx]}"
+    active="1"
+    while IFS="$sep" read -r job_act jpid; do
+      [[ "$jpid" == "$wpid" ]] || continue
+      active="$job_act"
+      break
+    done <<< "$out"
+    if [[ "$active" == "0" ]]; then
+      ready_pids+=("$wpid")
+      ready_rows+=("$wrow")
+    else
+      waiting_pids+=("$wpid")
+      waiting_rows+=("$wrow")
+    fi
+  done
 
   if (( ${#waiting_pids[@]} > 0 && SECONDS < deadline )); then
+    local sum_rows=0 sum_files=0 row_word file_word verb
+    for wrow in "${waiting_rows[@]}"; do
+      IFS="$sep" read -r deferred files_def _ _ <<< "$wrow"
+      sum_rows=$((sum_rows + deferred))
+      sum_files=$((sum_files + files_def))
+    done
+    row_word="rows"; verb="are"; (( sum_rows == 1 )) && { row_word="row"; verb="is"; }
+    file_word="files"; (( sum_files == 1 )) && file_word="file"
     # shellcheck disable=SC2059
-    printf "$MSG_REBUILD_REINDEX_WAIT_FMT\n" "${#waiting_pids[@]}"
+    printf "$MSG_REBUILD_REINDEX_WAIT_FMT\n" \
+      "${#waiting_pids[@]}" "$(with_commas "$sum_rows")" "$row_word" "$(with_commas "$sum_files")" "$file_word" "$verb"
     while (( ${#waiting_pids[@]} > 0 && SECONDS < deadline )); do
       rem=$((deadline - SECONDS))
       sleep_s="$REBUILD_POLL_S"
@@ -1721,29 +1765,22 @@ read_heal_results() {
         sleep_s="$rem"
       fi
       sleep "$sleep_s"
-      out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${waiting_pids[@]}" 2>/dev/null || true)"
+      out="$(fold_sh "$dir" "$FOLD_SH_REINDEX_ACTIVE" "${waiting_pids[@]}" 2>/dev/null || true)"
       still_pids=()
       still_rows=()
       for idx in "${!waiting_pids[@]}"; do
         wpid="${waiting_pids[$idx]}"
         wrow="${waiting_rows[$idx]}"
-        matched=0
-        while IFS="$sep" read -r active deferred files_def pid pname; do
-          [[ "$pid" == "$wpid" ]] || continue
-          matched=1
-          if [[ "$active" == "1" ]]; then
-            still_pids+=("$wpid")
-            if [[ "$deferred" =~ ^[0-9]+$ ]] && (( deferred > 0 )); then
-              still_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
-            else
-              still_rows+=("$wrow")
-            fi
-          elif [[ "$deferred" =~ ^[0-9]+$ ]] && (( deferred > 0 )); then
-            done_rows+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
-          fi
+        active="1"
+        while IFS="$sep" read -r job_act jpid; do
+          [[ "$jpid" == "$wpid" ]] || continue
+          active="$job_act"
           break
         done <<< "$out"
-        if (( matched == 0 )); then
+        if [[ "$active" == "0" ]]; then
+          ready_pids+=("$wpid")
+          ready_rows+=("$wrow")
+        else
           still_pids+=("$wpid")
           still_rows+=("$wrow")
         fi
@@ -1758,29 +1795,120 @@ read_heal_results() {
     done
   fi
 
-  if (( ${#waiting_pids[@]} > 0 )); then
-    REBUILD_REINDEX_WAITING="${#waiting_pids[@]}"
-    for wrow in "${waiting_rows[@]}"; do
-      done_rows+=("$wrow")
-    done
+  if (( ${#waiting_rows[@]} > 0 )); then
+    REBUILD_REINDEXING_ROWS=("${waiting_rows[@]}")
   fi
 
-  if (( ${#done_rows[@]} > 0 )); then
-    REBUILD_DEFERRED_ROWS=("${done_rows[@]}")
+  # Second heal on projects whose follow-up reindex finished, to get the true
+  # count of rows still without vectors.
+  (( ${#ready_pids[@]} > 0 )) || return 0
+  local -a h2_pids=() h2_rows=() h2_jobs=() h2_ended=()
+  local -a done_pids=() done_rows=()
+  local answer job status h2_waiting
+  SWITCH_DIR="$dir"
+  trap on_rebuild_signal INT TERM
+  for idx in "${!ready_pids[@]}"; do
+    wpid="${ready_pids[$idx]}"
+    wrow="${ready_rows[$idx]}"
+    answer="$(fold_sh "$dir" "$FOLD_SH_HEAL" "$wpid" 2>/dev/null || true)"
+    job="$(grep -o '"job_id":"[^"]*"' <<< "$answer" | head -n 1 | cut -d'"' -f4 || true)"
+    if [[ -n "$job" ]]; then
+      h2_pids+=("$wpid")
+      h2_rows+=("$wrow")
+      h2_jobs+=("$job")
+      h2_ended+=(0)
+      HEAL_JOBS_OPEN+=("$job")
+    else
+      REBUILD_DEFERRED_ROWS+=("$wrow")
+    fi
+  done
+
+  if (( ${#h2_jobs[@]} > 0 )); then
+    while :; do
+      h2_waiting=0
+      for idx in "${!h2_jobs[@]}"; do
+        (( h2_ended[idx] == 0 )) || continue
+        job="${h2_jobs[$idx]}"
+        status="$(fold_sh "$dir" "$FOLD_SH_JOB" "$job" 2>/dev/null | grep -o '"status":"[a-z_]*"' | head -n 1 | cut -d'"' -f4 || true)"
+        case "$status" in
+          completed) h2_ended[idx]=1 ;;
+          failed|cancelled) h2_ended[idx]=2 ;;
+          *) h2_waiting=$((h2_waiting + 1)) ;;
+        esac
+      done
+      HEAL_JOBS_OPEN=()
+      for idx in "${!h2_jobs[@]}"; do
+        (( h2_ended[idx] == 0 )) && HEAL_JOBS_OPEN+=("${h2_jobs[$idx]}")
+      done
+      (( h2_waiting > 0 )) || break
+      (( SECONDS < deadline )) || break
+      rem=$((deadline - SECONDS))
+      sleep_s="$REBUILD_POLL_S"
+      if [[ "$sleep_s" =~ ^[0-9]+$ ]] && (( sleep_s > rem )); then
+        sleep_s="$rem"
+      fi
+      sleep "$sleep_s"
+    done
+    if (( ${#HEAL_JOBS_OPEN[@]} > 0 )); then
+      cancel_open_heals
+    fi
+    for idx in "${!h2_pids[@]}"; do
+      if (( h2_ended[idx] == 1 )); then
+        done_pids+=("${h2_pids[$idx]}")
+        done_rows+=("${h2_rows[$idx]}")
+      elif (( h2_ended[idx] == 0 )); then
+        REBUILD_REINDEXING_ROWS+=("${h2_rows[$idx]}")
+      else
+        REBUILD_DEFERRED_ROWS+=("${h2_rows[$idx]}")
+      fi
+    done
   fi
+  trap 'exit 130' INT TERM
+
+  (( ${#done_pids[@]} > 0 )) || return 0
+  out="$(fold_sh "$dir" "$FOLD_SH_HEAL_STATUS" "$FOLD_AWK_HEAL_STATUS" "${done_pids[@]}" 2>/dev/null || true)"
+  for idx in "${!done_pids[@]}"; do
+    wpid="${done_pids[$idx]}"
+    wrow="${done_rows[$idx]}"
+    matched=0
+    while IFS="$sep" read -r active deferred files_def pid pname; do
+      [[ "$pid" == "$wpid" ]] || continue
+      matched=1
+      if [[ "$deferred" =~ ^[0-9]+$ ]] && (( deferred > 0 )); then
+        REBUILD_DEFERRED_ROWS+=("${deferred}${sep}${files_def}${sep}${pid}${sep}${pname}")
+      fi
+      break
+    done <<< "$out"
+    if (( matched == 0 )); then
+      REBUILD_DEFERRED_ROWS+=("$wrow")
+    fi
+  done
 }
 
 # Prints per-project guidance for rows Fold's heal deferred (never runs a
 # forced reindex automatically, because it re-summarises every file via LLM).
+# Projects still being re-indexed get a status note only (no force command).
 print_deferred_heals() {
-  (( ${#REBUILD_DEFERRED_ROWS[@]} > 0 )) || return 0
-  if (( REBUILD_REINDEX_WAITING > 0 )); then
+  (( ${#REBUILD_REINDEXING_ROWS[@]} > 0 || ${#REBUILD_DEFERRED_ROWS[@]} > 0 )) || return 0
+  local sep=$'\x1f'
+  local entry pid deferred files_def pname label row_word file_word verb pronoun files_ref cmd
+  if (( ${#REBUILD_REINDEXING_ROWS[@]} > 0 )); then
     printf '\n'
     # shellcheck disable=SC2059
-    printf "$MSG_REBUILD_REINDEX_STILL_RUNNING_FMT\n" "$REBUILD_REINDEX_WAITING"
+    printf "$MSG_REBUILD_REINDEX_STILL_RUNNING_FMT\n" "${#REBUILD_REINDEXING_ROWS[@]}"
+    for entry in "${REBUILD_REINDEXING_ROWS[@]}"; do
+      IFS="$sep" read -r deferred files_def pid pname <<< "$entry"
+      label="$pid"
+      if [[ -n "$pname" && "$pname" != "$pid" ]]; then
+        label="${pname} (${pid})"
+      fi
+      row_word="rows"; verb="are"; (( deferred == 1 )) && { row_word="row"; verb="is"; }
+      file_word="files"; (( files_def == 1 )) && file_word="file"
+      # shellcheck disable=SC2059
+      printf "$MSG_REBUILD_REINDEXING_FMT\n" \
+        "$label" "$(with_commas "$deferred")" "$row_word" "$(with_commas "$files_def")" "$file_word" "$verb"
+    done
   fi
-  local sep=$'\x1f'
-  local entry pid deferred files_def pname label row_word file_word pronoun files_ref cmd
   for entry in "${REBUILD_DEFERRED_ROWS[@]}"; do
     IFS="$sep" read -r deferred files_def pid pname <<< "$entry"
     label="$pid"
@@ -1805,7 +1933,7 @@ print_deferred_heals() {
 rebuild_vectors() {
   local dir="$1" ids="$2" count id answer job status done_count=0 waiting=0
   REBUILD_DEFERRED_ROWS=()
-  REBUILD_REINDEX_WAITING=0
+  REBUILD_REINDEXING_ROWS=()
   count="$(grep -c . <<< "$ids" || true)"
   (( count > 0 )) || return 0
   SWITCH_DIR="$dir"

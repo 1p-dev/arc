@@ -2420,7 +2420,7 @@ case "$*" in
       STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" STUB_SW_NOCHUNK="${STUB_SW_NOCHUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
       STUB_SW_META="${STUB_SW_META:-}" \
       STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
-      STUB_SW_DEFERRED="${STUB_SW_DEFERRED:-}" STUB_SW_REINDEX_POLLS="${STUB_SW_REINDEX_POLLS:-0}" \
+      STUB_SW_DEFERRED="${STUB_SW_DEFERRED:-}" STUB_SW_DEFERRED_AFTER="${STUB_SW_DEFERRED_AFTER:-}" STUB_SW_REINDEX_POLLS="${STUB_SW_REINDEX_POLLS:-0}" \
       STUB_SW_STATUS_FAIL_AFTER_FIRST="${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" \
       sh -c "$snippet" "$@"
     ;;
@@ -2539,11 +2539,46 @@ case "$method $path" in
   "POST /projects/"*"/heal")
     id="${path#/projects/}"; id="${id%/heal}"
     [ "$id" = "$STUB_SW_HEAL_FAIL" ] && reply 500 '{"error":"boom"}'
+    hfile="$S/heal-count-$id"
+    hcount=0; [ -f "$hfile" ] && hcount="$(cat "$hfile")"
+    hcount=$((hcount + 1)); printf '%s' "$hcount" > "$hfile"
     echo "$id" >> "$S/heals"
-    reply 200 "{\"job_id\":\"job-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}" ;;
+    if [ "$hcount" -gt 1 ]; then
+      reply 200 "{\"job_id\":\"job2-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}"
+    else
+      reply 200 "{\"job_id\":\"job-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}"
+    fi ;;
+  "GET /projects/"*"/jobs?job_type=reindex_repo&status=active&limit=100")
+    pid="${path#/projects/}"; pid="${pid%%/jobs*}"
+    def=0
+    if [ -n "$STUB_SW_DEFERRED" ]; then
+      old_ifs="$IFS"; IFS=,
+      for spec in $STUB_SW_DEFERRED; do
+        case "$spec" in
+          "$pid":*)
+            rest="${spec#"$pid":}"
+            def="${rest%%:*}"
+            ;;
+        esac
+      done
+      IFS="$old_ifs"
+    fi
+    if [ "$def" -gt 0 ] && [ "${STUB_SW_REINDEX_POLLS:-0}" -gt 0 ]; then
+      pfile="$S/reindex-polls-$pid"
+      pcount=0; [ -f "$pfile" ] && pcount="$(cat "$pfile")"
+      pcount=$((pcount + 1)); printf '%s' "$pcount" > "$pfile"
+      if [ "$pcount" -gt 1 ] && [ "${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" = "1" ]; then
+        reply 500 '{"error":"transient"}'
+      fi
+      if [ "$pcount" -le "$STUB_SW_REINDEX_POLLS" ]; then
+        reply 200 "{\"jobs\":[{\"id\":\"rj-$pid\",\"job_type\":\"reindex_repo\",\"status\":\"running\"}],\"total\":1}"
+      fi
+    fi
+    reply 200 '{"jobs":[],"total":0}' ;;
   "GET /projects/"*"/status")
     pid="${path#/projects/}"; pid="${pid%/status}"
     def=0; fdef=0; pname="$pid"; inprog="false"; rj_st="completed"
+    hcount=0; [ -f "$S/heal-count-$pid" ] && hcount="$(cat "$S/heal-count-$pid")"
     if [ -n "$STUB_SW_DEFERRED" ]; then
       old_ifs="$IFS"; IFS=,
       for spec in $STUB_SW_DEFERRED; do
@@ -2558,16 +2593,19 @@ case "$method $path" in
       done
       IFS="$old_ifs"
     fi
-    if [ "$def" -gt 0 ] && [ "${STUB_SW_REINDEX_POLLS:-0}" -gt 0 ]; then
-      pfile="$S/status-polls-$pid"
-      pcount=0; [ -f "$pfile" ] && pcount="$(cat "$pfile")"
-      pcount=$((pcount + 1)); printf '%s' "$pcount" > "$pfile"
-      if [ "$pcount" -gt 1 ] && [ "${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" = "1" ]; then
-        reply 500 '{"error":"transient"}'
-      fi
-      if [ "$pcount" -le "$STUB_SW_REINDEX_POLLS" ]; then
-        inprog="true"; rj_st="running"
-      fi
+    if [ "$hcount" -ge 2 ] && [ -n "$STUB_SW_DEFERRED_AFTER" ]; then
+      old_ifs="$IFS"; IFS=,
+      for spec in $STUB_SW_DEFERRED_AFTER; do
+        case "$spec" in
+          "$pid":*)
+            rest="${spec#"$pid":}"
+            def="${rest%%:*}"; rest="${rest#*:}"
+            fdef="${rest%%:*}"; rest="${rest#*:}"
+            [ -n "$rest" ] && pname="$rest"
+            ;;
+        esac
+      done
+      IFS="$old_ifs"
     fi
     rj="{\"id\":\"job-$pid\",\"job_type\":\"heal_embeddings\",\"status\":\"completed\"}"
     [ "$def" -gt 0 ] && rj="{\"id\":\"rj-$pid\",\"job_type\":\"reindex_repo\",\"status\":\"$rj_st\"},$rj"
@@ -2611,7 +2649,7 @@ sw_setup() {
   local i
   for i in $(seq 1 150); do printf 'proj-%s\n' "$i" >> "${SW_STATE}/projects"; done
   : > "${SW_STATE}/api.log"; : > "${SW_STATE}/heals"; : > "${SW_STATE}/docker.log"
-  rm -f "${SW_STATE}"/cancelled-* "${SW_STATE}"/status-polls-*
+  rm -f "${SW_STATE}"/cancelled-* "${SW_STATE}"/status-polls-* "${SW_STATE}"/reindex-polls-* "${SW_STATE}"/heal-count-*
   touch "${SW_STATE}/fold-up"
   cp "${DEPLOY_DIR}/upgrade.sh" "${SW_ROOT}/inst/upgrade.sh"
   printf 'ARC_VERSION=4.2.0\nFOLD_URL=http://fold:3030\nGOOGLE_API_KEY=AIzaSwitchTestKey\nOPENROUTER_API_KEY=\n' > "${SW_ROOT}/inst/.env" # secret-scan-ok: fake test value
@@ -2689,7 +2727,7 @@ if command -v script >/dev/null 2>&1; then
   set +e
   out="$({ sleep 1; printf 'n\n'; } | script -qec "$sw_cmd" /dev/null 2>&1)"
   set -e
-  assert_contains "$out" "Switching Fold from Google Gemini to Ollama rebuilds the memory search vectors of 150 project(s). It makes embedding calls only, no language-model calls, and keeps Fold's data." "10f: the question names both providers and the project count"
+  assert_contains "$out" "Switching Fold from Google Gemini to Ollama rebuilds the memory search vectors of 150 project(s) and keeps Fold's data. Unchanged files: embedding calls only. Files that changed since they were indexed, or that failed before, are re-indexed, which also calls your language model." "10f: the question names both providers, project count, and changed-file LLM reindex"
   assert_contains "$out" "Continue? [y/N]" "10f: the question defaults to no"
   assert_contains "$out" "Estimated tokens: up to about 3,786,675 to 10,097,800 (the provider's own count may differ), sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate counts whole source lines, names the provider and its .env variable"
   assert_contains "$out" "Runs on your Ollama: no API cost." "10l: an Ollama switch says it has no API cost"
@@ -2988,11 +3026,13 @@ out="$(STUB_SW_DEFERRED="proj-2:12:3:Docs,proj-5:1:1:Notes" STUB_SW_REINDEX_POLL
   sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
 set -e
 assert_eq "$rc" "0" "10aa: switch with deferred rows still completes"
-assert_contains "$out" "Waiting for Fold's follow-up reindex on 2 project(s)..." "10aa: waits for Fold's queued follow-up reindex before reporting"
-assert_eq "$(grep -c '^GET /projects/proj-2/status$' "${SW_STATE}/api.log")" "2" "10aa: polls proj-2 status until its queued reindex completes"
+assert_contains "$out" "Waiting for Fold's follow-up reindex on 2 project(s) (13 rows in 4 files are being re-indexed)..." "10aa: waits for Fold's queued follow-up reindex and names rows/files being re-indexed"
+assert_eq "$(grep -c '^GET /projects/proj-2/jobs?job_type=reindex_repo&status=active&limit=100$' "${SW_STATE}/api.log")" "2" "10aa: polls proj-2 /jobs until its queued reindex_repo completes"
+assert_eq "$(grep -c '^POST /projects/proj-2/heal$' "${SW_STATE}/api.log")" "2" "10aa: runs second heal on proj-2 after follow-up reindex finishes"
+assert_eq "$(grep -c '^POST /projects/proj-1/heal$' "${SW_STATE}/api.log")" "1" "10aa: does not re-heal projects with no deferred rows"
 assert_eq "$(grep -c '^GET /projects/proj-1/status$' "${SW_STATE}/api.log")" "1" "10aa: does not re-poll projects with no deferred rows"
-assert_contains "$out" "Project Docs (proj-2): 12 rows in 3 files couldn't be rebuilt; search won't find them until those files change." "10aa: reports plural deferred rows and files per project"
-assert_contains "$out" "Project Notes (proj-5): 1 row in 1 file couldn't be rebuilt; search won't find it until that file changes." "10aa: reports singular deferred row and file per project"
+assert_contains "$out" "Project Docs (proj-2): 12 rows in 3 files couldn't be rebuilt; search won't find them until those files change." "10aa: reports plural deferred rows and files still deferred after second heal"
+assert_contains "$out" "Project Notes (proj-5): 1 row in 1 file couldn't be rebuilt; search won't find it until that file changes." "10aa: reports singular deferred row and file still deferred after second heal"
 assert_contains "$out" "A full rebuild of this project fixes it, but re-summarises every file and spends LLM tokens as well as embeddings." "10aa: warns that a full rebuild re-summarises every file and spends LLM tokens"
 assert_contains "$out" 'To run a full rebuild (POST /projects/proj-2/reindex with {"force":true}):' "10aa: names Fold's force-reindex endpoint for proj-2"
 assert_contains "$out" 'To run a full rebuild (POST /projects/proj-5/reindex with {"force":true}):' "10aa: names Fold's force-reindex endpoint for proj-5"
@@ -3009,15 +3049,41 @@ assert_contains "$(cat "${SW_STATE}/api.log")" 'POST /projects/proj-2/reindex {"
 assert_not_contains "$cmd_out" "$SW_TOKEN" "10aa: running the printed command never prints the token"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "ARGV AUTH" "10aa: the printed command keeps Fold's token off curl's argv"
 
+# Deferred rows cleared by Fold's follow-up reindex (changed files): second heal sees
+# deferred == 0, so no "couldn't be rebuilt" line and no force-rebuild command are printed.
+sw_setup
+set +e
+out="$(STUB_SW_DEFERRED="proj-2:2:1:Docs" STUB_SW_DEFERRED_AFTER="proj-2:0:0:Docs" STUB_SW_REINDEX_POLLS=1 \
+  sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10aa: cleared deferred rows finish cleanly"
+assert_contains "$out" "Waiting for Fold's follow-up reindex on 1 project(s) (2 rows in 1 file are being re-indexed)..." "10aa: wait line reports changed-file rows being re-indexed"
+assert_eq "$(grep -c '^POST /projects/proj-2/heal$' "${SW_STATE}/api.log")" "2" "10aa: second heal runs after reindex finishes to verify clearance"
+assert_not_contains "$out" "couldn't be rebuilt" "10aa: no couldn't-be-rebuilt line when follow-up reindex cleared the rows"
+assert_not_contains "$out" "To run a full rebuild" "10aa: no force-rebuild command when follow-up reindex cleared the rows"
+
+# Mixed: proj-2's changed file is cleared by follow-up reindex; proj-5's older-chunker
+# row remains deferred after the second heal and gets the line and force command.
+sw_setup
+set +e
+out="$(STUB_SW_DEFERRED="proj-2:2:1:Docs,proj-5:1:1:Notes" STUB_SW_DEFERRED_AFTER="proj-2:0:0:Docs" STUB_SW_REINDEX_POLLS=1 \
+  sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10aa: mixed cleared and remaining deferred rows finish cleanly"
+assert_not_contains "$out" "Project Docs (proj-2)" "10aa: cleared project is omitted from deferred report"
+assert_contains "$out" "Project Notes (proj-5): 1 row in 1 file couldn't be rebuilt; search won't find it until that file changes." "10aa: remaining deferred project is reported"
+assert_contains "$out" 'To run a full rebuild (POST /projects/proj-5/reindex with {"force":true}):' "10aa: force command printed only for remaining project"
+assert_not_contains "$out" "POST /projects/proj-2/reindex" "10aa: no force command for cleared project"
+
 # Same readback on --rebuild-embeddings (also checks project name equal to id).
 sw_setup
 out="$(STUB_SW_DEFERRED="proj-3:4:2:proj-3" sw_run --rebuild-embeddings --yes </dev/null)"
 assert_contains "$out" "Project proj-3: 4 rows in 2 files couldn't be rebuilt; search won't find them until those files change." "10aa: --rebuild-embeddings also reports deferred rows without duplicating id"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "/reindex" "10aa: --rebuild-embeddings never runs the forced rebuild automatically"
 
-# Wait loop hitting deadline (and transient status failure on retry): never hangs,
-# caps sleep to remaining deadline, preserves already-observed deferred rows, and
-# prints the still-running note. Use 2 projects so heals finish well before the 2s deadline.
+# Wait loop hitting deadline (and transient /jobs failure on retry): never hangs,
+# caps sleep to remaining deadline, says rows are being re-indexed, and prints no
+# couldn't-be-rebuilt line or force-rebuild command.
 sw_setup
 printf 'proj-1\nproj-2\n' > "${SW_STATE}/projects"
 t0=$SECONDS
@@ -3027,10 +3093,13 @@ out="$(STUB_SW_DEFERRED="proj-2:9:2:Docs" STUB_SW_REINDEX_POLLS=99 STUB_SW_STATU
 set -e
 elapsed=$((SECONDS - t0))
 assert_eq "$rc" "0" "10aa: deadline during follow-up reindex still finishes cleanly"
-assert_contains "$out" "Waiting for Fold's follow-up reindex on 1 project(s)..." "10aa: prints wait line when deadline has time left"
-assert_eq "$(grep -c '^GET /projects/proj-2/status$' "${SW_STATE}/api.log")" "2" "10aa: retried status poll once before deadline without a post-deadline poll"
-assert_contains "$out" "Note: Fold's follow-up reindex is still running on 1 project(s); the counts below are from the heal." "10aa: prints still-running note on deadline expiry"
-assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files couldn't be rebuilt; search won't find them until those files change." "10aa: preserves already-observed deferred rows on deadline/transient failure"
+assert_contains "$out" "Waiting for Fold's follow-up reindex on 1 project(s) (9 rows in 2 files are being re-indexed)..." "10aa: prints wait line when deadline has time left"
+assert_eq "$(grep -c '^GET /projects/proj-2/jobs?job_type=reindex_repo&status=active&limit=100$' "${SW_STATE}/api.log")" "2" "10aa: retried /jobs poll once before deadline without a post-deadline poll"
+assert_eq "$(grep -c '^POST /projects/proj-2/heal$' "${SW_STATE}/api.log")" "1" "10aa: does not run second heal while reindex_repo is still active"
+assert_contains "$out" "Note: Fold's follow-up reindex is still running on 1 project(s)." "10aa: prints still-running note on deadline expiry"
+assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files are being re-indexed." "10aa: says rows are being re-indexed on deadline/transient failure"
+assert_not_contains "$out" "couldn't be rebuilt" "10aa: never says couldn't be rebuilt while reindex is still running"
+assert_not_contains "$out" "To run a full rebuild" "10aa: never prints force-rebuild command while reindex is still running"
 if (( elapsed < 8 )); then
   pass "10aa: wait loop caps sleep to remaining deadline (${elapsed}s < 10s poll)"
 else
@@ -3038,13 +3107,15 @@ else
 fi
 
 # When deadline is already reached before the wait loop starts, skip "Waiting..." and
-# still print both the still-running note and the deferred rows without an extra poll.
+# report rows as still being re-indexed without an extra poll or force command.
 sw_setup
 out="$(STUB_SW_DEFERRED="proj-2:9:2:Docs" STUB_SW_REINDEX_POLLS=99 ARC_REBUILD_TIMEOUT_S=0 sw_run --rebuild-embeddings --yes </dev/null)"
 assert_not_contains "$out" "Waiting for Fold's follow-up reindex" "10aa: skips Waiting line when deadline is already reached"
-assert_eq "$(grep -c '^GET /projects/proj-2/status$' "${SW_STATE}/api.log")" "1" "10aa: makes no post-deadline status poll"
-assert_contains "$out" "Note: Fold's follow-up reindex is still running on 1 project(s); the counts below are from the heal." "10aa: prints still-running note when deadline was already reached"
-assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files couldn't be rebuilt" "10aa: still reports deferred rows when deadline was already reached"
+assert_eq "$(grep -c '^GET /projects/proj-2/jobs?job_type=reindex_repo&status=active&limit=100$' "${SW_STATE}/api.log")" "1" "10aa: makes no post-deadline /jobs poll"
+assert_contains "$out" "Note: Fold's follow-up reindex is still running on 1 project(s)." "10aa: prints still-running note when deadline was already reached"
+assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files are being re-indexed." "10aa: reports rows as being re-indexed when deadline was already reached"
+assert_not_contains "$out" "couldn't be rebuilt" "10aa: no couldn't-be-rebuilt when deadline was already reached"
+assert_not_contains "$out" "To run a full rebuild" "10aa: no force-rebuild command when deadline was already reached"
 
 # shell_quote_arg (default bash and compat32 / Bash 3.2) and printed command quoting
 # for project IDs with apostrophes, shell metacharacters, spaces, and glob chars.
@@ -3069,7 +3140,7 @@ fi
 pout="$(bash -c '
   source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
   sep=$'\''\x1f'\''
-  REBUILD_REINDEX_WAITING=0
+  REBUILD_REINDEXING_ROWS=()
   REBUILD_DEFERRED_ROWS=(
     "7${sep}2${sep}a'\'';echo PWNED;#${sep}My \"Docs\" \\ v1"
     "3${sep}1${sep}proj with spaces${sep}Team [A]"
