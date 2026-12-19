@@ -69,22 +69,42 @@ export function isLiveArcDashboardView(value: string | null | undefined): value 
 }
 
 /**
+ * Filters Live arc's arc-only views (Organization, Tasks, Decisions) off the Dashboard page when the selected
+ * project has no arc (or before arc presence settles). Leaves every other page and any custom Dashboard items intact.
+ * `keepItemId` keeps a deep-linked arc tab in place while settling so it never flashes another tab.
+ */
+export function filterDashboardPageForArcPresence(
+  page: AppPage,
+  hasArc: boolean,
+  keepItemId?: string | null,
+): AppPage {
+  if (page.id !== DEFAULT_DASHBOARD_PAGE_ID || hasArc) return page;
+  return {
+    ...page,
+    items: page.items.filter((item) => {
+      if (item.what.kind !== "app") return true;
+      if (item.what.ref.source !== "arc" || item.what.ref.name !== ARC_LIVE_APP_NAME) return true;
+      if (keepItemId && item.id === keepItemId) return true;
+      return !item.what.view || !ARC_ONLY_VIEWS.has(item.what.view);
+    }),
+  };
+}
+
+/**
  * The default Dashboard page for the current project scope: Dashboard and Activity always show, while
  * Organization, Tasks, and Decisions hide when the selected project has no arc (or before arc presence settles).
  * `keepItemId` keeps a deep-linked arc tab (such as `/dashboard/tasks`) in place while settling so it never redirects
  * or flashes DashboardHome before the runtime answers.
  */
 export function buildDefaultDashboardPage(hasArc: boolean, keepItemId?: string | null): AppPage {
-  return {
-    id: DEFAULT_DASHBOARD_PAGE_ID,
-    title: "Dashboard",
-    onMenu: true,
-    items: hasArc
-      ? [...DEFAULT_DASHBOARD_ITEMS]
-      : DEFAULT_DASHBOARD_ITEMS.filter((item) => {
-          if (item.what.kind !== "app") return true;
-          if (keepItemId && item.id === keepItemId) return true;
-          return !item.what.view || !ARC_ONLY_VIEWS.has(item.what.view);
-        }),
-  };
+  return filterDashboardPageForArcPresence(
+    {
+      id: DEFAULT_DASHBOARD_PAGE_ID,
+      title: "Dashboard",
+      onMenu: true,
+      items: [...DEFAULT_DASHBOARD_ITEMS],
+    },
+    hasArc,
+    keepItemId,
+  );
 }

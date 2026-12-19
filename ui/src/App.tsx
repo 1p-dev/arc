@@ -75,6 +75,7 @@ const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const AppPage = lazyWithRetry(() => import("./pages/AppPage"));
 const AppWindowPage = lazyWithRetry(() => import("./pages/AppWindowPage"));
+const PageWindowPage = lazyWithRetry(() => import("./pages/PageWindowPage"));
 const Apps = lazyWithRetry(() => import("./pages/Apps"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
 const AdminSectionHub = lazyWithRetry(() => import("./pages/admin/AdminSectionHub"));
@@ -377,6 +378,9 @@ export const appRoutes = (
     {/* One of Arc's own apps in a window of its own (a panel tab's pop-out): outside <Layout>, the app alone. */}
     <Route path="/apps/window/arc/:name" element={<AppWindowPage />} />
     <Route path="/apps/window/project/:projectId/:name" element={<AppWindowPage />} />
+    {/* A configurable page in a window of its own: outside <Layout>, no sidebar, following this device's theme. */}
+    <Route path="/pages/window/:pageId" element={<PageWindowPage />} />
+    <Route path="/pages/window/:pageId/:itemId" element={<PageWindowPage />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>
