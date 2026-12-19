@@ -761,9 +761,10 @@ export function createAppsService(
         };
       }
       knownTitles.set(key, entry.manifest.title);
-      if (item.what.view !== undefined) {
+      const requestedView = item.what.view;
+      if (requestedView !== undefined) {
         const declared = entry.manifest.views ?? [];
-        if (!declared.some((v) => v.id === item.what.view)) {
+        if (!declared.some((v) => v.id === requestedView)) {
           return {
             ok: false,
             code: "view_not_declared",
