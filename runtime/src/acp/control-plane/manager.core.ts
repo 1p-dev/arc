@@ -5,6 +5,7 @@ import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { HARNESS_EFFORT_CATEGORY, harnessKeyFileDelivery } from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionTarget } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { withTimeout } from "../../infra/timeout.js";
@@ -15,6 +16,8 @@ import { getOperatorExtensions } from "../../plugins/operator-extensions/state.j
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import { buildHarnessSessionTargetForStart } from "../../sessions/session-target-start.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { everyLiveHarnessKeyFile, liveHarnessKeyFiles } from "../../vault/harness-key-file-registry.js";
 import {
   hasHarnessKeyFileSink,
@@ -551,15 +554,38 @@ export class AcpSessionManager {
         sessionKey,
       };
     }
-    const acp = this.deps.readSessionEntry({
+    const entry = this.deps.readSessionEntry({
       cfg: params.cfg,
       sessionKey,
-    })?.acp;
+    })?.entry;
+    const target = readSessionTarget({ sessionKey, entry });
+    if (target.status === "invalid") {
+      return {
+        kind: "stale",
+        sessionKey,
+        error: new AcpRuntimeError(
+          "ACP_SESSION_INIT_FAILED",
+          `Stored session target for ${sessionKey} is invalid (${target.error}). Start a new chat.`,
+        ),
+      };
+    }
+    if (target.status === "valid" && target.target.kind !== "harness") {
+      return {
+        kind: "stale",
+        sessionKey,
+        error: new AcpRuntimeError(
+          "ACP_SESSION_INIT_FAILED",
+          `Session ${sessionKey} is bound to native Arc execution and cannot run as an ACP session.`,
+        ),
+      };
+    }
+    const acp = entry?.acp;
     if (acp) {
       return {
         kind: "ready",
         sessionKey,
         meta: acp,
+        ...(entry ? { entry } : {}),
       };
     }
     if (isAcpSessionKey(sessionKey)) {
@@ -696,6 +722,7 @@ export class AcpSessionManager {
               cfg: params.cfg,
               sessionKey: session.sessionKey,
               meta: resolution.meta,
+              entry: resolution.entry,
             });
             const reconciled = await this.reconcileRuntimeSessionIdentifiers({
               cfg: params.cfg,
@@ -819,12 +846,14 @@ export class AcpSessionManager {
       // backend starts for the session is handed it. So does the endpoint key:
       // a harness reads its endpoint settings as its session starts.
       this.connectPlayerOneMcp({ cfg: input.cfg, sessionKey, agent, runtime });
+      const initialEntry = this.deps.readSessionEntry({ cfg: input.cfg, sessionKey })?.entry;
       try {
         await this.routeHarnessEndpoint({
           cfg: input.cfg,
           sessionKey,
           agent,
           runtime,
+          entry: initialEntry,
           // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
           starting: true,
           ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
@@ -837,9 +866,27 @@ export class AcpSessionManager {
       }
       let handle: AcpRuntimeHandle;
       let start: HarnessSessionStart;
+      let sessionTarget: SessionTarget | undefined;
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
+      const isFreshStart = !initialEntry?.acp && !input.resumeSessionId?.trim();
       try {
-        start = await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: requestedCwd });
+        start = await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: requestedCwd, entry: initialEntry });
+        if (isFreshStart) {
+          const builtTarget = buildHarnessSessionTargetForStart({
+            sessionKey,
+            harness: agent,
+            computer: start.computer,
+          });
+          if (builtTarget.kind === "error") {
+            throw new AcpRuntimeError(
+              "ACP_SESSION_INIT_FAILED",
+              `Could not build session target for ${sessionKey}: ${builtTarget.error}`,
+            );
+          }
+          if (builtTarget.kind === "ok") {
+            sessionTarget = builtTarget.target;
+          }
+        }
         handle = await withAcpRuntimeErrorBoundary({
           run: async () =>
             await runtime.ensureSession({
@@ -919,6 +966,12 @@ export class AcpSessionManager {
           sessionKey,
           mutate: () => meta,
           ...(modelPin ? { modelPin } : {}),
+          ...(sessionTarget
+            ? {
+                sessionTarget,
+                ...(initialEntry?.sessionId ? { expectedSessionId: initialEntry.sessionId } : {}),
+              }
+            : {}),
           failOnError: true,
         });
         if (!persisted?.acp) {
@@ -978,6 +1031,7 @@ export class AcpSessionManager {
           sessionKey,
         });
         const resolvedMeta = requireReadySessionMeta(resolution);
+        const resolvedEntry = resolution.kind === "ready" ? resolution.entry : undefined;
         const {
           runtime,
           handle: ensuredHandle,
@@ -986,6 +1040,7 @@ export class AcpSessionManager {
           cfg: params.cfg,
           sessionKey,
           meta: resolvedMeta,
+          entry: resolvedEntry,
         });
         let handle = ensuredHandle;
         let meta = ensuredMeta;
@@ -1056,6 +1111,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         meta: resolvedMeta,
+        entry: resolution.kind === "ready" ? resolution.entry : undefined,
       });
       const capabilities = await this.resolveRuntimeCapabilities({ runtime, handle });
       if (!capabilities.controls.includes("session/set_mode") || !runtime.setMode) {
@@ -1113,6 +1169,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         meta: resolvedMeta,
+        entry: resolution.kind === "ready" ? resolution.entry : undefined,
       });
       const inferredPatch = inferRuntimeOptionPatchFromConfigOption(key, value);
       const capabilities = await this.resolveRuntimeCapabilities({ runtime, handle });
@@ -1309,6 +1366,7 @@ export class AcpSessionManager {
       sessionKey,
     });
     const resolvedMeta = requireReadySessionMeta(resolution);
+    const resolvedEntry = resolution.kind === "ready" ? resolution.entry : undefined;
     const operatorPackages = getOperatorExtensions().packages;
     let carriesOperatorPrompt = false;
     let handOverPending = false;
@@ -1332,6 +1390,7 @@ export class AcpSessionManager {
         cfg: input.cfg,
         sessionKey,
         meta: resolvedMeta,
+        entry: resolvedEntry,
         backendWait: { signal: input.signal },
       });
       runtime = ensured.runtime;
@@ -1354,6 +1413,7 @@ export class AcpSessionManager {
         sessionKey,
         harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
         runtime,
+        entry: resolvedEntry,
         cwd: resolveAcpSessionCwd(meta),
         ...(resolveRuntimeOptionsFromMeta(meta).model
           ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model }
@@ -1946,12 +2006,17 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
       });
-      const resolvedMeta = requireReadySessionMeta(resolution);
-      const { runtime, handle } = await this.ensureRuntimeHandle({
-        cfg: params.cfg,
-        sessionKey,
-        meta: resolvedMeta,
-      });
+      // Stopping must still cancel a cached runtime even when the stored target
+      // is invalid or bound to native execution, without spawning a new runtime.
+      const cached = resolution.kind === "ready" ? null : this.runtimeCache.peek(actorKey);
+      const { runtime, handle } = cached
+        ? { runtime: cached.runtime, handle: cached.handle }
+        : await this.ensureRuntimeHandle({
+            cfg: params.cfg,
+            sessionKey,
+            meta: requireReadySessionMeta(resolution),
+            entry: resolution.kind === "ready" ? resolution.entry : undefined,
+          });
       try {
         await withAcpRuntimeErrorBoundary({
           run: async () =>
@@ -1962,25 +2027,29 @@ export class AcpSessionManager {
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP cancel failed before completion.",
         });
-        await this.setSessionState({
-          cfg: params.cfg,
-          sessionKey,
-          state: "idle",
-          clearLastError: true,
-          endWait: true,
-        });
+        if (resolution.kind === "ready") {
+          await this.setSessionState({
+            cfg: params.cfg,
+            sessionKey,
+            state: "idle",
+            clearLastError: true,
+            endWait: true,
+          });
+        }
       } catch (error) {
         const acpError = toAcpRuntimeError({
           error,
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP cancel failed before completion.",
         });
-        await this.setSessionState({
-          cfg: params.cfg,
-          sessionKey,
-          state: "error",
-          lastError: acpError.message,
-        });
+        if (resolution.kind === "ready") {
+          await this.setSessionState({
+            cfg: params.cfg,
+            sessionKey,
+            state: "error",
+            lastError: acpError.message,
+          });
+        }
         throw acpError;
       }
     });
@@ -2001,7 +2070,10 @@ export class AcpSessionManager {
         sessionKey,
       });
       const resolutionError = resolveAcpSessionResolutionError(resolution);
-      if (resolutionError) {
+      // Stopping must still tear down a cached runtime and release its keys
+      // even when the stored target is invalid or bound to native execution.
+      const cached = resolutionError ? this.runtimeCache.peek(normalizeActorKey(sessionKey)) : null;
+      if (resolutionError && !cached) {
         if (input.requireAcpSession ?? true) {
           throw resolutionError;
         }
@@ -2010,18 +2082,19 @@ export class AcpSessionManager {
           metaCleared: false,
         };
       }
-      const meta = requireReadySessionMeta(resolution);
       // The session ends here, whether or not its runtime closes cleanly: its key files go first.
       this.releaseKeyFiles(sessionKey, "closed");
 
       let runtimeClosed = false;
       let runtimeNotice: string | undefined;
       try {
-        const { runtime, handle } = await this.resolveRuntimeHandleForClose({
-          cfg: input.cfg,
-          sessionKey,
-          meta,
-        });
+        const { runtime, handle } = cached
+          ? { runtime: cached.runtime, handle: cached.handle }
+          : await this.resolveRuntimeHandleForClose({
+              cfg: input.cfg,
+              sessionKey,
+              meta: requireReadySessionMeta(resolution),
+            });
         await withAcpRuntimeErrorBoundary({
           run: async () =>
             await runtime.close({
@@ -2055,6 +2128,17 @@ export class AcpSessionManager {
       // Its endpoint key goes once the runtime is closed, since closing it may start the harness's process once more.
       // A session used again later makes a new one: it started routed, and stays so.
       this.endHarnessEndpointKey(sessionKey);
+
+      if (resolutionError) {
+        if (input.requireAcpSession ?? true) {
+          throw resolutionError;
+        }
+        return {
+          runtimeClosed,
+          runtimeNotice,
+          metaCleared: false,
+        };
+      }
 
       let metaCleared = false;
       if (input.clearMeta) {
@@ -2144,6 +2228,7 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     meta: SessionAcpMeta;
+    entry?: SessionEntry;
     /** A turn's: at boot, wait for the backend (`requireBackend`). */
     backendWait?: { signal?: AbortSignal };
   }): Promise<{
@@ -2201,6 +2286,7 @@ export class AcpSessionManager {
       sessionKey: params.sessionKey,
       agent,
       runtime,
+      entry: params.entry,
       ...(runtimeOptions.model ? { pinnedModel: runtimeOptions.model } : {}),
     });
     const previousMeta = params.meta;
@@ -2211,6 +2297,7 @@ export class AcpSessionManager {
       cfg: params.cfg,
       sessionKey: params.sessionKey,
       cwd,
+      entry: params.entry,
     });
     const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
     const ensureSession = async (resumeSessionId?: string) =>
@@ -2686,6 +2773,8 @@ export class AcpSessionManager {
     sessionKey: string;
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
     modelPin?: AcpSessionModelPin;
+    sessionTarget?: SessionTarget;
+    expectedSessionId?: string;
     failOnError?: boolean;
   }): Promise<SessionEntry | null> {
     try {
@@ -2694,6 +2783,8 @@ export class AcpSessionManager {
         sessionKey: params.sessionKey,
         mutate: params.mutate,
         ...(params.modelPin ? { modelPin: params.modelPin } : {}),
+        ...(params.sessionTarget ? { sessionTarget: params.sessionTarget } : {}),
+        ...(params.expectedSessionId ? { expectedSessionId: params.expectedSessionId } : {}),
       });
     } catch (error) {
       if (params.failOnError) {
@@ -2797,6 +2888,7 @@ export class AcpSessionManager {
     sessionKey: string;
     harness: string;
     runtime: AcpRuntime;
+    entry?: SessionEntry;
     cwd: string | undefined;
     /** The model pinned on the session itself, which its endpoint settings name over the harness's rule. */
     pinnedModel?: string;
@@ -2814,6 +2906,7 @@ export class AcpSessionManager {
       sessionKey: params.sessionKey,
       agent: params.harness,
       runtime: params.runtime,
+      entry: params.entry,
       ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
     });
     // The keys it was started with are files for the whole session: written now
@@ -2844,11 +2937,12 @@ export class AcpSessionManager {
     sessionKey: string;
     agent: string;
     runtime: AcpRuntime;
+    entry?: SessionEntry;
     starting?: boolean;
     pinnedModel?: string;
   }): Promise<boolean> {
     try {
-      const agent = await this.harnessAgentRouting(params.sessionKey);
+      const agent = await this.harnessAgentRouting(params.sessionKey, params.cfg, params.entry);
       return await routeHarnessSession({
         ...params,
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
@@ -2973,11 +3067,21 @@ export class AcpSessionManager {
   }
 
   /** The account a harness agent's row names (`manager.hand-over.ts`); none for any other session. */
-  private async harnessAgentRouting(sessionKey: string): Promise<HarnessAgentRouting | undefined> {
+  private async harnessAgentRouting(
+    sessionKey: string,
+    cfg: PlayerOneConfig,
+    entry?: SessionEntry,
+  ): Promise<HarnessAgentRouting | undefined> {
     if (this.deps.harnessAgentRouting) {
       return await this.deps.harnessAgentRouting(sessionKey);
     }
-    return await (await import("./manager.hand-over.js")).readHarnessAgentRouting(sessionKey);
+    const resolvedEntry = entry !== undefined ? entry : this.deps.readSessionEntry({ cfg, sessionKey })?.entry;
+    return await (
+      await import("./manager.hand-over.js")
+    ).readHarnessAgentRouting(sessionKey, {
+      cfg,
+      entry: resolvedEntry,
+    });
   }
 
   /** What a harness agent's session starts with (`manager.hand-over.ts`); nothing for any other session. */
@@ -2985,11 +3089,16 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     cwd: string | undefined;
+    entry?: SessionEntry;
   }): Promise<HarnessSessionStart> {
     if (this.deps.harnessSessionStart) {
       return await this.deps.harnessSessionStart(params);
     }
-    return await (await import("./manager.hand-over.js")).readHarnessSessionStart(params);
+    const resolvedEntry =
+      params.entry !== undefined
+        ? params.entry
+        : this.deps.readSessionEntry({ cfg: params.cfg, sessionKey: params.sessionKey })?.entry;
+    return await (await import("./manager.hand-over.js")).readHarnessSessionStart({ ...params, entry: resolvedEntry });
   }
 
   /** One structured line per hand-over delivery so operators and logs can see what reached the harness. */

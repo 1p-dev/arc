@@ -76,6 +76,7 @@ import {
 import { emitSessionLifecycleEvent } from "../../../sessions/session-lifecycle-events.js";
 import { leadKeyOf } from "../../../sessions/session-lineage.js";
 import { adoptChatSession, type RestoreChatLineage } from "../../../sessions/session-restore.js";
+import { readSessionTarget } from "../../../sessions/session-target.js";
 import { isTypedSystemEntry } from "../../../sessions/system-entry-reader.js";
 import { openTranscriptSync } from "../../../sessions/transcript-file.js";
 import { readTranscript } from "../../../sessions/transcript-read.js";
@@ -322,6 +323,17 @@ async function adoptSession(params: {
   const buildNextEntry = (lockedExisting: SessionEntry | undefined, now: number): SessionEntry => {
     const base = lockedExisting ?? existingEntry;
     const lockedChanged = !base || base.sessionId !== sessionId || transcriptIdentityChanged;
+    if (base?.sessionTarget !== undefined) {
+      const targetState = readSessionTarget({ sessionKey: canonicalKey, entry: base });
+      if (targetState.status === "invalid") {
+        throw new Error(`sessions.repoint refused because stored session target is invalid: ${targetState.error}`);
+      }
+      if (lockedChanged && targetState.status === "valid" && targetState.target.kind === "harness") {
+        throw new Error(
+          "sessions.repoint cannot repoint a harness-bound session to a different transcript; adopt the transcript under a new session key instead.",
+        );
+      }
+    }
     const transcriptUsage = !lockedChanged
       ? {}
       : createConservativeSessionTokenUsage(base ?? {}, targetTranscriptBytes);
