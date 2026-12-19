@@ -135,11 +135,11 @@ function parseProviderAccount(raw: unknown): SessionProviderAccount | undefined 
 
 /**
  * Parse `sessionTarget` strictly from a `sessions.list` row.
- * Absent (`undefined` / `null`) stays `undefined`; any present but malformed value fails closed
- * to `{ kind: "unreadable" }` (never native Arc and never the agent's current setting).
+ * Only `undefined` (key omitted) stays `undefined`; explicit `null` or any malformed value fails
+ * closed to `{ kind: "unreadable" }` (never native Arc and never the agent's current setting).
  */
 export function parseSessionTarget(raw: unknown): SessionTargetView | undefined {
-  if (raw === undefined || raw === null) return undefined;
+  if (raw === undefined) return undefined;
   if (!isRecord(raw)) return { kind: "unreadable" };
   if (raw.kind === "unreadable") return { kind: "unreadable" };
   if (raw.kind === "native") {
@@ -147,8 +147,11 @@ export function parseSessionTarget(raw: unknown): SessionTargetView | undefined 
   }
   if (raw.kind === "harness") {
     const harness = readText(raw.harness);
-    if (!harness) return { kind: "unreadable" };
+    if (!harness || harness.toLowerCase() === "arc") return { kind: "unreadable" };
     if (raw.place === "gateway") {
+      if (raw.computer !== undefined || raw.signInHome !== undefined) {
+        return { kind: "unreadable" };
+      }
       return { kind: "harness", harness, place: "gateway" };
     }
     if (raw.place === "sidekick") {
@@ -156,7 +159,7 @@ export function parseSessionTarget(raw: unknown): SessionTargetView | undefined 
       const name = readText(raw.computer.name);
       const nodeId = readText(raw.computer.nodeId);
       if (!name || !nodeId) return { kind: "unreadable" };
-      if (raw.signInHome !== undefined && raw.signInHome !== null) {
+      if (raw.signInHome !== undefined) {
         const signInHome = readText(raw.signInHome);
         if (!signInHome) return { kind: "unreadable" };
         return {
@@ -549,7 +552,10 @@ function currentSignInHomeOf(
     return { known: false, home: undefined };
   }
   const storeId = coder.machineSignIn.storeId?.trim();
-  if (!storeId || storeId === "default" || storeId === "file") {
+  if (!storeId) {
+    return { known: false, home: undefined };
+  }
+  if (storeId === "default" || storeId === "file") {
     return { known: true, home: undefined };
   }
   if (storeId.startsWith("home:")) {

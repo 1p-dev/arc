@@ -48,6 +48,7 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 
 import AdminHarnesses from "@/pages/admin/AdminHarnesses";
+import { availabilityToneClasses } from "@/lib/modelAvailability";
 import {
   formatProfileLabel,
   formatWhyPayerNote,
@@ -1123,7 +1124,7 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
 
   it("parses sessionTarget strictly from sessions.list rows and fails closed on malformed values", () => {
     expect(parseSessionTarget(undefined)).toBeUndefined();
-    expect(parseSessionTarget(null)).toBeUndefined();
+    expect(parseSessionTarget(null)).toEqual({ kind: "unreadable" });
     expect(parseSessionTarget({ kind: "harness", harness: "claude", place: "gateway" })).toEqual({
       kind: "harness",
       harness: "claude",
@@ -1165,6 +1166,33 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
 
     // Malformed present values must fail closed to unreadable (never absent and never native).
     expect(parseSessionTarget("garbage")).toEqual({ kind: "unreadable" });
+    expect(parseSessionTarget({ kind: "harness", harness: "arc", place: "gateway" })).toEqual({
+      kind: "unreadable",
+    });
+    expect(
+      parseSessionTarget({
+        kind: "harness",
+        harness: "ARC",
+        place: "sidekick",
+        computer: { name: "box1", nodeId: "node-1" },
+      }),
+    ).toEqual({ kind: "unreadable" });
+    expect(
+      parseSessionTarget({
+        kind: "harness",
+        harness: "claude",
+        place: "gateway",
+        computer: { name: "box1", nodeId: "node-1" },
+      }),
+    ).toEqual({ kind: "unreadable" });
+    expect(
+      parseSessionTarget({
+        kind: "harness",
+        harness: "claude",
+        place: "gateway",
+        signInHome: "agy-d2",
+      }),
+    ).toEqual({ kind: "unreadable" });
     expect(parseSessionTarget({ kind: "harness", harness: "claude", place: "sidekick" })).toEqual({
       kind: "unreadable",
     });
@@ -1174,6 +1202,15 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
         harness: "claude",
         place: "sidekick",
         computer: { name: "box1" },
+      }),
+    ).toEqual({ kind: "unreadable" });
+    expect(
+      parseSessionTarget({
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "box1", nodeId: "node-1" },
+        signInHome: null,
       }),
     ).toEqual({ kind: "unreadable" });
     expect(
@@ -1297,6 +1334,35 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     expect(offlineMatch.warningMessage).toBeNull();
     expect(offlineMatch.subline).toContain("workstation-off is offline.");
     expect(offlineMatch.subline).not.toContain("Open a new chat");
+
+    // Edge case 3: unknown current signInHome (machineSignIn: null or empty storeId) never raises a false home mismatch.
+    for (const unknownSignIn of [
+      null,
+      { storeId: "", email: "dev@example.com", isolated: true },
+      { storeId: "   ", email: "dev@example.com", isolated: true },
+    ]) {
+      for (const recordedHome of ["agy-d2", undefined]) {
+        const res = resolveSessionTargetDisplay({
+          coder: {
+            ...baseAgyCoder,
+            machine: "workstation-posix",
+            machineOnline: true,
+            machineSignIn: unknownSignIn,
+          },
+          target: {
+            kind: "harness",
+            harness: "antigravity",
+            place: "sidekick",
+            computer: { name: "workstation-posix", nodeId: "node-posix" },
+            ...(recordedHome ? { signInHome: recordedHome } : {}),
+          },
+          availableMachines: machines,
+        });
+        expect(res.mismatched).toBe(false);
+        expect(res.warningBadge).toBeNull();
+        expect(res.warningMessage).toBeNull();
+      }
+    }
   });
 
   it("detects nodeId mismatch even when machine names match, plus gateway/sidekick, harness, native, and unreadable states without ever saying 'the gateway'", () => {
@@ -1529,6 +1595,36 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
             },
           ],
         },
+        {
+          agentId: "agy-unknown-signin",
+          name: "Antigravity Fallback",
+          harnessId: "antigravity",
+          harnessName: "Antigravity CLI",
+          transportMode: "machine-signed-in",
+          machine: "workstation-linux",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+          agentPoolId: null,
+          machineSignIn: null,
+          seat: { running: 2, limit: null },
+          runningCount: 2,
+          runningSessions: [
+            {
+              sessionKey: "agent:agy-unknown-signin:acp:null-signin-home",
+              label: "Fallback with home",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 12_000,
+            },
+            {
+              sessionKey: "agent:agy-unknown-signin:acp:null-signin-default",
+              label: "Fallback default home",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 11_000,
+            },
+          ],
+        },
       ],
     };
 
@@ -1617,6 +1713,27 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
                   computer: { name: "workstation-off", nodeId: "node-off" },
                 },
               },
+              {
+                key: "agent:agy-unknown-signin:acp:null-signin-home",
+                status: "running",
+                sessionTarget: {
+                  kind: "harness",
+                  harness: "antigravity",
+                  place: "sidekick",
+                  computer: { name: "workstation-linux", nodeId: "node-linux" },
+                  signInHome: "agy-d2",
+                },
+              },
+              {
+                key: "agent:agy-unknown-signin:acp:null-signin-default",
+                status: "running",
+                sessionTarget: {
+                  kind: "harness",
+                  harness: "antigravity",
+                  place: "sidekick",
+                  computer: { name: "workstation-linux", nodeId: "node-linux" },
+                },
+              },
             ],
           },
         };
@@ -1661,9 +1778,17 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
       '[data-coder-session-target-notice="agent:local-claude:acp:unreadable-target"]',
     ) as HTMLElement;
     expect(unreadableNotice).not.toBeNull();
+    expect(unreadableNotice.getAttribute("data-notice")).toBe("warning");
     expect(unreadableNotice.textContent).toContain("recorded place can't be read");
     expect(unreadableNotice.textContent).not.toContain("Arc");
     expect(unreadableNotice.textContent).not.toContain("Claude");
+    const unreadablePill = container.querySelector(
+      '[data-coder-session-target-warning="agent:local-claude:acp:unreadable-target"]',
+    ) as HTMLElement;
+    expect(unreadablePill).not.toBeNull();
+    expect(unreadablePill.textContent).toContain("Place unreadable");
+    expect(unreadablePill.className).toContain(availabilityToneClasses("automatic"));
+    expect(unreadablePill.className).not.toMatch(/\b(bg-black|bg-foreground|bg-primary)\b/);
     expect(
       unreadableNotice.querySelector('[data-coder-session-new-chat="agent:local-claude:acp:unreadable-target"]'),
     ).toHaveAttribute("href", "/chat/local-claude");
@@ -1694,6 +1819,14 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
       '[data-coder-session-target-notice="agent:sidekick-claude:acp:computer-mismatch"]',
     ) as HTMLElement;
     expect(compNotice).not.toBeNull();
+    expect(compNotice.getAttribute("data-notice")).toBe("warning");
+    const compPill = container.querySelector(
+      '[data-coder-session-target-warning="agent:sidekick-claude:acp:computer-mismatch"]',
+    ) as HTMLElement;
+    expect(compPill).not.toBeNull();
+    expect(compPill.textContent).toContain("New chat needed");
+    expect(compPill.className).toContain(availabilityToneClasses("automatic"));
+    expect(compPill.className).not.toMatch(/\b(bg-black|bg-foreground|bg-primary)\b/);
     expect(compNotice.textContent).toContain("old-box");
     expect(compNotice.textContent).toContain("Open a new chat instead.");
     expect(compNotice.textContent?.toLowerCase()).not.toContain("gateway");
@@ -1777,6 +1910,33 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
         state.gateway.request.mock.calls.filter(([m]) => m === "routing.test").length,
       ).toBeGreaterThanOrEqual(2),
     );
+
+    // 9. machineSignIn: null (unknown current home) never raises a false home mismatch for recorded or absent signInHome.
+    expect(
+      container.querySelector(
+        '[data-coder-session-runs-on="agent:agy-unknown-signin:acp:null-signin-home"]',
+      )?.textContent,
+    ).toContain("workstation-linux (~/agy-d2)");
+    expect(
+      container.querySelector(
+        '[data-coder-session-target-notice="agent:agy-unknown-signin:acp:null-signin-home"]',
+      ),
+    ).toBeNull();
+    expect(
+      container.querySelector(
+        '[data-coder-session-target-warning="agent:agy-unknown-signin:acp:null-signin-home"]',
+      ),
+    ).toBeNull();
+    expect(
+      container.querySelector(
+        '[data-coder-session-target-notice="agent:agy-unknown-signin:acp:null-signin-default"]',
+      ),
+    ).toBeNull();
+    expect(
+      container.querySelector(
+        '[data-coder-session-target-warning="agent:agy-unknown-signin:acp:null-signin-default"]',
+      ),
+    ).toBeNull();
 
     // Zero viewport breakpoints inside [data-coders-table] even with mismatch notices and expanded Why panels.
     const table = container.querySelector("[data-coders-table]") as HTMLElement;
