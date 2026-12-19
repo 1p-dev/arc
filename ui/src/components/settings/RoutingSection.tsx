@@ -26,7 +26,7 @@ import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
 import { WhatDecidesTrace } from "@/components/settings/WhatDecidesTrace";
-import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
+import { buildWhatDecidesTrace, resolveWhatDecidesPoolHref } from "@/components/settings/what-decides-trace";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useAccountPools, type AccountPool } from "@/gateway/accountPools";
 import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
@@ -833,9 +833,19 @@ export function SimulateBox(props: {
     ],
   );
 
+  const poolHref = useMemo(
+    () =>
+      resolveWhatDecidesPoolHref({
+        route: activeRoute,
+        pools: props.pools ?? [],
+        activePoolId: result ? lastRunPoolId || undefined : undefined,
+      }),
+    [activeRoute, props.pools, result, lastRunPoolId],
+  );
+
   return (
     <div className="space-y-5" data-routing-simulate>
-      <WhatDecidesTrace trace={trace} loading={running} stale={inputsStale} />
+      <WhatDecidesTrace trace={trace} poolHref={poolHref} loading={running} stale={inputsStale} />
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-xs font-medium text-muted-foreground">Quick preview</span>

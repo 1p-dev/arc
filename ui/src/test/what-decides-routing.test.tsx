@@ -6,7 +6,10 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SimulateBox } from "@/components/settings/RoutingSection";
 import { WhatDecidesTrace } from "@/components/settings/WhatDecidesTrace";
-import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
+import {
+  buildWhatDecidesTrace,
+  resolveWhatDecidesPoolHref,
+} from "@/components/settings/what-decides-trace";
 import type { AccountPool } from "@/gateway/accountPools";
 import { useRoutingApi, type ResolvedRoute } from "@/gateway/routing";
 import { GatewayContext } from "@/gateway/store";
@@ -239,6 +242,64 @@ describe("buildWhatDecidesTrace pool facts and safety", () => {
     expect(trace.poolStoreUnavailableFenced).toBe(true);
     expect(trace.decidingSummary).toMatch(/fenced to an empty Default Pool/i);
   });
+
+  it("builds /admin/accounts?pool=<id> for readable pools and plain /admin/accounts when deleted or unreadable", () => {
+    expect(
+      resolveWhatDecidesPoolHref({
+        route: {
+          primary: { provider: "openai", model: "gpt-5.3" },
+          fallbacks: [],
+          source: "default",
+          poolId: "550e8400-e29b-41d4-a716-446655440000",
+          poolName: "Studio Pool",
+          poolSource: "project",
+          poolExists: true,
+        },
+        pools: POOLS,
+      }),
+    ).toBe("/admin/accounts?pool=550e8400-e29b-41d4-a716-446655440000");
+
+    expect(
+      resolveWhatDecidesPoolHref({
+        route: {
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          fallbacks: [],
+          source: "default",
+          poolId: "default",
+          poolSource: "default",
+          poolExists: true,
+        },
+        pools: POOLS,
+      }),
+    ).toBe("/admin/accounts?pool=default");
+
+    expect(
+      resolveWhatDecidesPoolHref({
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "99999999-1111-2222-3333-444444444444",
+          poolSource: "agent",
+          poolExists: false,
+        },
+        pools: POOLS,
+      }),
+    ).toBe("/admin/accounts");
+
+    expect(
+      resolveWhatDecidesPoolHref({
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "default",
+          poolSource: "default",
+          poolExists: true,
+          poolStoreUnavailableFenced: true,
+        },
+        pools: POOLS,
+      }),
+    ).toBe("/admin/accounts");
+  });
 });
 
 describe("WhatDecidesTrace UI dev-skills & states", () => {
@@ -273,7 +334,10 @@ describe("WhatDecidesTrace UI dev-skills & states", () => {
 
     const { container } = render(
       <MemoryRouter>
-        <WhatDecidesTrace trace={trace} />
+        <WhatDecidesTrace
+          trace={trace}
+          poolHref="/admin/accounts?pool=550e8400-e29b-41d4-a716-446655440000"
+        />
       </MemoryRouter>,
     );
 
@@ -302,7 +366,10 @@ describe("WhatDecidesTrace UI dev-skills & states", () => {
     // Pool UUID sanitized in rule detail; pool links to /admin/accounts; strictly no harness line
     expect(container.textContent).toContain("Rule: Pool Studio Pool coding");
     expect(container.textContent).not.toContain("550e8400-e29b-41d4-a716-446655440000");
-    expect(screen.getByRole("link", { name: "Studio Pool" })).toHaveAttribute("href", "/admin/accounts");
+    expect(screen.getByRole("link", { name: "Studio Pool" })).toHaveAttribute(
+      "href",
+      "/admin/accounts?pool=550e8400-e29b-41d4-a716-446655440000",
+    );
     expect(container.textContent).not.toMatch(/run on|harness/i);
   });
 
@@ -357,16 +424,20 @@ describe("WhatDecidesTrace UI dev-skills & states", () => {
 
     const { container } = render(
       <MemoryRouter>
-        <WhatDecidesTrace trace={trace} />
+        <WhatDecidesTrace
+          trace={trace}
+          poolHref="/admin/accounts?pool=99999999-1111-2222-3333-444444444444"
+        />
       </MemoryRouter>,
     );
 
     expect(container.querySelector("[data-what-decides-missing-pool]")).not.toBeNull();
     expect(container.querySelector('[data-what-decides-pool-source="deleted"]')).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Deleted pool" })).toHaveAttribute("href", "/admin/accounts");
     expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
   });
 
-  it("renders warning Notice for a fenced pool store and hides Runs chip", () => {
+  it("renders warning Notice for a fenced pool store, keeps plain /admin/accounts link, and hides Runs chip", () => {
     const trace = buildWhatDecidesTrace({
       route: {
         fallbacks: [],
@@ -381,8 +452,13 @@ describe("WhatDecidesTrace UI dev-skills & states", () => {
       unavailable: [],
     });
 
-    const { container } = render(<WhatDecidesTrace trace={trace} />);
+    const { container } = render(
+      <MemoryRouter>
+        <WhatDecidesTrace trace={trace} poolHref="/admin/accounts?pool=default" />
+      </MemoryRouter>,
+    );
     expect(container.querySelector("[data-what-decides-fenced]")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Default Pool" })).toHaveAttribute("href", "/admin/accounts");
     expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
   });
 });
@@ -450,6 +526,10 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
     await waitFor(() => {
       expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Studio Pool");
     });
+    expect(screen.getByRole("link", { name: "Studio Pool" })).toHaveAttribute(
+      "href",
+      "/admin/accounts?pool=550e8400-e29b-41d4-a716-446655440000",
+    );
     expect(container.querySelector("[data-what-decides-pool-why]")?.textContent).toContain("North Project's pool");
     expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Studio Pool");
     expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Project");

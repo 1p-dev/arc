@@ -16,10 +16,12 @@ import type { WhatDecidesTraceModel } from "./what-decides-trace";
  */
 export function WhatDecidesTrace({
   trace,
+  poolHref = "/admin/accounts",
   loading = false,
   stale = false,
 }: {
   trace: WhatDecidesTraceModel;
+  poolHref?: string;
   loading?: boolean;
   stale?: boolean;
 }) {
@@ -30,6 +32,8 @@ export function WhatDecidesTrace({
     !trace.poolChatDisabled &&
     trace.activePoolExists &&
     !trace.poolStoreUnavailableFenced;
+  const resolvedPoolHref =
+    trace.activePoolExists && !trace.poolStoreUnavailableFenced ? poolHref : "/admin/accounts";
 
   return (
     <section
@@ -48,9 +52,9 @@ export function WhatDecidesTrace({
               <Layers className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="min-w-0 break-words">
                 Active pool:{" "}
-                {inRouter && trace.activePoolExists ? (
+                {inRouter ? (
                   <Link
-                    to="/admin/accounts"
+                    to={resolvedPoolHref}
                     className="underline decoration-border underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                   >
                     {trace.activePoolName}

@@ -353,6 +353,23 @@ function formatNotUsedInArcSkipReason(
   return `skipped: ${label}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`;
 }
 
+/**
+ * Destination for the active pool link in "What decides?": opens that pool's tab
+ * on Accounts & Pools when the pool exists and is readable, or plain `/admin/accounts`
+ * when it was deleted or the pool store could not be read.
+ */
+export function resolveWhatDecidesPoolHref(params: {
+  route: ResolvedRoute | null;
+  pools: readonly AccountPool[];
+  activePoolId?: string;
+}): string {
+  const resolved = safePoolResolution(params.pools, params.activePoolId, params.route);
+  if (!resolved.exists || resolved.storeUnavailableFenced) {
+    return "/admin/accounts";
+  }
+  return `/admin/accounts?pool=${encodeURIComponent(resolved.id)}`;
+}
+
 export function buildWhatDecidesTrace(params: {
   route: ResolvedRoute | null;
   table: RoutingTable;
