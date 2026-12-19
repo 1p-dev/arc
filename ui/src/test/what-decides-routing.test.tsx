@@ -736,6 +736,35 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
     expect(container.querySelector("[data-what-decides-winner]")?.textContent).toContain("Claude Opus 5.5");
   });
 
+  it("renders no Default Pool pill or Passed steps when routing.test returns INVALID_REQUEST", async () => {
+    const request = vi.fn().mockResolvedValue({
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "invalid routing.test params" },
+    });
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox agents={[]} pools={POOLS} connectedModels={MODELS} accountKindOf={() => undefined} />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+
+    await waitFor(() => expect(container.querySelector("[data-simulate-error]")).not.toBeNull());
+    const traceEl = container.querySelector("[data-what-decides-trace]") as HTMLElement;
+    expect(traceEl.textContent).toContain("Simulation failed — retry to inspect this context.");
+    expect(traceEl.textContent).not.toContain("Default Pool");
+    expect(traceEl.textContent).not.toContain("Passed");
+    expect(traceEl.querySelector("[data-what-decides-pool]")).toBeNull();
+    expect(traceEl.querySelector("[data-what-decides-steps]")).toBeNull();
+    expect(traceEl.querySelector("[data-what-decides-skipped]")).toBeNull();
+    expect(container.querySelector('a[href*="pool=default"]')).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("invalid routing.test params");
+    expect(screen.getByRole("button", { name: /^retry$/i })).toBeInTheDocument();
+  });
+
   it("drops a late earlier routing.test response when a concurrent newer run finishes first", async () => {
     let resolveFirst!: (value: unknown) => void;
     let resolveSecond!: (value: unknown) => void;
