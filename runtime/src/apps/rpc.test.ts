@@ -1,7 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../gateway/method-scopes.js";
+import {
+  ADMIN_SCOPE,
+  READ_SCOPE,
+  resolveRequiredOperatorScopeForMethod,
+  WRITE_SCOPE,
+} from "../gateway/method-scopes.js";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { PROJECT_A } from "./apps.test-helpers.js";
-import { APPS_PAGES_METHODS, APPS_WRITE_SCOPE_METHODS, createAppsHandlers } from "./rpc.js";
+import {
+  APPS_PAGES_METHODS,
+  APPS_WRITE_SCOPE_METHODS,
+  createAppsHandlers,
+  SITE_SCOPE_NEEDS_OPERATOR_CODE,
+} from "./rpc.js";
 import type { AppsService } from "./service.js";
 
 function fakeService(): AppsService {
@@ -22,10 +33,54 @@ function fakeService(): AppsService {
   };
 }
 
-async function call(service: AppsService, method: string, params: Record<string, unknown>) {
+function ownerOperatorClient(deviceId = "device-owner"): GatewayClient {
+  return {
+    connect: {
+      client: { id: "webchat-ui", mode: "webchat" },
+      role: "operator",
+      device: { id: deviceId },
+      scopes: [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE],
+    },
+  } as unknown as GatewayClient;
+}
+
+function writeOnlyDeviceClient(deviceId = "device-write-only"): GatewayClient {
+  return {
+    connect: {
+      client: { id: "webchat-ui", mode: "webchat" },
+      role: "operator",
+      device: { id: deviceId },
+      scopes: [READ_SCOPE, WRITE_SCOPE],
+    },
+  } as unknown as GatewayClient;
+}
+
+function writeApiKeyClient(): GatewayClient {
+  return {
+    connect: {
+      client: { id: "gateway-client", mode: "backend" },
+      role: "operator",
+      scopes: [READ_SCOPE, WRITE_SCOPE],
+    },
+    internal: {
+      apiKeyCaller: {
+        keyId: "ak_test123",
+        scopes: [WRITE_SCOPE],
+      },
+    },
+  } as unknown as GatewayClient;
+}
+
+async function call(
+  service: AppsService,
+  method: string,
+  params: Record<string, unknown>,
+  client?: GatewayClient | null,
+) {
   let result: { ok: boolean; payload?: unknown; error?: { code?: string; message?: string } } | undefined;
   await createAppsHandlers({ service: () => service })[method]?.({
     params,
+    client: client ?? undefined,
     respond: (ok: boolean, payload?: unknown, error?: { code?: string; message?: string }) => {
       result = { ok, payload, error };
     },
@@ -151,13 +206,21 @@ describe("the apps.* gateway methods", () => {
     expect(await call(service, "apps.pages.list", {})).toEqual({ ok: true, payload: { pages: [] } });
     expect(service.listPages).toHaveBeenCalledTimes(1);
 
-    await call(service, "apps.pages.create", {
-      id: "ops",
-      title: "Ops",
-      icon: "activity",
-      onMenu: false,
-      items: [{ id: "p", title: "Pulse", scope: "site", what: { kind: "app", ref: { source: "arc", name: "pulse" } } }],
-    });
+    const operator = ownerOperatorClient();
+    await call(
+      service,
+      "apps.pages.create",
+      {
+        id: "ops",
+        title: "Ops",
+        icon: "activity",
+        onMenu: false,
+        items: [
+          { id: "p", title: "Pulse", scope: "site", what: { kind: "app", ref: { source: "arc", name: "pulse" } } },
+        ],
+      },
+      operator,
+    );
     expect(service.createPage).toHaveBeenCalledWith({
       id: "ops",
       title: "Ops",
@@ -166,7 +229,12 @@ describe("the apps.* gateway methods", () => {
       items: [{ id: "p", title: "Pulse", scope: "site", what: { kind: "app", ref: { source: "arc", name: "pulse" } } }],
     });
 
-    await call(service, "apps.pages.update", { id: "ops", title: "Ops 2", icon: null, onMenu: true, items: [] });
+    await call(
+      service,
+      "apps.pages.update",
+      { id: "ops", title: "Ops 2", icon: null, onMenu: true, items: [] },
+      operator,
+    );
     expect(service.updatePage).toHaveBeenCalledWith({
       id: "ops",
       title: "Ops 2",
@@ -175,14 +243,126 @@ describe("the apps.* gateway methods", () => {
       items: [],
     });
 
-    expect(await call(service, "apps.pages.delete", { id: "dashboard" })).toMatchObject({
+    expect(await call(service, "apps.pages.delete", { id: "dashboard" }, operator)).toMatchObject({
       ok: true,
       payload: { ok: false, code: "built_in_page" },
     });
 
-    await call(service, "apps.pages.reset", {});
+    await call(service, "apps.pages.reset", {}, operator);
     expect(service.resetPage).toHaveBeenCalledWith({});
-    await call(service, "apps.pages.reset", { id: "dashboard" });
+    await call(service, "apps.pages.reset", { id: "dashboard" }, operator);
     expect(service.resetPage).toHaveBeenCalledWith({ id: "dashboard" });
+  });
+
+  it("refuses a write-scoped API key from setting or keeping scope: site on create or update", async () => {
+    const service = fakeService();
+    const apiKey = writeApiKeyClient();
+    const siteItem = {
+      id: "p",
+      title: "Pulse",
+      scope: "site" as const,
+      what: { kind: "app" as const, ref: { source: "arc" as const, name: "pulse" } },
+    };
+
+    expect(
+      await call(service, "apps.pages.create", { id: "ops", title: "Ops", items: [siteItem] }, apiKey),
+    ).toMatchObject({
+      ok: true,
+      payload: { ok: false, code: SITE_SCOPE_NEEDS_OPERATOR_CODE },
+    });
+    expect(await call(service, "apps.pages.update", { id: "ops", items: [siteItem] }, apiKey)).toMatchObject({
+      ok: true,
+      payload: { ok: false, code: SITE_SCOPE_NEEDS_OPERATOR_CODE },
+    });
+
+    // Metadata-only update omitting items while the existing page keeps a site-scoped item is also refused.
+    vi.mocked(service.listPages).mockResolvedValueOnce([{ id: "ops", title: "Ops", onMenu: false, items: [siteItem] }]);
+    expect(await call(service, "apps.pages.update", { id: "ops", onMenu: true }, apiKey)).toMatchObject({
+      ok: true,
+      payload: { ok: false, code: SITE_SCOPE_NEEDS_OPERATOR_CODE },
+    });
+
+    expect(service.createPage).not.toHaveBeenCalled();
+    expect(service.updatePage).not.toHaveBeenCalled();
+  });
+
+  it("refuses a write-only paired device from setting or keeping scope: site on create or update", async () => {
+    const service = fakeService();
+    const writeOnlyDevice = writeOnlyDeviceClient();
+    const siteItem = {
+      id: "p",
+      title: "Pulse",
+      scope: "site" as const,
+      what: { kind: "app" as const, ref: { source: "arc" as const, name: "pulse" } },
+    };
+
+    expect(
+      await call(service, "apps.pages.create", { id: "ops", title: "Ops", items: [siteItem] }, writeOnlyDevice),
+    ).toMatchObject({
+      ok: true,
+      payload: { ok: false, code: SITE_SCOPE_NEEDS_OPERATOR_CODE },
+    });
+    expect(await call(service, "apps.pages.update", { id: "ops", items: [siteItem] }, writeOnlyDevice)).toMatchObject({
+      ok: true,
+      payload: { ok: false, code: SITE_SCOPE_NEEDS_OPERATOR_CODE },
+    });
+
+    expect(service.createPage).not.toHaveBeenCalled();
+    expect(service.updatePage).not.toHaveBeenCalled();
+  });
+
+  it("allows the owner operator to create and update pages with scope: site directly", async () => {
+    const service = fakeService();
+    const operator = ownerOperatorClient();
+    const siteItem = {
+      id: "p",
+      title: "Pulse",
+      scope: "site" as const,
+      what: { kind: "app" as const, ref: { source: "arc" as const, name: "pulse" } },
+    };
+
+    expect(await call(service, "apps.pages.create", { id: "ops", title: "Ops", items: [siteItem] }, operator)).toEqual({
+      ok: true,
+      payload: { ok: true, pages: [] },
+    });
+    expect(
+      await call(service, "apps.pages.update", { id: "ops", title: "Ops 2", items: [siteItem] }, operator),
+    ).toEqual({ ok: true, payload: { ok: true, pages: [] } });
+
+    expect(service.createPage).toHaveBeenCalledTimes(1);
+    expect(service.updatePage).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps project-scope page writes unchanged for a write-scoped API key", async () => {
+    const service = fakeService();
+    const apiKey = writeApiKeyClient();
+    const projectItem = {
+      id: "p",
+      title: "Pulse",
+      scope: "project" as const,
+      what: { kind: "app" as const, ref: { source: "arc" as const, name: "pulse" } },
+    };
+
+    expect(
+      await call(service, "apps.pages.create", { id: "team", title: "Team", items: [projectItem] }, apiKey),
+    ).toEqual({ ok: true, payload: { ok: true, pages: [] } });
+    expect(
+      await call(service, "apps.pages.update", { id: "team", title: "Team 2", items: [projectItem] }, apiKey),
+    ).toEqual({ ok: true, payload: { ok: true, pages: [] } });
+    vi.mocked(service.listPages).mockResolvedValueOnce([
+      { id: "team", title: "Team 2", onMenu: true, items: [projectItem] },
+    ]);
+    expect(await call(service, "apps.pages.update", { id: "team", onMenu: false }, apiKey)).toEqual({
+      ok: true,
+      payload: { ok: true, pages: [] },
+    });
+    expect(await call(service, "apps.pages.reset", {}, apiKey)).toEqual({
+      ok: true,
+      payload: { ok: true, pages: [] },
+    });
+
+    expect(service.createPage).toHaveBeenCalledTimes(1);
+    expect(service.updatePage).toHaveBeenCalledTimes(2);
+    expect(service.resetPage).toHaveBeenCalledTimes(1);
   });
 });

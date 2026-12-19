@@ -51,13 +51,30 @@ function FrameBar({ role, message, onReopen }: { role: "status" | "alert"; messa
   );
 }
 
-export function Notice({ role, message, onReopen }: { role: "status" | "alert"; message: string; onReopen?: () => void }) {
+export function Notice({
+  role,
+  message,
+  onReopen,
+  actionLabel,
+  onAction,
+}: {
+  role: "status" | "alert";
+  message: string;
+  onReopen?: () => void;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
   return (
     <div role={role} className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
       <p className="max-w-sm text-muted-foreground">{message}</p>
       {onReopen ? (
         <Button variant="outline" size="sm" onClick={onReopen}>
           Open the app again
+        </Button>
+      ) : null}
+      {onAction && actionLabel ? (
+        <Button variant="outline" size="sm" onClick={onAction}>
+          {actionLabel}
         </Button>
       ) : null}
     </div>
@@ -71,6 +88,13 @@ export type AppViewProps = AppSessionOptions & {
   activeView?: string | null;
   /** Omit the app's own bar and corner menu when a host page (`PageView`) provides the page's controls. */
   hideChrome?: boolean;
+  /** Optional Remove callback for a missing app inside a configurable page tab. */
+  onRemoveMissing?: () => void;
+  /**
+   * Called when `apps.session.mint` refuses with `site_wide_not_confirmed` so the host page can show the matching
+   * one-time confirmation dialog for `reason`, record `apps.siteWide.confirm`, and call `reopen()`.
+   */
+  onSiteWideNotConfirmed?: (ask: { reason?: string; message: string; reopen: () => void }) => void;
   className?: string;
   /** Hears the app's state, for a place that shows the app's title around it. */
   onState?: (state: AppSessionState) => void;
@@ -113,6 +137,8 @@ export function AppView({
   initialQuery,
   activeView = null,
   hideChrome = false,
+  onRemoveMissing,
+  onSiteWideNotConfirmed,
   className,
   onState,
   onLeave,
@@ -180,10 +206,26 @@ export function AppView({
   }, [onState, state]);
   const [query, setQuery] = useState(initialQuery);
   // Only a place with no frame showing (a notice) opens it again, so this never moves a frame that is on screen.
-  const reopen = () => {
+  const reopen = useCallback(() => {
     if (lastView.current !== null) setQuery(lastView.current);
     reopenSession();
-  };
+  }, [reopenSession]);
+  const onSiteWideNotConfirmedRef = useRef(onSiteWideNotConfirmed);
+  onSiteWideNotConfirmedRef.current = onSiteWideNotConfirmed;
+  const notifiedNotConfirmedRef = useRef<AppSessionState | null>(null);
+  useEffect(() => {
+    if (state.status !== "error" || state.code !== "site_wide_not_confirmed") {
+      notifiedNotConfirmedRef.current = null;
+      return;
+    }
+    if (notifiedNotConfirmedRef.current === state) return;
+    notifiedNotConfirmedRef.current = state;
+    onSiteWideNotConfirmedRef.current?.({
+      reason: state.reason,
+      message: state.message,
+      reopen,
+    });
+  }, [reopen, state]);
   const [fault, setFault] = useState<{ instanceId: string; message: string } | null>(null);
   const faultSession = state.status === "ready" ? state.session : state.status === "ended" ? state.session : undefined;
   const faultMessage = faultSession && fault?.instanceId === faultSession.instanceId ? fault.message : null;
@@ -194,7 +236,27 @@ export function AppView({
   const frameSession = state.status === "ready" ? state.session : state.status === "ended" ? (state.session ?? null) : null;
   let body: ReactNode;
   if (state.status === "loading") body = <Notice role="status" message="Opening the app…" />;
-  else if (state.status === "error") body = <Notice role="alert" message={state.message} />;
+  else if (state.status === "error") {
+    body =
+      state.code === "not_found" && onRemoveMissing ? (
+        <Notice role="alert" message="This app is no longer here" actionLabel="Remove" onAction={onRemoveMissing} />
+      ) : state.code === "site_wide_not_confirmed" && onSiteWideNotConfirmed ? (
+        <Notice
+          role="alert"
+          message={state.message}
+          actionLabel={state.reason === "pretend_project" ? "Continue" : "Allow"}
+          onAction={() =>
+            onSiteWideNotConfirmed({
+              reason: state.reason,
+              message: state.message,
+              reopen,
+            })
+          }
+        />
+      ) : (
+        <Notice role="alert" message={state.message} />
+      );
+  }
   else if (faultMessage) body = <Notice role="alert" message={faultMessage} onReopen={reopen} />;
   else if (!frameSession) body = <Notice role="alert" message={state.status === "ended" ? state.message : "The app could not be opened."} onReopen={reopen} />;
   else {

@@ -562,3 +562,28 @@ function appPageEqual(a: AppPage, b: AppPage): boolean {
 export function pagesEqual(a: readonly AppPage[], b: readonly AppPage[]): boolean {
   return a.length === b.length && a.every((page, i) => appPageEqual(page, b[i]));
 }
+
+/**
+ * Looks up a stored page item by `(pageId, itemId)` and returns `{ pageId, itemId }` ONLY when the item exists,
+ * targets `ref` (`what.kind === "app"` with matching app ref), and has `scope === "site"`. Pure: reads stored
+ * pages only, never trusting any scope claim from a frame or request.
+ */
+export function findSiteWideAppItem(
+  pages: readonly AppPage[],
+  ref: AppRef,
+  pageId: unknown,
+  itemId: unknown,
+): { pageId: string; itemId: string } | null {
+  if (!isPageId(pageId) || !isPageId(itemId)) {
+    return null;
+  }
+  const page = pages.find((entry) => entry.id === pageId);
+  if (!page) {
+    return null;
+  }
+  const item = page.items.find((entry) => entry.id === itemId);
+  if (!item || item.scope !== "site" || item.what.kind !== "app" || !sameAppRef(item.what.ref, ref)) {
+    return null;
+  }
+  return { pageId, itemId };
+}

@@ -51,6 +51,7 @@ import {
   type PlaceResult,
 } from "./placements.js";
 import { getApp, listApps } from "./registry.js";
+import { clearAppSiteWideConfirm } from "./site-wide-confirm.js";
 import {
   APP_PAGE_ITEMS_MAX,
   APP_PAGE_TITLE_MAX_CHARS,
@@ -392,6 +393,7 @@ export function createAppsService(
         invalidateAppCache(params.ref);
         // An open copy of the app ends with its folder: its credential goes, and that closes its sockets.
         sessions().revokeForApp(params.ref);
+        clearAppSiteWideConfirm(params.ref, { db: db() });
         const titles = await resolvePageTitles();
         updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db(), {
           resolveTitle: (ref) => titles.get(appRefKey(ref)),
@@ -759,9 +761,10 @@ export function createAppsService(
         };
       }
       knownTitles.set(key, entry.manifest.title);
-      if (item.what.view !== undefined) {
+      const requestedView = item.what.view;
+      if (requestedView !== undefined) {
         const declared = entry.manifest.views ?? [];
-        if (!declared.some((v) => v.id === item.what.view)) {
+        if (!declared.some((v) => v.id === requestedView)) {
           return {
             ok: false,
             code: "view_not_declared",

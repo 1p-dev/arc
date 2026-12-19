@@ -77,6 +77,7 @@ const AppPage = lazyWithRetry(() => import("./pages/AppPage"));
 const AppWindowPage = lazyWithRetry(() => import("./pages/AppWindowPage"));
 const PageWindowPage = lazyWithRetry(() => import("./pages/PageWindowPage"));
 const Apps = lazyWithRetry(() => import("./pages/Apps"));
+const CustomPage = lazyWithRetry(() => import("./pages/CustomPage"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
 const AdminSectionHub = lazyWithRetry(() => import("./pages/admin/AdminSectionHub"));
 const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
@@ -221,10 +222,13 @@ export const appRoutes = (
       <Route path="/test-voice" element={<TestVoice />} />
       <Route path="/search" element={<SearchPage />} />
       <Route path="/trash" element={<Trash />} />
-      {/* The list of apps (Manage > Apps), and one of Arc's own apps placed as a page (components/apps/). */}
+      {/* The list of apps (Manage > Apps), configurable Pages tab, and app/custom page routes. */}
       <Route path="/apps" element={<Apps />} />
+      <Route path="/apps/pages" element={<Apps />} />
       <Route path="/apps/arc/:name" element={<AppPage />} />
       <Route path="/apps/project/:projectId/:name" element={<AppPage />} />
+      <Route path="/pages/:pageId" element={<CustomPage />} />
+      <Route path="/pages/:pageId/:itemId" element={<CustomPage />} />
       <Route path="/workspaces" element={<WorkspaceSelector />} />
       {/* Type filters are routes. Listed explicitly, not as a
           pattern: react-router v6 has no regex params, and these
