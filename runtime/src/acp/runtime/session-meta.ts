@@ -13,9 +13,11 @@ import {
   type ModelInitiatedBy,
   type SessionAcpMeta,
   type SessionEntry,
+  type SessionTarget,
 } from "../../config/sessions/types.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
 import { applyModelOverrideToSessionEntry, splitExplicitModelRef } from "../../sessions/model-overrides.js";
+import { writeSessionTarget } from "../../sessions/session-target-store.js";
 
 export type AcpSessionStoreEntry = {
   cfg: PlayerOneConfig;
@@ -126,6 +128,8 @@ export async function upsertAcpSessionMeta(params: {
   mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
   /** Explicit model pin (`provider/model` or clear) to apply beside `acp` in the same atomic row update. */
   modelPin?: AcpSessionModelPin;
+  /** Runtime-authored target recorded once via `writeSessionTarget` on a fresh harness start. */
+  sessionTarget?: SessionTarget;
 }): Promise<SessionEntry | null> {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {
@@ -135,7 +139,10 @@ export async function upsertAcpSessionMeta(params: {
     sessionKey,
     cfg: params.cfg,
   });
-  return await SessionStore.mutate(storePath, sessionKey, (currentEntry) => {
+  let hadEntryBefore = false;
+  let previousEntry: SessionEntry | undefined;
+  let wroteNonNullMeta = false;
+  const entry = await SessionStore.mutate(storePath, sessionKey, (currentEntry) => {
     const nextMeta = params.mutate(currentEntry?.acp, currentEntry);
     if (nextMeta === undefined) {
       return undefined; // no change
@@ -143,6 +150,9 @@ export async function upsertAcpSessionMeta(params: {
     if (nextMeta === null && !currentEntry) {
       return undefined; // nothing to drop
     }
+    hadEntryBefore = currentEntry !== undefined;
+    previousEntry = currentEntry ? { ...currentEntry } : undefined;
+    wroteNonNullMeta = nextMeta !== null;
     const nextEntry = mergeSessionEntry(currentEntry, {
       acp: nextMeta ?? undefined,
     });
@@ -174,4 +184,30 @@ export async function upsertAcpSessionMeta(params: {
     }
     return nextEntry;
   });
+  if (!entry || !wroteNonNullMeta || !params.sessionTarget) {
+    return entry;
+  }
+  const writeResult = await writeSessionTarget({
+    sessionKey,
+    expectedSessionId: entry.sessionId,
+    target: params.sessionTarget,
+    cfg: params.cfg,
+    storePath,
+  });
+  if (!writeResult.ok) {
+    // Roll back the row change so a failed target commit never leaves an unbound ACP row behind.
+    if (!hadEntryBefore) {
+      await SessionStore.deleteIfSessionId(storePath, sessionKey, entry.sessionId).catch(() => undefined);
+    } else if (previousEntry) {
+      const restore = previousEntry;
+      await SessionStore.mutate(
+        storePath,
+        sessionKey,
+        (current) => (current && current.sessionId === entry.sessionId ? restore : undefined),
+        { preserveLoadState: false },
+      ).catch(() => undefined);
+    }
+    throw new Error(`Could not record session target for ${sessionKey} (${writeResult.code}): ${writeResult.error}`);
+  }
+  return { ...entry, sessionTarget: writeResult.target };
 }
