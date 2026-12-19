@@ -1,0 +1,567 @@
+/** @vitest-environment jsdom */
+
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SimulateBox } from "@/components/settings/RoutingSection";
+import { WhatDecidesTrace } from "@/components/settings/WhatDecidesTrace";
+import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
+import type { AccountPool } from "@/gateway/accountPools";
+import { useRoutingApi, type ResolvedRoute } from "@/gateway/routing";
+import { GatewayContext } from "@/gateway/store";
+import { LOADER_DELAY_MS } from "@/hooks/useDelayedTrue";
+import type { ModelChoice } from "@/monitors/hooks";
+
+const POOLS: AccountPool[] = [
+  {
+    id: "default",
+    name: "Default Pool",
+    isDefault: true,
+    accountOrder: ["anthropic:work"],
+    strategy: { kind: "inherit" },
+    accountCount: 1,
+  },
+  {
+    id: "550e8400-e29b-41d4-a716-446655440000",
+    name: "Studio Pool",
+    isDefault: false,
+    accountOrder: ["openai:studio"],
+    strategy: { kind: "inherit" },
+    accountCount: 1,
+  },
+  {
+    id: "pool-disabled-chat",
+    name: "Images Only",
+    isDefault: false,
+    accountOrder: ["openai:img"],
+    strategy: { kind: "inherit" },
+    disabledKinds: { chat: true },
+    accountCount: 1,
+  },
+];
+
+const MODELS: ModelChoice[] = [
+  { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+  { provider: "openai", id: "gpt-5.3", name: "GPT 5.3" },
+];
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("useRoutingApi().test pool context parsing", () => {
+  const apiWith = (request: ReturnType<typeof vi.fn>) =>
+    renderHook(() => useRoutingApi(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <GatewayContext.Provider value={{ request } as never}>{children}</GatewayContext.Provider>
+      ),
+    }).result.current;
+
+  it("reads activePool, projectPoolPolicy, poolSource, poolExists, and fenced state from routing.test", async () => {
+    const request = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      payload: {
+        route: {
+          primary: { provider: "openai", model: "gpt-5.3" },
+          fallbacks: [],
+          source: "rule",
+          matchedRuleId: "rule-studio",
+          poolId: "550e8400-e29b-41d4-a716-446655440000",
+          poolName: "Studio Pool",
+        },
+        activePool: {
+          id: "550e8400-e29b-41d4-a716-446655440000",
+          name: "Studio Pool",
+          source: "project",
+          exists: true,
+          payerSummary: "Studio Pool pays",
+        },
+        projectPoolPolicy: {
+          projectId: "north-project",
+          projectName: "North Project",
+          defaultPoolId: "550e8400-e29b-41d4-a716-446655440000",
+          allowedPools: ["550e8400-e29b-41d4-a716-446655440000"],
+          effectiveAllowedPools: ["550e8400-e29b-41d4-a716-446655440000"],
+        },
+      },
+    });
+    const api = apiWith(request);
+    const route = await api.test({ projectId: "north-project" });
+
+    expect(route.poolSource).toBe("project");
+    expect(route.poolExists).toBe(true);
+    expect(route.activePool?.name).toBe("Studio Pool");
+    expect(route.projectPoolPolicy?.projectName).toBe("North Project");
+  });
+
+  it("propagates deleted pool and fenced store flags from routing.test", async () => {
+    const request = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      payload: {
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "99999999-1111-2222-3333-444444444444",
+          poolSource: "agent",
+          poolExists: false,
+        },
+        activePool: {
+          id: "99999999-1111-2222-3333-444444444444",
+          name: "99999999-1111-2222-3333-444444444444",
+          source: "agent",
+          exists: false,
+          storeUnavailableFenced: true,
+        },
+      },
+    });
+    const api = apiWith(request);
+    const route = await api.test({ agentId: "project-lead" });
+
+    expect(route.poolExists).toBe(false);
+    expect(route.poolStoreUnavailableFenced).toBe(true);
+    expect(route.activePool?.exists).toBe(false);
+  });
+});
+
+describe("buildWhatDecidesTrace pool facts and safety", () => {
+  it("reports resolved project pool and why even when no explicit pool filter was selected", () => {
+    const route: ResolvedRoute = {
+      primary: { provider: "openai", model: "gpt-5.3" },
+      fallbacks: [],
+      source: "default",
+      poolId: "550e8400-e29b-41d4-a716-446655440000",
+      poolName: "Studio Pool",
+      poolSource: "project",
+      poolExists: true,
+      activePool: {
+        id: "550e8400-e29b-41d4-a716-446655440000",
+        name: "Studio Pool",
+        source: "project",
+        exists: true,
+        payerSummary: "Studio Pool pays",
+        inheritedFallback: null,
+      },
+      projectPoolPolicy: {
+        projectId: "north-project",
+        projectName: "North Project",
+        defaultPoolId: "550e8400-e29b-41d4-a716-446655440000",
+        allowedPools: ["550e8400-e29b-41d4-a716-446655440000"],
+        effectiveAllowedPools: ["550e8400-e29b-41d4-a716-446655440000"],
+      },
+    };
+    const trace = buildWhatDecidesTrace({
+      route,
+      table: { default: { models: ["openai/gpt-5.3"] } },
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    expect(trace.activePoolName).toBe("Studio Pool");
+    expect(trace.activePoolSource).toBe("project");
+    expect(trace.activePoolSourceLabel).toBe("Project");
+    expect(trace.activePoolReason).toBe("Studio Pool is in force: North Project's pool.");
+    expect(trace.activePoolExists).toBe(true);
+    expect(JSON.stringify(trace)).not.toContain("550e8400-e29b-41d4-a716-446655440000");
+  });
+
+  it("explains every ActivePoolSource tier cleanly", () => {
+    const cases: Array<[NonNullable<ResolvedRoute["poolSource"]>, string, RegExp]> = [
+      ["agent", "Agent", /this agent's own pool/i],
+      ["session_explicit", "This chat", /set on this chat/i],
+      ["session_inherited", "Inherited", /inherited from the chat/i],
+      ["default", "Default", /no chat, agent or project pool is set/i],
+    ];
+    for (const [source, expectedLabel, expectedReason] of cases) {
+      const trace = buildWhatDecidesTrace({
+        route: {
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          fallbacks: [],
+          source: "default",
+          poolId: "default",
+          poolName: "Default Pool",
+          poolSource: source,
+          poolExists: true,
+        },
+        table: {},
+        pools: POOLS,
+        connectedModels: MODELS,
+        unavailable: [],
+      });
+      expect(trace.activePoolSourceLabel).toBe(expectedLabel);
+      expect(trace.activePoolReason).toMatch(expectedReason);
+    }
+  });
+
+  it("fails closed on a deleted pool without leaking its UUID or pretending it is Default Pool", () => {
+    const missingUuid = "99999999-1111-2222-3333-444444444444";
+    const trace = buildWhatDecidesTrace({
+      route: {
+        fallbacks: [],
+        source: "none",
+        poolId: missingUuid,
+        poolName: missingUuid,
+        poolSource: "agent",
+        poolExists: false,
+      },
+      table: {},
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    expect(trace.activePoolExists).toBe(false);
+    expect(trace.activePoolName).toBe("Deleted pool");
+    expect(trace.activePoolReason).toContain("deleted");
+    expect(trace.decidingSummary).toContain("deleted");
+    expect(JSON.stringify(trace)).not.toContain(missingUuid);
+  });
+
+  it("flags an unreadable fenced pool store explicitly", () => {
+    const trace = buildWhatDecidesTrace({
+      route: {
+        fallbacks: [],
+        source: "none",
+        poolId: "default",
+        poolName: "Default Pool",
+        poolSource: "default",
+        poolExists: true,
+        poolStoreUnavailableFenced: true,
+      },
+      table: {},
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    expect(trace.poolStoreUnavailableFenced).toBe(true);
+    expect(trace.decidingSummary).toMatch(/fenced to an empty Default Pool/i);
+  });
+});
+
+describe("WhatDecidesTrace UI dev-skills & states", () => {
+  it("renders flat without nested bordered cards, uses round corner-shape on circles, and omits any harness line", () => {
+    const trace = buildWhatDecidesTrace({
+      route: {
+        primary: { provider: "anthropic", model: "claude-opus-5-5" },
+        fallbacks: [],
+        source: "rule",
+        matchedRuleId: "rule-coding",
+        poolId: "550e8400-e29b-41d4-a716-446655440000",
+        poolName: "Studio Pool",
+        poolSource: "project",
+        poolExists: true,
+        routeDecision: {
+          source: "rule",
+          label: "Rule: Pool 550e8400-e29b-41d4-a716-446655440000 coding",
+          effectiveModel: {
+            provider: "anthropic",
+            model: "claude-opus-5-5",
+            label: "Claude Opus 5.5",
+            effort: "high",
+          },
+        },
+        passedOver: [{ ref: "openai/gpt-5.3", reason: "flagged_unavailable", why: "Temporarily unavailable" }],
+      },
+      table: { rules: [{ id: "rule-coding", when: [], use: { models: ["anthropic/claude-opus-5-5"] } }] },
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <WhatDecidesTrace trace={trace} />
+      </MemoryRouter>,
+    );
+
+    const outer = container.querySelector("[data-what-decides-trace]") as HTMLElement;
+    expect(outer.className).not.toContain("border-border");
+    expect(outer.className).not.toContain("shadow-surface");
+
+    const stepsList = container.querySelector("[data-what-decides-steps]") as HTMLElement;
+    expect(stepsList.className).toContain("shadow-surface");
+    expect(stepsList.className).toContain("rounded-2xl");
+
+    // Not-reached steps use muted surface, never opacity
+    const notReached = container.querySelector('[data-trace-state="not_reached"]') as HTMLElement;
+    expect(notReached.className).not.toMatch(/\bopacity-\d+/);
+
+    // Every rounded-full circle/pill opts out of squircle with [corner-shape:round]
+    const roundEls = [...container.querySelectorAll(".rounded-full")];
+    expect(roundEls.length).toBeGreaterThan(0);
+    for (const el of roundEls) {
+      expect(el.className).toContain("[corner-shape:round]");
+    }
+
+    // Fixed type scale: no text-[11px]
+    expect(container.innerHTML).not.toContain("text-[11px]");
+
+    // Pool UUID sanitized in rule detail; pool links to /admin/accounts; strictly no harness line
+    expect(container.textContent).toContain("Rule: Pool Studio Pool coding");
+    expect(container.textContent).not.toContain("550e8400-e29b-41d4-a716-446655440000");
+    expect(screen.getByRole("link", { name: "Studio Pool" })).toHaveAttribute("href", "/admin/accounts");
+    expect(container.textContent).not.toMatch(/run on|harness/i);
+  });
+
+  it("waits 300ms before showing the loading message so fast responses do not flash", () => {
+    vi.useFakeTimers();
+    const trace = buildWhatDecidesTrace({
+      route: {
+        primary: { provider: "anthropic", model: "claude-opus-5-5" },
+        fallbacks: [],
+        source: "default",
+        poolId: "default",
+        poolSource: "default",
+      },
+      table: { default: { models: ["anthropic/claude-opus-5-5"] } },
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    const { container } = render(<WhatDecidesTrace trace={trace} loading />);
+    const summary = () => container.querySelector("[data-what-decides-summary]")?.textContent ?? "";
+
+    expect(summary()).not.toContain("Checking resolution chain");
+    expect(summary()).toContain("Claude Opus 5.5");
+
+    act(() => {
+      vi.advanceTimersByTime(LOADER_DELAY_MS - 1);
+    });
+    expect(summary()).not.toContain("Checking resolution chain");
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(summary()).toContain("Checking resolution chain");
+  });
+
+  it("renders danger Notice for deleted pool and hides Runs chip", () => {
+    const trace = buildWhatDecidesTrace({
+      route: {
+        primary: { provider: "anthropic", model: "claude-opus-5-5" },
+        fallbacks: [],
+        source: "default",
+        poolId: "99999999-1111-2222-3333-444444444444",
+        poolSource: "agent",
+        poolExists: false,
+      },
+      table: {},
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <WhatDecidesTrace trace={trace} />
+      </MemoryRouter>,
+    );
+
+    expect(container.querySelector("[data-what-decides-missing-pool]")).not.toBeNull();
+    expect(container.querySelector('[data-what-decides-pool-source="deleted"]')).not.toBeNull();
+    expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
+  });
+
+  it("renders warning Notice for a fenced pool store and hides Runs chip", () => {
+    const trace = buildWhatDecidesTrace({
+      route: {
+        fallbacks: [],
+        source: "none",
+        poolId: "default",
+        poolSource: "default",
+        poolStoreUnavailableFenced: true,
+      },
+      table: {},
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    const { container } = render(<WhatDecidesTrace trace={trace} />);
+    expect(container.querySelector("[data-what-decides-fenced]")).not.toBeNull();
+    expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
+  });
+});
+
+describe("SimulateBox live pool resolution, agent names, stale cue, and error retry", () => {
+  it("shows real agent names (disambiguating duplicates) and displays routing.test's resolved project pool", async () => {
+    const request = vi.fn().mockResolvedValue({
+      ok: true,
+      payload: {
+        route: {
+          primary: { provider: "openai", model: "gpt-5.3" },
+          fallbacks: [],
+          source: "default",
+          poolId: "550e8400-e29b-41d4-a716-446655440000",
+          poolName: "Studio Pool",
+          poolSource: "project",
+          poolExists: true,
+        },
+        activePool: {
+          id: "550e8400-e29b-41d4-a716-446655440000",
+          name: "Studio Pool",
+          source: "project",
+          exists: true,
+          payerSummary: "Studio Pool pays",
+        },
+        projectPoolPolicy: {
+          projectId: "north-project",
+          projectName: "North Project",
+          defaultPoolId: "550e8400-e29b-41d4-a716-446655440000",
+          allowedPools: ["550e8400-e29b-41d4-a716-446655440000"],
+          effectiveAllowedPools: ["550e8400-e29b-41d4-a716-446655440000"],
+        },
+      },
+    });
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox
+            agents={[
+              { id: "main", name: "Main Agent" },
+              { id: "helper-1", name: "Helper" },
+              { id: "helper-2", name: "Helper" },
+            ]}
+            pools={POOLS}
+            projects={[{ id: "north-project", name: "North Project" }]}
+            connectedModels={MODELS}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    const agentSelect = container.querySelector("[data-simulate-agent-select]") as HTMLSelectElement;
+    const optionTexts = [...agentSelect.options].map((o) => o.textContent);
+    expect(optionTexts).toEqual(["Any agent", "Main Agent", "Helper (helper-1)", "Helper (helper-2)"]);
+
+    // Pick a project without manually overriding the pool dropdown
+    const projectSelect = container.querySelector("[data-simulate-project-select]") as HTMLSelectElement;
+    fireEvent.change(projectSelect, { target: { value: "north-project" } });
+    expect(container.querySelector("[data-what-decides-stale]")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+
+    await waitFor(() => {
+      expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Studio Pool");
+    });
+    expect(container.querySelector("[data-what-decides-pool-why]")?.textContent).toContain("North Project's pool");
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Studio Pool");
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Project");
+    expect(container.querySelector("[data-what-decides-stale]")).toBeNull();
+  });
+
+  it("shows a Notice with Retry when routing.test fails and recovers on retry", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: { message: "gateway temporarily busy" } })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            primary: { provider: "anthropic", model: "claude-opus-5-5" },
+            fallbacks: [],
+            source: "default",
+            poolId: "default",
+            poolSource: "default",
+            poolExists: true,
+          },
+        },
+      });
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <SimulateBox agents={[]} pools={POOLS} connectedModels={MODELS} accountKindOf={() => undefined} />
+      </GatewayContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+
+    await waitFor(() => expect(container.querySelector("[data-simulate-error]")).not.toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent("gateway temporarily busy");
+
+    fireEvent.click(screen.getByRole("button", { name: /^retry$/i }));
+
+    await waitFor(() => expect(container.querySelector("[data-simulate-error]")).toBeNull());
+    expect(container.querySelector("[data-what-decides-winner]")?.textContent).toContain("Claude Opus 5.5");
+  });
+
+  it("keeps the trace faithful to the completed simulation when inputs change mid-flight", async () => {
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    const request = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <SimulateBox
+          agents={[{ id: "main", name: "Main Agent" }]}
+          pools={POOLS}
+          connectedModels={MODELS}
+          accountKindOf={() => undefined}
+        />
+      </GatewayContext.Provider>,
+    );
+
+    const poolSelect = container.querySelector("[data-simulate-pool-select]") as HTMLSelectElement;
+    fireEvent.change(poolSelect, { target: { value: "550e8400-e29b-41d4-a716-446655440000" } });
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+
+    fireEvent.change(poolSelect, { target: { value: "default" } });
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+
+    // Wait: button is disabled while running; verify Quick preview / second run stays guarded
+    // Instead test sequential: first call resolves second request, then stale first resolves
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveFirst({
+        ok: true,
+        payload: {
+          route: {
+            primary: { provider: "openai", model: "gpt-5.3" },
+            fallbacks: [],
+            source: "default",
+            poolId: "550e8400-e29b-41d4-a716-446655440000",
+            poolName: "Studio Pool",
+            poolSource: "session_explicit",
+            poolExists: true,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Studio Pool"));
+    // Because the dropdown was changed to "default" while Studio Pool was running, stale cue alerts the user
+    expect(container.querySelector("[data-what-decides-stale]")).not.toBeNull();
+
+    // Now run the second simulation for Default Pool
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolveSecond({
+        ok: true,
+        payload: {
+          route: {
+            primary: { provider: "anthropic", model: "claude-opus-5-5" },
+            fallbacks: [],
+            source: "default",
+            poolId: "default",
+            poolName: "Default Pool",
+            poolSource: "default",
+            poolExists: true,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Default Pool"));
+    expect(container.querySelector("[data-what-decides-stale]")).toBeNull();
+  });
+});
