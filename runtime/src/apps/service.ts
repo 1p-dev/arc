@@ -24,20 +24,18 @@ import {
 } from "./folders.js";
 import { APP_ENTRY_FILE, APP_MANIFEST_FILE } from "./manifest.js";
 import {
-  fillMissingPageTitles,
   placeApp,
   placementsEqual,
   placesOf,
+  readAppPages,
   readAppPlacements,
-  REF_APP_PLACES,
-  singleAppPageRef,
   unplaceApp,
   updateAppPlacements,
   type AppPlacements,
   type PlaceResult,
 } from "./placements.js";
 import { getApp, listApps } from "./registry.js";
-import { appRefKey, emptyPlaceLists, type AppEntry, type AppPlace, type AppRef } from "./types.js";
+import { APP_PLACES, appRefKey, emptyPlaceLists, type AppEntry, type AppPlace, type AppRef } from "./types.js";
 import { addApp, copyApp, removeAppFolder, type RemovePlan } from "./write.js";
 
 export type PlacedApp = { ref: AppRef; key: string; title: string; missing: boolean; problems?: string[] };
@@ -81,15 +79,14 @@ export function createAppsService(
   const db = deps.db ?? (() => getPlayerOneDb());
   const log = deps.log ?? appsLog();
 
-  /** Resolves manifest titles for any app refs that may need title filling when writing v2 placements. */
+  /** Resolves manifest titles for any app refs whose page title is still empty before writing `apps.pages`. */
   async function resolvePageTitles(
-    stored: AppPlacements,
     extraRefs: readonly AppRef[] = [],
     knownTitles?: ReadonlyMap<string, string>,
   ): Promise<Map<string, string>> {
     const titles = new Map<string, string>(knownTitles);
     const needed = new Map<string, AppRef>();
-    for (const page of stored.page) {
+    for (const page of readAppPages(db())) {
       if (page.title.trim().length > 0 && page.items.every((item) => item.title.trim().length > 0)) {
         continue;
       }
@@ -124,19 +121,13 @@ export function createAppsService(
     change: (current: AppPlacements) => R,
     opts?: { extraRefs?: readonly AppRef[]; knownTitles?: ReadonlyMap<string, string> },
   ): Promise<R> {
-    const titles = await resolvePageTitles(readAppPlacements(db()), opts?.extraRefs, opts?.knownTitles);
+    const titles = await resolvePageTitles(opts?.extraRefs, opts?.knownTitles);
     const resolveTitle = (ref: AppRef) => titles.get(appRefKey(ref));
     let changed = false;
     const result = updateAppPlacements(
       (current) => {
         const next = change(current);
-        changed =
-          next.ok &&
-          next.placements !== undefined &&
-          !placementsEqual(
-            fillMissingPageTitles(current, resolveTitle),
-            fillMissingPageTitles(next.placements, resolveTitle),
-          );
+        changed = next.ok && next.placements !== undefined && !placementsEqual(current, next.placements);
         return next;
       },
       db(),
@@ -233,30 +224,16 @@ export function createAppsService(
     // places, then read all placed apps in parallel with stat caching.
     const uniqueRefs = new Map<string, AppRef>();
     const rootReps = new Map<string, AppRef>();
-    const addRef = (ref: AppRef) => {
-      const key = appRefKey(ref);
-      if (!uniqueRefs.has(key)) {
-        uniqueRefs.set(key, ref);
-      }
-      const rk = rootKeyOf(ref);
-      if (!rootReps.has(rk)) {
-        rootReps.set(rk, ref);
-      }
-    };
-    const pageRefs: AppRef[] = [];
-    for (const page of stored.page) {
-      if (!page.onMenu) {
-        continue;
-      }
-      const ref = singleAppPageRef(page);
-      if (ref) {
-        pageRefs.push(ref);
-        addRef(ref);
-      }
-    }
-    for (const place of REF_APP_PLACES) {
+    for (const place of APP_PLACES) {
       for (const ref of stored[place]) {
-        addRef(ref);
+        const key = appRefKey(ref);
+        if (!uniqueRefs.has(key)) {
+          uniqueRefs.set(key, ref);
+        }
+        const rk = rootKeyOf(ref);
+        if (!rootReps.has(rk)) {
+          rootReps.set(rk, ref);
+        }
       }
     }
 
@@ -299,23 +276,17 @@ export function createAppsService(
     );
 
     const out: PlacementsView = emptyPlaceLists<PlacedApp>();
-    const toPlaced = (ref: AppRef): PlacedApp => {
-      const key = appRefKey(ref);
-      const entry = entriesByKey.get(key) ?? null;
-      return {
-        ref,
-        key,
-        title: entry?.ok ? entry.manifest.title : ref.name,
-        missing: entry === null,
-        ...(entry && !entry.ok ? { problems: entry.problems } : {}),
-      };
-    };
-    for (const ref of pageRefs) {
-      out.page.push(toPlaced(ref));
-    }
-    for (const place of REF_APP_PLACES) {
+    for (const place of APP_PLACES) {
       for (const ref of stored[place]) {
-        out[place].push(toPlaced(ref));
+        const key = appRefKey(ref);
+        const entry = entriesByKey.get(key) ?? null;
+        out[place].push({
+          ref,
+          key,
+          title: entry?.ok ? entry.manifest.title : ref.name,
+          missing: entry === null,
+          ...(entry && !entry.ok ? { problems: entry.problems } : {}),
+        });
       }
     }
     return out;
@@ -353,7 +324,7 @@ export function createAppsService(
         invalidateAppCache(params.ref);
         // An open copy of the app ends with its folder: its credential goes, and that closes its sockets.
         sessions().revokeForApp(params.ref);
-        const titles = await resolvePageTitles(readAppPlacements(db()));
+        const titles = await resolvePageTitles();
         updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db(), {
           resolveTitle: (ref) => titles.get(appRefKey(ref)),
         });

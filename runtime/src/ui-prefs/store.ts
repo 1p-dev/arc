@@ -113,3 +113,38 @@ export function updateUiPref<T>(
   emitUiPrefsUpdated({ prefs: { [key]: value } });
   return value;
 }
+
+/** Updates one or more ui.prefs keys atomically in one transaction. Returns the written patch. */
+export function updateUiPrefs(update: (current: UiPrefs) => UiPrefs, db: DatabaseSync = getPlayerOneDb()): UiPrefs {
+  let patch: UiPrefs;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const prefs = readUiPrefs(db);
+    patch = update(prefs);
+    const next: UiPrefs = { ...prefs };
+    for (const [rawKey, value] of Object.entries(patch)) {
+      const key = rawKey.trim();
+      if (!key) {
+        throw new Error("ui prefs key must not be empty");
+      }
+      if (value === null) {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
+    }
+    assertPrefsSize(next);
+    const updatedAt = new Date().toISOString();
+    for (const [rawKey, value] of Object.entries(patch)) {
+      writeUiPref(rawKey.trim(), value, updatedAt, db);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  if (Object.keys(patch).length > 0) {
+    emitUiPrefsUpdated({ prefs: patch });
+  }
+  return patch;
+}
