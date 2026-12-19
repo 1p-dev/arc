@@ -71,7 +71,7 @@ export function AccountFilterPopover({
             aria-expanded={open}
             title="Filter accounts"
             data-account-filter-trigger
-            className="h-8 w-8 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:size-11"
+            className="h-8 w-8 shrink-0 rounded-full [corner-shape:round] p-0 text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:size-11"
           >
             <ListFilter className="h-4 w-4" aria-hidden="true" />
           </Button>

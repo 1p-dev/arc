@@ -42,7 +42,7 @@ function RowLink({
 }) {
   const inRouter = useInRouterContext();
   const className =
-    "flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11";
+    "flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11";
   if (inRouter) {
     return (
       <Link to={to} onClick={onClick} className={className} {...dataAttr}>
@@ -61,9 +61,8 @@ function RowLink({
  * Used by: projects, harnesses and API keys on this pool, each a link to where
  * that choice is edited.
  *
- * Flat, heading-led section directly on the page (no card wrapper). Hidden in
- * Default Pool only when there is nothing meaningful to show (single project,
- * no bound harnesses or keys).
+ * Flat, heading-led section directly on the page (no card wrapper). Hidden
+ * completely in Default Pool only mode so zero pool words leak.
  */
 export function PoolUsedBySection({
   pool,
@@ -96,11 +95,14 @@ export function PoolUsedBySection({
 
   const poolHarnesses = harnesses.filter((harness) => harness.poolId === pool.id);
 
-  const totalCount = poolProjects.length + poolHarnesses.length + boundKeys.length;
-
-  if (!multiPool && projects.length <= 1 && poolHarnesses.length === 0 && boundKeys.length === 0) {
+  // Hide Used by completely in Default Pool only so zero pool words leak when
+  // an installation has 2+ projects on a single pool (PoolBoundKeysSection
+  // already shows any bound API keys).
+  if (!multiPool) {
     return null;
   }
+
+  const totalCount = poolProjects.length + poolHarnesses.length + boundKeys.length;
 
   const visibleProjects = showAllProjects
     ? poolProjects
@@ -177,7 +179,7 @@ export function PoolUsedBySection({
               type="button"
               onClick={() => setShowAllProjects(true)}
               data-used-by-more-projects
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
             >
               <span>{`${hiddenProjectsCount} more ${hiddenProjectsCount === 1 ? "project" : "projects"}`}</span>
               <span>Show all</span>

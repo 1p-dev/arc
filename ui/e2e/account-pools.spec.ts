@@ -217,7 +217,11 @@ async function signInFakeClaude(
 ): Promise<{ profileId: string; email: string }> {
   const expectedEmail = `${codeTag}@fake-anthropic.test`;
 
-  await page.getByRole("button", { name: "Add an account" }).click();
+  await page.locator("[data-pool-add-account]").click();
+  const connectNew = page.locator("[data-pool-connect-new-account]");
+  if (await connectNew.isVisible()) {
+    await connectNew.click();
+  }
   const dialog = page.locator("[data-add-account-dialog]");
   await expect(dialog).toBeVisible({ timeout: 15_000 });
 
@@ -273,22 +277,20 @@ async function addAccountToPoolInSettings(
   shotName: string,
 ): Promise<void> {
   await selectPoolTab(page, poolId);
-  await page.locator("[data-pool-settings-trigger]").click();
-  const modal = page.locator("[data-pool-settings-modal]");
-  await expect(modal).toBeVisible({ timeout: 15_000 });
+  await page.locator("[data-pool-add-account]").click();
+  const popover = page.locator("[data-pool-add-account-popover]");
+  await expect(popover).toBeVisible({ timeout: 15_000 });
 
-  const checklist = modal.locator("[data-pool-accounts-checklist]");
-  await expect(checklist).toBeVisible({ timeout: 15_000 });
-  const checkbox = checklist.getByRole("checkbox", { name: new RegExp(`^Include .*${accountEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
-  await expect(checkbox).toBeVisible({ timeout: 15_000 });
-  if ((await checkbox.getAttribute("data-state")) !== "checked") {
-    await checkbox.click();
-  }
-  await expect(checkbox).toHaveAttribute("data-state", "checked");
+  const list = popover.locator("[data-pool-add-accounts-list]");
+  await expect(list).toBeVisible({ timeout: 15_000 });
+  const option = list
+    .locator("[data-pool-add-existing]")
+    .filter({ hasText: new RegExp(accountEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) });
+  await expect(option).toBeVisible({ timeout: 15_000 });
   await capture(page, shotName);
 
-  await modal.locator("[data-pool-save-button]").click();
-  await expect(modal).toBeHidden({ timeout: 30_000 });
+  await option.click();
+  await expect(popover).toBeHidden({ timeout: 30_000 });
 }
 
 /**

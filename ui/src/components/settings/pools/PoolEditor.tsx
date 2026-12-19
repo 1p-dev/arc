@@ -160,7 +160,22 @@ export function PoolEditor({
               </button>
             </>
           ) : (
-            "No individual accounts synced yet. Sync your router above or add an account."
+            <div className="space-y-3">
+              <p>No individual accounts synced yet. Sync your router above or add an account.</p>
+              {multiPool && activePool ? (
+                <div className="flex justify-center">
+                  <PoolAddAccountControl
+                    poolName={activePool.name}
+                    multiPool
+                    availableToAdd={availableToAdd}
+                    disabled={savingPool}
+                    onAddExisting={onAddExistingToPool}
+                    onConnectNew={onConnectNewAccount}
+                    buttonVariant="outline"
+                  />
+                </div>
+              ) : null}
+            </div>
           )}
         </div>
       ) : (

@@ -391,9 +391,11 @@ describe("Admin Accounts & Pools UI", () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull());
-    // Header keeps "New pool" in multi-pool view and hides duplicate header "Add account" (owned by pool tab).
-    expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull();
+      // Header keeps "New pool" in multi-pool view and hides duplicate header "Add account" (owned by pool tab).
+      expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
+    });
     // Pool settings pop-up button is gone.
     expect(container.querySelector("[data-pool-settings-trigger]")).toBeNull();
     // Connected Routers block renders above the pool selector strip and accounts list.
@@ -494,7 +496,7 @@ describe("Admin Accounts & Pools UI", () => {
     expect(placementTrigger?.textContent).toContain("Fill (use order first)");
     fireEvent.click(container.querySelector('[data-pool-kind-switch="image-generation"]')!);
     await waitFor(() => expect(updateCalls).toHaveLength(1));
-    expect(updateCalls[0]).toMatchObject({ id: "g1", disabledKinds: { "image-generation": true } });
+    expect(updateCalls[0]).toEqual({ id: "g1", disabledKinds: { "image-generation": true } });
   });
 
   it("renders router rows with via CLIProxyAPI + observed plan tier, direct rows with Direct + plan tier, and CLIProxyAPI filter chip", async () => {

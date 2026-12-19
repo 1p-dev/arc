@@ -7,6 +7,7 @@ import { AccountFilterPopover } from "@/components/settings/pools/AccountFilterP
 import { CreatePoolDialog } from "@/components/settings/pools/CreatePoolDialog";
 import { PoolAddAccountControl } from "@/components/settings/pools/PoolAddAccountControl";
 import { PoolAdvancedSection } from "@/components/settings/pools/PoolAdvancedSection";
+import { PoolHeaderStrip } from "@/components/settings/pools/PoolHeaderStrip";
 import { PoolUsedBySection } from "@/components/settings/pools/PoolUsedBySection";
 import type { AccountPool } from "@/gateway/accountPools";
 import type { ApiKeyRecord } from "@/pages/api-keys/key-format";
@@ -91,6 +92,7 @@ beforeEach(() => {
   state.request.mockReset();
   state.toast.success.mockReset();
   state.toast.error.mockReset();
+  HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => cleanup());
@@ -319,18 +321,62 @@ describe("PoolUsedBySection", () => {
     expect(container.textContent).toContain("Project (follows Default Pool)");
   });
 
-  it("hides Used by in Default Pool only when there is at most one project and no bound keys", () => {
+  it("hides Used by in Default Pool only even when 2+ projects and bound keys exist", () => {
     const { container } = render(
       <MemoryRouter>
         <PoolUsedBySection
           pool={POOL_DEFAULT}
           multiPool={false}
-          projects={[{ id: "p0", name: "Default Project" }]}
-          boundKeys={[]}
+          projects={[
+            { id: "p0", name: "Default Project" },
+            { id: "p1", name: "Second Project" },
+          ]}
+          boundKeys={[KEY_G1]}
         />
       </MemoryRouter>,
     );
     expect(container.querySelector("[data-pool-used-by]")).toBeNull();
+    expect(container.textContent).not.toContain("Default Pool");
+  });
+});
+
+describe("ARIA & squircle structure", () => {
+  it("keeps New pool outside role=tablist in PoolHeaderStrip and renders listitems in PoolAddAccountControl", () => {
+    const { container } = render(
+      <>
+        <PoolHeaderStrip
+          pools={[POOL_DEFAULT, POOL_G1]}
+          activePoolId="default"
+          onSelectPool={vi.fn()}
+          onNewPool={vi.fn()}
+        />
+        <PoolAddAccountControl
+          poolName="G1"
+          multiPool
+          availableToAdd={[
+            {
+              id: "openai-codex:main",
+              name: "ChatGPT Main",
+              logoId: "openai-codex",
+              tag: "ChatGPT · Direct",
+            },
+          ]}
+          onAddExisting={vi.fn()}
+          onConnectNew={vi.fn()}
+        />
+      </>,
+    );
+
+    const tablist = container.querySelector('[role="tablist"]') as HTMLElement;
+    expect(tablist).not.toBeNull();
+    expect(tablist.querySelector("[data-new-pool-tab]")).toBeNull();
+    expect(container.querySelector("[data-new-pool-tab]")).not.toBeNull();
+    expect([...tablist.children].every((child) => child.getAttribute("role") === "tab")).toBe(true);
+
+    fireEvent.click(container.querySelector("[data-pool-add-account]")!);
+    const list = document.querySelector("[data-pool-add-accounts-list]") as HTMLElement;
+    expect(list.tagName).toBe("UL");
+    expect(list.querySelectorAll("li > button[data-pool-add-existing]")).toHaveLength(1);
   });
 });
 
@@ -401,6 +447,113 @@ describe("PoolAdvancedSection", () => {
     );
     expect(container.querySelector("[data-pool-advanced-name]")).toBeNull();
     expect(container.querySelector("[data-pool-delete-trigger]")).toBeNull();
+  });
+
+  it("saves routing strategy changes as exact partial patches and handles empty profiles cleanly", async () => {
+    const onSavePatch = vi.fn();
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <PoolAdvancedSection
+          pool={{ ...POOL_G1, strategy: { kind: "inherit" } }}
+          multiPool
+          profiles={[]}
+          boundKeys={[]}
+          onSavePatch={onSavePatch}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+    const manageLink = screen.getByRole("link", { name: "Manage profiles" });
+    expect(manageLink).toHaveAttribute("href", "/admin/routing/profiles");
+
+    // Choosing "Use a routing profile" when no profiles exist shows an error toast and sends no patch.
+    fireEvent.click(container.querySelector("[data-pool-strategy-select]")!);
+    fireEvent.click(await screen.findByRole("option", { name: "Use a routing profile" }));
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "Create a routing profile first, or choose Follow default routing.",
+    );
+    expect(onSavePatch).not.toHaveBeenCalled();
+
+    // Choosing Auto sends only { strategy: { kind: "auto" } }.
+    fireEvent.click(container.querySelector("[data-pool-strategy-select]")!);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Auto (choose best model in this pool)" }),
+    );
+    expect(onSavePatch).toHaveBeenLastCalledWith({ strategy: { kind: "auto" } });
+
+    // With profiles available, choosing profile sends only { strategy: { kind: "profile", profileId } }.
+    rerender(
+      <MemoryRouter>
+        <PoolAdvancedSection
+          pool={{ ...POOL_G1, strategy: { kind: "auto" } }}
+          multiPool
+          profiles={[
+            { id: "fast", label: "Coding Fast" },
+            { id: "deep", label: "Deep Think" },
+          ]}
+          boundKeys={[]}
+          onSavePatch={onSavePatch}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(container.querySelector("[data-pool-strategy-select]")!);
+    fireEvent.click(await screen.findByRole("option", { name: "Use a routing profile" }));
+    expect(onSavePatch).toHaveBeenLastCalledWith({
+      strategy: { kind: "profile", profileId: "fast" },
+    });
+
+    // Switching back to inherit sends only { strategy: { kind: "inherit" } }.
+    rerender(
+      <MemoryRouter>
+        <PoolAdvancedSection
+          pool={{ ...POOL_G1, strategy: { kind: "profile", profileId: "fast" } }}
+          multiPool
+          profiles={[
+            { id: "fast", label: "Coding Fast" },
+            { id: "deep", label: "Deep Think" },
+          ]}
+          boundKeys={[]}
+          onSavePatch={onSavePatch}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(container.querySelector("[data-pool-strategy-select]")!);
+    fireEvent.click(await screen.findByRole("option", { name: "Follow default routing" }));
+    expect(onSavePatch).toHaveBeenLastCalledWith({ strategy: { kind: "inherit" } });
+  });
+
+  it("saves account placement changes as exact partial patches including inherit -> null", async () => {
+    const onSavePatch = vi.fn();
+    const { container } = render(
+      <MemoryRouter>
+        <PoolAdvancedSection
+          pool={{ ...POOL_G1, placement: "fill" }}
+          multiPool
+          profiles={[]}
+          boundKeys={[]}
+          onSavePatch={onSavePatch}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+
+    fireEvent.click(container.querySelector("[data-pool-placement-select]")!);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Spread (balance across accounts)" }),
+    );
+    expect(onSavePatch).toHaveBeenLastCalledWith({ placement: "spread" });
+
+    fireEvent.click(container.querySelector("[data-pool-placement-select]")!);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Reserve (uses install reserved account)" }),
+    );
+    expect(onSavePatch).toHaveBeenLastCalledWith({ placement: "reserve" });
+
+    fireEvent.click(container.querySelector("[data-pool-placement-select]")!);
+    fireEvent.click(await screen.findByRole("option", { name: "Inherit install setting" }));
+    expect(onSavePatch).toHaveBeenLastCalledWith({ placement: null });
   });
 });
 
@@ -522,5 +675,157 @@ describe("ProvidersSection pool tab editor integration", () => {
     fireEvent.click(removeBtn);
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/Remove Claude Work from G1\?/)).toBeInTheDocument();
+  });
+
+  it("opens PoolMembershipDialog when deleting a pool via Advanced returns PoolOrphansError", async () => {
+    const soloAccount = {
+      id: "anthropic:solo",
+      provider: "anthropic",
+      source: "profile",
+      type: "oauth",
+      accountKind: "subscription",
+      customName: "Claude Solo",
+    };
+    const pools = [
+      {
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: [] as string[],
+        strategy: { kind: "inherit" as const },
+        accountCount: 0,
+      },
+      {
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:solo"],
+        strategy: { kind: "inherit" as const },
+        accountCount: 1,
+      },
+    ];
+
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: [soloAccount] } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list")
+        return { ok: true, payload: { defaultPoolId: "default", pools } };
+      if (method === "pools.delete") {
+        return {
+          ok: false,
+          error: {
+            code: "pool_remove_last_pool",
+            message: "Deleting G1 would leave accounts in no pool.",
+            details: {
+              accounts: [{ id: "anthropic:solo" }],
+              poolsByAccount: { "anthropic:solo": [{ id: "g1", name: "G1" }] },
+            },
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="g1"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="g1"]')!);
+    await waitFor(() =>
+      expect(container.querySelector('[data-pool-advanced="g1"]')).not.toBeNull(),
+    );
+
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+    fireEvent.click(container.querySelector("[data-pool-delete-trigger]")!);
+    const confirmDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete pool" }));
+
+    const orphanDialog = await waitFor(() => {
+      const el = document.querySelector(
+        '[data-pool-membership-dialog="delete"]',
+      ) as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(orphanDialog.textContent).toContain("Claude Solo");
+    expect(
+      within(orphanDialog).getByRole("button", { name: "Move them to Default instead" }),
+    ).toBeInTheDocument();
+    expect(
+      within(orphanDialog).getByRole("button", { name: "Disconnect and delete" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps Add account reachable on a router-only pool in multi-pool mode without showing the empty-pool prompt", async () => {
+    const clientOnlyRouter = {
+      id: "cliproxy:default",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      routerType: "cliproxy",
+      customName: "CLIProxyAPI",
+      baseUrl: "https://router.example.test/v1",
+    };
+    const directClaude = {
+      id: "anthropic:work",
+      provider: "anthropic",
+      source: "profile",
+      type: "oauth",
+      accountKind: "subscription",
+      customName: "Claude Work",
+    };
+    const pools = [
+      {
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: ["anthropic:work"],
+        strategy: { kind: "inherit" as const },
+        accountCount: 1,
+      },
+      {
+        id: "router-pool",
+        name: "Router Pool",
+        isDefault: false,
+        accountOrder: ["cliproxy:default"],
+        strategy: { kind: "inherit" as const },
+        accountCount: 1,
+      },
+    ];
+
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status")
+        return { ok: true, payload: { providers: [clientOnlyRouter, directClaude] } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list")
+        return { ok: true, payload: { defaultPoolId: "default", pools } };
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-pool-tab="router-pool"]')).not.toBeNull(),
+    );
+    fireEvent.click(container.querySelector('[data-pool-tab="router-pool"]')!);
+    await waitFor(() =>
+      expect(container.querySelector('[data-pool-editor="router-pool"]')).not.toBeNull(),
+    );
+
+    // Must NOT show the false empty-pool prompt, and MUST still provide Add account.
+    expect(container.querySelector('[data-empty-custom-pool="router-pool"]')).toBeNull();
+    const addBtn = container.querySelector("[data-pool-add-account]") as HTMLButtonElement | null;
+    expect(addBtn).not.toBeNull();
+    fireEvent.click(addBtn!);
+    expect(document.querySelector('[data-pool-add-existing="anthropic:work"]')).not.toBeNull();
   });
 });
