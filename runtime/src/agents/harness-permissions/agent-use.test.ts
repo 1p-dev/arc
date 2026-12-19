@@ -112,6 +112,23 @@ describe("harnessAgentUseRefusal: an account whose switch is off", () => {
     expect(off.readFacts).toHaveBeenCalledWith("gem", { sessionKey: SESSION });
   });
 
+  it("forwards starterSessionKey and projectId to readFacts for a teammate start", async () => {
+    const off = deps(pooled(false));
+    await harnessAgentUseRefusal(
+      {
+        agentId: "coder",
+        starterSessionKey: "agent:lead:main",
+        projectId: "proj-a",
+        origin: { passedOn: true },
+      },
+      off,
+    );
+    expect(off.readFacts).toHaveBeenCalledWith("coder", {
+      starterSessionKey: "agent:lead:main",
+      projectId: "proj-a",
+    });
+  });
+
   it("refuses when a pooled harness's pool or project pool setting cannot be read", async () => {
     const refusal = await harnessAgentUseRefusal(
       { sessionKey: SESSION, origin: { passedOn: true } },
@@ -175,6 +192,49 @@ describe("a teammate start of a harness agent whose account is off", () => {
 
   it("goes ahead while on", async () => {
     expect(await start(true)).toBeNull();
+  });
+
+  it("passes starterSessionKey and resolved projectId to agentUse, and runs who-may-start checks before resolveProject", async () => {
+    const { harnessTeammateStartRefusal } = await import("./start.js");
+    const readFacts = vi.fn(async () => pooled(true));
+    const resolveProject = vi.fn(() => ({ ok: true as const, projectId: "proj-a" }));
+
+    expect(
+      await harnessTeammateStartRefusal(
+        { starterKey: "agent:lead:main", runId: "run-1", cfg: {}, agentId: "coder", resolveProject },
+        { drives: () => true, mayStartHarness: async () => true, agentUse: { readFacts } },
+      ),
+    ).toBeNull();
+    expect(resolveProject).toHaveBeenCalledTimes(1);
+    expect(readFacts).toHaveBeenCalledWith("coder", {
+      starterSessionKey: "agent:lead:main",
+      projectId: "proj-a",
+    });
+
+    // Unauthorized caller is refused before resolveProject is ever called.
+    resolveProject.mockClear();
+    readFacts.mockClear();
+    const denied = await harnessTeammateStartRefusal(
+      { starterKey: "agent:lead:main", runId: "run-1", cfg: {}, agentId: "coder", resolveProject },
+      { drives: () => false, mayStartHarness: async () => true, agentUse: { readFacts } },
+    );
+    expect(denied).toMatchObject({ status: "forbidden" });
+    expect(resolveProject).not.toHaveBeenCalled();
+    expect(readFacts).not.toHaveBeenCalled();
+
+    // Project lookup/membership refusal stops before agentUse is called.
+    const badProject = await harnessTeammateStartRefusal(
+      {
+        starterKey: "agent:lead:main",
+        runId: "run-1",
+        cfg: {},
+        agentId: "coder",
+        resolveProject: () => ({ ok: false as const, status: "forbidden", error: "not linked" }),
+      },
+      { drives: () => true, mayStartHarness: async () => true, agentUse: { readFacts } },
+    );
+    expect(badProject).toEqual({ status: "forbidden", error: "not linked" });
+    expect(readFacts).not.toHaveBeenCalled();
   });
 });
 

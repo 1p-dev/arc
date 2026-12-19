@@ -14,17 +14,31 @@ import { sessionPlacements } from "../../agents/auth-profiles/placement-recent.j
 import { isPoolMembershipCandidate } from "../../agents/auth-profiles/pool-members.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { harnessAgentUseRefusal } from "../../agents/harness-permissions/index.js";
-import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
+import { harnessAgentUseRefusal, harnessTeammateStartRefusal } from "../../agents/harness-permissions/index.js";
+import { resolveActivePoolForContext, resolveInheritedPoolIdForChild } from "../../agents/routing/active-pool.js";
 import { observePoolFence } from "../../agents/routing/pool-fence-seen.js";
-import { DEFAULT_ACCOUNT_POOL_ID, deleteAccountPool, writeAccountPool } from "../../agents/routing/pools-store.js";
+import {
+  clearAgentPool,
+  DEFAULT_ACCOUNT_POOL_ID,
+  deleteAccountPool,
+  writeAccountPool,
+  writeAgentPool,
+} from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../canon/machine-sign-in.js";
+import { resolveStorePath, saveSessionStore, type SessionEntry } from "../../config/sessions.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { createSessionTarget } from "../../sessions/session-target.js";
+import { applySessionsPatchToStore } from "../sessions-patch.js";
 import type { HarnessCaller } from "./caller.js";
-import { listedAccountsFromPool, resolveEffectiveHarnessPool } from "./effective-pool.js";
+import {
+  listedAccountsFromPool,
+  resolveEffectiveHarnessPool,
+  resolveHarnessScopeForSession,
+} from "./effective-pool.js";
 import { writeHarnessPoolRecord } from "./list-store.js";
 import { openHarnessPool } from "./pool.js";
 import { signInHomeStore } from "./sign-in-home-store.js";
@@ -697,5 +711,493 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
     expect(refusalA).toBeDefined();
     expect(refusalA).toContain("Let my agents use it");
     expect(refusalB).toBeUndefined();
+  });
+
+  it("matches the child session-time agent-use verdict at teammate start across every pool-inheritance case (no anyPool leak)", async () => {
+    await setAgentHarness({
+      agentId: "claude-shared",
+      harness: "claude",
+      machine: null,
+      reach: "computer",
+      readOnly: false,
+      model: null,
+      models: [],
+      effort: null,
+      mcpServers: [],
+      routingProfile: null,
+      modelSetBy: null,
+      signInHome: null,
+    });
+
+    // Additional pools and projects to cover every row of the cases table.
+    writeAccountPool({
+      id: "pool-coder",
+      name: "Coder Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:coder-1"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "pool-a2",
+      name: "Pool A2",
+      isDefault: false,
+      accountOrder: ["anthropic:a2-alt"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "pool-lead",
+      name: "Lead Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:lead-1"],
+      strategy: { kind: "inherit" },
+    });
+
+    const db = getPlayerOneDb();
+    const now = Date.now();
+    // Project with both pool-a (default) and pool-coder / pool-a2 / pool-lead allowed.
+    seedProject("project-a-multi", "Company A Multi", "pool-a", ["pool-a", "pool-coder", "pool-a2", "pool-lead"]);
+    // Project with an allowed list and NO default pool (Rule 4 picks first allowed pool).
+    seedProject("project-a-allowed-only", "Company A Allowed Only", null, ["pool-a", "pool-a2"]);
+    // Project with NO pool settings at all (null default, null allowed_pools_json).
+    db.prepare(
+      `INSERT OR REPLACE INTO projects (id, name, default_pool_id, allowed_pools_json, created_at, updated_at)
+       VALUES (?, ?, NULL, NULL, ?, ?)`,
+    ).run("project-unpooled", "Unpooled Project", now, now);
+
+    const makeExtendedStore = (allowedProfiles: readonly string[]): AuthProfileStore => {
+      const allowedSet = new Set(allowedProfiles);
+      const base = makeDualProjectStore();
+      const extraProfiles = {
+        "anthropic:coder-1": oauthAnthropic("coder-1"),
+        "anthropic:a2-alt": oauthAnthropic("a2-alt"),
+        "anthropic:lead-1": oauthAnthropic("lead-1"),
+      };
+      const allProfileIds = [
+        "anthropic:project-a-1",
+        "anthropic:project-a-2",
+        "anthropic:project-b-1",
+        "anthropic:project-b-2",
+        "anthropic:default-1",
+        "anthropic:coder-1",
+        "anthropic:a2-alt",
+        "anthropic:lead-1",
+      ];
+      const agentUse: AuthProfileStore["agentUse"] = {};
+      for (const id of allProfileIds) {
+        agentUse[id] = { allowed: allowedSet.has(id), by: "operator", at: "2026-12-19T00:00:00.000Z" };
+      }
+      return {
+        ...base,
+        profiles: { ...base.profiles, ...extraProfiles },
+        accountPlace: {
+          ...base.accountPlace,
+          "anthropic:coder-1": "routable",
+          "anthropic:a2-alt": "routable",
+          "anthropic:lead-1": "routable",
+        },
+        agentUse,
+      };
+    };
+
+    const writeStarter = async (
+      starterKey: string,
+      entryFields: Partial<SessionEntry>,
+      starterProjectId?: string,
+    ): Promise<void> => {
+      const starterAgent = resolveAgentIdFromSessionKey(starterKey);
+      const storePath = resolveStorePath(undefined, { agentId: starterAgent });
+      const entry: SessionEntry = {
+        sessionId: `sid-${starterKey}`,
+        updatedAt: Date.now(),
+        ...entryFields,
+      };
+      await saveSessionStore(storePath, { [starterKey]: entry });
+      if (starterProjectId) {
+        setSessionProjectId(starterKey, starterProjectId);
+      }
+    };
+
+    /**
+     * Reproduce the real `acp-spawn.ts` + `sessions-patch.ts` child creation for a same-project start,
+     * persist the child session row and project assignment, and return the child's session key and resolved pool.
+     */
+    const spawnRealChild = async (params: {
+      starterKey: string;
+      starterEntry: Partial<SessionEntry>;
+      childKey: string;
+      explicitProjectId?: string;
+    }) => {
+      const starterAgent = resolveAgentIdFromSessionKey(params.starterKey);
+      const starterStorePath = resolveStorePath(undefined, { agentId: starterAgent });
+      const childStorePath = resolveStorePath(undefined, { agentId: "claude-shared" });
+      const childStore: Record<string, SessionEntry> = {};
+      const parentProjectId =
+        params.explicitProjectId ??
+        (
+          db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(params.starterKey) as
+            | { project_id: string }
+            | undefined
+        )?.project_id;
+      const inheritedPoolId = resolveInheritedPoolIdForChild({
+        parentSessionPoolId: params.starterEntry.poolId,
+        parentSessionPoolAssignedBy: params.starterEntry.poolAssignedBy,
+        parentSessionPoolInheritedFromOperator: params.starterEntry.poolInheritedFromOperator,
+        parentSessionPoolCoversChildren: params.starterEntry.poolCoversChildren,
+        parentAgentId: starterAgent,
+        parentProjectId,
+      });
+      const patchRes = await applySessionsPatchToStore({
+        cfg: {},
+        store: childStore,
+        storeKey: params.childKey,
+        patch: {
+          key: params.childKey,
+          failIfExists: true,
+          initiatedBy: "agent",
+          spawnedBy: params.starterKey,
+          ...(inheritedPoolId ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const } : {}),
+        },
+        loadGatewayModelCatalog: async () => [],
+      });
+      expect(
+        patchRes.ok,
+        `sessions.patch failed for ${params.childKey}: ${!patchRes.ok ? patchRes.error.message : ""}`,
+      ).toBe(true);
+      await saveSessionStore(childStorePath, childStore);
+      if (params.explicitProjectId) {
+        setSessionProjectId(params.childKey, params.explicitProjectId);
+      } else {
+        inheritSessionProjectId(params.starterKey, params.childKey);
+      }
+      // Keep starter store intact.
+      expect(starterStorePath).toBeTruthy();
+      const scope = resolveHarnessScopeForSession({ sessionKey: params.childKey, agentId: "claude-shared" });
+      const effective = resolveEffectiveHarnessPool({ harness: "claude", scope });
+      return {
+        resolvedPoolId:
+          effective.unreadable === false && effective.source !== "legacy" ? effective.poolId : effective.source,
+      };
+    };
+
+    type ParityRow = {
+      name: string;
+      starterKey: string;
+      starterEntry: Partial<SessionEntry>;
+      starterProjectId?: string;
+      starterAgentPool?: string;
+      childAgentPool?: string;
+      allowedProfiles: string[];
+      expectedPoolId: string;
+      expectAllowed: boolean;
+    };
+
+    const rows: ParityRow[] = [
+      {
+        name: "Project A refused when only Project B pool has an allowed account",
+        starterKey: "agent:lead-a1:main",
+        starterEntry: {},
+        starterProjectId: "project-a",
+        allowedProfiles: ["anthropic:project-b-1", "anthropic:default-1"],
+        expectedPoolId: "pool-a",
+        expectAllowed: false,
+      },
+      {
+        name: "Project A allowed when Project A pool has an allowed account",
+        starterKey: "agent:lead-a2:main",
+        starterEntry: {},
+        starterProjectId: "project-a",
+        allowedProfiles: ["anthropic:project-a-1"],
+        expectedPoolId: "pool-a",
+        expectAllowed: true,
+      },
+      {
+        name: "Project with no pool settings: refused when only Project B has an allowed account",
+        starterKey: "agent:lead-u1:main",
+        starterEntry: {},
+        starterProjectId: "project-unpooled",
+        allowedProfiles: ["anthropic:project-b-1"],
+        expectedPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        expectAllowed: false,
+      },
+      {
+        name: "Project with no pool settings: allowed when Default fallback pool has an allowed account",
+        starterKey: "agent:lead-u2:main",
+        starterEntry: {},
+        starterProjectId: "project-unpooled",
+        allowedProfiles: ["anthropic:default-1"],
+        expectedPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        expectAllowed: true,
+      },
+      {
+        name: "Project with no pool settings + child agent has own pool: checks child agent pool (Rule 3) - refused",
+        starterKey: "agent:lead-u3:main",
+        starterEntry: {},
+        starterProjectId: "project-unpooled",
+        childAgentPool: "pool-coder",
+        allowedProfiles: ["anthropic:default-1", "anthropic:project-b-1"],
+        expectedPoolId: "pool-coder",
+        expectAllowed: false,
+      },
+      {
+        name: "Project with no pool settings + child agent has own pool: checks child agent pool (Rule 3) - allowed",
+        starterKey: "agent:lead-u4:main",
+        starterEntry: {},
+        starterProjectId: "project-unpooled",
+        childAgentPool: "pool-coder",
+        allowedProfiles: ["anthropic:coder-1"],
+        expectedPoolId: "pool-coder",
+        expectAllowed: true,
+      },
+      {
+        name: "Project A multi + child agent has own allowed pool, starter passes project default down: parity on pool-a (allowed even when pool-coder is off)",
+        starterKey: "agent:lead-m1:main",
+        starterEntry: {},
+        starterProjectId: "project-a-multi",
+        childAgentPool: "pool-coder",
+        allowedProfiles: ["anthropic:project-a-1"],
+        expectedPoolId: "pool-a",
+        expectAllowed: true,
+      },
+      {
+        name: "Project A multi + child agent has own allowed pool, starter passes project default down: parity on pool-a (refused when pool-a is off even if pool-coder is on)",
+        starterKey: "agent:lead-m2:main",
+        starterEntry: {},
+        starterProjectId: "project-a-multi",
+        childAgentPool: "pool-coder",
+        allowedProfiles: ["anthropic:coder-1", "anthropic:project-b-1"],
+        expectedPoolId: "pool-a",
+        expectAllowed: false,
+      },
+      {
+        name: "Starter with operator-approved covering pool (pool-b) in Project A: child runs on pool-b (Rule 1) - allowed",
+        starterKey: "agent:lead-op1:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: true },
+        starterProjectId: "project-a",
+        allowedProfiles: ["anthropic:project-b-1"],
+        expectedPoolId: "pool-b",
+        expectAllowed: true,
+      },
+      {
+        name: "Starter with operator-approved covering pool (pool-b) in Project A: child runs on pool-b (Rule 1) - refused",
+        starterKey: "agent:lead-op2:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: true },
+        starterProjectId: "project-a",
+        allowedProfiles: ["anthropic:project-a-1"],
+        expectedPoolId: "pool-b",
+        expectAllowed: false,
+      },
+      {
+        name: "Starter with operator-inherited covering pool (grandchild Rule 1): child keeps pool-b",
+        starterKey: "agent:lead-op3:main",
+        starterEntry: {
+          poolId: "pool-b",
+          poolAssignedBy: "inherited",
+          poolInheritedFromOperator: true,
+          poolCoversChildren: true,
+        },
+        starterProjectId: "project-a",
+        allowedProfiles: ["anthropic:project-b-1"],
+        expectedPoolId: "pool-b",
+        expectAllowed: true,
+      },
+      {
+        name: "Starter with non-operator session pool outside Project A allowed pools: ignored, child runs on pool-a",
+        starterKey: "agent:lead-out1:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "inherited" },
+        starterProjectId: "project-a",
+        allowedProfiles: ["anthropic:project-b-1"],
+        expectedPoolId: "pool-a",
+        expectAllowed: false,
+      },
+      {
+        name: "Project with allowed list and no default pool: child runs on first allowed pool (pool-a)",
+        starterKey: "agent:lead-ao1:main",
+        starterEntry: {},
+        starterProjectId: "project-a-allowed-only",
+        allowedProfiles: ["anthropic:a2-alt", "anthropic:project-b-1"],
+        expectedPoolId: "pool-a",
+        expectAllowed: false,
+      },
+      {
+        name: "Starter with chat-only operator pool (poolCoversChildren=false) in Project A: child falls back to pool-a - refused when only pool-b is on",
+        starterKey: "agent:lead-nc1:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: false },
+        starterProjectId: "project-a",
+        allowedProfiles: ["anthropic:project-b-1"],
+        expectedPoolId: "pool-a",
+        expectAllowed: false,
+      },
+      {
+        name: "Starter with chat-only operator pool (poolCoversChildren=false) in Project A: child falls back to pool-a - allowed when pool-a is on",
+        starterKey: "agent:lead-nc2:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: false },
+        starterProjectId: "project-a",
+        allowedProfiles: ["anthropic:project-a-1"],
+        expectedPoolId: "pool-a",
+        expectAllowed: true,
+      },
+      {
+        name: "Starter with non-operator session pool (pool-a2) allowed in Project A multi: child inherits pool-a2 (Rule 2)",
+        starterKey: "agent:lead-s2:main",
+        starterEntry: { poolId: "pool-a2", poolAssignedBy: "agent" },
+        starterProjectId: "project-a-multi",
+        allowedProfiles: ["anthropic:a2-alt"],
+        expectedPoolId: "pool-a2",
+        expectAllowed: true,
+      },
+      {
+        name: "Starter agent has own allowed pool (pool-lead) in Project A multi: child inherits pool-lead (Rule 2)",
+        starterKey: "agent:lead-ap1:main",
+        starterEntry: {},
+        starterProjectId: "project-a-multi",
+        starterAgentPool: "pool-lead",
+        allowedProfiles: ["anthropic:lead-1"],
+        expectedPoolId: "pool-lead",
+        expectAllowed: true,
+      },
+      {
+        name: "Starter with no session_projects row (defaults to Default Project): refused when only Project B pool is on",
+        starterKey: "agent:lead-np1:main",
+        starterEntry: {},
+        allowedProfiles: ["anthropic:project-b-1"],
+        expectedPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        expectAllowed: false,
+      },
+      {
+        name: "Starter with no session_projects row (defaults to Default Project): allowed when Default Pool is on",
+        starterKey: "agent:lead-np2:main",
+        starterEntry: {},
+        allowedProfiles: ["anthropic:default-1"],
+        expectedPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        expectAllowed: true,
+      },
+    ];
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      clearAgentPool("claude-shared");
+      const starterAgent = resolveAgentIdFromSessionKey(row.starterKey);
+      clearAgentPool(starterAgent);
+      if (row.starterAgentPool) {
+        writeAgentPool(starterAgent, row.starterAgentPool);
+      }
+      if (row.childAgentPool) {
+        writeAgentPool("claude-shared", row.childAgentPool);
+      }
+      await writeStarter(row.starterKey, row.starterEntry, row.starterProjectId);
+
+      saveAuthProfileStore(makeExtendedStore(row.allowedProfiles));
+      clearRuntimeAuthProfileStoreSnapshots();
+
+      const earlyRefusal = await harnessTeammateStartRefusal(
+        { starterKey: row.starterKey, runId: undefined, cfg: {}, agentId: "claude-shared" },
+        { drives: () => true, mayStartHarness: async () => true },
+      );
+
+      const childKey = `agent:claude-shared:acp:parity-${i}`;
+      const { resolvedPoolId } = await spawnRealChild({
+        starterKey: row.starterKey,
+        starterEntry: row.starterEntry,
+        childKey,
+      });
+      const sessionRefusal = await harnessAgentUseRefusal({
+        sessionKey: childKey,
+        origin: { origin: "operator", passedOn: true },
+      });
+
+      expect(resolvedPoolId, row.name).toBe(row.expectedPoolId);
+      if (row.expectAllowed) {
+        expect(earlyRefusal, `${row.name}: early check must allow`).toBeNull();
+        expect(sessionRefusal, `${row.name}: session-time check must allow`).toBeUndefined();
+      } else {
+        expect(earlyRefusal, `${row.name}: early check must refuse`).toMatchObject({ status: "forbidden" });
+        expect(sessionRefusal, `${row.name}: session-time check must refuse`).toBeDefined();
+      }
+      // Exact parity invariant: early allowed <=> session-time allowed.
+      expect(earlyRefusal === null, `${row.name}: early/session parity`).toBe(sessionRefusal === undefined);
+    }
+
+    // Direct non-inherited check in Project A multi (no starter session): agent's own allowed pool wins at Rule 3.
+    clearAgentPool("claude-shared");
+    writeAgentPool("claude-shared", "pool-coder");
+    saveAuthProfileStore(makeExtendedStore(["anthropic:coder-1"]));
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(
+      await harnessAgentUseRefusal({
+        agentId: "claude-shared",
+        projectId: "project-a-multi",
+        origin: { origin: "operator", passedOn: true },
+      }),
+    ).toBeUndefined();
+    saveAuthProfileStore(makeExtendedStore(["anthropic:project-a-1", "anthropic:project-b-1"]));
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(
+      await harnessAgentUseRefusal({
+        agentId: "claude-shared",
+        projectId: "project-a-multi",
+        origin: { origin: "operator", passedOn: true },
+      }),
+    ).toContain("Let my agents use it");
+
+    // Explicit cross-project start: starter in Project B starting a teammate in Project A checks Project A's pool.
+    clearAgentPool("claude-shared");
+    await writeStarter("agent:lead-xproj:main", {}, "project-b");
+    saveAuthProfileStore(makeExtendedStore(["anthropic:project-b-1"]));
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(
+      await harnessTeammateStartRefusal(
+        {
+          starterKey: "agent:lead-xproj:main",
+          runId: undefined,
+          cfg: {},
+          agentId: "claude-shared",
+          projectId: "project-a",
+        },
+        { drives: () => true, mayStartHarness: async () => true },
+      ),
+    ).toMatchObject({ status: "forbidden" });
+    saveAuthProfileStore(makeExtendedStore(["anthropic:project-a-1"]));
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(
+      await harnessTeammateStartRefusal(
+        {
+          starterKey: "agent:lead-xproj:main",
+          runId: undefined,
+          cfg: {},
+          agentId: "claude-shared",
+          projectId: "project-a",
+        },
+        { drives: () => true, mayStartHarness: async () => true },
+      ),
+    ).toBeNull();
+
+    // Direct projectless call (no session, no starter, no project) checks Default Project, never another pool.
+    saveAuthProfileStore(makeExtendedStore(["anthropic:project-b-1"]));
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(
+      await harnessAgentUseRefusal({
+        agentId: "claude-shared",
+        origin: { origin: "operator", passedOn: true },
+      }),
+    ).toContain("Let my agents use it");
+    saveAuthProfileStore(makeExtendedStore(["anthropic:default-1"]));
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(
+      await harnessAgentUseRefusal({
+        agentId: "claude-shared",
+        origin: { origin: "operator", passedOn: true },
+      }),
+    ).toBeUndefined();
+
+    // Unreadable project policy fails closed and refuses (never falls back to anyPool).
+    db.prepare(`UPDATE projects SET allowed_pools_json = '{not-valid-json' WHERE id = ?`).run("project-a");
+    saveAuthProfileStore(makeExtendedStore(["anthropic:project-a-1", "anthropic:project-b-1", "anthropic:default-1"]));
+    clearRuntimeAuthProfileStoreSnapshots();
+    const unreadableRefusal = await harnessTeammateStartRefusal(
+      { starterKey: "agent:lead-a1:main", runId: undefined, cfg: {}, agentId: "claude-shared" },
+      { drives: () => true, mayStartHarness: async () => true },
+    );
+    expect(unreadableRefusal).toMatchObject({ status: "forbidden" });
+    expect(unreadableRefusal?.error).toContain("Could not read the account pool or project pool setting");
   });
 });
