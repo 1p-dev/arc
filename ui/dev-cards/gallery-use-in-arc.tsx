@@ -14,7 +14,7 @@ import "../src/index.css";
 import { ModelPickerModal } from "../src/components/ModelPickerModal";
 import { ModelRoutingEditor } from "../src/components/ModelRoutingEditor";
 import { AlsoUsedAutomatically } from "../src/components/settings/AlsoUsedAutomatically";
-import { PoolSettingsModal } from "../src/components/settings/pools/PoolSettingsModal";
+import { PoolAddAccountControl } from "../src/components/settings/pools/PoolAddAccountControl";
 import { ProvidersSection } from "../src/components/settings/ProvidersSection";
 import { WhatDecidesTrace } from "../src/components/settings/WhatDecidesTrace";
 import { buildWhatDecidesTrace } from "../src/components/settings/what-decides-trace";
@@ -397,12 +397,11 @@ function Page() {
 
   if (VIEW === "pool-modal") {
     return (
-      <div className="min-h-screen bg-background text-foreground">
-        <PoolSettingsModal
-          open
-          mode="create"
-          defaultName="Studio Pool"
-          accounts={[
+      <div className="min-h-screen bg-background p-6 text-foreground">
+        <PoolAddAccountControl
+          poolName="Studio Pool"
+          multiPool
+          availableToAdd={[
             { id: CLAUDE_D1, name: "D1 (Claude)", logoId: "anthropic", tag: "Claude · via CLIProxyAPI", billing: "in_your_plan", status: { nowMs: NOW } },
             { id: AGY_D1, name: "D1 (Antigravity)", logoId: "google-antigravity", tag: "Antigravity · via CLIProxyAPI", billing: "in_your_plan", status: { notUsedInArc: true, nowMs: NOW } },
             { id: AGY_PAUSED, name: "Backup", logoId: "google-antigravity", tag: "Antigravity · via CLIProxyAPI", billing: "in_your_plan", status: { routerPaused: true, nowMs: NOW } },
@@ -412,9 +411,8 @@ function Page() {
             { id: XAI_SIGNED_OUT, name: "Grok", logoId: "xai", tag: "xAI · Direct", billing: "in_your_plan", status: { signedOut: true, nowMs: NOW } },
             { id: AGY_SUSPENDED, name: "D2", logoId: "google-antigravity", tag: "Antigravity · via CLIProxyAPI", billing: "in_your_plan", status: { suspendedByProvider: { appealUrl: "https://antigravity.google.com/appeal" }, nowMs: NOW } },
           ]}
-          profiles={[]}
-          onOpenChange={() => {}}
-          onSave={() => {}}
+          onAddExisting={() => {}}
+          onConnectNew={() => {}}
         />
       </div>
     );

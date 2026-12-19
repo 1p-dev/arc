@@ -116,60 +116,60 @@ export function PoolAddAccountControl({
           )}
 
           {availableToAdd.length > 0 ? (
-            <div
+            <ul
               className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain"
-              role="list"
               aria-label={`Accounts to add to ${poolName}`}
               data-pool-add-accounts-list
             >
               {availableToAdd.map((account) => (
-                <button
-                  key={account.id}
-                  type="button"
-                  disabled={disabled}
-                  data-pool-add-existing={account.id}
-                  onClick={() => {
-                    setOpen(false);
-                    void onAddExisting(account.id);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-                >
-                  <ProviderLogo
-                    providerId={account.logoId}
-                    name={account.name}
-                    className="h-6 w-6 shrink-0 rounded-md"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-sm font-medium text-foreground">
-                        {account.name}
-                      </span>
-                      {account.unpooled ? (
-                        <span
-                          data-pool-account-unpooled={account.id}
-                          className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--tone-info))_12%,hsl(var(--card)))] px-1.5 text-[10px] font-medium text-[hsl(var(--tone-info-fg))]"
-                        >
-                          Not in any pool
+                <li key={account.id}>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    data-pool-add-existing={account.id}
+                    onClick={() => {
+                      setOpen(false);
+                      void onAddExisting(account.id);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                  >
+                    <ProviderLogo
+                      providerId={account.logoId}
+                      name={account.name}
+                      className="h-6 w-6 shrink-0 rounded-md"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-medium text-foreground">
+                          {account.name}
                         </span>
-                      ) : null}
+                        {account.unpooled ? (
+                          <span
+                            data-pool-account-unpooled={account.id}
+                            className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--tone-info))_12%,hsl(var(--card)))] px-1.5 text-[10px] font-medium text-[hsl(var(--tone-info-fg))]"
+                          >
+                            Not in any pool
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">{account.tag}</p>
                     </div>
-                    <p className="truncate text-xs text-muted-foreground">{account.tag}</p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                    {account.status ? (
-                      <AccountStatusBadge
-                        profileId={account.id}
-                        compact
-                        alwaysShowText
-                        formatRemaining={formatRemaining}
-                        {...account.status}
-                      />
-                    ) : null}
-                    {account.billing ? <BillingChip phrase={account.billing} /> : null}
-                  </div>
-                </button>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                      {account.status ? (
+                        <AccountStatusBadge
+                          profileId={account.id}
+                          compact
+                          alwaysShowText
+                          formatRemaining={formatRemaining}
+                          {...account.status}
+                        />
+                      ) : null}
+                      {account.billing ? <BillingChip phrase={account.billing} /> : null}
+                    </div>
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
             <p
               className="shrink-0 px-2 py-2 text-xs text-muted-foreground"

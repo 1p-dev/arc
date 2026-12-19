@@ -304,6 +304,58 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(manageLink).toHaveAttribute("href", "/admin/accounts?pool=default");
   });
 
+  it("creates a new pool via CreatePoolDialog from the pool picker and binds the harness to it", async () => {
+    const createdPool = {
+      id: "studio",
+      name: "Studio",
+      isDefault: false,
+      accountOrder: [] as string[],
+      strategy: { kind: "inherit" as const },
+      accountCount: 0,
+    };
+    const calls: Array<{ method: string; params: Record<string, unknown> | undefined }> = [];
+    const baseImpl = state.gateway.request.getMockImplementation()!;
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === "pools.create") {
+        return { ok: true, payload: { pool: createdPool } };
+      }
+      if (method === "harnesses.settings.set") {
+        return { ok: true, payload: { ok: true } };
+      }
+      return baseImpl(method, params);
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Claude Work");
+    fireEvent.click(container.querySelector("[data-harness-pool-select]")!);
+    const createBtn = await waitFor(() => {
+      const el = document.querySelector("[data-pool-create]") as HTMLButtonElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.click(createBtn);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.getAttribute("data-new-pool-dialog")).not.toBeNull();
+    const input = dialog.querySelector("[data-new-pool-name-input]") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Studio" } });
+    fireEvent.click(dialog.querySelector("[data-new-pool-submit]")!);
+
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "pools.create")?.params).toEqual({ name: "Studio" });
+      expect(calls.find((c) => c.method === "harnesses.settings.set")?.params).toEqual({
+        harness: "claude",
+        poolId: "studio",
+      });
+    });
+  });
+
   it("shows a plain-English warning notice when an endpoint-routed harness references a deleted pool ID (P3-1)", async () => {
     const deletedPoolId = "9f1d2e3a-4b5c-6d7e-8f90-123456789abc";
     state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {

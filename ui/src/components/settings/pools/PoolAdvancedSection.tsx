@@ -215,6 +215,7 @@ export function PoolAdvancedSection({
                         type="button"
                         size="sm"
                         disabled={busy}
+                        onMouseDown={(event) => event.preventDefault()}
                         onClick={commitName}
                         data-pool-advanced-name-save
                         className="h-9 text-xs [@media(pointer:coarse)]:min-h-11"

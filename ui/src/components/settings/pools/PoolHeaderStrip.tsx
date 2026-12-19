@@ -26,7 +26,7 @@ export function PoolHeaderStrip({
   const activePool = pools.find((pool) => pool.id === activePoolId) ?? pools[0];
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2" data-pool-header-strip>
+    <div className="flex flex-wrap items-center gap-1.5" data-pool-header-strip>
       <div
         role="tablist"
         aria-label="Account pools"
@@ -62,18 +62,18 @@ export function PoolHeaderStrip({
             </button>
           );
         })}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onNewPool}
-          data-new-pool-tab
-          className="h-8 gap-1 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11"
-        >
-          <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          New pool
-        </Button>
       </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={onNewPool}
+        data-new-pool-tab
+        className="h-8 gap-1 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+      >
+        <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        New pool
+      </Button>
     </div>
   );
 }
