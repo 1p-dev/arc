@@ -310,6 +310,8 @@ To enable real-time voice calls in the same Compose stack:
 | `QDRANT_URL` | Internal | `http://qdrant:6334` | Qdrant gRPC endpoint. |
 | `FILE_WATCHER_ENABLED` | Internal | `false` | Keeps indexing driven by the runtime's change notifier. |
 | `INDEXING_MAX_FILE_BYTES` | Optional | `2097152` (2 MiB) | Files larger than this are skipped (Fold records the skip) instead of being embedded and summarised. |
+| `INDEXING_CONCURRENCY` | Optional | *(empty; Fold default `4`)* | Files indexed at once. **Known issue:** Fold's LLM timeout is a fixed 60 s, so if Arc's own chat model is a slow local model, files can fail to index while the job still says completed; set both this and `CHUNK_SUMMARY_CONCURRENCY` to `1` to avoid it. |
+| `CHUNK_SUMMARY_CONCURRENCY` | Optional | *(empty; Fold default `6`)* | Summary LLM calls in flight at once. **Known issue:** set both this and `INDEXING_CONCURRENCY` to `1` if Arc's own chat model is a slow local model (see above). |
 | `LLM_PROVIDER_ARC_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
 
 ### Qdrant (`qdrant`)
