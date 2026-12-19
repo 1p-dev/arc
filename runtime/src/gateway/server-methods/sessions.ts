@@ -1030,7 +1030,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     setTurnBackgroundHold("operator", p.paused ? p.reason?.trim() || "paused by the operator" : null);
     respond(true, { paused: p.paused }, undefined);
   },
-  "sessions.list": async ({ params, respond }) => {
+  "sessions.list": async ({ params, respond, client }) => {
     if (!assertValidParams(params, validateSessionsListParams, "sessions.list", respond)) {
       return;
     }
@@ -1050,7 +1050,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // full page with stale usage fields never starves chat.history.page and
     // friends while it builds rows, which was the visible half of issue #372.
     const result = await listSessionsPageCooperatively({ cfg, opts: p });
+    const withholdSessionTarget =
+      appIsTheOperator(client) === false || resolveCallerIdentity(client).kind === "api-key";
     if (result.sessions.length > 0) {
+      if (withholdSessionTarget) {
+        for (const row of result.sessions) {
+          delete row.sessionTarget;
+        }
+      }
       // Attach each row's project in one batched lookup (never one call per row) so All-projects views can show it.
       try {
         const projectIds = getSessionProjectIds(result.sessions.map((row) => row.key));
