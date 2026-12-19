@@ -2,8 +2,8 @@ import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
 import { isAppPlace, readAppRef, readProjectId } from "./placements.js";
-import type { AppsService } from "./service.js";
-import { APP_PLACES, type AppRef } from "./types.js";
+import type { AppsRefusal, AppsService } from "./service.js";
+import { APP_PLACES, type AppPage, type AppRef, type ArcPageId, type PageItem } from "./types.js";
 
 /**
  * The operator's pages' half of Arc apps (private-repo/1p/plans/panels/ phase 4, part 1):
@@ -43,6 +43,67 @@ export const APPS_WRITE_SCOPE_METHODS = [
   APPS_PLACE_METHOD,
   APPS_UNPLACE_METHOD,
 ] as const;
+
+export const APPS_PAGES_LIST_METHOD = "apps.pages.list";
+export const APPS_PAGES_CREATE_METHOD = "apps.pages.create";
+export const APPS_PAGES_UPDATE_METHOD = "apps.pages.update";
+export const APPS_PAGES_DELETE_METHOD = "apps.pages.delete";
+export const APPS_PAGES_RESET_METHOD = "apps.pages.reset";
+
+/**
+ * Configurable pages RPC names, exported here as names and types only; handlers and gateway method-scope
+ * registrations are added when the pages service lands so unregistered names do not trip gateway method guards.
+ */
+export const APPS_PAGES_METHODS = [
+  APPS_PAGES_LIST_METHOD,
+  APPS_PAGES_CREATE_METHOD,
+  APPS_PAGES_UPDATE_METHOD,
+  APPS_PAGES_DELETE_METHOD,
+  APPS_PAGES_RESET_METHOD,
+] as const;
+
+export type AppsPagesMethod = (typeof APPS_PAGES_METHODS)[number];
+
+export type AppsPagesListParams = Record<string, never>;
+export type AppsPagesListResult = { pages: AppPage[] };
+
+export type AppsPagesCreateParams = {
+  id?: string;
+  title: string;
+  icon?: string;
+  onMenu?: boolean;
+  items?: PageItem[];
+};
+
+export type AppsPagesUpdateParams = {
+  id: string;
+  title?: string;
+  icon?: string | null;
+  onMenu?: boolean;
+  items?: PageItem[];
+};
+
+export type AppsPagesDeleteParams = {
+  id: string;
+};
+
+export type AppsPagesResetParams = {
+  id?: ArcPageId;
+};
+
+export type AppsPagesMutationResult = { ok: true; pages: AppPage[] } | AppsRefusal;
+export type AppsPagesCreateResult = AppsPagesMutationResult;
+export type AppsPagesUpdateResult = AppsPagesMutationResult;
+export type AppsPagesDeleteResult = AppsPagesMutationResult;
+export type AppsPagesResetResult = AppsPagesMutationResult;
+
+export type AppsPagesMethodShapes = {
+  [APPS_PAGES_LIST_METHOD]: { params: AppsPagesListParams; result: AppsPagesListResult };
+  [APPS_PAGES_CREATE_METHOD]: { params: AppsPagesCreateParams; result: AppsPagesCreateResult };
+  [APPS_PAGES_UPDATE_METHOD]: { params: AppsPagesUpdateParams; result: AppsPagesUpdateResult };
+  [APPS_PAGES_DELETE_METHOD]: { params: AppsPagesDeleteParams; result: AppsPagesDeleteResult };
+  [APPS_PAGES_RESET_METHOD]: { params: AppsPagesResetParams; result: AppsPagesResetResult };
+};
 
 class BadParams extends Error {}
 
