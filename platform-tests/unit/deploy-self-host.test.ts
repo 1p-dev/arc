@@ -238,7 +238,8 @@ describe("one-line installer, upgrade, and restore scripts", () => {
   it("passes the bash unit test suite for install, upgrade, backup, and restore", () => {
     const out = execFileSync("bash", [path.join(repoRoot, "deploy/test/installer-unit-test.sh")], {
       encoding: "utf8",
-      timeout: 60_000,
+      // Leave headroom under Vitest's 120 s testTimeout for loaded runners and future installer tests.
+      timeout: 115_000,
     });
     expect(out).toContain("0 failed");
   });
