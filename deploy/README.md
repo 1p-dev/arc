@@ -147,7 +147,7 @@ Fold turns text into vectors with an **embedding provider**, and it needs exactl
 
 **What Fold can read:** your workspaces only (uploads, imports and agent memory notes), read-only. Fold's container mounts just the `workspaces` folder of `player-one-home` and runs as the gateway's own user (uid 1000), so it never sees the vault keys, sign-in stores, settings (`1p.json`, `.env`) or chat histories. Files a sandboxed agent keeps private to its own user stay unreadable to Fold as well.
 
-**First index:** Memory search starts indexing by itself within a minute of connecting an AI account after sign-in. Fold indexes each project once, on its next index pass (a change in it, or a rebuild). The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
+**First index:** Memory search starts indexing by itself within a minute of connecting an AI account after sign-in. When your first usable chat model connects, Arc queues one incremental (non-force) pass across the Fold projects it manages, picking up any files added before an AI account was connected; further models, edits and reconnects do not re-queue. After that, changes are pushed as files are written, and a gateway restart only retries projects whose Fold health report shows failed files. The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
 
 Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
 
@@ -345,6 +345,14 @@ Secrets, provider keys, and service wiring come from `.env` only; shell exports 
 | `INDEXING_CONCURRENCY` | Optional | *(empty; Fold default `4`)* | Files indexed at once. **Known issue:** Fold's LLM timeout is a fixed 60 s, so if Arc's own chat model is a slow local model, files can fail to index while the job still says completed; set both this and `CHUNK_SUMMARY_CONCURRENCY` to `1` to avoid it. |
 | `CHUNK_SUMMARY_CONCURRENCY` | Optional | *(empty; Fold default `6`)* | Summary LLM calls in flight at once. **Known issue:** set both this and `INDEXING_CONCURRENCY` to `1` if Arc's own chat model is a slow local model (see above). |
 | `LLM_PROVIDER_ARC_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
+
+**When a file is missing from search:** A failed file isn't flagged in Fold's health yet, so if a file you added is still missing (for example after a slow local model timed out), run a non-force reindex on that project. On screen, click **Index changes** on the memory space's Fold tab (`/manage/memories/<slug>/fold`), or ask the assistant to reindex that workspace (the **Reindex** button in a workspace's Fold panel runs a full re-index rather than an incremental pass). From the command line, send a non-force `POST /projects/<id>/reindex` with the token kept on stdin inside the Fold container:
+
+```bash
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+api -o /dev/null -w "reindex: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/projects/<id>/reindex"'
+```
 
 ### Qdrant (`qdrant`)
 
