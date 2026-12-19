@@ -11,8 +11,11 @@ vi.mock("../../agents/model-catalog.runtime.js", () => ({
 }));
 
 import * as authProfilesRuntime from "../../agents/auth-profiles.runtime.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import * as poolsStore from "../../agents/routing/pools-store.js";
-import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { flushRouterCaches } from "../../agents/routing/router.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
@@ -26,17 +29,25 @@ describe("channel turn pool payer fence", () => {
 
   beforeEach(() => {
     routingTempDir = mkdtempSync(path.join(os.tmpdir(), "p1-chan-pool-fence-"));
+    closeRoutingStore();
+    closeProvidersStore();
     closePlayerOneDb();
     setRoutingDbPathForTests(path.join(routingTempDir, "routing.db"));
+    setProvidersDbPathForTests(path.join(routingTempDir, "providers.db"));
     setPlayerOneDbPathForTests(path.join(routingTempDir, "1p.db"));
+    flushRouterCaches();
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    closeRoutingStore();
+    closeProvidersStore();
     closePlayerOneDb();
     setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
     setPlayerOneDbPathForTests(null);
+    flushRouterCaches();
     if (routingTempDir) {
       rmSync(routingTempDir, { recursive: true, force: true });
       routingTempDir = "";
@@ -246,30 +257,67 @@ describe("channel turn pool payer fence", () => {
 
     // Case 3: resolveStoredModelOverride called without poolId on a session with an out-of-fence inherited pool
     // must resolve against the project's pool (pool-project, which has anthropic:acct-a), NOT leak pool-outside.
-    poolsStore.writeAccountPool({
-      id: "pool-outside",
-      name: "Outside Pool",
-      isDefault: false,
-      accountOrder: ["openai:acct-o"],
-      strategy: { kind: "inherit" },
-    });
-    const inheritedKey = "agent:main:telegram:inh-override";
-    setSessionProjectId(inheritedKey, project.id);
-    const inheritedEntry: SessionEntry = {
-      sessionId: "inh-override",
-      updatedAt: Date.now(),
-      poolId: "pool-outside",
-      poolAssignedBy: "inherited",
-      providerOverride: "openai",
-      modelOverride: "gpt-5",
-    };
-    const stored = resolveStoredModelOverride({
-      sessionEntry: inheritedEntry,
-      sessionKey: inheritedKey,
-      cfg,
-    });
-    // Under pool-project (anthropic only), openai/gpt-5 is not in pool so reconciliation clears/repins it;
-    // if pool-outside (openai only) had leaked, openai/gpt-5 would stay pinned!
-    expect(stored?.provider).not.toBe("openai");
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = routingTempDir;
+    process.env.PLAYER_ONE_AGENT_DIR = path.join(routingTempDir, "agent");
+    try {
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: {
+            "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "k-a" },
+            "openai:acct-o": { type: "api_key", provider: "openai", key: "k-o" },
+          },
+        },
+        process.env.PLAYER_ONE_AGENT_DIR,
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+      upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
+      writeRoutingTable({
+        providerOrder: ["anthropic", "openai"],
+        default: { models: ["anthropic/claude-sonnet-4-6", "openai/gpt-5"] },
+        rules: [],
+      });
+      flushRouterCaches();
+      poolsStore.writeAccountPool({
+        id: "pool-outside",
+        name: "Outside Pool",
+        isDefault: false,
+        accountOrder: ["openai:acct-o"],
+        strategy: { kind: "inherit" },
+      });
+      const inheritedKey = "agent:main:telegram:inh-override";
+      setSessionProjectId(inheritedKey, project.id);
+      const inheritedEntry: SessionEntry = {
+        sessionId: "inh-override",
+        updatedAt: Date.now(),
+        poolId: "pool-outside",
+        poolAssignedBy: "inherited",
+        providerOverride: "openai",
+        modelOverride: "gpt-5",
+      };
+      const stored = resolveStoredModelOverride({
+        sessionEntry: inheritedEntry,
+        sessionKey: inheritedKey,
+        cfg,
+      });
+      // Under pool-project (anthropic only), openai/gpt-5 is not in pool so reconciliation repins it to anthropic;
+      // if pool-outside (openai only) had leaked, openai/gpt-5 would stay pinned!
+      expect(stored?.provider).toBe("anthropic");
+    } finally {
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      clearRuntimeAuthProfileStoreSnapshots();
+    }
   });
 });

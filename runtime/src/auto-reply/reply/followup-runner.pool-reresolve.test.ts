@@ -68,7 +68,6 @@ describe("queued follow-up run pool re-resolution", () => {
   let root = "";
 
   beforeEach(() => {
-    vi.resetModules();
     state.runEmbeddedPiAgentMock.mockReset();
     state.runWithModelFallbackMock.mockReset();
     state.resolveRunModelFallbacksOverrideMock.mockReset();
