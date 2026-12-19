@@ -1,6 +1,12 @@
 import type { AppListRow } from "@/components/apps/apps-list-api";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
-import { pageAppRefKey, pageItemSameTarget, type PageItem, type PageItemWhat } from "./page-types";
+import {
+  pageAppRefKey,
+  pageItemSameTarget,
+  type PageItem,
+  type PageItemScope,
+  type PageItemWhat,
+} from "./page-types";
 
 export type TabPickerEntryKind = "arc-page" | "app-view" | "app";
 
@@ -125,18 +131,26 @@ export function buildTabPickerGroups(params: {
   return { arcPages, viewGroups, apps: pageApps };
 }
 
-/** Human-readable origin line for a tab row inside Edit page (without Works in, which arrives in step 3b). */
+export function pageItemScopeLabel(scope: PageItemScope): string {
+  return scope === "site" ? "Whole site" : "This project";
+}
+
+/** Human-readable detail line for a tab row inside Edit page, e.g. "Live arc · This project" or "Live arc · Whole site". */
 export function describePageItemOrigin(
   item: PageItem,
   appsByKey: ReadonlyMap<string, AppListRow>,
   projectNames: ReadonlyMap<string, string>,
 ): string {
-  if (item.what.kind === "arc") return "Arc's page";
+  const scope = pageItemScopeLabel(item.scope);
+  if (item.what.kind === "arc") return `Arc's page · ${scope}`;
   const key = pageAppRefKey(item.what.ref);
   const app = appsByKey.get(key);
+  if (item.what.ref.source === "arc") {
+    return `${app ? app.title : item.what.ref.name} · ${scope}`;
+  }
   const origin = resolveAppOrigin(item.what.ref, projectNames);
   if (item.what.view) {
-    return app ? `${app.title} · ${origin.short}` : `${item.what.ref.name} · ${origin.short}`;
+    return `${app ? app.title : item.what.ref.name} · ${origin.short} · ${scope}`;
   }
-  return app ? `${app.title} · ${origin.short}` : origin.short;
+  return app ? `${app.title} · ${origin.short} · ${scope}` : `${origin.short} · ${scope}`;
 }

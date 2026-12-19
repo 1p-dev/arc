@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import {
+  AppWindow,
   ArrowDown,
   ArrowUp,
   Check,
@@ -26,6 +27,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -40,16 +44,26 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { useIsMobile } from "@/hooks/use-mobile";
+import type { AppAddress } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 import type { UpdateAppPageParams } from "./apps-pages-api";
-import { DeletePageAlertDialog, ResetDashboardAlertDialog } from "./PageConfirmDialogs";
+import {
+  DeletePageAlertDialog,
+  ResetDashboardAlertDialog,
+  WholeSiteConfirmAlertDialog,
+} from "./PageConfirmDialogs";
+import { WorksInRadioGroup } from "./WorksInRadioGroup";
 import {
   APP_PAGE_TITLE_MAX_CHARS,
   DEFAULT_DASHBOARD_PAGE_ID,
+  pageAppRefKey,
   type AppPage,
   type PageItem,
+  type PageItemScope,
+  type PageItemWhat,
 } from "./page-types";
-import { describePageItemOrigin } from "./tab-picker-items";
+import type { SiteWideConfirmPrompt } from "./site-wide-confirm";
+import { describePageItemOrigin, pageItemScopeLabel } from "./tab-picker-items";
 
 export interface EditPageSheetProps {
   open: boolean;
@@ -61,6 +75,13 @@ export interface EditPageSheetProps {
   onAddTab: () => void;
   onReset?: () => Promise<unknown> | void;
   onDelete?: () => Promise<unknown> | void;
+  /** Checks whether setting Whole site on a tab needs a one-time confirmation dialog. */
+  onCheckWholeSiteConfirm?: (item: {
+    what: PageItemWhat;
+    title: string;
+  }) => Promise<SiteWideConfirmPrompt | null> | SiteWideConfirmPrompt | null;
+  /** Records the operator's one-time whole-site confirmation (`apps.siteWide.confirm`). */
+  onConfirmWholeSite?: (ref: AppAddress) => Promise<boolean> | boolean | void;
 }
 
 function reorderItems(items: readonly PageItem[], fromIndex: number, toIndex: number): PageItem[] {
@@ -85,6 +106,7 @@ interface EditTabRowProps {
   onStartRename: () => void;
   onCommitRename: (nextTitle: string) => void;
   onCancelRename: () => void;
+  onChangeScope: (nextScope: PageItemScope) => void;
   onMove: (delta: -1 | 1) => void;
   onRemove: () => void;
   onDragStart: () => void;
@@ -105,6 +127,7 @@ function EditTabRow({
   onStartRename,
   onCommitRename,
   onCancelRename,
+  onChangeScope,
   onMove,
   onRemove,
   onDragStart,
@@ -114,6 +137,7 @@ function EditTabRow({
 }: EditTabRowProps) {
   const [draftTitle, setDraftTitle] = useState(item.title);
   const [wasRenaming, setWasRenaming] = useState(renaming);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   if (wasRenaming !== renaming) {
     setWasRenaming(renaming);
@@ -212,7 +236,7 @@ function EditTabRow({
             <p className="truncate text-sm font-medium">{item.title}</p>
             <p className="truncate text-xs text-muted-foreground">{detail}</p>
           </div>
-          <DropdownMenu modal={false}>
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
@@ -225,7 +249,7 @@ function EditTabRow({
                 <MoreHorizontal className="h-4 w-4" aria-hidden />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuContent align="end" className="w-60">
               <DropdownMenuItem disabled={index === 0} onSelect={() => onMove(-1)}>
                 <ArrowUp className="mr-2 h-4 w-4" aria-hidden />
                 Move up
@@ -238,6 +262,22 @@ function EditTabRow({
                 <Pencil className="mr-2 h-4 w-4" aria-hidden />
                 Rename
               </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <AppWindow className="mr-2 h-4 w-4" aria-hidden />
+                  <span>Works in: {pageItemScopeLabel(item.scope)}</span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-64 p-3">
+                  <WorksInRadioGroup
+                    value={item.scope}
+                    ariaLabel={`Works in for ${item.title}`}
+                    onValueChange={(nextScope) => {
+                      setMenuOpen(false);
+                      onChangeScope(nextScope);
+                    }}
+                  />
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-destructive focus:text-destructive"
@@ -269,6 +309,8 @@ export function EditPageSheet({
   onAddTab,
   onReset,
   onDelete,
+  onCheckWholeSiteConfirm,
+  onConfirmWholeSite,
 }: EditPageSheetProps) {
   const phone = useIsMobile();
   const isDashboard = page.id === DEFAULT_DASHBOARD_PAGE_ID;
@@ -280,6 +322,11 @@ export function EditPageSheet({
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [pendingScopeConfirm, setPendingScopeConfirm] = useState<{
+    prompt: SiteWideConfirmPrompt;
+    itemId: string;
+  } | null>(null);
+  const [confirmingScope, setConfirmingScope] = useState(false);
   const resetButtonRef = useRef<HTMLButtonElement | null>(null);
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -321,6 +368,45 @@ export function EditPageSheet({
     if (renamingItemId === itemId) setRenamingItemId(null);
     const nextItems = page.items.filter((item) => item.id !== itemId);
     void onUpdate({ id: page.id, items: nextItems });
+  };
+
+  const applyItemScope = (itemId: string, nextScope: PageItemScope) => {
+    const nextItems = page.items.map((item) =>
+      item.id === itemId ? { ...item, scope: nextScope } : item,
+    );
+    return onUpdate({ id: page.id, items: nextItems });
+  };
+
+  const handleChangeScope = async (itemId: string, nextScope: PageItemScope) => {
+    const current = page.items.find((item) => item.id === itemId);
+    if (!current || current.scope === nextScope) return;
+    if (nextScope === "site" && onCheckWholeSiteConfirm) {
+      const appTitle =
+        current.what.kind === "app"
+          ? appsByKey.get(pageAppRefKey(current.what.ref))?.title || current.title
+          : current.title;
+      const prompt = await onCheckWholeSiteConfirm({ what: current.what, title: appTitle });
+      if (prompt) {
+        setPendingScopeConfirm({ prompt, itemId });
+        return;
+      }
+    }
+    void applyItemScope(itemId, nextScope);
+  };
+
+  const handleConfirmScope = async () => {
+    if (!pendingScopeConfirm || confirmingScope) return;
+    const current = pendingScopeConfirm;
+    setConfirmingScope(true);
+    try {
+      const confirmed = onConfirmWholeSite ? await onConfirmWholeSite(current.prompt.appRef) : true;
+      if (confirmed !== false) {
+        await applyItemScope(current.itemId, "site");
+      }
+      setPendingScopeConfirm(null);
+    } finally {
+      setConfirmingScope(false);
+    }
   };
 
   const handleDrop = (targetIndex: number) => {
@@ -395,6 +481,7 @@ export function EditPageSheet({
                 onStartRename={() => setRenamingItemId(item.id)}
                 onCommitRename={(nextTitle) => handleRenameItem(item.id, nextTitle)}
                 onCancelRename={() => setRenamingItemId(null)}
+                onChangeScope={(nextScope) => void handleChangeScope(item.id, nextScope)}
                 onMove={(delta) => handleMove(index, delta)}
                 onRemove={() => handleRemoveItem(item.id)}
                 onDragStart={() => setDragIndex(index)}
@@ -436,27 +523,45 @@ export function EditPageSheet({
     </Button>
   );
 
-  const confirmDialogs = isDashboard ? (
-    <ResetDashboardAlertDialog
-      open={confirmResetOpen}
-      onOpenChange={setConfirmResetOpen}
-      returnFocusTo={resetButtonRef}
-      onConfirm={() => {
-        setConfirmResetOpen(false);
-        return onReset?.();
-      }}
-    />
-  ) : (
-    <DeletePageAlertDialog
-      open={confirmDeleteOpen}
-      pageTitle={page.title}
-      onOpenChange={setConfirmDeleteOpen}
-      returnFocusTo={deleteButtonRef}
-      onConfirm={() => {
-        setConfirmDeleteOpen(false);
-        return onDelete?.();
-      }}
-    />
+  const confirmDialogs = (
+    <>
+      {isDashboard ? (
+        <ResetDashboardAlertDialog
+          open={confirmResetOpen}
+          onOpenChange={setConfirmResetOpen}
+          returnFocusTo={resetButtonRef}
+          onConfirm={() => {
+            setConfirmResetOpen(false);
+            return onReset?.();
+          }}
+        />
+      ) : (
+        <DeletePageAlertDialog
+          open={confirmDeleteOpen}
+          pageTitle={page.title}
+          onOpenChange={setConfirmDeleteOpen}
+          returnFocusTo={deleteButtonRef}
+          onConfirm={() => {
+            setConfirmDeleteOpen(false);
+            return onDelete?.();
+          }}
+        />
+      )}
+      {pendingScopeConfirm ? (
+        <WholeSiteConfirmAlertDialog
+          open
+          reason={pendingScopeConfirm.prompt.reason}
+          appTitle={pendingScopeConfirm.prompt.appTitle}
+          projectName={pendingScopeConfirm.prompt.projectName}
+          busy={confirmingScope}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setPendingScopeConfirm(null);
+          }}
+          onKeep={() => setPendingScopeConfirm(null)}
+          onConfirm={handleConfirmScope}
+        />
+      ) : null}
+    </>
   );
 
   if (phone) {
