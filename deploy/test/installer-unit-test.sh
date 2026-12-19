@@ -246,6 +246,17 @@ case "${1:-}" in
         ;;
       ps)
         if [[ "$*" == *"--status created"* ]]; then
+          if [[ "${STUB_COMPOSE_PS_CATCH_SIGINT:-0}" == "1" ]]; then
+            python3 -I -c '
+import signal, sys, time
+def on_sig(sig, frame):
+    print("ps-cancelled-by-sigint", file=sys.stderr, flush=True)
+    sys.exit(1)
+signal.signal(signal.SIGINT, on_sig)
+signal.signal(signal.SIGTERM, on_sig)
+time.sleep(float(sys.argv[1]))
+' "${STUB_COMPOSE_PS_SLEEP:-1.5}" || exit $?
+          fi
           [[ -s "${STATE}/created-ids" ]] && cat "${STATE}/created-ids"
           exit 0
         fi
@@ -253,9 +264,9 @@ case "${1:-}" in
           if [[ -n "${STUB_PS_STATUS_FILE:-}" && -f "${STUB_PS_STATUS_FILE}" ]]; then
             cat "${STUB_PS_STATUS_FILE}"
           elif [[ -s "${STATE}/created-ids" ]]; then
-            printf 'gateway created \nui created \ntraefik running \nsearch-indexer running \n'
+            printf 'gateway created \nui created \ntraefik running \nsearch-indexer running \nfold running healthy\nqdrant running \n'
           else
-            printf 'traefik running \nui running \ngateway running healthy\nsearch-indexer running \n'
+            printf 'traefik running \nui running \ngateway running healthy\nsearch-indexer running \nfold running healthy\nqdrant running \n'
           fi
           exit 0
         fi
@@ -2459,7 +2470,7 @@ case "$*" in
       STUB_SW_EVIL="${STUB_SW_EVIL:-}" STUB_SW_EVIL_ROOT="${STUB_SW_EVIL_ROOT:-}" STUB_SW_NULL_ROOT="${STUB_SW_NULL_ROOT:-}" \
       STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" STUB_SW_NOCHUNK="${STUB_SW_NOCHUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
       STUB_SW_META="${STUB_SW_META:-}" \
-      STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
+      STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_JOB2_STATUS="${STUB_SW_JOB2_STATUS:-}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
       STUB_SW_DEFERRED="${STUB_SW_DEFERRED:-}" STUB_SW_DEFERRED_AFTER="${STUB_SW_DEFERRED_AFTER:-}" STUB_SW_REINDEX_POLLS="${STUB_SW_REINDEX_POLLS:-0}" \
       STUB_SW_STATUS_FAIL_AFTER_FIRST="${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" \
       sh -c "$snippet" "$@"
@@ -2559,9 +2570,13 @@ case "$method $path" in
       r_sum_nokw="{\"id\":\"mf8\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f150\",\"source\":\"file\",\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":2}}"
       r_single="{\"id\":\"mf9\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Single\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":2}"
       r_sum_cc1="{\"id\":\"mf10\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f150\",\"source\":\"file\",\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":1}}"
+      r_sum_over="{\"id\":\"mf11\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Fit Title\",\"content\":\"$f13k\",\"source\":\"file\",\"context\":\"Chunk 1 of 1: fit.txt\",\"keywords\":[\"alpha\",\"beta\"],\"tags\":[\"t1\",\"tag-two\"],\"file_path\":\"fit.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      a100="$(printf '%100s' '' | tr ' ' a)"
+      r_agent="{\"id\":\"mf12\",\"project_id\":\"$pid\",\"type\":\"general\",\"title\":\"Agent Note\",\"content\":\"$a100\",\"source\":\"agent\",\"tags\":[\"ops\",\"runbook\"],\"file_path\":null,\"metadata\":{}}"
       case "$STUB_SW_META" in
         fit) reply 200 "{\"memories\":[$r_fit],\"total\":1}" ;;
         drop) reply 200 "{\"memories\":[$r_drop],\"total\":1}" ;;
+        sum_over) reply 200 "{\"memories\":[$r_sum_over],\"total\":1}" ;;
         huge) reply 200 "{\"memories\":[$r_huge],\"total\":1}" ;;
         summary) reply 200 "{\"memories\":[$r_sum],\"total\":1}" ;;
         summary_cap) reply 200 "{\"memories\":[$r_sumcap],\"total\":1}" ;;
@@ -2569,6 +2584,7 @@ case "$method $path" in
         kw_multi) reply 200 "{\"memories\":[$r_c0,$r_c1,$r_sum_nokw],\"total\":3}" ;;
         kw_single) reply 200 "{\"memories\":[$r_single],\"total\":1}" ;;
         kw_cc1) reply 200 "{\"memories\":[$r_sum_cc1],\"total\":1}" ;;
+        agent_row) reply 200 "{\"memories\":[$r_agent],\"total\":1}" ;;
         all) reply 200 "{\"memories\":[$r_fit,$r_drop,$r_huge,$r_sum],\"total\":4}" ;;
       esac
     fi
@@ -2658,6 +2674,7 @@ case "$method $path" in
     reply 200 "{\"id\":\"$job\",\"status\":\"cancelled\"}" ;;
   "GET /status/jobs/"*)
     job="${path##*/}"; st="$STUB_SW_JOB_STATUS"
+    case "$job" in job2-*) [ -n "$STUB_SW_JOB2_STATUS" ] && st="$STUB_SW_JOB2_STATUS" ;; esac
     [ "job-$STUB_SW_FAIL_PROJECT" = "$job" ] && st=failed
     [ -e "$S/cancelled-$job" ] && st=cancelled
     reply 200 "{\"id\":\"$job\",\"job_type\":\"heal_embeddings\",\"status\":\"$st\"}" ;;
@@ -2769,7 +2786,7 @@ if command -v script >/dev/null 2>&1; then
   set -e
   assert_contains "$out" "Switching Fold from Google Gemini to Ollama rebuilds the memory search vectors of 150 project(s) and keeps Fold's data. Unchanged files: embedding calls only. Files that changed since they were indexed, or that failed before, are re-indexed, which also calls your language model." "10f: the question names both providers, project count, and changed-file LLM reindex"
   assert_contains "$out" "Continue? [y/N]" "10f: the question defaults to no"
-  assert_contains "$out" "Estimated tokens: up to about 3,786,675 to 10,097,800 (the provider's own count may differ), sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate counts whole source lines, names the provider and its .env variable"
+  assert_contains "$out" "Estimated tokens: up to about 4,026,900 to 10,738,400 (the provider's own count may differ), sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate counts whole source lines, names the provider and its .env variable"
   assert_contains "$out" "Runs on your Ollama: no API cost." "10l: an Ollama switch says it has no API cost"
   est_at="$(grep -n 'Estimated tokens' <<< "$out" | head -n 1 | cut -d: -f1)"
   ask_at="$(grep -n 'Continue? \[y/N\]' <<< "$out" | head -n 1 | cut -d: -f1)"
@@ -2810,7 +2827,7 @@ assert_not_contains "$out" "$SW_TOKEN" "10g: the token is never printed"
 assert_not_contains "$(cat "${SW_STATE}/docker.log")" "$SW_TOKEN" "10g: the token is never on a host command line"
 assert_not_contains "$out" "AIzaSwitchTestKey" "10g: the old key is never printed"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "ARGV AUTH" "10g: the token reaches curl over stdin, never its command line"
-assert_contains "$out" "Estimated tokens: up to about 3,786,675 to 10,097,800" "10l: the estimate shows with --yes too"
+assert_contains "$out" "Estimated tokens: up to about 4,026,900 to 10,738,400" "10l: the estimate shows with --yes too"
 assert_not_contains "$out" "zzzzzzzzzz" "10u: no file text leaves the fold container"
 assert_not_contains "$(cat "${SW_STATE}/docker.log")" "zzzzzzzzzz" "10u: no file text reaches a host command line"
 dl="$(cat "${SW_STATE}/docker.log")"
@@ -2959,23 +2976,23 @@ set +e
 out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"; rc=$?
 set -e
 assert_eq "$rc" "0" "10s: a capped estimate runs"
-# 150 x (400 + (12288 + 10 + 24) + (9 + 2 + 10 + 24) + 401) = 1,975,200 B
-assert_contains "$out" "Estimated tokens: up to about 493,800 to 1,316,800 (the provider's own count may differ), sent to Google Gemini (GOOGLE_API_KEY in .env)." "10s: practice.5 caps each row at 12,288 B"
-assert_contains "$out" "Cost at published prices: about US\$0.20 on a paid Gemini key (US\$0.15 per million tokens); no charge on the free tier, within its limits." "10s: the Gemini cost line is the high end at published prices"
-assert_contains "$out" "Estimate detail: 1975200 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5; keywords estimated, ≤512 B per file summary." "10s: --verbose gives the byte total and keywords note for the VM match test"
+# 150 x ((400+3200) + (12288 + 10 + 24) + (10 + 2 + 10 + 24) + (401+3200)) = 2,935,350 B
+assert_contains "$out" "Estimated tokens: up to about 733,837 to 1,956,900 (the provider's own count may differ), sent to Google Gemini (GOOGLE_API_KEY in .env)." "10s: practice.5 caps each row at 12,288 B"
+assert_contains "$out" "Cost at published prices: about US\$0.29 on a paid Gemini key (US\$0.15 per million tokens); no charge on the free tier, within its limits." "10s: the Gemini cost line is the high end at published prices"
+assert_contains "$out" "Estimate detail: 2935350 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5; keywords estimated, ≤512 B per file summary; agent metadata estimated, ≤3200 B per agent row." "10s: --verbose gives the byte total and keywords/agent notes for the VM match test"
 sw_setup
 printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.4\nFOLD_VERSION=0.6.3-practice.5\n' >> "${SW_ROOT}/inst/.env"
 out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "Estimate detail: 15146700 bytes to send; per-row cap: none; Fold 0.6.3-practice.4; keywords estimated, ≤512 B per file summary." "10s: FOLD_IMAGE's practice.4 tag wins and is uncapped"
-assert_contains "$out" "Cost at published prices: about US\$1.51 on a paid Gemini key" "10s: the uncapped Gemini cost"
+assert_contains "$out" "Estimate detail: 16107600 bytes to send; per-row cap: none; Fold 0.6.3-practice.4; keywords estimated, ≤512 B per file summary; agent metadata estimated, ≤3200 B per agent row." "10s: FOLD_IMAGE's practice.4 tag wins and is uncapped"
+assert_contains "$out" "Cost at published prices: about US\$1.61 on a paid Gemini key" "10s: the uncapped Gemini cost"
 sw_setup
 printf 'FOLD_VERSION=0.6.3-practice.10\n' >> "${SW_ROOT}/inst/.env"
 out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "per-row cap: 12288 bytes a row; Fold 0.6.3-practice.10; keywords estimated, ≤512 B per file summary." "10s: practice.10 counts as after practice.5"
+assert_contains "$out" "per-row cap: 12288 bytes a row; Fold 0.6.3-practice.10; keywords estimated, ≤512 B per file summary; agent metadata estimated, ≤3200 B per agent row." "10s: practice.10 counts as after practice.5"
 sw_setup
 sed -i 's/^GOOGLE_API_KEY=.*/GOOGLE_API_KEY=/; s/^OPENROUTER_API_KEY=.*/OPENROUTER_API_KEY=sk-or-test/' "${SW_ROOT}/inst/.env" # secret-scan-ok: fake test value
 out="$(sw_run --rebuild-embeddings --yes </dev/null)"
-assert_contains "$out" "Cost at published prices: about US\$0.20 (US\$0.02 per million tokens)." "10s: the OpenRouter cost line"
+assert_contains "$out" "Cost at published prices: about US\$0.21 (US\$0.02 per million tokens)." "10s: the OpenRouter cost line"
 
 # 10t. An estimate that can't be made stops before anything changes.
 sw_setup
@@ -3011,12 +3028,12 @@ assert_eq "$(sw_env_sum)" "$before" "10v: .env is unchanged"
 #      nothing (only their summaries count).
 sw_setup
 out="$(STUB_SW_EVIL=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-# 15,146,700 B as before, plus 150 x ((10+29) + (10+23)) B; outside.txt (50,000 B) never.
-assert_contains "$out" "Estimate detail: 15157500 bytes to send" "10w: an escaping file_path or symlink reads nothing outside the workspaces"
+# 16,107,600 B as before, plus 150 x ((10+29) + (10+23)) B; outside.txt (50,000 B) never.
+assert_contains "$out" "Estimate detail: 16118400 bytes to send" "10w: an escaping file_path or symlink reads nothing outside the workspaces"
 sw_setup
 out="$(STUB_SW_EVIL_ROOT=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-# root_path ".../ws/.." resolves outside: 150 x (400 + (100+10+24) + (10+24) + 401) B.
-assert_contains "$out" "Estimate detail: 145350 bytes to send" "10w: a root_path resolving outside the workspaces reads nothing"
+# root_path ".../ws/.." resolves outside: 150 x ((400+3200) + (100+10+24) + (10+24) + (401+3200)) B.
+assert_contains "$out" "Estimate detail: 1105350 bytes to send" "10w: a root_path resolving outside the workspaces reads nothing"
 
 # 10x. A project with no root_path is still estimated and healed.
 sw_setup
@@ -3026,22 +3043,22 @@ set -e
 assert_eq "$rc" "0" "10x: a rebuild with a root-less project completes"
 assert_contains "$(cat "${SW_STATE}/heals")" "proj-2" "10x: the root-less project is healed"
 assert_eq "$(sort -u "${SW_STATE}/heals" | wc -l | tr -d ' ')" "150" "10x: no project is dropped"
-# proj-2 counts its summaries + metadata only: 15,146,700 - 100,978 + 969
-assert_contains "$out" "Estimate detail: 15046691 bytes to send" "10x: the root-less project is estimated from its summaries"
+# proj-2 counts its summaries + metadata only: 16,107,600 - 107,384 + 7,369
+assert_contains "$out" "Estimate detail: 16007585 bytes to send" "10x: the root-less project is estimated from its summaries"
 
 # 10y. Bytes, not characters, in a UTF-8 locale; a file that shrank keeps the lines it still has.
 sw_setup
 out="$(STUB_SW_UTF8=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "Estimate detail: 15151500 bytes to send" "10y: a UTF-8 line counts its bytes (8 B a row, plus 1 B summary and 23 B context)"
+assert_contains "$out" "Estimate detail: 16112850 bytes to send" "10y: a UTF-8 line counts its bytes ((8+1) + 2 + 1 B text + 23 B context)"
 sw_setup
 out="$(STUB_SW_SHRUNK=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "Estimate detail: 15146700 bytes to send" "10y: a span past the end of a shrunk file still counts the lines left"
+assert_contains "$out" "Estimate detail: 16107600 bytes to send" "10y: a span past the end of a shrunk file still counts the lines left"
 
 # 10z. With no chunk rows the estimate's path map is empty: other rows still count,
 #      and a page that fails on the first project still fails the estimate.
 sw_setup
 out="$(STUB_SW_NOCHUNK=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "Estimate detail: 120150 bytes to send" "10z: agent-only memories are counted (150 x (400 + 401) B)"
+assert_contains "$out" "Estimate detail: 1080150 bytes to send" "10z: agent-only memories are counted (150 x ((400+3200) + (401+3200)) B)"
 sw_setup
 before="$(sw_env_sum)"
 set +e
@@ -3157,6 +3174,27 @@ assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files are being re-in
 assert_not_contains "$out" "couldn't be rebuilt" "10aa: no couldn't-be-rebuilt when deadline was already reached"
 assert_not_contains "$out" "To run a full rebuild" "10aa: no force-rebuild command when deadline was already reached"
 
+# Deadline already reached when reindex is done: must NOT queue a second heal, and
+# reports "still being checked or re-indexed" (not "follow-up reindex is still running").
+sw_setup
+printf 'proj-1\nproj-2\n' > "${SW_STATE}/projects"
+out="$(STUB_SW_DEFERRED="proj-2:4:1:Docs" STUB_SW_REINDEX_POLLS=0 ARC_REBUILD_TIMEOUT_S=0 sw_run --rebuild-embeddings --yes </dev/null)"
+assert_eq "$(grep -c '^POST /projects/proj-2/heal$' "${SW_STATE}/api.log")" "1" "10aa: skips second heal when deadline has already passed"
+assert_contains "$out" "Project Docs (proj-2): 4 rows in 1 file are still being checked or re-indexed." "10aa: reports still being checked or re-indexed when second heal is skipped at deadline"
+assert_not_contains "$out" "follow-up reindex is still running" "10aa: does not say follow-up reindex is still running when second heal was skipped"
+assert_not_contains "$out" "To run a full rebuild" "10aa: no force-rebuild command when second heal was skipped"
+
+# Second heal timing out: cancels open second heal job and reports "still being
+# checked or re-indexed" (not "follow-up reindex is still running").
+sw_setup
+printf 'proj-1\nproj-2\n' > "${SW_STATE}/projects"
+out="$(STUB_SW_DEFERRED="proj-2:4:1:Docs" STUB_SW_REINDEX_POLLS=0 STUB_SW_JOB2_STATUS=running \
+  ARC_REBUILD_TIMEOUT_S=1 ARC_REBUILD_POLL_S=10 sw_run --rebuild-embeddings --yes </dev/null)"
+assert_eq "$(grep -c '^POST /status/jobs/job2-proj-2/cancel$' "${SW_STATE}/api.log")" "1" "10aa: cancels a timed-out second heal job"
+assert_contains "$out" "Project Docs (proj-2): 4 rows in 1 file are still being checked or re-indexed." "10aa: timed-out second heal says still being checked or re-indexed"
+assert_not_contains "$out" "follow-up reindex is still running" "10aa: timed-out second heal does not blame follow-up reindex"
+assert_not_contains "$out" "To run a full rebuild" "10aa: timed-out second heal prints no force-rebuild command"
+
 # shell_quote_arg (default bash and compat32 / Bash 3.2) and printed command quoting
 # for project IDs with apostrophes, shell metacharacters, spaces, and glob chars.
 sq_check_mode() {
@@ -3269,6 +3307,24 @@ digest_ver="$(bash -c '
   installed_fold_version "$2"
 ' _ "${DEPLOY_DIR}/upgrade.sh" "$DIGEST_ENV_DIR")"
 assert_eq "$digest_ver" "0.6.3-practice.5" "10ac: installed_fold_version extracts tag from digest-pinned FOLD_IMAGE"
+# Digest-only FOLD_IMAGE (no tag) must return empty (unknown/uncapped), NOT fall
+# through to FOLD_VERSION or docker-compose.yml's default.
+DIGEST_ONLY_DIR="${WORK_ROOT}/digest-only-fold-env"
+mkdir -p "$DIGEST_ONLY_DIR"
+printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community@sha256:abcdef0123456789\nFOLD_VERSION=0.6.3-practice.5\n' > "${DIGEST_ONLY_DIR}/.env"
+# shellcheck disable=SC2016  # literal compose YAML text
+printf '      FOLD_VERSION: ${FOLD_VERSION:-0.6.3-practice.5}\n' > "${DIGEST_ONLY_DIR}/docker-compose.yml"
+digest_only_ver="$(bash -c '
+  source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+  installed_fold_version "$2"
+' _ "${DEPLOY_DIR}/upgrade.sh" "$DIGEST_ONLY_DIR")"
+assert_eq "$digest_only_ver" "" "10ac: digest-only FOLD_IMAGE returns empty version (does not fall through to FOLD_VERSION or compose default)"
+digest_only_capped="$(bash -c '
+  source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+  v="$(installed_fold_version "$2")"
+  rc=0; fold_heal_is_capped "$v" || rc=$?; printf "%s" "$rc"
+' _ "${DEPLOY_DIR}/upgrade.sh" "$DIGEST_ONLY_DIR")"
+assert_eq "$digest_only_capped" "1" "10ac: digest-only FOLD_IMAGE counts as uncapped"
 
 # 10ad. Rebuild estimate matches Fold's bounded_embedding_text + build_embedding_text:
 #       chunk + "\n\n" + summary when <= 12288, chunk alone when <= 12288, else 12288;
@@ -3283,11 +3339,14 @@ sw_meta_run() {
   fi
   STUB_SW_META="$mode" sw_run --rebuild-embeddings --yes --verbose </dev/null
 }
-# Capped (0.6.3-practice.5):
+# Capped (0.6.3-practice.5): monotonic upper bound — min(12288, span+1+2+sum) when
+# sum+2 <= 12288, else min(12288, span+1); never under-counts when Fold slices mid-line.
 out="$(sw_meta_run fit 0.6.3-practice.5)"
-assert_contains "$out" "Estimate detail: 5256 bytes to send" "10ad: capped chunk+summary that fits (5000+2+200 + 22+11+11+10 = 5256 B)"
+assert_contains "$out" "Estimate detail: 5257 bytes to send" "10ad: capped chunk+summary that fits (5001+2+200 + 22+11+11+10 = 5257 B)"
 out="$(sw_meta_run drop 0.6.3-practice.5)"
-assert_contains "$out" "Estimate detail: 12064 bytes to send" "10ad: capped chunk<=12288 where chunk+summary overflows drops summary (12000 + 23+12+10+19 = 12064 B)"
+assert_contains "$out" "Estimate detail: 12352 bytes to send" "10ad: capped chunk<=12288 where summary could fit uses monotonic bound min(12288, 12001+2+500)+64 = 12352 B"
+out="$(sw_meta_run sum_over 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 5055 bytes to send" "10ad: capped chunk whose summary alone exceeds cap uses min(12288, 5001)+54 = 5055 B"
 out="$(sw_meta_run huge 0.6.3-practice.5)"
 assert_contains "$out" "Estimate detail: 12344 bytes to send" "10ad: capped chunk>12288 cuts text at 12288 and keeps metadata (12288 + 23+6+10+17 = 12344 B)"
 out="$(sw_meta_run summary 0.6.3-practice.5)"
@@ -3295,18 +3354,18 @@ assert_contains "$out" "Estimate detail: 234 bytes to send" "10ad: file-summary 
 out="$(sw_meta_run summary_cap 0.6.3-practice.5)"
 assert_contains "$out" "Estimate detail: 12372 bytes to send" "10ad: oversized file-summary row caps stored content at 12288 and keeps metadata (12288 + 84 = 12372 B)"
 out="$(sw_meta_run synth 0.6.3-practice.5)"
-assert_contains "$out" "Estimate detail: 322 bytes to send" "10ad: multi-chunk file without API context synthesizes Chunk i of N and Source file contexts (44+44+234 = 322 B)"
+assert_contains "$out" "Estimate detail: 324 bytes to send" "10ad: multi-chunk file without API context synthesizes Chunk i of N and Source file contexts (45+45+234 = 324 B)"
 out="$(sw_meta_run all 0.6.3-practice.5)"
-assert_contains "$out" "Estimate detail: 29898 bytes to send" "10ad: capped combined total matches sum of all four rows (5256+12064+12344+234 = 29898 B)"
-# Uncapped (0.6.3-practice.4): no cap on T, same metadata added.
+assert_contains "$out" "Estimate detail: 30187 bytes to send" "10ad: capped combined total matches sum of all four rows (5257+12352+12344+234 = 30187 B)"
+# Uncapped (0.6.3-practice.4): span+1 + (2+summary when non-empty) + metadata.
 out="$(sw_meta_run fit 0.6.3-practice.4)"
-assert_contains "$out" "Estimate detail: 5254 bytes to send" "10ad: uncapped fit row counts chunk+summary+metadata (5200 + 54 = 5254 B)"
+assert_contains "$out" "Estimate detail: 5257 bytes to send" "10ad: uncapped fit row counts span+1+2+summary+metadata (5203 + 54 = 5257 B)"
 out="$(sw_meta_run drop 0.6.3-practice.4)"
-assert_contains "$out" "Estimate detail: 12564 bytes to send" "10ad: uncapped drop row keeps summary+metadata (12500 + 64 = 12564 B)"
+assert_contains "$out" "Estimate detail: 12567 bytes to send" "10ad: uncapped drop row keeps span+1+2+summary+metadata (12503 + 64 = 12567 B)"
 out="$(sw_meta_run huge 0.6.3-practice.4)"
-assert_contains "$out" "Estimate detail: 20356 bytes to send" "10ad: uncapped huge row keeps full chunk+summary+metadata (20300 + 56 = 20356 B)"
+assert_contains "$out" "Estimate detail: 20359 bytes to send" "10ad: uncapped huge row keeps full span+1+2+summary+metadata (20303 + 56 = 20359 B)"
 out="$(sw_meta_run all 0.6.3-practice.4)"
-assert_contains "$out" "Estimate detail: 38408 bytes to send" "10ad: uncapped combined total matches sum of all four rows (5254+12564+20356+234 = 38408 B)"
+assert_contains "$out" "Estimate detail: 38417 bytes to send" "10ad: uncapped combined total matches sum of all four rows (5257+12567+20359+234 = 38417 B)"
 # Also verify FOLD_AWK_ROWS + FOLD_AWK_SUM under mawk (as in Fold's debian:bookworm-slim container).
 if command -v mawk >/dev/null 2>&1; then
   MAWK_FOLD_BIN="${SW_ROOT}/mawk-fold-bin"
@@ -3314,23 +3373,27 @@ if command -v mawk >/dev/null 2>&1; then
   ln -sf "${SW_FOLD_BIN}/curl" "${MAWK_FOLD_BIN}/curl"
   ln -sf "$(command -v mawk)" "${MAWK_FOLD_BIN}/awk"
   out="$(STUB_SW_FOLD_BIN="$MAWK_FOLD_BIN" sw_meta_run all 0.6.3-practice.5)"
-  assert_contains "$out" "Estimate detail: 29898 bytes to send" "10ad (mawk): capped combined total matches under mawk"
+  assert_contains "$out" "Estimate detail: 30187 bytes to send" "10ad (mawk): capped combined total matches under mawk"
   out="$(STUB_SW_FOLD_BIN="$MAWK_FOLD_BIN" sw_meta_run synth 0.6.3-practice.5)"
-  assert_contains "$out" "Estimate detail: 322 bytes to send" "10ad (mawk): synthesized multi-chunk total matches under mawk"
+  assert_contains "$out" "Estimate detail: 324 bytes to send" "10ad (mawk): synthesized multi-chunk total matches under mawk"
 fi
 
-# 10ae. Fixed 512 B keywords allowance: added to each multi-chunk file-summary row
-#       (is_file_summary == true with chunk_count > 1) when Fold's API omits keywords;
-#       chunk rows, single-chunk files, and chunk_count == 1 summaries add 0.
+# 10ae. Fixed allowances for API-omitted metadata: 512 B for multi-chunk file-summary
+#       keywords (is_file_summary == true with chunk_count > 1), and 3200 B for agent
+#       row context+keywords (source == "agent"); chunk rows and single-chunk files add 0.
 out="$(sw_meta_run kw_multi 0.6.3-practice.5)"
-assert_contains "$out" "Estimate detail: 821 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5; keywords estimated, ≤512 B per file summary." "10ae: multi-chunk file summary adds 512 B allowance while its chunk rows add 0 (44+44+(221+512) = 821 B)"
+assert_contains "$out" "Estimate detail: 823 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5; keywords estimated, ≤512 B per file summary; agent metadata estimated, ≤3200 B per agent row." "10ae: multi-chunk file summary adds 512 B allowance while its chunk rows add 0 (45+45+(221+512) = 823 B)"
 out="$(sw_meta_run kw_single 0.6.3-practice.5)"
-assert_contains "$out" "Estimate detail: 54 bytes to send" "10ae: single-chunk file adds 0 B keywords allowance ((11+2+10)+24+7 = 54 B)"
+assert_contains "$out" "Estimate detail: 55 bytes to send" "10ae: single-chunk file adds 0 B keywords allowance ((12+2+10)+24+7 = 55 B)"
 out="$(sw_meta_run kw_cc1 0.6.3-practice.5)"
 assert_contains "$out" "Estimate detail: 221 bytes to send" "10ae: file summary with chunk_count 1 adds 0 B keywords allowance (150+44+8+19 = 221 B)"
+out="$(sw_meta_run agent_row 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 3323 bytes to send" "10ae: agent memory row adds 3200 B metadata allowance plus exact tags and title (100+12+11+3200 = 3323 B)"
 if command -v mawk >/dev/null 2>&1; then
   out="$(STUB_SW_FOLD_BIN="$MAWK_FOLD_BIN" sw_meta_run kw_multi 0.6.3-practice.5)"
-  assert_contains "$out" "Estimate detail: 821 bytes to send" "10ae (mawk): multi-chunk file summary allowance matches under mawk"
+  assert_contains "$out" "Estimate detail: 823 bytes to send" "10ae (mawk): multi-chunk file summary allowance matches under mawk"
+  out="$(STUB_SW_FOLD_BIN="$MAWK_FOLD_BIN" sw_meta_run agent_row 0.6.3-practice.5)"
+  assert_contains "$out" "Estimate detail: 3323 bytes to send" "10ae (mawk): agent row allowance matches under mawk"
 fi
 
 # The version upgrade's switch refusal now points at the switch.
@@ -3462,6 +3525,28 @@ os.execvp(sys.argv[1], sys.argv[1:])' "$@" &
   assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d2: prints the post-apply interrupted message"
   assert_not_contains "$out" "smoke check did not pass" "11d2: no false smoke-check failure"
 
+  # 11d3. Ctrl-C during remove_created_containers (`docker compose ps -a --status created -q`):
+  #       ps runs in its own process group too, so Go's SIGINT handler never aborts it
+  #       and stuck Created containers are still removed before up -d.
+  sig_setup
+  printf 'deadbeef1234_arc-gateway-1\n' > "${SIG_STATE}/created-ids"
+  pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    STUB_COMPOSE_PS_CATCH_SIGINT=1 STUB_COMPOSE_PS_SLEEP=1.5 STUB_FAIL_IF_CREATED=1 \
+    "${SIG_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" > "${WORK_ROOT}/sig.out" 2>&1 </dev/null
+  pid=$!
+  for _ in $(seq 1 60); do grep -q 'compose ps -a --status created -q' "${SIG_STATE}/docker.log" 2>/dev/null && break; sleep 0.2; done
+  sleep 0.25
+  kill -INT -- "-$pid" 2>/dev/null
+  set +e
+  wait "$pid"; rc=$?
+  set -e
+  out="$(cat "${WORK_ROOT}/sig.out")"
+  assert_eq "$rc" "130" "11d3: Ctrl-C during remove_created_containers still finishes apply and exits 130"
+  assert_not_contains "$out" "ps-cancelled-by-sigint" "11d3: terminal SIGINT never reaches docker compose ps"
+  assert_contains "$(cat "${SIG_STATE}/docker.log")" "rm -f deadbeef1234_arc-gateway-1" "11d3: stuck Created container is still removed"
+  assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11d3: docker compose up -d finishes cleanly after removal"
+  assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d3: prints post-apply interrupted message"
+
   # 11e. TERM to the group during the smoke check after the apply: the new version is named.
   sig_setup
   pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 SMOKE_TIMEOUT_S=30 SMOKE_CHECK_DOCKER=0 \
@@ -3518,6 +3603,74 @@ assert_not_contains "$out" "has no healthcheck configured" "11g: --force clears 
 assert_contains "$(cat "${SIG_STATE}/docker.log")" "rm -f deadbeef1234_arc-gateway-1" "11g: --force removes stuck Created container"
 assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11g: --force finishes docker compose up -d"
 rm -f "${SIG_STATE}/created-ids"
+
+# 11f2. stack_is_healthy_for_noop also requires fold and qdrant to be running.
+sig_setup
+printf 'traefik running \nui running \ngateway running healthy\nsearch-indexer running \n' > "${SIG_STATE}/ps-no-fold"
+cat > "${SIG_DIR}/smoke-check.sh" <<'SMK'
+#!/usr/bin/env bash
+printf 'STUB_SMOKE_RAN\n'
+exit 0
+SMK
+chmod +x "${SIG_DIR}/smoke-check.sh"
+set +e
+out="$(PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" STUB_PS_STATUS_FILE="${SIG_STATE}/ps-no-fold" \
+  "${SIG_DIR}/upgrade.sh" v4.1.0 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "11f2: plain re-run recovers when fold/qdrant are missing from running services"
+assert_not_contains "$out" "Nothing to do" "11f2: does not say Nothing to do when fold/qdrant are missing"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11f2: runs docker compose up -d when fold/qdrant are missing"
+rm -f "${SIG_STATE}/ps-no-fold"
+
+# 11h. run_in_own_pgrp does not hang on SIGTTOU when controlling tty has stty tostop.
+if command -v python3 >/dev/null 2>&1; then
+  set +e
+  ttou_out="$(python3 -I - "${DEPLOY_DIR}/upgrade.sh" <<'PY' 2>&1
+import os, pty, select, subprocess, sys, termios, time
+upg = sys.argv[1]
+master, slave = pty.openpty()
+attrs = termios.tcgetattr(slave)
+attrs[3] |= termios.TOSTOP
+termios.tcsetattr(slave, termios.TCSANOW, attrs)
+cmd = [
+    "bash", "-c",
+    'source <(sed -e "s/^main \\"\\$@\\"\\$//" "$1"); '
+    'run_in_own_pgrp /tmp python3 -I -c \'import sys; print("TTOU_WRITE_OK", flush=True)\'',
+    "_", upg,
+]
+proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True, preexec_fn=os.setsid)
+os.close(slave)
+buf = b""
+deadline = time.time() + 5.0
+while time.time() < deadline:
+    r, _, _ = select.select([master], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(master, 4096)
+            if not chunk:
+                break
+            buf += chunk
+        except OSError:
+            break
+    if proc.poll() is not None and not r:
+        break
+if proc.poll() is None:
+    proc.kill()
+    proc.wait()
+    os.close(master)
+    print("HUNG_ON_SIGTTOU")
+    sys.exit(1)
+os.close(master)
+sys.stdout.write(buf.decode("utf-8", "replace"))
+sys.exit(proc.returncode)
+PY
+)"
+  ttou_rc=$?
+  set -e
+  assert_eq "$ttou_rc" "0" "11h: run_in_own_pgrp completes without hanging under stty tostop"
+  assert_contains "$ttou_out" "TTOU_WRITE_OK" "11h: background process group writes to tty cleanly with SIGTTOU ignored"
+fi
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

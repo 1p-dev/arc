@@ -82,7 +82,7 @@ MSG_REBUILD_ESTIMATE_FMT='Estimated tokens: up to about %s to %s (the provider'"
 MSG_REBUILD_COST_GEMINI_FMT='Cost at published prices: %s on a paid Gemini key (US$%s per million tokens); no charge on the free tier, within its limits.'
 MSG_REBUILD_COST_OPENROUTER_FMT='Cost at published prices: %s (US$%s per million tokens).'
 MSG_REBUILD_COST_OLLAMA='Runs on your Ollama: no API cost.'
-MSG_REBUILD_ESTIMATE_DETAIL_FMT='Estimate detail: %s bytes to send; per-row cap: %s; Fold %s; keywords estimated, ≤%s B per file summary.'
+MSG_REBUILD_ESTIMATE_DETAIL_FMT='Estimate detail: %s bytes to send; per-row cap: %s; Fold %s; keywords estimated, ≤%s B per file summary; agent metadata estimated, ≤%s B per agent row.'
 MSG_REBUILD_STOPPING='Stopping: cancelling the rebuild...'
 MSG_REBUILD_CANCELLED_FMT='Cancelled the rebuild of %s project(s), so Fold makes no further embedding calls for them (jobs: %s). Start it again with: ./upgrade.sh --rebuild-embeddings'
 MSG_REBUILD_CANCEL_UNCONFIRMED_FMT='Warning: could not confirm these rebuild jobs were cancelled, and Fold may keep making embedding calls for them: %s. Check docker compose logs fold, and cancel them as README, "Changing the embedding provider" shows.'
@@ -104,6 +104,8 @@ Check docker compose logs fold, then run again: ./upgrade.sh --rebuild-embedding
 MSG_REBUILD_REINDEX_WAIT_FMT='Waiting for Fold'"'"'s follow-up reindex on %s project(s) (%s %s in %s %s %s being re-indexed)...'
 MSG_REBUILD_REINDEX_STILL_RUNNING_FMT='Note: Fold'"'"'s follow-up reindex is still running on %s project(s).'
 MSG_REBUILD_REINDEXING_FMT='Project %s: %s %s in %s %s %s being re-indexed.'
+MSG_REBUILD_CHECK_TIMED_OUT_FMT='Note: the rebuild time limit was reached before %s project(s) could be re-checked.'
+MSG_REBUILD_UNCHECKED_FMT='Project %s: %s %s in %s %s %s still being checked or re-indexed.'
 MSG_REBUILD_DEFERRED_FMT='Project %s: %s %s in %s %s couldn'"'"'t be rebuilt; search won'"'"'t find %s until %s.
 A full rebuild of this project fixes it, but re-summarises every file and spends LLM tokens as well as embeddings.
 To run a full rebuild (POST /projects/%s/reindex with {"force":true}):
@@ -277,6 +279,9 @@ run_in_own_pgrp() {
   shift
   set -m
   (
+    # Ignore SIGTTOU so a controlling tty with `stty tostop` cannot stop the
+    # background process group on stdout/stderr writes and hang `wait`.
+    trap '' TTOU
     cd "$dir" && exec "$@"
   ) </dev/null &
   child=$!
@@ -295,7 +300,7 @@ run_in_own_pgrp() {
 # "dependency failed to start: ... has no healthcheck configured").
 remove_created_containers() {
   local dir="$1" ids cid
-  ids="$( (cd "$dir" && docker compose ps -a --status created -q) 2>/dev/null || true )"
+  ids="$(trap '' INT TERM; run_in_own_pgrp "$dir" docker compose ps -a --status created -q 2>/dev/null || true)"
   [[ -n "$ids" ]] || return 0
   local -a id_list=()
   while IFS= read -r cid; do
@@ -322,7 +327,7 @@ stack_is_healthy_for_noop() {
       return 1
     fi
   done <<< "$ps_out"
-  for svc in traefik ui gateway search-indexer; do
+  for svc in traefik ui gateway search-indexer fold qdrant; do
     grep -q "^${svc} running" <<< "$ps_out" || return 1
   done
   return 0
@@ -1458,6 +1463,13 @@ FOLD_HEAL_CAP_SINCE="0.6.3-practice.5"
 # 00b214f does not expose keywords, and the prompts ask for at most 15 terms
 # (about 465 B). Chunk rows have no keywords (indexer.rs:3187).
 FOLD_KEYWORDS_ALLOWANCE_BYTES=512
+# Fixed allowance for context + keywords (plus their "\n" separators) on each
+# agent memory row (source == "agent") when omitted by Fold's MemoryResponse API
+# at 00b214f. Fold's agent-row analysis is a single LLM call capped at 800
+# output tokens (memory.rs ~445/450), giving at most ~3,000 B in English (dense
+# non-Latin scripts can exceed this). Tags and title are in MemoryResponse and
+# counted exactly.
+FOLD_AGENT_META_ALLOWANCE_BYTES=3200
 # Where the fold container sees the workspaces; the estimate reads no file
 # outside it.
 FOLD_WORKSPACES_MOUNT="${ARC_FOLD_WORKSPACES_MOUNT:-/player-one/workspaces/}"
@@ -1523,8 +1535,10 @@ function arr_part(o, k,   p, s, pos, tot, cnt) {
       printf "F\t%s/%s\t0\t0\t%d\t%d\t%d\t%d\t%s\t%s\n", root, fp, length(content), meta, has_ctx, cc, fp, pseq
     } else if (src == "file" && fp != "" && match(o, /"raw_content":[ \t]*true/))
       printf "R\t-\t0\t0\t%d\t%d\t%d\t0\t%s\t%s\n", length(content), meta, has_ctx, fp, pseq
-    else
+    else {
+      if (src == "agent" && (!has_ctx || !has_kw)) meta += agent_allow + 0
       printf "N\t-\t0\t0\t%d\t%d\t%d\t0\t-\t%s\n", length(content), meta, has_ctx, pseq
+    }
   }
 }'
 # Sums the rows (sorted by file then project, so each file is read once, keeping
@@ -1550,13 +1564,20 @@ function bounded_plain(b) {
   if (cap > 0 && b > cap) return cap
   return b
 }
-function bounded_chunk(span, sum_len,   t) {
-  if (cap <= 0) return span + sum_len
-  if (span <= 0) { t = sum_len; return (t > cap) ? cap : t }
-  if (sum_len <= 0) { t = span; return (t > cap) ? cap : t }
-  if (span + 2 + sum_len <= cap) return span + 2 + sum_len
-  if (span <= cap) return span
-  return cap
+# Monotonic upper bound over all Fold chunks with 0 <= chunk.len() <= span_max
+# (span_max includes line e'\''s trailing newline). Never drops below what Fold
+# sends when Fold slices mid-line shorter than the whole-line span.
+function bounded_chunk(span_max, sum_len,   t) {
+  if (cap <= 0) {
+    if (span_max <= 0) return sum_len
+    return span_max + (sum_len > 0 ? 2 + sum_len : 0)
+  }
+  if (span_max <= 0) return (sum_len > cap) ? cap : sum_len
+  if (sum_len > 0 && sum_len + 2 <= cap) {
+    t = span_max + 2 + sum_len
+    return (t > cap) ? cap : t
+  }
+  return (span_max > cap) ? cap : span_max
 }
 function flush_group(   i, c_cnt, max_c, nchunks, s, e, span, t, fn, ctx_b) {
   if (gn <= 0) return
@@ -1576,7 +1597,7 @@ function flush_group(   i, c_cnt, max_c, nchunks, s, e, span, t, fn, ctx_b) {
     if (g_kind[i] == "C") {
       s = g_s[i]; e = g_e[i]; span = 0
       if (e > nl) e = nl
-      if (s >= 1 && e >= s) span = pre[e] - pre[s - 1] + (e - s)
+      if (s >= 1 && e >= s) span = pre[e] - pre[s - 1] + (e - s) + 1
       t = bounded_chunk(span, g_clen[i])
       # "\nChunk <i+1> of <N>: <fp>" = 1 + 12 + digits(i+1) + digits(N) + len(fp)
       ctx_b = g_hctx[i] ? 0 : (1 + 12 + length((g_cnum[i] + 1) "") + length(nchunks "") + length(g_fp[i]))
@@ -1609,9 +1630,10 @@ $1 == "C" || $1 == "F" {
 END { flush_group(); if (err) exit 4; printf "%d\n", total }'
 # In the fold container: $1 rows program, $2 sum program, $3 cap (0 = none),
 # $4 the workspaces mount, $5 keywords allowance per multi-chunk file summary,
-# then project id and root path pairs. Only the total and progress lines leave.
+# $6 metadata allowance per agent row, then project id and root path pairs.
+# Only the total and progress lines leave.
 # shellcheck disable=SC2016  # expanded by the container's shell
-FOLD_SH_ESTIMATE='export LC_ALL=C; rows="$1"; sum="$2"; cap="$3"; prefix="$4"; kw_allow="$5"; shift 5; all=$(($# / 2)); n=0; tab="$(printf "\t")"
+FOLD_SH_ESTIMATE='export LC_ALL=C; rows="$1"; sum="$2"; cap="$3"; prefix="$4"; kw_allow="$5"; agent_allow="$6"; shift 6; all=$(($# / 2)); n=0; tab="$(printf "\t")"
 work="$(mktemp -d)" || exit 4
 trap "rm -rf \"\$work\"" EXIT
 trap "exit 4" INT TERM
@@ -1621,7 +1643,7 @@ while [ $# -ge 2 ]; do
     body="$(api "http://127.0.0.1:3030/projects/$pid/memories?limit=100&offset=$off")" || { echo ERR; break 2; }
     case "$body" in *"\"memories\":["*) ;; *) echo ERR; break 2 ;; esac
     case "$body" in *"\"memories\":[]"*) break ;; esac
-    printf "%s\n" "$body" | awk -v root="$root" -v pseq="$n" -v kw_allow="$kw_allow" "$rows" || { echo ERR; break 2; }
+    printf "%s\n" "$body" | awk -v root="$root" -v pseq="$n" -v kw_allow="$kw_allow" -v agent_allow="$agent_allow" "$rows" || { echo ERR; break 2; }
     off=$((off + 100))
   done
   printf "  estimating: %s of %s project(s) read\n" "$n" "$all" >&2
@@ -1655,13 +1677,18 @@ FOLD_AWK_PROJECTS='
 # shellcheck disable=SC2016
 FOLD_SH_PROJECT_ROOTS='off=0; while :; do body="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off")" || exit 4; case "$body" in *"\"projects\":["*) ;; *) exit 4 ;; esac; case "$body" in *"\"projects\":[]"*) break ;; esac; printf "%s\n" "$body" | awk "$1" || exit 4; off=$((off + 100)); done'
 
-# The Fold version this install runs: FOLD_IMAGE's tag, else FOLD_VERSION, else
-# the compose default.
+# The Fold version this install runs: FOLD_IMAGE's tag (an untagged digest-only
+# FOLD_IMAGE returns empty -> unknown/uncapped, never falling through to
+# FOLD_VERSION or the compose default), else FOLD_VERSION, else compose default.
 installed_fold_version() {
   local dir="$1" v
   v="$(read_env_value "${dir}/.env" "FOLD_IMAGE" || true)"
-  [[ -n "$v" ]] && v="$(extract_image_tag "$v")"
-  [[ -n "$v" ]] || v="$(read_env_value "${dir}/.env" "FOLD_VERSION" || true)"
+  if [[ -n "$v" ]]; then
+    v="$(extract_image_tag "$v")"
+    printf '%s' "${v#v}"
+    return 0
+  fi
+  v="$(read_env_value "${dir}/.env" "FOLD_VERSION" || true)"
   if [[ -z "$v" && -f "${dir}/docker-compose.yml" ]]; then
     v="$(read_compose_default "${dir}/docker-compose.yml" "FOLD_VERSION" || true)"
   fi
@@ -1736,7 +1763,7 @@ estimate_rebuild_bytes() {
   done <<< "$pairs"
   (( ${#args[@]} > 0 )) || { printf '0'; return 0; }
   local total
-  total="$(fold_sh "$dir" "$FOLD_SH_ESTIMATE" "$FOLD_AWK_ROWS" "$FOLD_AWK_SUM" "$cap" "$FOLD_WORKSPACES_MOUNT" "$FOLD_KEYWORDS_ALLOWANCE_BYTES" "${args[@]}")" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
+  total="$(fold_sh "$dir" "$FOLD_SH_ESTIMATE" "$FOLD_AWK_ROWS" "$FOLD_AWK_SUM" "$cap" "$FOLD_WORKSPACES_MOUNT" "$FOLD_KEYWORDS_ALLOWANCE_BYTES" "$FOLD_AGENT_META_ALLOWANCE_BYTES" "${args[@]}")" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
   [[ "$total" =~ ^[0-9]+$ ]] || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
   printf '%s' "$total"
 }
@@ -1744,9 +1771,12 @@ estimate_rebuild_bytes() {
 # Deferred rows from the last rebuild_vectors run (each entry US-delimited:
 # "<deferred>\x1f<files_deferred>\x1f<id>\x1f<name>").
 # REBUILD_REINDEXING_ROWS holds projects whose follow-up reindex_repo is still
-# active; REBUILD_DEFERRED_ROWS holds rows still deferred after the second heal.
+# active; REBUILD_UNCHECKED_ROWS holds projects whose verification second heal
+# could not finish before the deadline; REBUILD_DEFERRED_ROWS holds rows still
+# deferred after the second heal.
 REBUILD_DEFERRED_ROWS=()
 REBUILD_REINDEXING_ROWS=()
+REBUILD_UNCHECKED_ROWS=()
 
 shell_quote_arg() {
   local s="$1" sq="'" rep="'\\''"
@@ -1770,6 +1800,7 @@ read_heal_results() {
   local dir="$1" ids="$2" deadline="$3"
   REBUILD_DEFERRED_ROWS=()
   REBUILD_REINDEXING_ROWS=()
+  REBUILD_UNCHECKED_ROWS=()
   local -a pids=()
   local pid
   while IFS= read -r pid; do
@@ -1872,8 +1903,12 @@ read_heal_results() {
   fi
 
   # Second heal on projects whose follow-up reindex finished, to get the true
-  # count of rows still without vectors.
+  # count of rows still without vectors. Never queue it once deadline passed.
   (( ${#ready_pids[@]} > 0 )) || return 0
+  if (( SECONDS >= deadline )); then
+    REBUILD_UNCHECKED_ROWS+=("${ready_rows[@]}")
+    return 0
+  fi
   local -a h2_pids=() h2_rows=() h2_jobs=() h2_ended=()
   local -a done_pids=() done_rows=()
   local answer job status h2_waiting
@@ -1929,7 +1964,7 @@ read_heal_results() {
         done_pids+=("${h2_pids[$idx]}")
         done_rows+=("${h2_rows[$idx]}")
       elif (( h2_ended[idx] == 0 )); then
-        REBUILD_REINDEXING_ROWS+=("${h2_rows[$idx]}")
+        REBUILD_UNCHECKED_ROWS+=("${h2_rows[$idx]}")
       else
         REBUILD_DEFERRED_ROWS+=("${h2_rows[$idx]}")
       fi
@@ -1961,7 +1996,7 @@ read_heal_results() {
 # forced reindex automatically, because it re-summarises every file via LLM).
 # Projects still being re-indexed get a status note only (no force command).
 print_deferred_heals() {
-  (( ${#REBUILD_REINDEXING_ROWS[@]} > 0 || ${#REBUILD_DEFERRED_ROWS[@]} > 0 )) || return 0
+  (( ${#REBUILD_REINDEXING_ROWS[@]} > 0 || ${#REBUILD_UNCHECKED_ROWS[@]} > 0 || ${#REBUILD_DEFERRED_ROWS[@]} > 0 )) || return 0
   local sep=$'\x1f'
   local entry pid deferred files_def pname label row_word file_word verb pronoun files_ref cmd
   if (( ${#REBUILD_REINDEXING_ROWS[@]} > 0 )); then
@@ -1978,6 +2013,23 @@ print_deferred_heals() {
       file_word="files"; (( files_def == 1 )) && file_word="file"
       # shellcheck disable=SC2059
       printf "$MSG_REBUILD_REINDEXING_FMT\n" \
+        "$label" "$(with_commas "$deferred")" "$row_word" "$(with_commas "$files_def")" "$file_word" "$verb"
+    done
+  fi
+  if (( ${#REBUILD_UNCHECKED_ROWS[@]} > 0 )); then
+    printf '\n'
+    # shellcheck disable=SC2059
+    printf "$MSG_REBUILD_CHECK_TIMED_OUT_FMT\n" "${#REBUILD_UNCHECKED_ROWS[@]}"
+    for entry in "${REBUILD_UNCHECKED_ROWS[@]}"; do
+      IFS="$sep" read -r deferred files_def pid pname <<< "$entry"
+      label="$pid"
+      if [[ -n "$pname" && "$pname" != "$pid" ]]; then
+        label="${pname} (${pid})"
+      fi
+      row_word="rows"; verb="are"; (( deferred == 1 )) && { row_word="row"; verb="is"; }
+      file_word="files"; (( files_def == 1 )) && file_word="file"
+      # shellcheck disable=SC2059
+      printf "$MSG_REBUILD_UNCHECKED_FMT\n" \
         "$label" "$(with_commas "$deferred")" "$row_word" "$(with_commas "$files_def")" "$file_word" "$verb"
     done
   fi
@@ -2006,6 +2058,7 @@ rebuild_vectors() {
   local dir="$1" ids="$2" count id answer job status done_count=0 waiting=0
   REBUILD_DEFERRED_ROWS=()
   REBUILD_REINDEXING_ROWS=()
+  REBUILD_UNCHECKED_ROWS=()
   count="$(grep -c . <<< "$ids" || true)"
   (( count > 0 )) || return 0
   SWITCH_DIR="$dir"
@@ -2076,7 +2129,7 @@ confirm_rebuild() {
     version="$(installed_fold_version "$dir")"
     fold_heal_is_capped "$version" && cap_note="$FOLD_HEAL_CAP_BYTES bytes a row"
     # shellcheck disable=SC2059
-    printf "$MSG_REBUILD_ESTIMATE_DETAIL_FMT\n" "$bytes" "$cap_note" "${version:-unknown}" "$FOLD_KEYWORDS_ALLOWANCE_BYTES"
+    printf "$MSG_REBUILD_ESTIMATE_DETAIL_FMT\n" "$bytes" "$cap_note" "${version:-unknown}" "$FOLD_KEYWORDS_ALLOWANCE_BYTES" "$FOLD_AGENT_META_ALLOWANCE_BYTES"
   fi
   confirm_or_stop "$question"
 }
