@@ -70,9 +70,11 @@ export function isLiveArcDashboardView(value: string | null | undefined): value 
 
 /**
  * The default Dashboard page for the current project scope: Dashboard and Activity always show, while
- * Organization, Tasks, and Decisions hide when the selected project has no arc.
+ * Organization, Tasks, and Decisions hide when the selected project has no arc (or before arc presence settles).
+ * `keepItemId` keeps a deep-linked arc tab (such as `/dashboard/tasks`) in place while settling so it never redirects
+ * or flashes DashboardHome before the runtime answers.
  */
-export function buildDefaultDashboardPage(hasArc: boolean): AppPage {
+export function buildDefaultDashboardPage(hasArc: boolean, keepItemId?: string | null): AppPage {
   return {
     id: DEFAULT_DASHBOARD_PAGE_ID,
     title: "Dashboard",
@@ -81,6 +83,7 @@ export function buildDefaultDashboardPage(hasArc: boolean): AppPage {
       ? [...DEFAULT_DASHBOARD_ITEMS]
       : DEFAULT_DASHBOARD_ITEMS.filter((item) => {
           if (item.what.kind !== "app") return true;
+          if (keepItemId && item.id === keepItemId) return true;
           return !item.what.view || !ARC_ONLY_VIEWS.has(item.what.view);
         }),
   };

@@ -214,6 +214,74 @@ describe("Live arc opened bare, from the menu", () => {
     return () => at;
   }
 
+  it("shows no arc tabs before arc.target settles, then appends Organization, Tasks, and Decisions once an arc is found", async () => {
+    let resolveTarget: ((value: ResponseFrame) => void) | null = null;
+    gw.request.mockImplementation(async (method: string) => {
+      if (method === "arc.target") {
+        return new Promise<ResponseFrame>((resolve) => {
+          resolveTarget = resolve;
+        });
+      }
+      return gw.answers[method] ?? res({ ok: true });
+    });
+
+    openDashboardAt("/dashboard");
+    // While settling, only Dashboard and Activity appear (no flash of arc tabs on no-arc installs).
+    expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
+      "Dashboard",
+      "Activity",
+    ]);
+    expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
+
+    // Once arc.target settles with an arc, the three arc tabs are appended on the right.
+    expect(resolveTarget).not.toBeNull();
+    resolveTarget!(res({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }));
+    await waitFor(() => {
+      expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
+        "Dashboard",
+        "Activity",
+        "Organization",
+        "Tasks",
+        "Decisions",
+      ]);
+    });
+  });
+
+  it("keeps a deep-linked arc tab (/dashboard/tasks) in place without redirecting or flashing DashboardHome while settling", async () => {
+    let resolveTarget: ((value: ResponseFrame) => void) | null = null;
+    gw.request.mockImplementation(async (method: string) => {
+      if (method === "arc.target") {
+        return new Promise<ResponseFrame>((resolve) => {
+          resolveTarget = resolve;
+        });
+      }
+      return gw.answers[method] ?? res({ ok: true });
+    });
+
+    const at = openDashboardAt("/dashboard/tasks");
+    // Deep-linked /dashboard/tasks stays on /dashboard/tasks with Tasks selected and never flashes DashboardHome.
+    expect(at()).toBe("/dashboard/tasks");
+    expect(screen.queryByTestId("dashboard-home")).toBeNull();
+    expect(screen.getByRole("button", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
+
+    // After settling with an arc, all 5 tabs appear in order and Live arc mounts directly on tasks.
+    resolveTarget!(res({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }));
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(at()).toBe("/dashboard/tasks");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=tasks&single=1`);
+    expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
+      "Dashboard",
+      "Activity",
+      "Organization",
+      "Tasks",
+      "Decisions",
+    ]);
+  });
+
   it("Dashboard (/dashboard) opens on DashboardHome without mounting Live arc, and hides arc-only tabs when there is no arc", async () => {
     answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
     const at = openDashboardAt("/dashboard");

@@ -1,70 +1,49 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setCornerPageSlot } from "@/components/shell/corner-page-slot";
 import { PageView, type PageAppRenderProps } from "./PageView";
 import { buildDefaultDashboardPage, type AppPage } from "./page-types";
 
 describe("PageView", () => {
   afterEach(() => {
     cleanup();
-    setCornerPageSlot(null);
   });
 
-  it("shows the empty state with disabled Add a tab and corner menu when there are 0 items", () => {
-    const corner = document.createElement("div");
-    document.body.appendChild(corner);
-    setCornerPageSlot(corner);
-    try {
-      const emptyPage: AppPage = { id: "reading", title: "Reading", onMenu: true, items: [] };
-      render(<PageView page={emptyPage} onSelectItem={vi.fn()} />);
+  it("shows the empty state text without dead buttons when there are 0 items", () => {
+    const emptyPage: AppPage = { id: "reading", title: "Reading", onMenu: true, items: [] };
+    render(<PageView page={emptyPage} onSelectItem={vi.fn()} />);
 
-      expect(screen.getByText("No tabs yet")).toBeInTheDocument();
-      const addButton = screen.getByRole("button", { name: "Add a tab" });
-      expect(addButton).toBeDisabled();
-      expect(document.querySelector("[data-tab-header-tabs]")).toBeNull();
-      const cornerButton = corner.querySelector('button[aria-label="Reading: edit page"]') as HTMLButtonElement | null;
-      expect(cornerButton).not.toBeNull();
-      expect(cornerButton?.disabled).toBe(true);
-    } finally {
-      corner.remove();
-    }
+    expect(screen.getByText("No tabs yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a tab" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /edit page/i })).toBeNull();
+    expect(document.querySelector("[data-tab-header-tabs]")).toBeNull();
   });
 
-  it("shows the single item alone with no tab row and a disabled corner menu when there is 1 item", () => {
-    const corner = document.createElement("div");
-    document.body.appendChild(corner);
-    setCornerPageSlot(corner);
-    try {
-      const singlePage: AppPage = {
-        id: "spend",
-        title: "Spend",
-        onMenu: true,
-        items: [
-          {
-            id: "spend",
-            title: "Spend",
-            scope: "project",
-            what: { kind: "app", ref: { source: "arc", name: "spend-app" } },
-          },
-        ],
-      };
-      const renderApp = vi.fn(({ appRef }: PageAppRenderProps) => (
-        <div data-testid="single-app">{appRef.name}</div>
-      ));
-      render(<PageView page={singlePage} onSelectItem={vi.fn()} renderApp={renderApp} />);
+  it("shows the single item alone with no tab row and no dead buttons when there is 1 item", () => {
+    const singlePage: AppPage = {
+      id: "spend",
+      title: "Spend",
+      onMenu: true,
+      items: [
+        {
+          id: "spend",
+          title: "Spend",
+          scope: "project",
+          what: { kind: "app", ref: { source: "arc", name: "spend-app" } },
+        },
+      ],
+    };
+    const renderApp = vi.fn(({ appRef }: PageAppRenderProps) => (
+      <div data-testid="single-app">{appRef.name}</div>
+    ));
+    render(<PageView page={singlePage} onSelectItem={vi.fn()} renderApp={renderApp} />);
 
-      expect(document.querySelector("[data-tab-header-tabs]")).toBeNull();
-      expect(screen.getByTestId("single-app")).toHaveTextContent("spend-app");
-      const cornerButton = corner.querySelector('button[aria-label="Spend: edit page"]') as HTMLButtonElement | null;
-      expect(cornerButton).not.toBeNull();
-      expect(cornerButton?.disabled).toBe(true);
-    } finally {
-      corner.remove();
-    }
+    expect(document.querySelector("[data-tab-header-tabs]")).toBeNull();
+    expect(screen.getByTestId("single-app")).toHaveTextContent("spend-app");
+    expect(screen.queryByRole("button", { name: /edit page/i })).toBeNull();
   });
 
-  it("renders ResponsiveTabHeader with disabled + and ⋯, shares one Live arc frame across views, keeps visited tabs mounted, and shows reported counts", () => {
+  it("renders ResponsiveTabHeader with no unwired action buttons, shares one Live arc frame across views, keeps visited tabs mounted, and shows reported counts", () => {
     const page = buildDefaultDashboardPage(true);
     const onSelectItem = vi.fn();
     const onAppCount = vi.fn();
@@ -93,12 +72,12 @@ describe("PageView", () => {
       />,
     );
 
-    // Tab strip renders all 5 tabs and disabled + / ⋯ actions with accessible names.
+    // Tab strip renders all 5 tabs and no dead + / ⋯ action buttons yet.
     for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
-    expect(screen.getByRole("button", { name: "Add a tab" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Edit page" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Add a tab" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit page" })).toBeNull();
 
     // Under corner puts md:pt-14 on the header wrapper and does not set data-first-header-row.
     const headerWrapper = document.querySelector("[data-page-view] > div") as HTMLElement;

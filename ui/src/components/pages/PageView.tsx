@@ -1,15 +1,12 @@
 import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { LayoutDashboard, MoreHorizontal, Plus } from "lucide-react";
+import { LayoutDashboard } from "lucide-react";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { ARC_LIVE_APP_NAME, useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
 import EmptyState from "@/components/EmptyState";
-import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
-import { Button } from "@/components/ui/button";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -59,53 +56,6 @@ export interface PageViewProps {
   renderApp?: (props: PageAppRenderProps) => ReactNode;
   /** Optional renderer override for Arc main-app pages (defaults to `DashboardHome`). */
   renderArcPage?: (pageId: ArcPageId) => ReactNode;
-}
-
-/** The page's row actions (+ and ⋯): visible as drawn, disabled until page editing lands in step 2. */
-function DisabledRowActions() {
-  return (
-    <div className="flex items-center gap-0.5">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8"
-        aria-label="Add a tab"
-        title="Add a tab"
-        disabled
-      >
-        <Plus className="h-4 w-4" aria-hidden="true" />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8"
-        aria-label="Edit page"
-        title="Edit page"
-        disabled
-      >
-        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-      </Button>
-    </div>
-  );
-}
-
-function DisabledCornerMenu({ title }: { title: string }) {
-  const slot = useCornerPageSlot();
-  if (!slot) return null;
-  return createPortal(
-    <button
-      type="button"
-      disabled
-      className="shell-float group flex w-8 items-center justify-center text-foreground opacity-50"
-      aria-label={`${title}: edit page`}
-      title="Edit page"
-    >
-      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-    </button>,
-    slot,
-  );
 }
 
 /** Builds the initial query string for an app frame opened on a single declared view (with optional chat). */
@@ -280,10 +230,9 @@ type MountedSlotRecord = {
 
 /**
  * Draws any configurable page from its list of items:
- * - 0 items: empty state ("No tabs yet", disabled Add a tab) with disabled corner ⋯.
- * - 1 item: the item alone with no tab row and disabled corner ⋯.
- * - 2+ items: full-bleed `ResponsiveTabHeader` with disabled + and ⋯ in `persistentActions`,
- *   mounting each slot on first visit and keeping visited frames mounted in place.
+ * - 0 items: empty state ("No tabs yet").
+ * - 1 item: the item alone with no tab row.
+ * - 2+ items: full-bleed `ResponsiveTabHeader`, mounting each slot on first visit and keeping visited frames mounted in place.
  */
 export function PageView({
   page,
@@ -338,19 +287,12 @@ export function PageView({
   if (items.length === 0) {
     return (
       <div data-page-view={page.id} className="flex h-full min-h-0 flex-col bg-background">
-        <DisabledCornerMenu title={page.title} />
         <div className="page-backdrop flex flex-1 items-center justify-center">
           <EmptyState
             size="lg"
             icon={LayoutDashboard}
             title="No tabs yet"
             description={`Add a tab to ${page.title}: one of Arc's pages, a view of Live arc, or an app from Arc or a project.`}
-            action={
-              <Button type="button" disabled>
-                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Add a tab
-              </Button>
-            }
           />
         </div>
       </div>
@@ -421,10 +363,7 @@ export function PageView({
           data-first-header-row={underCorner ? undefined : ""}
           className={cn("shrink-0", underCorner ? "md:pt-14" : "bg-background")}
         >
-          <ResponsiveTabHeader
-            persistentActions={<DisabledRowActions />}
-            overflowLabel="More tabs"
-          >
+          <ResponsiveTabHeader overflowLabel="More tabs">
             {items.map((item) => {
               const slotKey = pageItemSlotKey(item);
               const rawCount = item.what.kind === "app" && item.what.view
@@ -444,9 +383,7 @@ export function PageView({
             })}
           </ResponsiveTabHeader>
         </div>
-      ) : (
-        <DisabledCornerMenu title={page.title} />
-      )}
+      ) : null}
       <div className="relative min-h-0 flex-1">
         {uniqueSlots.map(({ slotKey, item }) => renderSlot(slotKey, item))}
       </div>

@@ -52,10 +52,10 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
 
 /**
  * Fallback arc presence from `arc.target` before the shared Live arc frame has mounted and reported `"arc"` (0 or 1).
- * Defaults to `true` while settling to avoid shifting tabs on arc-enabled installs.
+ * Stays `false` while settling so installs without an arc never flash Organization, Tasks, or Decisions.
  */
 function targetHasArc(target: ArcTargetState, allProjects: boolean): boolean {
-  if (!target.settled) return true;
+  if (!target.settled) return false;
   if (target.failed || target.notSetUp || !target.chat) return false;
   if (allProjects) return !target.pretend && Boolean(target.chat);
   return Boolean(target.chat);
@@ -67,9 +67,13 @@ function DashboardPageBody({ itemId }: { itemId?: string }) {
   const arcTarget = useArcTarget();
   // Authoritative report from Live arc (`PlayerOne.setCount("arc", 1 | 0)`); null until the frame has reported.
   const [reportedHasArc, setReportedHasArc] = useState<boolean | null>(null);
+  const settling = reportedHasArc === null && !arcTarget.settled;
   const hasArc = reportedHasArc ?? targetHasArc(arcTarget, allProjects === true);
 
-  const page = useMemo(() => buildDefaultDashboardPage(hasArc), [hasArc]);
+  const page = useMemo(
+    () => buildDefaultDashboardPage(hasArc, settling ? itemId : null),
+    [hasArc, settling, itemId],
+  );
   const firstId = page.items[0]?.id ?? "dashboard";
   const activeId = itemId && page.items.some((item) => item.id === itemId) ? itemId : firstId;
 
