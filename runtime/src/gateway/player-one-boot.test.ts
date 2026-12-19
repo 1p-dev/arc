@@ -742,6 +742,10 @@ describe("the delayed fold-heal block", () => {
     expect(wrapperFor("fold-heal:binding-sweep")).toEqual(["bootTimeLate"]);
     expect(wrapperFor("fold-heal:source-availability")).toEqual(["bootTimeLate"]);
     expect(wrapperFor("fold-heal:failed-files-reindex")).toEqual(["bootTimeLate"]);
+    const spans = spanMocks.wrappers.map((s) => s.span);
+    expect(spans.indexOf("fold-heal:source-availability")).toBeLessThan(
+      spans.indexOf("fold-heal:failed-files-reindex"),
+    );
     expect(stepMocks.order).toContain("fold-startup-failed-reindex");
     // The control: a step that runs during boot proper stays on bootTime, or
     // every hot-path caller of these helpers would start recording too.

@@ -8,20 +8,25 @@
  * bounded triggers close that gap without turning every gateway restart into a
  * fleet-wide reindex storm:
  *
- * 1. First usable chat model connects (`false -> true`): queues one non-force
- *    project-level `POST /projects/:id/reindex` per Fold project Arc manages.
- *    Must be a project reindex (not `retryFoldUnindexed` on `index_failed`
- *    paths alone): Fold's push route (`notify-changes` -> `index_repo` with a
- *    file list -> single-file `index_file`) writes no `index_failed` marker on
- *    failure, so walking the project is what picks up those files. Further
- *    models, edits, and reconnects stay `true -> true` and queue nothing.
+ * 1. First usable chat model connects (`false -> true`, latched once per
+ *    process): queues one non-force project-level `POST /projects/:id/reindex`
+ *    per Fold project Arc manages. Must be a project reindex (not
+ *    `retryFoldUnindexed` on `index_failed` paths alone): Fold's push route
+ *    (`notify-changes` -> `index_repo` with a file list -> single-file
+ *    `index_file`) writes no `index_failed` marker on failure, so walking the
+ *    project is what picks up those files. Once a usable chat model has been
+ *    observed (at boot, after slow boot discovery settles, or after Trigger 1
+ *    fires once), the watcher latches permanently so temporary outages,
+ *    `auth_expired` reconnects, transient empty catalogs, further models, and
+ *    edits never re-arm a whole-instance pass.
  * 2. Gateway startup: when a usable chat model is already connected, reads each
  *    managed project's `/projects/:id/health` index-health report and queues a
  *    non-force reindex ONLY for projects with failed files. Because push-route
  *    failures carry no `index_failed` marker (a Fold fix after the cut), this
  *    boot check covers walk-path failures only, and the first-model trigger is
  *    the main cover. A normal restart with nothing failed queues zero
- *    reindexes.
+ *    reindexes, and pre-#44 Fold servers short-circuit after the first
+ *    `report_missing` response.
  *
  * Both paths cap concurrency (`FOLD_REINDEX_CONCURRENCY`) and pace requests so
  * a ~0.2 CPU Fold container is never flooded, cancel cleanly on `AbortSignal`,
@@ -33,7 +38,8 @@ import { withAuthProfileStoreReadScope } from "../agents/auth-profiles/store.js"
 import { createBatchAvailabilityEvaluator } from "../agents/availability/evaluate.js";
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import { waitForProviderDiscoveryInFlight } from "../agents/providers/discovery-cache.js";
+import { isDiscoverableProvider, waitForProviderDiscoveryInFlight } from "../agents/providers/discovery-cache.js";
+import { readProviders } from "../agents/providers/store.js";
 import { isCuratedChatUnsupported } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import { sleepWithAbort } from "../infra/backoff.js";
@@ -47,6 +53,7 @@ import {
   type FoldClient,
   type FoldIndexHealthReport,
 } from "./fold-client.js";
+import { normaliseEndpoint } from "./fold-runtime/service.js";
 import { FOLD_FAILURE_UNINDEXED_REASONS } from "./fold-unindexed.js";
 import { listMemorySystems } from "./memory-systems.js";
 
@@ -97,10 +104,6 @@ export type FoldStartupFailedReindexResult = {
   failed: number;
 };
 
-function normalizeEndpointUrl(url: string | null | undefined): string {
-  return (url ?? "").trim().replace(/\/+$/, "");
-}
-
 function isAbortError(err: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted) {
     return true;
@@ -112,6 +115,14 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function hasConfiguredDiscoverableProviders(): boolean {
+  try {
+    return readProviders().some(isDiscoverableProvider);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Enumerate the Fold projects this Arc instance manages on its configured Fold
  * endpoint: bound memory systems (excluding foreign remote endpoints) and bound
@@ -119,7 +130,8 @@ function errorMessage(err: unknown): string {
  * processed once.
  */
 export function listManagedFoldProjects(): ManagedFoldProject[] {
-  const configuredEndpoint = normalizeEndpointUrl(getFoldBaseUrl());
+  const rawConfiguredEndpoint = getFoldBaseUrl()?.trim() || "";
+  const configuredEndpoint = rawConfiguredEndpoint ? normaliseEndpoint(rawConfiguredEndpoint) : "";
   const seen = new Set<string>();
   const projects: ManagedFoldProject[] = [];
 
@@ -138,8 +150,8 @@ export function listManagedFoldProjects(): ManagedFoldProject[] {
 
   try {
     for (const row of listMemorySystems()) {
-      const boundEndpoint = normalizeEndpointUrl(row.fold_endpoint_url);
-      if (boundEndpoint && configuredEndpoint && boundEndpoint !== configuredEndpoint) {
+      const rawBoundEndpoint = row.fold_endpoint_url?.trim() || "";
+      if (rawBoundEndpoint && configuredEndpoint && normaliseEndpoint(rawBoundEndpoint) !== configuredEndpoint) {
         continue;
       }
       add(`memory-system:${row.slug}`, row.fold_project_id || row.fold_project);
@@ -189,10 +201,12 @@ export function foldReportHasFailedFiles(
  * that Arc can route to automatically (the same condition Fold's `/v1`
  * passthrough endpoint needs to summarize files).
  *
- * Temporary rate-limit cooldowns still count as configured/usable so coming off
- * a cooldown never looks like a fresh `none -> one` model connection. Models on
- * billing hold, placed `only_when_picked`, switched off, or voice/non-chat only
- * do not count.
+ * Temporary unavailability (`cooldown_account`, `cooldown_account_model`,
+ * `connection_unreachable` -- matching `canon/availability-verdict.ts`'s
+ * `isTemporaryReason`) still counts as configured/usable so transient outages
+ * or cooldowns never look like "no model connected". Models marked
+ * `manualOnly`, on billing hold, placed `only_when_picked`, switched off,
+ * backed only by a broken stored profile, or non-chat only do not count.
  */
 export async function hasUsableChatModel(): Promise<boolean> {
   const cfg = loadConfig();
@@ -212,6 +226,9 @@ export async function hasUsableChatModel(): Promise<boolean> {
     });
     const connectedByProvider = new Map<string, boolean>();
     for (const entry of catalog) {
+      if (entry.manualOnly === true) {
+        continue;
+      }
       const chatCapable =
         entry.capabilities?.chat !== "unsupported" && !isCuratedChatUnsupported(entry.provider, entry.id);
       if (!chatCapable) {
@@ -234,11 +251,15 @@ export async function hasUsableChatModel(): Promise<boolean> {
         verdict.automatic ||
         verdict.reason === "cooldown_account" ||
         verdict.reason === "cooldown_account_model" ||
+        verdict.reason === "connection_unreachable" ||
         // Keyless local endpoints (Ollama/vLLM/llama.cpp), host cloud auth, and
-        // the test harness have no stored auth-profile row (`not_connected` in
-        // availability), while `hasStaticProviderAuth` above already verified
-        // them and `evaluateVerdict` already rejected disabled providers/models.
-        verdict.reason === "not_connected"
+        // the test harness have no stored auth-profile row (`accounts: []`),
+        // while `hasStaticProviderAuth` above already verified them and
+        // `evaluateVerdict` already rejected disabled providers/models. A
+        // broken stored profile also yields `reason: "not_connected"` but has
+        // `accounts.length > 0`, so requiring an empty `accounts` list excludes
+        // broken stored profiles.
+        (verdict.reason === "not_connected" && (verdict.accounts?.length ?? 0) === 0)
       ) {
         return true;
       }
@@ -253,6 +274,7 @@ async function runBounded<T>(
     concurrency: number;
     paceMs: number;
     signal?: AbortSignal;
+    shouldStop?: () => boolean;
   },
   fn: (item: T) => Promise<void>,
 ): Promise<void> {
@@ -263,7 +285,7 @@ async function runBounded<T>(
   let nextIndex = 0;
   const workers = Array.from({ length: workerCount }, async () => {
     let handled = 0;
-    while (!opts.signal?.aborted) {
+    while (!opts.signal?.aborted && !opts.shouldStop?.()) {
       const index = nextIndex++;
       if (index >= items.length) {
         return;
@@ -275,7 +297,7 @@ async function runBounded<T>(
           return;
         }
       }
-      if (opts.signal?.aborted) {
+      if (opts.signal?.aborted || opts.shouldStop?.()) {
         return;
       }
       handled += 1;
@@ -378,6 +400,10 @@ export type ReindexFailedFoldProjectsOnStartupDeps = {
  * Trigger 2 work: at gateway startup, only when a usable chat model is
  * connected, inspect each managed Fold project's `/projects/:id/health` report
  * and queue a non-force reindex ONLY for projects with failed files.
+ *
+ * Probes the first project before fanning out so an older Fold server without
+ * the `#44` index-health report (`report_missing`) short-circuits after one
+ * request instead of N.
  */
 export async function reindexFailedFoldProjectsOnStartup(
   deps: ReindexFailedFoldProjectsOnStartupDeps = {},
@@ -413,37 +439,57 @@ export async function reindexFailedFoldProjectsOnStartup(
   let queued = 0;
   let failed = 0;
   let firstError: string | null = null;
+  let reportMissing = false;
 
-  await runBounded(
-    projects,
-    {
-      concurrency: deps.concurrency ?? FOLD_REINDEX_CONCURRENCY,
-      paceMs: deps.paceMs ?? FOLD_REINDEX_PACE_MS,
-      signal: deps.signal,
-    },
-    async (project) => {
-      try {
-        const reading = await client.getProjectIndexHealth(project.projectRef, {
-          offset: 0,
-          limit: 1,
-          ...(deps.signal ? { signal: deps.signal } : {}),
-        });
-        checked += 1;
-        if (!reading.supported || !foldReportHasFailedFiles(reading.report)) {
-          return;
+  const inspectOne = async (project: ManagedFoldProject): Promise<void> => {
+    if (deps.signal?.aborted || reportMissing) {
+      return;
+    }
+    try {
+      const reading = await client.getProjectIndexHealth(project.projectRef, {
+        offset: 0,
+        limit: 1,
+        ...(deps.signal ? { signal: deps.signal } : {}),
+      });
+      checked += 1;
+      if (!reading.supported) {
+        if (reading.reason === "report_missing") {
+          reportMissing = true;
         }
-        withFailedFiles += 1;
-        await client.reindexProject(project.projectRef, deps.signal ? { signal: deps.signal } : undefined);
-        queued += 1;
-      } catch (err) {
-        if (isAbortError(err, deps.signal)) {
-          return;
-        }
-        failed += 1;
-        firstError ??= `${project.ref}: ${errorMessage(err)}`;
+        return;
       }
-    },
-  );
+      if (!foldReportHasFailedFiles(reading.report)) {
+        return;
+      }
+      withFailedFiles += 1;
+      await client.reindexProject(project.projectRef, deps.signal ? { signal: deps.signal } : undefined);
+      queued += 1;
+    } catch (err) {
+      if (isAbortError(err, deps.signal)) {
+        return;
+      }
+      failed += 1;
+      firstError ??= `${project.ref}: ${errorMessage(err)}`;
+    }
+  };
+
+  // Probe the first project before fanning out so an older server without the
+  // #44 report (`report_missing`, a property of the endpoint) costs one call
+  // rather than N.
+  const [first, ...rest] = projects;
+  await inspectOne(first);
+  if (rest.length > 0 && !reportMissing && !deps.signal?.aborted) {
+    await runBounded(
+      rest,
+      {
+        concurrency: deps.concurrency ?? FOLD_REINDEX_CONCURRENCY,
+        paceMs: deps.paceMs ?? FOLD_REINDEX_PACE_MS,
+        signal: deps.signal,
+        shouldStop: () => reportMissing,
+      },
+      inspectOne,
+    );
+  }
 
   if (failed > 0) {
     logger.warn?.(
@@ -473,6 +519,7 @@ export type FoldFirstModelWatcherDeps = {
   hasUsableChatModel?: () => Promise<boolean>;
   reindexProjects?: (opts: { signal: AbortSignal; reason?: string }) => Promise<FoldFirstModelReindexResult>;
   waitForBootDiscovery?: (timeoutMs: number) => Promise<boolean>;
+  hasDiscoverableProviders?: () => boolean;
   debounceMs?: number;
   logger?: FoldReindexLog;
 };
@@ -493,8 +540,20 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
   const logger = deps.logger ?? defaultLog;
   const reindexProjects = deps.reindexProjects ?? (({ signal }) => reindexManagedFoldProjects({ signal, logger }));
   const waitForBootDiscovery = deps.waitForBootDiscovery ?? waitForProviderDiscoveryInFlight;
+  const hasDiscoverableProviders = deps.hasDiscoverableProviders ?? hasConfiguredDiscoverableProviders;
   const debounceMs = Math.max(0, deps.debounceMs ?? FOLD_FIRST_MODEL_DEBOUNCE_MS);
 
+  /**
+   * Startup baseline:
+   * - `null`: unknown (not yet seeded, or boot discovery timed out while
+   *   discoverable providers are configured and we are waiting for the first
+   *   full discovery to settle).
+   * - `false`: confirmed no usable chat model; armed for the first connect.
+   * - `true`: latched permanently for the life of this process (seen at boot,
+   *   settled from slow boot discovery, or after Trigger 1 fired once). Never
+   *   drops back to `false`, so temporary outages, `auth_expired` reconnects,
+   *   or transient empty catalogs can never re-arm a whole-instance reindex.
+   */
   let knownUsable: boolean | null = null;
   let stopped = false;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -512,7 +571,7 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
   };
 
   const evaluateTransition = async (reason?: string): Promise<void> => {
-    if (stopped) {
+    if (stopped || knownUsable === true) {
       return;
     }
     let nowUsable: boolean;
@@ -522,16 +581,28 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
       logger.warn?.(`[fold-first-model-reindex] could not check chat model availability: ${errorMessage(err)}`);
       return;
     }
-    if (stopped) {
+    if (stopped || knownUsable === true) {
       return;
     }
     if (knownUsable === null) {
-      knownUsable = nowUsable;
+      // Unknown baseline (e.g. boot discovery timed out with discoverable
+      // providers configured): settle without firing if a model is usable now.
+      if (nowUsable) {
+        knownUsable = true;
+        return;
+      }
+      // Once the first full discovery settles with no usable model, arm the
+      // watcher (`false`) so a subsequent user connect triggers Trigger 1.
+      const discoveryDone = reason === "discovery" || (await waitForBootDiscovery(0).catch(() => true));
+      if (discoveryDone && !stopped && knownUsable === null) {
+        knownUsable = false;
+      }
       return;
     }
-    const wasUsable = knownUsable;
-    knownUsable = nowUsable;
-    if (!wasUsable && nowUsable) {
+    if (nowUsable) {
+      // Latch immediately before running the reindex so no concurrent or later
+      // event can ever fire Trigger 1 a second time.
+      knownUsable = true;
       try {
         await reindexProjects({ signal: abortController.signal, reason });
       } catch (err) {
@@ -545,23 +616,37 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
   return {
     start() {
       enqueue(async () => {
+        let discoverySettled = true;
         try {
-          await waitForBootDiscovery(BOOT_DISCOVERY_SEED_WAIT_MS);
+          discoverySettled = await waitForBootDiscovery(BOOT_DISCOVERY_SEED_WAIT_MS);
         } catch {
-          // Best effort: proceed to read current availability.
+          discoverySettled = true;
         }
-        if (stopped) {
+        if (stopped || knownUsable === true) {
           return;
         }
         try {
-          knownUsable = await checkUsable();
+          const usable = await checkUsable();
+          if (stopped || knownUsable === true) {
+            return;
+          }
+          if (usable) {
+            knownUsable = true;
+          } else if (!discoverySettled && hasDiscoverableProviders()) {
+            // Boot discovery timed out while discoverable providers are already
+            // configured: keep baseline unknown (`null`) and let the first full
+            // discovery settle it without firing if a model is usable then.
+            knownUsable = null;
+          } else {
+            knownUsable = false;
+          }
         } catch (err) {
           logger.warn?.(`[fold-first-model-reindex] initial model check failed: ${errorMessage(err)}`);
         }
       });
     },
     notify(reason?: string) {
-      if (stopped) {
+      if (stopped || knownUsable === true) {
         return;
       }
       pendingReason = reason ?? pendingReason;

@@ -7,7 +7,9 @@ import { closeOrchestrationDb, getOrchestrationDb, sqlParams } from "../player-o
 import type { FoldIndexHealthReading, FoldIndexHealthReport, FoldReindexResponse } from "./fold-client.js";
 
 const mockModelCatalog =
-  vi.fn<() => Promise<Array<{ provider: string; id: string; capabilities?: { chat?: string } }>>>();
+  vi.fn<
+    () => Promise<Array<{ provider: string; id: string; manualOnly?: boolean; capabilities?: { chat?: string } }>>
+  >();
 const mockHasStaticProviderAuth = vi.fn<(params: { provider: string }) => boolean>();
 const mockEvaluateVerdict = vi.fn<(ref: { provider: string; model: string }) => Partial<AvailabilityVerdict>>();
 const mockListMemorySystems = vi.fn<
@@ -127,7 +129,7 @@ afterAll(() => {
 beforeEach(() => {
   mockModelCatalog.mockReset().mockResolvedValue([]);
   mockHasStaticProviderAuth.mockReset().mockReturnValue(false);
-  mockEvaluateVerdict.mockReset().mockReturnValue({ automatic: false, reason: "not_connected" });
+  mockEvaluateVerdict.mockReset().mockReturnValue({ automatic: false, reason: "not_connected", accounts: [] });
   mockListMemorySystems.mockReset().mockReturnValue([]);
   mockGetFoldBaseUrl.mockReset().mockReturnValue("http://fold.test:3030");
   mockIsFoldConfigured.mockReset().mockReturnValue(true);
@@ -170,7 +172,7 @@ describe("foldReportHasFailedFiles", () => {
 });
 
 describe("listManagedFoldProjects", () => {
-  it("collects workspaces and local memory systems, deduplicates shared bindings, and skips foreign endpoints", () => {
+  it("collects workspaces and local memory systems, deduplicates shared bindings, normalises endpoints, and skips foreign endpoints", () => {
     const db = getOrchestrationDb();
     const now = new Date().toISOString();
     db.prepare(
@@ -180,6 +182,7 @@ describe("listManagedFoldProjects", () => {
       "INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, foldProjectId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
     ).run(...sqlParams("ws-2", "docs", "Docs", "", path.join(stateDir, "docs"), "proj-ws-only", now, now));
 
+    mockGetFoldBaseUrl.mockReturnValue("http://fold.test");
     mockListMemorySystems.mockReturnValue([
       {
         slug: "engram",
@@ -191,7 +194,8 @@ describe("listManagedFoldProjects", () => {
         slug: "local-notes",
         fold_project: "local-notes",
         fold_project_id: "proj-mem-local",
-        fold_endpoint_url: "http://fold.test:3030/",
+        // Same endpoint after scheme/host case and default port normalisation.
+        fold_endpoint_url: "HTTP://FOLD.TEST:80/",
       },
       {
         slug: "remote-kb",
@@ -213,12 +217,13 @@ describe("hasUsableChatModel", () => {
     expect(await hasUsableChatModel()).toBe(false);
   });
 
-  it("ignores non-chat models even when connected", async () => {
+  it("ignores non-chat and manualOnly models even when connected", async () => {
     mockModelCatalog.mockResolvedValue([
       { provider: "openai", id: "gpt-image-1", capabilities: { chat: "unsupported" } },
+      { provider: "openai", id: "o3-deep-research", manualOnly: true },
     ]);
     mockHasStaticProviderAuth.mockReturnValue(true);
-    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready" });
+    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready", accounts: [] });
     expect(await hasUsableChatModel()).toBe(false);
   });
 
@@ -230,30 +235,45 @@ describe("hasUsableChatModel", () => {
     mockHasStaticProviderAuth.mockReturnValue(true);
     mockEvaluateVerdict.mockImplementation(({ provider }) =>
       provider === "openai"
-        ? { automatic: false, reason: "billing_hold" }
-        : { automatic: false, reason: "disabled_provider" },
+        ? { automatic: false, reason: "billing_hold", accounts: [] }
+        : { automatic: false, reason: "disabled_provider", accounts: [] },
     );
+    expect(await hasUsableChatModel()).toBe(false);
+  });
+
+  it("returns false for a broken stored profile (not_connected with non-empty accounts)", async () => {
+    mockModelCatalog.mockResolvedValue([{ provider: "anthropic", id: "claude-sonnet-4-6" }]);
+    mockHasStaticProviderAuth.mockReturnValue(true);
+    mockEvaluateVerdict.mockReturnValue({
+      automatic: false,
+      reason: "not_connected",
+      accounts: [{ profileId: "anthropic:default", status: "not_connected", canBill: false }],
+    });
     expect(await hasUsableChatModel()).toBe(false);
   });
 
   it("returns true when a connected chat model is automatically routable", async () => {
     mockModelCatalog.mockResolvedValue([{ provider: "anthropic", id: "claude-sonnet-4-6" }]);
     mockHasStaticProviderAuth.mockReturnValue(true);
-    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready" });
+    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready", accounts: [] });
     expect(await hasUsableChatModel()).toBe(true);
   });
 
-  it("treats temporary account cooldown as configured-usable so cooldown recovery does not re-trigger", async () => {
+  it("treats temporary cooldowns and connection_unreachable as configured-usable", async () => {
     mockModelCatalog.mockResolvedValue([{ provider: "anthropic", id: "claude-sonnet-4-6" }]);
     mockHasStaticProviderAuth.mockReturnValue(true);
-    mockEvaluateVerdict.mockReturnValue({ automatic: false, reason: "cooldown_account" });
+
+    mockEvaluateVerdict.mockReturnValue({ automatic: false, reason: "cooldown_account", accounts: [] });
+    expect(await hasUsableChatModel()).toBe(true);
+
+    mockEvaluateVerdict.mockReturnValue({ automatic: false, reason: "connection_unreachable", accounts: [] });
     expect(await hasUsableChatModel()).toBe(true);
   });
 
-  it("returns true for a connected keyless local provider", async () => {
+  it("returns true for a connected keyless local provider (not_connected with zero stored accounts)", async () => {
     mockModelCatalog.mockResolvedValue([{ provider: "ollama", id: "llama3.2" }]);
     mockHasStaticProviderAuth.mockReturnValue(true);
-    mockEvaluateVerdict.mockReturnValue({ automatic: false, reason: "not_connected" });
+    mockEvaluateVerdict.mockReturnValue({ automatic: false, reason: "not_connected", accounts: [] });
     expect(await hasUsableChatModel()).toBe(true);
   });
 });
@@ -266,6 +286,7 @@ describe("Trigger 1: first usable chat model connecting", () => {
     const watcher = createFoldFirstModelReindexWatcher({
       hasUsableChatModel: async () => usable,
       waitForBootDiscovery: async () => true,
+      hasDiscoverableProviders: () => false,
       debounceMs: 0,
       logger,
       reindexProjects: ({ signal }) =>
@@ -299,7 +320,7 @@ describe("Trigger 1: first usable chat model connecting", () => {
       expect(opts).not.toHaveProperty("force");
     }
 
-    // Second model, provider edit, and OAuth reconnect stay usable -> no further reindex
+    // Second model, provider edit, and OAuth reconnect stay latched -> no further reindex
     watcher.notify("providers.connect");
     watcher.notify("providers.set");
     watcher.notify("auth:providers.changed");
@@ -310,11 +331,64 @@ describe("Trigger 1: first usable chat model connecting", () => {
     watcher.stop();
   });
 
-  it("does not trigger on boot when a chat model is already connected", async () => {
-    const reindexProjects = vi.fn();
+  it("latches permanently and never re-fires after connection_unreachable recovery, auth_expired reconnect, or empty catalog", async () => {
+    mockModelCatalog.mockResolvedValue([{ provider: "anthropic", id: "claude-sonnet-4-6" }]);
+    mockHasStaticProviderAuth.mockReturnValue(true);
+    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready", accounts: [] });
+
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 2, queued: 2, failed: 0 }));
     const watcher = createFoldFirstModelReindexWatcher({
-      hasUsableChatModel: async () => true,
+      hasUsableChatModel,
       waitForBootDiscovery: async () => true,
+      hasDiscoverableProviders: () => false,
+      debounceMs: 0,
+      reindexProjects,
+    });
+
+    // Already usable at boot -> latched immediately
+    watcher.start();
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    // 1) Temporary router outage (`connection_unreachable`) followed by recovery
+    mockEvaluateVerdict.mockReturnValue({ automatic: false, reason: "connection_unreachable", accounts: [] });
+    watcher.notify("discovery");
+    await watcher.whenIdle();
+    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready", accounts: [] });
+    watcher.notify("discovery");
+    await watcher.whenIdle();
+
+    // 2) Sole OAuth account expires (`auth_expired`) then reconnects
+    mockEvaluateVerdict.mockReturnValue({
+      automatic: false,
+      reason: "auth_expired",
+      accounts: [{ profileId: "anthropic:default", status: "auth_expired", canBill: false }],
+    });
+    watcher.notify("flush");
+    await watcher.whenIdle();
+    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready", accounts: [] });
+    watcher.notify("auth:providers.changed");
+    await watcher.whenIdle();
+
+    // 3) Transient empty catalog (`loadModelCatalog()` returns `[]`) then full catalog returns
+    mockModelCatalog.mockResolvedValueOnce([]);
+    watcher.notify("flush");
+    await watcher.whenIdle();
+    mockModelCatalog.mockResolvedValue([{ provider: "anthropic", id: "claude-sonnet-4-6" }]);
+    watcher.notify("flush");
+    await watcher.whenIdle();
+
+    expect(reindexProjects).not.toHaveBeenCalled();
+    watcher.stop();
+  });
+
+  it("latches permanently after Trigger 1 fires once and never re-fires after auth_expired reconnect or empty catalog", async () => {
+    let usable = false;
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 1, queued: 1, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel: async () => usable,
+      waitForBootDiscovery: async () => true,
+      hasDiscoverableProviders: () => false,
       debounceMs: 0,
       reindexProjects,
     });
@@ -322,12 +396,80 @@ describe("Trigger 1: first usable chat model connecting", () => {
     watcher.start();
     await watcher.whenIdle();
 
-    // Boot-time discovery and cache flushes must not trigger a reindex
-    watcher.notify("discovery");
+    // First connect fires once
+    usable = true;
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
+
+    // Later drop (`auth_expired` / empty catalog) followed by recovery never re-fires
+    usable = false;
     watcher.notify("flush");
     await watcher.whenIdle();
+    usable = true;
+    watcher.notify("auth:providers.changed");
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
 
+    watcher.stop();
+  });
+
+  it("does not fire when boot discovery times out (>5s) and later settles with a usable model", async () => {
+    let usable = false;
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 2, queued: 2, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel: async () => usable,
+      // Simulate 5s boot wait timing out while discoverable provider is configured
+      waitForBootDiscovery: async () => false,
+      hasDiscoverableProviders: () => true,
+      debounceMs: 0,
+      reindexProjects,
+    });
+
+    watcher.start();
+    await watcher.whenIdle();
+
+    // Slow boot discovery lands with the already-configured provider's models -> settles & latches without firing
+    usable = true;
+    watcher.notify("discovery");
+    await watcher.whenIdle();
     expect(reindexProjects).not.toHaveBeenCalled();
+
+    // Subsequent events stay latched -> still no fire
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    watcher.stop();
+  });
+
+  it("arms after timed-out boot discovery settles with zero usable models, then fires on a real connect", async () => {
+    let usable = false;
+    let discoveryDone = false;
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 1, queued: 1, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel: async () => usable,
+      waitForBootDiscovery: async () => discoveryDone,
+      hasDiscoverableProviders: () => true,
+      debounceMs: 0,
+      reindexProjects,
+    });
+
+    watcher.start();
+    await watcher.whenIdle();
+
+    // Boot discovery finishes with no usable models -> watcher becomes armed (`false`)
+    discoveryDone = true;
+    watcher.notify("discovery");
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    // User later connects a real chat model -> fires once
+    usable = true;
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
+
     watcher.stop();
   });
 
@@ -338,6 +480,7 @@ describe("Trigger 1: first usable chat model connecting", () => {
     const watcher = createFoldFirstModelReindexWatcher({
       hasUsableChatModel: async () => usable,
       waitForBootDiscovery: async () => true,
+      hasDiscoverableProviders: () => false,
       debounceMs: 500,
       reindexProjects,
     });
@@ -358,6 +501,61 @@ describe("Trigger 1: first usable chat model connecting", () => {
     expect(reindexProjects).toHaveBeenCalledTimes(1);
 
     watcher.stop();
+  });
+
+  it("stops remaining reindex calls when aborted mid-pass", async () => {
+    let usable = false;
+    let releaseFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let resolveCall!: () => void;
+    const reindexProject = vi.fn(async (_id: string, opts?: { signal?: AbortSignal }) => {
+      releaseFirst();
+      await new Promise<void>((resolve) => {
+        resolveCall = resolve;
+        opts?.signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      if (opts?.signal?.aborted) {
+        const err = new Error("aborted");
+        err.name = "AbortError";
+        throw err;
+      }
+      return makeReindexResponse();
+    });
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel: async () => usable,
+      waitForBootDiscovery: async () => true,
+      hasDiscoverableProviders: () => false,
+      debounceMs: 0,
+      logger,
+      reindexProjects: ({ signal }) =>
+        reindexManagedFoldProjects({
+          isConfigured: () => true,
+          getClient: async () => ({ reindexProject }),
+          listProjects: () => makeProjects(4),
+          concurrency: 1,
+          paceMs: 0,
+          signal,
+          logger,
+        }),
+    });
+
+    watcher.start();
+    await watcher.whenIdle();
+
+    usable = true;
+    watcher.notify("providers.connect");
+    await firstStarted;
+
+    // Stop watcher mid-pass: aborts in-flight call and skips remaining 3 projects
+    watcher.stop();
+    resolveCall();
+    await watcher.whenIdle();
+
+    expect(reindexProject).toHaveBeenCalledTimes(1);
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it("bounds concurrent Fold reindex calls and logs once with no retry loop when Fold is unreachable", async () => {
@@ -398,11 +596,11 @@ describe("Trigger 1: first usable chat model connecting", () => {
     const stop = startFoldFirstModelReindexWatcher({
       hasUsableChatModel: async () => usable,
       waitForBootDiscovery: async () => true,
+      hasDiscoverableProviders: () => false,
       debounceMs: 0,
       reindexProjects,
     });
 
-    // Allow initial seed microtask to settle
     await new Promise((resolve) => setImmediate(resolve));
 
     usable = true;
@@ -411,10 +609,6 @@ describe("Trigger 1: first usable chat model connecting", () => {
     expect(reindexProjects).toHaveBeenCalledTimes(1);
 
     stop();
-    // Notifications after stop are ignored
-    usable = false;
-    notifyFoldFirstModelWatcher("providers.delete");
-    usable = true;
     notifyFoldFirstModelWatcher("providers.connect");
     await new Promise((resolve) => setImmediate(resolve));
     expect(reindexProjects).toHaveBeenCalledTimes(1);
@@ -482,7 +676,7 @@ describe("Trigger 2: gateway startup failed-files-only reindex", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it("queues zero reindexes when Fold does not expose the index-health report", async () => {
+  it("short-circuits after one health call when Fold does not expose the #44 index-health report", async () => {
     const getProjectIndexHealth = vi.fn(
       async (): Promise<FoldIndexHealthReading> => ({
         supported: false,
@@ -495,12 +689,42 @@ describe("Trigger 2: gateway startup failed-files-only reindex", () => {
       isConfigured: () => true,
       hasUsableChatModel: async () => true,
       getClient: async () => ({ getProjectIndexHealth, reindexProject }),
-      listProjects: () => makeProjects(2),
+      listProjects: () => makeProjects(5),
       paceMs: 0,
     });
 
-    expect(result).toEqual({ ran: true, checked: 2, withFailedFiles: 0, queued: 0, failed: 0 });
+    expect(result).toEqual({ ran: true, checked: 1, withFailedFiles: 0, queued: 0, failed: 0 });
+    expect(getProjectIndexHealth).toHaveBeenCalledTimes(1);
     expect(reindexProject).not.toHaveBeenCalled();
+  });
+
+  it("stops further health/reindex calls when aborted mid-pass", async () => {
+    const controller = new AbortController();
+    const getProjectIndexHealth = vi.fn(async (id: string): Promise<FoldIndexHealthReading> => {
+      if (id === "proj-1") {
+        controller.abort(new Error("gateway closing"));
+      }
+      return {
+        supported: true,
+        report: makeReport({ files_failed: 1, unindexed_by_reason: { index_failed: 1 } }),
+      };
+    });
+    const reindexProject = vi.fn(async () => makeReindexResponse());
+
+    const result = await reindexFailedFoldProjectsOnStartup({
+      isConfigured: () => true,
+      hasUsableChatModel: async () => true,
+      getClient: async () => ({ getProjectIndexHealth, reindexProject }),
+      listProjects: () => makeProjects(4),
+      concurrency: 2,
+      paceMs: 0,
+      signal: controller.signal,
+    });
+
+    expect(result.reason).toBe("aborted");
+    // Only the first project was probed before abort prevented fanning out to proj-2..proj-4
+    expect(getProjectIndexHealth).toHaveBeenCalledTimes(1);
+    expect(reindexProject).toHaveBeenCalledTimes(1);
   });
 
   it("skips completely without calling Fold when no chat model is connected", async () => {
