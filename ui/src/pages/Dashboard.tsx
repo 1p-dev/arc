@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
-import { useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
+import { ARC_LIVE_APP_NAME, useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
 import {
   dashboardHrefForLiveArcTab,
   inboxHrefForOldLink,
@@ -9,7 +9,7 @@ import {
 import { PageView } from "@/components/pages/PageView";
 import { buildDefaultDashboardPage } from "@/components/pages/page-types";
 import { useProject } from "@/contexts/ProjectContext";
-import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import type { AppAddress } from "@/lib/app-routes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -51,73 +51,24 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
 });
 
 /**
- * Whether the selected project scope has an arc, so Organization, Tasks, and Decisions hide in no-arc projects just as
- * Live arc's `arcOnly` tabs do. Defaults to `true` while settling to avoid shifting tabs on arc-enabled installs.
+ * Fallback arc presence from `arc.target` before the shared Live arc frame has mounted and reported `"arc"` (0 or 1).
+ * Defaults to `true` while settling to avoid shifting tabs on arc-enabled installs.
  */
-function useDashboardHasArc(target: ArcTargetState, enabled: boolean): boolean {
-  const gateway = useGateway();
-  const { status } = useGatewayStatus();
-  const { ready, scopeProjectId, lastProjectId, allProjects } = useProject();
-  const concreteProjectId = ready === false ? null : scopeProjectId || lastProjectId || null;
-  const needsProjectCheck =
-    enabled &&
-    target.settled &&
-    !target.failed &&
-    !target.notSetUp &&
-    !target.pretend &&
-    allProjects !== true &&
-    Boolean(target.chat) &&
-    Boolean(concreteProjectId);
-
-  const [projectArc, setProjectArc] = useState<{ projectId: string; hasArc: boolean } | null>(null);
-
-  useEffect(() => {
-    if (!needsProjectCheck || !concreteProjectId || !gateway || status !== "connected") return;
-    let cancelled = false;
-    void gateway
-      .request("journal.query", { project: concreteProjectId, limit: 1, runtime: true })
-      .then(
-        (res) => {
-          if (cancelled) return;
-          const payload =
-            res.ok && res.payload && typeof res.payload === "object"
-              ? (res.payload as { entries?: unknown })
-              : null;
-          const hasArc = payload && Array.isArray(payload.entries) ? payload.entries.length > 0 : true;
-          setProjectArc({ projectId: concreteProjectId, hasArc });
-        },
-        () => {
-          if (!cancelled) setProjectArc({ projectId: concreteProjectId, hasArc: true });
-        },
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [needsProjectCheck, concreteProjectId, gateway, status]);
-
+function targetHasArc(target: ArcTargetState, allProjects: boolean): boolean {
   if (!target.settled) return true;
   if (target.failed || target.notSetUp || !target.chat) return false;
-  if (allProjects === true) return !target.pretend && Boolean(target.chat);
-  if (target.pretend) return Boolean(target.chat);
-  if (projectArc && projectArc.projectId === concreteProjectId) return projectArc.hasArc;
-  return true;
+  if (allProjects) return !target.pretend && Boolean(target.chat);
+  return Boolean(target.chat);
 }
 
-export default function DashboardPage() {
-  useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
-  const { itemId } = useParams<{ itemId?: string }>();
-  const { search } = useLocation();
+function DashboardPageBody({ itemId }: { itemId?: string }) {
   const navigate = useNavigate();
+  const { allProjects } = useProject();
+  const arcTarget = useArcTarget();
+  // Authoritative report from Live arc (`PlayerOne.setCount("arc", 1 | 0)`); null until the frame has reported.
+  const [reportedHasArc, setReportedHasArc] = useState<boolean | null>(null);
+  const hasArc = reportedHasArc ?? targetHasArc(arcTarget, allProjects === true);
 
-  // Links that used to land here: Inbox links open /inbox, Live arc view links open /dashboard/<view>,
-  // and chat-pinned Live arc links open Live arc's own page.
-  const inbox = inboxHrefForOldLink(search);
-  const dashboardTab = !itemId ? dashboardHrefForLiveArcTab(search) : null;
-  const liveArc = !itemId && !dashboardTab ? liveArcHrefForDashboardSearch(search) : null;
-  const redirecting = Boolean(inbox || dashboardTab || liveArc);
-
-  const arcTarget = useArcTarget(!redirecting);
-  const hasArc = useDashboardHasArc(arcTarget, !redirecting);
   const page = useMemo(() => buildDefaultDashboardPage(hasArc), [hasArc]);
   const firstId = page.items[0]?.id ?? "dashboard";
   const activeId = itemId && page.items.some((item) => item.id === itemId) ? itemId : firstId;
@@ -129,9 +80,11 @@ export default function DashboardPage() {
     [firstId, navigate],
   );
 
-  if (inbox) return <Navigate to={inbox} replace />;
-  if (dashboardTab) return <Navigate to={dashboardTab} replace />;
-  if (liveArc) return <Navigate to={liveArc} replace />;
+  const handleAppCount = useCallback((appRef: AppAddress, view: string, n: number) => {
+    if (appRef.source === "arc" && appRef.name === ARC_LIVE_APP_NAME && view === "arc") {
+      setReportedHasArc(n > 0);
+    }
+  }, []);
 
   return (
     <PageView
@@ -140,6 +93,24 @@ export default function DashboardPage() {
       onSelectItem={handleSelectItem}
       underCorner
       arcTarget={arcTarget}
+      onAppCount={handleAppCount}
     />
   );
+}
+
+export default function DashboardPage() {
+  useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
+  const { itemId } = useParams<{ itemId?: string }>();
+  const { search } = useLocation();
+
+  // Links that used to land here: Inbox links open /inbox, Live arc view links open /dashboard/<view>,
+  // and chat-pinned Live arc links open Live arc's own page, without querying arc.target first.
+  const inbox = inboxHrefForOldLink(search);
+  if (inbox) return <Navigate to={inbox} replace />;
+  const dashboardTab = !itemId ? dashboardHrefForLiveArcTab(search) : null;
+  if (dashboardTab) return <Navigate to={dashboardTab} replace />;
+  const liveArc = !itemId ? liveArcHrefForDashboardSearch(search) : null;
+  if (liveArc) return <Navigate to={liveArc} replace />;
+
+  return <DashboardPageBody itemId={itemId} />;
 }

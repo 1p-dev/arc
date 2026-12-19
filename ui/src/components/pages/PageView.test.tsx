@@ -67,6 +67,7 @@ describe("PageView", () => {
   it("renders ResponsiveTabHeader with disabled + and ⋯, shares one Live arc frame across views, keeps visited tabs mounted, and shows reported counts", () => {
     const page = buildDefaultDashboardPage(true);
     const onSelectItem = vi.fn();
+    const onAppCount = vi.fn();
     let appMounts = 0;
     let latestAppProps: PageAppRenderProps | null = null;
 
@@ -85,6 +86,7 @@ describe("PageView", () => {
         page={page}
         activeItemId="dashboard"
         onSelectItem={onSelectItem}
+        onAppCount={onAppCount}
         underCorner
         renderArcPage={() => <div data-testid="real-dashboard" />}
         renderApp={(props) => <FakeLiveArc {...props} />}
@@ -118,6 +120,7 @@ describe("PageView", () => {
         page={page}
         activeItemId="activity"
         onSelectItem={onSelectItem}
+        onAppCount={onAppCount}
         underCorner
         renderArcPage={() => <div data-testid="real-dashboard" />}
         renderApp={(props) => <FakeLiveArc {...props} />}
@@ -134,6 +137,7 @@ describe("PageView", () => {
         page={page}
         activeItemId="tasks"
         onSelectItem={onSelectItem}
+        onAppCount={onAppCount}
         underCorner
         renderArcPage={() => <div data-testid="real-dashboard" />}
         renderApp={(props) => <FakeLiveArc {...props} />}
@@ -149,6 +153,13 @@ describe("PageView", () => {
     });
     expect(screen.getByRole("button", { name: /Tasks/ }).textContent).toBe("Tasks14");
     expect(screen.getByRole("button", { name: "Activity" }).textContent).toBe("Activity");
+    expect(onAppCount).toHaveBeenCalledWith({ source: "arc", name: "arc-live" }, "tasks", 14);
+
+    // Non-tab counts like "arc" are forwarded to onAppCount without adding a badge to any tab.
+    act(() => {
+      latestAppProps?.onCount("arc", 0);
+    });
+    expect(onAppCount).toHaveBeenLastCalledWith({ source: "arc", name: "arc-live" }, "arc", 0);
 
     act(() => {
       latestAppProps?.onCount("tasks", 0);
@@ -161,6 +172,7 @@ describe("PageView", () => {
         page={page}
         activeItemId="dashboard"
         onSelectItem={onSelectItem}
+        onAppCount={onAppCount}
         underCorner
         renderArcPage={() => <div data-testid="real-dashboard" />}
         renderApp={(props) => <FakeLiveArc {...props} />}

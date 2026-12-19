@@ -53,6 +53,8 @@ export interface PageViewProps {
   underCorner?: boolean;
   /** Pre-resolved `arc.target` state so Dashboard does not query it twice for Live arc. */
   arcTarget?: ArcTargetState;
+  /** Called whenever a hosted app reports `{ t: "count", view, n }` (including non-tab signals like `"arc"`). */
+  onAppCount?: (appRef: AppAddress, view: string, n: number) => void;
   /** Optional renderer override for app slots (for tests or specialized hosts). */
   renderApp?: (props: PageAppRenderProps) => ReactNode;
   /** Optional renderer override for Arc main-app pages (defaults to `DashboardHome`). */
@@ -170,16 +172,14 @@ function BareLiveArcSlot({
   initialView,
   activeView,
   onCount,
-  arcTarget,
+  target,
 }: {
   initialView: string | null;
   activeView: string | null;
   onCount: (view: string, n: number) => void;
-  arcTarget?: ArcTargetState;
+  target: ArcTargetState;
 }) {
   const { allProjects } = useProject();
-  const ownTarget = useArcTarget(arcTarget === undefined);
-  const target = arcTarget ?? ownTarget;
   if (!target.settled) return null;
   if (target.notSetUp) {
     return (
@@ -225,6 +225,19 @@ function BareLiveArcSlot({
   );
 }
 
+function OwnArcTargetLiveArcSlot({
+  initialView,
+  activeView,
+  onCount,
+}: {
+  initialView: string | null;
+  activeView: string | null;
+  onCount: (view: string, n: number) => void;
+}) {
+  const target = useArcTarget();
+  return <BareLiveArcSlot initialView={initialView} activeView={activeView} onCount={onCount} target={target} />;
+}
+
 function DefaultPageApp({
   appRef,
   initialView,
@@ -233,12 +246,18 @@ function DefaultPageApp({
   arcTarget,
 }: PageAppRenderProps & { arcTarget?: ArcTargetState }) {
   if (appRef.source === "arc" && appRef.name === ARC_LIVE_APP_NAME) {
-    return (
+    return arcTarget ? (
       <BareLiveArcSlot
         initialView={initialView}
         activeView={activeView}
         onCount={onCount}
-        arcTarget={arcTarget}
+        target={arcTarget}
+      />
+    ) : (
+      <OwnArcTargetLiveArcSlot
+        initialView={initialView}
+        activeView={activeView}
+        onCount={onCount}
       />
     );
   }
@@ -272,6 +291,7 @@ export function PageView({
   onSelectItem,
   underCorner = false,
   arcTarget,
+  onAppCount,
   renderApp,
   renderArcPage,
 }: PageViewProps) {
@@ -306,10 +326,14 @@ export function PageView({
 
   // Counts reported by app frames via `{ t: "count", view, n }`, keyed by `${slotKey}:${view}`.
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const handleCount = useCallback((slotKey: string, view: string, n: number) => {
-    const key = `${slotKey}:${view}`;
-    setCounts((prev) => (prev[key] === n ? prev : { ...prev, [key]: n }));
-  }, []);
+  const handleCount = useCallback(
+    (slotKey: string, appRef: AppAddress, view: string, n: number) => {
+      const key = `${slotKey}:${view}`;
+      setCounts((prev) => (prev[key] === n ? prev : { ...prev, [key]: n }));
+      onAppCount?.(appRef, view, n);
+    },
+    [onAppCount],
+  );
 
   if (items.length === 0) {
     return (
@@ -365,13 +389,14 @@ export function PageView({
         </div>
       );
     } else {
+      const appRef = item.what.ref;
       const appProps: PageAppRenderProps = {
         slotKey,
-        appRef: item.what.ref,
+        appRef,
         scope: item.scope,
         initialView: record.initialView,
         activeView: record.lastActiveView,
-        onCount: (view, n) => handleCount(slotKey, view, n),
+        onCount: (view, n) => handleCount(slotKey, appRef, view, n),
       };
       const inner = renderApp ? renderApp(appProps) : <DefaultPageApp {...appProps} arcTarget={arcTarget} />;
       content = hasTabRow ? inner : <div className="h-full w-full md:pt-14">{inner}</div>;

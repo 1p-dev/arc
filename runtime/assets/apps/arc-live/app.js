@@ -172,6 +172,9 @@
     hasArc = !!flag;
     if (tabs && typeof tabs.setHasArc === "function") tabs.setHasArc(hasArc);
     if (hasArc && wantedView) tabs.show(wantedView);
+    if (window.PlayerOne && typeof window.PlayerOne.setCount === "function") {
+      window.PlayerOne.setCount("arc", hasArc ? 1 : 0);
+    }
     if (lanes && lanes.el) {
       lanes.el.hidden = !hasArc;
       if (lanes.el.parentElement && lanes.el.parentElement.classList.contains("a-lanes")) {

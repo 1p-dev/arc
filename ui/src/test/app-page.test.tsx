@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { APP_READY } from "@/components/apps/app-frame-protocol";
 import type { ResponseFrame } from "@/gateway/types";
 
 /**
@@ -229,12 +230,8 @@ describe("Live arc opened bare, from the menu", () => {
     expect(gw.request.mock.calls.filter(([m]) => m === "apps.get" || m === "apps.session.mint")).toEqual([]);
   });
 
-  it("Dashboard shows all 5 tabs when the selected project has an arc and shares one Live arc frame across its views", async () => {
-    gw.request.mockImplementation(async (method: string) => {
-      if (method === "arc.target") return res({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false });
-      if (method === "journal.query") return res({ entries: [{ id: 1, arc: ARC_ROOT }] });
-      return gw.answers[method] ?? res({ ok: true });
-    });
+  it("Dashboard shows all 5 tabs when arc.target names an arc, shares one Live arc frame across views, and never queries journal.query itself", async () => {
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
     const at = openDashboardAt("/dashboard/activity");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
     expect(at()).toBe("/dashboard/activity");
@@ -242,11 +239,53 @@ describe("Live arc opened bare, from the menu", () => {
     for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
+    expect(gw.request.mock.calls.filter(([m]) => m === "journal.query")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
     expect(at()).toBe("/dashboard/tasks");
     // Same frame stays mounted; no second session mint.
     expect(document.querySelectorAll("iframe")).toHaveLength(1);
     expect(gw.request.mock.calls.filter(([m]) => m === "apps.session.mint")).toHaveLength(1);
+  });
+
+  it("hides Organization, Tasks, and Decisions when Live arc reports count('arc', 0) and brings them back on 1", async () => {
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
+    openDashboardAt("/dashboard/activity");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+
+    // Complete the real AppFrame handshake to get the app's side of the MessagePort.
+    let appPort: MessagePort | null = null;
+    const frameWindow = frame.contentWindow as Window;
+    const postSpy = vi.spyOn(frameWindow, "postMessage").mockImplementation((_data: unknown, _origin?: unknown, transfer?: unknown) => {
+      const ports = transfer as MessagePort[] | undefined;
+      if (ports?.[0]) appPort = ports[0];
+    });
+    window.dispatchEvent(new MessageEvent("message", { data: { type: APP_READY, instanceId: ID }, origin: "null", source: frameWindow }));
+    postSpy.mockRestore();
+    expect(appPort).not.toBeNull();
+
+    // Initially all 5 tabs show from arc.target.
+    for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+
+    // Live arc reports arc=0: Organization, Tasks, and Decisions hide.
+    appPort!.postMessage({ t: "count", view: "arc", n: 0 });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
+    });
+    expect(screen.getByRole("button", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Activity" })).toBeInTheDocument();
+
+    // Live arc reports arc=1: Organization, Tasks, and Decisions come back.
+    appPort!.postMessage({ t: "count", view: "arc", n: 1 });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Organization" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tasks" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Decisions" })).toBeInTheDocument();
+    });
+    appPort!.close();
   });
 
   it("keeps the Dashboard's own filters (?status=, ?kind=) on the Dashboard", () => {
@@ -293,11 +332,7 @@ describe("Live arc opened bare, from the menu", () => {
   });
 
   it("redirects /dashboard?tab=decisions and /apps/arc/arc-live?tab=<view> to /dashboard/<view> in single mode", async () => {
-    gw.request.mockImplementation(async (method: string) => {
-      if (method === "arc.target") return res({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false });
-      if (method === "journal.query") return res({ entries: [{ id: 1, arc: ARC_ROOT }] });
-      return gw.answers[method] ?? res({ ok: true });
-    });
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
     const at = openDashboardAt("/dashboard?tab=decisions");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
     expect(at()).toBe("/dashboard/decisions");

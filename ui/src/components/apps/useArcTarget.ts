@@ -31,55 +31,37 @@ function targetOf(payload: unknown): ArcTargetState {
 }
 
 /**
- * Asks the runtime which arc the selected project opens on, once the project is known (`useProject`). On All
+ * Asks the runtime which arc the selected project opens on, once the project is known (`useAppProject`). On All
  * projects no one project is selected, and the one last selected may be a pretend one: it asks for the Default Project
- * instead, so the answer is the newest real arc and never a pretend project's own. Re-queries if the selected project
- * or All-projects toggle changes while mounted.
+ * instead, so the answer is the newest real arc and never a pretend project's own.
  */
-export function useArcTarget(enabled = true): ArcTargetState {
+export function useArcTarget(): ArcTargetState {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
-  const { ready, scopeProjectId, lastProjectId, allProjects } = useProject();
+  const { allProjects } = useProject();
   const project = useAppProject(null);
-  const [resolved, setResolved] = useState<{ projectId: string | null; target: ArcTargetState }>({
-    projectId: null,
-    target: WAITING,
-  });
-
-  const liveProjectId =
-    ready === false
-      ? null
-      : allProjects === true
-        ? DEFAULT_PROJECT_ID
-        : scopeProjectId || lastProjectId || (project.status === "ready" ? project.projectId : null);
+  const [found, setFound] = useState<ArcTargetState>(WAITING);
+  const projectId = project.status === "ready" ? (allProjects === true ? DEFAULT_PROJECT_ID : project.projectId) : null;
   const refused = project.status === "refused";
 
-  // Derived-state check at render time: switching projects never shows the previous project's settled answer.
-  const current = refused
-    ? FAILED
-    : liveProjectId !== null && resolved.projectId === liveProjectId
-      ? resolved.target
-      : WAITING;
-
   useEffect(() => {
-    if (!enabled) return;
     if (refused) {
-      setResolved({ projectId: liveProjectId, target: FAILED });
+      setFound(FAILED);
       return;
     }
-    if (!liveProjectId || current.settled || !gateway || status !== "connected") return;
+    if (!projectId || found.settled || !gateway || status !== "connected") return;
     let cancelled = false;
     const settle = (next: ArcTargetState) => {
-      if (!cancelled) setResolved({ projectId: liveProjectId, target: next });
+      if (!cancelled) setFound(next);
     };
-    gateway.request("arc.target", { projectId: liveProjectId }).then(
+    gateway.request("arc.target", { projectId }).then(
       (res) => settle(res.ok ? targetOf(res.payload) : FAILED),
       () => settle(FAILED),
     );
     return () => {
       cancelled = true;
     };
-  }, [enabled, liveProjectId, refused, current.settled, gateway, status]);
+  }, [projectId, refused, found.settled, gateway, status]);
 
-  return current;
+  return found;
 }
