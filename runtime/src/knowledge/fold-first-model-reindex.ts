@@ -75,6 +75,13 @@ export const FOLD_FIRST_MODEL_DEBOUNCE_MS = 500;
 /** Bounded wait for in-flight boot discovery before seeding the initial state. */
 const BOOT_DISCOVERY_SEED_WAIT_MS = 5_000;
 
+/**
+ * Extended background wait when boot discovery outlives the 5 s seed budget,
+ * so a silent completion (`changed === false`, no `"discovery"` event) still
+ * settles `knownUsable`. Aborted immediately on `stop()`.
+ */
+const BOOT_DISCOVERY_BACKGROUND_WAIT_MS = 60_000;
+
 export type FoldReindexLog = {
   info?: (msg: string) => void;
   warn?: (msg: string) => void;
@@ -451,6 +458,9 @@ export async function reindexFailedFoldProjectsOnStartup(
         limit: 1,
         ...(deps.signal ? { signal: deps.signal } : {}),
       });
+      if (deps.signal?.aborted) {
+        return;
+      }
       checked += 1;
       if (!reading.supported) {
         if (reading.reason === "report_missing") {
@@ -459,6 +469,9 @@ export async function reindexFailedFoldProjectsOnStartup(
         return;
       }
       if (!foldReportHasFailedFiles(reading.report)) {
+        return;
+      }
+      if (deps.signal?.aborted) {
         return;
       }
       withFailedFiles += 1;
@@ -545,9 +558,11 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
 
   /**
    * Startup baseline:
-   * - `null`: unknown (not yet seeded, or boot discovery timed out while
-   *   discoverable providers are configured and we are waiting for the first
-   *   full discovery to settle).
+   * - `null`: unknown (not yet seeded, initial check threw, or boot discovery
+   *   timed out while discoverable providers are configured and we are awaiting
+   *   it in the background). While `null`, `reason === "discovery"` settles
+   *   without firing; any user-driven connect with `nowUsable === true` fires
+   *   Trigger 1 once and latches.
    * - `false`: confirmed no usable chat model; armed for the first connect.
    * - `true`: latched permanently for the life of this process (seen at boot,
    *   settled from slow boot discovery, or after Trigger 1 fired once). Never
@@ -555,6 +570,7 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
    *   or transient empty catalogs can never re-arm a whole-instance reindex.
    */
   let knownUsable: boolean | null = null;
+  let waitingForBootDiscovery = false;
   let stopped = false;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingReason: string | undefined;
@@ -568,6 +584,74 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
       }
       await task();
     });
+  };
+
+  const raceWithAbort = async <T>(promise: Promise<T>): Promise<{ aborted: true } | { aborted: false; value: T }> => {
+    const signal = abortController.signal;
+    if (signal.aborted) {
+      return { aborted: true };
+    }
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<{ aborted: true }>((resolve) => {
+      onAbort = () => resolve({ aborted: true });
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([promise.then((value) => ({ aborted: false as const, value })), aborted]);
+    } finally {
+      if (onAbort) {
+        signal.removeEventListener("abort", onAbort);
+      }
+    }
+  };
+
+  /**
+   * When boot discovery outlives the 5 s seed budget, keep awaiting it in the
+   * background (off `queue`, abortable on `stop()`) so that even a silent
+   * completion (`changed === false`, which emits no `"discovery"` event)
+   * settles `knownUsable` to `true` (latched, no fire) or `false` (armed).
+   */
+  const awaitBootDiscoveryInBackground = (): void => {
+    void (async () => {
+      try {
+        const waited = await raceWithAbort(waitForBootDiscovery(BOOT_DISCOVERY_BACKGROUND_WAIT_MS).catch(() => true));
+        if (waited.aborted || stopped || knownUsable !== null) {
+          waitingForBootDiscovery = false;
+          return;
+        }
+      } catch {
+        // Fall through to settle from current availability.
+      }
+      enqueue(async () => {
+        waitingForBootDiscovery = false;
+        if (stopped || knownUsable !== null) {
+          return;
+        }
+        try {
+          const usable = await checkUsable();
+          if (stopped || knownUsable !== null) {
+            return;
+          }
+          knownUsable = usable;
+        } catch (err) {
+          logger.warn?.(`[fold-first-model-reindex] post-discovery model check failed: ${errorMessage(err)}`);
+        }
+      });
+    })();
+  };
+
+  const fireAndLatch = async (reason?: string): Promise<void> => {
+    // Latch immediately before running the reindex so no concurrent or later
+    // event can ever fire Trigger 1 a second time.
+    knownUsable = true;
+    waitingForBootDiscovery = false;
+    try {
+      await reindexProjects({ signal: abortController.signal, reason });
+    } catch (err) {
+      if (!isAbortError(err, abortController.signal)) {
+        logger.warn?.(`[fold-first-model-reindex] reindex pass failed: ${errorMessage(err)}`);
+      }
+    }
   };
 
   const evaluateTransition = async (reason?: string): Promise<void> => {
@@ -585,31 +669,27 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
       return;
     }
     if (knownUsable === null) {
-      // Unknown baseline (e.g. boot discovery timed out with discoverable
-      // providers configured): settle without firing if a model is usable now.
-      if (nowUsable) {
-        knownUsable = true;
+      if (reason === "discovery") {
+        // Slow boot discovery settled: latch without firing if usable, or arm
+        // (`false`) if still no usable model.
+        waitingForBootDiscovery = false;
+        knownUsable = nowUsable;
         return;
       }
-      // Once the first full discovery settles with no usable model, arm the
-      // watcher (`false`) so a subsequent user connect triggers Trigger 1.
-      const discoveryDone = reason === "discovery" || (await waitForBootDiscovery(0).catch(() => true));
-      if (discoveryDone && !stopped && knownUsable === null) {
+      if (nowUsable) {
+        // User-driven connect (`providers.connect`, `auth:providers.changed`,
+        // etc.) while baseline was unknown (boot discovery hanging or initial
+        // check threw): fire Trigger 1 once and latch.
+        await fireAndLatch(reason);
+        return;
+      }
+      if (!waitingForBootDiscovery) {
         knownUsable = false;
       }
       return;
     }
     if (nowUsable) {
-      // Latch immediately before running the reindex so no concurrent or later
-      // event can ever fire Trigger 1 a second time.
-      knownUsable = true;
-      try {
-        await reindexProjects({ signal: abortController.signal, reason });
-      } catch (err) {
-        if (!isAbortError(err, abortController.signal)) {
-          logger.warn?.(`[fold-first-model-reindex] reindex pass failed: ${errorMessage(err)}`);
-        }
-      }
+      await fireAndLatch(reason);
     }
   };
 
@@ -618,7 +698,11 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
       enqueue(async () => {
         let discoverySettled = true;
         try {
-          discoverySettled = await waitForBootDiscovery(BOOT_DISCOVERY_SEED_WAIT_MS);
+          const waited = await raceWithAbort(waitForBootDiscovery(BOOT_DISCOVERY_SEED_WAIT_MS));
+          if (waited.aborted) {
+            return;
+          }
+          discoverySettled = waited.value;
         } catch {
           discoverySettled = true;
         }
@@ -634,9 +718,11 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
             knownUsable = true;
           } else if (!discoverySettled && hasDiscoverableProviders()) {
             // Boot discovery timed out while discoverable providers are already
-            // configured: keep baseline unknown (`null`) and let the first full
-            // discovery settle it without firing if a model is usable then.
+            // configured: keep baseline unknown (`null`) and await the in-flight
+            // discovery in the background so it settles even on a silent finish.
             knownUsable = null;
+            waitingForBootDiscovery = true;
+            awaitBootDiscoveryInBackground();
           } else {
             knownUsable = false;
           }

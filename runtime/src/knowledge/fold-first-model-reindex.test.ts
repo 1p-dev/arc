@@ -416,11 +416,22 @@ describe("Trigger 1: first usable chat model connecting", () => {
 
   it("does not fire when boot discovery times out (>5s) and later settles with a usable model", async () => {
     let usable = false;
+    let resolveBackgroundDiscovery!: (settled: boolean) => void;
+    const waitForBootDiscovery = vi
+      .fn<(timeoutMs: number) => Promise<boolean>>()
+      // First call (5s seed budget) times out
+      .mockResolvedValueOnce(false)
+      // Background wait stays pending until slow discovery lands
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveBackgroundDiscovery = resolve;
+          }),
+      );
     const reindexProjects = vi.fn(async () => ({ ran: true, projects: 2, queued: 2, failed: 0 }));
     const watcher = createFoldFirstModelReindexWatcher({
       hasUsableChatModel: async () => usable,
-      // Simulate 5s boot wait timing out while discoverable provider is configured
-      waitForBootDiscovery: async () => false,
+      waitForBootDiscovery,
       hasDiscoverableProviders: () => true,
       debounceMs: 0,
       reindexProjects,
@@ -431,6 +442,7 @@ describe("Trigger 1: first usable chat model connecting", () => {
 
     // Slow boot discovery lands with the already-configured provider's models -> settles & latches without firing
     usable = true;
+    resolveBackgroundDiscovery(true);
     watcher.notify("discovery");
     await watcher.whenIdle();
     expect(reindexProjects).not.toHaveBeenCalled();
@@ -443,13 +455,140 @@ describe("Trigger 1: first usable chat model connecting", () => {
     watcher.stop();
   });
 
-  it("arms after timed-out boot discovery settles with zero usable models, then fires on a real connect", async () => {
+  it("settles in background on silent discovery completion (no emit), then fires once on providers.connect", async () => {
     let usable = false;
-    let discoveryDone = false;
+    let resolveBackgroundDiscovery!: (settled: boolean) => void;
+    const waitForBootDiscovery = vi
+      .fn<(timeoutMs: number) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveBackgroundDiscovery = resolve;
+          }),
+      );
     const reindexProjects = vi.fn(async () => ({ ran: true, projects: 1, queued: 1, failed: 0 }));
     const watcher = createFoldFirstModelReindexWatcher({
       hasUsableChatModel: async () => usable,
-      waitForBootDiscovery: async () => discoveryDone,
+      waitForBootDiscovery,
+      hasDiscoverableProviders: () => true,
+      debounceMs: 0,
+      reindexProjects,
+    });
+
+    watcher.start();
+    await watcher.whenIdle();
+
+    // Boot discovery finishes silently (changed === false, so NO "discovery" notification is emitted)
+    resolveBackgroundDiscovery(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    // User later connects their first real chat model -> fires once and latches
+    usable = true;
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
+
+    watcher.stop();
+  });
+
+  it("fires once when user connects while boot discovery is still pending, and later discovery settle does not re-fire", async () => {
+    let usable = false;
+    let resolveBackgroundDiscovery!: (settled: boolean) => void;
+    const waitForBootDiscovery = vi
+      .fn<(timeoutMs: number) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveBackgroundDiscovery = resolve;
+          }),
+      );
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 1, queued: 1, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel: async () => usable,
+      waitForBootDiscovery,
+      hasDiscoverableProviders: () => true,
+      debounceMs: 0,
+      reindexProjects,
+    });
+
+    watcher.start();
+    await watcher.whenIdle();
+
+    // User connects a real chat model while boot discovery is still hanging
+    usable = true;
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
+
+    // Later boot discovery finishes and emits "discovery" -> already latched, must not re-fire
+    resolveBackgroundDiscovery(true);
+    watcher.notify("discovery");
+    await new Promise((resolve) => setImmediate(resolve));
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
+
+    watcher.stop();
+  });
+
+  it("fires once on connect even when initial checkUsable throws during start()", async () => {
+    let firstCall = true;
+    let usable = false;
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 1, queued: 1, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel: async () => {
+        if (firstCall) {
+          firstCall = false;
+          throw new Error("transient store read failure");
+        }
+        return usable;
+      },
+      waitForBootDiscovery: async () => true,
+      hasDiscoverableProviders: () => false,
+      debounceMs: 0,
+      logger,
+      reindexProjects,
+    });
+
+    watcher.start();
+    await watcher.whenIdle();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    // User connects their first usable chat model -> fires once and latches
+    usable = true;
+    watcher.notify("auth:providers.changed");
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
+
+    // Subsequent events stay latched
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
+
+    watcher.stop();
+  });
+
+  it("arms after timed-out boot discovery settles with zero usable models, then fires on a real connect", async () => {
+    let usable = false;
+    let resolveBackgroundDiscovery!: (settled: boolean) => void;
+    const waitForBootDiscovery = vi
+      .fn<(timeoutMs: number) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveBackgroundDiscovery = resolve;
+          }),
+      );
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 1, queued: 1, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel: async () => usable,
+      waitForBootDiscovery,
       hasDiscoverableProviders: () => true,
       debounceMs: 0,
       reindexProjects,
@@ -459,7 +598,7 @@ describe("Trigger 1: first usable chat model connecting", () => {
     await watcher.whenIdle();
 
     // Boot discovery finishes with no usable models -> watcher becomes armed (`false`)
-    discoveryDone = true;
+    resolveBackgroundDiscovery(true);
     watcher.notify("discovery");
     await watcher.whenIdle();
     expect(reindexProjects).not.toHaveBeenCalled();
@@ -722,9 +861,10 @@ describe("Trigger 2: gateway startup failed-files-only reindex", () => {
     });
 
     expect(result.reason).toBe("aborted");
-    // Only the first project was probed before abort prevented fanning out to proj-2..proj-4
+    // Aborted while proj-1 health was in flight: withFailedFiles not incremented, no reindex called, and proj-2..4 skipped
+    expect(result.withFailedFiles).toBe(0);
     expect(getProjectIndexHealth).toHaveBeenCalledTimes(1);
-    expect(reindexProject).toHaveBeenCalledTimes(1);
+    expect(reindexProject).not.toHaveBeenCalled();
   });
 
   it("skips completely without calling Fold when no chat model is connected", async () => {
