@@ -294,7 +294,7 @@ describe("apps.pages storage, transactional v1 mirror, and rollback survival", (
     const off = onAppsChanged((change) => revs.push(change.rev));
     try {
       // New build writes a multi-item page beside Dashboard and Live arc's one-item page.
-      updateAppPages((current) => ({ ok: true, pages: [current[0]!, MULTI_PAGE, ...current.slice(1)] }), db, {
+      updateAppPages((current) => ({ ok: true, pages: [current[0], MULTI_PAGE, ...current.slice(1)] }), db, {
         resolveTitle: (ref) => (ref.name === "arc-live" ? "Live arc" : undefined),
       });
     } finally {
@@ -342,7 +342,7 @@ describe("apps.pages storage, transactional v1 mirror, and rollback survival", (
   });
 
   it("updates both apps.placements and apps.pages in one transaction on placeApp and unplaceApp", () => {
-    updateAppPages((current) => ({ ok: true, pages: [current[0]!, MULTI_PAGE, ...current.slice(1)] }), db, {
+    updateAppPages((current) => ({ ok: true, pages: [current[0], MULTI_PAGE, ...current.slice(1)] }), db, {
       resolveTitle: (ref) => (ref.name === "arc-live" ? "Live arc" : undefined),
     });
 

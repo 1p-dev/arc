@@ -376,7 +376,7 @@ describe("the apps tool", () => {
     };
 
     // Denied: card raised, nothing written.
-    const deny = vi.fn(async () => false);
+    const deny = vi.fn(async (_ask: { line: string }) => false);
     const denied = payload(
       await tool(
         { sessionKey: SESSION, agentId: "coder", senderIsOwner: true },
@@ -426,7 +426,7 @@ describe("the apps tool", () => {
 
   it("lets a coding agent write scope: project directly without an approval card, and only asks on page_update when site scope is newly set", async () => {
     profile = "coding";
-    const askOperator = vi.fn(async () => false);
+    const askOperator = vi.fn(async (_ask: { line: string }) => false);
 
     // Project-scope create is direct.
     const created = payload(
