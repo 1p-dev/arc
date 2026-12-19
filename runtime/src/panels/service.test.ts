@@ -414,3 +414,81 @@ describe("an Arc app's own page asked for as a URL tab", () => {
     expect(tab?.source).toEqual({ appName: "arc-live" });
   });
 });
+
+describe("a configurable page in a tab", () => {
+  it("opens an existing page, refuses unknown or malformed ids, and restores the tab after reload even if the page is later deleted", async () => {
+    const pages = [{ id: "dashboard" }, { id: "ops-board" }];
+    const notices: PanelNotices = {
+      record: () => undefined,
+      flushAll: async () => undefined,
+      recordSaved: () => undefined,
+    };
+    const withPages = createPanelsService({
+      now: () => 1000,
+      notices,
+      sources: { listPages: async () => pages },
+    });
+
+    const opened = await withPages.open({
+      sessionKey: KEY,
+      kind: "page",
+      title: "Dashboard",
+      source: { pageId: "dashboard" },
+      opener: agent,
+    });
+    expect(opened.ok && opened.change.tab).toMatchObject({ kind: "page", source: { pageId: "dashboard" } });
+    expect(buildOpenTabsContext(KEY)).toContain('t1 "Dashboard" (page, visible): the page "dashboard"');
+
+    // Reopening the same page focuses the existing tab instead of adding another.
+    const again = await withPages.open({
+      sessionKey: KEY,
+      kind: "page",
+      title: "Dashboard",
+      source: { pageId: "dashboard" },
+      opener: agent,
+    });
+    expect(again.ok && again.state.tabs).toHaveLength(1);
+
+    const custom = await withPages.open({
+      sessionKey: KEY,
+      kind: "page",
+      title: "Ops",
+      source: { pageId: "ops-board" },
+      opener: operator,
+    });
+    expect(custom.ok && custom.state.tabs).toHaveLength(2);
+
+    // Unknown or malformed pageIds are refused on open.
+    const missing = await withPages.open({
+      sessionKey: KEY,
+      kind: "page",
+      title: "Gone",
+      source: { pageId: "no-such-page" },
+      opener: agent,
+    });
+    expect(missing).toMatchObject({ ok: false, code: "page_not_found" });
+
+    const malformed = await withPages.open({
+      sessionKey: KEY,
+      kind: "page",
+      title: "Bad",
+      source: { pageId: "../secret" },
+      opener: operator,
+    });
+    expect(malformed).toMatchObject({ ok: false, code: "invalid_source" });
+
+    // Simulate reload after ops-board is deleted: the stored tab still restores so the UI can show "This page is no longer here".
+    pages.pop();
+    const afterReload = createPanelsService({
+      now: () => 2000,
+      notices,
+      sources: { listPages: async () => pages },
+    });
+    const restored = afterReload.get(KEY);
+    expect(restored.exists).toBe(true);
+    expect(restored.state.tabs).toEqual([
+      expect.objectContaining({ id: "t1", kind: "page", title: "Dashboard", source: { pageId: "dashboard" } }),
+      expect.objectContaining({ id: "t2", kind: "page", title: "Ops", source: { pageId: "ops-board" } }),
+    ]);
+  });
+});

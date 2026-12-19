@@ -1,6 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveTeamCaller } from "../agents/tools/teams/caller.js";
+import { isPageId } from "../apps/pages.js";
+import { getAppsService } from "../apps/service.js";
+import type { AppPage } from "../apps/types.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { fetchWithSsrFGuard, type GuardedFetchOptions } from "../infra/net/fetch-guard.js";
 import { getTeam, mayReadTeam } from "../teams/read.js";
@@ -18,6 +21,7 @@ import {
   PANEL_TAB_KINDS,
   type PanelAppSource,
   type PanelFileSource,
+  type PanelPageSource,
   type PanelSourceByKind,
   type PanelTabKind,
   type PanelUrlSource,
@@ -254,6 +258,13 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
     }
     case "app":
       return parseAppTabSource(raw);
+    case "page": {
+      const pageId = boundedString(raw.pageId, MAX_ID);
+      if (!pageId || !isPageId(pageId)) {
+        return refuse("invalid_source", 'A page tab needs pageId, a configurable page\'s id (such as "dashboard").');
+      }
+      return { ok: true, source: { pageId } };
+    }
   }
 }
 
@@ -439,7 +450,9 @@ async function resolveWorkspaceTarget(params: {
   return { ok: true, workspaceId, path: relative };
 }
 
-export type PanelSourceDeps = EmbedProbeDeps & AppTabDeps;
+export type PageTabDeps = { listPages?: () => Promise<readonly Pick<AppPage, "id">[]> };
+
+export type PanelSourceDeps = EmbedProbeDeps & AppTabDeps & PageTabDeps;
 
 /** The access half: the parsed source, made canonical, or refused. */
 export async function resolvePanelSource(
@@ -515,5 +528,13 @@ export async function resolvePanelSource(
       return resolveTeamTab((source as { teamId: string }).teamId, opener);
     case "app":
       return resolveAppTabSource(source as PanelAppSource, deps);
+    case "page": {
+      const { pageId } = source as PanelPageSource;
+      const pages = await (deps.listPages ?? (() => getAppsService().listPages()))();
+      if (!pages.some((page) => page.id === pageId)) {
+        return refuse("page_not_found", `There is no page "${pageId}".`);
+      }
+      return { ok: true, source: { pageId } };
+    }
   }
 }
