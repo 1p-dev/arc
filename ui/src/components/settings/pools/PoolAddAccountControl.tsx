@@ -83,7 +83,7 @@ export function PoolAddAccountControl({
         align: "end",
         "data-pool-add-account-popover": "",
         className:
-          "flex w-80 flex-col p-1.5 max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
+          "flex w-[min(26rem,calc(100vw-1rem))] flex-col p-1.5 max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
       }}
       sheetClassName="px-2 pb-4"
       trigger={
@@ -131,17 +131,26 @@ export function PoolAddAccountControl({
                       setOpen(false);
                       void onAddExisting(account.id);
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                   >
                     <ProviderLogo
                       providerId={account.logoId}
                       name={account.name}
-                      className="h-6 w-6 shrink-0 rounded-md"
+                      className="mt-0.5 h-6 w-6 shrink-0 rounded-md"
                     />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <span
+                        title={account.name}
+                        className="block truncate text-sm font-medium text-foreground"
+                      >
+                        {account.name}
+                      </span>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {account.name}
+                        <span
+                          title={account.tag}
+                          className="min-w-0 truncate text-xs text-muted-foreground"
+                        >
+                          {account.tag}
                         </span>
                         {account.unpooled ? (
                           <span
@@ -151,20 +160,17 @@ export function PoolAddAccountControl({
                             Not in any pool
                           </span>
                         ) : null}
+                        {account.status ? (
+                          <AccountStatusBadge
+                            profileId={account.id}
+                            compact
+                            alwaysShowText
+                            formatRemaining={formatRemaining}
+                            {...account.status}
+                          />
+                        ) : null}
+                        {account.billing ? <BillingChip phrase={account.billing} /> : null}
                       </div>
-                      <p className="truncate text-xs text-muted-foreground">{account.tag}</p>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                      {account.status ? (
-                        <AccountStatusBadge
-                          profileId={account.id}
-                          compact
-                          alwaysShowText
-                          formatRemaining={formatRemaining}
-                          {...account.status}
-                        />
-                      ) : null}
-                      {account.billing ? <BillingChip phrase={account.billing} /> : null}
                     </div>
                   </button>
                 </li>

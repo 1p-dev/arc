@@ -515,11 +515,16 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
   },
   summary:
     "The Accounts & Pools page shows one flat, draggable list of connected accounts (direct and via CLIProxyAPI freely " +
-    "interleaved) inside Default Pool, plus optional user-created pools (+ New pool) with Pool Settings (rename, " +
-    "included accounts, per-pool capability switches, and routing strategy). On multi-pool installs, any newly synced " +
-    "router account or held-out account not yet in a pool appears above the pool list with a notice, pool picker, and " +
-    "Add button (and is marked Not in any pool in Pool Settings) so nothing routes to it until placed. Each row shows " +
-    "essentials only: service logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router " +
+    "interleaved) inside Default Pool, with a quiet Provider status link beside Update routing and one filter icon " +
+    "when a pool has 6+ accounts across services. On a single-pool install, pool tabs, pool wording, Used by, and " +
+    "uncustomised Advanced stay hidden behind a plain Add account button. With multiple pools, tabs switch pools, " +
+    "+ New pool on the tab strip creates a pool by name and opens its tab, and each pool tab is its own editor: " +
+    "Add account lists connected accounts not yet in the pool first (unpooled first, routers included) then Connect a " +
+    "new account…, each row has Remove from this pool, Used by lists projects and API keys using the pool, and one " +
+    "collapsed Advanced section holds rename, routing strategy, placement, capability switches, and delete. Any newly " +
+    "synced router account or held-out account not yet in a pool also appears in an unpooled notice with a pool picker " +
+    "and Add button (and is marked Not in any pool in Add account) so nothing routes to it until placed. Each row " +
+    "shows essentials only: service logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router " +
     "unreachable, Finish setup, Not serving, or Disabled in CLIProxyAPI), billing chip, and weekly usage bar. Clicking " +
     "any row opens the floating two-column Account Detail modal with every action, inline rename, Usage, Used for " +
     "switches, Agent access, Billing, and facts. Connected routers appear in a compact Routers block at the top with " +
@@ -2428,7 +2433,8 @@ export function ProvidersSection({
 
   // The page title's own actions (Settings.tsx's PageHeader actions):
   // - Default Pool only: plain "Add account" button, zero pool words (no "New pool").
-  // - Several pools: "New pool" stays in the header; the open pool tab owns "Add account".
+  // - Several pools: the pool tab strip owns "+ New pool" and the open pool tab owns
+  //   "Add account", so the page header stays quiet without duplicating either button.
   // Memoized so function identity stays stable across renders.
   const providersPresent = hasManagedProviders;
   const multiPool = !embedded && poolsSupported && displayPools.length > 1;
@@ -2439,12 +2445,8 @@ export function ProvidersSection({
   const openCreatePoolModal = useCallback(() => {
     setCreatePoolOpen(true);
   }, []);
-  const newPoolTrigger = useMemo(
-    () => (multiPool && providersPresent ? openCreatePoolModal : null),
-    [multiPool, providersPresent, openCreatePoolModal],
-  );
   useRegisterProviderAddTrigger(addProviderTrigger);
-  useRegisterNewPoolTrigger(newPoolTrigger);
+  useRegisterNewPoolTrigger(null);
   useRegisterAccountCount(embedded || loading || activeAccountCount === 0 ? null : activeAccountCount);
 
   // The row of an account whose last step was closed early offers it again, in the same dialog.

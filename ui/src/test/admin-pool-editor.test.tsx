@@ -22,6 +22,7 @@ const state = vi.hoisted(() => {
       setTable: vi.fn(async () => undefined),
     },
     toast: { success: vi.fn(), error: vi.fn() },
+    useAssistDefinition: vi.fn(),
   };
 });
 
@@ -43,10 +44,17 @@ vi.mock("@/gateway/jobsApi", () => ({
   useProviderUsage: () => ({ data: { updatedAt: Date.now(), providers: [] }, loading: false }),
 }));
 vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => definition }));
-vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: (...args: unknown[]) => state.useAssistDefinition(...args),
+}));
 vi.mock("@/site-assist/AssistPrompt", () => ({
   ASSIST_PILL_CLASS: "",
-  AssistPromptButton: () => null,
+  AssistExplainButton: () => null,
+  AssistPromptButton: ({ children }: { children?: React.ReactNode }) => (
+    <button type="button" data-assist-prompt-button>
+      {children}
+    </button>
+  ),
 }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("@/components/ModelPickerModal", () => ({
@@ -58,6 +66,7 @@ vi.mock("@/components/add-account/AddAccountDialog", () => ({ AddAccountDialog: 
 
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import AdminAccounts from "@/pages/admin/AdminAccounts";
 
 const POOL_DEFAULT: AccountPool = {
   id: "default",
@@ -92,6 +101,7 @@ beforeEach(() => {
   state.request.mockReset();
   state.toast.success.mockReset();
   state.toast.error.mockReset();
+  state.useAssistDefinition.mockReset();
   HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 
@@ -264,6 +274,36 @@ describe("PoolAddAccountControl", () => {
     expect(connectNew).not.toBeNull();
     fireEvent.click(connectNew);
     expect(onConnectNew).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives long account names a full-name title tooltip and wider popover width", () => {
+    const longName = "Very Long Organization Account Name (production-eu-west)";
+    const { container } = render(
+      <PoolAddAccountControl
+        poolName="G1"
+        multiPool
+        availableToAdd={[
+          {
+            id: "anthropic:long",
+            name: longName,
+            logoId: "anthropic",
+            tag: "Claude · Direct · Claude Max 20x",
+            unpooled: true,
+            billing: { label: "In your plan", tone: "plan" },
+          },
+        ]}
+        onAddExisting={vi.fn()}
+        onConnectNew={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(container.querySelector("[data-pool-add-account]")!);
+    const popover = document.querySelector("[data-pool-add-account-popover]") as HTMLElement;
+    expect(popover).not.toBeNull();
+    expect(popover.className).not.toContain("w-80");
+
+    const nameEl = within(popover).getByText(longName);
+    expect(nameEl).toHaveAttribute("title", longName);
   });
 });
 
@@ -827,5 +867,85 @@ describe("ProvidersSection pool tab editor integration", () => {
     expect(addBtn).not.toBeNull();
     fireEvent.click(addBtn!);
     expect(document.querySelector('[data-pool-add-existing="anthropic:work"]')).not.toBeNull();
+  });
+
+  it("registers a page assistant summary matching the pool tab editor without mentioning Pool Settings", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list")
+        return { ok: true, payload: { defaultPoolId: "default", pools: [POOL_DEFAULT] } };
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false };
+    });
+
+    render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(state.useAssistDefinition).toHaveBeenCalled());
+    const providersDef = state.useAssistDefinition.mock.calls
+      .map(([def]) => def as { id?: string; summary?: string })
+      .find((def) => def?.id === "settings-providers");
+    expect(providersDef?.summary).toBeDefined();
+    expect(providersDef!.summary).not.toContain("Pool Settings");
+    expect(providersDef!.summary).toContain("Add account");
+    expect(providersDef!.summary).toContain("Remove from this pool");
+    expect(providersDef!.summary).toContain("Advanced");
+  });
+
+  it("renders Provider status inline beside Update routing in the AdminAccounts header, not on a separate body row", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: "anthropic:work",
+                provider: "anthropic",
+                source: "profile",
+                type: "oauth",
+                catalogueLinks: { status: "https://status.anthropic.com" },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "providers.available") return { ok: true, payload: { providers: [] } };
+      if (method === "pools.list")
+        return { ok: true, payload: { defaultPoolId: "default", pools: [POOL_DEFAULT] } };
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/accounts"]}>
+        <AdminAccounts />
+      </MemoryRouter>,
+    );
+
+    const statusLink = await waitFor(() => {
+      const btn = container.querySelector(
+        "[data-provider-status-link]",
+      ) as HTMLButtonElement | null;
+      expect(btn).not.toBeNull();
+      return btn!;
+    });
+    const updateRouting = screen.getByRole("button", { name: "Update routing" });
+    const bodySurface = container.querySelector(
+      '[data-assist-surface="Admin › Accounts"]',
+    ) as HTMLElement;
+    expect(bodySurface).not.toBeNull();
+
+    // Provider status lives in the PageHeader underDescription row beside Update routing,
+    // NOT inside the page body below the header.
+    expect(bodySurface.contains(statusLink)).toBe(false);
+    const headerRow = updateRouting.closest(".mt-3") as HTMLElement | null;
+    expect(headerRow).not.toBeNull();
+    expect(headerRow!.contains(statusLink)).toBe(true);
   });
 });
