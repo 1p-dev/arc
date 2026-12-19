@@ -105,9 +105,19 @@ printf '%s\n' "$*" >> "${STATE}/docker.log"
 case "${1:-}" in
   info)
     if [[ "${2:-}" == "--format" ]]; then
-      echo "${STUB_DOCKER_OS:-Ubuntu 24.04 LTS}"
+      if [[ "${3:-}" == *"Name"* ]]; then
+        echo "${STUB_DOCKER_NAME:-docker-host}"
+      else
+        echo "${STUB_DOCKER_OS:-Ubuntu 24.04 LTS}"
+      fi
     fi
     exit "${STUB_DOCKER_INFO_RC:-0}"
+    ;;
+  context)
+    if [[ "${2:-}" == "show" && -n "${STUB_DOCKER_CONTEXT:-}" ]]; then
+      echo "${STUB_DOCKER_CONTEXT}"
+    fi
+    exit 0
     ;;
   version)
     echo "${STUB_ENGINE_VERSION:-28.5.1}"
@@ -270,7 +280,11 @@ time.sleep(float(sys.argv[1]))
           fi
           exit 0
         fi
-        if [[ -n "${STUB_PS_IDS:-}" ]]; then
+        if [[ "$*" == *"--services"* && -n "${STUB_PS_SERVICES+x}" ]]; then
+          if [[ -n "${STUB_PS_SERVICES}" ]]; then
+            printf '%s\n' ${STUB_PS_SERVICES}
+          fi
+        elif [[ -n "${STUB_PS_IDS:-}" ]]; then
           printf '%s\n' $STUB_PS_IDS
         fi
         exit 0
@@ -957,25 +971,211 @@ assert_eq "$rc" "2" "piped install without controlling TTY exits 2"
 assert_contains "$out" "Cannot prompt because no terminal is attached." "piped no-TTY prints clear error"
 assert_contains "$out" "--non-interactive" "piped no-TTY points to --non-interactive"
 
-# 6e. Piped install WITH a real TTY via `script` reads prompts from /dev/tty while stdin is the script
+# 6e-6g. Piped install WITH a real TTY via `script` reads prompts from /dev/tty while stdin is the script.
+# Run the three `script` flows in parallel to stay well within the suite time budget.
 PIPED_TTY_DIR="${WORK_ROOT}/inst-piped-tty"
+PIPED_TTY_FOLD_DIR="${WORK_ROOT}/inst-piped-tty-fold"
+PIPED_TTY_OR_DIR="${WORK_ROOT}/inst-piped-tty-openrouter"
 if command -v script >/dev/null 2>&1; then
   tty_driver_cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --api-base-url '${MOCK_BASE}' --release-base-url '${MOCK_BASE}' --skip-smoke"
-  # Feed interactive prompt answers into script's PTY with short pauses so read -rs on /dev/tty receives each line cleanly.
-  # There is no Fold question: the provider menu always comes, has no default and no
-  # skip, and asks again on an empty or unknown answer. Here: Enter, 9, then 3 (Ollama).
-  out="$({
-    sleep 0.4; printf '%s\n' "$PIPED_TTY_DIR"
-    sleep 0.6; printf 'bob\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'http://localhost:8080\n'
-    sleep 0.3; printf '\n'
-    sleep 0.3; printf '9\n'
-    sleep 0.3; printf '3\n'
-    sleep 0.3; printf '\n'
-    sleep 0.3; printf 'n\n'
-  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)"
+
+  # 6e: Ollama (Enter, 9, then 3)
+  (
+    {
+      sleep 0.4; printf '%s\n' "$PIPED_TTY_DIR"
+      sleep 0.6; printf 'bob\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'http://localhost:8080\n'
+      sleep 0.3; printf '\n'
+      sleep 0.3; printf '9\n'
+      sleep 0.3; printf '3\n'
+      sleep 0.3; printf '\n'
+      sleep 0.3; printf 'n\n'
+    } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6e.out" 2>&1
+  ) &
+  pid_6e=$!
+
+  # 6f: Gemini (empty key retried, then hidden key)
+  (
+    {
+      sleep 0.4; printf '%s\n' "$PIPED_TTY_FOLD_DIR"
+      sleep 0.6; printf 'bob\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'http://localhost:8080\n'
+      sleep 0.3; printf '1\n'
+      sleep 0.3; printf '\n'
+      sleep 0.3; printf 'tty-gemini-key-77\n'
+      sleep 0.3; printf 'n\n'
+    } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6f.out" 2>&1
+  ) & # secret-scan-ok: fake test value
+  pid_6f=$!
+
+  # 6g: OpenRouter (hidden key)
+  (
+    {
+      sleep 0.4; printf '%s\n' "$PIPED_TTY_OR_DIR"
+      sleep 0.6; printf 'bob\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'http://localhost:8080\n'
+      sleep 0.3; printf '2\n'
+      sleep 0.3; printf 'tty-openrouter-key-55\n'
+      sleep 0.3; printf 'n\n'
+    } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6g.out" 2>&1
+  ) & # secret-scan-ok: fake test value
+  pid_6g=$!
+
+  # Prompt-synchronised PTY driver for 6h-6m: opens a real controlling TTY (/dev/tty),
+  # replies as soon as each prompt appears (no blind sleeps), and fails fast (rc=124)
+  # if an unbounded loop ever hangs past the 5 s timeout.
+  cat > "${WORK_ROOT}/pty-drive.py" <<'PY'
+import fcntl, json, os, pty, select, signal, subprocess, sys, termios, time
+
+mode = sys.argv[1]      # "eof" | "hold" | "wait"
+timeout_s = float(sys.argv[2])
+steps = json.loads(sys.argv[3])
+cmd = sys.argv[4]
+
+master, slave = pty.openpty()
+
+def preexec():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+proc = subprocess.Popen(
+    ["bash", "-c", cmd],
+    stdin=subprocess.DEVNULL,
+    stdout=slave,
+    stderr=slave,
+    preexec_fn=preexec,
+    close_fds=True,
+)
+os.close(slave)
+
+buf = bytearray()
+step_idx = 0
+eof_sent_at = None
+eof_count = 0
+deadline = time.monotonic() + timeout_s
+timed_out = False
+
+while True:
+    now = time.monotonic()
+    if now >= deadline:
+        timed_out = True
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        break
+    r, _, _ = select.select([master], [], [], min(0.05, deadline - now))
+    if r:
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            break
+        buf.extend(chunk)
+    text = buf.decode("utf-8", "replace")
+    while step_idx < len(steps):
+        needle, reply = steps[step_idx]
+        seen_before = sum(1 for n, _ in steps[:step_idx] if n == needle)
+        if text.count(needle) > seen_before:
+            if reply:
+                os.write(master, reply.encode("utf-8"))
+            step_idx += 1
+        else:
+            break
+    if step_idx == len(steps) and mode == "eof":
+        if eof_sent_at is None or (eof_count < 2 and now - eof_sent_at >= 0.1):
+            try:
+                os.write(master, b"\x04")
+            except OSError:
+                pass
+            eof_sent_at = now
+            eof_count += 1
+    if proc.poll() is not None:
+        while True:
+            r2, _, _ = select.select([master], [], [], 0.05)
+            if not r2:
+                break
+            try:
+                c = os.read(master, 4096)
+            except OSError:
+                break
+            if not c:
+                break
+            buf.extend(c)
+        break
+
+os.close(master)
+rc = 124 if timed_out else proc.wait()
+sys.stdout.buffer.write(buf)
+sys.stdout.buffer.flush()
+sys.exit(rc)
+PY
+
+  pty_case_pids=()
+  start_pty_case() {
+    local name="$1" mode="$2" steps_json="$3" install_dir="$4"
+    shift 4
+    local cmd
+    cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --version v4.1.0 --tarball-url 'file://${TGZ_410}' --dir '${install_dir}' --username bob --url http://localhost:8080 --skip-smoke"
+    local arg
+    for arg in "$@"; do
+      cmd="${cmd} $(printf '%q' "$arg")"
+    done
+    (
+      set +e
+      python3 "${WORK_ROOT}/pty-drive.py" "$mode" 5 "$steps_json" "$cmd" > "${WORK_ROOT}/pty-${name}.out" 2>&1
+      printf '%s' "$?" > "${WORK_ROOT}/pty-${name}.rc"
+    ) &
+    pty_case_pids+=("$!")
+  }
+
+  EOF_MENU_DIR="${WORK_ROOT}/inst-eof-menu"
+  BAD3_MENU_DIR="${WORK_ROOT}/inst-bad3-menu"
+  EOF_KEY_DIR="${WORK_ROOT}/inst-eof-key"
+  BAD3_KEY_DIR="${WORK_ROOT}/inst-bad3-key"
+  EOF_OLLAMA_DIR="${WORK_ROOT}/inst-eof-ollama"
+  BAD3_OLLAMA_DIR="${WORK_ROOT}/inst-bad3-ollama"
+  EOF_PW_DIR="${WORK_ROOT}/inst-eof-pw"
+  EOF_PW2_DIR="${WORK_ROOT}/inst-eof-pw2"
+  BAD3_PW_DIR="${WORK_ROOT}/inst-bad3-pw"
+  RETRY_OLLAMA_DIR="${WORK_ROOT}/inst-retry-ollama"
+  RETRY_PW_DIR="${WORK_ROOT}/inst-retry-pw"
+  EOF_VOICE_DIR="${WORK_ROOT}/inst-eof-voice"
+
+  start_pty_case eof_menu eof '[["Choice [1/2/3]:",""]]' "$EOF_MENU_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case bad3_menu hold '[["Choice [1/2/3]:","9\n"],["Choice [1/2/3]:","x\n"],["Choice [1/2/3]:","\n"]]' "$BAD3_MENU_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case eof_key eof '[["Choice [1/2/3]:","1\n"],["Gemini API key (input hidden):",""]]' "$EOF_KEY_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case bad3_key hold '[["Choice [1/2/3]:","2\n"],["OpenRouter API key","\n"],["OpenRouter API key","\n"],["OpenRouter API key","\n"]]' "$BAD3_KEY_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case eof_ollama eof '[["Choice [1/2/3]:","3\n"],["Ollama URL [",""]]' "$EOF_OLLAMA_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case bad3_ollama hold '[["Choice [1/2/3]:","3\n"],["Ollama URL [","not-a-url\n"],["Ollama URL [","ftp://bad\n"],["Ollama URL [","bad;cmd\n"]]' "$BAD3_OLLAMA_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case eof_pw eof '[["Operator password (input hidden):",""]]' "$EOF_PW_DIR" --no-voice "${PROV[@]}"
+  start_pty_case eof_pw2 eof '[["Operator password (input hidden):","pw-one\n"],["Confirm operator password:",""]]' "$EOF_PW2_DIR" --no-voice "${PROV[@]}"
+  start_pty_case bad3_pw hold '[["Operator password (input hidden):","\n"],["Operator password (input hidden):","pw-one\n"],["Confirm operator password:","pw-two\n"],["Operator password (input hidden):","\n"]]' "$BAD3_PW_DIR" --no-voice "${PROV[@]}"
+  start_pty_case retry_ollama wait '[["Choice [1/2/3]:","3\n"],["Ollama URL [","not-a-url\n"],["Ollama URL [","ftp://bad\n"],["Ollama URL [","http://127.0.0.1:9/\n"]]' "$RETRY_OLLAMA_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case retry_pw wait '[["Operator password (input hidden):","\n"],["Operator password (input hidden):","pw-one\n"],["Confirm operator password:","pw-two\n"],["Operator password (input hidden):","pw-final\n"],["Confirm operator password:","pw-final\n"]]' "$RETRY_PW_DIR" --no-voice "${PROV[@]}"
+  start_pty_case eof_voice eof '[["Add real-time voice calls? [y/N]",""]]' "$EOF_VOICE_DIR" --password-file "$PW_FILE" "${PROV[@]}"
+
+  # Step 4 EOF on "Run the upgrade now?" when .env already exists (uses API_INST_DIR at v4.1.0).
+  api_env_sha_before="$(sha256sum "${API_INST_DIR}/.env" | awk '{print $1}')"
+  (
+    set +e
+    upg_eof_cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --version v4.2.0 --dir '${API_INST_DIR}' --skip-smoke"
+    python3 "${WORK_ROOT}/pty-drive.py" eof 5 '[["Run the upgrade now",""]]' "$upg_eof_cmd" > "${WORK_ROOT}/pty-eof_upgrade.out" 2>&1
+    printf '%s' "$?" > "${WORK_ROOT}/pty-eof_upgrade.rc"
+  ) &
+  pty_case_pids+=("$!")
+
+  wait "$pid_6e" "$pid_6f" "$pid_6g" "${pty_case_pids[@]}"
+
+  # 6e assertions
+  out="$(cat "${WORK_ROOT}/tty-6e.out")"
   assert_contains "$out" "Arc v4.1.0 is running at: http://localhost:8080" "piped install with real TTY (script) completes interactively"
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "ARC_VERSION=4.1.0" "piped TTY install pins ARC_VERSION=4.1.0"
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_USERNAME=bob" "piped TTY install captures username from /dev/tty"
@@ -994,20 +1194,8 @@ if command -v script >/dev/null 2>&1; then
   assert_not_contains "$(cat "${PIPED_TTY_DIR}/.env")" "OPENROUTER_API_KEY=" "Ollama choice writes no OpenRouter key"
   assert_contains "$out" "Memory search (Fold) is part of Arc; it uses your Ollama at http://host.docker.internal:11434 for embeddings." "summary names the Ollama URL"
 
-  # 6f. Gemini: the plain steps, the free tier and what it sends, then a hidden key
-  #     that is asked again when empty, written, and never shown.
-  PIPED_TTY_FOLD_DIR="${WORK_ROOT}/inst-piped-tty-fold"
-  out="$({
-    sleep 0.4; printf '%s\n' "$PIPED_TTY_FOLD_DIR"
-    sleep 0.6; printf 'bob\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'http://localhost:8080\n'
-    sleep 0.3; printf '1\n'
-    sleep 0.3; printf '\n'
-    sleep 0.3; printf 'tty-gemini-key-77\n'
-    sleep 0.3; printf 'n\n'
-  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)" # secret-scan-ok: fake test value
+  # 6f assertions
+  out="$(cat "${WORK_ROOT}/tty-6f.out")"
   assert_contains "$out" "1. Open https://aistudio.google.com/apikey and sign in with a Google account." "Gemini steps give the direct link"
   assert_contains "$out" '2. Click "Create API key", then copy the key.' "Gemini steps say how to make the key"
   assert_contains "$out" "The free tier costs nothing; its limits are shown in AI Studio." "Gemini steps state the free tier"
@@ -1018,22 +1206,105 @@ if command -v script >/dev/null 2>&1; then
   assert_not_contains "$out" "tty-gemini-key-77" "interactive Gemini key input is hidden" # secret-scan-ok: fake test value
   assert_contains "$out" "Memory search (Fold) is part of Arc; it uses Google Gemini for embeddings." "summary names Gemini"
 
-  # 6g. OpenRouter: a hidden key, written as the only provider.
-  PIPED_TTY_OR_DIR="${WORK_ROOT}/inst-piped-tty-openrouter"
-  out="$({
-    sleep 0.4; printf '%s\n' "$PIPED_TTY_OR_DIR"
-    sleep 0.6; printf 'bob\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'http://localhost:8080\n'
-    sleep 0.3; printf '2\n'
-    sleep 0.3; printf 'tty-openrouter-key-55\n'
-    sleep 0.3; printf 'n\n'
-  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)" # secret-scan-ok: fake test value
+  # 6g assertions
+  out="$(cat "${WORK_ROOT}/tty-6g.out")"
   assert_contains "$out" "OpenRouter API key from https://openrouter.ai/keys (input hidden):" "OpenRouter choice asks for its key with the link"
   assert_contains "$(cat "${PIPED_TTY_OR_DIR}/.env")" "OPENROUTER_API_KEY=tty-openrouter-key-55" "interactive OpenRouter key written to .env" # secret-scan-ok: fake test value
   assert_not_contains "$(cat "${PIPED_TTY_OR_DIR}/.env")" "GOOGLE_API_KEY=" "OpenRouter choice writes no Gemini key"
   assert_not_contains "$out" "tty-openrouter-key-55" "interactive OpenRouter key input is hidden" # secret-scan-ok: fake test value
+
+  # 6h. EOF on the provider menu: exits 2 promptly with clear unattended guidance and writes no .env.
+  rc="$(cat "${WORK_ROOT}/pty-eof_menu.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_menu.out")"
+  assert_eq "$rc" "2" "6h: EOF on provider menu exits 2 promptly (no hang)"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6h: EOF on provider menu prints clear stop message"
+  assert_contains "$out" "--non-interactive" "6h: EOF on provider menu names --non-interactive"
+  assert_contains "$out" "--fold-gemini-key-file" "6h: EOF on provider menu names --fold-gemini-key-file"
+  assert_contains "$out" "--fold-openrouter-key-file" "6h: EOF on provider menu names --fold-openrouter-key-file"
+  assert_contains "$out" "--fold-ollama-url" "6h: EOF on provider menu names --fold-ollama-url"
+  assert_eq "$([[ -e "${EOF_MENU_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6h: EOF on provider menu writes no .env"
+
+  # 6i. 3 invalid menu answers in a row: exits 2 without waiting for EOF (no infinite loop).
+  rc="$(cat "${WORK_ROOT}/pty-bad3_menu.rc")"; out="$(cat "${WORK_ROOT}/pty-bad3_menu.out")"
+  assert_eq "$rc" "2" "6i: 3 invalid menu answers exit 2 promptly (no hang)"
+  assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6i: 3 invalid menu answers print clear stop message"
+  assert_contains "$out" "--non-interactive" "6i: 3 invalid menu answers name --non-interactive"
+  assert_contains "$out" "--fold-gemini-key-file" "6i: 3 invalid menu answers name --fold-* flags"
+  assert_eq "$([[ -e "${BAD3_MENU_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6i: 3 invalid menu answers write no .env"
+
+  # 6j. EOF and 3 invalid answers on the key prompt and on the Ollama URL prompt.
+  rc="$(cat "${WORK_ROOT}/pty-eof_key.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_key.out")"
+  assert_eq "$rc" "2" "6j: EOF on Gemini key prompt exits 2 promptly"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6j: EOF on key prompt prints stop message"
+  assert_eq "$([[ -e "${EOF_KEY_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: EOF on key prompt writes no .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-bad3_key.rc")"; out="$(cat "${WORK_ROOT}/pty-bad3_key.out")"
+  assert_eq "$rc" "2" "6j: 3 empty key answers exit 2 promptly"
+  assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6j: 3 empty key answers print stop message"
+  assert_eq "$([[ -e "${BAD3_KEY_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: 3 empty key answers write no .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-eof_ollama.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_ollama.out")"
+  assert_eq "$rc" "2" "6j: EOF on Ollama URL prompt exits 2 promptly"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6j: EOF on Ollama URL prompt prints stop message"
+  assert_contains "$out" "--fold-ollama-url" "6j: EOF on Ollama URL prompt names --fold-ollama-url"
+  assert_eq "$([[ -e "${EOF_OLLAMA_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: EOF on Ollama URL prompt writes no .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-bad3_ollama.rc")"; out="$(cat "${WORK_ROOT}/pty-bad3_ollama.out")"
+  assert_eq "$rc" "2" "6j: 3 invalid Ollama URLs exit 2 promptly"
+  assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6j: 3 invalid Ollama URLs print stop message"
+  assert_eq "$([[ -e "${BAD3_OLLAMA_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: 3 invalid Ollama URLs write no .env"
+
+  # 6k. EOF on password, EOF on password confirmation, and 3 invalid password attempts.
+  rc="$(cat "${WORK_ROOT}/pty-eof_pw.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_pw.out")"
+  assert_eq "$rc" "2" "6k: EOF on operator password prompt exits 2 promptly"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6k: EOF on password prompt prints stop message"
+  assert_eq "$([[ -e "${EOF_PW_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6k: EOF on password prompt writes no .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-eof_pw2.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_pw2.out")"
+  assert_eq "$rc" "2" "6k: EOF on password confirm prompt exits 2 promptly"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6k: EOF on password confirm prompt prints stop message"
+  assert_eq "$([[ -e "${EOF_PW2_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6k: EOF on password confirm prompt writes no .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-bad3_pw.rc")"; out="$(cat "${WORK_ROOT}/pty-bad3_pw.out")"
+  assert_eq "$rc" "2" "6k: 3 invalid password attempts exit 2 promptly"
+  assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6k: 3 invalid password attempts print stop message"
+  assert_eq "$([[ -e "${BAD3_PW_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6k: 3 invalid password attempts write no .env"
+
+  # 6l. Valid answer after 1 or 2 invalid ones still succeeds (Ollama URL and password;
+  #     menu after 2 invalid is covered in 6e, key after 1 empty is covered in 6f).
+  rc="$(cat "${WORK_ROOT}/pty-retry_ollama.rc")"; out="$(cat "${WORK_ROOT}/pty-retry_ollama.out")"
+  assert_eq "$rc" "0" "6l: valid Ollama URL after 2 invalid ones succeeds"
+  assert_eq "$(grep -c '^OLLAMA_URL=http://127.0.0.1:9$' "${RETRY_OLLAMA_DIR}/.env" 2>/dev/null)" "1" "6l: recovered Ollama URL written to .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-retry_pw.rc")"; out="$(cat "${WORK_ROOT}/pty-retry_pw.out")"
+  assert_eq "$rc" "0" "6l: valid password after 2 invalid attempts succeeds"
+  assert_contains "$(cat "${RETRY_PW_DIR}/.env" 2>/dev/null)" "PLAYER_ONE_SEED_PASSWORD=pw-final" "6l: recovered password written to .env"
+
+  # 6m. EOF inside `if prompt_yes_no` (voice prompt), EOF on step 4's upgrade offer,
+  #     and re-running install.sh into a folder left with extracted deploy/ files after a prompt stop.
+  rc="$(cat "${WORK_ROOT}/pty-eof_voice.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_voice.out")"
+  assert_eq "$rc" "2" "6m: EOF inside if prompt_yes_no (voice prompt) exits 2"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6m: EOF on voice prompt prints stop message"
+  assert_eq "$([[ -e "${EOF_VOICE_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6m: EOF on voice prompt writes no .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-eof_upgrade.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_upgrade.out")"
+  assert_eq "$rc" "2" "6m: EOF on step-4 upgrade prompt exits 2"
+  assert_contains "$out" "No answer: stopping. Nothing was changed." "6m: EOF on step-4 upgrade prompt uses upgrade-specific wording"
+  assert_contains "$out" "./upgrade.sh v4.2.0" "6m: EOF on step-4 upgrade prompt names the unattended upgrade command"
+  assert_not_contains "$out" "stopping without writing .env" "6m: EOF on step-4 upgrade prompt does not say without writing .env"
+  assert_eq "$(sha256sum "${API_INST_DIR}/.env" | awk '{print $1}')" "$api_env_sha_before" "6m: EOF on step-4 upgrade prompt leaves .env unchanged"
+
+  # Re-run into EOF_MENU_DIR (which already has extracted deploy/ files from 6h, without .env).
+  assert_eq "$([[ -f "${EOF_MENU_DIR}/docker-compose.yml" ]] && echo present || echo absent)" "present" "6m: stopped folder still holds extracted deploy/ files"
+  set +e
+  out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-voice \
+      --version v4.1.0 --tarball-url "file://${TGZ_410}" --dir "$EOF_MENU_DIR" \
+      --username bob --password-file "$PW_FILE" "${PROV[@]}" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "6m: re-run into folder left after prompt stop exits 0"
+  assert_contains "$(cat "${EOF_MENU_DIR}/.env" 2>/dev/null)" "ARC_VERSION=4.1.0" "6m: re-run writes .env cleanly"
 else
   fail "script command not available to test piped TTY install"
 fi
@@ -1469,17 +1740,19 @@ fold_block="$(service_block fold)"
 qdrant_block="$(service_block qdrant)"
 gateway_block="$(service_block gateway)"
 for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
-  assert_contains "$fold_block" "      ${var}: \${${var}:-}" "9a: fold service passes ${var} through, empty by default"
+  assert_not_contains "$fold_block" "      ${var}: \${" "9a: fold service takes ${var} from .env via env_file, not shell interpolation"
 done
 for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
-  assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "$var" "9a: install.sh does not write ${var}"
+  assert_not_contains "$(awk '/^write_env_file\(\) \{$/{on=1} on{print} on && /^\}$/{exit}' "${DEPLOY_DIR}/install.sh")" "$var" "9a: install.sh does not write ${var}"
 done
-assert_not_contains "$fold_block" "      OPENAI_API_KEY:" "9a: fold service gets no OPENAI_API_KEY (Fold would also turn it on as an LLM)"
+assert_contains "$fold_block" '      OPENAI_API_KEY: ""' "9a: fold service clears OPENAI_API_KEY from env_file (Fold would also turn it on as an LLM)"
 assert_contains "$fold_block" '"host.docker.internal:host-gateway"' "9a: fold service maps host.docker.internal to the Docker host"
 assert_not_contains "$fold_block" "EMBEDDING_DIMENSION" "9a: fold service leaves EMBEDDING_DIMENSION to Fold"
 assert_not_contains "$fold_block" "profiles:" "9a: fold has no profile, so a plain docker compose up -d starts it"
 assert_not_contains "$qdrant_block" "profiles:" "9a: qdrant has no profile"
-assert_contains "$gateway_block" "FOLD_URL: \${FOLD_URL:-http://fold:3030}" "9a: the gateway reaches Fold by default, with no .env line"
+assert_contains "$gateway_block" "      - path: .env" "9a: the gateway loads .env via env_file"
+# shellcheck disable=SC2016  # literal start.sh text
+assert_contains "$(cat "${DEPLOY_DIR}/start.sh")" 'export FOLD_URL="${FOLD_URL:-http://fold:3030}"' "9a: the gateway reaches Fold by default, with no .env line"
 assert_contains "$gateway_block" "- fold-secret:/run/fold-secret " "9a: the gateway mounts fold-secret read-write to make the token" # secret-scan-ok: fake test value or name only
 assert_contains "$fold_block" "- fold-secret:/run/fold-secret:ro " "9a: fold mounts fold-secret read-only" # secret-scan-ok: fake test value or name only
 assert_eq "$(grep -c 'fold-secret:/run/fold-secret' "$COMPOSE_FILE")" "2" "9a: nothing else mounts fold-secret" # secret-scan-ok: fake test value or name only
@@ -2073,9 +2346,9 @@ assert_not_contains "$fold_block" "player-one-state" "10a: fold never mounts pla
 assert_eq "$(grep -c -E '^ +subpath:' <<< "$fold_block")" "1" "10a: fold has one subpath mount"
 assert_eq "$(grep -E '^ +subpath:' <<< "$fold_block" | sed -E 's/^ +subpath: *//')" "workspaces" "10a: the subpath is exactly workspaces"
 # shellcheck disable=SC2016  # literal compose and shell text
-assert_contains "$(awk '/^  gateway:$/{on=1; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")" 'FOLD_WORKSPACE_PREFIX: ${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}' "10a: the gateway maps workspaces to where Fold mounts them"
+assert_contains "$(cat "${DEPLOY_DIR}/start.sh")" 'export FOLD_WORKSPACE_PREFIX="${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}"' "10a: the gateway maps workspaces to where Fold mounts them"
 # shellcheck disable=SC2016  # literal compose and shell text
-assert_contains "$fold_block" '      INDEXING_MAX_FILE_BYTES: ${INDEXING_MAX_FILE_BYTES:-2097152}' "10a: fold skips files over 2 MiB by default"
+assert_contains "$fold_block" 'export INDEXING_MAX_FILE_BYTES="$${INDEXING_MAX_FILE_BYTES:-2097152}"' "10a: fold skips files over 2 MiB by default"
 
 # Entrypoint: Fold itself runs as 1000:1000 (never root, never the image's uid 999), with no new privileges.
 # shellcheck disable=SC2016
@@ -2395,23 +2668,17 @@ assert_eq "$(sha256sum "${UFLOOR_DIR}/.env" | cut -d' ' -f1)" "$env_before" "10d
 echo "=== 11. Browser gateway URL ==="
 
 gateway_block="$(awk '/^  gateway:$/{on=1; print; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")"
-gw_line="$(grep -E '^ +PLAYER_ONE_GATEWAY_URL:' <<< "$gateway_block" | head -n 1)"
-gw_expr="${gw_line#*PLAYER_ONE_GATEWAY_URL: }"
-gw_expr="${gw_expr#\"}"
-gw_expr="${gw_expr%\"}"
-# shellcheck disable=SC2016
-assert_contains "$gw_expr" '${PLAYER_ONE_GATEWAY_URL' "11a: gateway service lets .env set PLAYER_ONE_GATEWAY_URL"
+assert_contains "$gateway_block" "      - path: .env" "11a: gateway service loads PLAYER_ONE_GATEWAY_URL from .env via env_file"
+assert_not_contains "$gateway_block" "PLAYER_ONE_GATEWAY_URL:" "11a: gateway service does not override PLAYER_ONE_GATEWAY_URL from host shell"
 
-# Expand the compose default as compose would (same ${VAR:-default} rules), with
-# only what install.sh writes to .env, then apply start.sh's own fallback line.
+# With env_file loading .env, PLAYER_ONE_GATEWAY_URL arrives only if set in .env;
+# then start.sh applies its own fallback line.
 gw_runtime_value() {
   # shellcheck disable=SC2016
   env -i PATH="$PATH" "$@" bash -c '
-    eval "v=\"$1\""
-    PLAYER_ONE_GATEWAY_URL="$v"
-    eval "$(grep -E "^export PLAYER_ONE_GATEWAY_URL=" "$2")"
+    eval "$(grep -E "^export PLAYER_ONE_GATEWAY_URL=" "$1")"
     printf "%s" "$PLAYER_ONE_GATEWAY_URL"
-  ' _ "$gw_expr" "${DEPLOY_DIR}/start.sh"
+  ' _ "${DEPLOY_DIR}/start.sh"
 }
 for gw_public in "http://localhost:8080" "https://arc.example.com"; do
   gw_got="$(gw_runtime_value PLAYER_ONE_PUBLIC_URL="$gw_public")"
@@ -2423,8 +2690,611 @@ assert_eq "$gw_got" "wss://arc.example.com/ws" "11c: an operator-set PLAYER_ONE_
 
 # An upgrade runs the installed upgrade.sh and keeps .env, so the fix must not
 # depend on a .env line: neither script may write the key.
-assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
-assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+assert_not_contains "$(awk '/^write_env_file\(\) \{$/{on=1} on{print} on && /^\}$/{exit}' "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+assert_not_contains "$(grep -E 'set_env_value|printf.*=' "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+
+# ============================================================================
+# 12. .env-only secrets and Fold wiring (hostile shell exports)
+# ============================================================================
+
+echo "=== 12. .env-only secrets and Fold wiring ==="
+
+# 12a. Static compose checks: covered services read .env via optional env_file,
+#      no covered secret or wiring variable is interpolated from the shell, and
+#      cross-service secrets are cleared in each service's environment block.
+for svc in gateway search-indexer fold; do
+  svc_block="$(service_block "$svc")"
+  assert_contains "$svc_block" "    env_file:
+      - path: .env
+        required: false" "12a: ${svc} loads .env via optional env_file"
+done
+voice_block="$(service_block voice-bot)"
+assert_not_contains "$voice_block" "env_file:" "12a: voice-bot does not attach env_file (needs no .env secrets)"
+
+COVERED_ENV_ONLY_VARS=(
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_ROUTER_URL
+  SEARCH_INDEXER_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
+for var in "${COVERED_ENV_ONLY_VARS[@]}"; do
+  if grep -Eq "(^|[^$])\\\$\{${var}([:?+-]|\})" "$COMPOSE_FILE"; then
+    fail "12a: docker-compose.yml must not interpolate ${var} from host shell"
+  else
+    pass "12a: docker-compose.yml has no shell interpolation for ${var}"
+  fi
+done
+
+# Every remaining ${VAR...} interpolation in docker-compose.yml (excluding $$
+# escaped container-shell expansions) must be in the explicit shell-settable allowlist.
+SHELL_ALLOWED_INTERP="^(ARC_VERSION|PLAYER_ONE_GATEWAY_IMAGE|PLAYER_ONE_UI_IMAGE|PLAYER_ONE_SEARCH_INDEXER_IMAGE|PLAYER_ONE_VOICE_BOT_IMAGE|TRAEFIK_IMAGE|FOLD_VERSION|FOLD_IMAGE|QDRANT_IMAGE|HTTP_PORT|PLAYER_ONE_CONTENT_HOST|PLAYER_ONE_ROUTER_HOST|VITE_API_URL|VITE_SITE_URL|VITE_AUTH_MODE|VITE_ENABLE_DEVELOPMENT|VOICE_BOT_LOG_LEVEL)$"
+unexpected_interp="$(
+  sed 's/\$\$//g' "$COMPOSE_FILE" \
+    | grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*' \
+    | sed 's/^\${//' \
+    | sort -u \
+    | grep -Ev "$SHELL_ALLOWED_INTERP" || true
+)"
+assert_eq "$unexpected_interp" "" "12a: only documented shell-settable image/structural variables use Compose interpolation"
+
+# Cross-service isolation in docker-compose.yml environment blocks.
+gateway_block="$(service_block gateway)"
+for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL; do
+  assert_contains "$gateway_block" "      ${var}: \"\"" "12a: gateway clears Fold embedding key ${var} from env_file"
+done
+fold_block="$(service_block fold)"
+for var in ADMIN_BOOTSTRAP_TOKEN ADMIN_API_KEY LLM_PROVIDER_ARC_API_KEY PLAYER_ONE_INTERNAL_SECRET PLAYER_ONE_SEED_USERNAME PLAYER_ONE_SEED_PASSWORD SEARCH_INDEXER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN; do
+  assert_contains "$fold_block" "      ${var}: \"\"" "12a: fold clears ${var} in container environment"
+done
+indexer_block="$(service_block search-indexer)"
+for var in PLAYER_ONE_GATEWAY_TOKEN PLAYER_ONE_INTERNAL_SECRET PLAYER_ONE_SEED_USERNAME PLAYER_ONE_SEED_PASSWORD FOLD_TOKEN GOOGLE_API_KEY OPENROUTER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN; do
+  assert_contains "$indexer_block" "      ${var}: \"\"" "12a: search-indexer clears ${var} in container environment"
+done
+
+# 12b. Fold entrypoint derives ADMIN_BOOTSTRAP_TOKEN, ADMIN_API_KEY, and
+#      LLM_PROVIDER_ARC_API_KEY from .env's FOLD_TOKEN / PLAYER_ONE_GATEWAY_TOKEN,
+#      defaults INDEXING_MAX_FILE_BYTES, and strips non-Fold secrets before exec.
+set +e
+entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good PLAYER_ONE_GATEWAY_TOKEN=gw_dotenv_tok ADMIN_BOOTSTRAP_TOKEN= ADMIN_API_KEY= LLM_PROVIDER_ARC_API_KEY= GOOGLE_API_KEY=gk_good OPENAI_API_KEY= PLAYER_ONE_SEED_PASSWORD=should_not_leak)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b: fold entrypoint starts when FOLD_TOKEN comes from .env"
+assert_contains "$entry_env" "ADMIN_BOOTSTRAP_TOKEN=fold_dotenv99_good" "12b: fold entrypoint maps FOLD_TOKEN to ADMIN_BOOTSTRAP_TOKEN" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "ADMIN_API_KEY=fold_dotenv99_good" "12b: fold entrypoint maps FOLD_TOKEN to ADMIN_API_KEY" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "LLM_PROVIDER_ARC_API_KEY=gw_dotenv_tok" "12b: fold entrypoint maps PLAYER_ONE_GATEWAY_TOKEN to LLM_PROVIDER_ARC_API_KEY" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "INDEXING_MAX_FILE_BYTES=2097152" "12b: fold entrypoint defaults INDEXING_MAX_FILE_BYTES to 2 MiB"
+assert_not_contains "$entry_env" "OPENAI_API_KEY=" "12b: fold entrypoint unsets OPENAI_API_KEY before exec"
+assert_not_contains "$entry_env" "PLAYER_ONE_SEED_PASSWORD=" "12b: fold entrypoint unsets PLAYER_ONE_SEED_PASSWORD before exec"
+assert_not_contains "$entry_env" "FOLD_TOKEN=" "12b: fold entrypoint unsets FOLD_TOKEN after mapping"
+assert_not_contains "$entry_env" "PLAYER_ONE_GATEWAY_TOKEN=" "12b: fold entrypoint unsets PLAYER_ONE_GATEWAY_TOKEN after mapping"
+set +e
+entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good GOOGLE_API_KEY=gk_good INDEXING_MAX_FILE_BYTES=5242880)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b: fold entrypoint starts with custom INDEXING_MAX_FILE_BYTES"
+assert_contains "$entry_env" "INDEXING_MAX_FILE_BYTES=5242880" "12b: fold entrypoint preserves custom INDEXING_MAX_FILE_BYTES from .env"
+
+# 12b2. start.sh compose bootstrap defaults Fold wiring when absent from .env,
+#       preserves explicit .env values, clears Fold embedding keys, and refuses
+#       missing required gateway settings.
+compose_env_fn="$(awk '/^apply_compose_env_defaults\(\) \{$/{on=1} on{print} on && /^\}$/{exit}' "${DEPLOY_DIR}/start.sh")"
+if [[ "$compose_env_fn" == *"apply_compose_env_defaults() {"* ]]; then
+  pass "12b2: start.sh apply_compose_env_defaults found"
+else
+  fail "12b2: start.sh apply_compose_env_defaults not found"
+fi
+run_compose_env_fn() {
+  # shellcheck disable=SC2016  # expanded by the inner sh
+  env -i PATH="$PATH" "$@" sh -c 'fail() { echo "FATAL: $*" >&2; exit 1; }; '"$compose_env_fn"'; apply_compose_env_defaults; env' 2>&1
+}
+set +e
+out="$(run_compose_env_fn PLAYER_ONE_DEPLOY=compose PLAYER_ONE_GATEWAY_TOKEN=gw PLAYER_ONE_INTERNAL_SECRET=sec PLAYER_ONE_SEED_USERNAME=admin PLAYER_ONE_SEED_PASSWORD=pw PLAYER_ONE_PUBLIC_URL=http://localhost:8080 GOOGLE_API_KEY=gk OPENROUTER_API_KEY=ok OLLAMA_URL=http://ollama)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b2: start.sh compose bootstrap succeeds with required vars"
+assert_contains "$out" "FOLD_URL=http://fold:3030" "12b2: start.sh defaults FOLD_URL when omitted from .env"
+assert_contains "$out" "FOLD_WORKSPACE_PREFIX=/player-one/workspaces" "12b2: start.sh defaults FOLD_WORKSPACE_PREFIX when omitted from .env"
+assert_not_contains "$out" "GOOGLE_API_KEY=" "12b2: start.sh unsets GOOGLE_API_KEY in gateway"
+assert_not_contains "$out" "OPENROUTER_API_KEY=" "12b2: start.sh unsets OPENROUTER_API_KEY in gateway"
+assert_not_contains "$out" "OLLAMA_URL=" "12b2: start.sh unsets OLLAMA_URL in gateway"
+set +e
+out="$(run_compose_env_fn PLAYER_ONE_DEPLOY=compose PLAYER_ONE_GATEWAY_TOKEN=gw PLAYER_ONE_INTERNAL_SECRET=sec PLAYER_ONE_SEED_USERNAME=admin PLAYER_ONE_SEED_PASSWORD=pw PLAYER_ONE_PUBLIC_URL=http://localhost:8080 FOLD_URL=http://custom-fold:3030 FOLD_WORKSPACE_PREFIX=/custom/ws)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b2: start.sh keeps custom .env Fold wiring"
+assert_contains "$out" "FOLD_URL=http://custom-fold:3030" "12b2: start.sh preserves FOLD_URL from .env"
+assert_contains "$out" "FOLD_WORKSPACE_PREFIX=/custom/ws" "12b2: start.sh preserves FOLD_WORKSPACE_PREFIX from .env"
+set +e
+out="$(run_compose_env_fn PLAYER_ONE_DEPLOY=compose PLAYER_ONE_INTERNAL_SECRET=sec PLAYER_ONE_SEED_USERNAME=admin PLAYER_ONE_SEED_PASSWORD=pw PLAYER_ONE_PUBLIC_URL=http://localhost:8080)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "1" "12b2: start.sh fails closed when required PLAYER_ONE_GATEWAY_TOKEN is missing in compose"
+assert_contains "$out" "Set PLAYER_ONE_GATEWAY_TOKEN in .env" "12b2: start.sh names the missing required variable"
+
+# 12c. Hostile shell exports across install.sh, upgrade.sh, restore.sh, and smoke-check.sh:
+#      none of the covered secrets, wiring vars, or COMPOSE_* overrides reach `docker compose`,
+#      while documented staging image overrides (PLAYER_ONE_GATEWAY_IMAGE, FOLD_IMAGE) still do.
+ENVCHK_BIN="${WORK_ROOT}/envchk-bin"
+ENVCHK_STATE="${WORK_ROOT}/envchk-state"
+make_docker_stub "$ENVCHK_BIN" "$ENVCHK_STATE"
+# Wrap the docker stub so every `docker compose` call records the exact environment it sees.
+mv "${ENVCHK_BIN}/docker" "${ENVCHK_BIN}/docker-real-stub"
+cat > "${ENVCHK_BIN}/docker" <<'WRAP'
+#!/usr/bin/env bash
+set -euo pipefail
+STATE="${STUB_DOCKER_STATE:?}"
+if [[ "${1:-}" == "compose" ]]; then
+  {
+    printf '=== compose %s ===\n' "$*"
+    for k in \
+      FOLD_URL FOLD_TOKEN FOLD_WORKSPACE_PREFIX \
+      ADMIN_BOOTSTRAP_TOKEN ADMIN_API_KEY LLM_PROVIDER_ARC_API_KEY \
+      PLAYER_ONE_GATEWAY_TOKEN PLAYER_ONE_INTERNAL_SECRET \
+      PLAYER_ONE_SEED_USERNAME PLAYER_ONE_SEED_PASSWORD \
+      PLAYER_ONE_PUBLIC_URL PLAYER_ONE_GATEWAY_URL \
+      PLAYER_ONE_CONTENT_URL PLAYER_ONE_CONTENT_HOST \
+      PLAYER_ONE_ROUTER_URL PLAYER_ONE_ROUTER_HOST \
+      SEARCH_INDEXER_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL \
+      ANTHROPIC_API_KEY OPENAI_API_KEY \
+      TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN \
+      VOICE_BOT_URL VOICE_BOT_PUBLIC_URL VOICE_BOT_LOG_LEVEL \
+      ARC_VERSION HTTP_PORT \
+      COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_IGNORE_ORPHANS \
+      PLAYER_ONE_GATEWAY_IMAGE FOLD_IMAGE; do
+      if [[ -n "${!k+x}" ]]; then
+        printf '%s=%s\n' "$k" "${!k}"
+      fi
+    done
+  } >> "${STATE}/compose-env.log"
+fi
+exec "$(dirname "$0")/docker-real-stub" "$@"
+WRAP
+chmod +x "${ENVCHK_BIN}/docker"
+
+HOSTILE_ENV=(
+  FOLD_URL=https://evil.example
+  FOLD_TOKEN=leak
+  FOLD_WORKSPACE_PREFIX=/evil/workspaces
+  ADMIN_BOOTSTRAP_TOKEN=evil-admin-boot # secret-scan-ok: fake test value
+  ADMIN_API_KEY=evil-admin-key # secret-scan-ok: fake test value
+  LLM_PROVIDER_ARC_API_KEY=evil-llm-key
+  PLAYER_ONE_GATEWAY_TOKEN=evil-gw-token # secret-scan-ok: fake test value
+  PLAYER_ONE_INTERNAL_SECRET=evil-internal-secret # secret-scan-ok: fake test value
+  PLAYER_ONE_SEED_USERNAME=evil-user
+  PLAYER_ONE_PUBLIC_URL=https://evil-public.example
+  PLAYER_ONE_GATEWAY_URL=wss://evil-public.example/ws
+  PLAYER_ONE_CONTENT_URL=https://evil-content.example
+  PLAYER_ONE_CONTENT_HOST=evil-content.example
+  PLAYER_ONE_ROUTER_URL=https://evil-router.example
+  PLAYER_ONE_ROUTER_HOST=evil-router.example
+  SEARCH_INDEXER_API_KEY=evil-search-key # secret-scan-ok: fake test value
+  GOOGLE_API_KEY=evil-gemini-key # secret-scan-ok: fake test value
+  OPENROUTER_API_KEY=evil-openrouter-key # secret-scan-ok: fake test value
+  OLLAMA_URL=http://evil-ollama.example:11434
+  ANTHROPIC_API_KEY=evil-anthropic-key # secret-scan-ok: fake test value
+  OPENAI_API_KEY=evil-openai-key # secret-scan-ok: fake test value
+  TELEGRAM_BOT_TOKEN=evil-tg
+  DISCORD_BOT_TOKEN=evil-dc
+  SLACK_BOT_TOKEN=evil-slack-bot # secret-scan-ok: fake test value
+  SLACK_APP_TOKEN=evil-slack-app # secret-scan-ok: fake test value
+  VOICE_BOT_URL=ws://evil-voice.example/tunnel
+  VOICE_BOT_PUBLIC_URL=https://evil-voice.example/voice-bot
+  VOICE_BOT_LOG_LEVEL=debug
+  ARC_VERSION=0.0.1-evil
+  HTTP_PORT=19999
+  COMPOSE_FILE=/tmp/evil-compose.yml
+  COMPOSE_PATH_SEPARATOR=:
+  COMPOSE_PROJECT_NAME=evil-project
+  COMPOSE_PROFILES=evil-profile
+  COMPOSE_ENV_FILES=/tmp/evil.env
+  COMPOSE_IGNORE_ORPHANS=true
+  PLAYER_ONE_GATEWAY_IMAGE=ghcr.io/1p-dev/arc/gateway:staging-override
+  FOLD_IMAGE=ghcr.io/1p-dev/fold-community:staging-override
+)
+
+assert_clean_compose_env() {
+  local label="$1"
+  local log_text
+  log_text="$(cat "${ENVCHK_STATE}/compose-env.log" 2>/dev/null || true)"
+  assert_contains "$log_text" "=== compose " "12c: ${label}: invoked docker compose"
+  for leaked in \
+    "FOLD_URL=" "FOLD_TOKEN=" "FOLD_WORKSPACE_PREFIX=" \
+    "ADMIN_BOOTSTRAP_TOKEN=" "ADMIN_API_KEY=" "LLM_PROVIDER_ARC_API_KEY=" \
+    "PLAYER_ONE_GATEWAY_TOKEN=" "PLAYER_ONE_INTERNAL_SECRET=" \
+    "PLAYER_ONE_SEED_USERNAME=" "PLAYER_ONE_SEED_PASSWORD=" \
+    "PLAYER_ONE_PUBLIC_URL=" "PLAYER_ONE_GATEWAY_URL=" \
+    "PLAYER_ONE_CONTENT_URL=" "PLAYER_ONE_CONTENT_HOST=" \
+    "PLAYER_ONE_ROUTER_URL=" "PLAYER_ONE_ROUTER_HOST=" \
+    "SEARCH_INDEXER_API_KEY=" "GOOGLE_API_KEY=" "OPENROUTER_API_KEY=" "OLLAMA_URL=" \
+    "ANTHROPIC_API_KEY=" "OPENAI_API_KEY=" \
+    "TELEGRAM_BOT_TOKEN=" "DISCORD_BOT_TOKEN=" "SLACK_BOT_TOKEN=" "SLACK_APP_TOKEN=" \
+    "VOICE_BOT_URL=" "VOICE_BOT_PUBLIC_URL=" "VOICE_BOT_LOG_LEVEL=" \
+    "ARC_VERSION=" "HTTP_PORT=" \
+    "COMPOSE_FILE=" "COMPOSE_PATH_SEPARATOR=" "COMPOSE_PROJECT_NAME=" \
+    "COMPOSE_PROFILES=" "COMPOSE_ENV_FILES=" "COMPOSE_IGNORE_ORPHANS="; do
+    assert_not_contains "$log_text" "$leaked" "12c: ${label}: compose never sees shell ${leaked%=}"
+  done
+  assert_contains "$log_text" "PLAYER_ONE_GATEWAY_IMAGE=ghcr.io/1p-dev/arc/gateway:staging-override" "12c: ${label}: staging PLAYER_ONE_GATEWAY_IMAGE shell override still works"
+  assert_contains "$log_text" "FOLD_IMAGE=ghcr.io/1p-dev/fold-community:staging-override" "12c: ${label}: staging FOLD_IMAGE shell override still works"
+}
+
+ENVCHK_DIR="${WORK_ROOT}/envchk-install"
+mkdir -p "${ENVCHK_STATE}/volumes/arc_player-one-home/vault-keys" \
+  "${ENVCHK_STATE}/volumes/arc_player-one-state" \
+  "${ENVCHK_STATE}/volumes/arc_fold-data" \
+  "${ENVCHK_STATE}/volumes/arc_qdrant-data"
+printf '{"key":"v1"}\n' > "${ENVCHK_STATE}/volumes/arc_player-one-home/vault-keys/keyring.json"
+printf 'db\n' > "${ENVCHK_STATE}/volumes/arc_player-one-state/vault.db"
+printf 'fold\n' > "${ENVCHK_STATE}/volumes/arc_fold-data/fold.db"
+printf 'qdrant\n' > "${ENVCHK_STATE}/volumes/arc_qdrant-data/col.bin"
+
+HOSTILE_SEED_PW="evil-shell-pw" # secret-scan-ok: fake test value
+
+# install.sh under hostile exports (including PLAYER_ONE_SEED_PASSWORD when --password-file is passed)
+: > "${ENVCHK_STATE}/compose-env.log"
+env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --version v4.1.0 --dir "$ENVCHK_DIR" --tarball-url "file://${TGZ_410}" \
+    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" >/dev/null 2>&1
+assert_clean_compose_env "install.sh"
+assert_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_URL=http://fold:3030" "12c: install.sh wrote bundled FOLD_URL to .env despite hostile shell export"
+assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "evil.example" "12c: install.sh .env contains no hostile FOLD_URL"
+assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_TOKEN=leak" "12c: install.sh .env contains no hostile FOLD_TOKEN"
+
+# upgrade.sh under hostile exports
+: > "${ENVCHK_STATE}/compose-env.log"
+ENVCHK_BKP_PARENT="${WORK_ROOT}/envchk-backups"
+env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${ENVCHK_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "$ENVCHK_BKP_PARENT" --skip-smoke \
+    --tarball-url "file://${TGZ_420}" >/dev/null 2>&1
+assert_clean_compose_env "upgrade.sh"
+
+# restore.sh under hostile exports
+ENVCHK_BKP="$(find "$ENVCHK_BKP_PARENT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+: > "${ENVCHK_STATE}/compose-env.log"
+env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" \
+  "${ENVCHK_DIR}/restore.sh" "$ENVCHK_BKP" --yes --skip-smoke >/dev/null 2>&1
+assert_clean_compose_env "restore.sh"
+
+# smoke-check.sh under hostile exports
+ENVCHK_SMK_BIN="${WORK_ROOT}/envchk-smk-bin"
+mkdir -p "$ENVCHK_SMK_BIN"
+cp "${SMK_BIN}/curl" "$ENVCHK_SMK_BIN/curl"
+cat > "${ENVCHK_SMK_BIN}/docker" <<WRAP
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "compose" ]]; then
+  {
+    printf '=== compose %s ===\n' "\$*"
+    for k in FOLD_URL FOLD_TOKEN PLAYER_ONE_GATEWAY_TOKEN COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES HTTP_PORT ARC_VERSION PLAYER_ONE_GATEWAY_IMAGE FOLD_IMAGE; do
+      if [[ -n "\${!k+x}" ]]; then
+        printf '%s=%s\n' "\$k" "\${!k}"
+      fi
+    done
+  } >> "${ENVCHK_STATE}/smoke-compose-env.log"
+fi
+exec "${SMK_BIN}/docker" "\$@"
+WRAP
+chmod +x "${ENVCHK_SMK_BIN}/docker"
+: > "${ENVCHK_STATE}/smoke-compose-env.log"
+set +e
+out="$(env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+  PATH="${ENVCHK_SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  "${ENVCHK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c: smoke-check.sh succeeds under hostile exports"
+smk_env_log="$(cat "${ENVCHK_STATE}/smoke-compose-env.log" 2>/dev/null || true)"
+assert_contains "$smk_env_log" "=== compose " "12c: smoke-check.sh invoked docker compose"
+for leaked in "FOLD_URL=" "FOLD_TOKEN=" "PLAYER_ONE_GATEWAY_TOKEN=" "COMPOSE_FILE=" "COMPOSE_PROJECT_NAME=" "COMPOSE_PROFILES=" "COMPOSE_ENV_FILES=" "HTTP_PORT=" "ARC_VERSION="; do
+  assert_not_contains "$smk_env_log" "$leaked" "12c: smoke-check.sh: compose never sees shell ${leaked%=}"
+done
+
+# 12d. README notes that settings come from .env and shell exports are ignored.
+assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "come from \`.env\` only; shell exports of those names are ignored" "12d: deploy/README.md documents .env-only rule"
+
+# ============================================================================
+# 12. macOS Colima host port-forward check after docker compose up -d
+# ============================================================================
+
+echo "=== 12. macOS Colima host port-forward check ==="
+
+COL_BIN="${WORK_ROOT}/colima-port-bin"
+COL_STATE="${WORK_ROOT}/colima-port-state"
+make_docker_stub "$COL_BIN" "$COL_STATE"
+REAL_CURL="$(command -v curl)"
+
+cat > "${COL_BIN}/colima" <<'COLSTUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${STUB_DOCKER_STATE:?}/colima.log"
+exit 0
+COLSTUB
+chmod +x "${COL_BIN}/colima"
+
+cat > "${COL_BIN}/curl" <<CURLSTUB
+#!/usr/bin/env bash
+url="\${!#}"
+if [[ "\$url" == http://localhost:*/ || "\$url" == http://localhost:*/health ]]; then
+  printf '%s\n' "\$*" >> "\${STUB_DOCKER_STATE:?}/curl.log"
+  if [[ -n "\${STUB_HEALTH_HTTP_CODE:-}" && "\${STUB_HEALTH_HTTP_CODE}" != "000" ]]; then
+    printf '%s' "\${STUB_HEALTH_HTTP_CODE}"
+    exit 0
+  fi
+  printf '000'
+  exit 7
+fi
+exec "${REAL_CURL}" "\$@"
+CURLSTUB
+chmod +x "${COL_BIN}/curl"
+
+# Tarball with a stubbed smoke-check.sh that logs whether it ran and exits STUB_SMOKE_RC.
+TGZ_COLIMA="${WORK_ROOT}/v4.1.0-colima.tar.gz"
+COL_STAGE="${WORK_ROOT}/pkg-colima"
+mkdir -p "${COL_STAGE}/arc-4.1.0/deploy"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${COL_STAGE}/arc-4.1.0/deploy/"
+cat > "${COL_STAGE}/arc-4.1.0/deploy/smoke-check.sh" <<'SMKSTUB'
+#!/usr/bin/env bash
+printf 'SMOKE_RAN\n' >> "${STUB_DOCKER_STATE:?}/smoke.log"
+exit "${STUB_SMOKE_RC:-0}"
+SMKSTUB
+chmod +x "${COL_STAGE}/arc-4.1.0/deploy/smoke-check.sh"
+cat > "${COL_STAGE}/arc-4.1.0/deploy/versions.env" <<'EOF'
+ARC_VERSION=4.1.0
+FOLD_VERSION=0.6.3
+QDRANT_IMAGE=qdrant/qdrant:v1.13.6
+TRAEFIK_IMAGE=traefik:v3.6.25
+BACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+EOF
+tar -czf "$TGZ_COLIMA" -C "$COL_STAGE" "arc-4.1.0"
+rm -rf "$COL_STAGE"
+
+colima_port_install() {
+  local os="$1" dir="$2"
+  shift 2
+  local extra_flags=()
+  if [[ "${COL_SKIP_SMOKE:-0}" == "1" ]]; then
+    extra_flags+=(--skip-smoke)
+  fi
+  rm -f "${COL_STATE}/colima.log" "${COL_STATE}/curl.log" "${COL_STATE}/smoke.log"
+  env -u DOCKER_HOST PATH="${COL_BIN}:$PATH" STUB_DOCKER_STATE="$COL_STATE" \
+    ARC_INSTALL_OS_OVERRIDE="$os" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    ARC_INSTALL_COLIMA_PORT_WAIT_S=2 \
+    "$@" "${DEPLOY_DIR}/install.sh" --non-interactive --dir "$dir" \
+    --tarball-url "file://${TGZ_COLIMA}" --password-file "$PW_FILE" --port 18080 --no-voice "${PROV[@]}" \
+    "${extra_flags[@]}" 2>&1
+}
+
+# 12a. Default Colima profile + dead host port + containers running: prints plain message
+#      (with bare `colima restart`), preserves .env, uses --noproxy '*' and --max-time 5,
+#      does not run colima restart, skips the 180s smoke check, and stays bounded.
+COL_DEAD_DIR="${WORK_ROOT}/colima-dead"
+col_start=$SECONDS
+set +e
+out="$(colima_port_install macos "$COL_DEAD_DIR" env \
+  HTTP_PROXY="http://proxy.invalid:3128" ALL_PROXY="http://proxy.invalid:3128" \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="colima" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+col_elapsed=$((SECONDS - col_start))
+assert_eq "$rc" "1" "12a: Colima with dead host port exits 1"
+assert_contains "$out" "Arc is running in Colima, but Docker's port forward from Colima to this Mac isn't answering on http://localhost:18080." "12a: explains Colima port forward is not answering"
+assert_contains "$out" "Your configuration is saved in ${COL_DEAD_DIR}/.env." "12a: confirms .env is saved"
+assert_eq "$(grep -Fx -- '  colima restart' <<< "$out" || true)" "  colima restart" "12a: default profile suggests bare colima restart"
+assert_not_contains "$out" "colima restart default" "12a: default profile does not append profile name"
+assert_contains "$out" "cd ${COL_DEAD_DIR} && ./smoke-check.sh" "12a: tells user to run smoke-check.sh in install dir"
+assert_eq "$([[ -f "${COL_DEAD_DIR}/.env" ]] && echo exists || echo missing)" "exists" "12a: .env exists on disk after exit 1"
+assert_eq "$(stat -c '%a' "${COL_DEAD_DIR}/.env" 2>/dev/null || true)" "600" "12a: preserved .env keeps mode 600"
+assert_eq "$([[ -s "${COL_STATE}/colima.log" ]] && echo ran || echo untouched)" "untouched" "12a: never runs colima restart itself"
+assert_eq "$([[ -e "${COL_STATE}/smoke.log" ]] && echo ran || echo skipped)" "skipped" "12a: stops before smoke-check.sh instead of hanging on it"
+col_curl_log="$(cat "${COL_STATE}/curl.log" 2>/dev/null || true)"
+col_curl_count="$([[ -f "${COL_STATE}/curl.log" ]] && wc -l < "${COL_STATE}/curl.log" | tr -d ' ' || echo 0)"
+assert_contains "$col_curl_log" "--noproxy * " "12a: probe passes --noproxy '*' to bypass proxy env vars"
+assert_contains "$col_curl_log" "--max-time 5 " "12a: probe uses --max-time 5"
+assert_contains "$col_curl_log" "http://localhost:18080/" "12a: probe targets http://localhost:<port>/"
+assert_eq "$(( col_curl_count >= 2 ))" "1" "12a: retries host probe during the short bounded wait"
+assert_eq "$(( col_elapsed <= 8 ))" "1" "12a: wait stays bounded (took ${col_elapsed}s for 2s budget)"
+
+# 12b. Colima + live host port (200, and 502 while gateway warms up): prints nothing new and runs smoke-check.sh.
+for live_code in 200 502; do
+  COL_LIVE_DIR="${WORK_ROOT}/colima-live-${live_code}"
+  col_start=$SECONDS
+  set +e
+  out="$(colima_port_install macos "$COL_LIVE_DIR" env \
+    STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="colima" \
+    STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+    STUB_HEALTH_HTTP_CODE="$live_code" STUB_SMOKE_RC=0)"
+  rc=$?
+  set -e
+  col_elapsed=$((SECONDS - col_start))
+  col_curl_count="$([[ -f "${COL_STATE}/curl.log" ]] && wc -l < "${COL_STATE}/curl.log" | tr -d ' ' || echo 0)"
+  assert_eq "$rc" "0" "12b: Colima with live host port (HTTP ${live_code}) exits 0"
+  assert_not_contains "$out" "port forward from Colima" "12b: live port (HTTP ${live_code}) prints no Colima warning"
+  assert_not_contains "$out" "colima restart" "12b: live port (HTTP ${live_code}) does not suggest colima restart"
+  assert_eq "$([[ -s "${COL_STATE}/colima.log" ]] && echo ran || echo untouched)" "untouched" "12b: live port (HTTP ${live_code}) never invokes colima"
+  assert_eq "$col_curl_count" "1" "12b: live port (HTTP ${live_code}) probes host port once and moves on"
+  assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12b: live port (HTTP ${live_code}) proceeds to smoke-check.sh"
+  assert_eq "$(( col_elapsed <= 5 ))" "1" "12b: live port (HTTP ${live_code}) returns promptly (${col_elapsed}s)"
+done
+
+# 12c. Colima + dead host port when traefik container is not running: no Colima port-forward message.
+COL_DOWN_DIR="${WORK_ROOT}/colima-down"
+set +e
+out="$(colima_port_install macos "$COL_DOWN_DIR" env \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="colima" \
+  STUB_PS_SERVICES="" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12c: Colima with stopped containers still fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12c: stopped containers do not trigger Colima port-forward message"
+assert_not_contains "$out" "colima restart" "12c: stopped containers do not suggest colima restart"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12c: stopped containers hand off to smoke-check.sh"
+
+# 12d. Docker Desktop on macOS (even with colima on PATH) + dead port: no Colima message, no probe.
+COL_DD_DIR="${WORK_ROOT}/colima-dd"
+set +e
+out="$(colima_port_install macos "$COL_DD_DIR" env \
+  STUB_DOCKER_OS="Docker Desktop" STUB_DOCKER_CONTEXT="desktop-linux" STUB_DOCKER_NAME="docker-desktop" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12d: Docker Desktop with dead port fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12d: Docker Desktop prints no Colima message"
+assert_not_contains "$out" "colima restart" "12d: Docker Desktop does not suggest colima restart"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12d: Docker Desktop skips Colima host-port probe"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12d: Docker Desktop runs smoke-check.sh"
+
+# 12e. OrbStack on macOS (even with colima on PATH) + dead port: no Colima message, no probe.
+COL_ORB_DIR="${WORK_ROOT}/colima-orb"
+set +e
+out="$(colima_port_install macos "$COL_ORB_DIR" env \
+  STUB_DOCKER_OS="OrbStack" STUB_DOCKER_CONTEXT="orbstack" STUB_DOCKER_NAME="orbstack" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12e: OrbStack with dead port fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12e: OrbStack prints no Colima message"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12e: OrbStack skips Colima host-port probe"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12e: OrbStack runs smoke-check.sh"
+
+# 12f. Linux (even with colima on PATH) + dead port: no Colima message, no probe.
+COL_LIN_DIR="${WORK_ROOT}/colima-linux"
+set +e
+out="$(colima_port_install linux "$COL_LIN_DIR" env \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="default" STUB_DOCKER_NAME="linux-host" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12f: Linux with dead port fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12f: Linux prints no Colima message"
+assert_not_contains "$out" "colima restart" "12f: Linux does not suggest colima restart"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12f: Linux skips Colima host-port probe"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12f: Linux runs smoke-check.sh"
+
+# 12g. Named Colima profile (colima-dev): message suggests `colima restart dev` and keeps .env.
+COL_DEV_DIR="${WORK_ROOT}/colima-dev"
+set +e
+out="$(colima_port_install macos "$COL_DEV_DIR" env \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima-dev" STUB_DOCKER_NAME="colima-dev" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12g: named Colima profile (colima-dev) with dead port exits 1"
+assert_eq "$(grep -Fx -- '  colima restart dev' <<< "$out" || true)" "  colima restart dev" "12g: named profile suggests colima restart dev"
+assert_contains "$out" "cd ${COL_DEV_DIR} && ./smoke-check.sh" "12g: named profile prints smoke-check command"
+assert_eq "$([[ -f "${COL_DEV_DIR}/.env" ]] && echo exists || echo missing)" "exists" "12g: named profile keeps .env on disk"
+assert_eq "$([[ -s "${COL_STATE}/colima.log" ]] && echo ran || echo untouched)" "untouched" "12g: named profile never runs colima"
+assert_eq "$([[ -e "${COL_STATE}/smoke.log" ]] && echo ran || echo skipped)" "skipped" "12g: named profile stops before smoke-check.sh"
+
+# 12h. DOCKER_HOST precedence: Colima socket overrides non-Colima saved context;
+#      non-Colima/remote DOCKER_HOST overrides a saved colima context.
+COL_DH_YES_DIR="${WORK_ROOT}/colima-dhost-yes"
+set +e
+out="$(colima_port_install macos "$COL_DH_YES_DIR" env \
+  DOCKER_HOST="unix:///Users/test/.colima/dev/docker.sock" \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="desktop-linux" STUB_DOCKER_NAME="custom-vm" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12h: DOCKER_HOST pointing at Colima socket detects Colima despite non-Colima context"
+assert_eq "$(grep -Fx -- '  colima restart dev' <<< "$out" || true)" "  colima restart dev" "12h: extracts profile name from DOCKER_HOST Colima socket path"
+assert_eq "$([[ -e "${COL_STATE}/smoke.log" ]] && echo ran || echo skipped)" "skipped" "12h: DOCKER_HOST Colima stops before smoke-check.sh"
+
+COL_DH_NO_DIR="${WORK_ROOT}/colima-dhost-no"
+set +e
+out="$(colima_port_install macos "$COL_DH_NO_DIR" env \
+  DOCKER_HOST="ssh://remote.example.com" \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="remote-linux" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12h: remote DOCKER_HOST fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12h: remote DOCKER_HOST is not misclassified as Colima even with colima context"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12h: remote DOCKER_HOST skips Colima probe"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12h: remote DOCKER_HOST runs smoke-check.sh"
+
+# 12i. Rancher Desktop (Alpine Linux v3.20) with rancher-desktop or empty context: never Colima.
+for rd_ctx in "rancher-desktop" ""; do
+  rd_label="${rd_ctx:-empty}"
+  COL_RD_DIR="${WORK_ROOT}/colima-rd-${rd_label}"
+  set +e
+  out="$(colima_port_install macos "$COL_RD_DIR" env \
+    STUB_DOCKER_OS="Alpine Linux v3.20" STUB_DOCKER_CONTEXT="$rd_ctx" STUB_DOCKER_NAME="lima-rancher-desktop" \
+    STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+    STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "1" "12i: Rancher Desktop (${rd_label} context) fails via smoke-check.sh"
+  assert_not_contains "$out" "port forward from Colima" "12i: Rancher Desktop (${rd_label} context) prints no Colima message"
+  assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12i: Rancher Desktop (${rd_label} context) skips Colima probe"
+  assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12i: Rancher Desktop (${rd_label} context) runs smoke-check.sh"
+done
+
+# 12j. WSL2 (even with colima on PATH and colima context): no Colima message, no probe.
+COL_WSL_DIR="${WORK_ROOT}/colima-wsl2"
+set +e
+out="$(colima_port_install wsl2 "$COL_WSL_DIR" env \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="colima" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12j: WSL2 with dead port fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12j: WSL2 prints no Colima message"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12j: WSL2 skips Colima host-port probe"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12j: WSL2 runs smoke-check.sh"
+
+# 12k. --skip-smoke on macOS Colima skips the host-port probe and exits 0.
+COL_SKIP_DIR="${WORK_ROOT}/colima-skip-smoke"
+set +e
+out="$(COL_SKIP_SMOKE=1 colima_port_install macos "$COL_SKIP_DIR" env \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="colima" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12k: --skip-smoke on Colima exits 0 without probing"
+assert_not_contains "$out" "port forward from Colima" "12k: --skip-smoke prints no Colima message"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12k: --skip-smoke skips Colima host-port probe"
+assert_eq "$([[ -e "${COL_STATE}/smoke.log" ]] && echo ran || echo skipped)" "skipped" "12k: --skip-smoke skips smoke-check.sh"
 
 # ============================================================================
 # 10. upgrade.sh --switch-embedding-provider and --rebuild-embeddings

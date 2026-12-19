@@ -69,12 +69,13 @@ describe("top-level self-host deploy directory", () => {
     expect(compose).not.toContain("8081:8080");
 
     // Fold is part of Arc: no profile, so an installed older upgrade.sh brings it up with
-    // a plain `docker compose up -d`, and FOLD_URL has a default for .env files without it.
-    // FOLD_TOKEN never uses `:?`: an Arc-only .env has none, and start.sh makes one.
+    // a plain `docker compose up -d`, and FOLD_URL / FOLD_TOKEN come from .env via env_file
+    // (never shell interpolation); start.sh defaults FOLD_URL and makes FOLD_TOKEN if absent.
     expect(compose).not.toContain('profiles: ["fold"]');
     expect(compose).toContain('profiles: ["voice-bot"]');
-    expect(compose).toContain("FOLD_URL: ${FOLD_URL:-http://fold:3030}");
-    expect(compose).not.toContain("${FOLD_TOKEN:?");
+    expect(compose).toContain("path: .env");
+    expect(compose).not.toMatch(/(?<!\$)\$\{FOLD_URL/u);
+    expect(compose).not.toMatch(/(?<!\$)\$\{FOLD_TOKEN/u);
 
     // Third-party and Fold images are pinned (never :latest).
     expect(compose).toMatch(/TRAEFIK_IMAGE:-traefik:v3\.6\.\d+/u);
@@ -237,7 +238,8 @@ describe("one-line installer, upgrade, and restore scripts", () => {
   it("passes the bash unit test suite for install, upgrade, backup, and restore", () => {
     const out = execFileSync("bash", [path.join(repoRoot, "deploy/test/installer-unit-test.sh")], {
       encoding: "utf8",
-      timeout: 60_000,
+      // Leave headroom under Vitest's 120 s testTimeout for loaded runners and future installer tests.
+      timeout: 115_000,
     });
     expect(out).toContain("0 failed");
   });

@@ -275,13 +275,20 @@ UPGRADE_TARGET_VER=""
 # group (held by on_upgrade_signal), never the child — even when Go's docker
 # compose CLI calls signal.Notify and overrides an inherited SIG_IGN.
 run_in_own_pgrp() {
-  local dir="$1" child rc=0
+  local dir="$1" scrub=0 child rc=0
   shift
+  if [[ "${1:-}" == "--scrub-compose-env" ]]; then
+    scrub=1
+    shift
+  fi
   set -m
   (
     # Ignore SIGTTOU so a controlling tty with `stty tostop` cannot stop the
     # background process group on stdout/stderr writes and hang `wait`.
     trap '' TTOU
+    if (( scrub == 1 )); then
+      unset "${COMPOSE_UNSET_VARS[@]}"
+    fi
     cd "$dir" && exec "$@"
   ) </dev/null &
   child=$!
@@ -294,13 +301,19 @@ run_in_own_pgrp() {
   return "$rc"
 }
 
+run_compose_in_own_pgrp() {
+  local dir="$1"
+  shift
+  run_in_own_pgrp "$dir" --scrub-compose-env docker compose "$@"
+}
+
 # Remove Compose containers left stuck in "created" state (for example a
 # `<hash>_arc-gateway-1` remnant from an interrupted recreate, which causes
 # subsequent `docker compose up -d` and `--force` runs to fail with
 # "dependency failed to start: ... has no healthcheck configured").
 remove_created_containers() {
   local dir="$1" ids cid
-  ids="$(trap '' INT TERM; run_in_own_pgrp "$dir" docker compose ps -a --status created -q 2>/dev/null || true)"
+  ids="$(trap '' INT TERM; run_compose_in_own_pgrp "$dir" ps -a --status created -q 2>/dev/null || true)"
   [[ -n "$ids" ]] || return 0
   local -a id_list=()
   while IFS= read -r cid; do
@@ -316,9 +329,9 @@ remove_created_containers() {
 # recovers instead of saying "Nothing to do".
 stack_is_healthy_for_noop() {
   local dir="$1" created_ids ps_out svc state health
-  created_ids="$( (cd "$dir" && docker compose ps -a --status created -q) 2>/dev/null || true )"
+  created_ids="$( (cd "$dir" && run_compose ps -a --status created -q) 2>/dev/null || true )"
   [[ -z "$created_ids" ]] || return 1
-  ps_out="$( (cd "$dir" && docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}') 2>/dev/null || true )"
+  ps_out="$( (cd "$dir" && run_compose ps -a --format '{{.Service}} {{.State}} {{.Health}}') 2>/dev/null || true )"
   [[ -n "$ps_out" ]] || return 1
   while read -r svc state health; do
     [[ -n "$svc" ]] || continue
@@ -345,7 +358,7 @@ on_upgrade_signal() {
     exit 130
   fi
   if (( UPGRADE_STACK_STOPPED == 1 )) && [[ -n "$UPGRADE_DIR" ]]; then
-    run_in_own_pgrp "$UPGRADE_DIR" docker compose up -d >/dev/null 2>&1 || true
+    run_compose_in_own_pgrp "$UPGRADE_DIR" up -d >/dev/null 2>&1 || true
     # shellcheck disable=SC2059
     printf "\n$MSG_INTERRUPTED_RESTARTED_FMT\n" "$UPGRADE_CURRENT_VER" >&2
   elif [[ -n "$UPGRADE_CURRENT_VER" ]]; then
@@ -398,6 +411,60 @@ EOF
 die() {
   printf '%s\n' "$1" >&2
   exit "${2:-1}"
+}
+
+# Variables owned by .env (secrets, service wiring, and Compose steering).
+# Unset before calling `docker compose` so host shell exports never override
+# .env; documented staging image overrides (PLAYER_ONE_*_IMAGE, FOLD_IMAGE,
+# FOLD_VERSION, TRAEFIK_IMAGE, QDRANT_IMAGE) remain shell-settable.
+COMPOSE_UNSET_VARS=(
+  ARC_VERSION
+  HTTP_PORT
+  COMPOSE_FILE
+  COMPOSE_PATH_SEPARATOR
+  COMPOSE_PROJECT_NAME
+  COMPOSE_PROFILES
+  COMPOSE_ENV_FILES
+  COMPOSE_IGNORE_ORPHANS
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_CONTENT_HOST
+  PLAYER_ONE_ROUTER_URL
+  PLAYER_ONE_ROUTER_HOST
+  SEARCH_INDEXER_API_KEY
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  VOICE_BOT_LOG_LEVEL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
+run_compose() {
+  (
+    unset "${COMPOSE_UNSET_VARS[@]}"
+    docker compose "$@"
+  )
 }
 
 # Extract the normalized key name from an env line (accepts optional leading "export ").
@@ -809,25 +876,25 @@ stop_stack_and_verify_clean_exit() {
     [[ -n "$cid" ]] && running_ids+=("$cid")
   done < <(
     cd "$install_dir"
-    docker compose --profile fold --profile voice-bot ps -q 2>/dev/null || true
+    run_compose --profile fold --profile voice-bot ps -q 2>/dev/null || true
   )
 
   # 1. Stop fold first.
   (
     cd "$install_dir"
-    docker compose --profile fold stop fold >/dev/null 2>&1 || true
+    run_compose --profile fold stop fold >/dev/null 2>&1 || true
   )
 
   # 2. Stop qdrant second.
   (
     cd "$install_dir"
-    docker compose --profile fold stop qdrant >/dev/null 2>&1 || true
+    run_compose --profile fold stop qdrant >/dev/null 2>&1 || true
   )
 
   # 3. Stop all remaining services.
   (
     cd "$install_dir"
-    docker compose --profile fold --profile voice-bot stop >/dev/null
+    run_compose --profile fold --profile voice-bot stop >/dev/null
   )
 
   # 4. Verify every stopped container has exited cleanly (not code 137 / SIGKILL).
@@ -841,7 +908,7 @@ stop_stack_and_verify_clean_exit() {
       if [[ "$status" == "running" || "$exit_code" == "137" ]]; then
         (
           cd "$install_dir"
-          docker compose up -d >/dev/null 2>&1 || true
+          run_compose up -d >/dev/null 2>&1 || true
         )
         # shellcheck disable=SC2059
         die "$(printf "$MSG_BACKUP_UNCLEAN_STOP_FMT" "$cname" "$current_ver")" 1
@@ -1173,7 +1240,7 @@ run_preflight() {
 # SWITCHING AND REBUILDING FOLD'S EMBEDDINGS
 # ============================================================================
 # Everything that needs Fold's admin token runs inside the fold container, which
-# reads it there (.env's FOLD_TOKEN as ADMIN_API_KEY, or the gateway's file), and
+# reads it there (ADMIN_API_KEY, .env's FOLD_TOKEN, or the gateway's file), and
 # hands it to curl over stdin (-K -), so it is on no command line, host or
 # container. fold-data is never touched: it holds Fold's project registrations,
 # memories with no file behind them and the summaries. Only qdrant-data (the
@@ -1184,7 +1251,7 @@ run_preflight() {
 # heal started here is cancelled again on Ctrl-C, TERM or any failure.
 
 # shellcheck disable=SC2016  # expanded by the container's shell
-FOLD_SH_TOKEN='tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; [ -n "$tok" ] || { echo "Fold has no admin token" >&2; exit 3; }; api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS -g --max-time 30 -K - "$@"; }'
+FOLD_SH_TOKEN='tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; [ -n "$tok" ] || { echo "Fold has no admin token" >&2; exit 3; }; api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS -g --max-time 30 -K - "$@"; }'
 # Removes every embedding provider row; prints one HTTP code per row.
 # shellcheck disable=SC2016
 FOLD_SH_REMOVE_PROVIDERS='body="$(api http://127.0.0.1:3030/providers/embedding)" || exit 4; case "$body" in "["*) ;; *) exit 4 ;; esac; for id in $(printf "%s" "$body" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do api -o /dev/null -w "%{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id" || exit 4; done'
@@ -1362,11 +1429,11 @@ REBUILD_POLL_S="${ARC_REBUILD_POLL_S:-5}"
 fold_sh() {
   local dir="$1" snippet="$2"
   shift 2
-  (cd "$dir" && docker compose exec -T fold sh -c "${FOLD_SH_TOKEN}; ${snippet}" sh "$@" </dev/null)
+  (cd "$dir" && run_compose exec -T fold sh -c "${FOLD_SH_TOKEN}; ${snippet}" sh "$@" </dev/null)
 }
 
 fold_answers() {
-  (cd "$1" && docker compose exec -T fold curl -sf --max-time 10 http://127.0.0.1:3030/health >/dev/null 2>&1 </dev/null)
+  (cd "$1" && run_compose exec -T fold curl -sf --max-time 10 http://127.0.0.1:3030/health >/dev/null 2>&1 </dev/null)
 }
 
 wait_for_fold() {
@@ -2044,7 +2111,7 @@ print_deferred_heals() {
     pronoun="them"; (( deferred == 1 )) && pronoun="it"
     files_ref="those files change"; (( files_def == 1 )) && files_ref="that file changes"
     # shellcheck disable=SC2016  # expanded by the container's shell when the user runs it
-    cmd='docker compose exec -T fold sh -c '\''tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS -g -K - -X POST -H "Content-Type: application/json" -d "{\"force\":true}" "http://127.0.0.1:3030/projects/$1/reindex"'\'' sh '"$(shell_quote_arg "$pid")"
+    cmd='docker compose exec -T fold sh -c '\''tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -fsS -g -K - -X POST -H "Content-Type: application/json" -d "{\"force\":true}" "http://127.0.0.1:3030/projects/$1/reindex"'\'' sh '"$(shell_quote_arg "$pid")"
     printf '\n'
     # shellcheck disable=SC2059
     printf "$MSG_REBUILD_DEFERRED_FMT\n" \
@@ -2168,8 +2235,8 @@ switch_embedding_provider() {
   [[ -n "$project_name" ]] || project_name="arc"
   (
     cd "$install_dir"
-    docker compose stop fold qdrant >/dev/null
-    docker compose rm -f qdrant >/dev/null
+    run_compose stop fold qdrant >/dev/null
+    run_compose rm -f qdrant >/dev/null
   )
   if docker volume inspect "${project_name}_qdrant-data" >/dev/null 2>&1; then
     docker volume rm "${project_name}_qdrant-data" >/dev/null
@@ -2189,7 +2256,7 @@ switch_embedding_provider() {
 
   # 4. Start: Fold seeds the new provider into its empty provider table.
   printf '%s\n' "$MSG_SWITCH_STEP_START"
-  (cd "$install_dir" && docker compose up -d >/dev/null)
+  (cd "$install_dir" && run_compose up -d >/dev/null)
   wait_for_fold "$install_dir" || die "$MSG_SWITCH_START_FAILED" 1
 
   # 5. A heal per project rebuilds its vectors from the stored summaries.
@@ -2355,7 +2422,7 @@ check_docker_floor() {
   local os="$1"
   local engine compose too_old=0
   engine="$(version_number "$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)")"
-  compose="$(version_number "$(docker compose version --short 2>/dev/null || true)")"
+  compose="$(version_number "$(run_compose version --short 2>/dev/null || true)")"
   if [[ -n "$engine" && "$(semver_cmp "$engine" "$MIN_DOCKER_ENGINE")" == "-1" ]]; then
     too_old=1
   fi
@@ -2461,7 +2528,7 @@ main() {
     UPGRADE_TARGET_VER="$target_ver"
     UPGRADE_PHASE="apply"
     remove_created_containers "$install_dir"
-    if ! run_in_own_pgrp "$install_dir" docker compose up -d; then
+    if ! run_compose_in_own_pgrp "$install_dir" up -d; then
       recover_ok=0
       recover_reason="could not start the containers (docker compose up -d failed)"
     fi
@@ -2678,7 +2745,7 @@ main() {
   if [[ -f "${install_dir}/docker-compose.override.yml" ]]; then
     pull_compose_args+=(-f "${install_dir}/docker-compose.override.yml")
   fi
-  if ! docker compose "${pull_compose_args[@]}" --env-file "$staged_env" pull; then
+  if ! run_compose "${pull_compose_args[@]}" --env-file "$staged_env" pull; then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PULL_FAILED_FMT" "$target_ver" "$current_ver")" 1
   fi
@@ -2689,7 +2756,7 @@ main() {
     if ! take_backup "$install_dir" "$backup_parent" "$current_ver" "$fold_enabled" "$helper_image" backup_dir; then
       (
         cd "$install_dir"
-        docker compose up -d >/dev/null 2>&1 || true
+        run_compose up -d >/dev/null 2>&1 || true
       )
       # shellcheck disable=SC2059
       die "$(printf "$MSG_BACKUP_FAILED_FMT" "$current_ver")" 1
@@ -2771,7 +2838,7 @@ main() {
     remove_created_containers "$install_dir"
     local -a up_args=(up -d)
     (( OPT_FORCE == 1 )) && up_args+=(--force-recreate)
-    if ! run_in_own_pgrp "$install_dir" docker compose "${up_args[@]}"; then
+    if ! run_compose_in_own_pgrp "$install_dir" "${up_args[@]}"; then
       upgrade_ok=0
       fail_reason="could not start the updated containers (docker compose up -d failed)"
     fi

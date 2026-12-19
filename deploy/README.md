@@ -203,7 +203,7 @@ The same steps, one block at a time:
 cd ~/arc
 
 # 1. Remove Fold's current embedding provider (Fold's token stays inside the container, off every command line).
-docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
 api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
 for id in $(api http://127.0.0.1:3030/providers/embedding | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
   api -o /dev/null -w "removed provider $id: HTTP %{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id"
@@ -223,7 +223,7 @@ docker compose up -d
 ./smoke-check.sh
 
 # 5. Rebuild each project's vectors from its stored summaries.
-docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
 api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
 off=0
 while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ]; do
@@ -237,7 +237,7 @@ done'
 To stop a rebuild by hand, cancel its jobs. Pausing a project does not stop them:
 
 ```bash
-docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
 api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
 for job in $(api "http://127.0.0.1:3030/status/jobs?status=active&job_type=heal_embeddings&limit=100" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
   api -o /dev/null -w "cancelled $job: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/status/jobs/$job/cancel"
@@ -276,6 +276,8 @@ To enable real-time voice calls in the same Compose stack:
 3. Connect speech-to-text and text-to-speech provider credentials inside the app.
 
 ## Environment reference by service
+
+Secrets, provider keys, and service wiring come from `.env` only; shell exports of those names are ignored (image overrides such as `PLAYER_ONE_*_IMAGE` and `FOLD_IMAGE`, `HTTP_PORT`, Traefik host labels, and `ui` build arguments remain Compose-interpolated).
 
 ### Runtime (`gateway`)
 
@@ -442,3 +444,5 @@ docker compose logs --tail 100 search-indexer traefik ui
 ```
 
 If `gateway` stays unhealthy past 90 seconds, check `docker compose logs gateway` for pre-flight errors (`deploy/start.sh` and `deploy/docker-setup.mjs` log every boot phase with UTC timestamps).
+
+On macOS with Colima, if `docker compose ps` shows Arc running but `http://localhost:8080` does not answer (often after the Mac has slept), run `colima restart` and then `./smoke-check.sh`.
