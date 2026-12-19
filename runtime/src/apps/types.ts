@@ -62,6 +62,11 @@ export type AppPage = {
   items: PageItem[];
 };
 
+export type AppManifestView = {
+  id: string;
+  title: string;
+};
+
 export type AppManifest = {
   name: string;
   title: string;
@@ -69,6 +74,7 @@ export type AppManifest = {
   places: AppPlace[];
   version?: string;
   icon?: string;
+  views?: AppManifestView[];
 };
 
 /**
