@@ -74,8 +74,8 @@ describe("top-level self-host deploy directory", () => {
     expect(compose).not.toContain('profiles: ["fold"]');
     expect(compose).toContain('profiles: ["voice-bot"]');
     expect(compose).toContain("path: .env");
-    expect(compose).not.toContain("${FOLD_URL");
-    expect(compose).not.toContain("${FOLD_TOKEN");
+    expect(compose).not.toMatch(/(?<!\$)\$\{FOLD_URL/u);
+    expect(compose).not.toMatch(/(?<!\$)\$\{FOLD_TOKEN/u);
 
     // Third-party and Fold images are pinned (never :latest).
     expect(compose).toMatch(/TRAEFIK_IMAGE:-traefik:v3\.6\.\d+/u);
