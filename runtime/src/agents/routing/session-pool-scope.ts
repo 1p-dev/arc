@@ -14,13 +14,15 @@ import { resolveStorePath } from "../../config/sessions/paths.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { type ResolvedActivePool, resolveActivePoolForContext } from "./active-pool.js";
+import { type ResolvedActivePool, type ResolvedPoolRef, resolveActivePoolForContext } from "./active-pool.js";
 import { UNREADABLE_ACCOUNT_POOL_ID } from "./pools-store.js";
 
 export type SessionPoolScopeInput = {
   agentId: string;
   sessionKey?: string;
   config?: PlayerOneConfig;
+  /** Internal-only already-resolved pool for this turn/run; looked up directly without re-judging. */
+  resolvedPool?: ResolvedPoolRef;
   /** An explicit pool, as an operator's assignment: it wins over the session's row. */
   poolId?: string;
   /** The project, when the caller holds it; else the session's own. */
@@ -36,6 +38,14 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
   projectId?: string;
 } {
   const projectId = ctx.projectId ?? (ctx.sessionKey ? readSessionProjectId(ctx.sessionKey) : undefined);
+  if (ctx.resolvedPool) {
+    const resolved = resolveActivePoolForContext({
+      resolvedPool: ctx.resolvedPool,
+      agentId: ctx.agentId,
+      ...(projectId ? { projectId } : {}),
+    });
+    return { resolved, ...(projectId ? { projectId } : {}) };
+  }
   let sessionPoolId = ctx.poolId?.trim() || undefined;
   let sessionPoolAssignedBy: SessionPoolAssignedBy | undefined = sessionPoolId ? "operator" : undefined;
   let sessionPoolInheritedFromOperator: true | undefined;

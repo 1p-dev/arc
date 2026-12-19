@@ -37,6 +37,7 @@ import {
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
 import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
 import { type ResolvedRoute, resolveProviderConnectivity, resolveRoute } from "../agents/routing/router.js";
+import type { ResolvedPoolRef } from "../agents/routing/session-pool-rule.js";
 import { readOperatorIgnoredModelKeys } from "../agents/routing/store.js";
 import type { AvailabilityQuery, AvailabilityReasonCode, AvailabilityVerdict } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -216,6 +217,7 @@ function defaultRouteFor(params: {
   entry: SessionEntry;
   sessionKey?: string;
   poolId?: string;
+  resolvedPool?: ResolvedPoolRef;
   deps?: ReconcileSessionModelPinDeps;
 }): ResolvedRoute {
   if (params.deps?.resolveDefaultRoute) {
@@ -224,11 +226,16 @@ function defaultRouteFor(params: {
   const baseContext = params.sessionKey
     ? chatRoutingContext({ sessionKey: params.sessionKey, entry: params.entry })
     : {};
+  const barePoolDiffers =
+    !params.resolvedPool &&
+    params.poolId !== undefined &&
+    params.poolId.trim().toLowerCase() !== baseContext.poolId?.trim().toLowerCase();
   return resolveRoute({
     cfg: params.cfg,
     context: {
       ...baseContext,
-      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
+      ...(barePoolDiffers ? { poolId: params.poolId } : {}),
     },
   });
 }
@@ -339,6 +346,7 @@ export function reconcileSessionModelPinDetailed(params: {
   storePath?: string;
   sessionKey?: string;
   poolId?: string;
+  resolvedPool?: ResolvedPoolRef;
   deps?: ReconcileSessionModelPinDeps;
 }): ReconcileSessionModelPinResult {
   const empty: ReconcileSessionModelPinResult = {
@@ -521,6 +529,7 @@ export function reconcileSessionModelPinDetailed(params: {
             entry,
             sessionKey: params.sessionKey,
             poolId: params.poolId,
+            resolvedPool: params.resolvedPool,
             deps: params.deps,
           });
           if (defaultRoute.source === "none") {
@@ -593,6 +602,7 @@ export function reconcileSessionModelPin(params: {
   storePath?: string;
   sessionKey?: string;
   poolId?: string;
+  resolvedPool?: ResolvedPoolRef;
   deps?: ReconcileSessionModelPinDeps;
 }): boolean {
   return reconcileSessionModelPinDetailed(params).changed;

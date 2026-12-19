@@ -51,13 +51,16 @@ import {
   readDefaultAccountPool,
 } from "./pools-store.js";
 import {
+  type ResolvedPoolRef,
+  type ResolvedPoolSource,
   effectiveAllowedPoolsForProject,
   normalizePoolRuleRef,
   resolveSessionPoolChoice,
+  toActivePoolSource,
 } from "./session-pool-rule.js";
 
 export const UNREADABLE_ACTIVE_POOL_ID = UNREADABLE_ACCOUNT_POOL_ID;
-export { effectiveAllowedPoolsForProject, UNREADABLE_POOL_DISPLAY_NAME };
+export { effectiveAllowedPoolsForProject, UNREADABLE_POOL_DISPLAY_NAME, type ResolvedPoolRef, type ResolvedPoolSource };
 
 const log = createSubsystemLogger("agents/routing/active-pool");
 
@@ -123,6 +126,8 @@ function normalizePoolRef(value: string | undefined): string | undefined {
  */
 export function resolveActivePoolForContext(
   params: {
+    /** Internal-only already-resolved pool for this turn/run; looked up directly without re-judging. */
+    resolvedPool?: ResolvedPoolRef;
     sessionPoolId?: string;
     sessionPoolAssignedBy?: SessionPoolAssignedBy;
     sessionPoolInheritedFromOperator?: true;
@@ -221,6 +226,11 @@ export function resolveActivePoolForContext(
     }
     return { poolId, pool: emptyFailClosedPool(poolId), source, exists: false };
   };
+
+  const resolvedInputPoolId = normalizePoolRef(params.resolvedPool?.poolId);
+  if (resolvedInputPoolId && params.resolvedPool) {
+    return lookupPool(resolvedInputPoolId, toActivePoolSource(params.resolvedPool.source));
+  }
 
   const choice = resolveSessionPoolChoice(
     {

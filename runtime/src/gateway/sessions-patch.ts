@@ -1061,6 +1061,10 @@ export async function applySessionsPatchToStore(params: {
   ) {
     return invalid("poolInheritedFromOperator cannot be set or cleared directly");
   }
+  // `resolvedPool` is an internal turn-scoped carrier; never accepted from outside input or persisted.
+  if ("resolvedPool" in patch && (patch as Record<string, unknown>).resolvedPool !== undefined) {
+    return invalid("resolvedPool cannot be set directly");
+  }
 
   // Account pool binding on the session/task (`null` clears back to agent/project/default inheritance).
   let pendingSpawnGrant: { parentKey: string; poolId: string; projectId?: string; coversChildren: boolean } | undefined;
@@ -1269,11 +1273,30 @@ export async function applySessionsPatchToStore(params: {
       const pinned = `${next.providerOverride ? `${next.providerOverride}/` : ""}${next.modelOverride}`;
       return invalid(`this chat is pinned to ${pinned}; Auto chooses only for a chat with no pinned model.`);
     }
-    const { projectId: autoProjectId } = readSessionProject(storeKey);
+    const { projectId: autoProjectId, project: autoProject } = readSessionProject(storeKey);
+    const resolvedAutoPool = resolveActivePoolForContext(
+      {
+        ...(next.poolId ? { sessionPoolId: next.poolId } : {}),
+        ...(next.poolId && next.poolAssignedBy ? { sessionPoolAssignedBy: next.poolAssignedBy } : {}),
+        ...(next.poolId && next.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+        agentId: sessionAgentId,
+        ...(autoProjectId ? { projectId: autoProjectId } : {}),
+      },
+      {
+        readProjectPoolPolicyStrict: () =>
+          autoProject
+            ? {
+                status: "present",
+                ...(autoProject.defaultPoolId?.trim() ? { defaultPoolId: autoProject.defaultPoolId.trim() } : {}),
+                ...(autoProject.allowedPools ? { allowedPools: [...autoProject.allowedPools] } : {}),
+              }
+            : { status: "absent" },
+      },
+    );
     const unavailable = autoModelUnavailable({
       cfg,
       agentId: sessionAgentId,
-      ...(next.poolId ? { poolId: next.poolId } : {}),
+      resolvedPool: { poolId: resolvedAutoPool.poolId, source: resolvedAutoPool.source },
       ...(autoProjectId ? { projectId: autoProjectId } : {}),
     });
     if (unavailable) {

@@ -1845,6 +1845,7 @@ function isTemporaryAvailabilityReason(reason: AvailabilityReasonCode): boolean 
 export function autoProvidersInRoutingOrder(
   cfg: PlayerOneConfig,
   opts?: {
+    resolvedPool?: RoutingContext["resolvedPool"];
     poolId?: string;
     agentId?: string;
     projectId?: string;
@@ -1858,6 +1859,7 @@ export function autoProvidersInRoutingOrder(
 function autoProvidersInRoutingOrderInScope(
   cfg: PlayerOneConfig,
   opts?: {
+    resolvedPool?: RoutingContext["resolvedPool"];
     poolId?: string;
     agentId?: string;
     projectId?: string;
@@ -1865,7 +1867,11 @@ function autoProvidersInRoutingOrderInScope(
   },
 ): AutoProvidersOrderResult {
   const activePool =
-    opts && (opts.poolId !== undefined || opts.agentId !== undefined || opts.projectId !== undefined)
+    opts &&
+    (opts.resolvedPool !== undefined ||
+      opts.poolId !== undefined ||
+      opts.agentId !== undefined ||
+      opts.projectId !== undefined)
       ? resolveEffectivePoolWithMeta(opts).pool
       : (() => {
           try {
@@ -2002,13 +2008,14 @@ function autoProvidersInRoutingOrderInScope(
 function resolveEffectivePoolWithMeta(
   ctx: Pick<
     RoutingContext,
-    "poolId" | "sessionPoolAssignedBy" | "sessionPoolInheritedFromOperator" | "agentId" | "projectId"
+    "resolvedPool" | "poolId" | "sessionPoolAssignedBy" | "sessionPoolInheritedFromOperator" | "agentId" | "projectId"
   >,
 ): ResolvedActivePool {
-  const explicitPoolId = ctx.poolId?.trim().toLowerCase();
+  const explicitPoolId = (ctx.resolvedPool?.poolId ?? ctx.poolId)?.trim().toLowerCase();
   try {
     return resolveActivePoolForContext(
       {
+        ...(ctx.resolvedPool ? { resolvedPool: ctx.resolvedPool } : {}),
         sessionPoolId: ctx.poolId,
         sessionPoolAssignedBy: ctx.sessionPoolAssignedBy,
         ...(ctx.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
@@ -2021,9 +2028,14 @@ function resolveEffectivePoolWithMeta(
       },
     );
   } catch {
+    const resolvedSource: ActivePoolSource | undefined = ctx.resolvedPool
+      ? ctx.resolvedPool.source === "harness"
+        ? "default"
+        : ctx.resolvedPool.source
+      : undefined;
     const sessionSource: ActivePoolSource =
       ctx.sessionPoolAssignedBy === "inherited" ? "session_inherited" : "session_explicit";
-    const poolSource: ActivePoolSource = explicitPoolId ? sessionSource : "default";
+    const poolSource: ActivePoolSource = resolvedSource ?? (explicitPoolId ? sessionSource : "default");
     if (explicitPoolId && explicitPoolId !== DEFAULT_ACCOUNT_POOL_ID) {
       return {
         poolId: UNREADABLE_ACTIVE_POOL_ID,
@@ -2594,6 +2606,7 @@ export function resolveNeedPickOnAccount(params: {
   need: RoutingNeed;
   account: NonNullable<RoutingContext["account"]>;
   attended: boolean;
+  resolvedPool?: RoutingContext["resolvedPool"];
   poolId?: string;
   agentId?: string;
   projectId?: string;
@@ -2606,9 +2619,10 @@ function resolveNeedPickOnAccountInScope(params: Parameters<typeof resolveNeedPi
   refs: ModelRef[];
   thinking?: Record<string, ThinkLevel>;
 } {
-  const hasPoolScope = Boolean(params.poolId || params.agentId || params.projectId);
+  const hasPoolScope = Boolean(params.resolvedPool || params.poolId || params.agentId || params.projectId);
   const resolvedPool = hasPoolScope
     ? resolveActivePoolForContext({
+        ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
         ...(params.poolId ? { sessionPoolId: params.poolId } : {}),
         ...(params.agentId ? { agentId: params.agentId } : {}),
         ...(params.projectId ? { projectId: params.projectId } : {}),

@@ -28,6 +28,25 @@ import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { ProjectPoolPolicyReadResult } from "../../projects/pool-read.js";
 import { type AgentPoolReadResult, DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId } from "./pools-store.js";
 
+export type ResolvedPoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default" | "harness";
+
+/**
+ * Internal-only carrier for a pool already settled by the shared rule for the
+ * current turn or helper run. Downstream callers look this pool up without
+ * re-judging it against the project's allowed pools while preserving `source`.
+ * Never accepted from outside input or persisted to any store.
+ */
+export type ResolvedPoolRef = {
+  poolId: string;
+  source: ResolvedPoolSource;
+};
+
+export function toActivePoolSource(
+  source: ResolvedPoolSource,
+): "session_explicit" | "session_inherited" | "agent" | "project" | "default" {
+  return source === "harness" ? "default" : source;
+}
+
 export function normalizePoolRuleRef(value: string | undefined): string | undefined {
   const trimmed = value?.trim().toLowerCase();
   if (!trimmed) {

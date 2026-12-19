@@ -309,7 +309,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
             ...(params.sessionKey ? { sessionId: params.sessionKey } : {}),
             ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
             ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
-            ...(activePoolId ? { poolId: activePoolId } : {}),
+            resolvedPool: { poolId: resolvedPool.poolId, source: resolvedPool.source },
           },
         });
         if (
