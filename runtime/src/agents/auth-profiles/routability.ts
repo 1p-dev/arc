@@ -329,10 +329,11 @@ export function partitionRoutableProfiles(params: {
   outside?: readonly string[];
   only?: (profileId: string) => boolean;
   /**
-   * Optional set of accounts belonging to the turn's active pool; narrows which accounts are named in
-   * `onlyWhenPicked` refusal wording without changing which account is chosen or refused.
+   * Optional set of accounts belonging to the turn's active pool (or lazy reader resolved only when a refusal is
+   * built); narrows which accounts are named in `onlyWhenPicked` refusal wording without changing which account is
+   * chosen or refused.
    */
-  visibleAccounts?: ReadonlySet<string>;
+  visibleAccounts?: ReadonlySet<string> | (() => ReadonlySet<string> | undefined);
   now?: number;
 }): {
   routable: string[];
@@ -456,7 +457,7 @@ export function onlyWhenPickedRefusal(params: {
   kind: RoutableKind;
   modelId?: string;
   keptOut: readonly string[];
-  visibleAccounts?: ReadonlySet<string>;
+  visibleAccounts?: ReadonlySet<string> | (() => ReadonlySet<string> | undefined);
 }): OnlyWhenPickedRefusal | undefined {
   const keptOut = params.keptOut.filter(
     (profileId) =>
@@ -479,7 +480,7 @@ export function onlyWhenPickedRefusal(params: {
   if (placed.length === 0) {
     return undefined;
   }
-  const visible = params.visibleAccounts;
+  const visible = typeof params.visibleAccounts === "function" ? params.visibleAccounts() : params.visibleAccounts;
   return {
     code: "only_when_picked",
     kind: params.kind,

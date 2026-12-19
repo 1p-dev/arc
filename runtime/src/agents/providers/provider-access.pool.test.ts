@@ -419,6 +419,23 @@ describe("the provider access seam follows the turn's account pool", () => {
     expect(message).not.toContain("default-placed");
   });
 
+  it("readPoolAccountSetForDisplay fails closed when routing.db becomes unreadable after pools were seen", () => {
+    seedPools();
+    expect(poolFenceSeen.isPoolFenceSeen()).toBe(true);
+    expect(poolsStore.readPoolAccountSetForDisplay("g1")).toEqual(new Set(["brave:g1"]));
+    expect(poolsStore.readPoolAccountSetForDisplay("default")).toEqual(new Set(["brave:default", "typesafe:default"]));
+
+    // Point routing.db at an existing directory so SQLite cannot open it.
+    const unreadableDir = mkdtempSync(path.join(dir, "unreadable-routing-db-"));
+    setRoutingDbPathForTests(unreadableDir);
+
+    // After pools were seen, unreadable routing.db fails closed to an empty set even on Default,
+    // so refusal wording never names another pool's accounts.
+    expect(poolsStore.readPoolAccountSetForDisplay("default")).toEqual(new Set());
+    expect(poolsStore.readPoolAccountSetForDisplay(undefined)).toEqual(new Set());
+    expect(poolsStore.readPoolAccountSetForDisplay("g1")).toEqual(new Set());
+  });
+
   it("resolves the key of the pool's own account through the real key door, with the turn's pool and no other", async () => {
     seedPools();
     const held = store();
