@@ -508,7 +508,20 @@ describe("update doors: clearing computer refused, unplaced updates allowed, har
       harness: { routingProfile: null, machine: null },
     });
 
-    // 3. reach change (mayChange: "anything") on an unplaced agent succeeds
+    // 3. reach request against the unplaced agent behaves identically to base: rejected as stale because it has no
+    // paired computer, never failing with harness_machine_required, leaving the row untouched.
+    await expect(
+      applyHarnessReachRequest(
+        {
+          agentId: "agy-legacy",
+          change: { kind: "harness-reach", from: "folder", to: "anything", machine: "runner-host" },
+        },
+        defaultHarnessUpdateDeps(),
+      ),
+    ).rejects.toThrow("Nothing was changed: agy-legacy no longer runs on runner-host.");
+    expect(getAgentHarness("agy-legacy")).toMatchObject({ machine: null, reach: "folder" });
+
+    // 4. reach change (mayChange: "anything") on an unplaced agent succeeds
     const reachRes = await callHarnessRpc("agent.harness.set", {
       agentId: "agy-legacy",
       harness: { mayChange: "anything" },
@@ -518,7 +531,7 @@ describe("update doors: clearing computer refused, unplaced updates allowed, har
       payload: { agentId: "agy-legacy", harness: { mayChange: "anything", machine: null } },
     });
 
-    // 4. model change succeeds
+    // 5. model change succeeds
     const modelRes = await callHarnessRpc("agent.harness.set", {
       agentId: "agy-legacy",
       harness: { model: "antigravity/gemini-4-neon" },
@@ -528,7 +541,7 @@ describe("update doors: clearing computer refused, unplaced updates allowed, har
       payload: { agentId: "agy-legacy", harness: { model: "antigravity/gemini-4-neon", machine: null } },
     });
 
-    // 5. explicit machine: null (and "" / "local") is an allowed no-op
+    // 6. explicit machine: null (and "" / "local") is an allowed no-op
     for (const machine of [null, "", "local"]) {
       const noopRes = await callHarnessRpc("agent.harness.set", {
         agentId: "agy-legacy",
@@ -540,7 +553,7 @@ describe("update doors: clearing computer refused, unplaced updates allowed, har
       });
     }
 
-    // 6. choosing a paired computer succeeds, and a reach request against that placed agent also succeeds
+    // 7. choosing a paired computer succeeds, and a reach request against that placed agent also succeeds
     const pinRes = await callHarnessRpc("agent.harness.set", {
       agentId: "agy-legacy",
       harness: { machine: "runner-host", mayChange: "folder" },
