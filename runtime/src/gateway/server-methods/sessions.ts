@@ -2020,12 +2020,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
               ),
             } as const;
           }
-          if (conversationChanged) {
+          if (conversationChanged && targetState.status === "valid" && targetState.target.kind === "harness") {
             return {
               ok: false,
               error: errorShape(
                 ErrorCodes.INVALID_REQUEST,
-                "sessions.repoint cannot repoint a session with an execution target to a different transcript; adopt the transcript under a new session key instead.",
+                "sessions.repoint cannot repoint a harness-bound session to a different transcript; adopt the transcript under a new session key instead.",
               ),
             } as const;
           }

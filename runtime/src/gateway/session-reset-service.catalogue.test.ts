@@ -33,6 +33,7 @@ vi.mock("../acp/control-plane/manager.js", async (importOriginal) => ({
   getAcpSessionManager: () => acp,
 }));
 
+import { createSessionsAdoptTool } from "../agents/tools/sessions/session-recovery.js";
 import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
@@ -461,7 +462,7 @@ describe("session target preservation across reset and repoint", () => {
     expect(loadSessionEntry(HARNESS_CHAT).entry?.sessionTarget).toEqual({ version: 99, kind: "harness" });
   });
 
-  it("preserves target on same-conversation sessions.repoint, refuses cross-conversation repoint of a bound session, and leaves legacy repoint untouched", async () => {
+  it("allows native target repoint across transcripts while refusing harness-bound and invalid targets, and leaving absent targets unchanged", async () => {
     const { sessionId: boundId, filePath: boundFile } = await ensureAppendableSession(NATIVE_CHAT);
     const { storePath } = loadSessionEntry(NATIVE_CHAT);
     const nativeTarget = mustTarget({ sessionKey: NATIVE_CHAT, kind: "native", recordedAt: 200 });
@@ -472,11 +473,6 @@ describe("session target preservation across reset and repoint", () => {
       storePath,
     });
 
-    // Same-conversation repoint keeps the target intact.
-    const sameRes = await callRepoint({ key: NATIVE_CHAT, sessionId: boundId });
-    expect(sameRes?.ok).toBe(true);
-    expect(loadSessionEntry(NATIVE_CHAT).entry?.sessionTarget).toEqual(nativeTarget);
-
     // Create another transcript file under main's sessions dir.
     const otherId = "22222222-3333-4444-5555-666666666666";
     const otherFile = path.join(path.dirname(boundFile), `${otherId}.jsonl`);
@@ -485,11 +481,58 @@ describe("session target preservation across reset and repoint", () => {
       `${JSON.stringify({ type: "session", version: 3, id: otherId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
     );
 
-    // Cross-conversation repoint on a bound session must fail closed.
-    const crossRes = await callRepoint({ key: NATIVE_CHAT, sessionId: otherId });
-    expect(crossRes?.ok).toBe(false);
-    expect(loadSessionEntry(NATIVE_CHAT).entry?.sessionId).toBe(boundId);
+    // Native target + changed transcript succeeds and keeps the native target.
+    const nativeRepointRes = await callRepoint({ key: NATIVE_CHAT, sessionId: otherId });
+    expect(nativeRepointRes?.ok).toBe(true);
+    expect(loadSessionEntry(NATIVE_CHAT).entry?.sessionId).toBe(otherId);
     expect(loadSessionEntry(NATIVE_CHAT).entry?.sessionTarget).toEqual(nativeTarget);
+
+    // Harness target + changed transcript must refuse while same-conversation repoint stays allowed.
+    const harnessId = await startHarnessChat(HARNESS_CHAT);
+    const { storePath: harnessStorePath, entry: harnessEntry } = loadSessionEntry(HARNESS_CHAT);
+    const harnessTarget = mustTarget({
+      sessionKey: HARNESS_CHAT,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+      recordedAt: 210,
+    });
+    await writeSessionTarget({
+      sessionKey: HARNESS_CHAT,
+      expectedSessionId: harnessId,
+      target: harnessTarget,
+      storePath: harnessStorePath,
+    });
+
+    const otherHarnessId = "33333333-3333-4444-5555-666666666666";
+    const otherHarnessFile = path.join(
+      path.dirname(harnessEntry?.sessionFile ?? harnessStorePath),
+      `${otherHarnessId}.jsonl`,
+    );
+    fs.writeFileSync(
+      otherHarnessFile,
+      `${JSON.stringify({ type: "session", version: 3, id: otherHarnessId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
+    );
+
+    const sameHarnessRes = await callRepoint({ key: HARNESS_CHAT, sessionId: harnessId });
+    expect(sameHarnessRes?.ok).toBe(true);
+    expect(loadSessionEntry(HARNESS_CHAT).entry?.sessionTarget).toEqual(harnessTarget);
+
+    const crossHarnessRes = await callRepoint({ key: HARNESS_CHAT, sessionId: otherHarnessId });
+    expect(crossHarnessRes?.ok).toBe(false);
+    expect(loadSessionEntry(HARNESS_CHAT).entry?.sessionId).toBe(harnessId);
+    expect(loadSessionEntry(HARNESS_CHAT).entry?.sessionTarget).toEqual(harnessTarget);
+
+    // Corrupt target refuses repoint.
+    const corruptKey = "agent:main:chat:corrupt-repoint";
+    const { sessionId: corruptId } = await ensureAppendableSession(corruptKey);
+    const { storePath: corruptStorePath } = loadSessionEntry(corruptKey);
+    await SessionStore.update(corruptStorePath, corruptKey, async () => ({
+      sessionTarget: { version: 99, kind: "native" } as never,
+    }));
+    const corruptRes = await callRepoint({ key: corruptKey, sessionId: otherId });
+    expect(corruptRes?.ok).toBe(false);
+    expect(loadSessionEntry(corruptKey).entry?.sessionId).toBe(corruptId);
 
     // Legacy session with absent sessionTarget can still repoint across transcripts unchanged.
     const legacyKey = "agent:main:chat:legacy-repoint";
@@ -498,5 +541,103 @@ describe("session target preservation across reset and repoint", () => {
     expect(legacyRes?.ok).toBe(true);
     expect(loadSessionEntry(legacyKey).entry?.sessionId).toBe(otherId);
     expect(loadSessionEntry(legacyKey).entry?.sessionTarget).toBeUndefined();
+  });
+
+  it("allows native target adoptSession on changed transcript while refusing harness-bound target and keeping absent target unchanged", async () => {
+    const adoptTool = createSessionsAdoptTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      operatorDeviceTurn: { sessionKey: "agent:main:main", agentId: "main", origin: { origin: "operator" } },
+    });
+
+    // Native target + genuinely different transcript file on disk (`transcriptIdentityChanged === true`) succeeds and keeps target.
+    const nativeAdoptKey = "agent:main:chat:native-adopt";
+    const { sessionId: nativeId, filePath: nativeFile } = await ensureAppendableSession(nativeAdoptKey);
+    const { storePath: nativeStorePath } = loadSessionEntry(nativeAdoptKey);
+    const nativeTarget = mustTarget({ sessionKey: nativeAdoptKey, kind: "native", recordedAt: 300 });
+    await writeSessionTarget({
+      sessionKey: nativeAdoptKey,
+      expectedSessionId: nativeId,
+      target: nativeTarget,
+      storePath: nativeStorePath,
+    });
+    fs.writeFileSync(
+      nativeFile,
+      `${JSON.stringify({ type: "session", version: 3, id: nativeId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
+    );
+    const oldNativeFile = path.join(path.dirname(nativeFile), "old-native-transcript.jsonl");
+    fs.writeFileSync(
+      oldNativeFile,
+      `${JSON.stringify({ type: "session", version: 3, id: nativeId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
+    );
+    await SessionStore.update(nativeStorePath, nativeAdoptKey, async () => ({
+      sessionFile: oldNativeFile,
+    }));
+
+    const nativeAdopted = await adoptTool.execute("adopt-native", { key: nativeAdoptKey, sessionId: nativeId });
+    expect(nativeAdopted).toMatchObject({ status: "ok", key: nativeAdoptKey, sessionId: nativeId });
+    expect(loadSessionEntry(nativeAdoptKey).entry?.sessionTarget).toEqual(nativeTarget);
+    expect(loadSessionEntry(nativeAdoptKey).entry?.sessionFile).toBeUndefined();
+
+    // Harness target + genuinely different transcript file on disk (`transcriptIdentityChanged === true`) refuses and keeps existing entry intact.
+    const harnessAdoptKey = "agent:claude:acp:44444444-3333-4444-5555-666666666666";
+    const harnessId = await startHarnessChat(harnessAdoptKey);
+    const { storePath: harnessStorePath, entry: harnessBefore } = loadSessionEntry(harnessAdoptKey);
+    const harnessTarget = mustTarget({
+      sessionKey: harnessAdoptKey,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+      recordedAt: 310,
+    });
+    await writeSessionTarget({
+      sessionKey: harnessAdoptKey,
+      expectedSessionId: harnessId,
+      target: harnessTarget,
+      storePath: harnessStorePath,
+    });
+    const harnessTranscriptFile = path.join(
+      path.dirname(harnessBefore?.sessionFile ?? harnessStorePath),
+      `${harnessId}.jsonl`,
+    );
+    fs.writeFileSync(
+      harnessTranscriptFile,
+      `${JSON.stringify({ type: "session", version: 3, id: harnessId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
+    );
+    const oldHarnessFile = path.join(path.dirname(harnessTranscriptFile), "old-harness-transcript.jsonl");
+    fs.writeFileSync(
+      oldHarnessFile,
+      `${JSON.stringify({ type: "session", version: 3, id: harnessId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
+    );
+    await SessionStore.update(harnessStorePath, harnessAdoptKey, async () => ({
+      sessionFile: oldHarnessFile,
+    }));
+
+    const harnessAdopted = await adoptTool.execute("adopt-harness", { key: harnessAdoptKey, sessionId: harnessId });
+    expect(harnessAdopted).toMatchObject({ status: "error", error: "gateway_error" });
+    expect((harnessAdopted as { message?: string }).message).toMatch(/harness-bound session/i);
+    expect(loadSessionEntry(harnessAdoptKey).entry?.sessionTarget).toEqual(harnessTarget);
+    expect(loadSessionEntry(harnessAdoptKey).entry?.sessionFile).toBe(oldHarnessFile);
+
+    // Absent target + genuinely different transcript file on disk still succeeds unchanged.
+    const legacyAdoptKey = "agent:main:chat:legacy-adopt";
+    const { sessionId: legacyId, filePath: legacyFile } = await ensureAppendableSession(legacyAdoptKey);
+    const { storePath: legacyStorePath } = loadSessionEntry(legacyAdoptKey);
+    fs.writeFileSync(
+      legacyFile,
+      `${JSON.stringify({ type: "session", version: 3, id: legacyId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
+    );
+    const oldLegacyFile = path.join(path.dirname(legacyFile), "old-legacy-transcript.jsonl");
+    fs.writeFileSync(
+      oldLegacyFile,
+      `${JSON.stringify({ type: "session", version: 3, id: legacyId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
+    );
+    await SessionStore.update(legacyStorePath, legacyAdoptKey, async () => ({
+      sessionFile: oldLegacyFile,
+    }));
+
+    const legacyAdopted = await adoptTool.execute("adopt-legacy", { key: legacyAdoptKey, sessionId: legacyId });
+    expect(legacyAdopted).toMatchObject({ status: "ok", key: legacyAdoptKey, sessionId: legacyId });
+    expect(loadSessionEntry(legacyAdoptKey).entry?.sessionTarget).toBeUndefined();
   });
 });
