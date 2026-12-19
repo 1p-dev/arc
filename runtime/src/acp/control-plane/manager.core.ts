@@ -1795,7 +1795,7 @@ export class AcpSessionManager {
           await releaseHarnessSeat({
             sessionKey,
             why: "turn-init-failed",
-            expectedGeneration: currentHarnessSeatGeneration(sessionKey) ?? acquiredSeatGen,
+            expectedGeneration: acquiredSeatGen,
           });
         }
       } else if (acquiredSeatGen !== undefined) {
@@ -1807,7 +1807,7 @@ export class AcpSessionManager {
           await releaseHarnessSeat({
             sessionKey,
             why: "turn-init-failed",
-            expectedGeneration: currentHarnessSeatGeneration(sessionKey) ?? acquiredSeatGen,
+            expectedGeneration: acquiredSeatGen,
           });
         }
       }
