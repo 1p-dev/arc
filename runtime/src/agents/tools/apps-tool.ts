@@ -6,12 +6,12 @@
  *   `arc` (Arc's own, read only) or `project` (this chat's project).
  * - `add`, `copy` and `remove` write the project's default workspace, so they need `manage` on it, as the hosting
  *   tool's `mount` does. `remove` without `confirm: true` only answers what it would remove.
- * - `place` and `unplace` change the operator's own layout, so they run only on the operator's turns
- *   (`inside-turn.ts`), exactly as the panels tool's `side` does. So does `prefer`, the person's choice of how an app
- *   opens in the side panel (the whole app, or one of its tabs: `apps/panel-view.ts`).
- * - A coding agent (the `coding` profile) may only list, get, add and copy (`docs/technical/subsystems/apps.md`): it
- *   writes apps and carries nothing of the web interface, so removing an app and the operator's placements are not its to touch. Without this, a coding worker the operator's turn
- *   passed work to would pass the turn check above, and remove needs only the same `manage` as add.
+ * - `place`, `unplace`, `prefer` and the page actions (`pages`, `page_create`, `page_update`, `page_delete`,
+ *   `page_reset`) touch the operator's layout, so they run only on the operator's turns and work they passed on
+ *   (`inside-turn.ts`), and are refused on sandboxed and outside turns.
+ * - A coding agent (the `coding` profile) may list, get, add, copy and manage sidebar pages (`CODING_APPS_ACTIONS`),
+ *   since page actions are layout; `remove` (deleting an app's files) and other placement/preference actions stay
+ *   restricted.
  * - There is no grant or open action: an app reaches the gateway as the person who opens it, and only the operator's
  *   page opens one (`apps.session.mint`, the stated boundary of `apps/app-session-rpc.ts`).
  * - An action that throws is a fault, caught here as `rpc.ts` catches it for the gateway: its error can name host or
@@ -56,15 +56,33 @@ export const APPS_TOOL_ACTIONS = [
   "unplace",
   "placements",
   "prefer",
+  "pages",
+  "page_create",
+  "page_update",
+  "page_delete",
+  "page_reset",
 ] as const;
 
-/** What a coding agent may do with apps. */
-export const CODING_APPS_ACTIONS: readonly string[] = ["list", "get", "add", "copy"];
+/** What a coding agent may do with apps: write apps and arrange sidebar pages; remove keeps its restriction. */
+export const CODING_APPS_ACTIONS: readonly string[] = [
+  "list",
+  "get",
+  "add",
+  "copy",
+  "pages",
+  "page_create",
+  "page_update",
+  "page_delete",
+  "page_reset",
+];
 
 export const APPS_TOOL_DESCRIPTION =
-  "Arc apps: small web apps (a folder with index.html and app.json) the operator can place as a Page on the menu, a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
+  "Arc apps: small web apps (a folder with index.html and app.json) the operator can show on sidebar Pages (alone or as a row of tabs), as a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
   "list and get show Arc's own apps and this project's, with why one does not read; add writes a new app into the project, copy copies one under a new name, remove deletes one (confirm: true; without it you see what would go). " +
-  "place and unplace put an app where the operator asked (page, panel, tile or window), on their own turns only; placements shows where apps are. prefer sets how an app opens in the side panel, the whole app or one of its tabs, and where the Organisation pop-up's Full map opens (fullMap: panel, window or browser; for this chat with scope chat), on the operator's word and turn only. A coding agent may only list, get, add and copy. " +
+  "pages, page_create, page_update, page_delete and page_reset read and arrange the sidebar pages and their tabs (including the built-in Dashboard page, which cannot be deleted and resets to its default tabs); place, unplace and placements manage single-app placements (page, panel, tile or window). " +
+  "Owner agents arrange pages and placements when it helps the person and say in a line what they changed (on the operator's turns and work they passed on; refused on sandboxed and outside turns). " +
+  "prefer sets how an app opens in the side panel, the whole app or one of its tabs, and where the Organization pop-up's Full map opens (fullMap: panel, window or browser; for this chat with scope chat), on the operator's word and turn only. " +
+  "A coding agent may list, get, add, copy and manage pages, not remove apps or change other placements or preferences. " +
   "Not hosting's managed apps (host_site). Load the arc-apps skill before writing an app.";
 
 export type AppsToolContext = WorkspaceCallerContext & {
@@ -124,6 +142,34 @@ function refFrom(value: { source?: unknown; name?: unknown } | undefined, projec
 }
 
 const NO_REF = "Name the app with name, and source: arc (Arc's own) or project (this chat's project, the default).";
+
+/** Normalizes page items from tool input: binds any project app ref to this chat's project and defaults scope to project. */
+function pageItemsFromTool(rawItems: unknown, projectId: string): unknown {
+  if (!Array.isArray(rawItems)) {
+    return rawItems;
+  }
+  return rawItems.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return entry;
+    }
+    const record = entry as Record<string, unknown>;
+    const scope = record.scope === undefined ? "project" : record.scope;
+    const rawWhat = record.what;
+    if (!rawWhat || typeof rawWhat !== "object" || Array.isArray(rawWhat)) {
+      return { ...record, scope };
+    }
+    const what = rawWhat as Record<string, unknown>;
+    if (what.kind === "app") {
+      const rawRef =
+        what.ref && typeof what.ref === "object" && !Array.isArray(what.ref)
+          ? (what.ref as Record<string, unknown>)
+          : undefined;
+      const ref = refFrom(rawRef, projectId);
+      return { ...record, scope, what: { ...what, ref } };
+    }
+    return { ...record, scope };
+  });
+}
 
 export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
   const service = deps.service ?? getAppsService;
@@ -187,7 +233,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
     ) {
       return err(
         "coding_profile",
-        `A coding agent may ${CODING_APPS_ACTIONS.join(", ")} apps. Removing an app and where apps are placed are for the operator and their main agent.`,
+        `A coding agent may use ${CODING_APPS_ACTIONS.join(", ")} on apps. Removing an app and changing other placements or preferences are for the operator and their main agent.`,
       );
     }
     const projectId = projectOf(ctx.sessionKey ?? "");
@@ -292,6 +338,60 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           ...(typeof params.position === "number" ? { position: params.position } : {}),
           ...(replaces ? { replaces } : {}),
         });
+        return result.ok ? ok(result) : err(result.code, result.message);
+      }
+      case "pages": {
+        const refused = placeRefusal();
+        if (refused) {
+          return refused;
+        }
+        return ok({ pages: await apps.listPages() });
+      }
+      case "page_create": {
+        const refused = placeRefusal();
+        if (refused) {
+          return refused;
+        }
+        const items = params.items !== undefined ? pageItemsFromTool(params.items, projectId) : undefined;
+        const result = await apps.createPage({
+          ...(params.id !== undefined ? { id: params.id } : {}),
+          title: params.title,
+          ...(params.icon !== undefined ? { icon: params.icon } : {}),
+          ...(params.onMenu !== undefined ? { onMenu: params.onMenu } : {}),
+          ...(items !== undefined ? { items } : {}),
+        });
+        return result.ok ? ok(result) : err(result.code, result.message);
+      }
+      case "page_update": {
+        const refused = placeRefusal();
+        if (refused) {
+          return refused;
+        }
+        const items = params.items !== undefined ? pageItemsFromTool(params.items, projectId) : undefined;
+        const icon = params.icon === "" ? null : params.icon;
+        const result = await apps.updatePage({
+          id: params.id,
+          ...(params.title !== undefined ? { title: params.title } : {}),
+          ...(icon !== undefined ? { icon } : {}),
+          ...(params.onMenu !== undefined ? { onMenu: params.onMenu } : {}),
+          ...(items !== undefined ? { items } : {}),
+        });
+        return result.ok ? ok(result) : err(result.code, result.message);
+      }
+      case "page_delete": {
+        const refused = placeRefusal();
+        if (refused) {
+          return refused;
+        }
+        const result = await apps.deletePage({ id: params.id });
+        return result.ok ? ok(result) : err(result.code, result.message);
+      }
+      case "page_reset": {
+        const refused = placeRefusal();
+        if (refused) {
+          return refused;
+        }
+        const result = await apps.resetPage(params.id !== undefined ? { id: params.id } : {});
         return result.ok ? ok(result) : err(result.code, result.message);
       }
       default:
