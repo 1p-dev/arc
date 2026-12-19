@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Profiler } from "react";
+import { Profiler, startTransition, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -189,5 +189,72 @@ describe("SetupForm secret reveal state", () => {
     expect(screen.getByRole("button", { name: "Show token" })).toBeInTheDocument();
     expect(observedTokenTypes.length).toBeGreaterThan(0);
     expect(observedTokenTypes).not.toContain("text");
+  });
+
+  it("keeps secret revealed when Show is clicked immediately after a mode switch before passive effects flush", async () => {
+    let switchDirect!: (next: boolean) => void;
+    let holdFrameOnce = false;
+    function ModeHarness() {
+      const [direct, setDirect] = useState(false);
+      switchDirect = setDirect;
+      state.direct = direct;
+      return <SetupForm />;
+    }
+    const onRender = () => {
+      // Simulate a >5 ms commit under load so React's scheduler yields before flushing
+      // any passive effect scheduled by the mode switch.
+      if (holdFrameOnce && document.querySelector("#gateway-token")) {
+        holdFrameOnce = false;
+        const end = performance.now() + 8;
+        while (performance.now() < end) {
+          // exceed React Scheduler's 5 ms frame yield threshold
+        }
+      }
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Profiler id="setup-passive-race" onRender={onRender}>
+          <ModeHarness />
+        </Profiler>
+      </MemoryRouter>,
+    );
+
+    await screen.findByLabelText("Password");
+    // Enter Node's Check phase so asyncWrapper's setTimeout(0) runs in Timers before
+    // React's deferred setImmediate passive-effect flush (the phase inversion seen under load).
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
+    holdFrameOnce = true;
+    const findPromise = screen.findByLabelText("Token");
+    const mo = new MutationObserver(() => {
+      if (document.querySelector("#gateway-token")) {
+        mo.disconnect();
+        void Promise.resolve()
+          .then(() => Promise.resolve())
+          .then(() => {
+            const end = performance.now() + 3;
+            while (performance.now() < end) {
+              // hold past the 1 ms timer threshold
+            }
+          });
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+
+    try {
+      startTransition(() => {
+        switchDirect(true);
+      });
+      const tokenInput = (await findPromise) as HTMLInputElement;
+      expect(tokenInput.type).toBe("password");
+      fireEvent.click(screen.getByRole("button", { name: "Show token" }));
+      expect(tokenInput.type).toBe("text");
+      expect(screen.getByRole("button", { name: "Hide token" })).toBeInTheDocument();
+    } finally {
+      mo.disconnect();
+    }
   });
 });

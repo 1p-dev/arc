@@ -186,7 +186,6 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const apiUrl = getPlayerOneAuthUrl();
-  const [shownRevealScope, setShownRevealScope] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -557,6 +556,8 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // Scope secret reveal to the active form surface (direct token vs auth password)
   // so switching modes or leaving the form never mounts a secret input as type="text",
   // not even for one render frame.
+  // Reset at render time rather than in a passive useEffect: an effect scheduled after a mode
+  // or probe transition can flush after an immediate Show click and snap the input back to password.
   const revealScope = waiting
     ? "waiting"
     : platformSignIn
@@ -564,12 +565,15 @@ export function SetupForm({ initialError }: SetupFormProps) {
       : direct
         ? "direct"
         : "auth";
+  const [prevRevealScope, setPrevRevealScope] = useState(revealScope);
+  const [shownRevealScope, setShownRevealScope] = useState<string | null>(null);
+  if (prevRevealScope !== revealScope) {
+    setPrevRevealScope(revealScope);
+    if (shownRevealScope !== null) setShownRevealScope(null);
+  }
   const revealActive = shownRevealScope === revealScope;
   const showToken = direct && revealActive;
   const showPassword = !direct && revealActive;
-  useEffect(() => {
-    setShownRevealScope(null);
-  }, [revealScope]);
   const waitingLabel = leavingForEndSession
     ? "Signing you out"
     : !signInKnown
