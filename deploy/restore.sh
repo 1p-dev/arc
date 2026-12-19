@@ -125,6 +125,60 @@ die() {
   exit "${2:-1}"
 }
 
+# Variables owned by .env (secrets, service wiring, and Compose steering).
+# Unset before calling `docker compose` so host shell exports never override
+# .env; documented staging image overrides (PLAYER_ONE_*_IMAGE, FOLD_IMAGE,
+# FOLD_VERSION, TRAEFIK_IMAGE, QDRANT_IMAGE) remain shell-settable.
+COMPOSE_UNSET_VARS=(
+  ARC_VERSION
+  HTTP_PORT
+  COMPOSE_FILE
+  COMPOSE_PATH_SEPARATOR
+  COMPOSE_PROJECT_NAME
+  COMPOSE_PROFILES
+  COMPOSE_ENV_FILES
+  COMPOSE_IGNORE_ORPHANS
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_CONTENT_HOST
+  PLAYER_ONE_ROUTER_URL
+  PLAYER_ONE_ROUTER_HOST
+  SEARCH_INDEXER_API_KEY
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  VOICE_BOT_LOG_LEVEL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
+run_compose() {
+  (
+    unset "${COMPOSE_UNSET_VARS[@]}"
+    docker compose "$@"
+  )
+}
+
 read_env_value() {
   local file="$1"
   local target_key="$2"
@@ -417,7 +471,7 @@ main() {
   fi
 
   # 4. Pre-pull the backup's pinned images BEFORE stopping or wiping current volumes.
-  if ! docker compose -f "${backup_dir}/docker-compose.yml" --env-file "${backup_dir}/.env" pull; then
+  if ! run_compose -f "${backup_dir}/docker-compose.yml" --env-file "${backup_dir}/.env" pull; then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PULL_FAILED_FMT" "$backup_ver")" 1
   fi
@@ -448,9 +502,9 @@ main() {
   if [[ -f "${install_dir}/docker-compose.yml" ]]; then
     (
       cd "$install_dir"
-      docker compose --profile fold stop fold >/dev/null 2>&1 || true
-      docker compose --profile fold stop qdrant >/dev/null 2>&1 || true
-      docker compose --profile fold --profile voice-bot stop >/dev/null 2>&1 || true
+      run_compose --profile fold stop fold >/dev/null 2>&1 || true
+      run_compose --profile fold stop qdrant >/dev/null 2>&1 || true
+      run_compose --profile fold --profile voice-bot stop >/dev/null 2>&1 || true
     )
   fi
 
@@ -496,7 +550,7 @@ main() {
   printf "$MSG_STARTING_FMT\n" "$backup_ver"
   (
     cd "$install_dir"
-    docker compose up -d
+    run_compose up -d
   )
 
   RESTORE_IN_PROGRESS=0

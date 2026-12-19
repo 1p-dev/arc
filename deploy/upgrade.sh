@@ -223,6 +223,60 @@ die() {
   exit "${2:-1}"
 }
 
+# Variables owned by .env (secrets, service wiring, and Compose steering).
+# Unset before calling `docker compose` so host shell exports never override
+# .env; documented staging image overrides (PLAYER_ONE_*_IMAGE, FOLD_IMAGE,
+# FOLD_VERSION, TRAEFIK_IMAGE, QDRANT_IMAGE) remain shell-settable.
+COMPOSE_UNSET_VARS=(
+  ARC_VERSION
+  HTTP_PORT
+  COMPOSE_FILE
+  COMPOSE_PATH_SEPARATOR
+  COMPOSE_PROJECT_NAME
+  COMPOSE_PROFILES
+  COMPOSE_ENV_FILES
+  COMPOSE_IGNORE_ORPHANS
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_CONTENT_HOST
+  PLAYER_ONE_ROUTER_URL
+  PLAYER_ONE_ROUTER_HOST
+  SEARCH_INDEXER_API_KEY
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  VOICE_BOT_LOG_LEVEL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
+run_compose() {
+  (
+    unset "${COMPOSE_UNSET_VARS[@]}"
+    docker compose "$@"
+  )
+}
+
 # Extract the normalized key name from an env line (accepts optional leading "export ").
 parse_env_key() {
   local raw_key="$1"
@@ -628,25 +682,25 @@ stop_stack_and_verify_clean_exit() {
     [[ -n "$cid" ]] && running_ids+=("$cid")
   done < <(
     cd "$install_dir"
-    docker compose --profile fold --profile voice-bot ps -q 2>/dev/null || true
+    run_compose --profile fold --profile voice-bot ps -q 2>/dev/null || true
   )
 
   # 1. Stop fold first.
   (
     cd "$install_dir"
-    docker compose --profile fold stop fold >/dev/null 2>&1 || true
+    run_compose --profile fold stop fold >/dev/null 2>&1 || true
   )
 
   # 2. Stop qdrant second.
   (
     cd "$install_dir"
-    docker compose --profile fold stop qdrant >/dev/null 2>&1 || true
+    run_compose --profile fold stop qdrant >/dev/null 2>&1 || true
   )
 
   # 3. Stop all remaining services.
   (
     cd "$install_dir"
-    docker compose --profile fold --profile voice-bot stop >/dev/null
+    run_compose --profile fold --profile voice-bot stop >/dev/null
   )
 
   # 4. Verify every stopped container has exited cleanly (not code 137 / SIGKILL).
@@ -660,7 +714,7 @@ stop_stack_and_verify_clean_exit() {
       if [[ "$status" == "running" || "$exit_code" == "137" ]]; then
         (
           cd "$install_dir"
-          docker compose up -d >/dev/null 2>&1 || true
+          run_compose up -d >/dev/null 2>&1 || true
         )
         # shellcheck disable=SC2059
         die "$(printf "$MSG_BACKUP_UNCLEAN_STOP_FMT" "$cname" "$current_ver")" 1
@@ -1102,7 +1156,7 @@ check_docker_floor() {
   local os="$1"
   local engine compose too_old=0
   engine="$(version_number "$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)")"
-  compose="$(version_number "$(docker compose version --short 2>/dev/null || true)")"
+  compose="$(version_number "$(run_compose version --short 2>/dev/null || true)")"
   if [[ -n "$engine" && "$(semver_cmp "$engine" "$MIN_DOCKER_ENGINE")" == "-1" ]]; then
     too_old=1
   fi
@@ -1364,7 +1418,7 @@ main() {
   if [[ -f "${install_dir}/docker-compose.override.yml" ]]; then
     pull_compose_args+=(-f "${install_dir}/docker-compose.override.yml")
   fi
-  if ! docker compose "${pull_compose_args[@]}" --env-file "$staged_env" pull; then
+  if ! run_compose "${pull_compose_args[@]}" --env-file "$staged_env" pull; then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PULL_FAILED_FMT" "$target_ver" "$current_ver")" 1
   fi
@@ -1375,7 +1429,7 @@ main() {
     if ! take_backup "$install_dir" "$backup_parent" "$current_ver" "$fold_enabled" "$helper_image" backup_dir; then
       (
         cd "$install_dir"
-        docker compose up -d >/dev/null 2>&1 || true
+        run_compose up -d >/dev/null 2>&1 || true
       )
       # shellcheck disable=SC2059
       die "$(printf "$MSG_BACKUP_FAILED_FMT" "$current_ver")" 1
@@ -1445,7 +1499,7 @@ main() {
   if (( upgrade_ok == 1 )); then
     if ! (
       cd "$install_dir"
-      docker compose up -d
+      run_compose up -d
     ); then
       upgrade_ok=0
     fi

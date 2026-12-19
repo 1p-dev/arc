@@ -188,7 +188,7 @@ Memory search returns nothing for a project until its rebuild has finished. Take
 cd ~/arc
 
 # 1. Remove Fold's current embedding provider (Fold's token stays inside the container, off every command line).
-docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
 api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
 for id in $(api http://127.0.0.1:3030/providers/embedding | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
   api -o /dev/null -w "removed provider $id: HTTP %{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id"
@@ -208,7 +208,7 @@ docker compose up -d
 ./smoke-check.sh
 
 # 5. Rebuild each project's vectors from its stored summaries.
-docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
 api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
 off=0
 while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ]; do
@@ -249,6 +249,8 @@ To enable real-time voice calls in the same Compose stack:
 3. Connect speech-to-text and text-to-speech provider credentials inside the app.
 
 ## Environment reference by service
+
+Secrets, provider keys, and service wiring come from `.env` only; shell exports of those names are ignored (image overrides such as `PLAYER_ONE_*_IMAGE` and `FOLD_IMAGE`, `HTTP_PORT`, Traefik host labels, and `ui` build arguments remain Compose-interpolated).
 
 ### Runtime (`gateway`)
 

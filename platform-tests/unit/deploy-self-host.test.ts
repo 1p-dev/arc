@@ -69,12 +69,13 @@ describe("top-level self-host deploy directory", () => {
     expect(compose).not.toContain("8081:8080");
 
     // Fold is part of Arc: no profile, so an installed older upgrade.sh brings it up with
-    // a plain `docker compose up -d`, and FOLD_URL has a default for .env files without it.
-    // FOLD_TOKEN never uses `:?`: an Arc-only .env has none, and start.sh makes one.
+    // a plain `docker compose up -d`, and FOLD_URL / FOLD_TOKEN come from .env via env_file
+    // (never shell interpolation); start.sh defaults FOLD_URL and makes FOLD_TOKEN if absent.
     expect(compose).not.toContain('profiles: ["fold"]');
     expect(compose).toContain('profiles: ["voice-bot"]');
-    expect(compose).toContain("FOLD_URL: ${FOLD_URL:-http://fold:3030}");
-    expect(compose).not.toContain("${FOLD_TOKEN:?");
+    expect(compose).toContain("path: .env");
+    expect(compose).not.toMatch(/(?<!\$)\$\{FOLD_URL/u);
+    expect(compose).not.toMatch(/(?<!\$)\$\{FOLD_TOKEN/u);
 
     // Third-party and Fold images are pinned (never :latest).
     expect(compose).toMatch(/TRAEFIK_IMAGE:-traefik:v3\.6\.\d+/u);
