@@ -48,6 +48,7 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 
 import AdminHarnesses from "@/pages/admin/AdminHarnesses";
+import { formatProfileLabel, formatWhyPayerNote } from "@/pages/admin/harnesses/coder-session-why";
 
 const NOW = Date.UTC(2026, 11, 19, 21, 0, 0);
 
@@ -939,5 +940,174 @@ describe("Admin > Harnesses > Coders: sessions under each agent, why disclosure,
     expect(goneLink.className).toContain("[@media(pointer:coarse)]:min-h-11");
 
     vi.unstubAllGlobals();
+  });
+
+  it("strips raw internal via: account ids and never repeats the pool name or prints a pool id beside its name", async () => {
+    const claudeCodePool = {
+      id: "claude-code-pool",
+      name: "Claude Code Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:via:cliproxy:a5"],
+      strategy: { kind: "inherit" },
+      accountCount: 1,
+      payerSummary: "Claude Code Pool (claude-code-pool)",
+    };
+
+    const overviewWithVia: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [
+        {
+          id: "proj-p1",
+          name: "Player One",
+          defaultPoolId: "claude-code-pool",
+          defaultPoolName: "Claude Code Pool",
+        },
+      ],
+      availableMachines: [{ name: "workstation-linux", kind: "sidekick", online: true }],
+      coders: [
+        {
+          agentId: "wren",
+          name: "Wren",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: "workstation-linux",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "anything",
+          projects: [
+            {
+              id: "proj-p1",
+              name: "Player One",
+              defaultPoolId: "claude-code-pool",
+              defaultPoolName: "Claude Code Pool",
+            },
+          ],
+          agentPoolId: null,
+          effectivePool: {
+            poolId: "claude-code-pool",
+            poolName: "Claude Code Pool",
+            source: "harness",
+            unreadable: false,
+          },
+          seat: { running: 1, limit: null },
+          runningCount: 1,
+          runningSessions: [
+            {
+              sessionKey: "agent:wren:acp:run-via",
+              label: "Review PR",
+              projectId: "proj-p1",
+              lastActivityAt: NOW - 30_000,
+            },
+          ],
+        },
+      ],
+    };
+
+    const getEffectivePool = vi.fn(async () => ({
+      supported: true as const,
+      data: {
+        sessionKey: "agent:wren:acp:run-via",
+        harness: "claude",
+        projectId: "proj-p1",
+        source: "harness" as const,
+        poolId: "claude-code-pool",
+        poolName: "Claude Code Pool",
+        unreadable: false,
+      },
+    }));
+
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: { defaultPoolId: "default", pools: [POOLS[0], claudeCodePool], agentPools: {} },
+        };
+      }
+      if (method === "sessions.list") {
+        return {
+          ok: true,
+          payload: {
+            sessions: [
+              {
+                key: "agent:wren:acp:run-via",
+                status: "running",
+                providerAccount: { profileId: "anthropic:via:cliproxy:a5", source: "harness-pin" },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.test") {
+        return {
+          ok: true,
+          payload: {
+            activePool: {
+              id: "claude-code-pool",
+              name: "Claude Code Pool",
+              source: "project",
+              exists: true,
+              payerSummary: "Claude Code Pool (claude-code-pool)",
+            },
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider
+          value={makeSource({
+            getOverview: async () => ({ supported: true, data: overviewWithVia }),
+            getEffectivePool,
+          })}
+        >
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Review PR");
+
+    // Collapsed session row must strip internal via:cliproxy:a5 id.
+    const paysCell = container.querySelector('[data-coder-session-pays="agent:wren:acp:run-via"]') as HTMLElement;
+    await waitFor(() => expect(paysCell.textContent).toContain("Claude"));
+    expect(paysCell.textContent).not.toMatch(/via:/i);
+    expect(paysCell.textContent).not.toContain("cliproxy:a5");
+    expect(paysCell.textContent).toBe("Claude Code Pool · Claude");
+
+    // Expanded Why must not repeat the pool name, must never print (claude-code-pool), and must strip via: ids.
+    fireEvent.click(container.querySelector('[data-coder-session-toggle="agent:wren:acp:run-via"]') as HTMLElement);
+    const whyPanel = container.querySelector('[data-coder-session-why="agent:wren:acp:run-via"]') as HTMLElement;
+    await waitFor(() => expect(whyPanel.textContent).toContain("Claude Code Pool is in force"));
+
+    expect(whyPanel.textContent).not.toMatch(/via:/i);
+    expect(whyPanel.textContent).not.toContain("cliproxy:a5");
+    expect(whyPanel.textContent).not.toContain("(claude-code-pool)");
+    expect(whyPanel.textContent).not.toContain("Claude Code Pool · Claude Code Pool");
+    expect(whyPanel.querySelector('[data-why-account="agent:wren:acp:run-via"]')?.textContent).toBe(
+      "Account: Claude (pinned by harness)",
+    );
+
+    // Helper coverage: sanitized provider account names, bare via: id -> null, and Default Pool payer note dedup.
+    expect(formatProfileLabel("via:cliproxy:a5")).toBeNull();
+    expect(
+      formatProfileLabel("anthropic:via:cliproxy:a5", {
+        byProvider: {},
+        byProfile: { "anthropic:via:cliproxy:a5": { accountName: "Studio · via CLIProxyAPI" } },
+        profiles: {
+          "anthropic:via:cliproxy:a5": { provider: "anthropic", customName: "Studio via:cliproxy:a5" },
+        },
+        usageKinds: {},
+        providerIds: [],
+        switchedOffProviders: [],
+        accountOrder: {},
+      }),
+    ).toBe("Studio");
+    expect(formatWhyPayerNote("Claude Code Pool (claude-code-pool)", "Claude Code Pool", "claude-code-pool")).toBeNull();
+    expect(formatWhyPayerNote("Default Pool (instance default accounts)", "Default Pool", "default")).toBe(
+      "instance default accounts",
+    );
   });
 });

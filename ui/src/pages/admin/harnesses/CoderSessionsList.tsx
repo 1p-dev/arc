@@ -145,17 +145,21 @@ function SessionRowWithWhy({
     ? (pools.find((p) => p.id === meta.poolId)?.name ?? meta.poolId)
     : null;
 
-  const accountDetail = meta?.providerAccount
-    ? {
-        label: formatProfileLabel(meta.providerAccount.profileId, providerAccounts),
-        source: formatProviderAccountSource(meta.providerAccount.source),
-        overrideLabel:
-          meta.providerAccount.override &&
-          meta.providerAccount.override.profileId !== meta.providerAccount.profileId
-            ? formatProfileLabel(meta.providerAccount.override.profileId, providerAccounts)
-            : null,
-      }
-    : null;
+  const accountDetail = (() => {
+    if (!meta?.providerAccount) return null;
+    const label = formatProfileLabel(meta.providerAccount.profileId, providerAccounts);
+    if (!label) return null;
+    const rawOverrideLabel =
+      meta.providerAccount.override &&
+      meta.providerAccount.override.profileId !== meta.providerAccount.profileId
+        ? formatProfileLabel(meta.providerAccount.override.profileId, providerAccounts)
+        : null;
+    return {
+      label,
+      source: formatProviderAccountSource(meta.providerAccount.source),
+      overrideLabel: rawOverrideLabel && rawOverrideLabel !== label ? rawOverrideLabel : null,
+    };
+  })();
 
   const handleOpenProjectSettings = () => {
     if (effectiveProjectId && projectCtx?.setSelectedProjectId) {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
@@ -42,7 +42,11 @@ import type {
 } from "@/gateway/harnessManager";
 import { useGateway } from "@/gateway/hooks";
 import type { PoolFallback } from "@/gateway/poolContext";
-import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
+import {
+  getCachedProviderAccounts,
+  loadProviderAccounts,
+  type ProviderAccountsMap,
+} from "@/gateway/providerAccounts";
 import { HARNESS_RESTART_NOTE } from "@/lib/harness-tightens";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { PROJECT_ADVANCED_ROUTE } from "@/lib/project-routes";
@@ -372,7 +376,28 @@ export function CodersTab({
     [visibleCoders],
   );
   const { rowsByKey: sessionMetaByKey, error: sessionMetaError } = useCoderSessionsMeta(visibleSessionKeys);
-  const providerAccounts = getCachedProviderAccounts();
+  const [providerAccounts, setProviderAccounts] = useState<ProviderAccountsMap | null>(() =>
+    getCachedProviderAccounts(),
+  );
+  useEffect(() => {
+    if (visibleSessionKeys.length === 0) return;
+    const cached = getCachedProviderAccounts();
+    if (cached) {
+      setProviderAccounts(cached);
+      return;
+    }
+    let cancelled = false;
+    void loadProviderAccounts(gw)
+      .then((loaded) => {
+        if (!cancelled && loaded) setProviderAccounts(loaded);
+      })
+      .catch(() => {
+        /* best effort human account labels */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gw, visibleSessionKeys.length]);
 
   const requestMoveMachine = (coder: HarnessCoderOverviewRow, nextValue: string) => {
     const nextMachine = nextValue === OWN_COMPUTER ? null : nextValue;

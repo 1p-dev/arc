@@ -21,6 +21,7 @@ import {
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
 import { inForceSentence } from "@/components/pools/pool-chooser-model";
 import { accountDisplayName } from "@/lib/accountName";
+import { sanitizeTileAccountLabel, stripInternalViaIds } from "@/lib/accountPoolDisplay";
 import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
 import { chosenByChipWords } from "@/lib/modelChosenByWords";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
@@ -434,23 +435,78 @@ export function formatStorePlace(storeId: string | undefined): string {
 export function formatProfileLabel(
   profileId: string,
   providerAccounts?: ProviderAccountsMap | null,
-): string {
+): string | null {
   const fromMap = providerAccounts?.byProfile[profileId];
   const fromProfiles = providerAccounts?.profiles[profileId];
   const colon = profileId.indexOf(":");
-  const providerId =
-    fromProfiles?.provider ?? (colon > 0 ? profileId.slice(0, colon) : "");
-  const suffix = colon > 0 ? profileId.slice(colon + 1) : "";
+  const rawProvider = fromProfiles?.provider ?? (colon > 0 ? profileId.slice(0, colon) : "");
+  const providerId = rawProvider && rawProvider.toLowerCase() !== "via" ? rawProvider : "";
+  const rawSuffix = colon > 0 ? profileId.slice(colon + 1) : "";
   const providerName = providerId ? providerDisplayName(providerId) : undefined;
-  const email = fromMap?.email ?? fromProfiles?.email;
-  const accountName = fromProfiles?.customName ?? fromMap?.accountName;
+  const email = sanitizeTileAccountLabel(fromMap?.email ?? fromProfiles?.email);
+  const accountName = sanitizeTileAccountLabel(fromProfiles?.customName ?? fromMap?.accountName);
   if (accountName || email) {
-    return accountDisplayName({ accountName, email, providerName });
+    const display = stripInternalViaIds(
+      accountDisplayName({ accountName, email, providerName }),
+    );
+    if (display) return display;
   }
-  if (providerName && suffix && suffix !== "default") {
-    return `${providerName} · ${suffix}`;
+  const cleanSuffix = sanitizeTileAccountLabel(rawSuffix);
+  if (providerName && cleanSuffix && cleanSuffix.toLowerCase() !== "default") {
+    return `${providerName} · ${cleanSuffix}`;
   }
-  return providerName ?? profileId;
+  if (providerName) return providerName;
+  return sanitizeTileAccountLabel(profileId) ?? stripInternalViaIds(profileId) ?? null;
+}
+
+/**
+ * Clean a runtime `payerSummary` (e.g. `describePoolPayer`'s `"Claude Code Pool (claude-code-pool)"`
+ * or `"Default Pool (instance default accounts)"`) so it never repeats the pool name or prints a raw
+ * pool id beside its name.
+ */
+export function formatWhyPayerNote(
+  payerSummary: string | null | undefined,
+  poolName: string,
+  poolId: string | null,
+): string | null {
+  let text = stripInternalViaIds(payerSummary ?? undefined);
+  if (!text) return null;
+
+  const trimmedPoolName = poolName.trim();
+  const trimmedPoolId = poolId?.trim() ?? "";
+
+  if (trimmedPoolId) {
+    const idParen = `(${trimmedPoolId})`;
+    if (text.toLowerCase().endsWith(idParen.toLowerCase())) {
+      text = text.slice(0, text.length - idParen.length).trim();
+    }
+  }
+
+  if (!text || text.toLowerCase() === trimmedPoolName.toLowerCase()) {
+    return null;
+  }
+
+  if (
+    trimmedPoolName &&
+    text.toLowerCase().startsWith(`${trimmedPoolName.toLowerCase()} (`) &&
+    text.endsWith(")")
+  ) {
+    const inner = text.slice(trimmedPoolName.length + 2, -1).trim();
+    if (
+      !inner ||
+      inner.toLowerCase() === trimmedPoolName.toLowerCase() ||
+      (trimmedPoolId && inner.toLowerCase() === trimmedPoolId.toLowerCase())
+    ) {
+      return null;
+    }
+    return stripInternalViaIds(inner) ?? null;
+  }
+
+  if (trimmedPoolId && text.toLowerCase() === trimmedPoolId.toLowerCase()) {
+    return null;
+  }
+
+  return text;
 }
 
 export function formatPoolAssignedBy(assignedBy: SessionPoolAssignedBy | undefined): string | null {
@@ -706,7 +762,8 @@ export function resolveWhyActivePool(params: {
     if (fallback?.trim()) return fallback.trim();
     return poolById.get(id)?.name ?? (id === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : id);
   };
-  const payerSummaryForPool = (id: string) => poolById.get(id)?.payerSummary ?? null;
+  const payerSummaryForPool = (id: string, poolName: string) =>
+    formatWhyPayerNote(poolById.get(id)?.payerSummary ?? null, poolName, id);
 
   const harnessEff = why?.harnessEffective;
   const routingActive: ActivePoolInfo | null = why?.poolContext.activePool ?? null;
@@ -767,8 +824,8 @@ export function resolveWhyActivePool(params: {
         ? inForceSentence(routingActive)
         : formatHarnessEffectiveReason({ source: harnessEff.source, poolName, coder, sessionProject }),
       payerSummary: routingAgrees
-        ? (routingActive.payerSummary ?? payerSummaryForPool(poolId))
-        : payerSummaryForPool(poolId),
+        ? formatWhyPayerNote(routingActive.payerSummary ?? poolById.get(poolId)?.payerSummary, poolName, poolId)
+        : payerSummaryForPool(poolId, poolName),
     };
   }
 
@@ -792,12 +849,17 @@ export function resolveWhyActivePool(params: {
         payerSummary: null,
       };
     }
+    const resolvedName = poolNameOf(routingActive.id, routingActive.name);
     return {
       poolId: routingActive.id,
-      poolName: poolNameOf(routingActive.id, routingActive.name),
+      poolName: resolvedName,
       unreadable: false,
       reasonLine: inForceSentence(routingActive),
-      payerSummary: routingActive.payerSummary ?? payerSummaryForPool(routingActive.id),
+      payerSummary: formatWhyPayerNote(
+        routingActive.payerSummary ?? poolById.get(routingActive.id)?.payerSummary,
+        resolvedName,
+        routingActive.id,
+      ),
     };
   }
 
@@ -861,7 +923,7 @@ export function resolveWhyActivePool(params: {
       poolName,
       unreadable: false,
       reasonLine: `${poolName} is in force (${formatEffectivePoolSource(route.poolSource, sessionProject?.name)}).`,
-      payerSummary: payerSummaryForPool(resolvedPoolId),
+      payerSummary: payerSummaryForPool(resolvedPoolId, poolName),
     };
   }
 
@@ -885,7 +947,7 @@ export function resolveWhyActivePool(params: {
       reasonLine: assigned
         ? `${poolName} is stored on this session (${assigned}).`
         : `${poolName} is stored on this session.`,
-      payerSummary: payerSummaryForPool(meta.poolId),
+      payerSummary: payerSummaryForPool(meta.poolId, poolName),
     };
   }
 
@@ -927,7 +989,7 @@ export function resolveWhyActivePool(params: {
     poolName: fallbackName,
     unreadable: false,
     reasonLine: `${fallbackName} (${formatEffectivePoolSource(effective.source, effective.sourceProjectName ?? sessionProject?.name)}).`,
-    payerSummary: payerSummaryForPool(effective.poolId),
+    payerSummary: payerSummaryForPool(effective.poolId, fallbackName),
   };
 }
 
