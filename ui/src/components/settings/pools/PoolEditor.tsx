@@ -57,6 +57,8 @@ export interface PoolEditorProps {
   onChangeAllowedHarnesses?: (next: string[] | null) => Promise<void> | void;
   projects: readonly PoolUsedByProjectRef[];
   harnesses?: readonly PoolUsedByHarnessRef[];
+  harnessesLoading?: boolean;
+  harnessesError?: boolean;
   onSelectProject?: (projectId: string) => void;
   profiles: readonly Pick<RoutingProfile, "id" | "label">[];
   onSaveAdvancedPatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
@@ -105,6 +107,8 @@ export function PoolEditor({
   onChangeAllowedHarnesses,
   projects,
   harnesses = [],
+  harnessesLoading = false,
+  harnessesError = false,
   onSelectProject,
   profiles,
   onSaveAdvancedPatch,
@@ -273,6 +277,8 @@ export function PoolEditor({
           multiPool={multiPool}
           projects={projects}
           harnesses={harnesses}
+          harnessesLoading={harnessesLoading}
+          harnessesError={harnessesError}
           boundKeys={boundKeys}
           onSelectProject={onSelectProject}
         />
