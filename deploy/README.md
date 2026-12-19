@@ -179,11 +179,26 @@ If Fold has never had a provider (it is waiting, and `./smoke-check.sh` says so)
 
 ### Changing the embedding provider
 
-> **Not yet run on a real install.** These steps follow Fold Community's code and will be checked on a test machine.
+> **Not yet run on a real install.** The command and the steps follow Fold Community's code and will be checked on a test machine.
 
-Fold keeps the provider it first started with, and vectors from different models don't mix, so `./upgrade.sh` refuses to switch. Switching by hand rebuilds only the vectors (`qdrant-data`) from the summaries Fold already holds: embedding calls only, no calls to your language model. **Never remove `fold-data`:** it holds Fold's project registrations, which Arc points at, memories with no file behind them, and the summaries.
+Fold keeps the provider it first started with, and vectors from different models don't mix, so a version upgrade refuses to switch. A switch rebuilds only the vectors (`qdrant-data`) from the summaries Fold already holds: embedding calls only, no calls to your language model. **Never remove `fold-data`:** it holds Fold's project registrations, which Arc points at, memories with no file behind them, and the summaries.
 
-Memory search returns nothing for a project until its rebuild has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)). Run these from your install folder, one block at a time:
+Memory search returns nothing for a project until its rebuild has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)). Then, from your install folder, pass the new provider's flag:
+
+```bash
+cd ~/arc
+./upgrade.sh --switch-embedding-provider --fold-ollama-url http://host.docker.internal:11434
+```
+
+First it estimates what the rebuild sends, and to which provider and `.env` variable, counting the way Fold's rebuild works: for each indexed chunk, the whole source lines it covers plus its summary; for any other memory, its text. It reads every indexed file once inside the Fold container (a few minutes on a very large install), and only the total leaves it. It shows a range, from bytes ÷ 4 to bytes ÷ 1.5 tokens (the provider's own count may differ), and the high end's cost at published prices for Gemini and OpenRouter; an Ollama rebuild has no API cost. Files with very long lines (exports, minified JSON) can make this tens of millions of tokens, which a paid key bills for. A Fold release whose rebuild caps each row at 12,288 bytes is counted with that cap. `--verbose` also prints the byte total, the cap and the Fold version. Then it asks once (y/N, with the number of projects; `--yes` skips the question), removes Fold's old provider, removes `qdrant-data` only, writes the new provider to `.env` and empties the other two (the previous `.env` is kept as `.env.pre-switch.<time>`, mode 600), starts Arc, and rebuilds every project's vectors, waiting until each has finished. Fold's token stays inside the Fold container throughout.
+
+**Stopping cancels the rebuild.** Fold's rebuild jobs ignore a project pause and start again by themselves after a rate limit, so they would keep spending on a paid key. Ctrl-C, or any failure part way, cancels every rebuild job the command started and lists them. Start it again with `./upgrade.sh --rebuild-embeddings`, which shows the same estimate and asks first.
+
+**Rows that couldn't be rebuilt in place.** If Fold defers any rows (for example, files indexed under an older chunker or a different chunk size), the command waits for Fold's follow-up reindex to finish and then reports, per project, how many rows in how many files couldn't be rebuilt and the command to run a forced full rebuild (`POST /projects/<id>/reindex` with `{"force":true}`). A forced rebuild re-summarises every file in that project (using LLM tokens as well as embeddings), so `./upgrade.sh` never runs it automatically.
+
+#### By hand
+
+The same steps, one block at a time:
 
 ```bash
 cd ~/arc
@@ -219,6 +234,18 @@ while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -
   off=$((off + 100))
 done'
 ```
+
+To stop a rebuild by hand, cancel its jobs. Pausing a project does not stop them:
+
+```bash
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+for job in $(api "http://127.0.0.1:3030/status/jobs?status=active&job_type=heal_embeddings&limit=100" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
+  api -o /dev/null -w "cancelled $job: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/status/jobs/$job/cancel"
+done'
+```
+
+Run it again until it cancels nothing.
 
 If you set `COMPOSE_PROJECT_NAME` in `.env`, use that name instead of `arc` in `arc_qdrant-data`.
 

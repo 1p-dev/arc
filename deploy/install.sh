@@ -274,7 +274,10 @@ cleanup() {
     rm -f "$TMP_ENV_FILE"
   fi
 }
-trap cleanup EXIT INT TERM
+# Ctrl-C or TERM stops the install: cleanup runs from the EXIT trap. (A trap that
+# ran cleanup on INT or TERM would let the script carry on afterwards.)
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # ============================================================================
 # HELPERS

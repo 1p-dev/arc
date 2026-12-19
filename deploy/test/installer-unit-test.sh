@@ -129,6 +129,16 @@ case "${1:-}" in
   pull)
     exit "${STUB_DOCKER_PULL_RC:-0}"
     ;;
+  rm)
+    if [[ -f "${STATE}/created-ids" ]]; then
+      for arg in "$@"; do
+        [[ "$arg" == "rm" || "$arg" == -* ]] && continue
+        grep -vxF "$arg" "${STATE}/created-ids" > "${STATE}/created-ids.tmp" 2>/dev/null || true
+        mv -f "${STATE}/created-ids.tmp" "${STATE}/created-ids"
+      done
+    fi
+    exit 0
+    ;;
   volume)
     sub="${2:-}"
     vname="${3:-}"
@@ -194,6 +204,7 @@ case "${1:-}" in
       echo "${STUB_DU_KB:-64} /src"
       exit 0
     elif [[ "$cmd" == "tar" && "${2:-}" == "czf" ]]; then
+      sleep "${STUB_RUN_SLEEP:-0}"
       archive_path="$3"
       if [[ "$archive_path" == "-" ]]; then
         tar -czf - -C "${STATE}/volumes/${src_vol}" .
@@ -240,9 +251,35 @@ case "${1:-}" in
         if [[ -n "$env_file_arg" && -f "$env_file_arg" ]]; then
           cp "$env_file_arg" "${STATE}/last-pull.env"
         fi
+        sleep "${STUB_COMPOSE_PULL_SLEEP:-0}"
         exit "${STUB_COMPOSE_PULL_RC:-0}"
         ;;
       ps)
+        if [[ "$*" == *"--status created"* ]]; then
+          if [[ "${STUB_COMPOSE_PS_CATCH_SIGINT:-0}" == "1" ]]; then
+            python3 -I -c '
+import signal, sys, time
+def on_sig(sig, frame):
+    print("ps-cancelled-by-sigint", file=sys.stderr, flush=True)
+    sys.exit(1)
+signal.signal(signal.SIGINT, on_sig)
+signal.signal(signal.SIGTERM, on_sig)
+time.sleep(float(sys.argv[1]))
+' "${STUB_COMPOSE_PS_SLEEP:-1.5}" || exit $?
+          fi
+          [[ -s "${STATE}/created-ids" ]] && cat "${STATE}/created-ids"
+          exit 0
+        fi
+        if [[ "$*" == *"--format"* ]]; then
+          if [[ -n "${STUB_PS_STATUS_FILE:-}" && -f "${STUB_PS_STATUS_FILE}" ]]; then
+            cat "${STUB_PS_STATUS_FILE}"
+          elif [[ -s "${STATE}/created-ids" ]]; then
+            printf 'gateway created \nui created \ntraefik running \nsearch-indexer running \nfold running healthy\nqdrant running \n'
+          else
+            printf 'traefik running \nui running \ngateway running healthy\nsearch-indexer running \nfold running healthy\nqdrant running \n'
+          fi
+          exit 0
+        fi
         if [[ "$*" == *"--services"* && -n "${STUB_PS_SERVICES+x}" ]]; then
           if [[ -n "${STUB_PS_SERVICES}" ]]; then
             printf '%s\n' ${STUB_PS_SERVICES}
@@ -252,7 +289,28 @@ case "${1:-}" in
         fi
         exit 0
         ;;
-      stop|up)
+      stop)
+        exit 0
+        ;;
+      up)
+        if [[ "${STUB_FAIL_IF_CREATED:-0}" == "1" && -s "${STATE}/created-ids" ]]; then
+          echo "dependency failed to start: container $(head -n 1 "${STATE}/created-ids") has no healthcheck configured" >&2
+          exit 1
+        fi
+        if [[ "${STUB_COMPOSE_UP_CATCH_SIGINT:-0}" == "1" ]]; then
+          python3 -I -c '
+import signal, sys, time
+def on_sig(sig, frame):
+    print("compose-cancelled-by-sigint", flush=True)
+    sys.exit(1)
+signal.signal(signal.SIGINT, on_sig)
+signal.signal(signal.SIGTERM, on_sig)
+time.sleep(float(sys.argv[1]))
+' "${STUB_COMPOSE_UP_SLEEP:-2}" || exit $?
+        else
+          sleep "${STUB_COMPOSE_UP_SLEEP:-0}"
+        fi
+        printf 'up-done\n' >> "${STATE}/docker.log"
         exit 0
         ;;
       *)
@@ -3347,6 +3405,1416 @@ assert_eq "$rc" "0" "12k: --skip-smoke on Colima exits 0 without probing"
 assert_not_contains "$out" "port forward from Colima" "12k: --skip-smoke prints no Colima message"
 assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12k: --skip-smoke skips Colima host-port probe"
 assert_eq "$([[ -e "${COL_STATE}/smoke.log" ]] && echo ran || echo skipped)" "skipped" "12k: --skip-smoke skips smoke-check.sh"
+
+# ============================================================================
+# 10. upgrade.sh --switch-embedding-provider and --rebuild-embeddings
+# ============================================================================
+
+echo "=== 10. Switching Fold's embedding provider ==="
+
+SW_ROOT="${WORK_ROOT}/switch"
+SW_BIN="${SW_ROOT}/bin"
+SW_FOLD_BIN="${SW_ROOT}/fold-bin"
+SW_STATE="${SW_ROOT}/state"
+SW_TOKEN="fold_swtoken1_neverprintedonthehost" # secret-scan-ok: fake test value
+mkdir -p "$SW_BIN" "$SW_FOLD_BIN"
+
+# docker: logs every call; `compose exec -T fold sh -c <snippet> sh <args>` runs the
+# snippet here with the fake Fold curl, the token only in its environment, as in the
+# container. Volumes are folders under $STUB/volumes.
+cat > "${SW_BIN}/docker" <<'STUB'
+#!/bin/bash
+set -uo pipefail
+S="${STUB_SW_STATE:?}"
+printf '%s\n' "$*" >> "${S}/docker.log"
+if [[ "${1:-}" == "volume" ]]; then
+  case "${2:-}" in
+    inspect) [[ -d "${S}/volumes/${3:-}" ]]; exit $? ;;
+    rm) rm -rf "${S}/volumes/${3:?}"; exit 0 ;;
+  esac
+  exit 0
+fi
+[[ "${1:-}" == "compose" ]] || exit 0
+shift
+case "$*" in
+  "stop fold qdrant") rm -f "${S}/fold-up"; exit 0 ;;
+  "up -d") [[ "${STUB_SW_FOLD_STAYS_DOWN:-0}" == "1" ]] || touch "${S}/fold-up"; mkdir -p "${S}/volumes/arc_qdrant-data"; exit 0 ;;
+  "exec -T fold curl -sf --max-time 10 http://127.0.0.1:3030/health") [[ -e "${S}/fold-up" ]]; exit $? ;;
+  "exec -T fold sh -c "*)
+    [[ -e "${S}/fold-up" ]] || exit 1
+    shift 5
+    snippet="$1"; shift
+    stub_admin_key="${STUB_SW_ADMIN_API_KEY-$STUB_SW_TOKEN}"
+    stub_fold_tok="${STUB_SW_FOLD_TOKEN:-}"
+    exec env -i PATH="${STUB_SW_FOLD_BIN}:/usr/bin:/bin" STUB_SW_STATE="$S" \
+      ADMIN_API_KEY="${stub_admin_key}" FOLD_TOKEN="${stub_fold_tok}" \
+      STUB_SW_EXPECT_AUTH="${STUB_SW_EXPECT_AUTH:-$STUB_SW_TOKEN}" STUB_SW_HEAL_FAIL="${STUB_SW_HEAL_FAIL:-}" \
+      STUB_SW_MEM_FAIL="${STUB_SW_MEM_FAIL:-}" STUB_SW_MEM_SLOW="${STUB_SW_MEM_SLOW:-}" \
+      STUB_SW_EVIL="${STUB_SW_EVIL:-}" STUB_SW_EVIL_ROOT="${STUB_SW_EVIL_ROOT:-}" STUB_SW_NULL_ROOT="${STUB_SW_NULL_ROOT:-}" \
+      STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" STUB_SW_NOCHUNK="${STUB_SW_NOCHUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
+      STUB_SW_META="${STUB_SW_META:-}" \
+      STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_JOB2_STATUS="${STUB_SW_JOB2_STATUS:-}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
+      STUB_SW_DEFERRED="${STUB_SW_DEFERRED:-}" STUB_SW_DEFERRED_AFTER="${STUB_SW_DEFERRED_AFTER:-}" STUB_SW_REINDEX_POLLS="${STUB_SW_REINDEX_POLLS:-0}" \
+      STUB_SW_STATUS_FAIL_AFTER_FIRST="${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" \
+      sh -c "$snippet" "$@"
+    ;;
+esac
+exit 0
+STUB
+# curl inside "fold": the parts of Fold's API the switch uses, with state on disk.
+cat > "${SW_FOLD_BIN}/curl" <<'FAKE'
+#!/bin/sh
+S="$STUB_SW_STATE"
+method=GET; out=""; fmt=""; url=""; cfg=""; data=""; fail=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) method="$2"; shift 2 ;;
+    -o) out="$2"; shift 2 ;;
+    -w) fmt="$2"; shift 2 ;;
+    -d) data="$2"; shift 2 ;;
+    -K) [ "$2" = "-" ] && cfg="$(cat)"; shift 2 ;;
+    -H) case "$2" in *uthorization*) echo "ARGV AUTH" >> "$S/api.log" ;; esac; shift 2 ;;
+    --max-time) shift 2 ;;
+    -fsS|-f|-sf) fail=1; shift ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+path="${url#http://127.0.0.1:3030}"
+reply() { # code body
+  if [ -n "$out" ]; then printf '%s' "$2" > "$out"; else printf '%s' "$2"; fi
+  [ -n "$fmt" ] && printf "$(printf '%s' "$fmt" | sed "s/%{http_code}/$1/")"
+  if [ "$fail" = 1 ] && [ "$1" -ge 400 ]; then exit 22; fi
+  exit 0
+}
+[ "$cfg" = "header = \"Authorization: Bearer $STUB_SW_EXPECT_AUTH\"" ] || reply 401 '{"error":"unauthorized"}'
+if [ -n "$data" ]; then
+  echo "$method $path $data" >> "$S/api.log"
+else
+  echo "$method $path" >> "$S/api.log"
+fi
+case "$method $path" in
+  "GET /providers/embedding")
+    body="["; sep=""
+    while read -r id name; do [ -n "$id" ] && body="$body$sep{\"id\":\"$id\",\"name\":\"$name\",\"enabled\":true,\"config\":{}}" && sep=","; done < "$S/providers"
+    reply 200 "$body]" ;;
+  "DELETE /providers/embedding/"*)
+    id="${path##*/}"; grep -v "^$id " "$S/providers" > "$S/providers.new"; mv "$S/providers.new" "$S/providers"; reply 204 "" ;;
+  "GET /projects?limit=100&offset="*)
+    off="${path##*offset=}"
+    body="{\"projects\":["; sep=""
+    for id in $(sed -n "$((off + 1)),$((off + 100))p" "$S/projects"); do
+      rp="\"$S/ws\""
+      [ -n "$STUB_SW_EVIL_ROOT" ] && rp="\"$S/ws/..\""
+      [ "$id" = "$STUB_SW_NULL_ROOT" ] && rp="null"
+      body="$body$sep{\"id\":\"$id\",\"slug\":\"s-$id\",\"name\":\"n\",\"provider\":\"local\",\"root_path\":$rp,\"memory_count\":5}"; sep=","
+    done
+    reply 200 "$body],\"total\":0}" ;;
+  "GET /projects/"*"/memories?limit=100&offset=0")
+    pid="${path#/projects/}"; pid="${pid%%/*}"
+    [ "$pid" = "$STUB_SW_MEM_FAIL" ] && reply 500 '{"error":"boom"}'
+    [ -n "$STUB_SW_MEM_SLOW" ] && sleep "$STUB_SW_MEM_SLOW"
+    # m1: an agent memory (400 B); m2: a chunk of a one-line 100,000 B file (summary 100 B);
+    # m3: a chunk of lines 2-3 of a small file (9 B span, summary 10 B); m4: a skip marker;
+    # m5: content with escaped quotes and a backslash (counted as 401 B).
+    x100="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    x400="$x100$x100$x100$x100"
+    s100="ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+    q99="qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+    q396="$q99$q99$q99$q99"
+    m1="{\"id\":\"m1\",\"project_id\":\"$pid\",\"memory_type\":\"general\",\"title\":null,\"content\":\"$x400\",\"source\":\"agent\",\"file_path\":null,\"metadata\":{},\"line_start\":null,\"line_end\":null}"
+    m2="{\"id\":\"m2\",\"project_id\":\"$pid\",\"memory_type\":\"codebase\",\"title\":\"long.json\",\"content\":\"$s100\",\"source\":\"file\",\"file_path\":\"long.json\",\"metadata\":{\"chunk_index\":0,\"content_hash\":\"h\"},\"line_start\":1,\"line_end\":1}"
+    m3="{\"id\":\"m3\",\"project_id\":\"$pid\",\"memory_type\":\"codebase\",\"title\":null,\"content\":\"tttttttttt\",\"source\":\"file\",\"file_path\":\"small.txt\",\"metadata\":{\"chunk_index\":1},\"line_start\":2,\"line_end\":3}"
+    m4="{\"id\":\"m4\",\"project_id\":\"$pid\",\"memory_type\":\"codebase\",\"title\":null,\"content\":\"(no indexable content)\",\"source\":\"file\",\"file_path\":\"big.bin\",\"metadata\":{},\"line_start\":null,\"line_end\":null}"
+    m5="{\"id\":\"m5\",\"project_id\":\"$pid\",\"memory_type\":\"general\",\"title\":null,\"content\":\"a\\\"$q396\\\\\",\"source\":\"agent\",\"file_path\":null,\"metadata\":{},\"line_start\":null,\"line_end\":null}"
+    extra=""
+    if [ -n "$STUB_SW_EVIL" ]; then
+      # m6: a chunk whose file_path climbs out of the workspace; m7: a chunk through a
+      # symlink that points outside it. Only their 10 B summaries may count.
+      extra=",{\"id\":\"m6\",\"content\":\"eeeeeeeeee\",\"source\":\"file\",\"file_path\":\"../outside.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      extra="$extra,{\"id\":\"m7\",\"content\":\"llllllllll\",\"source\":\"file\",\"file_path\":\"link.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+    fi
+    if [ -n "$STUB_SW_UTF8" ]; then
+      # m8: a chunk of a line of 4 two-byte characters (8 B) with a 1 B summary.
+      extra="$extra,{\"id\":\"m8\",\"content\":\"u\",\"source\":\"file\",\"file_path\":\"utf8.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+    fi
+    # Agent memories only: no chunk rows at all, so the estimate's path map is empty.
+    if [ -n "$STUB_SW_NOCHUNK" ]; then reply 200 "{\"memories\":[$m1,$m5],\"total\":2}"; fi
+    if [ -n "$STUB_SW_META" ]; then
+      s200="$(printf '%200s' '' | tr ' ' s)"
+      s300="$(printf '%300s' '' | tr ' ' s)"
+      s500="$(printf '%500s' '' | tr ' ' s)"
+      f150="$(printf '%150s' '' | tr ' ' m)"
+      f13k="$(printf '%13000s' '' | tr ' ' m)"
+      r_fit="{\"id\":\"mf1\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Fit Title\",\"content\":\"$s200\",\"source\":\"file\",\"context\":\"Chunk 1 of 1: fit.txt\",\"keywords\":[\"alpha\",\"beta\"],\"tags\":[\"t1\",\"tag-two\"],\"file_path\":\"fit.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      r_drop="{\"id\":\"mf2\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Drop Summary Title\",\"content\":\"$s500\",\"source\":\"file\",\"context\":\"Chunk 1 of 1: drop.txt\",\"keywords\":[\"kw1\",\"kw2\",\"kw3\"],\"tags\":[\"long\",\"drop\"],\"file_path\":\"drop.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      r_huge="{\"id\":\"mf3\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Huge Chunk Title\",\"content\":\"$s300\",\"source\":\"file\",\"context\":\"Chunk 1 of 1: huge.txt\",\"keywords\":[\"giant\"],\"tags\":[\"big\",\"chunk\"],\"file_path\":\"huge.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      r_sum="{\"id\":\"mf4\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f150\",\"source\":\"file\",\"keywords\":[\"overview\",\"doc\"],\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":2}}"
+      r_sumcap="{\"id\":\"mf5\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f13k\",\"source\":\"file\",\"keywords\":[\"overview\",\"doc\"],\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":2}}"
+      r_c0="{\"id\":\"mf6\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"C1\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      r_c1="{\"id\":\"mf7\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"C2\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":1},\"line_start\":2,\"line_end\":2}"
+      r_sum_nokw="{\"id\":\"mf8\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f150\",\"source\":\"file\",\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":2}}"
+      r_single="{\"id\":\"mf9\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Single\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":2}"
+      r_sum_cc1="{\"id\":\"mf10\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f150\",\"source\":\"file\",\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":1}}"
+      r_sum_over="{\"id\":\"mf11\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Fit Title\",\"content\":\"$f13k\",\"source\":\"file\",\"context\":\"Chunk 1 of 1: fit.txt\",\"keywords\":[\"alpha\",\"beta\"],\"tags\":[\"t1\",\"tag-two\"],\"file_path\":\"fit.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      a100="$(printf '%100s' '' | tr ' ' a)"
+      r_agent="{\"id\":\"mf12\",\"project_id\":\"$pid\",\"type\":\"general\",\"title\":\"Agent Note\",\"content\":\"$a100\",\"source\":\"agent\",\"tags\":[\"ops\",\"runbook\"],\"file_path\":null,\"metadata\":{}}"
+      case "$STUB_SW_META" in
+        fit) reply 200 "{\"memories\":[$r_fit],\"total\":1}" ;;
+        drop) reply 200 "{\"memories\":[$r_drop],\"total\":1}" ;;
+        sum_over) reply 200 "{\"memories\":[$r_sum_over],\"total\":1}" ;;
+        huge) reply 200 "{\"memories\":[$r_huge],\"total\":1}" ;;
+        summary) reply 200 "{\"memories\":[$r_sum],\"total\":1}" ;;
+        summary_cap) reply 200 "{\"memories\":[$r_sumcap],\"total\":1}" ;;
+        synth) reply 200 "{\"memories\":[$r_c0,$r_c1,$r_sum],\"total\":3}" ;;
+        kw_multi) reply 200 "{\"memories\":[$r_c0,$r_c1,$r_sum_nokw],\"total\":3}" ;;
+        kw_single) reply 200 "{\"memories\":[$r_single],\"total\":1}" ;;
+        kw_cc1) reply 200 "{\"memories\":[$r_sum_cc1],\"total\":1}" ;;
+        agent_row) reply 200 "{\"memories\":[$r_agent],\"total\":1}" ;;
+        all) reply 200 "{\"memories\":[$r_fit,$r_drop,$r_huge,$r_sum],\"total\":4}" ;;
+      esac
+    fi
+    [ -n "$STUB_SW_SHRUNK" ] && m3="$(printf '%s' "$m3" | sed 's/"line_end":3/"line_end":4/')"
+    reply 200 "{\"memories\":[$m1,$m2,$m3,$m4,$m5$extra],\"total\":5}" ;;
+  "GET /projects/"*"/memories?limit=100&offset="*)
+    reply 200 '{"memories":[],"total":4}' ;;
+  "POST /projects/"*"/heal")
+    id="${path#/projects/}"; id="${id%/heal}"
+    [ "$id" = "$STUB_SW_HEAL_FAIL" ] && reply 500 '{"error":"boom"}'
+    hfile="$S/heal-count-$id"
+    hcount=0; [ -f "$hfile" ] && hcount="$(cat "$hfile")"
+    hcount=$((hcount + 1)); printf '%s' "$hcount" > "$hfile"
+    echo "$id" >> "$S/heals"
+    if [ "$hcount" -gt 1 ]; then
+      reply 200 "{\"job_id\":\"job2-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}"
+    else
+      reply 200 "{\"job_id\":\"job-$id\",\"already_queued\":false,\"message\":\"Heal job queued\"}"
+    fi ;;
+  "GET /projects/"*"/jobs?job_type=reindex_repo&status=active&limit=100")
+    pid="${path#/projects/}"; pid="${pid%%/jobs*}"
+    def=0
+    if [ -n "$STUB_SW_DEFERRED" ]; then
+      old_ifs="$IFS"; IFS=,
+      for spec in $STUB_SW_DEFERRED; do
+        case "$spec" in
+          "$pid":*)
+            rest="${spec#"$pid":}"
+            def="${rest%%:*}"
+            ;;
+        esac
+      done
+      IFS="$old_ifs"
+    fi
+    if [ "$def" -gt 0 ] && [ "${STUB_SW_REINDEX_POLLS:-0}" -gt 0 ]; then
+      pfile="$S/reindex-polls-$pid"
+      pcount=0; [ -f "$pfile" ] && pcount="$(cat "$pfile")"
+      pcount=$((pcount + 1)); printf '%s' "$pcount" > "$pfile"
+      if [ "$pcount" -gt 1 ] && [ "${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" = "1" ]; then
+        reply 500 '{"error":"transient"}'
+      fi
+      if [ "$pcount" -le "$STUB_SW_REINDEX_POLLS" ]; then
+        reply 200 "{\"jobs\":[{\"id\":\"rj-$pid\",\"job_type\":\"reindex_repo\",\"status\":\"running\"}],\"total\":1}"
+      fi
+    fi
+    reply 200 '{"jobs":[],"total":0}' ;;
+  "GET /projects/"*"/status")
+    pid="${path#/projects/}"; pid="${pid%/status}"
+    def=0; fdef=0; pname="$pid"; inprog="false"; rj_st="completed"
+    hcount=0; [ -f "$S/heal-count-$pid" ] && hcount="$(cat "$S/heal-count-$pid")"
+    if [ -n "$STUB_SW_DEFERRED" ]; then
+      old_ifs="$IFS"; IFS=,
+      for spec in $STUB_SW_DEFERRED; do
+        case "$spec" in
+          "$pid":*)
+            rest="${spec#"$pid":}"
+            def="${rest%%:*}"; rest="${rest#*:}"
+            fdef="${rest%%:*}"; rest="${rest#*:}"
+            [ -n "$rest" ] && pname="$rest"
+            ;;
+        esac
+      done
+      IFS="$old_ifs"
+    fi
+    if [ "$hcount" -ge 2 ] && [ -n "$STUB_SW_DEFERRED_AFTER" ]; then
+      old_ifs="$IFS"; IFS=,
+      for spec in $STUB_SW_DEFERRED_AFTER; do
+        case "$spec" in
+          "$pid":*)
+            rest="${spec#"$pid":}"
+            def="${rest%%:*}"; rest="${rest#*:}"
+            fdef="${rest%%:*}"; rest="${rest#*:}"
+            [ -n "$rest" ] && pname="$rest"
+            ;;
+        esac
+      done
+      IFS="$old_ifs"
+    fi
+    rj="{\"id\":\"job-$pid\",\"job_type\":\"heal_embeddings\",\"status\":\"completed\"}"
+    [ "$def" -gt 0 ] && rj="{\"id\":\"rj-$pid\",\"job_type\":\"reindex_repo\",\"status\":\"$rj_st\"},$rj"
+    reply 200 "{\"project\":{\"id\":\"$pid\",\"slug\":\"s-$pid\",\"name\":\"$pname\"},\"indexing\":{\"in_progress\":$inprog},\"recent_jobs\":[$rj],\"heal\":{\"job_id\":\"job-$pid\",\"status\":\"completed\",\"rows_missing\":$((def + 5)),\"rows_processed\":$((def + 5)),\"rows_failed\":0,\"result\":{\"rows_missing\":$((def + 5)),\"reembedded\":5,\"deferred\":$def,\"files_deferred\":$fdef,\"failed\":0}}}" ;;
+  "POST /projects/"*"/reindex")
+    pid="${path#/projects/}"; pid="${pid%/reindex}"
+    reply 200 "{\"job_id\":\"reindex-$pid\",\"message\":\"Reindex queued\"}" ;;
+  "POST /status/jobs/"*"/cancel")
+    job="${path#/status/jobs/}"; job="${job%/cancel}"; touch "$S/cancelled-$job"
+    reply 200 "{\"id\":\"$job\",\"status\":\"cancelled\"}" ;;
+  "GET /status/jobs/"*)
+    job="${path##*/}"; st="$STUB_SW_JOB_STATUS"
+    case "$job" in job2-*) [ -n "$STUB_SW_JOB2_STATUS" ] && st="$STUB_SW_JOB2_STATUS" ;; esac
+    [ "job-$STUB_SW_FAIL_PROJECT" = "$job" ] && st=failed
+    [ -e "$S/cancelled-$job" ] && st=cancelled
+    reply 200 "{\"id\":\"$job\",\"job_type\":\"heal_embeddings\",\"status\":\"$st\"}" ;;
+  *) reply 404 "{}" ;;
+esac
+FAKE
+chmod +x "${SW_BIN}/docker" "${SW_FOLD_BIN}/curl"
+
+# Pre-build the workspace fixture once so sw_setup_dir copies it instead of regenerating 100 KB files per test.
+SW_WS_TPL="${WORK_ROOT}/sw-ws-tpl"
+mkdir -p "${SW_WS_TPL}/ws"
+printf '%100000s\n' '' | tr ' ' z > "${SW_WS_TPL}/ws/long.json"
+printf 'aaaa\nbbbbbb\ncc\n' > "${SW_WS_TPL}/ws/small.txt"
+printf '\303\251\303\251\303\251\303\251\n' > "${SW_WS_TPL}/ws/utf8.txt"
+printf '%5000s\n' '' | tr ' ' a > "${SW_WS_TPL}/ws/fit.txt"
+printf '%12000s\n' '' | tr ' ' b > "${SW_WS_TPL}/ws/drop.txt"
+printf '%20000s\n' '' | tr ' ' c > "${SW_WS_TPL}/ws/huge.txt"
+printf 'line1\nline2\n' > "${SW_WS_TPL}/ws/multi.txt"
+printf '%50000s\n' '' | tr ' ' o > "${SW_WS_TPL}/outside.txt"
+# Outside the workspaces, beside it: a root_path of ".../ws/.." would reach this.
+printf '%100000s\n' '' | tr ' ' w > "${SW_WS_TPL}/long.json"
+
+# A Gemini install with N Fold projects (default 3; pass 150 where pagination is under test) and two provider rows.
+sw_setup_dir() {
+  local root="$1" state="$2" n_projects="${3:-3}" i
+  rm -rf "$state" "${root}/inst"
+  mkdir -p "${state}/volumes/arc_fold-data" "${state}/volumes/arc_qdrant-data" "${root}/inst"
+  printf 'fold-db-keep\n' > "${state}/volumes/arc_fold-data/fold.db"
+  printf 'old-vectors\n' > "${state}/volumes/arc_qdrant-data/collection.bin"
+  cp -a "${SW_WS_TPL}/ws" "${SW_WS_TPL}/outside.txt" "${SW_WS_TPL}/long.json" "${state}/"
+  ln -s "${state}/outside.txt" "${state}/ws/link.txt"
+  printf 'pg1 gemini\npg2 gemini\n' > "${state}/providers"
+  : > "${state}/projects"
+  for i in $(seq 1 "$n_projects"); do printf 'proj-%s\n' "$i" >> "${state}/projects"; done
+  : > "${state}/api.log"; : > "${state}/heals"; : > "${state}/docker.log"
+  rm -f "${state}"/cancelled-* "${state}"/status-polls-* "${state}"/reindex-polls-* "${state}"/heal-count-*
+  touch "${state}/fold-up"
+  cp "${DEPLOY_DIR}/upgrade.sh" "${root}/inst/upgrade.sh"
+  printf 'ARC_VERSION=4.2.0\nFOLD_URL=http://fold:3030\nGOOGLE_API_KEY=AIzaSwitchTestKey\nOPENROUTER_API_KEY=\n' > "${root}/inst/.env" # secret-scan-ok: fake test value
+  chmod 600 "${root}/inst/.env"
+}
+sw_setup() { sw_setup_dir "$SW_ROOT" "$SW_STATE" "${1:-3}"; }
+sw_run() {
+  ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="${STUB_SW_FOLD_BIN:-$SW_FOLD_BIN}" STUB_SW_TOKEN="$SW_TOKEN" \
+    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S="${ARC_REBUILD_POLL_S:-0}" "${SW_ROOT}/inst/upgrade.sh" "$@" 2>&1
+}
+sw_env_sum() { sha256sum "${1:-${SW_ROOT}/inst/.env}" | awk '{print $1}'; }
+
+# 10a. Argument checks.
+sw_setup
+set +e
+out="$(sw_run --switch-embedding-provider </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10a: a switch with no provider flag is refused"
+assert_contains "$out" "--switch-embedding-provider needs the new provider" "10a: the refusal names the three flags"
+set +e
+out="$(sw_run v4.3.0 --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10a: a switch with a version is refused"
+assert_contains "$out" "take no version" "10a: the version refusal says why"
+
+# 10b. Same provider: nothing to switch, nothing touched, and the way to finish a stopped switch.
+sw_setup
+before="$(sw_env_sum)"
+set +e
+out="$(sw_run --switch-embedding-provider --fold-gemini-key-file "$EMB_KEY_FILE" --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10b: switching to the provider Fold already uses is refused"
+assert_contains "$out" "Fold already uses Google Gemini for embeddings, so there is nothing to switch. Nothing was changed." "10b: the refusal names the current provider"
+assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10b: the refusal names the rebuild for a stopped switch"
+assert_eq "$(wc -c < "${SW_STATE}/api.log" | tr -d ' ')" "0" "10b: Fold's API is not called"
+assert_eq "$(sw_env_sum)" "$before" "10b: .env is unchanged"
+
+# 10c. No current provider: nothing to switch from.
+sw_setup
+sed -i '/^GOOGLE_API_KEY=/d' "${SW_ROOT}/inst/.env"
+set +e
+out="$(sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10c: a switch with no current provider is refused"
+assert_contains "$out" "has no embedding provider yet, so there is nothing to switch from" "10c: the refusal says to add one instead"
+
+# 10d. Fold not answering: stop before anything changes.
+sw_setup
+rm -f "${SW_STATE}/fold-up"
+before="$(sw_env_sum)"
+set +e
+out="$(sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10d: a switch with Fold down stops"
+assert_contains "$out" "Fold is not answering" "10d: the stop says Fold is not answering"
+assert_eq "$(sw_env_sum)" "$before" "10d: .env is unchanged"
+assert_eq "$([[ -d "${SW_STATE}/volumes/arc_qdrant-data" ]] && echo kept || echo gone)" "kept" "10d: the vectors are kept"
+
+# 10e. No terminal and no --yes: stop after counting, before anything changes.
+sw_setup
+before="$(sw_env_sum)"
+set +e
+out="$(setsid -w env PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+  ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT}/inst/upgrade.sh" --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 </dev/null 2>&1)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10e: without a terminal or --yes the switch stops"
+assert_contains "$out" "Re-run with --yes to go ahead. Nothing was changed." "10e: the stop names --yes"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10e: no provider is removed"
+assert_eq "$(sw_env_sum)" "$before" "10e: .env is unchanged"
+
+# 10f-10h. Run the three 150-project pagination suites in parallel (isolated dirs/state)
+#          so full 2-page coverage stays fast.
+SW_ROOT_10F="${WORK_ROOT}/sw-10f"; SW_STATE_10F="${SW_ROOT_10F}/state"
+SW_ROOT_10G="${WORK_ROOT}/sw-10g"; SW_STATE_10G="${SW_ROOT_10G}/state"
+SW_ROOT_10H="${WORK_ROOT}/sw-10h"; SW_STATE_10H="${SW_ROOT_10H}/state"
+sw_setup_dir "$SW_ROOT_10F" "$SW_STATE_10F" 150
+sw_setup_dir "$SW_ROOT_10G" "$SW_STATE_10G" 150
+sw_setup_dir "$SW_ROOT_10H" "$SW_STATE_10H" 10
+before_10f="$(sw_env_sum "${SW_ROOT_10F}/inst/.env")"
+
+pid_10f=""
+if command -v script >/dev/null 2>&1; then
+  (
+    sw_cmd="env ARC_FOLD_WORKSPACES_MOUNT='${SW_STATE_10F}/ws/' PATH='${SW_BIN}:$PATH' STUB_SW_STATE='${SW_STATE_10F}' STUB_SW_FOLD_BIN='${SW_FOLD_BIN}' STUB_SW_TOKEN='${SW_TOKEN}' ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 '${SW_ROOT_10F}/inst/upgrade.sh' --switch-embedding-provider --fold-ollama-url http://ollama.test:11434"
+    { sleep 1; printf 'n\n'; } | script -qec "$sw_cmd" /dev/null > "${SW_ROOT_10F}/out" 2>&1 || true
+  ) &
+  pid_10f=$!
+fi
+
+(
+  rc=0
+  ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE_10G}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE_10G" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT_10G}/inst/upgrade.sh" --switch-embedding-provider --fold-ollama-url http://ollama.test:11434/ --yes </dev/null > "${SW_ROOT_10G}/out" 2>&1 || rc=$?
+  printf '%s' "$rc" > "${SW_ROOT_10G}/rc"
+) &
+pid_10g=$!
+
+(
+  rc1=0
+  STUB_SW_FAIL_PROJECT=proj-7 ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE_10H}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE_10H" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT_10H}/inst/upgrade.sh" --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null > "${SW_ROOT_10H}/out1" 2>&1 || rc1=$?
+  printf '%s' "$rc1" > "${SW_ROOT_10H}/rc1"
+  : > "${SW_STATE_10H}/projects"
+  for i in $(seq 1 150); do printf 'proj-%s\n' "$i" >> "${SW_STATE_10H}/projects"; done
+  : > "${SW_STATE_10H}/heals"
+  rc2=0
+  ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE_10H}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE_10H" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_ROOT_10H}/inst/upgrade.sh" --rebuild-embeddings --yes </dev/null > "${SW_ROOT_10H}/out2" 2>&1 || rc2=$?
+  printf '%s' "$rc2" > "${SW_ROOT_10H}/rc2"
+) &
+pid_10h=$!
+
+if [[ -n "$pid_10f" ]]; then wait "$pid_10f" || true; fi
+wait "$pid_10g" || true
+wait "$pid_10h" || true
+
+# 10f. Answering n at the y/N question cancels with nothing changed; the question names the project count.
+if command -v script >/dev/null 2>&1; then
+  out="$(cat "${SW_ROOT_10F}/out")"
+  assert_contains "$out" "Switching Fold from Google Gemini to Ollama rebuilds the memory search vectors of 150 project(s) and keeps Fold's data. Unchanged files: embedding calls only. Files that changed since they were indexed, or that failed before, are re-indexed, which also calls your language model." "10f: the question names both providers, project count, and changed-file LLM reindex"
+  assert_contains "$out" "Continue? [y/N]" "10f: the question defaults to no"
+  assert_contains "$out" "Estimated tokens: up to about 4,026,900 to 10,738,400 (the provider's own count may differ), sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate counts whole source lines, names the provider and its .env variable"
+  assert_contains "$out" "Runs on your Ollama: no API cost." "10l: an Ollama switch says it has no API cost"
+  est_at="$(grep -n 'Estimated tokens' <<< "$out" | head -n 1 | cut -d: -f1)"
+  ask_at="$(grep -n 'Continue? \[y/N\]' <<< "$out" | head -n 1 | cut -d: -f1)"
+  if [[ -n "$est_at" && -n "$ask_at" ]] && (( est_at <= ask_at )); then
+    pass "10l: the estimate comes before the y/N question"
+  else
+    fail "10l: estimate not before the question (estimate=$est_at question=$ask_at)"
+  fi
+  assert_contains "$out" "Cancelled. Nothing was changed." "10f: n cancels"
+  assert_not_contains "$(cat "${SW_STATE_10F}/api.log")" "DELETE" "10f: a cancelled switch removes no provider"
+  assert_eq "$(sw_env_sum "${SW_ROOT_10F}/inst/.env")" "$before_10f" "10f: a cancelled switch leaves .env unchanged"
+else
+  fail "script command not available to test the switch question"
+fi
+
+# 10g. The switch, Gemini to Ollama, with --yes.
+rc="$(cat "${SW_ROOT_10G}/rc")"
+out="$(cat "${SW_ROOT_10G}/out")"
+assert_eq "$rc" "0" "10g: the switch completes"
+assert_contains "$out" "Done: Fold now uses Ollama for embeddings, and the vectors of 150 project(s) were rebuilt." "10g: the switch says what it did"
+assert_eq "$(grep -c '^DELETE /providers/embedding/' "${SW_STATE_10G}/api.log")" "2" "10g: every old provider row is removed"
+assert_eq "$(wc -l < "${SW_STATE_10G}/providers" | tr -d ' ')" "0" "10g: Fold's provider table is left empty for the new one to seed"
+assert_eq "$(cat "${SW_STATE_10G}/volumes/arc_fold-data/fold.db")" "fold-db-keep" "10g: fold-data is kept"
+assert_not_contains "$(cat "${SW_STATE_10G}/docker.log")" "arc_fold-data" "10g: fold-data is never touched"
+assert_contains "$(cat "${SW_STATE_10G}/docker.log")" "volume rm arc_qdrant-data" "10g: qdrant-data (the vectors) is removed"
+assert_eq "$([[ -e "${SW_STATE_10G}/volumes/arc_qdrant-data/collection.bin" ]] && echo old || echo fresh)" "fresh" "10g: the old vectors are gone"
+assert_eq "$(grep -c '^OLLAMA_URL=http://ollama.test:11434$' "${SW_ROOT_10G}/inst/.env")" "1" "10g: .env gets the new provider"
+assert_eq "$(grep -c '^GOOGLE_API_KEY=$' "${SW_ROOT_10G}/inst/.env")" "1" "10g: .env empties the old provider"
+assert_eq "$(grep -c '^OPENROUTER_API_KEY=$' "${SW_ROOT_10G}/inst/.env")" "1" "10g: the third provider stays empty"
+assert_eq "$(stat -c '%a' "${SW_ROOT_10G}/inst/.env")" "600" "10g: .env stays mode 600"
+pre_switch="$(find "${SW_ROOT_10G}/inst" -maxdepth 1 -name '.env.pre-switch.*' | head -n 1)"
+assert_eq "$(stat -c '%a' "$pre_switch" 2>/dev/null)" "600" "10g: the previous .env is kept, mode 600"
+assert_eq "$(sort -u "${SW_STATE_10G}/heals" | wc -l | tr -d ' ')" "150" "10g: every project, across both pages, is healed"
+assert_not_contains "$(cat "${SW_STATE_10G}/api.log")" "reindex" "10g: no reindex (it would re-summarise through the model)"
+assert_not_contains "$out" "$SW_TOKEN" "10g: the token is never printed"
+assert_not_contains "$(cat "${SW_STATE_10G}/docker.log")" "$SW_TOKEN" "10g: the token is never on a host command line"
+assert_not_contains "$out" "AIzaSwitchTestKey" "10g: the old key is never printed"
+assert_not_contains "$(cat "${SW_STATE_10G}/api.log")" "ARGV AUTH" "10g: the token reaches curl over stdin, never its command line"
+assert_contains "$out" "Estimated tokens: up to about 4,026,900 to 10,738,400" "10l: the estimate shows with --yes too"
+assert_not_contains "$out" "zzzzzzzzzz" "10u: no file text leaves the fold container"
+assert_not_contains "$(cat "${SW_STATE_10G}/docker.log")" "zzzzzzzzzz" "10u: no file text reaches a host command line"
+dl="$(cat "${SW_STATE_10G}/docker.log")"
+# fold sh calls, in order: project ids, memory pages (the estimate), provider removal, heals.
+del_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 3p | cut -d: -f1)"
+stop_at="$(grep -n '^compose stop fold qdrant$' <<< "$dl" | head -n 1 | cut -d: -f1)"
+up_at="$(grep -n '^compose up -d$' <<< "$dl" | head -n 1 | cut -d: -f1)"
+heal_at="$(grep -n 'exec -T fold sh -c' <<< "$dl" | sed -n 4p | cut -d: -f1)"
+if [[ -n "$del_at" && -n "$stop_at" && -n "$up_at" && -n "$heal_at" ]] && (( del_at < stop_at && stop_at < up_at && up_at < heal_at )); then
+  pass "10g: remove the provider, then stop and wipe, then start, then heal"
+else
+  fail "10g: switch steps out of order (remove=$del_at stop=$stop_at up=$up_at heal=$heal_at)"
+fi
+
+# 10h. A heal that fails is named, and the rebuild can be run again.
+rc="$(cat "${SW_ROOT_10H}/rc1")"
+out="$(cat "${SW_ROOT_10H}/out1")"
+assert_eq "$rc" "1" "10h: a failed heal fails the switch"
+assert_contains "$out" "1 project(s) did not finish rebuilding" "10h: the failure counts the projects left"
+assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10h: the failure names the rebuild"
+rc="$(cat "${SW_ROOT_10H}/rc2")"
+out="$(cat "${SW_ROOT_10H}/out2")"
+assert_eq "$rc" "0" "10h: --rebuild-embeddings finishes the job"
+assert_contains "$out" "Done: the vectors of 150 project(s) were rebuilt." "10h: the rebuild says what it did"
+assert_eq "$(sort -u "${SW_STATE_10H}/heals" | wc -l | tr -d ' ')" "150" "10h: the rebuild heals every project"
+assert_not_contains "$(cat "${SW_STATE_10H}/docker.log")" "volume rm arc_fold-data" "10h: the rebuild never touches fold-data"
+
+# 10i. Heals that never end stop at the time limit with a plain line.
+sw_setup 5
+set +e
+out="$(STUB_SW_JOB_STATUS=running ARC_REBUILD_TIMEOUT_S=0 sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10i: heals still running at the limit fail the rebuild"
+assert_contains "$out" "5 project(s) did not finish rebuilding (failed, or still waiting after 0 seconds)" "10i: the limit is named"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_STATE}/api.log")" "5" "10i: every heal still running at the limit is cancelled"
+assert_contains "$out" "Cancelled the rebuild of 5 project(s), so Fold makes no further embedding calls for them" "10i: the cancel is reported"
+
+# 10j. Fold that doesn't come back after the switch names the way to finish.
+sw_setup
+set +e
+out="$(STUB_SW_FOLD_STAYS_DOWN=1 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10j: Fold not coming back fails the switch"
+assert_contains "$out" "Fold did not come back" "10j: the failure says so"
+assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10j: the failure names the rebuild"
+
+# 10m. Fold refusing the token (401): stop, never "0 projects".
+sw_setup
+set +e
+out="$(STUB_SW_EXPECT_AUTH=fold_other123_x sw_run --rebuild-embeddings --yes </dev/null)"; rc=$? # secret-scan-ok: fake test value
+set -e
+assert_eq "$rc" "1" "10m: a rebuild Fold refuses (401) fails"
+assert_contains "$out" "could not read Fold's projects" "10m: the refusal is named, not counted as 0 projects"
+assert_not_contains "$out" "0 project(s) were rebuilt" "10m: no false success"
+
+# 10n. --dry-run is refused rather than ignored.
+sw_setup
+before="$(sw_env_sum)"
+for mode in --switch-embedding-provider --rebuild-embeddings; do
+  set +e
+  if [[ "$mode" == "--rebuild-embeddings" ]]; then
+    out="$(sw_run "$mode" --dry-run --yes </dev/null)"; rc=$?
+  else
+    out="$(sw_run "$mode" --fold-ollama-url http://ollama.test:11434 --dry-run --yes </dev/null)"; rc=$?
+  fi
+  set -e
+  assert_eq "$rc" "2" "10n: ${mode} --dry-run is refused"
+  assert_contains "$out" "--dry-run does not cover" "10n: ${mode} --dry-run says so"
+done
+assert_eq "$(wc -c < "${SW_STATE}/api.log" | tr -d ' ')" "0" "10n: a refused dry run calls nothing"
+assert_eq "$(sw_env_sum)" "$before" "10n: a refused dry run leaves .env unchanged"
+
+# 10o. --rebuild-embeddings takes no provider flag.
+set +e
+out="$(sw_run --rebuild-embeddings --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "2" "10o: --rebuild-embeddings with a provider flag is refused"
+assert_contains "$out" "takes no provider flag" "10o: the refusal says why"
+
+# 10p, 10q, 10s, 10v, 10w, 10x, 10y, 10z: run independent switch/estimate/signal subtests
+# in parallel using isolated SW_ROOT/SW_STATE dirs, then run all assertions sequentially.
+sw_run_dir() {
+  local root="$1" state="$2"
+  shift 2
+  ARC_FOLD_WORKSPACES_MOUNT="${state}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$state" \
+    STUB_SW_FOLD_BIN="${STUB_SW_FOLD_BIN:-$SW_FOLD_BIN}" STUB_SW_TOKEN="$SW_TOKEN" \
+    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S="${ARC_REBUILD_POLL_S:-0}" \
+    "${root}/inst/upgrade.sh" "$@" 2>&1
+}
+
+SW_P1_R="${WORK_ROOT}/sw-10p1"; SW_P1_S="${SW_P1_R}/state"; sw_setup_dir "$SW_P1_R" "$SW_P1_S" 5
+SW_P2_R="${WORK_ROOT}/sw-10p2"; SW_P2_S="${SW_P2_R}/state"; sw_setup_dir "$SW_P2_R" "$SW_P2_S" 5
+SW_Q1_R="${WORK_ROOT}/sw-10q1"; SW_Q1_S="${SW_Q1_R}/state"; sw_setup_dir "$SW_Q1_R" "$SW_Q1_S" 12
+SW_Q2_R="${WORK_ROOT}/sw-10q2"; SW_Q2_S="${SW_Q2_R}/state"; sw_setup_dir "$SW_Q2_R" "$SW_Q2_S" 12
+SW_S1_R="${WORK_ROOT}/sw-10s1"; SW_S1_S="${SW_S1_R}/state"; sw_setup_dir "$SW_S1_R" "$SW_S1_S" 10
+printf 'FOLD_VERSION=0.6.3-practice.5\n' >> "${SW_S1_R}/inst/.env"
+SW_S2_R="${WORK_ROOT}/sw-10s2"; SW_S2_S="${SW_S2_R}/state"; sw_setup_dir "$SW_S2_R" "$SW_S2_S" 10
+printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.4\nFOLD_VERSION=0.6.3-practice.5\n' >> "${SW_S2_R}/inst/.env"
+SW_S3_R="${WORK_ROOT}/sw-10s3"; SW_S3_S="${SW_S3_R}/state"; sw_setup_dir "$SW_S3_R" "$SW_S3_S" 2
+printf 'FOLD_VERSION=0.6.3-practice.10\n' >> "${SW_S3_R}/inst/.env"
+SW_S4_R="${WORK_ROOT}/sw-10s4"; SW_S4_S="${SW_S4_R}/state"; sw_setup_dir "$SW_S4_R" "$SW_S4_S" 10
+sed -i 's/^GOOGLE_API_KEY=.*/GOOGLE_API_KEY=/; s/^OPENROUTER_API_KEY=.*/OPENROUTER_API_KEY=sk-or-test/' "${SW_S4_R}/inst/.env" # secret-scan-ok: fake test value
+SW_V_R="${WORK_ROOT}/sw-10v"; SW_V_S="${SW_V_R}/state"; sw_setup_dir "$SW_V_R" "$SW_V_S" 3
+before_10v="$(sw_env_sum "${SW_V_R}/inst/.env")"
+SW_W1_R="${WORK_ROOT}/sw-10w1"; SW_W1_S="${SW_W1_R}/state"; sw_setup_dir "$SW_W1_R" "$SW_W1_S" 2
+SW_W2_R="${WORK_ROOT}/sw-10w2"; SW_W2_S="${SW_W2_R}/state"; sw_setup_dir "$SW_W2_R" "$SW_W2_S" 2
+SW_X_R="${WORK_ROOT}/sw-10x"; SW_X_S="${SW_X_R}/state"; sw_setup_dir "$SW_X_R" "$SW_X_S" 3
+SW_Y1_R="${WORK_ROOT}/sw-10y1"; SW_Y1_S="${SW_Y1_R}/state"; sw_setup_dir "$SW_Y1_R" "$SW_Y1_S" 2
+SW_Y2_R="${WORK_ROOT}/sw-10y2"; SW_Y2_S="${SW_Y2_R}/state"; sw_setup_dir "$SW_Y2_R" "$SW_Y2_S" 2
+SW_Z1_R="${WORK_ROOT}/sw-10z1"; SW_Z1_S="${SW_Z1_R}/state"; sw_setup_dir "$SW_Z1_R" "$SW_Z1_S" 2
+
+(
+  env ARC_FOLD_WORKSPACES_MOUNT="${SW_P1_S}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_P1_S" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+    STUB_SW_JOB_STATUS=running ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=1 ARC_REBUILD_TIMEOUT_S=600 \
+    "${SW_P1_R}/inst/upgrade.sh" --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes > "${SW_P1_R}/out" 2>&1 </dev/null &
+  pid=$!; rc=0
+  for _ in $(seq 1 300); do [[ "$(wc -l < "${SW_P1_S}/heals" | tr -d ' ')" == "5" ]] && grep -q '^GET /status/jobs/' "${SW_P1_S}/api.log" && break; sleep 0.1; done
+  kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" || rc=$?
+  printf '%s' "$rc" > "${SW_P1_R}/rc"
+) & pid_10p1=$!
+
+(
+  env ARC_FOLD_WORKSPACES_MOUNT="${SW_P2_S}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_P2_S" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+    STUB_SW_JOB_STATUS=running ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=1 ARC_REBUILD_TIMEOUT_S=600 \
+    "${SW_P2_R}/inst/upgrade.sh" --rebuild-embeddings --yes > "${SW_P2_R}/out" 2>&1 </dev/null &
+  pid=$!; rc=0
+  for _ in $(seq 1 300); do [[ "$(wc -l < "${SW_P2_S}/heals" | tr -d ' ')" == "5" ]] && grep -q '^GET /status/jobs/' "${SW_P2_S}/api.log" && break; sleep 0.1; done
+  kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" || rc=$?
+  printf '%s' "$rc" > "${SW_P2_R}/rc"
+) & pid_10p2=$!
+
+(
+  rc=0; STUB_SW_JOB_STATUS=running STUB_SW_HEAL_FAIL=proj-10 sw_run_dir "$SW_Q1_R" "$SW_Q1_S" --rebuild-embeddings --yes </dev/null > "${SW_Q1_R}/out" || rc=$?
+  printf '%s' "$rc" > "${SW_Q1_R}/rc"
+) & pid_10q1=$!
+
+(
+  rc=0; STUB_SW_JOB_STATUS=running STUB_SW_FAIL_PROJECT=proj-7 ARC_REBUILD_TIMEOUT_S=600 sw_run_dir "$SW_Q2_R" "$SW_Q2_S" --rebuild-embeddings --yes </dev/null > "${SW_Q2_R}/out" || rc=$?
+  printf '%s' "$rc" > "${SW_Q2_R}/rc"
+) & pid_10q2=$!
+
+( rc=0; sw_run_dir "$SW_S1_R" "$SW_S1_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_S1_R}/out" || rc=$?; printf '%s' "$rc" > "${SW_S1_R}/rc" ) & pid_10s1=$!
+( sw_run_dir "$SW_S2_R" "$SW_S2_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_S2_R}/out" || true ) & pid_10s2=$!
+( sw_run_dir "$SW_S3_R" "$SW_S3_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_S3_R}/out" || true ) & pid_10s3=$!
+( sw_run_dir "$SW_S4_R" "$SW_S4_S" --rebuild-embeddings --yes </dev/null > "${SW_S4_R}/out" || true ) & pid_10s4=$!
+
+(
+  env ARC_FOLD_WORKSPACES_MOUNT="${SW_V_S}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_V_S" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" STUB_SW_MEM_SLOW=0.15 \
+    ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S=0 "${SW_V_R}/inst/upgrade.sh" --switch-embedding-provider \
+    --fold-ollama-url http://ollama.test:11434 --yes > "${SW_V_R}/out" 2>&1 </dev/null &
+  pid=$!; rc=0
+  for _ in $(seq 1 400); do grep -q 'memories' "${SW_V_S}/api.log" && break; sleep 0.05; done
+  kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" || rc=$?
+  sleep 0.3
+  printf '%s' "$rc" > "${SW_V_R}/rc"
+) & pid_10v=$!
+
+( STUB_SW_EVIL=1 sw_run_dir "$SW_W1_R" "$SW_W1_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_W1_R}/out" || true ) & pid_10w1=$!
+( STUB_SW_EVIL_ROOT=1 sw_run_dir "$SW_W2_R" "$SW_W2_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_W2_R}/out" || true ) & pid_10w2=$!
+( rc=0; STUB_SW_NULL_ROOT=proj-2 sw_run_dir "$SW_X_R" "$SW_X_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_X_R}/out" || rc=$?; printf '%s' "$rc" > "${SW_X_R}/rc" ) & pid_10x=$!
+( STUB_SW_UTF8=1 sw_run_dir "$SW_Y1_R" "$SW_Y1_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_Y1_R}/out" || true ) & pid_10y1=$!
+( STUB_SW_SHRUNK=1 sw_run_dir "$SW_Y2_R" "$SW_Y2_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_Y2_R}/out" || true ) & pid_10y2=$!
+( STUB_SW_NOCHUNK=1 sw_run_dir "$SW_Z1_R" "$SW_Z1_S" --rebuild-embeddings --yes --verbose </dev/null > "${SW_Z1_R}/out" || true ) & pid_10z1=$!
+
+for p in "$pid_10p1" "$pid_10p2" "$pid_10q1" "$pid_10q2" "$pid_10s1" "$pid_10s2" "$pid_10s3" "$pid_10s4" "$pid_10v" "$pid_10w1" "$pid_10w2" "$pid_10x" "$pid_10y1" "$pid_10y2" "$pid_10z1"; do
+  wait "$p" || true
+done
+
+# 10p. TERM (as from Ctrl-C) during the rebuild cancels every heal started, and says which.
+rc="$(cat "${SW_P1_R}/rc")"
+out="$(cat "${SW_P1_R}/out")"
+assert_eq "$rc" "130" "10p: TERM during the rebuild stops the switch"
+assert_contains "$out" "Stopping: cancelling the rebuild..." "10p: the stop says it is cancelling"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_P1_S}/api.log")" "5" "10p: every heal started is cancelled"
+assert_eq "$(find "$SW_P1_S" -maxdepth 1 -name 'cancelled-job-*' | wc -l | tr -d ' ')" "5" "10p: Fold sees all 5 cancels"
+assert_contains "$out" "Cancelled the rebuild of 5 project(s), so Fold makes no further embedding calls for them (jobs: job-proj-1 job-proj-2" "10p: the cancelled jobs are listed"
+assert_not_contains "$out" "could not confirm" "10p: every cancel is read back as cancelled"
+
+# 10p. The same for --rebuild-embeddings.
+rc="$(cat "${SW_P2_R}/rc")"
+assert_eq "$rc" "130" "10p: TERM during --rebuild-embeddings stops it"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_P2_S}/api.log")" "5" "10p: --rebuild-embeddings cancels every heal started"
+
+# 10q. A failure part way cancels what was started: a heal Fold won't start, and a heal that fails.
+rc="$(cat "${SW_Q1_R}/rc")"
+out="$(cat "${SW_Q1_R}/out")"
+assert_eq "$rc" "1" "10q: a heal Fold won't start fails the rebuild"
+assert_contains "$out" "Fold did not start the rebuild of project proj-10." "10q: the project is named"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_Q1_S}/api.log")" "9" "10q: the 9 heals already started are cancelled"
+assert_contains "$out" "Cancelled the rebuild of 9 project(s)" "10q: the cancel is reported"
+rc="$(cat "${SW_Q2_R}/rc")"
+assert_eq "$rc" "1" "10q: one failed heal stops the rebuild at once"
+assert_eq "$(grep -c '^POST /status/jobs/.*/cancel$' "${SW_Q2_S}/api.log")" "11" "10q: the 11 still running are cancelled"
+assert_not_contains "$(cat "${SW_Q2_S}/api.log")" "POST /status/jobs/job-proj-7/cancel" "10q: the failed one needs no cancel"
+
+# 10s. The estimate follows the installed Fold: the capped heal (practice.5 and later)
+#      sends at most 12,288 B a row; practice.4 is uncapped.
+rc="$(cat "${SW_S1_R}/rc")"
+out="$(cat "${SW_S1_R}/out")"
+assert_eq "$rc" "0" "10s: a capped estimate runs"
+# 10 x ((400+3200) + (12288 + 10 + 24) + (10 + 2 + 10 + 24) + (401+3200)) = 195,690 B
+assert_contains "$out" "Estimated tokens: up to about 48,922 to 130,460 (the provider's own count may differ), sent to Google Gemini (GOOGLE_API_KEY in .env)." "10s: practice.5 caps each row at 12,288 B"
+assert_contains "$out" "Cost at published prices: about US\$0.02 on a paid Gemini key (US\$0.15 per million tokens); no charge on the free tier, within its limits." "10s: the Gemini cost line is the high end at published prices"
+assert_contains "$out" "Estimate detail: 195690 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5; keywords estimated, ≤512 B per file summary; agent metadata estimated, ≤3200 B per agent row." "10s: --verbose gives the byte total and keywords/agent notes for the VM match test"
+out="$(cat "${SW_S2_R}/out")"
+assert_contains "$out" "Estimate detail: 1073840 bytes to send; per-row cap: none; Fold 0.6.3-practice.4; keywords estimated, ≤512 B per file summary; agent metadata estimated, ≤3200 B per agent row." "10s: FOLD_IMAGE's practice.4 tag wins and is uncapped"
+assert_contains "$out" "Cost at published prices: about US\$0.11 on a paid Gemini key" "10s: the uncapped Gemini cost"
+out="$(cat "${SW_S3_R}/out")"
+assert_contains "$out" "per-row cap: 12288 bytes a row; Fold 0.6.3-practice.10; keywords estimated, ≤512 B per file summary; agent metadata estimated, ≤3200 B per agent row." "10s: practice.10 counts as after practice.5"
+out="$(cat "${SW_S4_R}/out")"
+assert_contains "$out" "Cost at published prices: about US\$0.01 (US\$0.02 per million tokens)." "10s: the OpenRouter cost line"
+
+# 10t. An estimate that can't be made stops before anything changes.
+sw_setup 4
+before="$(sw_env_sum)"
+set +e
+out="$(STUB_SW_MEM_FAIL=proj-3 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10t: a failed estimate stops the switch"
+assert_contains "$out" "could not estimate the rebuild" "10t: the failure says so"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10t: no provider is removed"
+assert_eq "$(sw_env_sum)" "$before" "10t: .env is unchanged"
+
+# 10v. TERM during the estimate (before the y/N) stops cleanly: nothing removed, started or changed.
+rc="$(cat "${SW_V_R}/rc")"
+assert_eq "$rc" "130" "10v: TERM during the estimate stops at once"
+assert_not_contains "$(cat "${SW_V_S}/api.log")" "DELETE" "10v: no provider is removed"
+assert_not_contains "$(cat "${SW_V_S}/api.log")" "/heal" "10v: no heal is started"
+assert_eq "$(sw_env_sum "${SW_V_R}/inst/.env")" "$before_10v" "10v: .env is unchanged"
+
+# 10w. The estimate reads no file outside the workspaces: a file_path climbing out
+#      with "..", a symlink pointing out, and a root_path resolving outside read
+#      nothing (only their summaries count).
+out="$(cat "${SW_W1_R}/out")"
+# 2 x (107,384 + (10+29) + (10+23)) = 214,912 B; outside.txt (50,000 B) never.
+assert_contains "$out" "Estimate detail: 214912 bytes to send" "10w: an escaping file_path or symlink reads nothing outside the workspaces"
+out="$(cat "${SW_W2_R}/out")"
+# root_path ".../ws/.." resolves outside: 2 x ((400+3200) + (100+10+24) + (10+24) + (401+3200)) = 14,738 B.
+assert_contains "$out" "Estimate detail: 14738 bytes to send" "10w: a root_path resolving outside the workspaces reads nothing"
+
+# 10x. A project with no root_path is still estimated and healed.
+rc="$(cat "${SW_X_R}/rc")"
+out="$(cat "${SW_X_R}/out")"
+assert_eq "$rc" "0" "10x: a rebuild with a root-less project completes"
+assert_contains "$(cat "${SW_X_S}/heals")" "proj-2" "10x: the root-less project is healed"
+assert_eq "$(sort -u "${SW_X_S}/heals" | wc -l | tr -d ' ')" "3" "10x: no project is dropped"
+# proj-2 counts its summaries + metadata only: 2 x 107,384 + 7,369 = 222,137 B
+assert_contains "$out" "Estimate detail: 222137 bytes to send" "10x: the root-less project is estimated from its summaries"
+
+# 10y. Bytes, not characters, in a UTF-8 locale; a file that shrank keeps the lines it still has.
+out="$(cat "${SW_Y1_R}/out")"
+assert_contains "$out" "Estimate detail: 214838 bytes to send" "10y: a UTF-8 line counts its bytes ((8+1) + 2 + 1 B text + 23 B context)"
+out="$(cat "${SW_Y2_R}/out")"
+assert_contains "$out" "Estimate detail: 214768 bytes to send" "10y: a span past the end of a shrunk file still counts the lines left"
+
+# 10z. With no chunk rows the estimate's path map is empty: other rows still count,
+#      and a page that fails on the first project still fails the estimate.
+out="$(cat "${SW_Z1_R}/out")"
+assert_contains "$out" "Estimate detail: 14402 bytes to send" "10z: agent-only memories are counted (2 x ((400+3200) + (401+3200)) B)"
+sw_setup 2
+before="$(sw_env_sum)"
+set +e
+out="$(STUB_SW_MEM_FAIL=proj-1 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10z: a failure on the first project fails the estimate (never 0 tokens)"
+assert_contains "$out" "could not estimate the rebuild" "10z: the failure says so"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "DELETE" "10z: no provider is removed"
+assert_eq "$(sw_env_sum)" "$before" "10z: .env is unchanged"
+
+# 10aa. Rows deferred by Fold's heal: read from GET /projects/<id>/status -> heal.result
+#       after heals and any queued follow-up reindex finish; reported per project with the
+#       exact force-reindex command; never run automatically; silent when deferred == 0.
+sw_setup 2
+out="$(STUB_SW_ADMIN_API_KEY="" STUB_SW_FOLD_TOKEN="$SW_TOKEN" sw_run --rebuild-embeddings --yes </dev/null)"
+assert_not_contains "$out" "couldn't be rebuilt" "10aa: silent when no project has deferred rows"
+assert_contains "$(cat "${SW_STATE}/api.log")" "GET /projects/proj-1/status" "10aa: reads GET /projects/<id>/status after heals (including FOLD_TOKEN-only env)"
+
+sw_setup 5
+set +e
+out="$(STUB_SW_DEFERRED="proj-2:12:3:Docs,proj-5:1:1:Notes" STUB_SW_REINDEX_POLLS=1 \
+  sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10aa: switch with deferred rows still completes"
+assert_contains "$out" "Waiting for Fold's follow-up reindex on 2 project(s) (13 rows in 4 files are being re-indexed)..." "10aa: waits for Fold's queued follow-up reindex and names rows/files being re-indexed"
+assert_eq "$(grep -c '^GET /projects/proj-2/jobs?job_type=reindex_repo&status=active&limit=100$' "${SW_STATE}/api.log")" "2" "10aa: polls proj-2 /jobs until its queued reindex_repo completes"
+assert_eq "$(grep -c '^POST /projects/proj-2/heal$' "${SW_STATE}/api.log")" "2" "10aa: runs second heal on proj-2 after follow-up reindex finishes"
+assert_eq "$(grep -c '^POST /projects/proj-1/heal$' "${SW_STATE}/api.log")" "1" "10aa: does not re-heal projects with no deferred rows"
+assert_eq "$(grep -c '^GET /projects/proj-1/status$' "${SW_STATE}/api.log")" "1" "10aa: does not re-poll projects with no deferred rows"
+assert_contains "$out" "Project Docs (proj-2): 12 rows in 3 files couldn't be rebuilt; search won't find them until those files change." "10aa: reports plural deferred rows and files still deferred after second heal"
+assert_contains "$out" "Project Notes (proj-5): 1 row in 1 file couldn't be rebuilt; search won't find it until that file changes." "10aa: reports singular deferred row and file still deferred after second heal"
+assert_contains "$out" "A full rebuild of this project fixes it, but re-summarises every file and spends LLM tokens as well as embeddings." "10aa: warns that a full rebuild re-summarises every file and spends LLM tokens"
+assert_contains "$out" 'To run a full rebuild (POST /projects/proj-2/reindex with {"force":true}):' "10aa: names Fold's force-reindex endpoint for proj-2"
+assert_contains "$out" 'To run a full rebuild (POST /projects/proj-5/reindex with {"force":true}):' "10aa: names Fold's force-reindex endpoint for proj-5"
+assert_not_contains "$out" "Project proj-1:" "10aa: does not report projects with deferred == 0"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "/reindex" "10aa: never runs the forced rebuild automatically"
+# Verify the printed force-reindex command itself works when run by a user (including FOLD_TOKEN-only env).
+printed_cmd="$(grep 'docker compose exec -T fold' <<< "$out" | grep 'sh proj-2$' | head -n 1 | sed 's/^[[:space:]]*//')"
+assert_contains "$printed_cmd" "projects/\$1/reindex" "10aa: printed command targets the project reindex endpoint"
+set +e
+cmd_out="$(PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" STUB_SW_ADMIN_API_KEY="" STUB_SW_FOLD_TOKEN="$SW_TOKEN" bash -c "$printed_cmd" 2>&1)"; cmd_rc=$?
+set -e
+assert_eq "$cmd_rc" "0" "10aa: the printed force-reindex command runs cleanly"
+assert_contains "$(cat "${SW_STATE}/api.log")" 'POST /projects/proj-2/reindex {"force":true}' "10aa: the printed command posts force:true to Fold"
+assert_not_contains "$cmd_out" "$SW_TOKEN" "10aa: running the printed command never prints the token"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "ARGV AUTH" "10aa: the printed command keeps Fold's token off curl's argv"
+
+# Deferred rows cleared by Fold's follow-up reindex (changed files): second heal sees
+# deferred == 0, so no "couldn't be rebuilt" line and no force-rebuild command are printed.
+sw_setup 2
+set +e
+out="$(STUB_SW_DEFERRED="proj-2:2:1:Docs" STUB_SW_DEFERRED_AFTER="proj-2:0:0:Docs" STUB_SW_REINDEX_POLLS=1 \
+  sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10aa: cleared deferred rows finish cleanly"
+assert_contains "$out" "Waiting for Fold's follow-up reindex on 1 project(s) (2 rows in 1 file are being re-indexed)..." "10aa: wait line reports changed-file rows being re-indexed"
+assert_eq "$(grep -c '^POST /projects/proj-2/heal$' "${SW_STATE}/api.log")" "2" "10aa: second heal runs after reindex finishes to verify clearance"
+assert_not_contains "$out" "couldn't be rebuilt" "10aa: no couldn't-be-rebuilt line when follow-up reindex cleared the rows"
+assert_not_contains "$out" "To run a full rebuild" "10aa: no force-rebuild command when follow-up reindex cleared the rows"
+
+# Mixed: proj-2's changed file is cleared by follow-up reindex; proj-5's older-chunker
+# row remains deferred after the second heal and gets the line and force command.
+sw_setup 5
+set +e
+out="$(STUB_SW_DEFERRED="proj-2:2:1:Docs,proj-5:1:1:Notes" STUB_SW_DEFERRED_AFTER="proj-2:0:0:Docs" STUB_SW_REINDEX_POLLS=1 \
+  sw_run --rebuild-embeddings --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "0" "10aa: mixed cleared and remaining deferred rows finish cleanly"
+assert_not_contains "$out" "Project Docs (proj-2)" "10aa: cleared project is omitted from deferred report"
+assert_contains "$out" "Project Notes (proj-5): 1 row in 1 file couldn't be rebuilt; search won't find it until that file changes." "10aa: remaining deferred project is reported"
+assert_contains "$out" 'To run a full rebuild (POST /projects/proj-5/reindex with {"force":true}):' "10aa: force command printed only for remaining project"
+assert_not_contains "$out" "POST /projects/proj-2/reindex" "10aa: no force command for cleared project"
+
+# Same readback on --rebuild-embeddings (also checks project name equal to id).
+sw_setup 3
+out="$(STUB_SW_DEFERRED="proj-3:4:2:proj-3" sw_run --rebuild-embeddings --yes </dev/null)"
+assert_contains "$out" "Project proj-3: 4 rows in 2 files couldn't be rebuilt; search won't find them until those files change." "10aa: --rebuild-embeddings also reports deferred rows without duplicating id"
+assert_not_contains "$(cat "${SW_STATE}/api.log")" "/reindex" "10aa: --rebuild-embeddings never runs the forced rebuild automatically"
+
+# Run the four 10aa deadline subtests in parallel with isolated dirs/state so the
+# 2 s and 1 s real-time deadline waits overlap cleanly.
+SW_DL1_R="${WORK_ROOT}/sw-10aa-dl1"; SW_DL1_S="${SW_DL1_R}/state"; sw_setup_dir "$SW_DL1_R" "$SW_DL1_S" 2
+SW_DL2_R="${WORK_ROOT}/sw-10aa-dl2"; SW_DL2_S="${SW_DL2_R}/state"; sw_setup_dir "$SW_DL2_R" "$SW_DL2_S" 2
+SW_DL3_R="${WORK_ROOT}/sw-10aa-dl3"; SW_DL3_S="${SW_DL3_R}/state"; sw_setup_dir "$SW_DL3_R" "$SW_DL3_S" 2
+SW_DL4_R="${WORK_ROOT}/sw-10aa-dl4"; SW_DL4_S="${SW_DL4_R}/state"; sw_setup_dir "$SW_DL4_R" "$SW_DL4_S" 2
+
+(
+  t0=$SECONDS; rc=0
+  STUB_SW_DEFERRED="proj-2:9:2:Docs" STUB_SW_REINDEX_POLLS=99 STUB_SW_STATUS_FAIL_AFTER_FIRST=1 \
+    ARC_REBUILD_TIMEOUT_S=2 ARC_REBUILD_POLL_S=10 sw_run_dir "$SW_DL1_R" "$SW_DL1_S" --rebuild-embeddings --yes </dev/null > "${SW_DL1_R}/out" || rc=$?
+  printf '%s' "$rc" > "${SW_DL1_R}/rc"
+  printf '%s' "$((SECONDS - t0))" > "${SW_DL1_R}/elapsed"
+) & pid_dl1=$!
+
+( STUB_SW_DEFERRED="proj-2:9:2:Docs" STUB_SW_REINDEX_POLLS=99 ARC_REBUILD_TIMEOUT_S=0 \
+    sw_run_dir "$SW_DL2_R" "$SW_DL2_S" --rebuild-embeddings --yes </dev/null > "${SW_DL2_R}/out" || true ) & pid_dl2=$!
+
+( STUB_SW_DEFERRED="proj-2:4:1:Docs" STUB_SW_REINDEX_POLLS=0 ARC_REBUILD_TIMEOUT_S=0 \
+    sw_run_dir "$SW_DL3_R" "$SW_DL3_S" --rebuild-embeddings --yes </dev/null > "${SW_DL3_R}/out" || true ) & pid_dl3=$!
+
+( STUB_SW_DEFERRED="proj-2:4:1:Docs" STUB_SW_REINDEX_POLLS=0 STUB_SW_JOB2_STATUS=running \
+    ARC_REBUILD_TIMEOUT_S=1 ARC_REBUILD_POLL_S=10 sw_run_dir "$SW_DL4_R" "$SW_DL4_S" --rebuild-embeddings --yes </dev/null > "${SW_DL4_R}/out" || true ) & pid_dl4=$!
+
+wait "$pid_dl1" || true
+wait "$pid_dl2" || true
+wait "$pid_dl3" || true
+wait "$pid_dl4" || true
+
+# Wait loop hitting deadline (and transient /jobs failure on retry): never hangs,
+# caps sleep to remaining deadline, says rows are being re-indexed, and prints no
+# couldn't-be-rebuilt line or force-rebuild command.
+rc="$(cat "${SW_DL1_R}/rc")"
+elapsed="$(cat "${SW_DL1_R}/elapsed")"
+out="$(cat "${SW_DL1_R}/out")"
+assert_eq "$rc" "0" "10aa: deadline during follow-up reindex still finishes cleanly"
+assert_contains "$out" "Waiting for Fold's follow-up reindex on 1 project(s) (9 rows in 2 files are being re-indexed)..." "10aa: prints wait line when deadline has time left"
+assert_eq "$(grep -c '^GET /projects/proj-2/jobs?job_type=reindex_repo&status=active&limit=100$' "${SW_DL1_S}/api.log")" "2" "10aa: retried /jobs poll once before deadline without a post-deadline poll"
+assert_eq "$(grep -c '^POST /projects/proj-2/heal$' "${SW_DL1_S}/api.log")" "1" "10aa: does not run second heal while reindex_repo is still active"
+assert_contains "$out" "Note: Fold's follow-up reindex is still running on 1 project(s)." "10aa: prints still-running note on deadline expiry"
+assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files are being re-indexed." "10aa: says rows are being re-indexed on deadline/transient failure"
+assert_not_contains "$out" "couldn't be rebuilt" "10aa: never says couldn't be rebuilt while reindex is still running"
+assert_not_contains "$out" "To run a full rebuild" "10aa: never prints force-rebuild command while reindex is still running"
+if (( elapsed < 8 )); then
+  pass "10aa: wait loop caps sleep to remaining deadline (${elapsed}s < 10s poll)"
+else
+  fail "10aa: wait loop did not cap sleep (${elapsed}s >= 8s)"
+fi
+
+# When deadline is already reached before the wait loop starts, skip "Waiting..." and
+# report rows as still being re-indexed without an extra poll or force command.
+out="$(cat "${SW_DL2_R}/out")"
+assert_not_contains "$out" "Waiting for Fold's follow-up reindex" "10aa: skips Waiting line when deadline is already reached"
+assert_eq "$(grep -c '^GET /projects/proj-2/jobs?job_type=reindex_repo&status=active&limit=100$' "${SW_DL2_S}/api.log")" "1" "10aa: makes no post-deadline /jobs poll"
+assert_contains "$out" "Note: Fold's follow-up reindex is still running on 1 project(s)." "10aa: prints still-running note when deadline was already reached"
+assert_contains "$out" "Project Docs (proj-2): 9 rows in 2 files are being re-indexed." "10aa: reports rows as being re-indexed when deadline was already reached"
+assert_not_contains "$out" "couldn't be rebuilt" "10aa: no couldn't-be-rebuilt when deadline was already reached"
+assert_not_contains "$out" "To run a full rebuild" "10aa: no force-rebuild command when deadline was already reached"
+
+# Deadline already reached when reindex is done: must NOT queue a second heal, and
+# reports "still being checked or re-indexed" (not "follow-up reindex is still running").
+out="$(cat "${SW_DL3_R}/out")"
+assert_eq "$(grep -c '^POST /projects/proj-2/heal$' "${SW_DL3_S}/api.log")" "1" "10aa: skips second heal when deadline has already passed"
+assert_contains "$out" "Project Docs (proj-2): 4 rows in 1 file are still being checked or re-indexed." "10aa: reports still being checked or re-indexed when second heal is skipped at deadline"
+assert_not_contains "$out" "follow-up reindex is still running" "10aa: does not say follow-up reindex is still running when second heal was skipped"
+assert_not_contains "$out" "To run a full rebuild" "10aa: no force-rebuild command when second heal was skipped"
+
+# Second heal timing out: cancels open second heal job and reports "still being
+# checked or re-indexed" (not "follow-up reindex is still running").
+out="$(cat "${SW_DL4_R}/out")"
+assert_eq "$(grep -c '^POST /status/jobs/job2-proj-2/cancel$' "${SW_DL4_S}/api.log")" "1" "10aa: cancels a timed-out second heal job"
+assert_contains "$out" "Project Docs (proj-2): 4 rows in 1 file are still being checked or re-indexed." "10aa: timed-out second heal says still being checked or re-indexed"
+assert_not_contains "$out" "follow-up reindex is still running" "10aa: timed-out second heal does not blame follow-up reindex"
+assert_not_contains "$out" "To run a full rebuild" "10aa: timed-out second heal prints no force-rebuild command"
+
+# shell_quote_arg (default bash and compat32 / Bash 3.2) and printed command quoting
+# for project IDs with apostrophes, shell metacharacters, spaces, and glob chars.
+sq_check_mode() {
+  local mode="$1" sample quoted roundtrip
+  for sample in "proj-2" "o'reilly" "a';echo PWNED;#" "proj with spaces" "proj[1]{2}"; do
+    quoted="$(bash -c '
+      if [[ "$1" == "compat32" ]]; then shopt -s compat32; fi
+      # shellcheck disable=SC1090
+      source <(sed -e "s/^main \"\\\$@\"\$//" "$2")
+      shell_quote_arg "$3"
+    ' _ "$mode" "${DEPLOY_DIR}/upgrade.sh" "$sample")"
+    roundtrip="$(sh -c "printf '%s' $quoted")"
+    assert_eq "$roundtrip" "$sample" "10aa: shell_quote_arg ($mode) round-trips [$sample]"
+  done
+}
+sq_check_mode "default"
+if bash -c 'shopt -s compat32' 2>/dev/null; then
+  sq_check_mode "compat32"
+fi
+# Verify printed command uses curl -g and passes hostile id + spaced id verbatim.
+pout="$(bash -c '
+  source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+  sep=$'\''\x1f'\''
+  REBUILD_REINDEXING_ROWS=()
+  REBUILD_DEFERRED_ROWS=(
+    "7${sep}2${sep}a'\'';echo PWNED;#${sep}My \"Docs\" \\ v1"
+    "3${sep}1${sep}proj with spaces${sep}Team [A]"
+  )
+  print_deferred_heals
+' _ "${DEPLOY_DIR}/upgrade.sh")"
+assert_contains "$pout" 'Project My "Docs" \ v1 (a'\'';echo PWNED;#): 7 rows in 2 files' "10aa: preserves spaces, escaped quotes and backslashes in label and id"
+assert_contains "$pout" 'Project Team [A] (proj with spaces): 3 rows in 1 file' "10aa: preserves spaces in project id and brackets in name"
+assert_contains "$pout" "curl -fsS -g -K -" "10aa: printed command passes -g (--globoff) to curl"
+hostile_cmd="$(grep 'docker compose exec -T fold' <<< "$pout" | head -n 1 | sed 's/^[[:space:]]*//')"
+# Run the printed command in a real sh with a stub docker that prints the final project-id arg.
+mkdir -p "${SW_ROOT}/qbin"
+cat > "${SW_ROOT}/qbin/docker" <<'QBIN'
+#!/bin/sh
+shift 8
+printf 'ARG1=%s\n' "$1"
+QBIN
+chmod +x "${SW_ROOT}/qbin/docker"
+dummy_out="$(PATH="${SW_ROOT}/qbin:$PATH" sh -c "$hostile_cmd" 2>&1)"
+assert_eq "$dummy_out" "ARG1=a';echo PWNED;#" "10aa: hostile id in printed command never executes injected shell"
+
+# FOLD_AWK_HEAL_STATUS: inline escape handling, ENVIRON pid with backslashes/spaces,
+# US delimiter, and fail-soft shapes on both awk and mawk (when installed).
+awk_status_check() {
+  local awk_bin="$1" sep=$'\x1f' got
+  # shellcheck disable=SC1090
+  source <(sed -n "/^FOLD_AWK_HEAL_STATUS=/,/^}'\$/p" "${DEPLOY_DIR}/upgrade.sh")
+  got="$(printf '%s' '{"project":{"id":"proj with space","name":"My \"Docs\" \\ v1"},"indexing":{"in_progress":false},"recent_jobs":[{"id":"j1","job_type":"reindex_repo","status":"completed"}],"heal":{"result":{"rows_missing":20,"reembedded":8,"deferred":12,"files_deferred":3,"failed":0}}}' \
+    | FOLD_PID="proj with space" "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "0${sep}12${sep}3${sep}proj with space${sep}My \"Docs\" \\ v1" "10aa ($awk_bin): unescapes quotes/backslashes in project.name and preserves spaces in pid"
+  got="$(printf '%s' '{"meta":{"nested":[1,{"heal":{"result":{"deferred":999}}}]},"project":{"description":"{\"heal\":{\"result\":{\"deferred\":88}}}"},"recent_jobs":[{"id":"j2","note":"escaped \"}\" brace","job_type":"reindex_repo","status":"pending"}],"heal":{"result":{"deferred":2,"files_deferred":1}}}' \
+    | FOLD_PID='p\n\t\\id' "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "1${sep}2${sep}1${sep}p\\n\\t\\\\id${sep}" "10aa ($awk_bin): ignores nested/string-embedded heal and passes backslashes in pid via ENVIRON"
+  got="$(printf '%s' '{"project":{"id":"p1","name":"Ok"},"heal":null}' | FOLD_PID="p1" "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "0${sep}0${sep}0${sep}p1${sep}Ok" "10aa ($awk_bin): fail-soft on heal: null"
+  got="$(printf '%s' '{"project":{"id":"p1","name":"Ok"},"heal":{"status":"completed","result":null}}' | FOLD_PID="p1" "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "0${sep}0${sep}0${sep}p1${sep}Ok" "10aa ($awk_bin): fail-soft on heal.result: null"
+  got="$(printf '%s' '{"project":{"id":"p1"}}' | FOLD_PID="p1" "$awk_bin" "$FOLD_AWK_HEAL_STATUS")"
+  assert_eq "$got" "0${sep}0${sep}0${sep}p1${sep}" "10aa ($awk_bin): fail-soft on missing heal and missing project.name"
+}
+awk_status_check awk
+if command -v mawk >/dev/null 2>&1; then
+  awk_status_check mawk
+fi
+
+# 10ab. fold_heal_is_capped: with FOLD_HEAL_CAP_SINCE=0.6.3-practice.5, plain 0.6.3 and
+#       later releases plus 0.6.3-practice.5 itself are capped (rc 0); practice.4 and
+#       rc.1 are uncapped (rc 1).
+fold_heal_cap_rc() {
+  local rc=0
+  bash -c '
+    source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+    FOLD_HEAL_CAP_SINCE="0.6.3-practice.5"
+    rc=0
+    fold_heal_is_capped "$2" || rc=$?
+    exit "$rc"
+  ' _ "${DEPLOY_DIR}/upgrade.sh" "$1" || rc=$?
+  printf '%s' "$rc"
+}
+for ver in 0.6.3 0.6.4 0.6.3-practice.5; do
+  assert_eq "$(fold_heal_cap_rc "$ver")" "0" "10ab: heal-cap version check: ${ver} is capped"
+done
+for ver in 0.6.3-practice.4 0.6.3-rc.1; do
+  assert_eq "$(fold_heal_cap_rc "$ver")" "1" "10ab: heal-cap version check: ${ver} is uncapped"
+done
+
+# 10ac. extract_image_tag and installed_fold_version handle digest-pinned images and
+#       registry ports without mistaking a sha256 digest or port/repo for a tag.
+img_tag_got() {
+  bash -c '
+    source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+    extract_image_tag "$2"
+  ' _ "${DEPLOY_DIR}/upgrade.sh" "$1"
+}
+assert_eq "$(img_tag_got "ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.5@sha256:abcdef0123456789")" "0.6.3-practice.5" "10ac: extract_image_tag strips @sha256 digest after tag"
+assert_eq "$(img_tag_got "repo@sha256:abcdef0123456789")" "" "10ac: extract_image_tag returns empty for digest-only image"
+assert_eq "$(img_tag_got "host:5000/repo:1.2.3")" "1.2.3" "10ac: extract_image_tag reads tag with registry port"
+assert_eq "$(img_tag_got "host:5000/repo")" "" "10ac: extract_image_tag ignores registry port when untagged"
+assert_eq "$(img_tag_got "host:5000/repo@sha256:abcdef0123456789")" "" "10ac: extract_image_tag ignores registry port on digest-only image"
+assert_eq "$(img_tag_got "repo:0.6.3")" "0.6.3" "10ac: extract_image_tag reads plain repo:tag"
+DIGEST_ENV_DIR="${WORK_ROOT}/digest-fold-env"
+mkdir -p "$DIGEST_ENV_DIR"
+printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.5@sha256:abcdef0123456789\n' > "${DIGEST_ENV_DIR}/.env"
+digest_ver="$(bash -c '
+  source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+  installed_fold_version "$2"
+' _ "${DEPLOY_DIR}/upgrade.sh" "$DIGEST_ENV_DIR")"
+assert_eq "$digest_ver" "0.6.3-practice.5" "10ac: installed_fold_version extracts tag from digest-pinned FOLD_IMAGE"
+# Digest-only FOLD_IMAGE (no tag) must return empty (unknown/uncapped), NOT fall
+# through to FOLD_VERSION or docker-compose.yml's default.
+DIGEST_ONLY_DIR="${WORK_ROOT}/digest-only-fold-env"
+mkdir -p "$DIGEST_ONLY_DIR"
+printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community@sha256:abcdef0123456789\nFOLD_VERSION=0.6.3-practice.5\n' > "${DIGEST_ONLY_DIR}/.env"
+# shellcheck disable=SC2016  # literal compose YAML text
+printf '      FOLD_VERSION: ${FOLD_VERSION:-0.6.3-practice.5}\n' > "${DIGEST_ONLY_DIR}/docker-compose.yml"
+digest_only_ver="$(bash -c '
+  source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+  installed_fold_version "$2"
+' _ "${DEPLOY_DIR}/upgrade.sh" "$DIGEST_ONLY_DIR")"
+assert_eq "$digest_only_ver" "" "10ac: digest-only FOLD_IMAGE returns empty version (does not fall through to FOLD_VERSION or compose default)"
+digest_only_capped="$(bash -c '
+  source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+  v="$(installed_fold_version "$2")"
+  rc=0; fold_heal_is_capped "$v" || rc=$?; printf "%s" "$rc"
+' _ "${DEPLOY_DIR}/upgrade.sh" "$DIGEST_ONLY_DIR")"
+assert_eq "$digest_only_capped" "1" "10ac: digest-only FOLD_IMAGE counts as uncapped"
+
+# 10ad-10ae. Rebuild estimate matches Fold's bounded_embedding_text + build_embedding_text
+#            and fixed allowances for API-omitted metadata. Run the single-project cases
+#            in parallel with isolated dirs, then assert sequentially.
+SW_META_DIR="${WORK_ROOT}/sw-meta"
+mkdir -p "$SW_META_DIR"
+MAWK_FOLD_BIN=""
+if command -v mawk >/dev/null 2>&1; then
+  MAWK_FOLD_BIN="${SW_ROOT}/mawk-fold-bin"
+  mkdir -p "$MAWK_FOLD_BIN"
+  ln -sf "${SW_FOLD_BIN}/curl" "${MAWK_FOLD_BIN}/curl"
+  ln -sf "$(command -v mawk)" "${MAWK_FOLD_BIN}/awk"
+fi
+META_PIDS=()
+sw_meta_launch() {
+  local key="$1" mode="$2" fold_ver="$3" fold_bin="${4:-$SW_FOLD_BIN}"
+  local r="${SW_META_DIR}/${key}" s="${SW_META_DIR}/${key}/state"
+  sw_setup_dir "$r" "$s" 1
+  if [[ -n "$fold_ver" ]]; then
+    printf 'FOLD_VERSION=%s\n' "$fold_ver" >> "${r}/inst/.env"
+  fi
+  ( STUB_SW_FOLD_BIN="$fold_bin" STUB_SW_META="$mode" sw_run_dir "$r" "$s" --rebuild-embeddings --yes --verbose </dev/null > "${r}/out" || true ) &
+  META_PIDS+=("$!")
+}
+sw_meta_launch c_fit        fit        0.6.3-practice.5
+sw_meta_launch c_drop       drop       0.6.3-practice.5
+sw_meta_launch c_sum_over   sum_over   0.6.3-practice.5
+sw_meta_launch c_huge       huge       0.6.3-practice.5
+sw_meta_launch c_summary    summary    0.6.3-practice.5
+sw_meta_launch c_summarycap summary_cap 0.6.3-practice.5
+sw_meta_launch c_synth      synth      0.6.3-practice.5
+sw_meta_launch c_all        all        0.6.3-practice.5
+sw_meta_launch u_fit        fit        0.6.3-practice.4
+sw_meta_launch u_drop       drop       0.6.3-practice.4
+sw_meta_launch u_huge       huge       0.6.3-practice.4
+sw_meta_launch u_all        all        0.6.3-practice.4
+sw_meta_launch kw_multi     kw_multi   0.6.3-practice.5
+sw_meta_launch kw_single    kw_single  0.6.3-practice.5
+sw_meta_launch kw_cc1       kw_cc1     0.6.3-practice.5
+sw_meta_launch agent_row    agent_row  0.6.3-practice.5
+if [[ -n "$MAWK_FOLD_BIN" ]]; then
+  sw_meta_launch m_all      all        0.6.3-practice.5 "$MAWK_FOLD_BIN"
+  sw_meta_launch m_synth    synth      0.6.3-practice.5 "$MAWK_FOLD_BIN"
+  sw_meta_launch m_kw_multi kw_multi   0.6.3-practice.5 "$MAWK_FOLD_BIN"
+  sw_meta_launch m_agent    agent_row  0.6.3-practice.5 "$MAWK_FOLD_BIN"
+fi
+for p in "${META_PIDS[@]}"; do wait "$p" || true; done
+
+# Capped (0.6.3-practice.5): monotonic upper bound — min(12288, span+1+2+sum) when
+# sum+2 <= 12288, else min(12288, span+1); never under-counts when Fold slices mid-line.
+assert_contains "$(cat "${SW_META_DIR}/c_fit/out")" "Estimate detail: 5257 bytes to send" "10ad: capped chunk+summary that fits (5001+2+200 + 22+11+11+10 = 5257 B)"
+assert_contains "$(cat "${SW_META_DIR}/c_drop/out")" "Estimate detail: 12352 bytes to send" "10ad: capped chunk<=12288 where summary could fit uses monotonic bound min(12288, 12001+2+500)+64 = 12352 B"
+assert_contains "$(cat "${SW_META_DIR}/c_sum_over/out")" "Estimate detail: 5055 bytes to send" "10ad: capped chunk whose summary alone exceeds cap uses min(12288, 5001)+54 = 5055 B"
+assert_contains "$(cat "${SW_META_DIR}/c_huge/out")" "Estimate detail: 12344 bytes to send" "10ad: capped chunk>12288 cuts text at 12288 and keeps metadata (12288 + 23+6+10+17 = 12344 B)"
+assert_contains "$(cat "${SW_META_DIR}/c_summary/out")" "Estimate detail: 234 bytes to send" "10ad: file-summary row adds synthesized Source file context + metadata (150 + 44+13+8+19 = 234 B)"
+assert_contains "$(cat "${SW_META_DIR}/c_summarycap/out")" "Estimate detail: 12372 bytes to send" "10ad: oversized file-summary row caps stored content at 12288 and keeps metadata (12288 + 84 = 12372 B)"
+assert_contains "$(cat "${SW_META_DIR}/c_synth/out")" "Estimate detail: 324 bytes to send" "10ad: multi-chunk file without API context synthesizes Chunk i of N and Source file contexts (45+45+234 = 324 B)"
+assert_contains "$(cat "${SW_META_DIR}/c_all/out")" "Estimate detail: 30187 bytes to send" "10ad: capped combined total matches sum of all four rows (5257+12352+12344+234 = 30187 B)"
+# Uncapped (0.6.3-practice.4): span+1 + (2+summary when non-empty) + metadata.
+assert_contains "$(cat "${SW_META_DIR}/u_fit/out")" "Estimate detail: 5257 bytes to send" "10ad: uncapped fit row counts span+1+2+summary+metadata (5203 + 54 = 5257 B)"
+assert_contains "$(cat "${SW_META_DIR}/u_drop/out")" "Estimate detail: 12567 bytes to send" "10ad: uncapped drop row keeps span+1+2+summary+metadata (12503 + 64 = 12567 B)"
+assert_contains "$(cat "${SW_META_DIR}/u_huge/out")" "Estimate detail: 20359 bytes to send" "10ad: uncapped huge row keeps full span+1+2+summary+metadata (20303 + 56 = 20359 B)"
+assert_contains "$(cat "${SW_META_DIR}/u_all/out")" "Estimate detail: 38417 bytes to send" "10ad: uncapped combined total matches sum of all four rows (5257+12567+20359+234 = 38417 B)"
+# Also verify FOLD_AWK_ROWS + FOLD_AWK_SUM under mawk (as in Fold's debian:bookworm-slim container).
+if [[ -n "$MAWK_FOLD_BIN" ]]; then
+  assert_contains "$(cat "${SW_META_DIR}/m_all/out")" "Estimate detail: 30187 bytes to send" "10ad (mawk): capped combined total matches under mawk"
+  assert_contains "$(cat "${SW_META_DIR}/m_synth/out")" "Estimate detail: 324 bytes to send" "10ad (mawk): synthesized multi-chunk total matches under mawk"
+fi
+
+# 10ae. Fixed allowances for API-omitted metadata: 512 B for multi-chunk file-summary
+#       keywords (is_file_summary == true with chunk_count > 1), and 3200 B for agent
+#       row context+keywords (source == "agent"); chunk rows and single-chunk files add 0.
+assert_contains "$(cat "${SW_META_DIR}/kw_multi/out")" "Estimate detail: 823 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5; keywords estimated, ≤512 B per file summary; agent metadata estimated, ≤3200 B per agent row." "10ae: multi-chunk file summary adds 512 B allowance while its chunk rows add 0 (45+45+(221+512) = 823 B)"
+assert_contains "$(cat "${SW_META_DIR}/kw_single/out")" "Estimate detail: 55 bytes to send" "10ae: single-chunk file adds 0 B keywords allowance ((12+2+10)+24+7 = 55 B)"
+assert_contains "$(cat "${SW_META_DIR}/kw_cc1/out")" "Estimate detail: 221 bytes to send" "10ae: file summary with chunk_count 1 adds 0 B keywords allowance (150+44+8+19 = 221 B)"
+assert_contains "$(cat "${SW_META_DIR}/agent_row/out")" "Estimate detail: 3323 bytes to send" "10ae: agent memory row adds 3200 B metadata allowance plus exact tags and title (100+12+11+3200 = 3323 B)"
+if [[ -n "$MAWK_FOLD_BIN" ]]; then
+  assert_contains "$(cat "${SW_META_DIR}/m_kw_multi/out")" "Estimate detail: 823 bytes to send" "10ae (mawk): multi-chunk file summary allowance matches under mawk"
+  assert_contains "$(cat "${SW_META_DIR}/m_agent/out")" "Estimate detail: 3323 bytes to send" "10ae (mawk): agent row allowance matches under mawk"
+fi
+
+# The version upgrade's switch refusal now points at the switch.
+assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"
+
+# ============================================================================
+# 11. Ctrl-C or TERM stops an upgrade or install (cleanup alone used to carry on)
+# ============================================================================
+
+echo "=== 11. Stopping an upgrade or install ==="
+
+SIG_BIN="${WORK_ROOT}/sig-bin"
+SIG_STATE="${WORK_ROOT}/sig-state"
+make_docker_stub "$SIG_BIN" "$SIG_STATE"
+# Install once into a template dir and copy per test (saves ~8 redundant install.sh runs).
+SIG_TPL="${WORK_ROOT}/sig-tpl"
+SIG_TPL_STATE="${WORK_ROOT}/sig-tpl-state"
+mkdir -p "${SIG_TPL_STATE}/volumes/arc_player-one-home" "${SIG_TPL_STATE}/volumes/arc_player-one-state" "${SIG_TPL_STATE}/volumes/arc_fold-data" "${SIG_TPL_STATE}/volumes/arc_qdrant-data"
+PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_TPL_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --version v4.1.0 --dir "$SIG_TPL" \
+  --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice "${PROV[@]}" >/dev/null 2>&1
+sig_setup_into() {
+  local dir="$1" state="$2"
+  rm -rf "$dir" "$state"
+  mkdir -p "${state}/volumes/arc_player-one-home" "${state}/volumes/arc_player-one-state" "${state}/volumes/arc_fold-data" "${state}/volumes/arc_qdrant-data"
+  printf 'k\n' > "${state}/volumes/arc_player-one-home/keyring.json"
+  printf 's\n' > "${state}/volumes/arc_player-one-state/vault.db"
+  cp -a "$SIG_TPL" "$dir"
+  : > "${state}/docker.log"
+}
+SIG_DIR="${WORK_ROOT}/sig-inst"
+sig_setup() { sig_setup_into "$SIG_DIR" "$SIG_STATE"; }
+
+# Starts a command in the background using an isolated state/output path, waits until
+# its docker log shows $1, sends TERM, and writes its exit code to $4.
+sig_run_and_term_into() {
+  local marker="$1" state="$2" out_file="$3" rc_file="$4"
+  shift 4
+  env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$state" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "$@" > "$out_file" 2>&1 </dev/null &
+  local pid=$! rc=0
+  for _ in $(seq 1 300); do grep -q -- "$marker" "${state}/docker.log" 2>/dev/null && break; sleep 0.1; done
+  kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" || rc=$?
+  printf '%s' "$rc" > "$rc_file"
+}
+
+# Run 11a-11e in parallel with completely isolated install/state directories.
+SIG_DIR_11A="${WORK_ROOT}/sig-11a"; SIG_STATE_11A="${WORK_ROOT}/sig-11a-state"
+SIG_DIR_11B="${WORK_ROOT}/sig-11b"; SIG_STATE_11B="${WORK_ROOT}/sig-11b-state"
+SIG_DIR_11C="${WORK_ROOT}/sig-install"; SIG_STATE_11C="${WORK_ROOT}/sig-11c-state"
+sig_setup_into "$SIG_DIR_11A" "$SIG_STATE_11A"
+sig_setup_into "$SIG_DIR_11B" "$SIG_STATE_11B"
+rm -rf "$SIG_DIR_11C" "$SIG_STATE_11C"; mkdir -p "$SIG_STATE_11C"; : > "${SIG_STATE_11C}/docker.log"
+env_before_11a="$(sha256sum "${SIG_DIR_11A}/.env" | awk '{print $1}')"
+env_before_11b="$(sha256sum "${SIG_DIR_11B}/.env" | awk '{print $1}')"
+
+( STUB_COMPOSE_PULL_SLEEP=2 sig_run_and_term_into "pull" "$SIG_STATE_11A" "${SIG_STATE_11A}/out" "${SIG_STATE_11A}/rc" \
+    "${SIG_DIR_11A}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" ) &
+pid_11a=$!
+
+( STUB_RUN_SLEEP=2 STUB_PS_IDS="arc-gateway-1" sig_run_and_term_into "tar czf" "$SIG_STATE_11B" "${SIG_STATE_11B}/out" "${SIG_STATE_11B}/rc" \
+    "${SIG_DIR_11B}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/sig-bkp" --skip-smoke --tarball-url "file://${TGZ_420}" ) &
+pid_11b=$!
+
+( STUB_COMPOSE_PULL_SLEEP=2 sig_run_and_term_into "pull" "$SIG_STATE_11C" "${SIG_STATE_11C}/out" "${SIG_STATE_11C}/rc" \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --version v4.1.0 \
+    --dir "$SIG_DIR_11C" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" --no-voice "${PROV[@]}" ) &
+pid_11c=$!
+
+pid_11d=""; pid_11d2=""; pid_11d3=""; pid_11e=""
+if command -v python3 >/dev/null 2>&1; then
+  pg_start() {
+    python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+os.setsid()
+os.execvp(sys.argv[1], sys.argv[1:])' "$@" &
+  }
+  SIG_DIR_11D="${WORK_ROOT}/sig-11d";   SIG_STATE_11D="${WORK_ROOT}/sig-11d-state"
+  SIG_DIR_11D2="${WORK_ROOT}/sig-11d2"; SIG_STATE_11D2="${WORK_ROOT}/sig-11d2-state"
+  SIG_DIR_11D3="${WORK_ROOT}/sig-11d3"; SIG_STATE_11D3="${WORK_ROOT}/sig-11d3-state"
+  SIG_DIR_11E="${WORK_ROOT}/sig-11e";   SIG_STATE_11E="${WORK_ROOT}/sig-11e-state"
+  sig_setup_into "$SIG_DIR_11D" "$SIG_STATE_11D"
+  sig_setup_into "$SIG_DIR_11D2" "$SIG_STATE_11D2"
+  sig_setup_into "$SIG_DIR_11D3" "$SIG_STATE_11D3"
+  printf 'deadbeef1234_arc-gateway-1\n' > "${SIG_STATE_11D3}/created-ids"
+  sig_setup_into "$SIG_DIR_11E" "$SIG_STATE_11E"
+
+  (
+    pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE_11D" ARC_UPGRADE_SKIP_NOTES_API=1 STUB_COMPOSE_UP_SLEEP=1.2 \
+      "${SIG_DIR_11D}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" > "${SIG_STATE_11D}/out" 2>&1 </dev/null
+    pid=$!; rc=0
+    for _ in $(seq 1 300); do grep -q 'compose up -d' "${SIG_STATE_11D}/docker.log" 2>/dev/null && break; sleep 0.1; done
+    sleep 0.2
+    kill -INT -- "-$pid" 2>/dev/null || true
+    wait "$pid" || rc=$?
+    printf '%s' "$rc" > "${SIG_STATE_11D}/rc"
+  ) &
+  pid_11d=$!
+
+  (
+    pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE_11D2" ARC_UPGRADE_SKIP_NOTES_API=1 \
+      STUB_COMPOSE_UP_SLEEP=1.2 STUB_COMPOSE_UP_CATCH_SIGINT=1 \
+      "${SIG_DIR_11D2}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" > "${SIG_STATE_11D2}/out" 2>&1 </dev/null
+    pid=$!; rc=0
+    for _ in $(seq 1 300); do grep -q 'compose up -d' "${SIG_STATE_11D2}/docker.log" 2>/dev/null && break; sleep 0.1; done
+    sleep 0.2
+    kill -INT -- "-$pid" 2>/dev/null || true
+    wait "$pid" || rc=$?
+    printf '%s' "$rc" > "${SIG_STATE_11D2}/rc"
+  ) &
+  pid_11d2=$!
+
+  (
+    pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE_11D3" ARC_UPGRADE_SKIP_NOTES_API=1 \
+      STUB_COMPOSE_PS_CATCH_SIGINT=1 STUB_COMPOSE_PS_SLEEP=1.0 STUB_FAIL_IF_CREATED=1 \
+      "${SIG_DIR_11D3}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" > "${SIG_STATE_11D3}/out" 2>&1 </dev/null
+    pid=$!; rc=0
+    for _ in $(seq 1 300); do grep -q 'compose ps -a --status created -q' "${SIG_STATE_11D3}/docker.log" 2>/dev/null && break; sleep 0.1; done
+    sleep 0.2
+    kill -INT -- "-$pid" 2>/dev/null || true
+    wait "$pid" || rc=$?
+    printf '%s' "$rc" > "${SIG_STATE_11D3}/rc"
+  ) &
+  pid_11d3=$!
+
+  (
+    pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE_11E" ARC_UPGRADE_SKIP_NOTES_API=1 SMOKE_TIMEOUT_S=30 SMOKE_CHECK_DOCKER=0 \
+      "${SIG_DIR_11E}/upgrade.sh" v4.2.0 --no-backup --tarball-url "file://${TGZ_420}" > "${SIG_STATE_11E}/out" 2>&1 </dev/null
+    pid=$!; rc=0
+    for _ in $(seq 1 300); do grep -q 'up-done' "${SIG_STATE_11E}/docker.log" 2>/dev/null && break; sleep 0.1; done
+    sleep 0.5
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    wait "$pid" || rc=$?
+    printf '%s' "$rc" > "${SIG_STATE_11E}/rc"
+  ) &
+  pid_11e=$!
+fi
+
+wait "$pid_11a" || true
+wait "$pid_11b" || true
+wait "$pid_11c" || true
+if [[ -n "$pid_11d" ]]; then wait "$pid_11d" || true; fi
+if [[ -n "$pid_11d2" ]]; then wait "$pid_11d2" || true; fi
+if [[ -n "$pid_11d3" ]]; then wait "$pid_11d3" || true; fi
+if [[ -n "$pid_11e" ]]; then wait "$pid_11e" || true; fi
+
+# 11a. TERM during the image pull: exit 130, nothing replaced.
+rc="$(cat "${SIG_STATE_11A}/rc")"
+out="$(cat "${SIG_STATE_11A}/out")"
+assert_eq "$rc" "130" "11a: TERM during the pull stops the upgrade"
+assert_contains "$out" "Interrupted: nothing was replaced; Arc v4.1.0 is as it was." "11a: the stop says nothing was replaced"
+assert_eq "$(sha256sum "${SIG_DIR_11A}/.env" | awk '{print $1}')" "$env_before_11a" "11a: .env is unchanged"
+assert_not_contains "$(cat "${SIG_STATE_11A}/docker.log")" "compose up -d" "11a: no containers are recreated"
+assert_eq "$(find "$SIG_DIR_11A" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "0" "11a: the apply never started"
+
+# 11b. TERM during the backup: exit 130, nothing replaced, the stopped stack started again.
+rc="$(cat "${SIG_STATE_11B}/rc")"
+out="$(cat "${SIG_STATE_11B}/out")"
+assert_eq "$rc" "130" "11b: TERM during the backup stops the upgrade"
+assert_contains "$out" "Interrupted during the backup: nothing was replaced, and Arc v4.1.0 was started again." "11b: the stop says the old stack was started again"
+assert_eq "$(sha256sum "${SIG_DIR_11B}/.env" | awk '{print $1}')" "$env_before_11b" "11b: .env is unchanged"
+dl="$(cat "${SIG_STATE_11B}/docker.log")"
+stop_at="$(grep -n 'stop' <<< "$dl" | head -n 1 | cut -d: -f1)"
+up_at="$(grep -n 'compose up -d' <<< "$dl" | tail -n 1 | cut -d: -f1)"
+if [[ -n "$stop_at" && -n "$up_at" ]] && (( up_at > stop_at )); then
+  pass "11b: the stack the backup stopped is started again"
+else
+  fail "11b: stack not restarted after the stop (stop=$stop_at up=$up_at)"
+fi
+assert_eq "$(find "${WORK_ROOT}/sig-bkp" -name '.incomplete' | wc -l | tr -d ' ')" "1" "11b: the unfinished backup stays marked incomplete"
+assert_eq "$(find "$SIG_DIR_11B" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "0" "11b: the apply never started"
+
+# 11c. TERM during the install's pull: exit 130, nothing started.
+rc="$(cat "${SIG_STATE_11C}/rc")"
+assert_eq "$rc" "130" "11c: TERM during the install's pull stops the install"
+assert_not_contains "$(cat "${SIG_STATE_11C}/docker.log")" "compose up -d" "11c: nothing is started"
+
+# 11d-e. A terminal's Ctrl-C reaches the whole process group. Started in a session of
+#        its own with INT and TERM at their defaults, as a terminal would start it.
+if command -v python3 >/dev/null 2>&1; then
+  # 11d. Ctrl-C (INT to the group) during the restart of the apply: the apply and
+  #      restart finish, then it stops with 130 and says so.
+  rc="$(cat "${SIG_STATE_11D}/rc")"
+  out="$(cat "${SIG_STATE_11D}/out")"
+  assert_eq "$rc" "130" "11d: Ctrl-C during the apply's restart ends with 130"
+  assert_contains "$(cat "${SIG_STATE_11D}/docker.log")" "up-done" "11d: the restart is not killed part way"
+  assert_contains "$(cat "${SIG_DIR_11D}/.env")" "ARC_VERSION=4.2.0" "11d: the apply is finished, not left half done"
+  assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d: the stop says the new version is in place"
+  assert_not_contains "$out" "smoke check did not pass" "11d: no false upgrade-failed message"
+
+  # 11d2. Ctrl-C (INT to the group) when docker compose installs its own SIGINT
+  #       handler (Go's signal.Notify overrides inherited SIG_IGN): compose runs in
+  #       its own process group, so it finishes cleanly and upgrade.sh exits 130.
+  rc="$(cat "${SIG_STATE_11D2}/rc")"
+  out="$(cat "${SIG_STATE_11D2}/out")"
+  assert_eq "$rc" "130" "11d2: Ctrl-C with Go-style SIGINT handler in docker compose still ends with 130"
+  assert_not_contains "$out" "compose-cancelled-by-sigint" "11d2: terminal SIGINT never reaches docker compose"
+  assert_contains "$(cat "${SIG_STATE_11D2}/docker.log")" "up-done" "11d2: docker compose up -d finishes cleanly"
+  assert_contains "$(cat "${SIG_DIR_11D2}/.env")" "ARC_VERSION=4.2.0" "11d2: .env has the new version"
+  assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d2: prints the post-apply interrupted message"
+  assert_not_contains "$out" "smoke check did not pass" "11d2: no false smoke-check failure"
+
+  # 11d3. Ctrl-C during remove_created_containers (`docker compose ps -a --status created -q`):
+  #       ps runs in its own process group too, so Go's SIGINT handler never aborts it
+  #       and stuck Created containers are still removed before up -d.
+  rc="$(cat "${SIG_STATE_11D3}/rc")"
+  out="$(cat "${SIG_STATE_11D3}/out")"
+  assert_eq "$rc" "130" "11d3: Ctrl-C during remove_created_containers still finishes apply and exits 130"
+  assert_not_contains "$out" "ps-cancelled-by-sigint" "11d3: terminal SIGINT never reaches docker compose ps"
+  assert_contains "$(cat "${SIG_STATE_11D3}/docker.log")" "rm -f deadbeef1234_arc-gateway-1" "11d3: stuck Created container is still removed"
+  assert_contains "$(cat "${SIG_STATE_11D3}/docker.log")" "up-done" "11d3: docker compose up -d finishes cleanly after removal"
+  assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d3: prints post-apply interrupted message"
+
+  # 11e. TERM to the group during the smoke check after the apply: the new version is named.
+  rc="$(cat "${SIG_STATE_11E}/rc")"
+  out="$(cat "${SIG_STATE_11E}/out")"
+  assert_eq "$rc" "130" "11e: TERM during the smoke check ends with 130"
+  assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started" "11e: the stop names the new version"
+  assert_not_contains "$out" "nothing was replaced" "11e: never the false nothing-was-replaced line"
+else
+  fail "python3 not available to start a process group for 11d-e"
+fi
+
+# 11f. Half-applied recovery: .env already names the target version, but containers are
+#      stuck in Created. A plain re-run must NOT say "Nothing to do"; it removes the
+#      stuck Created containers, brings the stack up, and runs the smoke check.
+sig_setup
+printf 'deadbeef1234_arc-gateway-1\ncafebabe5678_arc-ui-1\n' > "${SIG_STATE}/created-ids"
+cat > "${SIG_DIR}/smoke-check.sh" <<'SMK'
+#!/usr/bin/env bash
+printf 'STUB_SMOKE_RAN\n'
+exit 0
+SMK
+chmod +x "${SIG_DIR}/smoke-check.sh"
+set +e
+out="$(PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" STUB_FAIL_IF_CREATED=1 \
+  "${SIG_DIR}/upgrade.sh" v4.1.0 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "11f: plain re-run recovers a stack with containers stuck in Created"
+assert_not_contains "$out" "Nothing to do" "11f: plain re-run does not say Nothing to do when stack is broken"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "rm -f deadbeef1234_arc-gateway-1 cafebabe5678_arc-ui-1" "11f: removes stuck Created containers before up -d"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11f: runs docker compose up -d to bring stack up"
+assert_contains "$out" "STUB_SMOKE_RAN" "11f: runs the smoke check after bringing the stack up"
+assert_eq "$(cat "${SIG_STATE}/created-ids" 2>/dev/null || true)" "" "11f: no containers remain stuck in Created"
+
+# 11g. --force also recovers when a container is stuck in Created (avoids "has no
+#      healthcheck configured" from the half-created container).
+sig_setup
+printf 'deadbeef1234_arc-gateway-1\n' > "${SIG_STATE}/created-ids"
+set +e
+out="$(PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" STUB_FAIL_IF_CREATED=1 ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${SIG_DIR}/upgrade.sh" v4.1.0 --force --no-backup --skip-smoke --tarball-url "file://${TGZ_410}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "11g: --force recovers when a container is stuck in Created"
+assert_not_contains "$out" "has no healthcheck configured" "11g: --force clears stuck Created container before recreate"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "rm -f deadbeef1234_arc-gateway-1" "11g: --force removes stuck Created container"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11g: --force finishes docker compose up -d"
+rm -f "${SIG_STATE}/created-ids"
+
+# 11f2. stack_is_healthy_for_noop also requires fold and qdrant to be running.
+sig_setup
+printf 'traefik running \nui running \ngateway running healthy\nsearch-indexer running \n' > "${SIG_STATE}/ps-no-fold"
+cat > "${SIG_DIR}/smoke-check.sh" <<'SMK'
+#!/usr/bin/env bash
+printf 'STUB_SMOKE_RAN\n'
+exit 0
+SMK
+chmod +x "${SIG_DIR}/smoke-check.sh"
+set +e
+out="$(PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" STUB_PS_STATUS_FILE="${SIG_STATE}/ps-no-fold" \
+  "${SIG_DIR}/upgrade.sh" v4.1.0 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "11f2: plain re-run recovers when fold/qdrant are missing from running services"
+assert_not_contains "$out" "Nothing to do" "11f2: does not say Nothing to do when fold/qdrant are missing"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11f2: runs docker compose up -d when fold/qdrant are missing"
+rm -f "${SIG_STATE}/ps-no-fold"
+
+# 11h. run_in_own_pgrp does not hang on SIGTTOU when controlling tty has stty tostop.
+if command -v python3 >/dev/null 2>&1; then
+  set +e
+  ttou_out="$(python3 -I - "${DEPLOY_DIR}/upgrade.sh" <<'PY' 2>&1
+import os, pty, select, subprocess, sys, termios, time
+upg = sys.argv[1]
+master, slave = pty.openpty()
+attrs = termios.tcgetattr(slave)
+attrs[3] |= termios.TOSTOP
+termios.tcsetattr(slave, termios.TCSANOW, attrs)
+cmd = [
+    "bash", "-c",
+    'source <(sed -e "s/^main \\"\\$@\\"\\$//" "$1"); '
+    'run_in_own_pgrp /tmp python3 -I -c \'import sys; print("TTOU_WRITE_OK", flush=True)\'',
+    "_", upg,
+]
+proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True, preexec_fn=os.setsid)
+os.close(slave)
+buf = b""
+deadline = time.time() + 5.0
+while time.time() < deadline:
+    r, _, _ = select.select([master], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(master, 4096)
+            if not chunk:
+                break
+            buf += chunk
+        except OSError:
+            break
+    if proc.poll() is not None and not r:
+        break
+if proc.poll() is None:
+    proc.kill()
+    proc.wait()
+    os.close(master)
+    print("HUNG_ON_SIGTTOU")
+    sys.exit(1)
+os.close(master)
+sys.stdout.write(buf.decode("utf-8", "replace"))
+sys.exit(proc.returncode)
+PY
+)"
+  ttou_rc=$?
+  set -e
+  assert_eq "$ttou_rc" "0" "11h: run_in_own_pgrp completes without hanging under stty tostop"
+  assert_contains "$ttou_out" "TTOU_WRITE_OK" "11h: background process group writes to tty cleanly with SIGTTOU ignored"
+fi
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
