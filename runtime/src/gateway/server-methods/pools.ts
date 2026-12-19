@@ -6,8 +6,8 @@
  *   a row is `AccountPool & { revision: string | null; readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
  *   the payer in the words the cross-payer card uses (`describePoolPayer`); `unpooledProfileIds` lists eligible
  *   pool-member accounts not currently in any pool (e.g. newly synced router accounts awaiting placement on multi-pool installs)
- * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses? }` -> `{ pool: AccountPool & { revision: string | null } }`
- * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses?, expectedRevision? }` -> `{ pool: AccountPool & { revision: string | null } }`
+ * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses? }` -> `{ pool: PoolListRow }`
+ * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses?, expectedRevision? }` -> `{ pool: PoolListRow }`
  *   (refuses with `pool_conflict` and `details: { poolId, currentRevision, pool }` when `expectedRevision` does not match or stored values are unreadable)
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
  * - `pools.assignProject` (ADMIN): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
@@ -597,11 +597,19 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
       ...(allowedHarnesses ? { allowedHarnesses } : {}),
     });
     finishOperatorPoolsWrite(store);
-    const revision = readAccountPoolWithRevision(pool.id)?.revision ?? null;
+    const storedEntry = readAccountPoolWithRevision(pool.id);
+    const now = Date.now();
+    const row = buildPoolListRow({
+      pool: storedEntry?.pool ?? pool,
+      revision: storedEntry?.revision ?? null,
+      store,
+      apiKeyCounts: safeCountLiveApiKeysByPool(now),
+      now,
+    });
     log.info(
       `evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
     );
-    respond(true, { pool: { ...pool, revision } }, undefined);
+    respond(true, { pool: row }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
@@ -792,11 +800,19 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
       throw writeErr;
     }
     finishOperatorPoolsWrite(store);
-    const revision = readAccountPoolWithRevision(pool.id)?.revision ?? null;
+    const storedEntry = readAccountPoolWithRevision(pool.id);
+    const now = Date.now();
+    const row = buildPoolListRow({
+      pool: storedEntry?.pool ?? pool,
+      revision: storedEntry?.revision ?? null,
+      store,
+      apiKeyCounts: safeCountLiveApiKeysByPool(now),
+      now,
+    });
     log.info(
       `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
     );
-    respond(true, { pool: { ...pool, revision } }, undefined);
+    respond(true, { pool: row }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }

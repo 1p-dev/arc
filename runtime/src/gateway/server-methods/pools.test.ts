@@ -654,9 +654,14 @@ describe("pools.* RPC handlers", () => {
         expect(unrelatedUpdate.payload?.pool).toMatchObject({
           name: "Corrupt Renamed",
           accountOrder: ["anthropic:sub", "openai:api"],
-          allowedHarnesses: [],
+          allowedHarnessesPolicy: {
+            mode: "invalid",
+            reason: expect.stringContaining("unreadable"),
+          },
           allowedHarnessesError: expect.stringContaining("unreadable"),
+          revision: null,
         });
+        expect(unrelatedUpdate.payload?.pool).not.toHaveProperty("allowedHarnesses");
         closeRoutingStore();
         const checkDb = new DatabaseSync(dbPath);
         const rawRow = checkDb
@@ -1275,6 +1280,62 @@ describe("pools.* RPC handlers", () => {
       } finally {
         setRoutingDbPathForTests(null);
       }
+    });
+
+    it("returns the exact pools.list row shape from pools.create and pools.update (superset compatible with today's UI parser)", async () => {
+      const refA = "google-antigravity:pc-1";
+      const refMissing = "google-antigravity:pc-missing~alt";
+      const created = await invoke("pools.create", {
+        name: "Row Match",
+        accountOrder: ["anthropic:sub", "openai:api", refA],
+        disabledKinds: { "image-generation": true },
+        strategy: { kind: "auto", models: ["anthropic/claude-sonnet-4-5"] },
+        placement: "spread",
+        harnessSignInRefs: [refA, refMissing],
+        allowedHarnesses: ["arc", "claude"],
+      });
+      expect(created.ok).toBe(true);
+      const listAfterCreate = await invoke("pools.list");
+      const listedCreated = listRowsOf(listAfterCreate).find((p) => p.id === "row-match");
+      expect(created.payload?.pool).toEqual(listedCreated);
+
+      // Today's UI parser fields (id, name, accountOrder, strategy, placement, disabledKinds, counts, payerSummary) are all present.
+      expect(created.payload?.pool).toMatchObject({
+        id: "row-match",
+        name: "Row Match",
+        isDefault: false,
+        accountOrder: ["anthropic:sub", "openai:api"],
+        disabledKinds: { "image-generation": true },
+        strategy: { kind: "auto", models: ["anthropic/claude-sonnet-4-5"] },
+        placement: "spread",
+        accountCount: 2,
+        readyCount: 1,
+        apiKeyCount: 0,
+        payerSummary: expect.any(String),
+        allowedHarnesses: ["arc", "claude"],
+        allowedHarnessesPolicy: { mode: "restricted", harnesses: ["arc", "claude"] },
+        harnessSignInRefs: [refA, refMissing],
+        harnessSignIns: [
+          expect.objectContaining({ profileId: refA, available: true }),
+          expect.objectContaining({ profileId: refMissing, available: false }),
+        ],
+      });
+
+      const updated = await invoke("pools.update", {
+        id: "row-match",
+        name: "Row Match v2",
+        accountOrder: ["openai:api", "anthropic:sub"],
+        disabledKinds: { tts: true },
+        strategy: { kind: "profile", profileId: "fast" },
+        placement: "fill",
+        harnessSignInRefs: [refMissing, refA],
+        allowedHarnesses: ["antigravity"],
+        expectedRevision: poolRevisionOf(created),
+      });
+      expect(updated.ok).toBe(true);
+      const listAfterUpdate = await invoke("pools.list");
+      const listedUpdated = listRowsOf(listAfterUpdate).find((p) => p.id === "row-match");
+      expect(updated.payload?.pool).toEqual(listedUpdated);
     });
   });
 });
