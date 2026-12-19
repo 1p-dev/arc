@@ -103,6 +103,7 @@ async function compactWithSeparateCompactor(params: {
   const activePoolId = resolveActivePoolForContext({
     sessionPoolId: entry.poolId,
     sessionPoolAssignedBy: entry.poolAssignedBy,
+    ...(entry.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     agentId,
     projectId: readSessionProjectId(params.sessionKey),
   }).poolId;

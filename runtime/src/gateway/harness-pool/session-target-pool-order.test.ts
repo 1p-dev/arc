@@ -491,14 +491,18 @@ describe("pool before session target and current pool resolution orders", () => 
     expect(harnessFallback).toMatchObject({ unreadable: false, poolId: "pool-harness", source: "harness" });
   });
 
-  it("ordinary chat takes an inherited pool without checking the project's allowed pools (pins today's behaviour; a known gap to be closed)", () => {
+  it("ignores an inherited or parent pool outside the project's allowed pools in both ordinary chats and harness sessions", () => {
     const store = makeStore();
     seedProject("proj-fenced", "Fenced Project", "pool-project", ["pool-project"]);
 
-    // Pins today's behaviour; a known gap to be closed: ordinary chats accept an inherited session pool without checking the project's allowed pools.
     const chatInherited = resolveActivePoolForContext({
       sessionPoolId: "pool-agent",
       sessionPoolAssignedBy: "inherited",
+      agentId: "unassigned-agent",
+      projectId: "proj-fenced",
+    });
+    const chatParentPool = resolveActivePoolForContext({
+      parentPoolId: "pool-agent",
       agentId: "unassigned-agent",
       projectId: "proj-fenced",
     });
@@ -512,7 +516,70 @@ describe("pool before session target and current pool resolution orders", () => 
       },
       store,
     });
-    expect(chatInherited).toMatchObject({ poolId: "pool-agent", source: "session_inherited", exists: true });
+    expect(chatInherited).toMatchObject({ poolId: "pool-project", source: "project", exists: true });
+    expect(chatParentPool).toMatchObject({ poolId: "pool-project", source: "project", exists: true });
     expect(harnessInherited).toMatchObject({ unreadable: false, poolId: "pool-project", source: "project" });
+  });
+
+  it("honours an operator-approved covering parent's pool on a child outside the project's allowed pools, but rejects covers-children=false and non-operator inherited pools", async () => {
+    const store = makeStore();
+    seedProject("proj-fenced", "Fenced Project", "pool-project", ["pool-project"]);
+
+    // Child carrying server-verified poolInheritedFromOperator: true keeps the operator-approved pool in both chats and harnesses.
+    const coveringChildKey = "agent:builder:aa:covering-child";
+    await SessionStore.upsert(storePath, coveringChildKey, {
+      sessionId: "sid-covering-child",
+      updatedAt: 1_700_000_000_500,
+      poolId: "pool-session",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
+    });
+    linkSessionProject(coveringChildKey, "proj-fenced");
+
+    expect(resolveLiveSessionPoolId({ storePath, sessionKey: coveringChildKey, agentId: "unassigned-agent" })).toBe(
+      "pool-session",
+    );
+    expect(
+      resolveActivePoolForContext({
+        sessionPoolId: "pool-session",
+        sessionPoolAssignedBy: "inherited",
+        sessionPoolInheritedFromOperator: true,
+        agentId: "unassigned-agent",
+        projectId: "proj-fenced",
+      }),
+    ).toMatchObject({ poolId: "pool-session", source: "session_inherited", exists: true });
+
+    const coveringScope = resolveHarnessScopeForSession({ sessionKey: coveringChildKey });
+    expect(coveringScope).toMatchObject({
+      sessionPoolId: "pool-session",
+      sessionPoolAssignedBy: "inherited",
+      sessionPoolInheritedFromOperator: true,
+      projectId: "proj-fenced",
+    });
+    expect(resolveEffectiveHarnessPool({ harness: "claude", scope: coveringScope, store })).toMatchObject({
+      unreadable: false,
+      source: "session",
+      poolId: "pool-session",
+    });
+
+    // Plain inherited pool (from an agent binding or another project, without operator-covering flag) is ignored in both.
+    const plainChildKey = "agent:builder:aa:plain-inherited-child";
+    await SessionStore.upsert(storePath, plainChildKey, {
+      sessionId: "sid-plain-child",
+      updatedAt: 1_700_000_000_600,
+      poolId: "pool-session",
+      poolAssignedBy: "inherited",
+    });
+    linkSessionProject(plainChildKey, "proj-fenced");
+
+    expect(resolveLiveSessionPoolId({ storePath, sessionKey: plainChildKey, agentId: "unassigned-agent" })).toBe(
+      "pool-project",
+    );
+    const plainScope = resolveHarnessScopeForSession({ sessionKey: plainChildKey });
+    expect(resolveEffectiveHarnessPool({ harness: "claude", scope: plainScope, store })).toMatchObject({
+      unreadable: false,
+      source: "project",
+      poolId: "pool-project",
+    });
   });
 });

@@ -2014,6 +2014,9 @@ async function agentCommandInternalAdmitted(
         ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
           ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
           : {}),
+        ...(sessionEntry?.poolId && sessionEntry.poolInheritedFromOperator
+          ? { sessionPoolInheritedFromOperator: true as const }
+          : {}),
         ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
         ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
       },

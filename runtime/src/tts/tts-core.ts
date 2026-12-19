@@ -450,6 +450,7 @@ export type TtsSummarySession = {
   authProfileOverride?: string;
   poolId?: string;
   poolAssignedBy?: SessionPoolAssignedBy;
+  poolInheritedFromOperator?: true;
   projectId?: string;
 };
 
@@ -464,6 +465,7 @@ function resolveSummaryPoolScope(session?: TtsSummarySession): { poolId?: string
   const resolved = resolveActivePoolForContext({
     ...(session.poolId ? { sessionPoolId: session.poolId } : {}),
     ...(session.poolAssignedBy ? { sessionPoolAssignedBy: session.poolAssignedBy } : {}),
+    ...(session.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(session.agentId ? { agentId: session.agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });

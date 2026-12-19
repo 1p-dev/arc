@@ -22,7 +22,9 @@ import { resolveActivePoolForContext, type ActivePoolResolutionDeps } from "./ac
 export function resolveSessionPoolIdForSideRun(
   params: { sessionKey?: string; agentId?: string },
   deps?: {
-    readSessionPool?: (sessionKey: string) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
+    readSessionPool?: (
+      sessionKey: string,
+    ) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy; poolInheritedFromOperator?: true } | undefined;
     readSessionProjectId?: (sessionKey: string) => string;
     poolDeps?: ActivePoolResolutionDeps;
   },
@@ -38,6 +40,7 @@ export function resolveSessionPoolIdForSideRun(
     {
       ...(entry?.poolId ? { sessionPoolId: entry.poolId } : {}),
       ...(entry?.poolAssignedBy ? { sessionPoolAssignedBy: entry.poolAssignedBy } : {}),
+      ...(entry?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
       agentId,
       projectId,
     },
@@ -49,8 +52,14 @@ export function resolveSessionPoolIdForSideRun(
 function readSessionPoolEntry(
   sessionKey: string,
   agentId: string,
-): { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined {
+): { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy; poolInheritedFromOperator?: true } | undefined {
   const storePath = resolveStorePath(loadConfig().session?.store, { agentId });
   const entry = SessionStore.get(storePath, sessionKey);
-  return entry ? { poolId: entry.poolId, poolAssignedBy: entry.poolAssignedBy } : undefined;
+  return entry
+    ? {
+        poolId: entry.poolId,
+        poolAssignedBy: entry.poolAssignedBy,
+        ...(entry.poolInheritedFromOperator ? { poolInheritedFromOperator: true as const } : {}),
+      }
+    : undefined;
 }

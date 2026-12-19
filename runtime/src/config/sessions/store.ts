@@ -1820,6 +1820,7 @@ function changedPluginSessionState(
       "harnessAccounts",
       "poolId",
       "poolAssignedBy",
+      "poolInheritedFromOperator",
       "poolCoversChildren",
       "pairedWith",
       "sessionTarget",
@@ -1862,6 +1863,8 @@ function changedPluginSessionState(
     // The session's account pool assignment, written out of band via partial updates.
     (existing.poolId !== undefined && existing.poolId !== next.poolId) ||
     (existing.poolAssignedBy !== undefined && existing.poolAssignedBy !== next.poolAssignedBy) ||
+    (existing.poolInheritedFromOperator !== undefined &&
+      existing.poolInheritedFromOperator !== next.poolInheritedFromOperator) ||
     (existing.poolCoversChildren !== undefined && existing.poolCoversChildren !== next.poolCoversChildren) ||
     // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session-store.ts`).
     (existing.pairedWith !== undefined && !isDeepStrictEqual(existing.pairedWith, next.pairedWith)) ||

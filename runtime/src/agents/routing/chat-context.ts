@@ -19,7 +19,12 @@ export function chatRoutingContext(params: {
   /** The agent the caller names; the session key's agent otherwise. */
   agentId?: string;
   /** The chat's stored row, when it exists yet. */
-  entry?: { subagentRoutingScope?: string; poolId?: string; poolAssignedBy?: SessionPoolAssignedBy };
+  entry?: {
+    subagentRoutingScope?: string;
+    poolId?: string;
+    poolAssignedBy?: SessionPoolAssignedBy;
+    poolInheritedFromOperator?: true;
+  };
   /** Explicit project ID override when already resolved by the caller. */
   projectId?: string;
 }): RoutingContext {
@@ -28,6 +33,7 @@ export function chatRoutingContext(params: {
   const poolId = params.entry?.poolId?.trim();
   // Only a chat that has a pool has someone who assigned it.
   const poolAssignedBy = poolId ? params.entry?.poolAssignedBy : undefined;
+  const poolInheritedFromOperator = poolId && params.entry?.poolInheritedFromOperator === true ? true : undefined;
   const projectId = params.projectId?.trim() || readSessionProjectId(sessionKey);
   return {
     agentId: params.agentId ?? resolveAgentIdFromSessionKey(sessionKey),
@@ -37,6 +43,7 @@ export function chatRoutingContext(params: {
     ...(scope ? { scope } : {}),
     ...(poolId ? { poolId } : {}),
     ...(poolAssignedBy ? { sessionPoolAssignedBy: poolAssignedBy } : {}),
+    ...(poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(projectId ? { projectId } : {}),
   };
 }

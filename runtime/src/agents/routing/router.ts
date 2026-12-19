@@ -2000,7 +2000,10 @@ function autoProvidersInRoutingOrderInScope(
  * routing does not fall back to a row kept out.
  */
 function resolveEffectivePoolWithMeta(
-  ctx: Pick<RoutingContext, "poolId" | "sessionPoolAssignedBy" | "agentId" | "projectId">,
+  ctx: Pick<
+    RoutingContext,
+    "poolId" | "sessionPoolAssignedBy" | "sessionPoolInheritedFromOperator" | "agentId" | "projectId"
+  >,
 ): ResolvedActivePool {
   const explicitPoolId = ctx.poolId?.trim().toLowerCase();
   try {
@@ -2008,6 +2011,7 @@ function resolveEffectivePoolWithMeta(
       {
         sessionPoolId: ctx.poolId,
         sessionPoolAssignedBy: ctx.sessionPoolAssignedBy,
+        ...(ctx.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
         agentId: ctx.agentId,
         projectId: ctx.projectId,
       },

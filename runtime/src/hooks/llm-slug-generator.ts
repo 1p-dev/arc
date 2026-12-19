@@ -27,6 +27,7 @@ export async function generateSlugViaLLM(params: {
   sessionKey?: string;
   poolId?: string;
   poolAssignedBy?: SessionPoolAssignedBy;
+  poolInheritedFromOperator?: true;
   projectId?: string;
 }): Promise<string | null> {
   let tempSessionFile: string | null = null;
@@ -39,6 +40,7 @@ export async function generateSlugViaLLM(params: {
     const resolvedPool = resolveActivePoolForContext({
       ...(params.poolId ? { sessionPoolId: params.poolId } : {}),
       ...(params.poolAssignedBy ? { sessionPoolAssignedBy: params.poolAssignedBy } : {}),
+      ...(params.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
       agentId,
       ...(projectId ? { projectId } : {}),
     });

@@ -816,7 +816,8 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
 
     await SessionStore.update(storePath, KEY, async () => ({
       poolId: "studio",
-      poolAssignedBy: "operator",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
       updatedAt: 2,
     }));
 
@@ -828,13 +829,15 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     });
 
     expect(SessionStore.get(storePath, KEY)?.poolId).toBe("studio");
-    expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBe("operator");
+    expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBe("inherited");
+    expect(SessionStore.get(storePath, KEY)?.poolInheritedFromOperator).toBe(true);
 
-    // A stale snapshot carrying the old pool must not resurrect it after an explicit clear.
+    // A stale snapshot carrying the old pool must not resurrect it or its operator-inherited flag after an explicit clear.
     const staleWithPool = SessionStore.get(storePath, KEY)!;
     await SessionStore.update(storePath, KEY, async () => ({
       poolId: undefined,
       poolAssignedBy: undefined,
+      poolInheritedFromOperator: undefined,
       updatedAt: 4,
     }));
 
@@ -847,6 +850,7 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
 
     expect(SessionStore.get(storePath, KEY)?.poolId).toBeUndefined();
     expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBeUndefined();
+    expect(SessionStore.get(storePath, KEY)?.poolInheritedFromOperator).toBeUndefined();
   });
 
   it("preserves live sessionTarget against stale run-start snapshots and does not resurrect after reset", async () => {

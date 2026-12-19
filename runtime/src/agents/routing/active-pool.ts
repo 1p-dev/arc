@@ -22,10 +22,12 @@ import type {
 } from "../../canon/availability-verdict.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   DEFAULT_PROJECT_ID,
   readProjectDefaultPoolId,
-  readProjectDefaultPoolIdStrict,
+  readProjectPoolPolicyStrict,
+  type ProjectPoolPolicyReadResult,
   type ProjectPoolReadResult,
 } from "../../projects/pool-read.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
@@ -51,6 +53,8 @@ import {
 export const UNREADABLE_ACTIVE_POOL_ID = UNREADABLE_ACCOUNT_POOL_ID;
 export { UNREADABLE_POOL_DISPLAY_NAME };
 
+const log = createSubsystemLogger("agents/routing/active-pool");
+
 export type ActivePoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
 
 export type ResolvedActivePool = {
@@ -74,6 +78,7 @@ export type ActivePoolResolutionDeps = {
   readAgentPoolStrict?: (agentId: string) => AgentPoolReadResult;
   readProjectDefaultPool?: (projectId: string) => string | undefined;
   readProjectDefaultPoolStrict?: (projectId: string) => ProjectPoolReadResult;
+  readProjectPoolPolicyStrict?: (projectId: string) => ProjectPoolPolicyReadResult;
   isPoolFenceSeen?: () => boolean;
   isRoutingStoreAvailable?: () => boolean;
 };
@@ -115,6 +120,7 @@ export function resolveActivePoolForContext(
   params: {
     sessionPoolId?: string;
     sessionPoolAssignedBy?: SessionPoolAssignedBy;
+    sessionPoolInheritedFromOperator?: true;
     parentPoolId?: string;
     agentId?: string;
     projectId?: string;
@@ -128,6 +134,47 @@ export function resolveActivePoolForContext(
   const checkPoolFenceSeen = deps?.isPoolFenceSeen ?? isPoolFenceSeen;
   const isStoreUnavailable = (usingRealReader: boolean): boolean =>
     deps?.isRoutingStoreAvailable ? !deps.isRoutingStoreAvailable() : usingRealReader && !isRoutingStoreAvailable();
+
+  const projectId = params.projectId?.trim() || DEFAULT_PROJECT_ID;
+  let projectPolicyCache: ProjectPoolPolicyReadResult | undefined;
+  const readProjectPolicy = (): ProjectPoolPolicyReadResult => {
+    if (projectPolicyCache) {
+      return projectPolicyCache;
+    }
+    if (deps?.readProjectPoolPolicyStrict) {
+      projectPolicyCache = deps.readProjectPoolPolicyStrict(projectId);
+      return projectPolicyCache;
+    }
+    if (deps?.readProjectDefaultPoolStrict) {
+      const legacy = deps.readProjectDefaultPoolStrict(projectId);
+      projectPolicyCache =
+        legacy.status === "present"
+          ? { status: "present", defaultPoolId: legacy.poolId }
+          : legacy.status === "unavailable"
+            ? { status: "unavailable", error: legacy.error }
+            : { status: "absent" };
+      return projectPolicyCache;
+    }
+    if (deps?.readProjectDefaultPool) {
+      try {
+        const legacyPoolId = normalizePoolRef(readProjectDefault(projectId));
+        projectPolicyCache = legacyPoolId ? { status: "present", defaultPoolId: legacyPoolId } : { status: "absent" };
+      } catch (error) {
+        projectPolicyCache = { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+      }
+      return projectPolicyCache;
+    }
+    projectPolicyCache = readProjectPoolPolicyStrict(projectId);
+    return projectPolicyCache;
+  };
+
+  const failClosedProjectUnavailable = (): ResolvedActivePool => ({
+    poolId: DEFAULT_ACCOUNT_POOL_ID,
+    pool: emptyDefaultFailClosedPool(),
+    source: "default",
+    exists: true,
+    storeUnavailableFenced: true,
+  });
 
   const resolveUnavailableDefault = (source: ActivePoolSource): ResolvedActivePool => {
     if (checkPoolFenceSeen()) {
@@ -175,18 +222,53 @@ export function resolveActivePoolForContext(
     return { poolId, pool: emptyFailClosedPool(poolId), source, exists: false };
   };
 
-  // Tier 1 & Tier 2: session pool (explicit operator/agent assignment vs inherited parent pool).
+  // Tier 1: operator-picked session pool (or child inherited from an operator-approved covering parent) holds.
+  // Tier 2: any other session pool (inherited, agent-assigned, unattributed) or parentPoolId is honoured
+  // only when inside the project's effective allowed pools; otherwise ignored with a log line.
   const sessionPoolId = normalizePoolRef(params.sessionPoolId);
   if (sessionPoolId) {
     const source: ActivePoolSource =
       params.sessionPoolAssignedBy === "inherited" ? "session_inherited" : "session_explicit";
-    return lookupPool(sessionPoolId, source);
+    if (params.sessionPoolAssignedBy === "operator" || params.sessionPoolInheritedFromOperator === true) {
+      return lookupPool(sessionPoolId, source);
+    }
+    const policy = readProjectPolicy();
+    if (policy.status === "unavailable") {
+      log.warn(`evt=active-pool-project-unread project=${projectId}${policy.error ? ` error=${policy.error}` : ""}`);
+      return failClosedProjectUnavailable();
+    }
+    const allowedPools = effectiveAllowedPoolsForProject(
+      policy.status === "present"
+        ? { defaultPoolId: policy.defaultPoolId, allowedPools: policy.allowedPools }
+        : undefined,
+    );
+    if (allowedPools.includes(sessionPoolId)) {
+      return lookupPool(sessionPoolId, source);
+    }
+    log.warn(
+      `evt=active-pool-session-pool-outside-project project=${projectId} sessionPool=${sessionPoolId} assignedBy=${params.sessionPoolAssignedBy ?? "unknown"} allowed=${allowedPools.join(",")}`,
+    );
   }
 
   // Tier 2b: parentPoolId passed directly before child session creation.
   const parentPoolId = normalizePoolRef(params.parentPoolId);
   if (parentPoolId) {
-    return lookupPool(parentPoolId, "session_inherited");
+    const policy = readProjectPolicy();
+    if (policy.status === "unavailable") {
+      log.warn(`evt=active-pool-project-unread project=${projectId}${policy.error ? ` error=${policy.error}` : ""}`);
+      return failClosedProjectUnavailable();
+    }
+    const allowedPools = effectiveAllowedPoolsForProject(
+      policy.status === "present"
+        ? { defaultPoolId: policy.defaultPoolId, allowedPools: policy.allowedPools }
+        : undefined,
+    );
+    if (allowedPools.includes(parentPoolId)) {
+      return lookupPool(parentPoolId, "session_inherited");
+    }
+    log.warn(
+      `evt=active-pool-parent-pool-outside-project project=${projectId} parentPool=${parentPoolId} allowed=${allowedPools.join(",")}`,
+    );
   }
 
   // Tier 3: agent's assigned pool (`agent_pools`).
@@ -224,33 +306,11 @@ export function resolveActivePoolForContext(
   // Sessions without an explicit project belong to Default Project (matching `getSessionProjectId`),
   // so preview (`chatRoutingContext`) and turns (`commands/agent.ts`) resolve identically when
   // Default Project has a configured `defaultPoolId`.
-  const projectId = params.projectId?.trim() || DEFAULT_PROJECT_ID;
-  let projectPoolId: string | undefined;
-  let projectUnavailable = false;
-  if (deps?.readProjectDefaultPoolStrict || !deps?.readProjectDefaultPool) {
-    const strict = (deps?.readProjectDefaultPoolStrict ?? readProjectDefaultPoolIdStrict)(projectId);
-    if (strict.status === "unavailable") {
-      projectUnavailable = true;
-    } else {
-      projectPoolId = strict.status === "present" ? normalizePoolRef(strict.poolId) : undefined;
-    }
-  } else {
-    try {
-      projectPoolId = normalizePoolRef(readProjectDefault(projectId));
-    } catch {
-      projectUnavailable = true;
-    }
+  const policy = readProjectPolicy();
+  if (policy.status === "unavailable") {
+    return failClosedProjectUnavailable();
   }
-  if (projectUnavailable) {
-    // An unreadable 1p.db always reads as fenced (7 Dec 20:21 ruling).
-    return {
-      poolId: DEFAULT_ACCOUNT_POOL_ID,
-      pool: emptyDefaultFailClosedPool(),
-      source: "default",
-      exists: true,
-      storeUnavailableFenced: true,
-    };
-  }
+  const projectPoolId = policy.status === "present" ? normalizePoolRef(policy.defaultPoolId) : undefined;
   if (projectPoolId) {
     return lookupPool(projectPoolId, "project");
   }
@@ -286,6 +346,7 @@ export function resolveInheritedPoolIdForChild(
   params: {
     parentSessionPoolId?: string;
     parentSessionPoolAssignedBy?: SessionPoolAssignedBy;
+    parentSessionPoolInheritedFromOperator?: true;
     /** When `false`, the parent's explicit session pool applies only to that chat/task and does not propagate. */
     parentSessionPoolCoversChildren?: boolean;
     parentAgentId?: string;
@@ -300,6 +361,9 @@ export function resolveInheritedPoolIdForChild(
         ? {
             sessionPoolId: params.parentSessionPoolId,
             sessionPoolAssignedBy: params.parentSessionPoolAssignedBy,
+            ...(params.parentSessionPoolInheritedFromOperator
+              ? { sessionPoolInheritedFromOperator: true as const }
+              : {}),
           }
         : {}),
       agentId: params.parentAgentId,

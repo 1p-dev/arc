@@ -62,6 +62,8 @@ export type RoutingContext = {
    * (`ResolvedRoute.poolSource`: `inherited` reads as `session_inherited`); it never changes which pool wins.
    */
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  /** Internal provenance flag carried from `SessionEntry.poolInheritedFromOperator`. */
+  sessionPoolInheritedFromOperator?: true;
   /** Active project id for project-scoped routing rules. */
   projectId?: string;
   /**

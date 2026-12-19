@@ -76,6 +76,7 @@ export function resolveLiveSessionPoolId(
     {
       sessionPoolId: entry?.poolId,
       sessionPoolAssignedBy: entry?.poolAssignedBy,
+      ...(entry?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
       agentId: params.agentId,
       projectId,
     },

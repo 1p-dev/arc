@@ -48,7 +48,10 @@ describe("active-pool resolution hierarchy", () => {
     readPool: (id: string) => ALL_POOLS[id],
     readDefaultPool: () => DEFAULT_POOL,
     readAgentPool: (agentId: string) => (agentId === "designer" ? "studio" : undefined),
-    readProjectDefaultPool: (projectId: string) => (projectId === "proj-client" ? "client-x" : undefined),
+    readProjectPoolPolicyStrict: (projectId: string) =>
+      projectId === "proj-client"
+        ? { status: "present" as const, defaultPoolId: "client-x", allowedPools: ["client-x", "studio"] }
+        : { status: "absent" as const },
   };
 
   it("follows Explicit session -> Inherited parent -> Agent -> Project -> Default Pool", () => {
@@ -103,7 +106,9 @@ describe("active-pool resolution hierarchy", () => {
   it("resolves Default Project's defaultPoolId identically whether projectId is explicit DEFAULT_PROJECT_ID or omitted (Astra P2)", async () => {
     const { DEFAULT_PROJECT_ID } = await import("../../projects/pool-read.js");
     const defaultProjectDeps = {
-      ...deps,
+      readPool: deps.readPool,
+      readDefaultPool: deps.readDefaultPool,
+      readAgentPool: deps.readAgentPool,
       readProjectDefaultPool: (projectId: string) => (projectId === DEFAULT_PROJECT_ID ? "studio" : undefined),
     };
     const fromTurn = resolveActivePoolForContext(
@@ -148,7 +153,9 @@ describe("active-pool resolution hierarchy", () => {
     const projectUnavailable = resolveActivePoolForContext(
       { agentId: "general", projectId: "proj-client" },
       {
-        ...deps,
+        readPool: deps.readPool,
+        readDefaultPool: deps.readDefaultPool,
+        readAgentPool: deps.readAgentPool,
         readProjectDefaultPoolStrict: () => ({ status: "unavailable", error: "1p.db fault" }),
       },
     );
@@ -166,9 +173,9 @@ describe("active-pool resolution hierarchy", () => {
     expect(pool.name).not.toContain("__unreadable__");
   });
 
-  it("fails closed when an explicit or inherited non-default pool is missing (zero cross-payer leak)", () => {
+  it("fails closed when an operator-picked or allowed inherited non-default pool is missing (zero cross-payer leak)", () => {
     const resolved = resolveActivePoolForContext(
-      { sessionPoolId: "deleted-client-pool", sessionPoolAssignedBy: "inherited" },
+      { sessionPoolId: "deleted-client-pool", sessionPoolAssignedBy: "operator" },
       deps,
     );
     expect(resolved.exists).toBe(false);
@@ -179,7 +186,7 @@ describe("active-pool resolution hierarchy", () => {
 
   it("fails closed on named pool throw and follows fence flag on Default Pool throw", () => {
     const throwingPool = resolveActivePoolForContext(
-      { sessionPoolId: "studio" },
+      { sessionPoolId: "studio", sessionPoolAssignedBy: "operator" },
       {
         ...deps,
         readPool: () => {

@@ -828,6 +828,18 @@ export async function applySessionsPatchToStore(params: {
           return undefined;
         }
       })();
+      const projectPolicyDeps = (
+        proj: { defaultPoolId?: string; allowedPools?: readonly string[] } | null | undefined,
+      ) => ({
+        readProjectPoolPolicyStrict: () =>
+          proj
+            ? {
+                status: "present" as const,
+                ...(proj.defaultPoolId?.trim() ? { defaultPoolId: proj.defaultPoolId.trim() } : {}),
+                ...(proj.allowedPools ? { allowedPools: [...proj.allowedPools] } : {}),
+              }
+            : { status: "absent" as const },
+      });
       const availabilityPoolId = (() => {
         if ("poolId" in patch && typeof patch.poolId === "string" && patch.poolId.trim()) {
           try {
@@ -839,10 +851,8 @@ export async function applySessionsPatchToStore(params: {
         if ("poolId" in patch && patch.poolId === null) {
           try {
             const { projectId, project } = readSessionProject(storeKey);
-            return resolveActivePoolForContext(
-              { agentId: sessionAgentId, projectId },
-              { readProjectDefaultPool: () => project?.defaultPoolId?.trim() || undefined },
-            ).poolId;
+            return resolveActivePoolForContext({ agentId: sessionAgentId, projectId }, projectPolicyDeps(project))
+              .poolId;
           } catch {
             return undefined;
           }
@@ -852,10 +862,7 @@ export async function applySessionsPatchToStore(params: {
         }
         try {
           const { projectId, project } = readSessionProject(storeKey);
-          return resolveActivePoolForContext(
-            { agentId: sessionAgentId, projectId },
-            { readProjectDefaultPool: () => project?.defaultPoolId?.trim() || undefined },
-          ).poolId;
+          return resolveActivePoolForContext({ agentId: sessionAgentId, projectId }, projectPolicyDeps(project)).poolId;
         } catch {
           return undefined;
         }
@@ -1046,7 +1053,16 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
-  // Account pool binding on the session/task (D-1203; `null` clears back to agent/project/default inheritance).
+  // `poolInheritedFromOperator` is internal runtime provenance stamped only server-side from
+  // a live operator-approved covering parent row; no caller may set or clear it directly.
+  if (
+    "poolInheritedFromOperator" in patch &&
+    (patch as Record<string, unknown>).poolInheritedFromOperator !== undefined
+  ) {
+    return invalid("poolInheritedFromOperator cannot be set or cleared directly");
+  }
+
+  // Account pool binding on the session/task (`null` clears back to agent/project/default inheritance).
   let pendingSpawnGrant: { parentKey: string; poolId: string; projectId?: string; coversChildren: boolean } | undefined;
   if ("poolId" in patch) {
     const rawPool = patch.poolId;
@@ -1055,7 +1071,16 @@ export async function applySessionsPatchToStore(params: {
         const { projectId, project } = readSessionProject(storeKey);
         const fallback = resolveActivePoolForContext(
           { agentId: sessionAgentId, projectId },
-          { readProjectDefaultPool: () => project?.defaultPoolId?.trim() || undefined },
+          {
+            readProjectPoolPolicyStrict: () =>
+              project
+                ? {
+                    status: "present",
+                    ...(project.defaultPoolId?.trim() ? { defaultPoolId: project.defaultPoolId.trim() } : {}),
+                    ...(project.allowedPools ? { allowedPools: [...project.allowedPools] } : {}),
+                  }
+                : { status: "absent" },
+          },
         );
         const fallbackPool =
           fallback.pool ??
@@ -1071,6 +1096,7 @@ export async function applySessionsPatchToStore(params: {
       }
       delete next.poolId;
       delete next.poolAssignedBy;
+      delete next.poolInheritedFromOperator;
       delete next.poolCoversChildren;
     } else if (rawPool !== undefined) {
       let normalizedPoolId: string;
@@ -1114,12 +1140,8 @@ export async function applySessionsPatchToStore(params: {
         });
       const isNewChildWithParentage = (!existing || isInitialSpawnedByAttach) && Boolean(parentKey);
       let verifiedInherited = false;
-      if (
-        patch.initiatedBy === "agent" &&
-        requestedAssignedBy === "inherited" &&
-        isNewChildWithParentage &&
-        parentKey
-      ) {
+      let verifiedInheritedFromOperator = false;
+      if (requestedAssignedBy === "inherited" && isNewChildWithParentage && parentKey) {
         const parentEntry = readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey });
         const parentParsed = parseAgentSessionKey(parentKey);
         const parentAgentId = normalizeAgentId(parentParsed?.agentId ?? resolveDefaultAgentId(cfg));
@@ -1128,13 +1150,31 @@ export async function applySessionsPatchToStore(params: {
           {
             parentSessionPoolId: parentEntry?.poolId,
             parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+            parentSessionPoolInheritedFromOperator: parentEntry?.poolInheritedFromOperator,
             parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
             parentAgentId,
             parentProjectId,
           },
-          { readProjectDefaultPool: () => parentProject?.defaultPoolId?.trim() || undefined },
+          {
+            readProjectPoolPolicyStrict: () =>
+              parentProject
+                ? {
+                    status: "present",
+                    ...(parentProject.defaultPoolId?.trim()
+                      ? { defaultPoolId: parentProject.defaultPoolId.trim() }
+                      : {}),
+                    ...(parentProject.allowedPools ? { allowedPools: [...parentProject.allowedPools] } : {}),
+                  }
+                : { status: "absent" },
+          },
         );
         verifiedInherited = expectedInherited !== undefined && expectedInherited === normalizedPoolId;
+        const parentPoolNorm = parentEntry?.poolId?.trim().toLowerCase();
+        verifiedInheritedFromOperator =
+          verifiedInherited &&
+          parentPoolNorm === normalizedPoolId &&
+          (parentEntry?.poolAssignedBy === "operator" || parentEntry?.poolInheritedFromOperator === true) &&
+          parentEntry?.poolCoversChildren !== false;
       }
       let assignedBy: "operator" | "agent" | "inherited" =
         patch.initiatedBy === "agent"
@@ -1182,6 +1222,11 @@ export async function applySessionsPatchToStore(params: {
       }
       next.poolId = normalizedPoolId;
       next.poolAssignedBy = assignedBy;
+      if (assignedBy === "inherited" && verifiedInheritedFromOperator) {
+        next.poolInheritedFromOperator = true;
+      } else {
+        delete next.poolInheritedFromOperator;
+      }
       if (pendingSpawnGrant) {
         next.poolCoversChildren = pendingSpawnGrant.coversChildren;
       } else if (patch.initiatedBy === "agent") {
@@ -1198,6 +1243,7 @@ export async function applySessionsPatchToStore(params: {
     if (patch.initiatedBy === "agent") {
       return invalid("agents cannot change poolAssignedBy directly");
     }
+    delete next.poolInheritedFromOperator;
     if (patch.poolAssignedBy === null) {
       delete next.poolAssignedBy;
     } else if (patch.poolAssignedBy !== undefined && next.poolId) {

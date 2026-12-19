@@ -59,6 +59,7 @@ const log = createSubsystemLogger("gateway/harness-pool");
 export type HarnessPoolScope = {
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  sessionPoolInheritedFromOperator?: true;
   projectId?: string;
   agentId?: string;
 };
@@ -259,7 +260,7 @@ export function resolveEffectiveHarnessPool(
   // session across payers without an operator confirmation card.
   const sessionPoolId = normalizePoolRef(scope?.sessionPoolId);
   if (sessionPoolId) {
-    if (scope?.sessionPoolAssignedBy === "operator" || !projectId) {
+    if (scope?.sessionPoolAssignedBy === "operator" || scope?.sessionPoolInheritedFromOperator === true || !projectId) {
       return resolveExplicitPoolById({ harness, poolId: sessionPoolId, source: "session", store, cfg, deps });
     }
     const policy = readProjectPolicy();
@@ -377,10 +378,12 @@ export function resolveHarnessScopeForSession(params: {
   projectId?: string;
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  sessionPoolInheritedFromOperator?: true;
 }): HarnessPoolScope | undefined {
   const sessionKey = params.sessionKey?.trim();
   let sessionPoolId = params.sessionPoolId?.trim() || undefined;
   let sessionPoolAssignedBy = params.sessionPoolAssignedBy;
+  let sessionPoolInheritedFromOperator = params.sessionPoolInheritedFromOperator;
   let projectId = params.projectId?.trim() || undefined;
   let agentId = params.agentId?.trim() || undefined;
 
@@ -394,6 +397,7 @@ export function resolveHarnessScopeForSession(params: {
         if (entry?.poolId?.trim()) {
           sessionPoolId = entry.poolId.trim();
           sessionPoolAssignedBy = entry.poolAssignedBy;
+          sessionPoolInheritedFromOperator = entry.poolInheritedFromOperator === true ? true : undefined;
         }
       } catch {
         // Leave unset; session may not be persisted yet at initial route check.
@@ -410,6 +414,7 @@ export function resolveHarnessScopeForSession(params: {
   return {
     ...(sessionPoolId ? { sessionPoolId } : {}),
     ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
+    ...(sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(projectId ? { projectId } : {}),
     ...(agentId ? { agentId } : {}),
   };

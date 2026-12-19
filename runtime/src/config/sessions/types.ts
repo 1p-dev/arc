@@ -610,6 +610,12 @@ export type SessionEntry = {
   /** Who assigned `poolId` (`operator`, `agent`, or `inherited` from parent task/session). */
   poolAssignedBy?: SessionPoolAssignedBy;
   /**
+   * Internal runtime-only provenance set when a child inherits a session pool whose parent
+   * was operator-approved with `poolCoversChildren !== false` (transitively for grandchildren).
+   * Never accepted from callers; cleared whenever the session's pool changes or is cleared.
+   */
+  poolInheritedFromOperator?: true;
+  /**
    * Whether an explicit session `poolId` propagates to spawned child sessions/teammates.
    * `false` means "this chat/task only" (set from a `pool-assign` card with `coversChildren: false`).
    * Absent or `true` propagates to children.

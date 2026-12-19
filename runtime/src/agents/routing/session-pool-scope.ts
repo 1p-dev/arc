@@ -38,6 +38,7 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
   const projectId = ctx.projectId ?? (ctx.sessionKey ? readSessionProjectId(ctx.sessionKey) : undefined);
   let sessionPoolId = ctx.poolId?.trim() || undefined;
   let sessionPoolAssignedBy: SessionPoolAssignedBy | undefined = sessionPoolId ? "operator" : undefined;
+  let sessionPoolInheritedFromOperator: true | undefined;
   if (!sessionPoolId && ctx.sessionKey) {
     try {
       const cfg = ctx.config ?? loadConfig();
@@ -46,6 +47,7 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
       if (entry?.poolId) {
         sessionPoolId = entry.poolId;
         sessionPoolAssignedBy = entry.poolAssignedBy;
+        sessionPoolInheritedFromOperator = entry.poolInheritedFromOperator === true ? true : undefined;
       }
     } catch {
       // Session store unavailable (e.g. unit tests with minimal config): continue with agent/project pool resolution.
@@ -54,6 +56,7 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
   const resolved = resolveActivePoolForContext({
     ...(sessionPoolId ? { sessionPoolId } : {}),
     ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
+    ...(sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     agentId: ctx.agentId,
     ...(projectId ? { projectId } : {}),
   });

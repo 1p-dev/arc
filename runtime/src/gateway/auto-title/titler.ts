@@ -408,6 +408,7 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
   const resolvedPool = resolveActivePoolForContext({
     ...(row.poolId ? { sessionPoolId: row.poolId } : {}),
     ...(row.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
+    ...(row.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     agentId,
     ...(projectId ? { projectId } : {}),
   });

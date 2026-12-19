@@ -113,6 +113,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
         const activePoolId = resolveActivePoolForContext({
           sessionPoolId: sessionEntry.poolId,
           sessionPoolAssignedBy: sessionEntry.poolAssignedBy,
+          ...(sessionEntry.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
           agentId: params.agentId,
           projectId: readSessionProjectId(params.sessionKey),
         }).poolId;

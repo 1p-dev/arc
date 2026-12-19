@@ -61,6 +61,7 @@ export async function generateTopicLabel(params: {
     authProfileOverride?: string;
     poolId?: string;
     poolAssignedBy?: SessionPoolAssignedBy;
+    poolInheritedFromOperator?: true;
   };
 }): Promise<string | null> {
   const { userMessage, prompt, cfg, agentId, agentDir } = params;
@@ -78,6 +79,7 @@ export async function generateTopicLabel(params: {
   const resolvedPool = resolveActivePoolForContext({
     ...(params.session?.poolId ? { sessionPoolId: params.session.poolId } : {}),
     ...(params.session?.poolAssignedBy ? { sessionPoolAssignedBy: params.session.poolAssignedBy } : {}),
+    ...(params.session?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(agentId ? { agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });
