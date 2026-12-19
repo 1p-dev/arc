@@ -2418,6 +2418,7 @@ case "$*" in
       STUB_SW_MEM_FAIL="${STUB_SW_MEM_FAIL:-}" STUB_SW_MEM_SLOW="${STUB_SW_MEM_SLOW:-}" \
       STUB_SW_EVIL="${STUB_SW_EVIL:-}" STUB_SW_EVIL_ROOT="${STUB_SW_EVIL_ROOT:-}" STUB_SW_NULL_ROOT="${STUB_SW_NULL_ROOT:-}" \
       STUB_SW_UTF8="${STUB_SW_UTF8:-}" STUB_SW_SHRUNK="${STUB_SW_SHRUNK:-}" STUB_SW_NOCHUNK="${STUB_SW_NOCHUNK:-}" ${STUB_SW_UTF8:+LANG=C.UTF-8 LC_ALL=C.UTF-8} \
+      STUB_SW_META="${STUB_SW_META:-}" \
       STUB_SW_JOB_STATUS="${STUB_SW_JOB_STATUS:-completed}" STUB_SW_FAIL_PROJECT="${STUB_SW_FAIL_PROJECT:-}" \
       STUB_SW_DEFERRED="${STUB_SW_DEFERRED:-}" STUB_SW_REINDEX_POLLS="${STUB_SW_REINDEX_POLLS:-0}" \
       STUB_SW_STATUS_FAIL_AFTER_FIRST="${STUB_SW_STATUS_FAIL_AFTER_FIRST:-0}" \
@@ -2502,6 +2503,29 @@ case "$method $path" in
     fi
     # Agent memories only: no chunk rows at all, so the estimate's path map is empty.
     if [ -n "$STUB_SW_NOCHUNK" ]; then reply 200 "{\"memories\":[$m1,$m5],\"total\":2}"; fi
+    if [ -n "$STUB_SW_META" ]; then
+      s200="$(printf '%200s' '' | tr ' ' s)"
+      s300="$(printf '%300s' '' | tr ' ' s)"
+      s500="$(printf '%500s' '' | tr ' ' s)"
+      f150="$(printf '%150s' '' | tr ' ' m)"
+      f13k="$(printf '%13000s' '' | tr ' ' m)"
+      r_fit="{\"id\":\"mf1\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Fit Title\",\"content\":\"$s200\",\"source\":\"file\",\"context\":\"Chunk 1 of 1: fit.txt\",\"keywords\":[\"alpha\",\"beta\"],\"tags\":[\"t1\",\"tag-two\"],\"file_path\":\"fit.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      r_drop="{\"id\":\"mf2\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Drop Summary Title\",\"content\":\"$s500\",\"source\":\"file\",\"context\":\"Chunk 1 of 1: drop.txt\",\"keywords\":[\"kw1\",\"kw2\",\"kw3\"],\"tags\":[\"long\",\"drop\"],\"file_path\":\"drop.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      r_huge="{\"id\":\"mf3\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Huge Chunk Title\",\"content\":\"$s300\",\"source\":\"file\",\"context\":\"Chunk 1 of 1: huge.txt\",\"keywords\":[\"giant\"],\"tags\":[\"big\",\"chunk\"],\"file_path\":\"huge.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      r_sum="{\"id\":\"mf4\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f150\",\"source\":\"file\",\"keywords\":[\"overview\",\"doc\"],\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":2}}"
+      r_sumcap="{\"id\":\"mf5\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f13k\",\"source\":\"file\",\"keywords\":[\"overview\",\"doc\"],\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":2}}"
+      r_c0="{\"id\":\"mf6\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"C1\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
+      r_c1="{\"id\":\"mf7\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"C2\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":1},\"line_start\":2,\"line_end\":2}"
+      case "$STUB_SW_META" in
+        fit) reply 200 "{\"memories\":[$r_fit],\"total\":1}" ;;
+        drop) reply 200 "{\"memories\":[$r_drop],\"total\":1}" ;;
+        huge) reply 200 "{\"memories\":[$r_huge],\"total\":1}" ;;
+        summary) reply 200 "{\"memories\":[$r_sum],\"total\":1}" ;;
+        summary_cap) reply 200 "{\"memories\":[$r_sumcap],\"total\":1}" ;;
+        synth) reply 200 "{\"memories\":[$r_c0,$r_c1,$r_sum],\"total\":3}" ;;
+        all) reply 200 "{\"memories\":[$r_fit,$r_drop,$r_huge,$r_sum],\"total\":4}" ;;
+      esac
+    fi
     [ -n "$STUB_SW_SHRUNK" ] && m3="$(printf '%s' "$m3" | sed 's/"line_end":3/"line_end":4/')"
     reply 200 "{\"memories\":[$m1,$m2,$m3,$m4,$m5$extra],\"total\":5}" ;;
   "GET /projects/"*"/memories?limit=100&offset="*)
@@ -2568,6 +2592,10 @@ sw_setup() {
   printf '%100000s\n' '' | tr ' ' z > "${SW_STATE}/ws/long.json"
   printf 'aaaa\nbbbbbb\ncc\n' > "${SW_STATE}/ws/small.txt"
   printf '\303\251\303\251\303\251\303\251\n' > "${SW_STATE}/ws/utf8.txt"
+  printf '%5000s\n' '' | tr ' ' a > "${SW_STATE}/ws/fit.txt"
+  printf '%12000s\n' '' | tr ' ' b > "${SW_STATE}/ws/drop.txt"
+  printf '%20000s\n' '' | tr ' ' c > "${SW_STATE}/ws/huge.txt"
+  printf 'line1\nline2\n' > "${SW_STATE}/ws/multi.txt"
   printf '%50000s\n' '' | tr ' ' o > "${SW_STATE}/outside.txt"
   # Outside the workspaces, beside it: a root_path of ".../ws/.." would reach this.
   printf '%100000s\n' '' | tr ' ' w > "${SW_STATE}/long.json"
@@ -2584,7 +2612,7 @@ sw_setup() {
   chmod 600 "${SW_ROOT}/inst/.env"
 }
 sw_run() {
-  ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="$SW_FOLD_BIN" STUB_SW_TOKEN="$SW_TOKEN" \
+  ARC_FOLD_WORKSPACES_MOUNT="${SW_STATE}/ws/" PATH="${SW_BIN}:$PATH" STUB_SW_STATE="$SW_STATE" STUB_SW_FOLD_BIN="${STUB_SW_FOLD_BIN:-$SW_FOLD_BIN}" STUB_SW_TOKEN="$SW_TOKEN" \
     ARC_SWITCH_FOLD_WAIT_S=2 ARC_REBUILD_POLL_S="${ARC_REBUILD_POLL_S:-0}" "${SW_ROOT}/inst/upgrade.sh" "$@" 2>&1
 }
 sw_env_sum() { sha256sum "${SW_ROOT}/inst/.env" | awk '{print $1}'; }
@@ -2657,7 +2685,7 @@ if command -v script >/dev/null 2>&1; then
   set -e
   assert_contains "$out" "Switching Fold from Google Gemini to Ollama rebuilds the memory search vectors of 150 project(s). It makes embedding calls only, no language-model calls, and keeps Fold's data." "10f: the question names both providers and the project count"
   assert_contains "$out" "Continue? [y/N]" "10f: the question defaults to no"
-  assert_contains "$out" "Estimated tokens: up to about 3,784,500 to 10,092,000 (the provider's own count may differ), sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate counts whole source lines, names the provider and its .env variable"
+  assert_contains "$out" "Estimated tokens: up to about 3,786,675 to 10,097,800 (the provider's own count may differ), sent to Ollama (OLLAMA_URL in .env)." "10l: the token estimate counts whole source lines, names the provider and its .env variable"
   assert_contains "$out" "Runs on your Ollama: no API cost." "10l: an Ollama switch says it has no API cost"
   est_at="$(grep -n 'Estimated tokens' <<< "$out" | head -n 1 | cut -d: -f1)"
   ask_at="$(grep -n 'Continue? \[y/N\]' <<< "$out" | head -n 1 | cut -d: -f1)"
@@ -2698,7 +2726,7 @@ assert_not_contains "$out" "$SW_TOKEN" "10g: the token is never printed"
 assert_not_contains "$(cat "${SW_STATE}/docker.log")" "$SW_TOKEN" "10g: the token is never on a host command line"
 assert_not_contains "$out" "AIzaSwitchTestKey" "10g: the old key is never printed"
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "ARGV AUTH" "10g: the token reaches curl over stdin, never its command line"
-assert_contains "$out" "Estimated tokens: up to about 3,784,500 to 10,092,000" "10l: the estimate shows with --yes too"
+assert_contains "$out" "Estimated tokens: up to about 3,786,675 to 10,097,800" "10l: the estimate shows with --yes too"
 assert_not_contains "$out" "zzzzzzzzzz" "10u: no file text leaves the fold container"
 assert_not_contains "$(cat "${SW_STATE}/docker.log")" "zzzzzzzzzz" "10u: no file text reaches a host command line"
 dl="$(cat "${SW_STATE}/docker.log")"
@@ -2847,14 +2875,14 @@ set +e
 out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"; rc=$?
 set -e
 assert_eq "$rc" "0" "10s: a capped estimate runs"
-# 150 x (400 + min(12288, 100000 + 100) + 19 + 401) = 1,966,200 B
-assert_contains "$out" "Estimated tokens: up to about 491,550 to 1,310,800 (the provider's own count may differ), sent to Google Gemini (GOOGLE_API_KEY in .env)." "10s: practice.5 caps each row at 12,288 B"
+# 150 x (400 + (12288 + 10 + 24) + (9 + 2 + 10 + 24) + 401) = 1,975,200 B
+assert_contains "$out" "Estimated tokens: up to about 493,800 to 1,316,800 (the provider's own count may differ), sent to Google Gemini (GOOGLE_API_KEY in .env)." "10s: practice.5 caps each row at 12,288 B"
 assert_contains "$out" "Cost at published prices: about US\$0.20 on a paid Gemini key (US\$0.15 per million tokens); no charge on the free tier, within its limits." "10s: the Gemini cost line is the high end at published prices"
-assert_contains "$out" "Estimate detail: 1966200 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5." "10s: --verbose gives the byte total for the VM match test"
+assert_contains "$out" "Estimate detail: 1975200 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5." "10s: --verbose gives the byte total for the VM match test"
 sw_setup
 printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.4\nFOLD_VERSION=0.6.3-practice.5\n' >> "${SW_ROOT}/inst/.env"
 out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "Estimate detail: 15138000 bytes to send; per-row cap: none; Fold 0.6.3-practice.4." "10s: FOLD_IMAGE's practice.4 tag wins and is uncapped"
+assert_contains "$out" "Estimate detail: 15146700 bytes to send; per-row cap: none; Fold 0.6.3-practice.4." "10s: FOLD_IMAGE's practice.4 tag wins and is uncapped"
 assert_contains "$out" "Cost at published prices: about US\$1.51 on a paid Gemini key" "10s: the uncapped Gemini cost"
 sw_setup
 printf 'FOLD_VERSION=0.6.3-practice.10\n' >> "${SW_ROOT}/inst/.env"
@@ -2899,12 +2927,12 @@ assert_eq "$(sw_env_sum)" "$before" "10v: .env is unchanged"
 #      nothing (only their summaries count).
 sw_setup
 out="$(STUB_SW_EVIL=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-# 15,138,000 B as before, plus 150 x two 10 B summaries; outside.txt (50,000 B) never.
-assert_contains "$out" "Estimate detail: 15141000 bytes to send" "10w: an escaping file_path or symlink reads nothing outside the workspaces"
+# 15,146,700 B as before, plus 150 x ((10+29) + (10+23)) B; outside.txt (50,000 B) never.
+assert_contains "$out" "Estimate detail: 15157500 bytes to send" "10w: an escaping file_path or symlink reads nothing outside the workspaces"
 sw_setup
 out="$(STUB_SW_EVIL_ROOT=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-# root_path ".../ws/.." resolves outside: 150 x (400 + 100 + 10 + 401) B of summaries only.
-assert_contains "$out" "Estimate detail: 136650 bytes to send" "10w: a root_path resolving outside the workspaces reads nothing"
+# root_path ".../ws/.." resolves outside: 150 x (400 + (100+10+24) + (10+24) + 401) B.
+assert_contains "$out" "Estimate detail: 145350 bytes to send" "10w: a root_path resolving outside the workspaces reads nothing"
 
 # 10x. A project with no root_path is still estimated and healed.
 sw_setup
@@ -2914,16 +2942,16 @@ set -e
 assert_eq "$rc" "0" "10x: a rebuild with a root-less project completes"
 assert_contains "$(cat "${SW_STATE}/heals")" "proj-2" "10x: the root-less project is healed"
 assert_eq "$(sort -u "${SW_STATE}/heals" | wc -l | tr -d ' ')" "150" "10x: no project is dropped"
-# proj-2 counts its summaries only: 15,138,000 - 100,920 + 911
-assert_contains "$out" "Estimate detail: 15037991 bytes to send" "10x: the root-less project is estimated from its summaries"
+# proj-2 counts its summaries + metadata only: 15,146,700 - 100,978 + 969
+assert_contains "$out" "Estimate detail: 15046691 bytes to send" "10x: the root-less project is estimated from its summaries"
 
 # 10y. Bytes, not characters, in a UTF-8 locale; a file that shrank keeps the lines it still has.
 sw_setup
 out="$(STUB_SW_UTF8=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "Estimate detail: 15139350 bytes to send" "10y: a UTF-8 line counts its bytes (8 B a row, plus a 1 B summary)"
+assert_contains "$out" "Estimate detail: 15151500 bytes to send" "10y: a UTF-8 line counts its bytes (8 B a row, plus 1 B summary and 23 B context)"
 sw_setup
 out="$(STUB_SW_SHRUNK=1 sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "Estimate detail: 15138000 bytes to send" "10y: a span past the end of a shrunk file still counts the lines left"
+assert_contains "$out" "Estimate detail: 15146700 bytes to send" "10y: a span past the end of a shrunk file still counts the lines left"
 
 # 10z. With no chunk rows the estimate's path map is empty: other rows still count,
 #      and a page that fails on the first project still fails the estimate.
@@ -3124,6 +3152,55 @@ digest_ver="$(bash -c '
   installed_fold_version "$2"
 ' _ "${DEPLOY_DIR}/upgrade.sh" "$DIGEST_ENV_DIR")"
 assert_eq "$digest_ver" "0.6.3-practice.5" "10ac: installed_fold_version extracts tag from digest-pinned FOLD_IMAGE"
+
+# 10ad. Rebuild estimate matches Fold's bounded_embedding_text + build_embedding_text:
+#       chunk + "\n\n" + summary when <= 12288, chunk alone when <= 12288, else 12288;
+#       file-summary rows cap stored content at 12288; plus "\n"-joined context (read
+#       or synthesized), space-joined keywords, space-joined tags, and title.
+sw_meta_run() {
+  local mode="$1" fold_ver="$2"
+  sw_setup
+  printf 'proj-1\n' > "${SW_STATE}/projects"
+  if [[ -n "$fold_ver" ]]; then
+    printf 'FOLD_VERSION=%s\n' "$fold_ver" >> "${SW_ROOT}/inst/.env"
+  fi
+  STUB_SW_META="$mode" sw_run --rebuild-embeddings --yes --verbose </dev/null
+}
+# Capped (0.6.3-practice.5):
+out="$(sw_meta_run fit 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 5256 bytes to send" "10ad: capped chunk+summary that fits (5000+2+200 + 22+11+11+10 = 5256 B)"
+out="$(sw_meta_run drop 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 12064 bytes to send" "10ad: capped chunk<=12288 where chunk+summary overflows drops summary (12000 + 23+12+10+19 = 12064 B)"
+out="$(sw_meta_run huge 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 12344 bytes to send" "10ad: capped chunk>12288 cuts text at 12288 and keeps metadata (12288 + 23+6+10+17 = 12344 B)"
+out="$(sw_meta_run summary 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 234 bytes to send" "10ad: file-summary row adds synthesized Source file context + metadata (150 + 44+13+8+19 = 234 B)"
+out="$(sw_meta_run summary_cap 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 12372 bytes to send" "10ad: oversized file-summary row caps stored content at 12288 and keeps metadata (12288 + 84 = 12372 B)"
+out="$(sw_meta_run synth 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 322 bytes to send" "10ad: multi-chunk file without API context synthesizes Chunk i of N and Source file contexts (44+44+234 = 322 B)"
+out="$(sw_meta_run all 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 29898 bytes to send" "10ad: capped combined total matches sum of all four rows (5256+12064+12344+234 = 29898 B)"
+# Uncapped (0.6.3-practice.4): no cap on T, same metadata added.
+out="$(sw_meta_run fit 0.6.3-practice.4)"
+assert_contains "$out" "Estimate detail: 5254 bytes to send" "10ad: uncapped fit row counts chunk+summary+metadata (5200 + 54 = 5254 B)"
+out="$(sw_meta_run drop 0.6.3-practice.4)"
+assert_contains "$out" "Estimate detail: 12564 bytes to send" "10ad: uncapped drop row keeps summary+metadata (12500 + 64 = 12564 B)"
+out="$(sw_meta_run huge 0.6.3-practice.4)"
+assert_contains "$out" "Estimate detail: 20356 bytes to send" "10ad: uncapped huge row keeps full chunk+summary+metadata (20300 + 56 = 20356 B)"
+out="$(sw_meta_run all 0.6.3-practice.4)"
+assert_contains "$out" "Estimate detail: 38408 bytes to send" "10ad: uncapped combined total matches sum of all four rows (5254+12564+20356+234 = 38408 B)"
+# Also verify FOLD_AWK_ROWS + FOLD_AWK_SUM under mawk (as in Fold's debian:bookworm-slim container).
+if command -v mawk >/dev/null 2>&1; then
+  MAWK_FOLD_BIN="${SW_ROOT}/mawk-fold-bin"
+  mkdir -p "$MAWK_FOLD_BIN"
+  ln -sf "${SW_FOLD_BIN}/curl" "${MAWK_FOLD_BIN}/curl"
+  ln -sf "$(command -v mawk)" "${MAWK_FOLD_BIN}/awk"
+  out="$(STUB_SW_FOLD_BIN="$MAWK_FOLD_BIN" sw_meta_run all 0.6.3-practice.5)"
+  assert_contains "$out" "Estimate detail: 29898 bytes to send" "10ad (mawk): capped combined total matches under mawk"
+  out="$(STUB_SW_FOLD_BIN="$MAWK_FOLD_BIN" sw_meta_run synth 0.6.3-practice.5)"
+  assert_contains "$out" "Estimate detail: 322 bytes to send" "10ad (mawk): synthesized multi-chunk total matches under mawk"
+fi
 
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"

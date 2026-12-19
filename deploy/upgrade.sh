@@ -1354,14 +1354,23 @@ with_commas() {
 }
 
 # --- Estimating what a rebuild sends -----------------------------------------
-# Computed the way Fold's heal builds each row's text (Fold Community
-# services/memory.rs, heal_missing_rows and rebuild_file_embed_source): a chunk
-# row sends the whole source lines line_start..line_end of its file plus its
-# summary; any other row sends its stored content; index skip markers send
-# nothing. Fold's heal had no size cap per row; the release named in
-# FOLD_HEAL_CAP_SINCE caps each row at FOLD_HEAL_CAP_BYTES, and the estimate
-# follows whichever Fold is installed. It is an upper estimate: rows whose file
-# changed since indexing are counted although the heal defers them.
+# Computed the way Fold's heal builds each row's embedding input (Fold Community
+# services/indexer.rs bounded_embedding_text and services/memory.rs
+# rebuild_file_embed_source + build_embedding_text):
+#   - Text part T:
+#     * chunk row (source=file with chunk_index): when capped (Fold >=
+#       FOLD_HEAL_CAP_SINCE), chunk + "\n\n" + summary if <= 12,288 B, else
+#       chunk alone if <= 12,288 B, else 12,288 B; when uncapped, chunk + summary;
+#     * any other row (file summary, raw content, agent, git): stored content,
+#       capped at 12,288 B when capped; index skip markers send nothing.
+#   - Full input: "\n"-join of T, context, space-joined keywords, space-joined
+#     tags, and title (each only when present). GET /projects/:id/memories
+#     returns title and tags, and omits context/keywords in Fold 0.6.3; we read
+#     context and keywords when present and synthesize Fold's context for file
+#     rows ("Chunk i of N: path", "Source file: path (N chunks, B bytes)", or
+#     "Source file: path (raw content, no chunks)") when absent.
+# It is an upper estimate: rows whose file changed since indexing are counted
+# although the heal defers them.
 FOLD_HEAL_CAP_BYTES=12288
 # The first Fold release whose heal caps each row (bump to its final version).
 FOLD_HEAL_CAP_SINCE="0.6.3-practice.5"
@@ -1370,8 +1379,8 @@ FOLD_HEAL_CAP_SINCE="0.6.3-practice.5"
 FOLD_WORKSPACES_MOUNT="${ARC_FOLD_WORKSPACES_MOUNT:-/player-one/workspaces/}"
 
 # Rows from one page of GET /projects/:id/memories (one JSON body per line):
-# "C<TAB><file><TAB><line_start><TAB><line_end><TAB><summary bytes>" for a chunk
-# row, "N<TAB>-<TAB>0<TAB>0<TAB><content bytes>" for any other row.
+# "<kind>\t<full_path>\t<line_start>\t<line_end>\t<content_bytes>\t<meta_bytes>\t<has_ctx>\t<chunk_num>\t<rel_path>\t<pseq>"
+# where kind is C (chunk), F (file summary), R (raw content) or N (other).
 # shellcheck disable=SC2016  # an awk program
 FOLD_AWK_ROWS='
 function str(o, k,   p) {
@@ -1384,6 +1393,25 @@ function num(o, k,   p) {
   if (!match(o, p "[0-9]+")) return 0
   return substr(o, RSTART + length(p), RLENGTH - length(p)) + 0
 }
+function arr_part(o, k,   p, s, pos, tot, cnt) {
+  p = "\"" k "\":[ \t]*\\["
+  if (!match(o, p)) return 0
+  s = substr(o, RSTART + RLENGTH)
+  tot = 0; cnt = 0
+  while (1) {
+    sub(/^[ \t\r\n,]*/, "", s)
+    if (substr(s, 1, 1) == "]" || s == "") break
+    if (substr(s, 1, 1) != "\"") break
+    s = substr(s, 2)
+    pos = index(s, "\"")
+    if (pos == 0) break
+    tot += pos - 1
+    cnt++
+    s = substr(s, pos + 1)
+  }
+  if (cnt == 0) return 0
+  return 1 + tot + (cnt - 1)
+}
 {
   line = $0
   gsub(/\\\\/, "xx", line)
@@ -1393,15 +1421,27 @@ function num(o, k,   p) {
     o = objs[i]
     content = str(o, "content")
     if (content == "(no indexable content)") continue
+    ctx = str(o, "context")
+    has_ctx = (ctx != "") ? 1 : 0
+    meta = has_ctx ? (1 + length(ctx)) : 0
+    meta += arr_part(o, "keywords")
+    meta += arr_part(o, "tags")
+    title = str(o, "title")
+    if (title != "") meta += 1 + length(title)
+    src = str(o, "source")
     fp = str(o, "file_path")
-    if (str(o, "source") == "file" && fp != "" && index(o, "\"chunk_index\":") > 0)
-      printf "C\t%s/%s\t%d\t%d\t%d\n", root, fp, num(o, "line_start"), num(o, "line_end"), length(content)
+    if (src == "file" && fp != "" && index(o, "\"chunk_index\":") > 0)
+      printf "C\t%s/%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n", root, fp, num(o, "line_start"), num(o, "line_end"), length(content), meta, has_ctx, num(o, "chunk_index"), fp, pseq
+    else if (src == "file" && fp != "" && match(o, /"is_file_summary":[ \t]*true/))
+      printf "F\t%s/%s\t0\t0\t%d\t%d\t%d\t%d\t%s\t%s\n", root, fp, length(content), meta, has_ctx, num(o, "chunk_count"), fp, pseq
+    else if (src == "file" && fp != "" && match(o, /"raw_content":[ \t]*true/))
+      printf "R\t-\t0\t0\t%d\t%d\t%d\t0\t%s\t%s\n", length(content), meta, has_ctx, fp, pseq
     else
-      printf "N\t-\t0\t0\t%d\n", length(content)
+      printf "N\t-\t0\t0\t%d\t%d\t%d\t0\t-\t%s\n", length(content), meta, has_ctx, pseq
   }
 }'
-# Sums the rows (sorted by file, so each file is read once, keeping only line
-# lengths); prints the total bytes, or exits 4 when a page could not be read.
+# Sums the rows (sorted by file then project, so each file is read once, keeping
+# only line lengths); prints the total bytes, or exits 4 on a read error.
 # shellcheck disable=SC2016  # an awk program
 FOLD_AWK_SUM='
 BEGIN { FS = "\t" }
@@ -1410,25 +1450,76 @@ BEGIN { FS = "\t" }
 FILENAME == map { real[$1] = $2; next }
 # Reads a file only when its resolved path is inside the workspaces mount, so
 # "..", an absolute file_path or an escaping symlink reads nothing (span 0).
-function load(f,   l, r) {
+function load(f,   k, l, r) {
   for (k in pre) delete pre[k]
-  nl = 0; pre[0] = 0; cur = f
+  nl = 0; pre[0] = 0; fbytes = 0; loaded_file = f
   r = real[f]
   if (r == "" || index(r, prefix) != 1) return
   while ((getline l < r) > 0) { nl++; pre[nl] = pre[nl - 1] + length(l) }
   close(r)
+  if (nl > 0) fbytes = pre[nl] + nl
 }
-function add(b) { if (cap > 0 && b > cap) b = cap; total += b }
+function bounded_plain(b) {
+  if (cap > 0 && b > cap) return cap
+  return b
+}
+function bounded_chunk(span, sum_len,   t) {
+  if (cap <= 0) return span + sum_len
+  if (span <= 0) { t = sum_len; return (t > cap) ? cap : t }
+  if (sum_len <= 0) { t = span; return (t > cap) ? cap : t }
+  if (span + 2 + sum_len <= cap) return span + 2 + sum_len
+  if (span <= cap) return span
+  return cap
+}
+function flush_group(   i, c_cnt, max_c, nchunks, s, e, span, t, fn, ctx_b) {
+  if (gn <= 0) return
+  if (g_file != loaded_file) load(g_file)
+  c_cnt = 0; max_c = 0
+  for (i = 1; i <= gn; i++) {
+    if (g_kind[i] == "C") {
+      c_cnt++
+      if (g_cnum[i] + 1 > max_c) max_c = g_cnum[i] + 1
+    } else if (g_kind[i] == "F") {
+      if (g_cnum[i] > max_c) max_c = g_cnum[i]
+    }
+  }
+  nchunks = (c_cnt > max_c) ? c_cnt : max_c
+  if (nchunks < 1) nchunks = 1
+  for (i = 1; i <= gn; i++) {
+    if (g_kind[i] == "C") {
+      s = g_s[i]; e = g_e[i]; span = 0
+      if (e > nl) e = nl
+      if (s >= 1 && e >= s) span = pre[e] - pre[s - 1] + (e - s)
+      t = bounded_chunk(span, g_clen[i])
+      # "\nChunk <i+1> of <N>: <fp>" = 1 + 12 + digits(i+1) + digits(N) + len(fp)
+      ctx_b = g_hctx[i] ? 0 : (1 + 12 + length((g_cnum[i] + 1) "") + length(nchunks "") + length(g_fp[i]))
+      total += t + g_meta[i] + ctx_b
+    } else {
+      t = bounded_plain(g_clen[i])
+      fn = (g_cnum[i] > 0) ? g_cnum[i] : nchunks
+      # "\nSource file: <fp> (<N> chunks, <B> bytes)" = 1 + 31 + len(fp) + digits(N) + digits(B)
+      ctx_b = g_hctx[i] ? 0 : (1 + 31 + length(g_fp[i]) + length(fn "") + length(fbytes ""))
+      total += t + g_meta[i] + ctx_b
+    }
+  }
+  gn = 0
+}
 $1 == "ERR" { err = 1; next }
-$1 == "N" { add($5 + 0); next }
-$1 == "C" {
-  if ($2 != cur) load($2)
-  s = $3 + 0; e = $4 + 0; span = 0
-  if (e > nl) e = nl
-  if (s >= 1 && e >= s) span = pre[e] - pre[s - 1] + (e - s)
-  add(span + $5)
+$1 == "N" { total += bounded_plain($5 + 0) + ($6 + 0); next }
+$1 == "R" {
+  # "\nSource file: <fp> (raw content, no chunks)" = 1 + 38 + len(fp)
+  r_ctx = ($7 + 0) ? 0 : (1 + 38 + length($9))
+  total += bounded_plain($5 + 0) + ($6 + 0) + r_ctx
+  next
 }
-END { if (err) exit 4; printf "%d\n", total }'
+$1 == "C" || $1 == "F" {
+  if (gn > 0 && ($2 != g_file || $10 != g_pseq)) flush_group()
+  g_file = $2; g_pseq = $10; gn++
+  g_kind[gn] = $1; g_s[gn] = $3 + 0; g_e[gn] = $4 + 0
+  g_clen[gn] = $5 + 0; g_meta[gn] = $6 + 0; g_hctx[gn] = $7 + 0
+  g_cnum[gn] = $8 + 0; g_fp[gn] = $9
+}
+END { flush_group(); if (err) exit 4; printf "%d\n", total }'
 # In the fold container: $1 rows program, $2 sum program, $3 cap (0 = none),
 # $4 the workspaces mount, then project id and root path pairs. Only the total and progress lines leave.
 # shellcheck disable=SC2016  # expanded by the container's shell
@@ -1442,15 +1533,15 @@ while [ $# -ge 2 ]; do
     body="$(api "http://127.0.0.1:3030/projects/$pid/memories?limit=100&offset=$off")" || { echo ERR; break 2; }
     case "$body" in *"\"memories\":["*) ;; *) echo ERR; break 2 ;; esac
     case "$body" in *"\"memories\":[]"*) break ;; esac
-    printf "%s\n" "$body" | awk -v root="$root" "$rows" || { echo ERR; break 2; }
+    printf "%s\n" "$body" | awk -v root="$root" -v pseq="$n" "$rows" || { echo ERR; break 2; }
     off=$((off + 100))
   done
   printf "  estimating: %s of %s project(s) read\n" "$n" "$all" >&2
 done > "$work/rows"
-grep "^C" "$work/rows" | cut -f2 | sort -u > "$work/paths" || echo ERR >> "$work/rows"
+grep "^[CF]" "$work/rows" | cut -f2 | sort -u > "$work/paths" || echo ERR >> "$work/rows"
 xargs -d "\n" -r readlink -m -- < "$work/paths" > "$work/real" || echo ERR >> "$work/rows"
 paste "$work/paths" "$work/real" > "$work/map" || echo ERR >> "$work/rows"
-{ sort -t "$tab" -k2,2 "$work/rows" || echo ERR; } | awk -v cap="$cap" -v prefix="$prefix" -v map="$work/map" "$sum" "$work/map" -'
+{ sort -t "$tab" -k2,2 -k10,10n "$work/rows" || echo ERR; } | awk -v cap="$cap" -v prefix="$prefix" -v map="$work/map" "$sum" "$work/map" -'
 
 # Project id and root path from one page of GET /projects: "<id> <root>", with
 # "-" for a project that has no root path (it is still estimated and healed).
