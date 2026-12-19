@@ -9,8 +9,6 @@ export const FAKE_SDK = "/* the shipped SDK */";
 export const FAKE_UI_FILES: Record<string, string> = {
   "org-chart.js": "/* the shipped org chart */",
   "org-chart.css": "/* the shipped org chart styles */",
-  "chat-thread.js": "/* the shipped chat thread */",
-  "chat-thread.css": "/* the shipped chat thread styles */",
   "inter-latin.woff2": "wOF2-fake-inter-font",
 };
 
