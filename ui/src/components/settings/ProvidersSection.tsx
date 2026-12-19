@@ -734,7 +734,7 @@ export function ProvidersSection({
 
   const handlePoolConflictError = useCallback(
     (err: PoolConflictError, beforePool: AccountPool, attempt: PoolAttemptedEdit) => {
-      if (err.pool) {
+      if (err.pool && err.pool.id === beforePool.id) {
         adoptPoolRow(err.pool);
         setConflictsByPool((prev) => ({
           ...prev,
@@ -747,6 +747,8 @@ export function ProvidersSection({
           },
         }));
       } else {
+        // Restore the pre-optimistic pool row so an optimistic reorder never sticks if reload fails.
+        adoptPoolRow(beforePool);
         toast.error(err.message);
         void reloadPools();
       }
@@ -1495,11 +1497,17 @@ export function ProvidersSection({
       if (record) return record.customName?.trim() || signInDefaultName(record);
       const ref =
         activePool?.harnessSignIns?.find((entry) => entry.profileId === profileId) ??
-        activeConflict?.freshPool.harnessSignIns?.find((entry) => entry.profileId === profileId);
+        activeConflict?.freshPool.harnessSignIns?.find((entry) => entry.profileId === profileId) ??
+        activeConflict?.beforePool.harnessSignIns?.find((entry) => entry.profileId === profileId);
       if (ref) return ref.home ? `~/${ref.home}` : ref.nodeId || ref.profileId;
       return undefined;
     },
-    [harnessSignIns, activePool?.harnessSignIns, activeConflict?.freshPool.harnessSignIns],
+    [
+      harnessSignIns,
+      activePool?.harnessSignIns,
+      activeConflict?.freshPool.harnessSignIns,
+      activeConflict?.beforePool.harnessSignIns,
+    ],
   );
 
   const conflictFormatContext = useMemo<PoolConflictFormatContext>(
@@ -1734,8 +1742,17 @@ export function ProvidersSection({
   );
 
   const handlePrepareDeletePool = useCallback(
-    async (_poolId: string) => {
-      await Promise.all([reloadPools(), loadBoundKeys()]);
+    async (poolId: string): Promise<boolean> => {
+      const [listed] = await Promise.all([reloadPools(), loadBoundKeys()]);
+      if (!listed || !listed.supported) {
+        toast.error("Could not refresh this pool before deleting. Try again.");
+        return false;
+      }
+      if (!listed.pools.some((pool) => pool.id === poolId)) {
+        toast.info("This pool was already deleted.");
+        return false;
+      }
+      return true;
     },
     [reloadPools, loadBoundKeys],
   );
@@ -2048,7 +2065,7 @@ export function ProvidersSection({
             setProviders(prev => prev.filter(p => p.id !== profileId));
             setDetailProviderId(current => (current === profileId ? null : current));
             setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-            void reloadPools();
+            await reloadPools();
           } else {
             const configRes = await gw.request("config.get", {});
             if (configRes.ok) {
@@ -2067,7 +2084,7 @@ export function ProvidersSection({
                 setProviders(prev => prev.filter(p => p.id !== profileId));
                 setDetailProviderId(current => (current === profileId ? null : current));
                 setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-                void reloadPools();
+                await reloadPools();
               } else {
                 showRemoveError(provider.provider, patchRes.error?.message);
               }
@@ -2117,7 +2134,7 @@ export function ProvidersSection({
             setProviders(prev => prev.filter(p => p.id !== profileId));
             setDetailProviderId(current => (current === profileId ? null : current));
             setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-            void reloadPools();
+            await reloadPools();
           } else {
             showRemoveError(provider?.provider ?? profileId, res.error?.message);
           }
@@ -2137,6 +2154,7 @@ export function ProvidersSection({
 
   const afterPoolDeleted = useCallback(
     (poolId: string, name: string) => {
+      clearPoolConflict(poolId);
       setPools((prev) => prev.filter((p) => p.id !== poolId));
       if (activePoolId === poolId) {
         setActivePoolId(defaultPoolId);
@@ -2144,7 +2162,7 @@ export function ProvidersSection({
       }
       toast.success(`Deleted ${name}.`);
     },
-    [setPools, activePoolId, defaultPoolId],
+    [clearPoolConflict, setPools, activePoolId, defaultPoolId],
   );
 
   const handleMembershipRemove = useCallback(
@@ -2191,14 +2209,14 @@ export function ProvidersSection({
         closeMembership();
         setDetailProviderId((current) => (current === ask.account.id ? null : current));
         toast.success(`Removed ${ask.account.name} from ${ask.pool.name}; it stays in another pool.`);
+        await reloadPools();
         setMembershipBusy(false);
-        void reloadPools();
         return;
       } catch (err) {
         if (!(err instanceof PoolOrphansError && err.accounts.some((a) => a.id === ask.account.id))) {
           setMembershipNote(err instanceof Error ? err.message : "Could not remove it from the pool.");
+          await reloadPools();
           setMembershipBusy(false);
-          void reloadPools();
           return;
         }
         confirmedPoolsByAccount = err.poolsByAccount;
@@ -2271,8 +2289,8 @@ export function ProvidersSection({
     } catch (err) {
       setMembershipNote(err instanceof Error ? err.message : "Could not finish that.");
     } finally {
+      await reloadPools();
       setMembershipBusy(false);
-      void reloadPools();
       void loadProviders();
     }
   }, [

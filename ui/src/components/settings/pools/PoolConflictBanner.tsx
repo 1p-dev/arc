@@ -42,7 +42,7 @@ export function PoolUnreadableRevisionNotice({
               disabled={busy}
               onClick={() => void onReload()}
               data-pool-unreadable-reload
-              className="h-8 gap-1.5 px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+              className="h-8 gap-1.5 px-3 text-xs [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Reload
@@ -113,7 +113,7 @@ export function PoolConflictBanner({
               disabled={busy}
               onClick={() => void onRedo()}
               data-pool-conflict-redo
-              className="h-8 px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+              className="h-8 px-3 text-xs [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
             >
               {busy ? "Saving…" : "Redo my change"}
             </Button>

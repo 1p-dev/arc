@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { describePoolChanges, planRedoOnFreshPool } from "@/components/settings/pools/poolConflict";
@@ -237,6 +237,62 @@ describe("accountPools revision and PoolConflictError contract", () => {
     expect(conflict.pool).toEqual(freshRow);
   });
 
+  it("rejects partial, missing, or mismatched details.pool on pool_conflict by returning pool: null", async () => {
+    const req = vi.fn();
+
+    const cases = [
+      // Missing details.pool
+      { ok: false, error: { code: "pool_conflict", message: "Changed.", details: { poolId: "g1" } } },
+      // Partial details.pool missing accountOrder and revision
+      {
+        ok: false,
+        error: { code: "pool_conflict", message: "Changed.", details: { poolId: "g1", pool: { id: "g1" } } },
+      },
+      // Missing revision (would allow an unguarded redo without expectedRevision)
+      {
+        ok: false,
+        error: {
+          code: "pool_conflict",
+          message: "Changed.",
+          details: { poolId: "g1", pool: { id: "g1", name: "G1", accountOrder: [] } },
+        },
+      },
+      // Empty-string revision
+      {
+        ok: false,
+        error: {
+          code: "pool_conflict",
+          message: "Changed.",
+          details: { poolId: "g1", pool: { id: "g1", name: "G1", accountOrder: [], revision: "   " } },
+        },
+      },
+      // Mismatched pool id (returns another pool's row)
+      {
+        ok: false,
+        error: {
+          code: "pool_conflict",
+          message: "Changed.",
+          details: {
+            poolId: "g1",
+            pool: makePool({ id: "other", name: "Other", revision: "rev-other", accountOrder: [] }),
+          },
+        },
+      },
+    ];
+
+    for (const response of cases) {
+      req.mockResolvedValueOnce(response);
+      let caught: unknown;
+      try {
+        await updateAccountPool({ request: req }, { id: "g1", placement: "fill", expectedRevision: "rev-1" });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(PoolConflictError);
+      expect((caught as PoolConflictError).pool).toBeNull();
+    }
+  });
+
   it("parses revision returned by pools.create", async () => {
     const req = vi.fn(async () => ({
       ok: true,
@@ -357,9 +413,11 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     providers?: Array<Record<string, unknown>>;
     unpooledProfileIds?: string[];
     signIns?: MachineSignInRecord[];
+    onPoolsList?: (callNumber: number) => unknown;
     onUpdate?: (params: Record<string, unknown>, callNumber: number) => unknown;
     onCreate?: (params: Record<string, unknown>) => unknown;
     onDelete?: (params: Record<string, unknown>) => unknown;
+    onRemoveAccount?: (params: Record<string, unknown>) => unknown;
   }) {
     let poolsListCalls = 0;
     const updateCalls: Array<Record<string, unknown>> = [];
@@ -394,6 +452,7 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
       }
       if (method === "pools.list") {
         poolsListCalls += 1;
+        if (opts.onPoolsList) return opts.onPoolsList(poolsListCalls);
         return {
           ok: true,
           payload: {
@@ -437,6 +496,10 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
         if (opts.onDelete) return opts.onDelete(params ?? {});
         poolsRef.current = poolsRef.current.filter((p) => p.id !== params?.id);
         return { ok: true, payload: { ok: true } };
+      }
+      if (method === "pools.removeAccount") {
+        if (opts.onRemoveAccount) return opts.onRemoveAccount(params ?? {});
+        return { ok: true, payload: { removedFrom: [String(params?.poolId ?? "g1")] } };
       }
       return { ok: true, payload: {} };
     });
@@ -1040,5 +1103,219 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete pool" }));
 
     await waitFor(() => expect(getPoolsListCalls()).toBeGreaterThan(listStage));
+  });
+
+  it("restores the pre-optimistic row, shows no Redo banner, and reloads when pool_conflict carries a malformed details.pool", async () => {
+    let failReload = true;
+    const { container, updateCalls, getPoolsListCalls } = mountWithPools({
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+        }),
+        makePool({
+          id: "g1",
+          name: "G1",
+          revision: "rev-1",
+          accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+        }),
+      ],
+      onPoolsList: (callNum) => {
+        if (callNum > 1 && failReload) {
+          return { ok: false, error: { message: "temporary outage" } };
+        }
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            agentPools: {},
+            unpooledProfileIds: [],
+            pools: [
+              makePool({
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                revision: "rev-d1",
+                accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+              }),
+              makePool({
+                id: "g1",
+                name: "G1",
+                revision: "rev-1",
+                accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+              }),
+            ],
+          },
+        };
+      },
+      onUpdate: () => ({
+        ok: false,
+        error: {
+          code: "pool_conflict",
+          message: "This pool changed since it was loaded.",
+          // Malformed partial row missing accountOrder and revision.
+          details: { poolId: "g1", pool: { id: "g1" } },
+        },
+      }),
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="g1"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="g1"]')!);
+    await waitFor(() => expect(container.querySelector(`[data-routing-row="${ACCOUNT_OPENAI.id}"]`)).not.toBeNull());
+
+    const listsBefore = getPoolsListCalls();
+    const openAiGrip = screen.getByRole("button", { name: /Reorder OpenAI Main/i });
+    fireEvent.keyDown(openAiGrip, { key: "ArrowUp", altKey: true });
+
+    await waitFor(() => expect(getPoolsListCalls()).toBeGreaterThan(listsBefore));
+    expect(updateCalls).toHaveLength(1);
+    expect(state.toast.error).toHaveBeenCalledWith("This pool changed since it was loaded.");
+    // Never opens a Redo banner on malformed conflict payload.
+    expect(container.querySelector('[data-pool-conflict-banner="g1"]')).toBeNull();
+    // Even though reload failed, the optimistic reorder is reverted and both accounts remain intact in original order.
+    const rows = [...container.querySelectorAll("[data-routing-row]")].map((el) => el.getAttribute("data-routing-row"));
+    expect(rows).toEqual([ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id]);
+    failReload = false;
+  });
+
+  it("reloads the fresh revision after pools.removeAccount before the next pools.update", async () => {
+    const { container, poolsRef, updateCalls } = mountWithPools({
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+        }),
+        makePool({
+          id: "g1",
+          name: "G1",
+          revision: "rev-1",
+          accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+        }),
+      ],
+      onRemoveAccount: () => {
+        // Server advances g1's revision to rev-after-remove when Claude Work leaves g1.
+        poolsRef.current = poolsRef.current.map((pool) =>
+          pool.id === "g1"
+            ? { ...pool, revision: "rev-after-remove", accountOrder: [ACCOUNT_OPENAI.id], accountCount: 1 }
+            : pool,
+        );
+        return { ok: true, payload: { removedFrom: ["g1"] } };
+      },
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="g1"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="g1"]')!);
+    await waitFor(() =>
+      expect(container.querySelector(`[data-row-remove-from-pool="${ACCOUNT_CLAUDE.id}"]`)).not.toBeNull(),
+    );
+
+    fireEvent.click(container.querySelector(`[data-row-remove-from-pool="${ACCOUNT_CLAUDE.id}"]`)!);
+    const removeDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(removeDialog).getByRole("button", { name: /Remove from G1/i }));
+
+    await waitFor(() => expect(container.querySelector(`[data-routing-row="${ACCOUNT_CLAUDE.id}"]`)).toBeNull());
+
+    // Next pools.update on G1 must carry the freshly reloaded revision ("rev-after-remove").
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+    const nameInput = container.querySelector("[data-pool-advanced-name]") as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "G1 After Remove" } });
+    fireEvent.click(container.querySelector("[data-pool-advanced-name-save]")!);
+
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({
+      id: "g1",
+      name: "G1 After Remove",
+      expectedRevision: "rev-after-remove",
+    });
+  });
+
+  it("does not open the Delete dialog for a different tab or on failed/already-deleted refresh in openDeleteConfirm", async () => {
+    let resolveDelayedList: ((value: unknown) => void) | null = null;
+    let mode: "delay" | "fail" | "gone" = "delay";
+
+    const poolA = makePool({ id: "pool-a", name: "Pool A", revision: "rev-a1", accountOrder: [ACCOUNT_CLAUDE.id] });
+    const poolB = makePool({ id: "pool-b", name: "Pool B", revision: "rev-b1", accountOrder: [ACCOUNT_OPENAI.id] });
+    const poolDefault = makePool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      revision: "rev-d1",
+      accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+    });
+
+    const { container } = mountWithPools({
+      pools: [poolDefault, poolA, poolB],
+      onPoolsList: (callNum) => {
+        if (callNum === 1) {
+          return {
+            ok: true,
+            payload: {
+              defaultPoolId: "default",
+              agentPools: {},
+              unpooledProfileIds: [],
+              pools: [poolDefault, poolA, poolB],
+            },
+          };
+        }
+        if (mode === "delay") {
+          return new Promise((resolve) => {
+            resolveDelayedList = resolve;
+          });
+        }
+        if (mode === "fail") {
+          return { ok: false, error: { message: "gateway busy" } };
+        }
+        // "gone": pool-b was already deleted on the server.
+        return {
+          ok: true,
+          payload: { defaultPoolId: "default", agentPools: {}, unpooledProfileIds: [], pools: [poolDefault, poolA] },
+        };
+      },
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="pool-a"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="pool-a"]')!);
+    await waitFor(() => expect(container.querySelector('[data-pool-advanced="pool-a"]')).not.toBeNull());
+
+    // 1. Start Delete pool on Pool A, switch to Pool B before pools.list settles -> must NOT open Delete Pool B!
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+    fireEvent.click(container.querySelector("[data-pool-delete-trigger]")!);
+    await waitFor(() => expect(resolveDelayedList).not.toBeNull());
+
+    fireEvent.click(container.querySelector('[data-pool-tab="pool-b"]')!);
+    await waitFor(() => expect(container.querySelector('[data-pool-advanced="pool-b"]')).not.toBeNull());
+
+    await act(async () => {
+      resolveDelayedList!({
+        ok: true,
+        payload: {
+          defaultPoolId: "default",
+          agentPools: {},
+          unpooledProfileIds: [],
+          pools: [poolDefault, poolA, poolB],
+        },
+      });
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    // 2. Refresh fails on Pool B -> toast error, must NOT open Delete dialog with stale counts.
+    mode = "fail";
+    fireEvent.click(container.querySelector("[data-pool-delete-trigger]")!);
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith("Could not refresh this pool before deleting. Try again."),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    // 3. Pool B was already deleted on the server -> toast info, must NOT open Delete dialog.
+    mode = "gone";
+    fireEvent.click(container.querySelector("[data-pool-delete-trigger]")!);
+    await waitFor(() => expect(state.toast.info).toHaveBeenCalledWith("This pool was already deleted."));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });

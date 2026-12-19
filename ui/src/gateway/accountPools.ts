@@ -534,11 +534,22 @@ function throwIfPoolConflict(res: { ok?: boolean; error?: unknown } | undefined,
     | undefined;
   if (res?.ok || error?.code !== "pool_conflict") return;
   const details = isRecord(error.details) ? error.details : undefined;
-  const pool = parseAccountPool(details?.pool);
-  const poolId =
-    typeof details?.poolId === "string" && details.poolId.trim()
-      ? details.poolId.trim()
-      : (pool?.id ?? fallbackPoolId);
+  const detailsPoolId =
+    typeof details?.poolId === "string" && details.poolId.trim() ? details.poolId.trim() : undefined;
+  const rawPool = details?.pool;
+  let pool: AccountPool | null = null;
+  if (
+    isRecord(rawPool) &&
+    Array.isArray(rawPool.accountOrder) &&
+    "revision" in rawPool &&
+    (rawPool.revision === null || (typeof rawPool.revision === "string" && rawPool.revision.trim().length > 0))
+  ) {
+    const parsed = parseAccountPool(rawPool);
+    if (parsed && parsed.id === fallbackPoolId && (!detailsPoolId || parsed.id === detailsPoolId)) {
+      pool = parsed;
+    }
+  }
+  const poolId = detailsPoolId ?? pool?.id ?? fallbackPoolId;
   const currentRevision =
     details?.currentRevision === null
       ? null

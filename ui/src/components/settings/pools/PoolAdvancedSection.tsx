@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { AlertTriangle, ChevronDown, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -75,7 +75,7 @@ export function PoolAdvancedSection({
   boundKeyCount?: number;
   busy?: boolean;
   onSavePatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
-  onPrepareDeletePool?: (poolId: string) => Promise<void> | void;
+  onPrepareDeletePool?: (poolId: string) => Promise<boolean> | boolean;
   onDeletePool?: (poolId: string) => Promise<void> | void;
 }) {
   const inRouter = useInRouterContext();
@@ -85,6 +85,9 @@ export function PoolAdvancedSection({
   const [nameDraft, setNameDraft] = useState(pool.name);
   const [seededPoolId, setSeededPoolId] = useState(pool.id);
   const [seededPoolKey, setSeededPoolKey] = useState(`${pool.id}:${pool.name}`);
+  const poolIdRef = useRef(pool.id);
+  poolIdRef.current = pool.id;
+  const prepareGenRef = useRef(0);
 
   if (seededPoolId !== pool.id) {
     setSeededPoolId(pool.id);
@@ -136,14 +139,18 @@ export function PoolAdvancedSection({
       setConfirmDelete(true);
       return;
     }
+    const targetPoolId = pool.id;
+    const gen = ++prepareGenRef.current;
     setPreparingDelete(true);
-    void Promise.resolve(onPrepareDeletePool(pool.id))
-      .catch(() => {
-        /* show confirm with latest available state if refresh fails */
-      })
-      .finally(() => {
+    void Promise.resolve(onPrepareDeletePool(targetPoolId))
+      .then((ready) => {
+        if (prepareGenRef.current !== gen || poolIdRef.current !== targetPoolId) return;
         setPreparingDelete(false);
-        setConfirmDelete(true);
+        if (ready) setConfirmDelete(true);
+      })
+      .catch(() => {
+        if (prepareGenRef.current !== gen || poolIdRef.current !== targetPoolId) return;
+        setPreparingDelete(false);
       });
   };
 
