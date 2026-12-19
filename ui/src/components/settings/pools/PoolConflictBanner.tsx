@@ -5,6 +5,7 @@ import type { AccountPool } from "@/gateway/accountPools";
 import {
   describeAttemptedEdit,
   describePoolChanges,
+  planNullRevisionRepair,
   planRedoOnFreshPool,
   type PoolConflictFormatContext,
   type PoolConflictState,
@@ -12,41 +13,77 @@ import {
 
 /**
  * Shown at the top of the pool editor when `pool.revision === null`, meaning
- * the runtime found unreadable or invalid stored values on this pool. Offers
- * no save controls so nothing can overwrite corrupted data.
+ * the runtime found unreadable or invalid stored values on this pool. Keeps
+ * Reload and offers one targeted repair button chosen by what the row reports
+ * as broken, without offering normal saves.
  */
 export function PoolUnreadableRevisionNotice({
   pool,
   busy = false,
+  nameOfSignIn,
+  onRepair,
   onReload,
 }: {
   pool: AccountPool;
   busy?: boolean;
+  nameOfSignIn?: (profileId: string) => string | undefined;
+  onRepair?: () => Promise<void> | void;
   onReload?: () => Promise<void> | void;
 }) {
+  const plan = planNullRevisionRepair(pool, nameOfSignIn);
+
   return (
-    <Notice tone="danger" accent role="alert" data-pool-unreadable-revision={pool.id}>
+    <Notice tone="danger" accent role="alert" data-pool-unreadable-revision={pool.id} data-pool-repair-kind={plan.kind}>
       <AlertTriangle aria-hidden="true" />
       <NoticeTitle>{pool.name} needs repair before saving</NoticeTitle>
       <NoticeText className="space-y-2">
-        <p className="text-xs">
-          Some saved settings for this pool could not be read, so saving is paused to avoid overwriting them. Reload the
-          pool or repair the stored settings before making changes.
-        </p>
-        {onReload ? (
+        <p className="text-xs">{plan.description}</p>
+        {plan.reason ? (
+          <p className="text-xs text-muted-foreground" data-pool-unreadable-reason>
+            {plan.reason}
+          </p>
+        ) : null}
+        {plan.kind === "harness-sign-ins" && plan.readableSignIns && plan.readableSignIns.length > 0 ? (
+          <div className="space-y-1 text-xs" data-pool-unreadable-readable-signins>
+            <p className="font-medium text-foreground">
+              Readable sign-ins currently in {pool.name} (note these to add back):
+            </p>
+            <ul className="list-disc space-y-0.5 pl-4">
+              {plan.readableSignIns.map((entry) => (
+                <li key={entry.profileId}>{entry.label}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {onRepair || onReload ? (
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => void onReload()}
-              data-pool-unreadable-reload
-              className="h-8 gap-1.5 px-3 text-xs [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-            >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Reload
-            </Button>
+            {onRepair ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void onRepair()}
+                data-pool-unreadable-repair={plan.kind}
+                className="h-8 px-3 text-xs [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+              >
+                {busy ? "Repairing…" : plan.buttonLabel}
+              </Button>
+            ) : null}
+            {onReload ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void onReload()}
+                data-pool-unreadable-reload
+                className="h-8 gap-1.5 px-3 text-xs [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Reload
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </NoticeText>

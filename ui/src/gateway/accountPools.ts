@@ -77,6 +77,8 @@ export type AccountPool = {
   placement?: AccountPoolPlacement;
   /** Worked-out allowed-harnesses policy from `pools.list`; absent on older runtimes. Never read `allowedHarnesses` for display. */
   allowedHarnessesPolicy?: PoolAllowedHarnessesPolicy;
+  /** Present when stored `allowedHarnesses` on this pool were unreadable or invalid. */
+  allowedHarnessesError?: string;
   /** Resolved machine sign-in references held by this pool (`pools.list` only). */
   harnessSignIns?: PoolHarnessSignInRefView[];
   /** Present when stored harness sign-in references on this pool were unreadable or invalid. */
@@ -284,6 +286,10 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
   const strategy = parseAccountPoolStrategy(raw.strategy);
   const placement = parseAccountPoolPlacement(raw.placement);
   const allowedHarnessesPolicy = parsePoolAllowedHarnessesPolicy(raw.allowedHarnessesPolicy);
+  const allowedHarnessesError =
+    typeof raw.allowedHarnessesError === "string" && raw.allowedHarnessesError.trim()
+      ? raw.allowedHarnessesError.trim()
+      : undefined;
   const harnessSignIns = parsePoolHarnessSignIns(raw.harnessSignIns);
   const harnessSignInRefsError =
     typeof raw.harnessSignInRefsError === "string" && raw.harnessSignInRefsError.trim()
@@ -307,6 +313,7 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     strategy,
     ...(placement ? { placement } : {}),
     ...(allowedHarnessesPolicy ? { allowedHarnessesPolicy } : {}),
+    ...(allowedHarnessesError ? { allowedHarnessesError } : {}),
     ...(harnessSignIns ? { harnessSignIns } : {}),
     ...(harnessSignInRefsError ? { harnessSignInRefsError } : {}),
     ...(readyCount !== undefined ? { readyCount } : {}),

@@ -509,3 +509,61 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
       };
   }
 }
+
+export type PoolRepairKind = "allowed-harnesses" | "harness-sign-ins" | "legacy-columns";
+
+export type PoolRepairPlan = {
+  kind: PoolRepairKind;
+  /** Repair call payload: strictly omits `expectedRevision` and never combines with other edits. */
+  input: UpdateAccountPoolInput;
+  buttonLabel: string;
+  description: string;
+  reason?: string;
+  readableSignIns?: Array<{ profileId: string; label: string }>;
+};
+
+/**
+ * Choose the single repair write for a pool whose `revision` is `null`, based on
+ * what the row reports as broken (`allowedHarnessesError`, `harnessSignInRefsError`,
+ * or neither). Always omits `expectedRevision` and never sends readable sign-in
+ * entries back (the store keeps an equal list untouched).
+ */
+export function planNullRevisionRepair(
+  pool: AccountPool,
+  nameOfSignIn?: (profileId: string) => string | undefined,
+): PoolRepairPlan {
+  const allowedError =
+    pool.allowedHarnessesError ??
+    (pool.allowedHarnessesPolicy?.mode === "invalid" ? pool.allowedHarnessesPolicy.reason : undefined);
+  if (allowedError) {
+    return {
+      kind: "allowed-harnesses",
+      input: { id: pool.id, allowedHarnesses: null },
+      buttonLabel: "Reset allowed harnesses to all compatible",
+      description: `Allowed harnesses for ${pool.name} could not be read, so no harness can use this pool until repaired. Resetting widens the pool to all compatible harnesses.`,
+      reason: allowedError,
+    };
+  }
+
+  if (pool.harnessSignInRefsError) {
+    const readableSignIns = (pool.harnessSignIns ?? []).map((entry) => ({
+      profileId: entry.profileId,
+      label: nameOfSignIn?.(entry.profileId) ?? (entry.home ? `~/${entry.home}` : entry.nodeId || entry.profileId),
+    }));
+    return {
+      kind: "harness-sign-ins",
+      input: { id: pool.id, harnessSignInRefs: null },
+      buttonLabel: "Clear harness sign-ins list",
+      description: `Stored harness sign-ins for ${pool.name} could not be read. Clearing the list repairs the stored entry so you can add sign-ins back without signing out any computer.`,
+      reason: pool.harnessSignInRefsError,
+      readableSignIns,
+    };
+  }
+
+  return {
+    kind: "legacy-columns",
+    input: { id: pool.id },
+    buttonLabel: "Repair saved settings",
+    description: `Some older saved settings for ${pool.name} could not be read, so saving is paused. Repairing rewrites them from what this pool already runs on.`,
+  };
+}

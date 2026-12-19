@@ -1318,4 +1318,293 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     await waitFor(() => expect(state.toast.info).toHaveBeenCalledWith("This pool was already deleted."));
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
+
+  it("repairs a null-revision pool with allowedHarnessesError by widening to all compatible without expectedRevision", async () => {
+    const { container, updateCalls, getPoolsListCalls } = mountWithPools({
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id],
+        }),
+        makePool({
+          id: "broken",
+          name: "Broken Pool",
+          revision: null,
+          accountOrder: [ACCOUNT_CLAUDE.id],
+          allowedHarnessesPolicy: { mode: "invalid", reason: "Stored allowedHarnesses JSON is corrupt." },
+          allowedHarnessesError: "Stored allowedHarnesses JSON is corrupt.",
+        }),
+      ],
+      onUpdate: (params, callNum) => {
+        if (callNum === 1) {
+          return {
+            ok: true,
+            payload: {
+              pool: makePool({
+                id: "broken",
+                name: "Broken Pool",
+                revision: "rev-repaired-1",
+                accountOrder: [ACCOUNT_CLAUDE.id],
+                allowedHarnessesPolicy: { mode: "all-compatible" },
+              }),
+            },
+          };
+        }
+        return {
+          ok: true,
+          payload: {
+            pool: makePool({
+              id: "broken",
+              name: typeof params.name === "string" ? params.name : "Broken Pool",
+              revision: "rev-repaired-2",
+              accountOrder: [ACCOUNT_CLAUDE.id],
+              allowedHarnessesPolicy: { mode: "all-compatible" },
+            }),
+          },
+        };
+      },
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="broken"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="broken"]')!);
+
+    const notice = await waitForElement(container, '[data-pool-unreadable-revision="broken"]');
+    expect(within(notice).getByRole("button", { name: /Reload/i })).toBeTruthy();
+    const repairBtn = within(notice).getByRole("button", { name: /all compatible/i });
+    const listsBefore = getPoolsListCalls();
+
+    fireEvent.click(repairBtn);
+
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({ id: "broken", allowedHarnesses: null });
+    expect("expectedRevision" in updateCalls[0]).toBe(false);
+    // Adopts the returned row directly with no pools.list reload and drops the repair notice.
+    await waitFor(() => expect(container.querySelector('[data-pool-unreadable-revision="broken"]')).toBeNull());
+    expect(getPoolsListCalls()).toBe(listsBefore);
+
+    // Normal saves now work using the repaired string revision.
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+    const nameInput = container.querySelector("[data-pool-advanced-name]") as HTMLInputElement;
+    expect(nameInput.hasAttribute("disabled")).toBe(false);
+    fireEvent.change(nameInput, { target: { value: "Fixed Pool" } });
+    fireEvent.click(container.querySelector("[data-pool-advanced-name-save]")!);
+
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    expect(updateCalls[1]).toEqual({
+      id: "broken",
+      name: "Fixed Pool",
+      expectedRevision: "rev-repaired-1",
+    });
+  });
+
+  it("repairs a null-revision pool with harnessSignInRefsError by listing readable sign-ins and clearing with null (never resending readable entries)", async () => {
+    const { container, updateCalls } = mountWithPools({
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id],
+        }),
+        makePool({
+          id: "broken",
+          name: "Broken Pool",
+          revision: null,
+          accountOrder: [ACCOUNT_CLAUDE.id],
+          harnessSignInRefsError: "Stored harnessSignInRefs contains invalid entry.",
+          harnessSignIns: [
+            {
+              profileId: SIGN_IN_A.profileId!,
+              provider: "google-antigravity",
+              nodeId: SIGN_IN_A.nodeId,
+              home: SIGN_IN_A.home,
+              status: "signed-in",
+              available: true,
+            },
+          ],
+        }),
+      ],
+      onUpdate: () => ({
+        ok: true,
+        payload: {
+          pool: makePool({
+            id: "broken",
+            name: "Broken Pool",
+            revision: "rev-signins-cleared",
+            accountOrder: [ACCOUNT_CLAUDE.id],
+          }),
+        },
+      }),
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="broken"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="broken"]')!);
+
+    const notice = await waitForElement(container, '[data-pool-unreadable-revision="broken"]');
+    // Lists the readable sign-in inside the repair notice so the person can add it back after clearing.
+    expect(notice.textContent).toContain("Workstation D1");
+    expect(within(notice).getByRole("button", { name: /Reload/i })).toBeTruthy();
+
+    const repairBtn = notice.querySelector("[data-pool-unreadable-repair]") as HTMLButtonElement | null;
+    expect(repairBtn).not.toBeNull();
+    fireEvent.click(repairBtn!);
+
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({ id: "broken", harnessSignInRefs: null });
+    expect("expectedRevision" in updateCalls[0]).toBe(false);
+    await waitFor(() => expect(container.querySelector('[data-pool-unreadable-revision="broken"]')).toBeNull());
+  });
+
+  it("repairs a null-revision pool with neither field error by sending pools.update with id only and no expectedRevision", async () => {
+    const { container, updateCalls } = mountWithPools({
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id],
+        }),
+        makePool({
+          id: "broken",
+          name: "Broken Pool",
+          revision: null,
+          accountOrder: [ACCOUNT_CLAUDE.id],
+          allowedHarnessesPolicy: { mode: "all-compatible" },
+        }),
+      ],
+      onUpdate: () => ({
+        ok: true,
+        payload: {
+          pool: makePool({
+            id: "broken",
+            name: "Broken Pool",
+            revision: "rev-rewritten",
+            accountOrder: [ACCOUNT_CLAUDE.id],
+            allowedHarnessesPolicy: { mode: "all-compatible" },
+          }),
+        },
+      }),
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="broken"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="broken"]')!);
+
+    const notice = await waitForElement(container, '[data-pool-unreadable-revision="broken"]');
+    expect(within(notice).getByRole("button", { name: /Reload/i })).toBeTruthy();
+    const repairBtn = notice.querySelector("[data-pool-unreadable-repair]") as HTMLButtonElement | null;
+    expect(repairBtn).not.toBeNull();
+
+    fireEvent.click(repairBtn!);
+
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({ id: "broken" });
+    expect("expectedRevision" in updateCalls[0]).toBe(false);
+    await waitFor(() => expect(container.querySelector('[data-pool-unreadable-revision="broken"]')).toBeNull());
+  });
+
+  it("keeps showing the repair notice for what remains when revision is still null after one repair", async () => {
+    const { container, updateCalls } = mountWithPools({
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id],
+        }),
+        makePool({
+          id: "broken",
+          name: "Broken Pool",
+          revision: null,
+          accountOrder: [ACCOUNT_CLAUDE.id],
+          allowedHarnessesPolicy: { mode: "invalid", reason: "Corrupt allowedHarnesses." },
+          allowedHarnessesError: "Corrupt allowedHarnesses.",
+          harnessSignInRefsError: "Corrupt harnessSignInRefs.",
+          harnessSignIns: [
+            {
+              profileId: SIGN_IN_A.profileId!,
+              provider: "google-antigravity",
+              nodeId: SIGN_IN_A.nodeId,
+              home: SIGN_IN_A.home,
+              status: "signed-in",
+              available: true,
+            },
+          ],
+        }),
+      ],
+      onUpdate: (_params, callNum) => {
+        if (callNum === 1) {
+          // Allowed harnesses fixed, but harnessSignInRefsError remains -> revision is STILL null.
+          return {
+            ok: true,
+            payload: {
+              pool: makePool({
+                id: "broken",
+                name: "Broken Pool",
+                revision: null,
+                accountOrder: [ACCOUNT_CLAUDE.id],
+                allowedHarnessesPolicy: { mode: "all-compatible" },
+                harnessSignInRefsError: "Corrupt harnessSignInRefs.",
+                harnessSignIns: [
+                  {
+                    profileId: SIGN_IN_A.profileId!,
+                    provider: "google-antigravity",
+                    nodeId: SIGN_IN_A.nodeId,
+                    home: SIGN_IN_A.home,
+                    status: "signed-in",
+                    available: true,
+                  },
+                ],
+              }),
+            },
+          };
+        }
+        return {
+          ok: true,
+          payload: {
+            pool: makePool({
+              id: "broken",
+              name: "Broken Pool",
+              revision: "rev-all-clean",
+              accountOrder: [ACCOUNT_CLAUDE.id],
+              allowedHarnessesPolicy: { mode: "all-compatible" },
+            }),
+          },
+        };
+      },
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="broken"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="broken"]')!);
+
+    // Step 1: allowedHarnessesError repair first.
+    const notice1 = await waitForElement(container, '[data-pool-unreadable-revision="broken"]');
+    fireEvent.click(within(notice1).getByRole("button", { name: /all compatible/i }));
+
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({ id: "broken", allowedHarnesses: null });
+    expect("expectedRevision" in updateCalls[0]).toBe(false);
+
+    // Notice stays up for the remaining harnessSignInRefsError and now lists Workstation D1.
+    await waitFor(() => {
+      const notice2 = container.querySelector('[data-pool-unreadable-revision="broken"]');
+      expect(notice2).not.toBeNull();
+      expect(notice2?.textContent).toContain("Workstation D1");
+    });
+
+    const repairBtn2 = container.querySelector("[data-pool-unreadable-repair]") as HTMLButtonElement;
+    fireEvent.click(repairBtn2);
+
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    expect(updateCalls[1]).toEqual({ id: "broken", harnessSignInRefs: null });
+    expect("expectedRevision" in updateCalls[1]).toBe(false);
+
+    // Revision is now a string -> notice drops cleanly.
+    await waitFor(() => expect(container.querySelector('[data-pool-unreadable-revision="broken"]')).toBeNull());
+  });
 });

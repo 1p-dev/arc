@@ -99,6 +99,7 @@ import { PoolEditor } from "@/components/settings/pools/PoolEditor";
 import {
   buildAllowedHarnessesAttempt,
   detectSingleKindToggle,
+  planNullRevisionRepair,
   planRedoOnFreshPool,
   type PoolAttemptedEdit,
   type PoolConflictFormatContext,
@@ -1716,6 +1717,27 @@ export function ProvidersSection({
     if (activePool) clearPoolConflict(activePool.id);
     await reloadPools();
   }, [activePool, clearPoolConflict, reloadPools]);
+
+  const handleRepairPool = useCallback(async () => {
+    if (!activePool || activePool.revision !== null) return;
+    const plan = planNullRevisionRepair(activePool, nameOfSignIn);
+    setSavingPool(true);
+    try {
+      // Repair writes omit `expectedRevision` and never combine with other edits.
+      const repaired = await updateAccountPool(gw, plan.input);
+      adoptPoolRow(repaired);
+      clearPoolConflict(repaired.id);
+      if (typeof repaired.revision === "string") {
+        toast.success(`Repaired ${repaired.name}.`);
+      } else {
+        toast.info(`${repaired.name} still needs another repair step.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not repair pool.");
+    } finally {
+      setSavingPool(false);
+    }
+  }, [activePool, nameOfSignIn, gw, adoptPoolRow, clearPoolConflict]);
 
   const handleReauthSignIn = useCallback(
     async (signIn: MachineSignInRecord) => {
@@ -3926,6 +3948,7 @@ export function ProvidersSection({
           onDismissConflict={() => {
             if (activePool) clearPoolConflict(activePool.id);
           }}
+          onRepairPool={handleRepairPool}
           onReloadPool={handleReloadPool}
         />
       )}
