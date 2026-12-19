@@ -631,6 +631,9 @@ export function ProvidersSection({
   const [harnessQuotaByKey, setHarnessQuotaByKey] = useState<Record<string, MachineQuotaSnapshot>>({});
   const [reauthingSignInId, setReauthingSignInId] = useState<string | null>(null);
   const [harnessPoolUsages, setHarnessPoolUsages] = useState<PoolUsedByHarnessRef[]>([]);
+  const [harnessPoolUsagesState, setHarnessPoolUsagesState] = useState<
+    "idle" | "loading" | "loaded" | "error"
+  >("idle");
   const harnessPoolUsagesLoadedRef = useRef(false);
   const signedOutAccounts = useMemo(() => {
     const map: Record<string, boolean> = {};
@@ -1457,37 +1460,58 @@ export function ProvidersSection({
   const usedByHarnessesVisible =
     !embedded && hasManagedProviders && poolsSupported && displayPools.length > 1;
   const gatewayConnected = status === "connected";
+  const harnessesPoolLoading =
+    usedByHarnessesVisible &&
+    gatewayConnected &&
+    (harnessPoolUsagesState === "idle" || harnessPoolUsagesState === "loading");
+  const harnessesPoolError = harnessPoolUsagesState === "error";
   useEffect(() => {
     if (!gatewayConnected) {
       harnessPoolUsagesLoadedRef.current = false;
+      setHarnessPoolUsagesState("idle");
       return;
     }
     if (!usedByHarnessesVisible || harnessPoolUsagesLoadedRef.current) return;
     harnessPoolUsagesLoadedRef.current = true;
+    setHarnessPoolUsagesState("loading");
     let cancelled = false;
     let settled = false;
     void Promise.all(
-      ALWAYS_HARNESSES.map(async (harness): Promise<PoolUsedByHarnessRef | null> => {
-        try {
-          const res = await gw.request(HARNESS_POOL_METHOD, { harness });
-          if (!res?.ok || !res.payload) return null;
-          const view = res.payload as Partial<HarnessPoolView>;
-          if (view.transportMode === "machine-signed-in") return null;
-          const poolId = typeof view.poolId === "string" && view.poolId.trim() ? view.poolId.trim() : DEFAULT_POOL_ID;
-          return {
-            id: harness,
-            label: harnessLabel(harness),
-            poolId,
-            detail: "Coding harness",
-          };
-        } catch {
-          return null;
-        }
-      }),
-    ).then((rows) => {
+      ALWAYS_HARNESSES.map(
+        async (harness): Promise<{ ref: PoolUsedByHarnessRef | null; failed: boolean }> => {
+          try {
+            const res = await gw.request(HARNESS_POOL_METHOD, { harness });
+            if (!res?.ok) return { ref: null, failed: true };
+            if (!res.payload) return { ref: null, failed: false };
+            const view = res.payload as Partial<HarnessPoolView>;
+            if (view.transportMode === "machine-signed-in") return { ref: null, failed: false };
+            const poolId =
+              typeof view.poolId === "string" && view.poolId.trim()
+                ? view.poolId.trim()
+                : DEFAULT_POOL_ID;
+            return {
+              ref: {
+                id: harness,
+                label: harnessLabel(harness),
+                poolId,
+                detail: "Coding harness",
+              },
+              failed: false,
+            };
+          } catch {
+            return { ref: null, failed: true };
+          }
+        },
+      ),
+    ).then((results) => {
       settled = true;
       if (cancelled) return;
-      setHarnessPoolUsages(rows.filter((row): row is PoolUsedByHarnessRef => row !== null));
+      const refs = results
+        .map((result) => result.ref)
+        .filter((row): row is PoolUsedByHarnessRef => row !== null);
+      const anyFailed = results.some((result) => result.failed);
+      setHarnessPoolUsages(refs);
+      setHarnessPoolUsagesState(anyFailed ? "error" : "loaded");
     });
     return () => {
       cancelled = true;
@@ -3937,6 +3961,8 @@ export function ProvidersSection({
           onChangeAllowedHarnesses={handleChangeAllowedHarnesses}
           projects={projectCtx?.projects ?? []}
           harnesses={harnessPoolUsages}
+          harnessesLoading={harnessesPoolLoading}
+          harnessesError={harnessesPoolError}
           onSelectProject={projectCtx?.setSelectedProjectId}
           profiles={routingProfiles ?? []}
           onSaveAdvancedPatch={handleSaveAdvancedPatch}

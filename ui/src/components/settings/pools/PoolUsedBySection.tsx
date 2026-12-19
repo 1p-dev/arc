@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { ArrowRight, FolderKanban, KeyRound, Terminal } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { AccountPool } from "@/gateway/accountPools";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { PROJECT_ADVANCED_ROUTE } from "@/lib/project-routes";
 import { harnessPath } from "@/pages/admin/harnesses/model";
 import type { ApiKeyRecord } from "@/pages/api-keys/key-format";
@@ -69,6 +71,8 @@ export function PoolUsedBySection({
   multiPool,
   projects,
   harnesses = [],
+  harnessesLoading = false,
+  harnessesError = false,
   boundKeys,
   onSelectProject,
 }: {
@@ -76,6 +80,8 @@ export function PoolUsedBySection({
   multiPool: boolean;
   projects: readonly PoolUsedByProjectRef[];
   harnesses?: readonly PoolUsedByHarnessRef[];
+  harnessesLoading?: boolean;
+  harnessesError?: boolean;
   boundKeys: readonly ApiKeyRecord[];
   onSelectProject?: (projectId: string) => void;
 }) {
@@ -85,6 +91,7 @@ export function PoolUsedBySection({
     setSeededPoolId(pool.id);
     setShowAllProjects(false);
   }
+  const showHarnessesLoader = useDelayedTrue(harnessesLoading, LOADER_DELAY_MS);
 
   const poolProjects = projects.filter((project) => {
     if (project.defaultPoolId === pool.id) return true;
@@ -121,6 +128,26 @@ export function PoolUsedBySection({
       : null,
   ].filter((part): part is string => Boolean(part));
 
+  const harnessesLoadingSkeleton = (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      data-used-by-harnesses-loading
+      className="flex items-center justify-between gap-3 px-2 py-2.5"
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Skeleton className="h-4 w-4 shrink-0 rounded-sm" />
+        <div className="space-y-1.5">
+          <Skeleton className="h-3.5 w-28 rounded-md" />
+          <Skeleton className="h-3 w-20 rounded-md" />
+        </div>
+      </div>
+      <Skeleton className="h-3.5 w-16 rounded-md" />
+      <span className="sr-only">Checking harnesses…</span>
+    </div>
+  );
+
   return (
     <section
       aria-labelledby="pool-used-by-heading"
@@ -131,104 +158,128 @@ export function PoolUsedBySection({
         <h3 id="pool-used-by-heading" className="text-sm font-semibold text-foreground">
           Used by
         </h3>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {totalCount === 0 ? "Nothing yet" : affectParts.join(" · ")}
-        </span>
+        {totalCount > 0 ? (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {affectParts.join(" · ")}
+          </span>
+        ) : !harnessesLoading && !harnessesError ? (
+          <span className="text-xs tabular-nums text-muted-foreground">Nothing yet</span>
+        ) : null}
       </div>
 
       {totalCount === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          No projects, harnesses or API keys use {pool.name} yet.
-        </p>
+        harnessesLoading ? (
+          <div aria-busy="true" data-used-by-loading className="min-h-11">
+            {showHarnessesLoader ? harnessesLoadingSkeleton : null}
+          </div>
+        ) : harnessesError ? (
+          <p className="text-xs text-muted-foreground" data-used-by-harnesses-error>
+            No projects or API keys use {pool.name}. Harnesses could not be read.
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            No projects, harnesses or API keys use {pool.name} yet.
+          </p>
+        )
       ) : (
-        <div className="divide-y divide-border/60">
-          {visibleProjects.map((project) => {
-            const roleLabel =
-              project.defaultPoolId === pool.id
-                ? "Project pool"
-                : !project.defaultPoolId && pool.isDefault
-                  ? "Project (follows Default Pool)"
-                  : "Allowed pool";
-            return (
+        <>
+          <div className="divide-y divide-border/60">
+            {visibleProjects.map((project) => {
+              const roleLabel =
+                project.defaultPoolId === pool.id
+                  ? "Project pool"
+                  : !project.defaultPoolId && pool.isDefault
+                    ? "Project (follows Default Pool)"
+                    : "Allowed pool";
+              return (
+                <RowLink
+                  key={project.id}
+                  to={PROJECT_ADVANCED_ROUTE}
+                  onClick={() => onSelectProject?.(project.id)}
+                  dataAttr={{ "data-used-by-project": project.id }}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <FolderKanban
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">{project.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">{roleLabel}</p>
+                    </div>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
+                    Project settings
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                </RowLink>
+              );
+            })}
+
+            {hiddenProjectsCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowAllProjects(true)}
+                data-used-by-more-projects
+                className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+              >
+                <span>{`${hiddenProjectsCount} more ${hiddenProjectsCount === 1 ? "project" : "projects"}`}</span>
+                <span>Show all</span>
+              </button>
+            ) : null}
+
+            {poolHarnesses.map((usage) => (
               <RowLink
-                key={project.id}
-                to={PROJECT_ADVANCED_ROUTE}
-                onClick={() => onSelectProject?.(project.id)}
-                dataAttr={{ "data-used-by-project": project.id }}
+                key={usage.id}
+                to={harnessPath(usage.id)}
+                dataAttr={{ "data-used-by-harness": usage.id }}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <FolderKanban
+                  <Terminal
                     className="h-4 w-4 shrink-0 text-muted-foreground"
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-foreground">{project.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">{roleLabel}</p>
+                    <p className="truncate text-sm font-medium text-foreground">{usage.label}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {usage.detail ?? "Coding harness"}
+                    </p>
                   </div>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
-                  Project settings
+                  Harnesses
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
               </RowLink>
-            );
-          })}
+            ))}
 
-          {hiddenProjectsCount > 0 ? (
-            <button
-              type="button"
-              onClick={() => setShowAllProjects(true)}
-              data-used-by-more-projects
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
-            >
-              <span>{`${hiddenProjectsCount} more ${hiddenProjectsCount === 1 ? "project" : "projects"}`}</span>
-              <span>Show all</span>
-            </button>
+            {boundKeys.map((key) => (
+              <RowLink key={key.id} to="/admin/api-keys" dataAttr={{ "data-used-by-key": key.id }}>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">{key.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      API key · <code className="font-mono">{key.keyPrefix}…</code>
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
+                  API keys
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </RowLink>
+            ))}
+
+            {harnessesLoading && showHarnessesLoader ? harnessesLoadingSkeleton : null}
+          </div>
+
+          {!harnessesLoading && harnessesError ? (
+            <p className="text-xs text-muted-foreground" data-used-by-harnesses-error>
+              Harnesses could not be read.
+            </p>
           ) : null}
-
-          {poolHarnesses.map((usage) => (
-            <RowLink
-              key={usage.id}
-              to={harnessPath(usage.id)}
-              dataAttr={{ "data-used-by-harness": usage.id }}
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Terminal
-                  className="h-4 w-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">{usage.label}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {usage.detail ?? "Coding harness"}
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
-                Harnesses
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-            </RowLink>
-          ))}
-
-          {boundKeys.map((key) => (
-            <RowLink key={key.id} to="/admin/api-keys" dataAttr={{ "data-used-by-key": key.id }}>
-              <div className="flex min-w-0 items-center gap-2.5">
-                <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">{key.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    API key · <code className="font-mono">{key.keyPrefix}…</code>
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
-                API keys
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-            </RowLink>
-          ))}
-        </div>
+        </>
       )}
 
       {totalCount > 1 && affectParts.length > 0 ? (

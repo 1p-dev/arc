@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HarnessSignInsSection } from "@/components/settings/machine-sign-in/HarnessSignInsSection";
@@ -15,6 +15,7 @@ import {
   type AccountPool,
 } from "@/gateway/accountPools";
 import type { MachineSignInRecord } from "@/gateway/harnessManager";
+import { LOADER_DELAY_MS } from "@/hooks/useDelayedTrue";
 
 const state = vi.hoisted(() => {
   const request = vi.fn();
@@ -346,6 +347,57 @@ describe("PoolHarnessSignInsSection", () => {
     fireEvent.click(within(onlineRow).getByRole("button", { name: /Sign in again/i }));
     expect(onSignInAgain).toHaveBeenCalledWith(SIGN_IN_ONLINE);
   });
+
+  it("wraps badges and actions under the name on narrow widths without shrink-0 overflow while keeping Signed out", () => {
+    const expiredSignIn: MachineSignInRecord = {
+      ...SIGN_IN_ONLINE,
+      signedIn: false,
+      probeStatus: "expired",
+    };
+    const poolWithExpired: AccountPool = {
+      ...BASE_POOL,
+      harnessSignIns: [
+        {
+          profileId: expiredSignIn.profileId!,
+          provider: "google-antigravity",
+          nodeId: expiredSignIn.nodeId,
+          home: expiredSignIn.home,
+          status: "expired",
+          available: false,
+        },
+      ],
+    };
+
+    render(
+      <MemoryRouter>
+        <PoolHarnessSignInsSection
+          pool={poolWithExpired}
+          allSignIns={[expiredSignIn]}
+          quotaByKey={{}}
+          usageSnapshots={[]}
+          onAddSignIn={vi.fn()}
+          onRemoveSignIn={vi.fn()}
+          onRenameSignIn={vi.fn(async () => undefined)}
+          onSignInAgain={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const row = document.querySelector(`[data-pool-signin-row="${expiredSignIn.profileId}"]`) as HTMLElement;
+    expect(within(row).getByText("Signed out")).toBeTruthy();
+    expect(within(row).getByRole("button", { name: /Sign in again/i })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: /Remove from pool/i })).toBeTruthy();
+
+    const actions = row.querySelector("[data-pool-signin-actions]") as HTMLElement | null;
+    expect(actions).not.toBeNull();
+    const classes = actions!.className.split(/\s+/);
+    expect(classes).not.toContain("shrink-0");
+    expect(classes).toContain("min-w-0");
+    expect(classes).toContain("max-w-full");
+    expect(classes).toContain("basis-full");
+    expect(classes).toContain("flex-wrap");
+    expect(classes).toContain("sm:basis-auto");
+  });
 });
 
 describe("PoolAllowedHarnessesRow", () => {
@@ -452,6 +504,137 @@ describe("Default-Pool-only HarnessSignInsSection reauth", () => {
     expect(canReauthMachineSignIn({ ...SIGN_IN_ONLINE, storeKind: "desktop-shared" })).toBe(false);
     expect(canReauthMachineSignIn({ ...SIGN_IN_ONLINE, agentIds: [] })).toBe(false);
     expect(canReauthMachineSignIn({ ...SIGN_IN_ONLINE, storeKind: "isolated-file" })).toBe(false);
+  });
+
+  it("wraps action controls under the name on narrow widths without shrink-0", () => {
+    render(
+      <MemoryRouter>
+        <HarnessSignInsSection
+          signIns={[SIGN_IN_ONLINE]}
+          quotaByKey={{}}
+          usageSnapshots={[]}
+          inRouter
+          onRename={vi.fn(async () => undefined)}
+          onSignInAgain={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const actions = document.querySelector("[data-harness-sign-in-actions]") as HTMLElement | null;
+    expect(actions).not.toBeNull();
+    const classes = actions!.className.split(/\s+/);
+    expect(classes).not.toContain("shrink-0");
+    expect(classes).toContain("min-w-0");
+    expect(classes).toContain("max-w-full");
+    expect(classes).toContain("basis-full");
+    expect(classes).toContain("flex-wrap");
+    expect(classes).toContain("sm:basis-auto");
+  });
+});
+
+describe("PoolUsedBySection harnesses loading and error states", () => {
+  it("shows a delayed loader instead of Nothing yet while harnesses.pool.get is loading", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(
+        <MemoryRouter>
+          <PoolUsedBySection
+            pool={BASE_POOL}
+            multiPool
+            projects={[]}
+            harnesses={[]}
+            boundKeys={[]}
+            harnessesLoading
+          />
+        </MemoryRouter>,
+      );
+
+      // Must never claim "Nothing yet" while harnesses are still loading, and must not flash a loader before LOADER_DELAY_MS.
+      expect(screen.queryByText(/Nothing yet/i)).toBeNull();
+      expect(screen.queryByText(/No projects, harnesses or API keys use/i)).toBeNull();
+      expect(document.querySelector("[data-used-by-harnesses-loading]")).toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(LOADER_DELAY_MS);
+      });
+
+      expect(screen.queryByText(/Nothing yet/i)).toBeNull();
+      expect(document.querySelector("[data-used-by-harnesses-loading]")).not.toBeNull();
+
+      rerender(
+        <MemoryRouter>
+          <PoolUsedBySection
+            pool={BASE_POOL}
+            multiPool
+            projects={[]}
+            harnesses={[{ id: "claude", label: "Claude Code", poolId: "g1", detail: "Coding harness" }]}
+            boundKeys={[]}
+            harnessesLoading={false}
+          />
+        </MemoryRouter>,
+      );
+
+      expect(document.querySelector("[data-used-by-harnesses-loading]")).toBeNull();
+      expect(document.querySelector('[data-used-by-harness="claude"]')).not.toBeNull();
+      expect(screen.getByText("1 harness")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows projects and keys alongside an error note (never Nothing yet) when harnesses fail to load", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <PoolUsedBySection
+          pool={BASE_POOL}
+          multiPool
+          projects={[]}
+          harnesses={[]}
+          boundKeys={[]}
+          harnessesError
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText(/Nothing yet/i)).toBeNull();
+    expect(screen.queryByText(/No projects, harnesses or API keys use/i)).toBeNull();
+    expect(document.querySelector("[data-used-by-harnesses-error]")?.textContent).toMatch(
+      /harnesses could not be read/i,
+    );
+
+    rerender(
+      <MemoryRouter>
+        <PoolUsedBySection
+          pool={BASE_POOL}
+          multiPool
+          projects={[{ id: "p1", name: "Core", defaultPoolId: "g1" }]}
+          harnesses={[]}
+          boundKeys={[
+            {
+              id: "k1",
+              name: "CI key",
+              keyPrefix: "p1_live_abc",
+              scopes: ["completions"],
+              poolId: "g1",
+              createdAt: 1,
+              expiresAt: null,
+              revokedAt: null,
+              lastUsedAt: null,
+              useCount: 1,
+              allowedModels: null,
+            },
+          ]}
+          harnessesError
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText(/Nothing yet/i)).toBeNull();
+    expect(document.querySelector('[data-used-by-project="p1"]')).not.toBeNull();
+    expect(document.querySelector('[data-used-by-key="k1"]')).not.toBeNull();
+    expect(document.querySelector("[data-used-by-harnesses-error]")?.textContent).toMatch(
+      /harnesses could not be read/i,
+    );
   });
 });
 
@@ -677,5 +860,193 @@ describe("ProvidersSection step 2 integration", () => {
     expect(document.querySelector("[data-pool-allowed-harnesses]")).toBeNull();
     expect(document.querySelector("[data-pool-used-by]")).toBeNull();
     expect(screen.getAllByRole("button", { name: /Sign in again/i })).toHaveLength(1);
+  });
+
+  it("never shows Nothing yet while harnesses.pool.get is pending, then shows 1 harness once settled", async () => {
+    const resolvers: Array<() => void> = [];
+
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: "anthropic:work", provider: "anthropic", source: "profile", account: { email: "a@example.com" } },
+            ],
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            agentPools: {},
+            unpooledProfileIds: [],
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: ["anthropic:work"],
+                accountCount: 1,
+                strategy: { kind: "inherit" },
+                allowedHarnessesPolicy: { mode: "all-compatible" },
+              },
+              {
+                id: "g1",
+                name: "G1",
+                isDefault: false,
+                accountOrder: ["anthropic:work"],
+                accountCount: 1,
+                strategy: { kind: "inherit" },
+                allowedHarnessesPolicy: { mode: "all-compatible" },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "harnesses.signIns.list") {
+        return { ok: true, payload: { now: Date.now(), harness: "antigravity", signIns: [] } };
+      }
+      if (method === "harnesses.quota.get") {
+        return { ok: true, payload: { harness: "antigravity", now: Date.now(), hold: { thresholdPercent: 3 }, machines: [] } };
+      }
+      if (method === "harnesses.pool.get") {
+        return await new Promise((resolve) => {
+          resolvers.push(() =>
+            resolve({
+              ok: true,
+              payload: {
+                harness: params?.harness,
+                transportMode: "endpoint-routed",
+                poolId: params?.harness === "claude" ? "g1" : "default",
+              },
+            }),
+          );
+        });
+      }
+      if (method === "apiKeys.list") {
+        return { ok: true, payload: { keys: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByRole("tab", { name: /G1/i })).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: /G1/i }));
+
+    await waitFor(() => expect(document.querySelector('[data-pool-used-by="g1"]')).not.toBeNull());
+    const usedBy = document.querySelector('[data-pool-used-by="g1"]') as HTMLElement;
+    expect(within(usedBy).queryByText(/Nothing yet/i)).toBeNull();
+    expect(within(usedBy).queryByText(/No projects, harnesses or API keys use G1 yet/i)).toBeNull();
+
+    // Resolve all pending harnesses.pool.get calls -> flips straight to "1 harness".
+    await act(async () => {
+      for (const resolve of resolvers) resolve();
+    });
+
+    await waitFor(() => expect(document.querySelector('[data-used-by-harness="claude"]')).not.toBeNull());
+    expect(within(usedBy).getByText("1 harness")).toBeTruthy();
+  });
+
+  it("keeps bound keys visible and reports harnesses unreadable instead of Nothing yet when harnesses.pool.get fails", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: "anthropic:work", provider: "anthropic", source: "profile", account: { email: "a@example.com" } },
+            ],
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            agentPools: {},
+            unpooledProfileIds: [],
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: ["anthropic:work"],
+                accountCount: 1,
+                strategy: { kind: "inherit" },
+                allowedHarnessesPolicy: { mode: "all-compatible" },
+              },
+              {
+                id: "g1",
+                name: "G1",
+                isDefault: false,
+                accountOrder: ["anthropic:work"],
+                accountCount: 1,
+                strategy: { kind: "inherit" },
+                allowedHarnessesPolicy: { mode: "all-compatible" },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "harnesses.signIns.list") {
+        return { ok: true, payload: { now: Date.now(), harness: "antigravity", signIns: [] } };
+      }
+      if (method === "harnesses.quota.get") {
+        return { ok: true, payload: { harness: "antigravity", now: Date.now(), hold: { thresholdPercent: 3 }, machines: [] } };
+      }
+      if (method === "harnesses.pool.get") {
+        return { ok: false, error: { message: "gateway unavailable" } };
+      }
+      if (method === "apikeys.list") {
+        return {
+          ok: true,
+          payload: {
+            keys: [
+              {
+                id: "key-g1",
+                name: "Deploy key",
+                keyPrefix: "p1_live_99",
+                scopes: ["completions"],
+                poolId: "g1",
+                createdAt: 1,
+                expiresAt: null,
+                revokedAt: null,
+                lastUsedAt: null,
+                useCount: 1,
+                allowedModels: null,
+              },
+            ],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByRole("tab", { name: /G1/i })).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: /G1/i }));
+
+    await waitFor(() => expect(document.querySelector("[data-used-by-harnesses-error]")).not.toBeNull());
+    const usedBy = document.querySelector('[data-pool-used-by="g1"]') as HTMLElement;
+    expect(within(usedBy).queryByText(/Nothing yet/i)).toBeNull();
+    expect(within(usedBy).queryByText(/No projects, harnesses or API keys use G1 yet/i)).toBeNull();
+    expect(usedBy.querySelector('[data-used-by-key="key-g1"]')).not.toBeNull();
+    expect(usedBy.querySelector("[data-used-by-harnesses-error]")?.textContent).toMatch(
+      /harnesses could not be read/i,
+    );
   });
 });

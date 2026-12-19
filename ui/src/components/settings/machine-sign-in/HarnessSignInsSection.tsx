@@ -102,7 +102,7 @@ export function HarnessSignInsSection({
                   MODEL_ROW_HOVER_FILL,
                 )}
               >
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
                   <ProviderLogo
                     providerId={providerLogoId}
                     name={acpHarnessDisplayName(signIn.harness)}
@@ -139,7 +139,10 @@ export function HarnessSignInsSection({
                     </div>
                   </div>
 
-                  <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                  <div
+                    data-harness-sign-in-actions
+                    className="flex min-w-0 max-w-full basis-full flex-wrap items-center justify-start gap-1.5 sm:ml-auto sm:basis-auto sm:justify-end"
+                  >
                     {geminiUsed !== null ? (
                       <>
                         <span
