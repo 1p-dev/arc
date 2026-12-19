@@ -4200,7 +4200,10 @@ assert_contains "$out" "Project proj-3: 4 rows in 2 files couldn't be rebuilt; s
 assert_not_contains "$(cat "${SW_STATE}/api.log")" "/reindex" "10aa: --rebuild-embeddings never runs the forced rebuild automatically"
 
 # Run the four 10aa deadline subtests in parallel with isolated dirs/state so the
-# 2 s and 1 s real-time deadline waits overlap cleanly.
+# real-time deadline waits overlap cleanly. Bash's integer $SECONDS truncates
+# time(NULL), so ARC_REBUILD_TIMEOUT_S=N guarantees only (N - 1) full seconds
+# before `SECONDS >= deadline`; SW_DL4 uses 3 s (>= 2 s guaranteed) so it always
+# reaches and starts the second heal before the deadline expires and cancels it.
 SW_DL1_R="${WORK_ROOT}/sw-10aa-dl1"; SW_DL1_S="${SW_DL1_R}/state"; sw_setup_dir "$SW_DL1_R" "$SW_DL1_S" 2
 SW_DL2_R="${WORK_ROOT}/sw-10aa-dl2"; SW_DL2_S="${SW_DL2_R}/state"; sw_setup_dir "$SW_DL2_R" "$SW_DL2_S" 2
 SW_DL3_R="${WORK_ROOT}/sw-10aa-dl3"; SW_DL3_S="${SW_DL3_R}/state"; sw_setup_dir "$SW_DL3_R" "$SW_DL3_S" 2
@@ -4221,7 +4224,7 @@ SW_DL4_R="${WORK_ROOT}/sw-10aa-dl4"; SW_DL4_S="${SW_DL4_R}/state"; sw_setup_dir 
     sw_run_dir "$SW_DL3_R" "$SW_DL3_S" --rebuild-embeddings --yes </dev/null > "${SW_DL3_R}/out" || true ) & pid_dl3=$!
 
 ( STUB_SW_DEFERRED="proj-2:4:1:Docs" STUB_SW_REINDEX_POLLS=0 STUB_SW_JOB2_STATUS=running \
-    ARC_REBUILD_TIMEOUT_S=1 ARC_REBUILD_POLL_S=10 sw_run_dir "$SW_DL4_R" "$SW_DL4_S" --rebuild-embeddings --yes </dev/null > "${SW_DL4_R}/out" || true ) & pid_dl4=$!
+    ARC_REBUILD_TIMEOUT_S=3 ARC_REBUILD_POLL_S=10 sw_run_dir "$SW_DL4_R" "$SW_DL4_S" --rebuild-embeddings --yes </dev/null > "${SW_DL4_R}/out" || true ) & pid_dl4=$!
 
 wait "$pid_dl1" || true
 wait "$pid_dl2" || true
