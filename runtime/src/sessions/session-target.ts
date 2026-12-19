@@ -513,7 +513,7 @@ function samePlace(left: PlaceRef, right: PlaceRef): boolean {
   if (left.kind === "gateway") {
     return true;
   }
-  return right.kind === "sidekick" && left.nodeId === right.nodeId && left.name === right.name;
+  return right.kind === "sidekick" && left.nodeId === right.nodeId;
 }
 
 function sameSignIn(left: SessionTargetSignInRef | undefined, right: SessionTargetSignInRef | undefined): boolean {
@@ -523,7 +523,7 @@ function sameSignIn(left: SessionTargetSignInRef | undefined, right: SessionTarg
   return left.provider === right.provider && left.profileId === right.profileId && left.home === right.home;
 }
 
-/** Semantic equality of two session targets, ignoring `recordedAt` so idempotent retries match cleanly. */
+/** Semantic equality of two session targets, ignoring `recordedAt` and sidekick display name so idempotent retries match cleanly. */
 export function isSameSessionTarget(left: SessionTarget, right: SessionTarget): boolean {
   if (
     left.version !== right.version ||
