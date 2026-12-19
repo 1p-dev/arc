@@ -219,13 +219,37 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     });
     expect(mutateCovers.ok).toBe(false);
 
-    // Clearing poolId (null) by an agent is blocked when the fallback pool ("default") is outside project.allowedPools.
+    // Clearing poolId (null) by an agent in a project with allowedPools: ["studio"] and no defaultPoolId
+    // falls back to the first allowed pool ("studio") under Rule 4, so it stays inside the project's fence.
     projectWorld.projects.set("proj-restricted", {
       id: "proj-restricted",
       name: "Restricted Project",
       allowedPools: ["studio"],
     });
     projectWorld.projectBySession.set(SESSION, "proj-restricted");
+    const clearToFirstAllowed = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: SESSION,
+      patch: { key: SESSION, poolId: null, initiatedBy: "agent" },
+    });
+    expect(clearToFirstAllowed.ok).toBe(true);
+    expect(store[SESSION]?.poolId).toBeUndefined();
+
+    // When a project's defaultPoolId sits outside its allowedPools, clearing poolId (null) by an agent is blocked.
+    store[SESSION] = {
+      sessionId: "s-1",
+      updatedAt: 3,
+      poolId: "studio",
+      poolAssignedBy: "agent",
+    } as SessionEntry;
+    projectWorld.projects.set("proj-mismatched-default", {
+      id: "proj-mismatched-default",
+      name: "Mismatched Default Project",
+      defaultPoolId: "client-b",
+      allowedPools: ["studio"],
+    });
+    projectWorld.projectBySession.set(SESSION, "proj-mismatched-default");
     const clearToUnauthorizedFallback = await applySessionsPatchToStore({
       cfg: EMPTY_CFG,
       store,
