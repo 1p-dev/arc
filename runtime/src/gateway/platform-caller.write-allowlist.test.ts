@@ -70,6 +70,7 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "apps.session.context",
   "apps.session.mint",
   "apps.session.renew",
+  "apps.siteWide.confirm",
   "apps.unplace",
   "arc.needs",
   "backup.export.candidates",

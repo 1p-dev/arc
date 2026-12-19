@@ -1,6 +1,9 @@
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
+import { defaultDashboardPage } from "./pages.js";
+import { appConnectionOf } from "./permissions/index.js";
 import { isAppPlace, readAppRef, readProjectId } from "./placements.js";
 import type { AppsRefusal, AppsService } from "./service.js";
 import { APP_PLACES, type AppPage, type AppRef, type ArcPageId, type PageItem } from "./types.js";
@@ -103,6 +106,31 @@ export type AppsPagesMethodShapes = {
   [APPS_PAGES_RESET_METHOD]: { params: AppsPagesResetParams; result: AppsPagesResetResult };
 };
 
+export const SITE_SCOPE_NEEDS_OPERATOR_CODE = "site_scope_needs_operator";
+
+const SITE_SCOPE_NEEDS_OPERATOR: AppsRefusal = {
+  ok: false,
+  code: SITE_SCOPE_NEEDS_OPERATOR_CODE,
+  message: "Only the operator's own connection can set or keep a page tab at whole-site scope.",
+};
+
+function canWriteSiteScope(client: GatewayClient | null | undefined): boolean {
+  return isOwnerOperatorCaller(client) && !appConnectionOf(client);
+}
+
+function hasSiteScopeItem(items: unknown): boolean {
+  if (!Array.isArray(items)) {
+    return false;
+  }
+  return items.some(
+    (entry) =>
+      Boolean(entry) &&
+      typeof entry === "object" &&
+      !Array.isArray(entry) &&
+      (entry as Record<string, unknown>).scope === "site",
+  );
+}
+
 class BadParams extends Error {}
 
 function ref(value: unknown, field = "ref"): AppRef {
@@ -136,12 +164,16 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
   const handle =
     (
       method: string,
-      run: (p: Record<string, unknown>, service: AppsService) => Promise<unknown>,
+      run: (
+        p: Record<string, unknown>,
+        service: AppsService,
+        client: GatewayClient | null | undefined,
+      ) => Promise<unknown>,
     ): GatewayRequestHandlers[string] =>
-    async ({ params: raw, respond }) => {
+    async ({ params: raw, respond, client }) => {
       const p = raw && typeof raw === "object" ? raw : {};
       try {
-        respond(true, await run(p, params.service()));
+        respond(true, await run(p, params.service(), client));
       } catch (error) {
         if (error instanceof BadParams) {
           respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, error.message));
@@ -210,7 +242,7 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
     [APPS_PAGES_LIST_METHOD]: handle(APPS_PAGES_LIST_METHOD, async (_p, service) => ({
       pages: await service.listPages(),
     })),
-    [APPS_PAGES_CREATE_METHOD]: handle(APPS_PAGES_CREATE_METHOD, (p, service) => {
+    [APPS_PAGES_CREATE_METHOD]: handle(APPS_PAGES_CREATE_METHOD, async (p, service, client) => {
       if (typeof p.title !== "string") {
         throw new BadParams("title must be a string");
       }
@@ -226,6 +258,9 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
       if (p.items !== undefined && !Array.isArray(p.items)) {
         throw new BadParams("items must be an array");
       }
+      if (hasSiteScopeItem(p.items) && !canWriteSiteScope(client)) {
+        return SITE_SCOPE_NEEDS_OPERATOR;
+      }
       return service.createPage({
         ...(p.id !== undefined ? { id: p.id } : {}),
         title: p.title,
@@ -234,7 +269,7 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
         ...(p.items !== undefined ? { items: p.items } : {}),
       });
     }),
-    [APPS_PAGES_UPDATE_METHOD]: handle(APPS_PAGES_UPDATE_METHOD, (p, service) => {
+    [APPS_PAGES_UPDATE_METHOD]: handle(APPS_PAGES_UPDATE_METHOD, async (p, service, client) => {
       if (typeof p.id !== "string") {
         throw new BadParams("id must be a string");
       }
@@ -250,6 +285,18 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
       if (p.items !== undefined && !Array.isArray(p.items)) {
         throw new BadParams("items must be an array");
       }
+      if (!canWriteSiteScope(client)) {
+        if (p.items !== undefined) {
+          if (hasSiteScopeItem(p.items)) {
+            return SITE_SCOPE_NEEDS_OPERATOR;
+          }
+        } else {
+          const existing = (await service.listPages()).find((page) => page.id === p.id);
+          if (existing && hasSiteScopeItem(existing.items)) {
+            return SITE_SCOPE_NEEDS_OPERATOR;
+          }
+        }
+      }
       return service.updatePage({
         id: p.id,
         ...(p.title !== undefined ? { title: p.title } : {}),
@@ -264,9 +311,12 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
       }
       return service.deletePage({ id: p.id });
     }),
-    [APPS_PAGES_RESET_METHOD]: handle(APPS_PAGES_RESET_METHOD, (p, service) => {
+    [APPS_PAGES_RESET_METHOD]: handle(APPS_PAGES_RESET_METHOD, async (p, service, client) => {
       if (p.id !== undefined && typeof p.id !== "string") {
         throw new BadParams("id must be a string");
+      }
+      if (hasSiteScopeItem(defaultDashboardPage().items) && !canWriteSiteScope(client)) {
+        return SITE_SCOPE_NEEDS_OPERATOR;
       }
       return service.resetPage(p.id !== undefined ? { id: p.id } : {});
     }),

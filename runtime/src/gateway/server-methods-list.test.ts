@@ -62,6 +62,7 @@ const ADVERTISED = [
   "apps.session.context",
   "apps.session.mint",
   "apps.session.renew",
+  "apps.siteWide.confirm",
   "apps.unplace",
   "a2a.grant.revoke",
   "a2a.imported.list",
