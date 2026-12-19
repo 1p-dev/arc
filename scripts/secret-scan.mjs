@@ -6,23 +6,30 @@
 // it finds any. Because it only looks at the lines you are adding, the existing
 // codebase never triggers it, so there is no baseline file to maintain.
 //
-// --range does the same for the lines ADDED by each commit in a range, which is
-// how to audit a span of history by hand (there is no CI copy of the scan).
+// --range does the same for the lines ADDED by each commit in a range: how to
+// audit a span of history by hand, and what public CI runs on every pull request
+// and push to main (.github/workflows/pr-check-public.yml, with --hide-values).
 // Each commit is read on its own, so a secret added in one commit and removed in
-// the next is still found: it is in the history either way. Merge commits are
-// skipped (their parents' commits are in the range) and so are lines a rename
-// only moved.
+// the next is still found: it is in the history either way. A merge commit is
+// read as its remerge diff, so only the lines its conflict resolution (or any
+// change beyond the automatic merge) adds are scanned; a clean merge adds none.
+// Lines a rename only moved are not scanned, and the range ignores
+// .gitattributes, so a `-diff` or `binary` attribute cannot hide a text file.
 //
 // Whitelisting (four layers, see .secret-scan.json):
 //   1. allowFiles      glob paths that are never scanned
 //   2. allowedEmails / allowedEmailDomains
 //   3. allowPatterns / allowStrings / allowFingerprints
-//   4. inline pragma   add `secret-scan-ok` or `pii-ok` to the offending line
+//   4. inline pragma   add `secret-scan-ok` (any finding) or `pii-ok` (emails
+//                      only) to the offending line
 //
 // Usage:
 //   node scripts/secret-scan.mjs                     scan staged changes (hook default)
 //   node scripts/secret-scan.mjs --range <a>..<b>    scan the lines each commit in a range adds
 //   node scripts/secret-scan.mjs --all               audit every tracked file
+//   add --config <path> to read the allowlist from that file, not .secret-scan.json
+//   add --hide-values to report only commit, file:line, rule and fingerprint
+//   (no masked fragment), for logs that anyone can read
 //   node scripts/secret-scan.mjs --help
 
 import { execFileSync } from "node:child_process";
@@ -37,6 +44,8 @@ if (args.has("--help") || args.has("-h")) {
     "secret-scan: block commits that contain secrets, keys or emails.\n" +
       "  --all             audit every tracked file instead of staged changes\n" +
       "  --range <a>..<b>  scan the lines each commit in a git range adds (CI)\n" +
+      "  --config <path>   read the allowlist from <path> instead of .secret-scan.json\n" +
+      "  --hide-values     report file, rule and fingerprint only, no masked fragment\n" +
       "  bypass: SECRET_SCAN_DISABLE=1 git commit ...  (or git commit --no-verify)",
   );
   process.exit(0);
@@ -54,6 +63,21 @@ if (range !== null && (!range || range.startsWith("-"))) {
 function git(a) {
   return execFileSync("git", a, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
+
+// `--config <path>` or `--config=<path>`: CI reads the allowlist from the pull
+// request's base, so a pull request cannot allow its own findings. A named
+// file that is missing is an error, never a silent fall back to defaults.
+const configAt = argv.findIndex((arg) => arg === "--config" || arg.startsWith("--config="));
+const configArg =
+  configAt === -1 ? null : argv[configAt].startsWith("--config=") ? argv[configAt].slice(9) : (argv[configAt + 1] ?? "");
+if (configArg !== null && (!configArg || configArg.startsWith("-"))) {
+  console.error("secret-scan: --config needs a path to a JSON allowlist file");
+  process.exit(2);
+}
+
+// Public CI logs are readable by anyone: there even a masked fragment of a found
+// value is withheld, and the finding is named by file, rule and fingerprint.
+const hideValues = args.has("--hide-values");
 
 const ROOT = git(["rev-parse", "--show-toplevel"]).trim();
 
@@ -73,12 +97,16 @@ const DEFAULTS = {
 };
 
 let config = { ...DEFAULTS };
-const CONFIG_PATH = path.join(ROOT, ".secret-scan.json");
+const CONFIG_PATH = configArg !== null ? path.resolve(configArg) : path.join(ROOT, ".secret-scan.json");
+if (configArg !== null && !existsSync(CONFIG_PATH)) {
+  console.error(`secret-scan: config file not found: ${CONFIG_PATH}`);
+  process.exit(2);
+}
 if (existsSync(CONFIG_PATH)) {
   try {
     config = { ...DEFAULTS, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
   } catch (err) {
-    console.error(`secret-scan: could not parse .secret-scan.json (${err.message}); using defaults`);
+    console.error(`secret-scan: could not parse ${path.basename(CONFIG_PATH)} (${err.message}); using defaults`);
   }
 }
 
@@ -269,9 +297,11 @@ function scanLine(rel, lineNo, text) {
     }
   }
   // line-level + finding-level whitelisting
-  const pragma = /secret-scan-ok|pii-ok/i.test(text);
+  const secretPragma = /secret-scan-ok/i.test(text);
+  const piiPragma = /pii-ok/i.test(text);
   return out.filter((f) => {
-    if (pragma) return false;
+    if (secretPragma) return false;
+    if (piiPragma && f.isEmail) return false;
     if (allowStrings.has(f.value)) return false;
     if (allowPatterns.some((re) => re.test(f.value))) return false;
     f.fp = fingerprint(f.rel, f.ruleId, f.value);
@@ -292,10 +322,27 @@ function scanStaged() {
  * Each commit's header is a NUL-marked line, so a diff line can never be read
  * as one, and every finding carries the commit that added it.
  */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
 function scanRange(spec) {
   let log;
   try {
-    log = git(["log", "--no-merges", "-p", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", "--format=%x00%H", spec, "--"]);
+    log = git([
+      // The empty tree as the attribute source: the range's own .gitattributes
+      // cannot mark a text file `-diff` or `binary` and so hide its lines.
+      `--attr-source=${EMPTY_TREE}`,
+      "log",
+      "-p",
+      "--diff-merges=remerge",
+      "-U0",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--diff-filter=ACMR",
+      "--format=%x00%H",
+      spec,
+      "--",
+    ]);
   } catch (err) {
     console.error(`secret-scan: git cannot read the range ${spec}: ${err.message.split("\n")[0]}`);
     process.exit(2);
@@ -318,23 +365,37 @@ function scanDiff(diff) {
   const findings = [];
   let rel = null;
   let newLine = 0;
+  // Lines still owed by the current hunk, from its `@@ -a,b +c,d @@` header.
+  // Inside a hunk every line is content, so an added line that itself reads
+  // `++ /dev/null` (shown as `+++ /dev/null`) is scanned, never taken for a
+  // file header.
+  let oldLeft = 0;
+  let newLeft = 0;
   for (const raw of diff.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith("+")) {
+        newLeft--;
+        if (rel && !fileIsAllowed(rel)) findings.push(...scanLine(rel, newLine, raw.slice(1)));
+        newLine++;
+      } else if (raw.startsWith("-")) {
+        oldLeft--;
+      } else if (raw.startsWith(" ")) {
+        oldLeft--;
+        newLeft--;
+        newLine++;
+      }
+      continue;
+    }
     if (raw.startsWith("+++ ")) {
       const p = raw.slice(4);
       rel = p === "/dev/null" ? null : p.replace(/^b\//, "");
       continue;
     }
-    if (raw.startsWith("@@")) {
-      const mm = /\+(\d+)/.exec(raw);
-      newLine = mm ? parseInt(mm[1], 10) : 0;
-      continue;
-    }
-    if (!rel || fileIsAllowed(rel)) continue;
-    if (raw.startsWith("+") && !raw.startsWith("+++")) {
-      findings.push(...scanLine(rel, newLine, raw.slice(1)));
-      newLine++;
-    } else if (raw.startsWith(" ")) {
-      newLine++;
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+    if (hunk) {
+      oldLeft = hunk[1] === undefined ? 1 : parseInt(hunk[1], 10);
+      newLine = parseInt(hunk[2], 10);
+      newLeft = hunk[3] === undefined ? 1 : parseInt(hunk[3], 10);
     }
   }
   return findings;
@@ -369,9 +430,13 @@ if (findings.length === 0) {
 
 console.error(range !== null ? `\nX  secret-scan found these in ${range}\n` : "\nX  secret-scan blocked this commit\n");
 for (const f of findings) {
-  const shown = f.isEmail ? maskEmail(f.value) : mask(f.value);
   console.error(`  ${f.commit ? `${f.commit} ` : ""}${f.rel}:${f.lineNo}  [${f.label}]`);
-  console.error(`      ${shown}   fingerprint=${f.fp}`);
+  if (hideValues) {
+    console.error(`      rule=${f.ruleId}   fingerprint=${f.fp}`);
+  } else {
+    const shown = f.isEmail ? maskEmail(f.value) : mask(f.value);
+    console.error(`      ${shown}   fingerprint=${f.fp}`);
+  }
 }
 console.error(`\n${findings.length} finding(s). To allow a real false positive, pick one:`);
 console.error("  - add `secret-scan-ok` (or `pii-ok` for emails) to the line");

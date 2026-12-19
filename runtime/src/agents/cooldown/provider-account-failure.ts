@@ -1,8 +1,9 @@
-// Canon fact 2: the rotation whitelist is a derived view of the canon reason
-// policy; the rationale lives on the table's rotationWorthy column.
 import { noteModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import { ROTATE_WORTHY_REASONS, rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+// Canon fact 2: the rotation whitelist is a derived view of the canon reason
+// policy; the rationale lives on the table's rotationWorthy column.
+import { isCommandLaneCancelled } from "../../process/command-queue.js";
 import { extractLeadingHttpStatus } from "../../shared/assistant-error-format.js";
 import {
   type AuthProfileFailureReason,
@@ -257,6 +258,16 @@ async function recordProviderAccountFailure(
   error: unknown,
   options?: ProviderAccountFailureReportOptions,
 ): Promise<ProviderAccountFailureVerdict> {
+  // A turn cancelled before it ran never reached the account: record nothing, cool nothing, rotate nowhere.
+  if (isCommandLaneCancelled(error)) {
+    return {
+      failoverReason: null,
+      profileFailureReason: null,
+      shouldRotate: false,
+      genuineRateLimit: false,
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
   const now = params.now?.() ?? Date.now();
   const profileId = params.profileId;
 
@@ -671,6 +682,9 @@ export type DirectProviderAccountFailureReporterParams = {
 export function isAbortLikeError(error: unknown): boolean {
   if (!error || typeof error !== "object") {
     return false;
+  }
+  if (isCommandLaneCancelled(error)) {
+    return true;
   }
   const name = (error as { name?: unknown }).name;
   return name === "AbortError" || name === "APIUserAbortError";

@@ -53,6 +53,7 @@ import {
   verifiedEngramProgress,
   withRequiredInitialCleanup,
 } from "./policy.js";
+import { engramSleepSessionKey } from "./runtime-policy.js";
 import { installEngramStateRevision, readEngramStateRevision } from "./state-revision.js";
 import {
   ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES,
@@ -1467,7 +1468,7 @@ export class EngramCoordinator {
       try {
         await this.abortSessionsBounded(
           reason,
-          new Set([`agent:${ENGRAM_AGENT_ID}:sleep:${claimed.slug}:${claimed.id}`]),
+          new Set([engramSleepSessionKey(claimed.slug, claimed.id)]),
           "Engram failed-launch session abort",
         );
       } catch (error) {
@@ -1555,7 +1556,7 @@ export class EngramCoordinator {
       const admissionBudget = resolveEngramAdmissionBudget(this.contextWindowTokens());
       const batch = selectEngramAdmissionBatch(pending, admissionBudget);
       const previousLastStartedAt = currentMemory.lastStartedAt;
-      const sessionKey = `agent:${ENGRAM_AGENT_ID}:sleep:${claimed.slug}:${claimed.id}`;
+      const sessionKey = engramSleepSessionKey(claimed.slug, claimed.id);
       const launchLeaseExpiresAt = this.now() + LAUNCH_LEASE_MS;
       const prepared = prepareEngramLaunch(
         {

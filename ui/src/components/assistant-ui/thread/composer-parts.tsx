@@ -32,6 +32,9 @@ export interface ComposerRootClassOptions {
   handoffClass?: string;
   dragOver?: boolean;
   className?: string;
+  /** An Inbox entry's reply box (ComposerSheetContext): the card's 16px corners and surface tier, and under the card
+   *  as its foot ("joined") a flat top with a hairline. */
+  sheet?: "joined" | "apart" | null;
 }
 
 /** Shared frame classes for the raised composer shell (`bg-card`, `rounded-[40px]`, `shadow-raised`). */
@@ -42,6 +45,7 @@ export function composerRootClassName({
   handoffClass,
   dragOver = false,
   className,
+  sheet = null,
 }: ComposerRootClassOptions = {}): string {
   return cn(
     "composer-root flex bg-card",
@@ -52,10 +56,16 @@ export function composerRootClassName({
       ? "border-t border-border"
       : queuedCount > 0
         ? "rounded-none border-0 shadow-none"
-        : cn(
-            "border border-transparent shadow-raised",
-            "rounded-[40px]",
-          ),
+        : sheet
+          ? cn(
+              "border border-transparent shadow-surface rounded-2xl",
+              // The card's foot: square on top under a `--border` hairline, its shadow kept off the card above.
+              sheet === "joined" && "rounded-t-none border-t-border [clip-path:inset(0_-48px_-48px_-48px)]",
+            )
+          : cn(
+              "border border-transparent shadow-raised",
+              "rounded-[40px]",
+            ),
     dragOver && "border-primary/60",
     className,
   );

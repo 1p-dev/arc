@@ -14,7 +14,7 @@ import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getGatewayDrainCause, isGatewayDrainingError } from "../process/command-queue.js";
+import { getGatewayDrainCause, isCommandLaneCancelled, isGatewayDrainingError } from "../process/command-queue.js";
 import {
   candidateModelFitsThread,
   formatContextFit,
@@ -545,7 +545,7 @@ async function runFallbackCandidate<T>(params: {
       provider: params.provider,
       model: params.model,
     });
-    if (shouldRethrowAbort(err) && !normalizedFailover) {
+    if (isCommandLaneCancelled(err) || (shouldRethrowAbort(err) && !normalizedFailover)) {
       throw err;
     }
     return { ok: false, error: normalizedFailover ?? err };
@@ -2054,6 +2054,11 @@ export async function runWithModelFallback<T>(params: {
           requiredTokens = readProjectedInputTokens();
           fits = compaction.compacted && candidatePhysicallyFits({ requiredTokens, candidateContextWindow });
         } catch (error) {
+          // A compaction cancelled in the session lane (or a user abort) cancels the turn: never skip on to the next
+          // model as if this one were too small.
+          if (isCommandLaneCancelled(error) || shouldRethrowAbort(error)) {
+            throw error;
+          }
           compactionError = error;
           lastError = error;
         }

@@ -50,7 +50,8 @@ import {
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import * as workspaceModule from "../agents/workspace.js";
 import * as memoryReminderModule from "../auto-reply/reply/agent-runner-memory.js";
-import { curatedEffortSpec } from "../catalog/curated-models.js";
+import { curatedEffortSpec, curatedSuccessor } from "../catalog/curated-models.js";
+import { clampEffortLevel } from "../catalog/effort-ladder.js";
 import {
   closeChatCatalogDbForTests,
   ensureBoundChatSessionIdentity,
@@ -5175,6 +5176,38 @@ describe("agentCommand", () => {
         reasoning: true,
       },
       expected: expected ?? "",
+    });
+  });
+
+  it("runs a chat pinned to retired Opus 4.6 with thinking off on its successor's lowest level, without failing", async () => {
+    // Opus 4.6 could switch thinking off; its successor cannot. A chat that held `off` must neither fail nor ask:
+    // the stored level clamps (clampEffortLevel) to the successor's lowest rung, and the clamped level is saved.
+    const successor = curatedSuccessor("anthropic", "claude-opus-4-6")!;
+    const spec = curatedEffortSpec("anthropic", successor);
+    expect(spec?.levels).not.toContain("off");
+    const lowest = clampEffortLevel("off", spec!);
+    expect(lowest).toBe(spec?.levels.find((level) => level !== "adaptive"));
+    const sessionKey = "agent:main:main";
+    seedRoutingDefaultChain([`anthropic/${successor}`]);
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      writeSessionStoreSeed(store, {
+        [sessionKey]: {
+          sessionId: "session-retired-opus-off",
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-6",
+          thinkingLevel: "off",
+        },
+      });
+      mockConfig(home, store, { models: { [`anthropic/${successor}`]: {} } });
+      vi.mocked(loadModelCatalog).mockResolvedValue([
+        { id: successor, name: successor, provider: "anthropic", reasoning: true } as never,
+      ]);
+      await agentCommand({ message: "hi", sessionKey }, runtime);
+      expectLastRunProviderModel("anthropic", successor);
+      expect(getLastEmbeddedCall()?.thinkLevel).toBe(lowest);
+      expect(readSessionStore<{ thinkingLevel?: string }>(store)[sessionKey]?.thinkingLevel).toBe(lowest);
     });
   });
 

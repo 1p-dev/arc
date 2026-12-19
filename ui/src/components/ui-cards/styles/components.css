@@ -2569,6 +2569,8 @@
   inset: 0;
   z-index: 70;
   overflow: hidden;
+  /* Over a modal dialog (an Inbox panel's picture) the body takes no pointer events: the viewer takes them back. */
+  pointer-events: auto;
   color: var(--uc-scrim-fg);
 }
 .ui-card .uc-lightbox-bar {

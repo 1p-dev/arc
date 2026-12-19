@@ -2,6 +2,7 @@ import path from "node:path";
 import { programNameOf, SHELL_PROGRAMS } from "../../canon/exec-permission-modes.js";
 import { analyzeCompleteShellCommand } from "../../infra/exec-approvals-allowlist.js";
 import { isDirectoryBuiltinSegment } from "../../infra/exec-approvals-analysis.js";
+import { blankQuotedHeredocBodies } from "./data-regions.js";
 import { lexShellWords } from "./shell-lex.js";
 import { resolveShellWord } from "./shell-words.js";
 import type { ConfirmLine, ExecConfirmClass, OperandRef, UnresolvedOperand } from "./types.js";
@@ -41,6 +42,8 @@ const WHOLE_LINE = "(the whole line)";
  * Whether the line may set `name` somewhere the walk does not follow: a word
  * `name` that is not a `$name` or `${name}` reference, beyond the assignments
  * the walk itself tracked (`for name in`, `read name`, `export name=`).
+ * Quoted here-document bodies are data, not mentions
+ * (`blankQuotedHeredocBodies`).
  */
 function countBareNames(command: string, name: string): number {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -64,7 +67,8 @@ function textFallback(
 ): { refs: OperandRef[]; notes: string[] } {
   const pieces = lexShellWords(command, { pieces: true });
   const changesDirectory = pieces.some((words) => ["cd", "pushd", "popd"].includes(words[0] ?? ""));
-  const variable = (name: string) => (countBareNames(command, name) > 0 ? null : base(context, name));
+  const mentionText = blankQuotedHeredocBodies(command);
+  const variable = (name: string) => (countBareNames(mentionText, name) > 0 ? null : base(context, name));
   const refs: OperandRef[] = [];
   const notes: string[] = [];
   for (const words of pieces) {
@@ -98,6 +102,7 @@ export function collectOperands(
     return { refs: fallback.refs, unresolved };
   }
   const segments = line.segments;
+  const mentionText = blankQuotedHeredocBodies(line.command);
   // A `cd` inside a loop, a conditional or a substitution moves later and
   // earlier iterations alike, so nothing nested has a known directory then.
   const nestedChdir = segments.some((segment) => segment.nested && isDirectoryBuiltinSegment(segment));
@@ -108,7 +113,7 @@ export function collectOperands(
     const snapshot = new Map(assigned);
     const here = cwd;
     return (name: string): string | undefined | null => {
-      if (countBareNames(line.command, name) > (tracked.get(name) ?? 0)) {
+      if (countBareNames(mentionText, name) > (tracked.get(name) ?? 0)) {
         return null;
       }
       if (snapshot.has(name)) {
@@ -187,7 +192,7 @@ export function collectOperands(
         {
           ...context,
           cwd: cwd ?? context.cwd,
-          inherited: (name) => (countBareNames(line.command, name) > 0 ? null : base(context, name)),
+          inherited: (name) => (countBareNames(mentionText, name) > 0 ? null : base(context, name)),
         },
         depth + 1,
       );

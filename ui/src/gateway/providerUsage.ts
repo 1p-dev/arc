@@ -164,6 +164,8 @@ export type ProviderUsageSnapshot = {
     /** The CLI's home on the computer when the sign-in is in one of its own; none for the account's own home. */
     home?: string;
     computerName: string;
+    /** Operator-defined name for this sign-in (`metadata.displayName` on the machine sign-in account). */
+    customName?: string;
     agentIds: string[];
     projectIds?: string[];
     status?: string;

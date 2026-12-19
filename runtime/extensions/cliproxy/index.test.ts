@@ -120,10 +120,12 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
     expect(opus?.costMode).toBe("unknown");
     expect(opus?.manualOnly).toBeUndefined();
 
+    // Opus 4.6 is superseded since catalogue revision 236: still listed, but it maps to no current row and is not
+    // manual-only (GPT-6.3 Astra below carries that).
     const opus46 = enriched.find((row) => row.id === "claude-opus-4-6");
-    expect(opus46?.canonicalRef).toBe("anthropic/claude-opus-4-6");
-    expect(opus46?.api).toBe("anthropic-messages");
-    expect(opus46?.manualOnly).toBe(true);
+    expect(opus46).toBeDefined();
+    expect(opus46?.canonicalRef).toBeUndefined();
+    expect(opus46?.manualOnly).toBeUndefined();
 
     const sonnetHigh = enriched.find((row) => row.id === "claude-sonnet-5-5(high)");
     expect(sonnetHigh?.canonicalRef).toBe("anthropic/claude-sonnet-5-5");

@@ -27,6 +27,9 @@ import { runnableAction, useOperatorActionRunner } from "@/hooks/useOperatorActi
 import type { OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
 import { InboxEntryCard, InboxEntryLeading } from "./InboxEntryCard";
 import { HiddenCardActionsContext, collectHiddenCardActions } from "@/components/ui-cards/chat/lifted-actions";
+import { PictureFrameContext } from "@/components/assistant-ui/thread/contexts";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { ENTRY_REPLY_PICTURES } from "./inbox-pictures";
 import type { InboxEntryViewProps } from "./inbox-entry-seam";
 
 /** An action prompt's button: its own label, else what it does. */
@@ -255,8 +258,13 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const decides = (offer.showBar || Boolean(action)) && from !== "others";
 
   const compact = form === "phone";
+  // The phone (its /inbox/<id> page and the tray's sheet) keeps its own reply box, flat and edge to edge.
+  const phone = useIsMobile();
+  // Before any reply, on a page or the panel, the card and the reply box are one sheet, the box its foot. A read-only
+  // entry has no box to join.
+  const joined = !readOnly && !phone;
   const now = Date.now();
-  const cardNode = (
+  const cardNode = (cardJoined: boolean) => (
     <InboxEntryCard
       card={card}
       who={{ name: agentName, avatarUrl: getAgentAvatarUrl(agent ?? { id: agentId, name: agentName }), project: (waiting ?? history)?.project ?? "" }}
@@ -289,6 +297,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       onDismiss={() => void dismiss()}
       onMarkUnread={() => void markUnread()}
       compact={compact}
+      joined={cardJoined}
     />
   );
   // Before anything is said: the card alone, with the composer right under it. After: the card, then the
@@ -299,13 +308,17 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       messages={allMessages.length}
       onToggle={() => setConversationOpen(true)}
       compact={compact}
+      joined={joined}
+      phone={phone}
     >
-      {cardNode}
+      {cardNode(joined)}
     </InboxEntryLeading>
   );
+  // Once there is a conversation the sheet splits: the card stays its own area, the reply box a card of the same width
+  // under the conversation (D-1217: the conversation never goes inside the card).
   const withReplies = (
-    <InboxEntryLeading conversation="open" messages={allMessages.length} compact={compact}>
-      {cardNode}
+    <InboxEntryLeading conversation="open" messages={allMessages.length} compact={compact} phone={phone}>
+      {cardNode(false)}
     </InboxEntryLeading>
   );
 
@@ -325,6 +338,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       <ChatModelProvider agentId={agentId || undefined}>
         <AgentRuntimeProvider agentName={agentId} inboxEntry={inboxEntry} presenceSurface={null}>
           <HiddenCardActionsContext.Provider value={hiddenCardActions}>
+            {/* Pictures in the conversation are thumbnails; the card's own are capped by the card (Inbox only). */}
+            <PictureFrameContext.Provider value={ENTRY_REPLY_PICTURES}>
             <Thread
               compact={compact}
               agentName={agentId}
@@ -359,7 +374,9 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               hideQuickActions
               // The card is what is read first: an entry with replies opens on it, not scrolled down to its last reply.
               openAtTop
+              entrySheet
             />
+            </PictureFrameContext.Provider>
           </HiddenCardActionsContext.Provider>
         </AgentRuntimeProvider>
       </ChatModelProvider>

@@ -6,6 +6,7 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { machineSignInAccountOf, recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import {
   harnessDefinitionOf,
   ownSignInProviderOf,
@@ -14,7 +15,11 @@ import {
   type HarnessMachineSignInStoreKind,
   type HarnessMachineSignInStoreSpec,
 } from "../../canon/harnesses/index.js";
-import { GOOGLE_ANTIGRAVITY_PROVIDER, MACHINE_SIGN_IN_METADATA } from "../../canon/machine-sign-in.js";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  MACHINE_SIGN_IN_METADATA,
+  machineSignInProfileId,
+} from "../../canon/machine-sign-in.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { platformOf } from "../../machines/platform.js";
 import { listMachines } from "../../machines/store.js";
@@ -50,6 +55,10 @@ export type HarnessMachineSignInEntry = {
   isolated: boolean;
   reauthAllowed: boolean;
   label: string;
+  /** Auth profile id for this sign-in (`<provider>:<nodeId>` or `<provider>:<nodeId>~<home>`) on Arc-managed stores. */
+  profileId?: string;
+  /** Operator-defined name (`metadata.displayName` on the machine sign-in account). */
+  customName?: string;
   signedIn: boolean;
   email: string | null;
   plan?: string;
@@ -561,6 +570,8 @@ function buildEntry(params: {
     store.reauthAllowed && authStore
       ? machineSignInAccountOf(authStore, { nodeId, ...(home ? { home } : {}) }, provider)
       : undefined;
+  const profileId = store.reauthAllowed ? machineSignInProfileId(nodeId, provider, home) : undefined;
+  const customName = authProfileDisplayName(storedAccount);
   const storedPlan = storedAccount?.metadata?.[MACHINE_SIGN_IN_METADATA.plan]?.trim() || undefined;
   const limitHits = getMachineLimitHits(provider, nodeId, store.storeId, now, home);
 
@@ -576,6 +587,8 @@ function buildEntry(params: {
       isolated: store.isolated,
       reauthAllowed: store.reauthAllowed,
       label: store.label,
+      ...(profileId ? { profileId } : {}),
+      ...(customName ? { customName } : {}),
       signedIn: storedAccount?.status === "signed-in",
       email: storedAccount?.email?.trim() || null,
       ...(storedPlan ? { plan: storedPlan } : {}),
@@ -607,6 +620,8 @@ function buildEntry(params: {
     isolated: store.isolated,
     reauthAllowed: store.reauthAllowed,
     label: store.label,
+    ...(profileId ? { profileId } : {}),
+    ...(customName ? { customName } : {}),
     signedIn,
     email,
     ...(plan ? { plan } : {}),

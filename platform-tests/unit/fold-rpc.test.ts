@@ -9,7 +9,7 @@
  * versus sanitised error mapping, and the broadcast wiring on the mutating
  * runtime verbs (bulk progress relay plus the fold.runtime.updated signal).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { foldHandlers } from "../../runtime/src/gateway/server-methods/fold.js";
 import { FoldEmbeddingUnavailableError } from "../../runtime/src/knowledge/fold-embedding-outage.js";
@@ -68,6 +68,9 @@ async function drive(
 }
 
 beforeEach(() => {
+  // The deploy marker is read from the environment on every call: start each
+  // test from a gateway that has none, as a hosted tenant does.
+  vi.stubEnv("PLAYER_ONE_DEPLOY", undefined);
   for (const fn of Object.values(holders.manager)) fn.mockReset();
   holders.runtime = {
     list: vi.fn(),
@@ -78,6 +81,10 @@ beforeEach(() => {
     reindex: vi.fn(),
     retryUnindexed: vi.fn(),
   };
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("fold.* core handlers", () => {
@@ -136,6 +143,34 @@ describe("fold.* core handlers", () => {
     const call = await drive("fold.status", {});
     expect(call.ok).toBe(true);
     expect(call.payload).toMatchObject({ configured: true, healthy: false });
+  });
+
+  it("marks a Compose install's fold.status as self-hosted, configured or not", async () => {
+    vi.stubEnv("PLAYER_ONE_DEPLOY", "compose");
+    holders.manager.foldStatus.mockReturnValue({ configured: true });
+    holders.manager.foldHealth.mockRejectedValue(new Error("down"));
+    expect((await drive("fold.status", {})).payload).toMatchObject({
+      configured: true,
+      healthy: false,
+      selfHosted: true,
+    });
+
+    holders.manager.foldStatus.mockReturnValue({ configured: false });
+    expect((await drive("fold.status", {})).payload).toMatchObject({ configured: false, selfHosted: true });
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+    ["another value", "helm"],
+    ["a near miss", "Compose"],
+  ])("leaves selfHosted off when PLAYER_ONE_DEPLOY is %s, as on a hosted tenant", async (_label, value) => {
+    vi.stubEnv("PLAYER_ONE_DEPLOY", value);
+    holders.manager.foldStatus.mockReturnValue({ configured: true });
+    holders.manager.foldHealth.mockRejectedValue(new Error("down"));
+    const call = await drive("fold.status", {});
+    expect(call.ok).toBe(true);
+    expect(call.payload).not.toHaveProperty("selfHosted");
   });
 
   it("passes the attach fields through and wraps failures in the family envelope", async () => {

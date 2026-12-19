@@ -209,6 +209,7 @@ CURATED: dict[str, tuple[str, str, str]] = {
     "PLAYER_ONE_IMAGE": (BEHAVIOUR, "Image the Docker self-host scripts run.", ""),
     "PLAYER_ONE_NAMESPACE": (BEHAVIOUR, "Namespace the example Kubernetes manifests deploy into.", "`openclaw`"),
     "PLAYER_ONE_EXTENSIONS": (BEHAVIOUR, "Extensions baked into the image at build time.", "the bundled set"),
+    "PLAYER_ONE_DEPLOY": (DEPLOY, "Set to `compose` by the self-hosted Compose bundle; `fold.status` reports it as `selfHosted` so the UI can show install-folder hints.", ""),
     "PLAYER_ONE_VAULT_AUTO_INIT": (BEHAVIOUR, "Set to `0` to stop the vault initialising its keyring on first boot.", "auto init on"),
     "PLAYER_ONE_VAULT_ALLOW_LOOPBACK_ORIGINS": (BEHAVIOUR, "Allow loopback origins to call the vault HTTP surface.", "off"),
     "OPENCLAW_VAULT_KEY": (BEHAVIOUR, "Vault key material supplied through the environment. Only honoured with the opt-in below, and only when no key file is set.", ""),

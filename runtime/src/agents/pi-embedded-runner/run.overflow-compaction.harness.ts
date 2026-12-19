@@ -394,6 +394,7 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
   vi.doMock("../../process/command-queue.js", async () => ({
     clearCommandLane: vi.fn(),
     enqueueCommandInLane: mockedEnqueueCommandInLane,
+    isCommandLaneCancelled: vi.fn(() => false),
     CommandLaneWithdrawnError: (
       await vi.importActual<typeof import("../../process/command-queue.js")>("../../process/command-queue.js")
     ).CommandLaneWithdrawnError,

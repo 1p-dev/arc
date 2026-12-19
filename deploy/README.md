@@ -7,7 +7,7 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 - **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution).
 - At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space.
 - **An embedding provider for memory search**, which the install needs: a Google Gemini API key (free tier; see [Getting a free Gemini API key](#getting-a-free-gemini-api-key)), an OpenRouter API key, or your own Ollama. See [Memory search (Fold)](#memory-search-fold).
-- `curl`, `tar`, and `openssl`. Docker Engine with Compose v2 is required; the one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking.
+- `curl`, `tar`, and `openssl`. Docker Engine 26.0 or later with Docker Compose 2.26.0 or later is required (the `fold` service mounts one subpath of a volume, which older versions reject for the whole Compose file). The one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking, and `install.sh` and `upgrade.sh` stop before changing anything on an older Docker, naming the versions found and how to update.
 - An AI model provider account (API key or subscription) to connect in the app once it is up. Nothing answers until a provider is connected, and credentials are stored in the encrypted vault from the UI rather than in plaintext `.env` files.
 
 ## One-line install (recommended)
@@ -142,7 +142,11 @@ cd ~/arc
 
 Fold Community is part of Arc. It indexes your workspaces so Arc can find things by meaning, and it always runs beside the gateway, together with Arc's full-text search (`search-indexer`).
 
-Fold turns text into vectors with an **embedding provider**, and it needs exactly one. No model is bundled; a local model is your choice, through your own Ollama. Fold's summaries use Arc's own model through the gateway (`LLM_PROVIDER_PLAYER_ONE_*`), whichever embedding provider you pick.
+Fold turns text into vectors with an **embedding provider**, and it needs exactly one. No model is bundled; a local model is your choice, through your own Ollama. Fold's summaries use Arc's own model through the gateway (`LLM_PROVIDER_ARC_*`), whichever embedding provider you pick.
+
+**What Fold can read:** your workspaces only (uploads, imports and agent memory notes), read-only. Fold's container mounts just the `workspaces` folder of `player-one-home` and runs as the gateway's own user (uid 1000), so it never sees the vault keys, sign-in stores, settings (`1p.json`, `.env`) or chat histories. Files a sandboxed agent keeps private to its own user stay unreadable to Fold as well.
+
+**First index:** Fold indexes each project once, on its next index pass (a change in it, or a rebuild). The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
 
 | Provider | `.env` variable | Model (768 dimensions) | Cost | Where your text goes |
 | --- | --- | --- | --- | --- |
@@ -253,7 +257,7 @@ To enable real-time voice calls in the same Compose stack:
 | `PLAYER_ONE_SEED_USERNAME` | Required | `admin` | Username for the initial operator account seeded on first boot. |
 | `PLAYER_ONE_SEED_PASSWORD` | Required | — | Password for the initial operator account seeded on first boot. |
 | `PLAYER_ONE_PUBLIC_URL` | Required | `http://localhost:8080` | Browser-facing base URL (no trailing slash), used for redirects, webhooks, and OAuth callbacks. |
-| `PLAYER_ONE_GATEWAY_URL` | Optional | `${PLAYER_ONE_PUBLIC_URL}` | Explicit browser-facing runtime URL when different from `PLAYER_ONE_PUBLIC_URL`. |
+| `PLAYER_ONE_GATEWAY_URL` | Optional | *(empty)* | Browser-facing websocket URL. Empty means `ws(s)://<PLAYER_ONE_PUBLIC_URL host>/ws`. Set it only when the browser must reach the runtime elsewhere, and include the `/ws` path. |
 | `PLAYER_ONE_CONTENT_URL` | Optional | *(empty)* | Isolated origin URL for agent-hosted web pages (for example `https://pages.example.net`). |
 | `PLAYER_ONE_CONTENT_HOST` | Optional | `content.invalid` | Hostname matching `PLAYER_ONE_CONTENT_URL`, routed to `gateway` by Traefik. |
 | `PLAYER_ONE_ROUTER_URL` | Optional | *(empty)* | Isolated origin URL for the model-router management UI (distinct from UI and content origins). |
@@ -263,7 +267,7 @@ To enable real-time voice calls in the same Compose stack:
 | `SEARCH_INDEXER_API_KEY` | Optional | *(empty)* | Shared key guarding `search-indexer` write routes. |
 | `FOLD_URL` | Optional | `http://fold:3030` | Internal URL of Fold. Leave it as it is. |
 | `FOLD_TOKEN` | Optional | *(made by the gateway)* | Fold admin token (`fold_<8-hex>_<secret>`). The installer writes one; without it the gateway makes one on the `fold-secret` volume. See [Fold's token](#folds-token). |
-| `FOLD_WORKSPACE_PREFIX` | Optional | `/player-one/workspaces` | Path inside the Fold container where runtime workspaces are mounted. |
+| `FOLD_WORKSPACE_PREFIX` | Optional | `/player-one/workspaces` | Path inside the Fold container where runtime workspaces are mounted. Keep the default with the bundled `fold` service, which mounts workspaces there. |
 | `VOICE_BOT_URL` | Optional | *(empty)* | Internal WebSocket tunnel URL (`ws://voice-bot:7860/tunnel` with `--profile voice-bot`). |
 | `VOICE_BOT_PUBLIC_URL` | Optional | *(empty)* | Browser-facing voice bot URL (`https://arc.example.com/voice-bot`). |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Optional | *(empty)* | First-boot import hints offered once on the Accounts page; leave unset and connect providers in the UI. |
@@ -271,6 +275,7 @@ To enable real-time voice calls in the same Compose stack:
 | `PLAYER_ONE_STATE_DIR` | Internal | `/data/state` | Container path for persistent runtime state. |
 | `PLAYER_ONE_VAULT_KEY_FILE` | Internal | `/home/node/.1p/vault-keys/keyring.json` | Vault key-encryption-key path (stored on `player-one-home`, separate from `vault.db` on `player-one-state`). |
 | `PLAYER_ONE_VAULT_AUTO_INIT` | Internal | `1` | Auto-initialise the vault keyring on a fresh volume. |
+| `PLAYER_ONE_DEPLOY` | Internal | `compose` | Marks the gateway as a self-hosted Compose install, so Arc can show hints that need a shell in the install folder. Set in `docker-compose.yml`, not `.env`. |
 
 ### Search indexer (`search-indexer`)
 
@@ -304,7 +309,8 @@ To enable real-time voice calls in the same Compose stack:
 | `DATABASE_PATH` | Internal | `/data/fold.db` | Fold SQLite metadata database on `fold-data`. |
 | `QDRANT_URL` | Internal | `http://qdrant:6334` | Qdrant gRPC endpoint. |
 | `FILE_WATCHER_ENABLED` | Internal | `false` | Keeps indexing driven by the runtime's change notifier. |
-| `LLM_PROVIDER_PLAYER_ONE_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
+| `INDEXING_MAX_FILE_BYTES` | Optional | `2097152` (2 MiB) | Files larger than this are skipped (Fold records the skip) instead of being embedded and summarised. |
+| `LLM_PROVIDER_ARC_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
 
 ### Qdrant (`qdrant`)
 
@@ -356,7 +362,7 @@ All persistent data lives in Docker named volumes declared in `deploy/docker-com
 
 | Volume | Mount point(s) | What lives here | Safe to delete? |
 | --- | --- | --- | --- |
-| `player-one-home` | `gateway:/home/node/.1p`, `search-indexer:/player-one:ro`, `fold:/player-one:ro` | Agent workspaces (`workspaces/`), installed skills (`skills/`), canonical auth profiles, and the vault keyring (`vault-keys/keyring.json`). | **No** — holds workspaces and the vault key-encryption key. |
+| `player-one-home` | `gateway:/home/node/.1p`, `search-indexer:/player-one:ro`, `fold:/player-one/workspaces:ro` (the `workspaces` subpath only) | Agent workspaces (`workspaces/`), installed skills (`skills/`), canonical auth profiles, and the vault keyring (`vault-keys/keyring.json`). | **No** — holds workspaces and the vault key-encryption key. |
 | `player-one-state` | `gateway:/data/state`, `search-indexer:/data/state:ro` | Live `1p.json` config, SQLite databases (`1p.db`, `sessions.db`, `vault.db`, `jobs/orchestration.db`, `usage.db`, `journal.db`), service credentials, cron state, and persistent tool installs under `/data/state/tools`. | **No** — holds all instance state, chats, and encrypted secrets. |
 | `player-one-tools` | `gateway:/data/tools` | Legacy tools mount preserved for older layouts. | Yes, if empty. |
 | `search-indexer-data` | `search-indexer:/data` | `search-indexer.db` SQLite FTS5 index. | **Yes** — rebuilt automatically from `player-one-home` and `player-one-state` on next start. |
@@ -393,7 +399,7 @@ docker compose up -d --build
 
 The runtime applies its own forward-only database and state migrations from `runtime/src/migrations/` automatically on startup under one runner and one marker table; there is no separate migration command or manual step.
 
-**Rollback cost:** Migrations are forward-only. Downgrading to an older image tag against a volume that a newer runtime has already migrated is not supported — take a backup of `player-one-home` and `player-one-state` before upgrading, and restore that backup if you need to roll back.
+**Rollback cost:** Migrations are forward-only. Downgrading to an older image tag against a volume that a newer runtime has already migrated is not supported — take a backup of `player-one-home` and `player-one-state` before upgrading, and restore that backup if you need to roll back. Fold now runs as uid 1000 and hands every file in `fold-data` to that user on start; an older release's Fold (uid 999) only re-owns the top of `fold-data`, so after rolling back past this change restore `fold-data` from the backup too, or reindex.
 
 ### Logs and troubleshooting
 

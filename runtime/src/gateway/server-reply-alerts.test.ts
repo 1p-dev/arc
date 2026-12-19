@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sessionIndexSetLineage } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { PlayerOneSchema } from "../config/zod-schema.js";
+import { engramSleepSessionKey } from "../engram/runtime-policy.js";
+import { createReplyAlertService, type FinishedReply } from "../notifications/reply-alerts.js";
 import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
 import type { PlayerOneAuthService } from "./player-one-auth-service.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -206,6 +208,68 @@ describe("what kind of chat a reply finished in", () => {
     expect(readReplyChatFacts(rootChat).workerSession).toBeUndefined();
     expect(readReplyChatFacts(childChat).workerSession).toBe(true);
     expect(readReplyChatFacts(leadOnlyChat).workerSession).toBe(true);
+  });
+});
+
+describe("chats no person types in", () => {
+  const ENGRAM_SLEEP = "agent:engram:sleep:local-arc-memory:8fdaf07f-3c1e-4b52-9d0a-6a1e2b3c4d5e";
+  const HOOK_INGRESS = "agent:local-lead:hook:ingress";
+  const ENGRAM_OWN_CHAT = "agent:engram:aa:444a0a1b-7c2d-4e8f-9a01-b2c3d4e5f6a7";
+  const ENGRAM_MAIN = "agent:engram:main";
+
+  it.each([
+    ["an Engram memory sleep", ENGRAM_SLEEP],
+    [
+      "a sleep keyed as the coordinator builds it",
+      engramSleepSessionKey("div-arc-ui", "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"),
+    ],
+    ["the main agent's webhook ingress chat", "agent:main:hook:ingress"],
+    ["another agent's webhook ingress chat", HOOK_INGRESS],
+    ["a webhook chat the caller named", "agent:ops-manager:hook:gmail:1"],
+  ])("marks %s as a worker session", (_name, sessionKey) => {
+    expect(readReplyChatFacts(sessionKey)).toMatchObject({ chatKind: "chat", workerSession: true });
+  });
+
+  it("keeps a person's chat clear, including one a webhook was routed into and their own chats with Engram", () => {
+    expect(readReplyChatFacts(CHAT).workerSession).toBeUndefined();
+    expect(readReplyChatFacts(ENGRAM_OWN_CHAT)).toMatchObject({ chatKind: "chat", agentId: "engram" });
+    expect(readReplyChatFacts(ENGRAM_OWN_CHAT).workerSession).toBeUndefined();
+    expect(readReplyChatFacts(ENGRAM_MAIN)).toMatchObject({ chatKind: "chat", agentId: "engram" });
+    expect(readReplyChatFacts(ENGRAM_MAIN).workerSession).toBeUndefined();
+    expect(readReplyChatFacts("agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7").workerSession).toBeUndefined();
+  });
+
+  it("alerts for a reply in the person's own chats, Engram's included, and never for a sleep or a webhook's chat", async () => {
+    const work: Promise<void>[] = [];
+    const route = vi.fn(async () => ({ failedChannels: [] }));
+    const service = createReplyAlertService({
+      outbox: { submit: (_label, task) => void work.push(task(new AbortController().signal)) },
+      chatFacts: readReplyChatFacts,
+      chatViewers: () => [],
+      route: route as unknown as NonNullable<Parameters<typeof createReplyAlertService>[0]["route"]>,
+      now: () => 1_766_000_000_000,
+      log: { warn: () => undefined },
+    });
+    const finished = (sessionKey: string, runId: string): FinishedReply => ({
+      sessionKey,
+      runId,
+      text: "All the content is now in nodes.",
+      aborted: false,
+    });
+
+    service.replyFinished(finished(ENGRAM_SLEEP, "sleep-run"));
+    service.replyFinished(finished(HOOK_INGRESS, "hook-run"));
+    service.replyFinished(finished(CHAT, "chat-run"));
+    service.replyFinished(finished(ENGRAM_OWN_CHAT, "engram-chat-run"));
+    service.replyFinished(finished(ENGRAM_MAIN, "engram-main-run"));
+    await Promise.all(work);
+
+    const routed = route.mock.calls.map((call) => (call as unknown as [{ kind: string; chatId: string }])[0]);
+    expect(routed.map(({ kind, chatId }) => ({ kind, chatId }))).toEqual([
+      { kind: "reply", chatId: CHAT },
+      { kind: "reply", chatId: ENGRAM_OWN_CHAT },
+      { kind: "reply", chatId: ENGRAM_MAIN },
+    ]);
   });
 });
 
