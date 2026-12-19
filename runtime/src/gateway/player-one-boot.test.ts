@@ -273,9 +273,12 @@ function cfgWithWorkspace(): PlayerOneConfig {
 
 /** The boot jobs' own lines, so a case can say a stopped job logged no failure. */
 const bootJobLines: string[] = [];
+const activeBootJobs: ReturnType<typeof createBootJobs>[] = [];
 function quietBootJobs() {
   const push = (line: string) => bootJobLines.push(line);
-  return createBootJobs({ log: createTaggedLogger({ info: push, warn: push, error: push }, "boot-jobs") });
+  const jobs = createBootJobs({ log: createTaggedLogger({ info: push, warn: push, error: push }, "boot-jobs") });
+  activeBootJobs.push(jobs);
+  return jobs;
 }
 
 async function bootAndSettle(
@@ -283,24 +286,24 @@ async function bootAndSettle(
   opts?: { bootJobs?: ReturnType<typeof createBootJobs> },
 ): Promise<void> {
   runPlayerOneBootSequence({ cfg, log, bootJobs: opts?.bootJobs ?? quietBootJobs() });
-  // Settle the fire-and-forget chains, then walk the delayed passes
-  // (500ms core memory, 3s fold backfill, 10s fold heal). The hydration and
-  // provisioning chains do REAL fs reads (the config fixture), whose
-  // completions arrive on the IO loop -- fake timers flush timer callbacks
-  // and microtasks but not IO, so interleave real setImmediate turns
-  // (deliberately left un-faked below) to let those land.
-  // Condition-driven, bounded: under a loaded worker pool the real-fs reads
-  // can take arbitrarily many IO turns, so advance until the last delayed
-  // step families have fired (or a generous bound trips the assertions).
+  // Walk the delayed passes up to the 10s fold-heal mark (500ms core memory,
+  // 3s fold backfill, 10s fold heal) without advancing the fake clock into the
+  // 30s/45s capture sweeps while waiting on real fs IO.
+  for (let elapsed = 0; elapsed < 10_000; elapsed += 500) {
+    await vi.advanceTimersByTimeAsync(500);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  // The hydration and provisioning chains do REAL fs reads (the config
+  // fixture), whose completions arrive on the IO loop -- fake timers flush
+  // timer callbacks and microtasks but not IO, so wait by wall clock on real
+  // setImmediate turns until the expected step families have landed.
   const settled = () =>
     ["wait-for-fold", "core-memory", "context-sources", "profiles-load"].every((name) =>
       stepMocks.order.includes(name),
     );
-  for (let i = 0; i < 400 && !settled(); i += 1) {
-    await vi.advanceTimersByTimeAsync(500);
-    for (let turn = 0; turn < 4; turn += 1) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+  const giveUpAt = performance.now() + 10_000;
+  while (!settled() && performance.now() < giveUpAt) {
+    await new Promise((resolve) => setImmediate(resolve));
   }
 }
 
@@ -311,8 +314,8 @@ function profileRowLines(): unknown[] {
 
 /** The provisioning job's tail does real file reads; give one of its steps the IO turns to land. */
 async function settleStep(name: string): Promise<void> {
-  for (let i = 0; i < 400 && !stepMocks.order.includes(name); i += 1) {
-    await vi.advanceTimersByTimeAsync(10);
+  const giveUpAt = performance.now() + 10_000;
+  while (!stepMocks.order.includes(name) && performance.now() < giveUpAt) {
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
@@ -341,8 +344,14 @@ beforeEach(() => {
   delete process.env.PLAYER_ONE_BOOT_HEAPSNAPSHOT;
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  // Stop every boot job started during the test before removing the temp root
+  // or letting the next test run; fake-timer teardown does not cancel in-flight
+  // real IO (such as fs.readFile in core-agents:provision) or promises waiting
+  // on it.
+  const jobsToStop = activeBootJobs.splice(0, activeBootJobs.length);
+  await Promise.all(jobsToStop.map((jobs) => jobs.stop()));
   for (const [key, value] of savedEnv) {
     if (value === undefined) {
       delete process.env[key];
@@ -648,10 +657,18 @@ describe("the delayed fold-heal block", () => {
     }) as never);
   }
 
-  /** Advance until the block has reached the availability sweep, bounded. */
+  /** Wait on the real IO loop until the block has reached the availability sweep, bounded. */
   async function settleFoldHeal(): Promise<void> {
-    for (let i = 0; i < 40 && !spanMocks.wrappers.some((s) => s.span === "fold-heal:source-availability"); i += 1) {
-      await vi.advanceTimersByTimeAsync(100);
+    // Once bootAndSettle has seen wait-for-fold, no timer remains before
+    // fold-heal:source-availability — only real async IO (core-agents:provision
+    // reading 1p.json) and microtasks. Wait by wall clock rather than a tiny
+    // setImmediate count so a loaded runner's disk read cannot outlast the loop,
+    // and do not advance fake timers while waiting.
+    const giveUpAt = performance.now() + 10_000;
+    while (
+      !spanMocks.wrappers.some((s) => s.span === "fold-heal:source-availability") &&
+      performance.now() < giveUpAt
+    ) {
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
@@ -674,16 +691,29 @@ describe("the delayed fold-heal block", () => {
     // On a restart Fold answers at once, while core-agents:provision may still
     // be running; the attach must not read the workspace rows before it ends.
     let finishProvision: () => void = () => undefined;
-    vi.mocked(ensureCoreAgents).mockImplementationOnce((() => {
+    vi.mocked(ensureCoreAgents).mockImplementationOnce(((_log: unknown, opts?: { signal?: AbortSignal }) => {
       stepMocks.order.push("core-agents");
-      return new Promise<void>((resolve) => {
-        finishProvision = resolve;
+      return new Promise<void>((resolve, reject) => {
+        const onAbort = () => reject(opts?.signal?.reason);
+        finishProvision = () => {
+          opts?.signal?.removeEventListener("abort", onAbort);
+          resolve();
+        };
+        if (opts?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        opts?.signal?.addEventListener("abort", onAbort, { once: true });
       });
     }) as never);
     writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
     foldAnswers();
     await bootAndSettle(cfgWithWorkspace());
-    await settleFoldHeal();
+    // Flush event-loop turns after waitForFold so an unblocked attach would
+    // have run before provisioning finishes.
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
 
     expect(stepMocks.order).toContain("wait-for-fold");
     expect(stepMocks.order).not.toContain("fold-attach");
