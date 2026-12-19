@@ -2023,7 +2023,11 @@ async function agentCommandInternalAdmitted(
       opts.inputSystemEntry,
     );
     const route = resolveRoute({ cfg, context: routingContext });
-    const effectiveTurnPoolId = route.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
+    const effectiveTurnPoolId = route.poolId;
+    const effectiveResolvedPool = {
+      poolId: route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
+      source: route.poolSource ?? "default",
+    } as const;
     // A job no person watches (Fold), on an account whose terms rule out
     // background use, has no model: it fails with the reason, and never moves
     // to another account. A caller's own model still runs.
@@ -2112,6 +2116,7 @@ async function agentCommandInternalAdmitted(
       storePath,
       sessionKey,
       ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+      resolvedPool: effectiveResolvedPool,
     });
     // A legacy chat starting a turn is upgraded to the current Player One session
     // version, so this turn and its history carry the usage ledger.

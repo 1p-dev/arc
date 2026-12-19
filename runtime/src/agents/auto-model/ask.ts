@@ -22,8 +22,10 @@ import { AUTO_MODEL_PINNED_REASON } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { emitSessionLifecycleEvent } from "../../sessions/session-lifecycle-events.js";
 import { modelKey } from "../model-key.js";
+import { DEFAULT_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
 import type { RoutingContext } from "../routing/providers.js";
 import { type ResolvedRoute, resolveRoute } from "../routing/router.js";
+import type { ResolvedPoolRef } from "../routing/session-pool-rule.js";
 import { readRoutingTable } from "../routing/store.js";
 import { resolveAttemptThinking } from "../thinking-resolution.js";
 import { autoHasRoutableChoice } from "./available.js";
@@ -96,15 +98,17 @@ export async function askAutoBeforeTurn(params: {
   // used automatically it does not start, asks no decision model and spends
   // neither flag, and the turn takes routing's answer, which with nothing
   // routable is the "Select a model" refusal (agents/no-model-failure.ts).
-  const activePoolId = route.poolId ?? routingContext.poolId ?? sessionEntry?.poolId;
-  const poolScope =
-    activePoolId || params.agentId || routingContext.projectId
-      ? {
-          ...(activePoolId ? { poolId: activePoolId } : {}),
-          ...(params.agentId ? { agentId: params.agentId } : {}),
-          ...(routingContext.projectId ? { projectId: routingContext.projectId } : {}),
-        }
-      : undefined;
+  // Use the pool already resolved on `route` (never falling back to an ignored
+  // `sessionEntry.poolId` when `route.poolId` is unset on unseeded Default Pool).
+  const resolvedPool: ResolvedPoolRef = {
+    poolId: route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
+    source: route.poolSource ?? "default",
+  };
+  const poolScope = {
+    resolvedPool,
+    ...(params.agentId ? { agentId: params.agentId } : {}),
+    ...(routingContext.projectId ? { projectId: routingContext.projectId } : {}),
+  };
   const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg, poolScope);
   if ((startedOnAuto || askAuto) && !autoCanStart) {
     log.info(`auto-model: not started for session ${sessionKey ?? "(none)"}: no chat model is used automatically`);

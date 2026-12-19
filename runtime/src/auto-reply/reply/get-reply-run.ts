@@ -7,6 +7,8 @@ import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
 import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import { resolveActivePoolForContext, type ResolvedPoolRef } from "../../agents/routing/active-pool.js";
+import { DEFAULT_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
 import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { routeDroppedTraceSteps } from "../../canon/displacement.js";
@@ -19,6 +21,7 @@ import { logVerbose } from "../../globals.js";
 import { resolveSystemEventOriginClass } from "../../infra/system-event-origin.js";
 import { extractMediaUserText } from "../../media-understanding/format.js";
 import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
@@ -487,7 +490,34 @@ export async function runPreparedReply(
   const shouldSteer = resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog";
   const shouldFollowup =
     resolvedQueue.mode === "followup" || resolvedQueue.mode === "collect" || resolvedQueue.mode === "steer-backlog";
-  const effectiveTurnPoolId = modelState.route?.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
+  const turnPoolState: { poolId?: string; resolvedPool?: ResolvedPoolRef } = modelState.route
+    ? {
+        poolId: modelState.route.poolId,
+        resolvedPool: {
+          poolId: modelState.route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
+          source: modelState.route.poolSource ?? "default",
+        },
+      }
+    : (() => {
+        const projectId = sessionKey ? readSessionProjectId(sessionKey) : undefined;
+        const resolved = resolveActivePoolForContext({
+          ...(sessionEntry?.poolId ? { sessionPoolId: sessionEntry.poolId } : {}),
+          ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
+            ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
+            : {}),
+          ...(sessionEntry?.poolId && sessionEntry.poolInheritedFromOperator
+            ? { sessionPoolInheritedFromOperator: true as const }
+            : {}),
+          agentId,
+          ...(projectId ? { projectId } : {}),
+        });
+        return {
+          poolId: resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId,
+          resolvedPool: { poolId: resolved.poolId, source: resolved.source },
+        };
+      })();
+  const effectiveTurnPoolId = turnPoolState.poolId;
+  const effectiveResolvedPool = turnPoolState.resolvedPool;
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,
@@ -575,6 +605,7 @@ export async function runPreparedReply(
       ...(pickedModel ? { pickedModel: true } : {}),
       ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
       ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+      ...(effectiveResolvedPool ? { resolvedPool: effectiveResolvedPool } : {}),
       thinkLevel: resolvedThinkLevel,
       attemptThinking: {
         route: modelState.route,

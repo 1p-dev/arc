@@ -18,13 +18,16 @@ import {
   resolveReasoningDefault,
   resolveRunPrimaryRefusal,
 } from "../../agents/model-selection.js";
+import { resolveActivePoolForContext, type ResolvedPoolRef } from "../../agents/routing/active-pool.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { isPoolListFenced } from "../../agents/routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
@@ -123,6 +126,27 @@ function resolveParentSessionKeyCandidate(params: { sessionKey?: string; parentS
   return null;
 }
 
+function resolvePoolFromSessionRow(params: { sessionEntry?: SessionEntry; sessionKey?: string; agentId?: string }): {
+  poolId?: string;
+  resolvedPool: ResolvedPoolRef;
+} {
+  const entry = params.sessionEntry;
+  const agentId =
+    params.agentId?.trim() || (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
+  const projectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
+  const resolved = resolveActivePoolForContext({
+    ...(entry?.poolId ? { sessionPoolId: entry.poolId } : {}),
+    ...(entry?.poolId && entry.poolAssignedBy ? { sessionPoolAssignedBy: entry.poolAssignedBy } : {}),
+    ...(entry?.poolId && entry.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+    ...(agentId ? { agentId } : {}),
+    ...(projectId ? { projectId } : {}),
+  });
+  return {
+    poolId: resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId,
+    resolvedPool: { poolId: resolved.poolId, source: resolved.source },
+  };
+}
+
 export function resolveStoredModelOverride(params: {
   sessionEntry?: SessionEntry;
   storePath?: string;
@@ -130,10 +154,23 @@ export function resolveStoredModelOverride(params: {
   parentSessionKey?: string;
   /** Without it a per-token pin is read as stored (no subscription preference). */
   cfg?: PlayerOneConfig;
-  /** Active account pool ID (D-1203) so pin reconciliation evaluates availability within the pool. */
+  /** Active account pool ID so pin reconciliation evaluates availability within the pool. */
   poolId?: string;
+  /** Internal-only already-resolved pool for this turn/run. */
+  resolvedPool?: ResolvedPoolRef;
+  agentId?: string;
 }): StoredModelOverride | null {
-  const effectivePoolId = params.poolId?.trim() || params.sessionEntry?.poolId?.trim() || undefined;
+  let effectivePoolId = params.poolId?.trim() || undefined;
+  let resolvedPool = params.resolvedPool;
+  if (!resolvedPool && !effectivePoolId && params.sessionEntry) {
+    const fromRow = resolvePoolFromSessionRow({
+      sessionEntry: params.sessionEntry,
+      sessionKey: params.sessionKey,
+      agentId: params.agentId,
+    });
+    effectivePoolId = fromRow.poolId;
+    resolvedPool = fromRow.resolvedPool;
+  }
   // A pin on a superseded model moves to its successor before it is read, and
   // a pin on a per-token key to a subscription the operator's order puts first.
   reconcileSessionModelPin({
@@ -142,6 +179,7 @@ export function resolveStoredModelOverride(params: {
     storePath: params.storePath,
     sessionKey: params.sessionKey,
     ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
+    ...(resolvedPool ? { resolvedPool } : {}),
   });
   const direct = resolveModelOverrideFromEntry(params.sessionEntry);
   if (direct) {
@@ -162,6 +200,7 @@ export function resolveStoredModelOverride(params: {
     storePath: params.storePath,
     sessionKey: parentKey,
     ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
+    ...(resolvedPool ? { resolvedPool } : {}),
   });
   const parentOverride = resolveModelOverrideFromEntry(parentEntry);
   if (!parentOverride) {
@@ -321,7 +360,18 @@ export async function createModelSelectionState(params: {
   let provider = params.provider;
   let model = params.model;
 
-  const activePoolId = params.route?.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
+  const poolState = params.route
+    ? {
+        poolId: params.route.poolId,
+        resolvedPool: {
+          poolId: params.route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
+          source: params.route.poolSource ?? "default",
+        } as ResolvedPoolRef,
+      }
+    : sessionEntry
+      ? resolvePoolFromSessionRow({ sessionEntry, sessionKey, agentId: params.agentId })
+      : { poolId: undefined, resolvedPool: undefined };
+  const activePoolId = poolState.poolId;
   const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
   const initialStoredOverride = resolveStoredModelOverride({
     sessionEntry,
@@ -329,7 +379,9 @@ export async function createModelSelectionState(params: {
     sessionKey,
     parentSessionKey,
     cfg,
+    agentId: params.agentId,
     ...(activePoolId ? { poolId: activePoolId } : {}),
+    ...(poolState.resolvedPool ? { resolvedPool: poolState.resolvedPool } : {}),
   });
   const hasStoredOverride = Boolean(initialStoredOverride);
   const configuredModelCatalog = buildConfiguredModelCatalog({ cfg });

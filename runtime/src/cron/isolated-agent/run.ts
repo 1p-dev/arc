@@ -35,6 +35,7 @@ import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compac
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
@@ -472,8 +473,22 @@ export async function runCronIsolatedAgentTurn(params: {
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
   }
-  const effectiveTurnPoolId =
-    resolvedModelSelection.route?.poolId ?? cronSession.sessionEntry.poolId?.trim() ?? undefined;
+  const effectiveTurnPoolId = resolvedModelSelection.route
+    ? resolvedModelSelection.route.poolId
+    : (() => {
+        const resolved = resolveActivePoolForContext({
+          ...(cronSession.sessionEntry.poolId ? { sessionPoolId: cronSession.sessionEntry.poolId } : {}),
+          ...(cronSession.sessionEntry.poolId && cronSession.sessionEntry.poolAssignedBy
+            ? { sessionPoolAssignedBy: cronSession.sessionEntry.poolAssignedBy }
+            : {}),
+          ...(cronSession.sessionEntry.poolId && cronSession.sessionEntry.poolInheritedFromOperator
+            ? { sessionPoolInheritedFromOperator: true as const }
+            : {}),
+          agentId,
+          ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+        });
+        return resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId;
+      })();
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
   // One line for the model this fire starts on and what decided it
