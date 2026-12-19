@@ -3,6 +3,7 @@ import { DEFAULT_POOL_ID, DEFAULT_POOL_NAME, type AccountPool } from "@/gateway/
 import {
   isUnsupportedRpcMessage,
   useHarnessManagerSource,
+  type AvailableMachineOption,
   type CoderEffectivePool,
   type CoderProjectRef,
   type CoderRunningSessionRef,
@@ -20,6 +21,7 @@ import {
 } from "@/gateway/poolContext";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
 import { inForceSentence } from "@/components/pools/pool-chooser-model";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { accountDisplayName } from "@/lib/accountName";
 import { sanitizeTileAccountLabel, stripInternalViaIds } from "@/lib/accountPoolDisplay";
 import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
@@ -46,6 +48,22 @@ export type SessionProviderAccount = {
 
 export type SessionPoolAssignedBy = "operator" | "agent" | "inherited";
 
+/**
+ * Display-safe projection of a session's stored execution target, read strictly
+ * from `sessions.list` rows (never from other gateway answers).
+ */
+export type SessionTargetView =
+  | { kind: "native"; harness: "arc" }
+  | { kind: "harness"; harness: string; place: "gateway" }
+  | {
+      kind: "harness";
+      harness: string;
+      place: "sidekick";
+      computer: { name: string; nodeId: string };
+      signInHome?: string;
+    }
+  | { kind: "unreadable" };
+
 /** Stored fields read from a bounded `sessions.list({ keys })` call. */
 export type CoderSessionRowMeta = {
   key: string;
@@ -61,6 +79,7 @@ export type CoderSessionRowMeta = {
   poolAssignedBy?: SessionPoolAssignedBy;
   poolCoversChildren?: boolean;
   providerAccount?: SessionProviderAccount;
+  sessionTarget?: SessionTargetView;
 };
 
 export type SessionWhyRouteSummary = {
@@ -114,6 +133,51 @@ function parseProviderAccount(raw: unknown): SessionProviderAccount | undefined 
   return { profileId, source, ...(override ? { override } : {}) };
 }
 
+/**
+ * Parse `sessionTarget` strictly from a `sessions.list` row.
+ * Absent (`undefined` / `null`) stays `undefined`; any present but malformed value fails closed
+ * to `{ kind: "unreadable" }` (never native Arc and never the agent's current setting).
+ */
+export function parseSessionTarget(raw: unknown): SessionTargetView | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isRecord(raw)) return { kind: "unreadable" };
+  if (raw.kind === "unreadable") return { kind: "unreadable" };
+  if (raw.kind === "native") {
+    return raw.harness === "arc" ? { kind: "native", harness: "arc" } : { kind: "unreadable" };
+  }
+  if (raw.kind === "harness") {
+    const harness = readText(raw.harness);
+    if (!harness) return { kind: "unreadable" };
+    if (raw.place === "gateway") {
+      return { kind: "harness", harness, place: "gateway" };
+    }
+    if (raw.place === "sidekick") {
+      if (!isRecord(raw.computer)) return { kind: "unreadable" };
+      const name = readText(raw.computer.name);
+      const nodeId = readText(raw.computer.nodeId);
+      if (!name || !nodeId) return { kind: "unreadable" };
+      if (raw.signInHome !== undefined && raw.signInHome !== null) {
+        const signInHome = readText(raw.signInHome);
+        if (!signInHome) return { kind: "unreadable" };
+        return {
+          kind: "harness",
+          harness,
+          place: "sidekick",
+          computer: { name, nodeId },
+          signInHome,
+        };
+      }
+      return {
+        kind: "harness",
+        harness,
+        place: "sidekick",
+        computer: { name, nodeId },
+      };
+    }
+  }
+  return { kind: "unreadable" };
+}
+
 export function parseSessionRowMeta(raw: unknown): CoderSessionRowMeta | null {
   if (!isRecord(raw)) return null;
   const key = readText(raw.key);
@@ -126,6 +190,7 @@ export function parseSessionRowMeta(raw: unknown): CoderSessionRowMeta | null {
       : undefined;
   const poolId = readText(raw.poolId);
   const providerAccount = parseProviderAccount(raw.providerAccount);
+  const sessionTarget = parseSessionTarget(raw.sessionTarget);
   return {
     key,
     ...(readText(raw.label) ? { label: readText(raw.label) } : {}),
@@ -142,6 +207,7 @@ export function parseSessionRowMeta(raw: unknown): CoderSessionRowMeta | null {
       ? { poolCoversChildren: raw.poolCoversChildren }
       : {}),
     ...(providerAccount ? { providerAccount } : {}),
+    ...(sessionTarget ? { sessionTarget } : {}),
   };
 }
 
@@ -430,6 +496,264 @@ export function formatStorePlace(storeId: string | undefined): string {
   if (!storeId || storeId === "default" || storeId === "file") return "Isolated store";
   if (storeId.startsWith("home:")) return `~/${storeId.slice("home:".length)}`;
   return storeId;
+}
+
+export type SessionTargetDisplay = {
+  /** Whether the readout came from the recorded target, fallback agent settings, or an unreadable record. */
+  source: "recorded" | "fallback" | "unreadable";
+  /** Icon hint for the collapsed row and expanded Why section. */
+  icon: "server" | "monitor" | "warning";
+  /** Harness name for the collapsed row (`null` when unreadable — never Arc or the agent's current harness). */
+  harnessLabel: string | null;
+  /** Place text for the collapsed row (`null` when unreadable). */
+  placeLabel: string | null;
+  /** Full "Where it runs" heading in the expanded Why section. */
+  whereHeading: string;
+  /** Calm explanation line under the heading in the expanded Why section. */
+  subline: string;
+  /** True when the stored target cannot be read. */
+  unreadable: boolean;
+  /** True when the recorded target differs from the agent's current harness, computer, or sign-in home. */
+  mismatched: boolean;
+  /** Short pill label when unreadable or mismatched. */
+  warningBadge: string | null;
+  /** Plain-word Arc explanation (never "the gateway") ending with "Open a new chat instead." when action is needed. */
+  warningMessage: string | null;
+  /** True when the computer this session runs on is currently offline (never treated as a mismatch). */
+  offline: boolean;
+};
+
+function harnessDisplayForTarget(targetHarness: string, coder: HarnessCoderOverviewRow): string {
+  if (targetHarness.trim().toLowerCase() === coder.harnessId.trim().toLowerCase() && coder.harnessName.trim()) {
+    return coder.harnessName.trim();
+  }
+  return acpHarnessDisplayName(targetHarness);
+}
+
+/**
+ * Current sign-in home for mismatch checks.
+ * - Endpoint-routed coders have no computer sign-in home (`home: undefined`).
+ * - Machine-signed-in coders: `storeId` of `"default"` (POSIX) or `"file"` (Windows) means the
+ *   computer account's own home (`home: undefined`), matching a recorded target with no `signInHome`.
+ * - `"home:<x>"` means sign-in home `<x>`.
+ * - Missing `machineSignIn` (e.g. older overview fallback) stays `{ known: false }` so no false
+ *   mismatch warning is shown.
+ */
+function currentSignInHomeOf(
+  coder: HarnessCoderOverviewRow,
+): { known: boolean; home: string | undefined } {
+  if (coder.transportMode === "endpoint-routed") {
+    return { known: true, home: undefined };
+  }
+  if (!coder.machineSignIn) {
+    return { known: false, home: undefined };
+  }
+  const storeId = coder.machineSignIn.storeId?.trim();
+  if (!storeId || storeId === "default" || storeId === "file") {
+    return { known: true, home: undefined };
+  }
+  if (storeId.startsWith("home:")) {
+    const home = storeId.slice("home:".length).trim();
+    return home ? { known: true, home } : { known: false, home: undefined };
+  }
+  return { known: false, home: undefined };
+}
+
+function findAvailableMachine(
+  availableMachines: readonly AvailableMachineOption[],
+  query: { nodeId?: string; name?: string | null },
+): AvailableMachineOption | undefined {
+  if (query.nodeId) {
+    const byNode = availableMachines.find((m) => m.nodeId === query.nodeId);
+    if (byNode) return byNode;
+    const normalizedName = query.name?.trim().toLowerCase();
+    if (normalizedName) {
+      // Only match by name when the machine option has no nodeId of its own (e.g. older fixtures).
+      return availableMachines.find(
+        (m) => !m.nodeId && m.name.trim().toLowerCase() === normalizedName,
+      );
+    }
+    return undefined;
+  }
+  const normalizedName = query.name?.trim().toLowerCase();
+  if (normalizedName) {
+    return availableMachines.find((m) => m.name.trim().toLowerCase() === normalizedName);
+  }
+  return undefined;
+}
+
+/**
+ * Resolve a session's "where it runs" readout and mismatch state from the `sessions.list` row's
+ * `sessionTarget` (falling back to the coder's current harness and computer only when absent).
+ */
+export function resolveSessionTargetDisplay(params: {
+  coder: HarnessCoderOverviewRow;
+  target?: SessionTargetView;
+  availableMachines?: readonly AvailableMachineOption[];
+}): SessionTargetDisplay {
+  const { coder, target, availableMachines = [] } = params;
+
+  // Absent: no recorded target on the row -> fall back to today's harness and computer.
+  if (!target) {
+    const machineLabel = coder.machine ?? "local";
+    const offline = !coder.machineOnline;
+    return {
+      source: "fallback",
+      icon: coder.machineKind === "local" ? "server" : "monitor",
+      harnessLabel: coder.harnessName,
+      placeLabel: machineLabel,
+      whereHeading: `${coder.harnessName} on ${machineLabel}`,
+      subline: offline
+        ? `${machineLabel} is offline. Reconnect it or choose another computer.`
+        : "Shown from this coder's current harness and computer.",
+      unreadable: false,
+      mismatched: false,
+      warningBadge: null,
+      warningMessage: null,
+      offline,
+    };
+  }
+
+  // Unreadable: fail closed — never show Arc and never fall back to the agent's current settings.
+  if (target.kind === "unreadable") {
+    return {
+      source: "unreadable",
+      icon: "warning",
+      harnessLabel: null,
+      placeLabel: null,
+      whereHeading: "Recorded place can't be read",
+      subline: "This chat's recorded place couldn't be read. Open a new chat instead.",
+      unreadable: true,
+      mismatched: false,
+      warningBadge: "Place unreadable",
+      warningMessage:
+        "This chat's recorded place can't be read, so it can't continue here. Open a new chat instead.",
+      offline: false,
+    };
+  }
+
+  // Native Arc target listed under a coding-harness agent: always differs from the agent's current harness.
+  if (target.kind === "native") {
+    return {
+      source: "recorded",
+      icon: "server",
+      harnessLabel: "Arc",
+      placeLabel: "this installation",
+      whereHeading: "Arc on this installation",
+      subline: `Existing chats stay where they started; ${coder.name} currently uses ${coder.harnessName}.`,
+      unreadable: false,
+      mismatched: true,
+      warningBadge: "New chat needed",
+      warningMessage: `This chat stays on Arc and can't run on ${coder.harnessName}. Open a new chat instead.`,
+      offline: false,
+    };
+  }
+
+  const recordedHarness = harnessDisplayForTarget(target.harness, coder);
+  const harnessDiffers = target.harness.trim().toLowerCase() !== coder.harnessId.trim().toLowerCase();
+
+  // Recorded on this installation (runtime `place: "gateway"`, never called "the gateway" in UI).
+  if (target.place === "gateway") {
+    let warningMessage: string | null = null;
+    if (harnessDiffers) {
+      warningMessage = `This chat stays on ${recordedHarness}, not ${coder.harnessName} (which ${coder.name} currently uses). Open a new chat instead.`;
+    } else if (coder.machineKind !== "local") {
+      const currentComputer = coder.machine?.trim();
+      warningMessage = currentComputer
+        ? `This chat stays on this installation and can't run on paired computer ${currentComputer}. Open a new chat instead.`
+        : "This chat stays on this installation and can't run on another computer. Open a new chat instead.";
+    }
+    const mismatched = warningMessage !== null;
+    return {
+      source: "recorded",
+      icon: "server",
+      harnessLabel: recordedHarness,
+      placeLabel: "this installation",
+      whereHeading: `${recordedHarness} on this installation`,
+      subline: mismatched
+        ? "Existing chats stay where they started; changing the coder's settings only affects new chats."
+        : "Recorded when this chat started. Existing chats stay where they started.",
+      unreadable: false,
+      mismatched,
+      warningBadge: mismatched ? "New chat needed" : null,
+      warningMessage,
+      offline: false,
+    };
+  }
+
+  // Recorded on a paired Sidekick computer (+ optional signInHome).
+  const recordedComputer = target.computer.name;
+  const recordedHome = target.signInHome;
+  const placeLabel = recordedHome ? `${recordedComputer} (~/${recordedHome})` : recordedComputer;
+  const whereHeading = recordedHome
+    ? `${recordedHarness} on ${recordedComputer} (~/${recordedHome})`
+    : `${recordedHarness} on ${recordedComputer}`;
+
+  const currentMachineOption =
+    coder.machineKind !== "local"
+      ? findAvailableMachine(availableMachines, { name: coder.machine })
+      : undefined;
+  const recordedMachineOption = findAvailableMachine(availableMachines, {
+    nodeId: target.computer.nodeId,
+    name: recordedComputer,
+  });
+
+  let warningMessage: string | null = null;
+  if (harnessDiffers) {
+    warningMessage = `This chat stays on ${recordedHarness}, not ${coder.harnessName} (which ${coder.name} currently uses). Open a new chat instead.`;
+  } else if (coder.machineKind === "local") {
+    warningMessage = `This chat stays on paired computer ${recordedComputer} and can't run on this installation. Open a new chat instead.`;
+  } else {
+    const computerDiffers =
+      coder.machineKind !== "sidekick"
+        ? true
+        : currentMachineOption?.nodeId
+          ? currentMachineOption.nodeId !== target.computer.nodeId
+          : (coder.machine ?? "").trim().toLowerCase() !== recordedComputer.trim().toLowerCase();
+
+    if (computerDiffers) {
+      const currentName = coder.machine?.trim();
+      warningMessage =
+        currentName && currentName.toLowerCase() !== recordedComputer.toLowerCase()
+          ? `This chat stays on paired computer ${recordedComputer} and can't run on ${currentName} or this installation. Open a new chat instead.`
+          : `This chat stays on paired computer ${recordedComputer} and can't run on another computer or this installation. Open a new chat instead.`;
+    } else {
+      const currentHomeInfo = currentSignInHomeOf(coder);
+      if (currentHomeInfo.known && (currentHomeInfo.home ?? undefined) !== (recordedHome ?? undefined)) {
+        if (recordedHome && currentHomeInfo.home) {
+          warningMessage = `This chat stays on sign-in home ~/${recordedHome}, while ${coder.name} currently uses ~/${currentHomeInfo.home}. Open a new chat instead.`;
+        } else if (recordedHome) {
+          warningMessage = `This chat stays on sign-in home ~/${recordedHome}, while ${coder.name} currently uses the computer's default sign-in home. Open a new chat instead.`;
+        } else if (currentHomeInfo.home) {
+          warningMessage = `This chat stays on the computer's default sign-in home, while ${coder.name} currently uses ~/${currentHomeInfo.home}. Open a new chat instead.`;
+        }
+      }
+    }
+  }
+
+  const mismatched = warningMessage !== null;
+  // An offline recorded computer is NOT a mismatch; report it as offline just as the page does today.
+  const offline = recordedMachineOption
+    ? !recordedMachineOption.online
+    : !mismatched && coder.machineKind !== "local" && !coder.machineOnline;
+
+  return {
+    source: "recorded",
+    icon: "monitor",
+    harnessLabel: recordedHarness,
+    placeLabel,
+    whereHeading,
+    subline: mismatched
+      ? "Existing chats stay where they started; changing the coder's settings only affects new chats."
+      : offline
+        ? `${recordedComputer} is offline. Reconnect it or choose another computer.`
+        : "Recorded when this chat started. Existing chats stay where they started.",
+    unreadable: false,
+    mismatched,
+    warningBadge: mismatched ? "New chat needed" : null,
+    warningMessage,
+    offline,
+  };
 }
 
 export function formatProfileLabel(

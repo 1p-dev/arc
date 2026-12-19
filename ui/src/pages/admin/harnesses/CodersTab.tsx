@@ -1080,6 +1080,7 @@ export function CodersTab({
                         pools={data.pools}
                         poolsSupported={data.poolsSupported}
                         projectById={projectById}
+                        availableMachines={data.availableMachines}
                         sessionMetaByKey={sessionMetaByKey}
                         sessionMetaError={sessionMetaError}
                         providerAccounts={providerAccounts}

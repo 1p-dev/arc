@@ -17,6 +17,7 @@ import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import type { AccountPool } from "@/gateway/accountPools";
 import type {
+  AvailableMachineOption,
   CoderProjectRef,
   CoderRunningSessionRef,
   HarnessCoderOverviewRow,
@@ -28,6 +29,7 @@ import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { formatExactInstant, formatRelativeInstant } from "@/lib/duration";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { PROJECT_ADVANCED_ROUTE } from "@/lib/project-routes";
+import { newChatPathForSelection } from "@/lib/sidebar-agent-scope";
 import { cn } from "@/lib/utils";
 import { HARNESS_PILL_BASE } from "./HarnessVisualParts";
 import {
@@ -37,6 +39,7 @@ import {
   formatStorePlace,
   formatWhyRouteLine,
   resolveSessionPayerSummary,
+  resolveSessionTargetDisplay,
   resolveWhyActivePool,
   sessionStateBadge,
   useCoderSessionWhy,
@@ -60,6 +63,7 @@ function SessionRowWithWhy({
   pools,
   poolsSupported,
   projectById,
+  availableMachines,
   providerAccounts,
 }: {
   coder: HarnessCoderOverviewRow;
@@ -70,6 +74,7 @@ function SessionRowWithWhy({
   pools: readonly AccountPool[];
   poolsSupported: boolean;
   projectById: ReadonlyMap<string, CoderProjectRef>;
+  availableMachines: readonly AvailableMachineOption[];
   providerAccounts: ProviderAccountsMap | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,7 +96,18 @@ function SessionRowWithWhy({
     `Session ${acpHarnessSessionTag(session.sessionKey)}`;
 
   const machineLabel = formatMachineLabel(coder.machine);
-  const MachineIcon = coder.machineKind === "local" ? Server : Monitor;
+  const targetDisplay = resolveSessionTargetDisplay({
+    coder,
+    target: meta?.sessionTarget,
+    availableMachines,
+  });
+  const TargetIcon =
+    targetDisplay.icon === "warning"
+      ? AlertTriangle
+      : targetDisplay.icon === "server"
+        ? Server
+        : Monitor;
+  const newChatHref = newChatPathForSelection(coder.agentId);
   const stateBadge = sessionStateBadge(meta);
   const payer = resolveSessionPayerSummary({
     coder,
@@ -182,6 +198,16 @@ function SessionRowWithWhy({
             >
               {stateBadge.label}
             </span>
+            {targetDisplay.warningBadge ? (
+              <span
+                title={targetDisplay.warningMessage ?? undefined}
+                data-coder-session-target-warning={session.sessionKey}
+                className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"))}
+              >
+                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {targetDisplay.warningBadge}
+              </span>
+            ) : null}
             <Link
               to={chatPathForSessionKey(session.sessionKey)}
               className="inline-flex min-w-0 max-w-full items-center truncate text-xs font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm [@media(pointer:coarse)]:min-h-11"
@@ -199,9 +225,23 @@ function SessionRowWithWhy({
               className="inline-flex items-center gap-1"
               data-coder-session-runs-on={session.sessionKey}
             >
-              <MachineIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span className="text-foreground">{coder.harnessName}</span>
-              <span>· {machineLabel}</span>
+              <TargetIcon
+                className={cn(
+                  "h-3 w-3 shrink-0",
+                  targetDisplay.unreadable && "text-[hsl(var(--tone-warning-fg))]",
+                )}
+                aria-hidden="true"
+              />
+              {targetDisplay.unreadable ? (
+                <span className="font-medium text-[hsl(var(--tone-warning-fg))]">
+                  {targetDisplay.whereHeading}
+                </span>
+              ) : (
+                <>
+                  <span className="text-foreground">{targetDisplay.harnessLabel}</span>
+                  <span>· {targetDisplay.placeLabel}</span>
+                </>
+              )}
             </span>
 
             <span
@@ -247,6 +287,31 @@ function SessionRowWithWhy({
             </CollapsibleTrigger>
           </div>
         </div>
+
+        {targetDisplay.warningMessage ? (
+          <div className="px-4 pb-2 [@container_coders-table_(min-width:50rem)]:pl-14">
+            <Notice
+              role="status"
+              tone="warning"
+              accent
+              data-coder-session-target-notice={session.sessionKey}
+              className="py-2 text-xs"
+            >
+              <AlertTriangle aria-hidden="true" />
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <NoticeText>{targetDisplay.warningMessage}</NoticeText>
+                <Link
+                  to={newChatHref}
+                  data-coder-session-new-chat={session.sessionKey}
+                  className={cn(WHY_LINK_CLASS, "text-xs [@media(pointer:coarse)]:min-w-11")}
+                >
+                  Open a new chat
+                  <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                </Link>
+              </div>
+            </Notice>
+          </div>
+        ) : null}
 
         <CollapsibleContent className="border-t border-border/50 bg-muted/25">
           <div
@@ -297,15 +362,25 @@ function SessionRowWithWhy({
             ) : null}
 
             <div className="divide-y divide-border/50">
-              {/* Fact 1: Where it runs (today's harness and computer) */}
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2 first:pt-1">
+              {/* Fact 1: Where it runs (recorded sessionTarget first, fallback to today's harness and computer) */}
+              <div
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2 first:pt-1"
+                data-why-where={session.sessionKey}
+              >
                 <div className="min-w-0 space-y-0.5">
                   <div>
                     <span className="text-muted-foreground">Where it runs: </span>
-                    <span className="font-medium text-foreground">
-                      {coder.harnessName} on {machineLabel}
+                    <span
+                      className={cn(
+                        "font-medium",
+                        targetDisplay.unreadable
+                          ? "text-[hsl(var(--tone-warning-fg))]"
+                          : "text-foreground",
+                      )}
+                    >
+                      {targetDisplay.whereHeading}
                     </span>
-                    {!coder.machineOnline ? (
+                    {targetDisplay.offline ? (
                       <span
                         className={cn(
                           HARNESS_PILL_BASE,
@@ -317,13 +392,27 @@ function SessionRowWithWhy({
                       </span>
                     ) : null}
                   </div>
-                  <p className="text-muted-foreground">
-                    {!coder.machineOnline
-                      ? `${machineLabel} is offline. Reconnect it or choose another computer.`
-                      : "Shown from this coder's current harness and computer."}
+                  <p
+                    className={cn(
+                      targetDisplay.unreadable
+                        ? "font-medium text-[hsl(var(--tone-warning-fg))]"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {targetDisplay.subline}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {targetDisplay.mismatched || targetDisplay.unreadable ? (
+                    <Link
+                      to={newChatHref}
+                      data-why-link="new-chat"
+                      className={cn(WHY_LINK_CLASS, "[@media(pointer:coarse)]:min-w-11")}
+                    >
+                      Open a new chat
+                      <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                    </Link>
+                  ) : null}
                   <Link to={MACHINES_TAB_PATH} data-why-link="machines" className={WHY_LINK_CLASS}>
                     Machines
                     <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
@@ -481,6 +570,7 @@ export function CoderSessionsList({
   pools,
   poolsSupported,
   projectById,
+  availableMachines = [],
   sessionMetaByKey,
   sessionMetaError,
   providerAccounts,
@@ -490,6 +580,7 @@ export function CoderSessionsList({
   pools: readonly AccountPool[];
   poolsSupported: boolean;
   projectById: ReadonlyMap<string, CoderProjectRef>;
+  availableMachines?: readonly AvailableMachineOption[];
   sessionMetaByKey: Readonly<Record<string, CoderSessionRowMeta>>;
   sessionMetaError?: string | null;
   providerAccounts: ProviderAccountsMap | null;
@@ -511,6 +602,7 @@ export function CoderSessionsList({
           pools={pools}
           poolsSupported={poolsSupported}
           projectById={projectById}
+          availableMachines={availableMachines}
           providerAccounts={providerAccounts}
         />
       ))}

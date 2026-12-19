@@ -48,7 +48,12 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 
 import AdminHarnesses from "@/pages/admin/AdminHarnesses";
-import { formatProfileLabel, formatWhyPayerNote } from "@/pages/admin/harnesses/coder-session-why";
+import {
+  formatProfileLabel,
+  formatWhyPayerNote,
+  parseSessionTarget,
+  resolveSessionTargetDisplay,
+} from "@/pages/admin/harnesses/coder-session-why";
 
 const NOW = Date.UTC(2026, 11, 19, 21, 0, 0);
 
@@ -1109,5 +1114,675 @@ describe("Admin > Harnesses > Coders: sessions under each agent, why disclosure,
     expect(formatWhyPayerNote("Default Pool (instance default accounts)", "Default Pool", "default")).toBe(
       "instance default accounts",
     );
+  });
+});
+
+describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatch handling (step 5b)", () => {
+  const baseSidekickCoder = OVERVIEW.coders[0]; // claude-coder on workstation-linux
+  const baseAgyCoder = OVERVIEW.coders[1]; // agy-offline on workstation-off, home:agy-d2
+
+  it("parses sessionTarget strictly from sessions.list rows and fails closed on malformed values", () => {
+    expect(parseSessionTarget(undefined)).toBeUndefined();
+    expect(parseSessionTarget(null)).toBeUndefined();
+    expect(parseSessionTarget({ kind: "harness", harness: "claude", place: "gateway" })).toEqual({
+      kind: "harness",
+      harness: "claude",
+      place: "gateway",
+    });
+    expect(
+      parseSessionTarget({
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "box1", nodeId: "node-1" },
+        signInHome: "agy-d2",
+      }),
+    ).toEqual({
+      kind: "harness",
+      harness: "antigravity",
+      place: "sidekick",
+      computer: { name: "box1", nodeId: "node-1" },
+      signInHome: "agy-d2",
+    });
+    expect(
+      parseSessionTarget({
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "box1", nodeId: "node-1" },
+      }),
+    ).toEqual({
+      kind: "harness",
+      harness: "antigravity",
+      place: "sidekick",
+      computer: { name: "box1", nodeId: "node-1" },
+    });
+    expect(parseSessionTarget({ kind: "native", harness: "arc" })).toEqual({
+      kind: "native",
+      harness: "arc",
+    });
+    expect(parseSessionTarget({ kind: "unreadable" })).toEqual({ kind: "unreadable" });
+
+    // Malformed present values must fail closed to unreadable (never absent and never native).
+    expect(parseSessionTarget("garbage")).toEqual({ kind: "unreadable" });
+    expect(parseSessionTarget({ kind: "harness", harness: "claude", place: "sidekick" })).toEqual({
+      kind: "unreadable",
+    });
+    expect(
+      parseSessionTarget({
+        kind: "harness",
+        harness: "claude",
+        place: "sidekick",
+        computer: { name: "box1" },
+      }),
+    ).toEqual({ kind: "unreadable" });
+    expect(
+      parseSessionTarget({
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "box1", nodeId: "node-1" },
+        signInHome: "   ",
+      }),
+    ).toEqual({ kind: "unreadable" });
+    expect(parseSessionTarget({ kind: "native", harness: "claude" })).toEqual({ kind: "unreadable" });
+    expect(parseSessionTarget({ kind: "mystery" })).toEqual({ kind: "unreadable" });
+  });
+
+  it("treats absent signInHome as matching default (POSIX) and file (Windows) stores, and treats an offline recorded computer as offline rather than a mismatch", () => {
+    const machines = [
+      { name: "workstation-posix", kind: "sidekick" as const, online: true, nodeId: "node-posix" },
+      { name: "workstation-win", kind: "sidekick" as const, online: true, nodeId: "node-win" },
+      { name: "workstation-off", kind: "sidekick" as const, online: false, nodeId: "node-off" },
+    ];
+
+    // Edge case 1a: no signInHome matches POSIX storeId "default".
+    const posixDefault = resolveSessionTargetDisplay({
+      coder: {
+        ...baseAgyCoder,
+        machine: "workstation-posix",
+        machineOnline: true,
+        machineSignIn: { storeId: "default", email: "dev@example.com", isolated: true },
+      },
+      target: {
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "workstation-posix", nodeId: "node-posix" },
+      },
+      availableMachines: machines,
+    });
+    expect(posixDefault.mismatched).toBe(false);
+    expect(posixDefault.warningBadge).toBeNull();
+    expect(posixDefault.warningMessage).toBeNull();
+    expect(posixDefault.placeLabel).toBe("workstation-posix");
+
+    // Edge case 1b: no signInHome matches Windows storeId "file".
+    const winFile = resolveSessionTargetDisplay({
+      coder: {
+        ...baseAgyCoder,
+        machine: "workstation-win",
+        machineOnline: true,
+        machineSignIn: { storeId: "file", email: "dev@example.com", isolated: true },
+      },
+      target: {
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "workstation-win", nodeId: "node-win" },
+      },
+      availableMachines: machines,
+    });
+    expect(winFile.mismatched).toBe(false);
+    expect(winFile.warningBadge).toBeNull();
+    expect(winFile.warningMessage).toBeNull();
+
+    // Home vs default or file IS a mismatch.
+    const homeVsDefault = resolveSessionTargetDisplay({
+      coder: {
+        ...baseAgyCoder,
+        machine: "workstation-posix",
+        machineOnline: true,
+        machineSignIn: { storeId: "default", email: "dev@example.com", isolated: true },
+      },
+      target: {
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "workstation-posix", nodeId: "node-posix" },
+        signInHome: "agy-d2",
+      },
+      availableMachines: machines,
+    });
+    expect(homeVsDefault.mismatched).toBe(true);
+    expect(homeVsDefault.warningMessage).toContain("~/agy-d2");
+    expect(homeVsDefault.warningMessage).toContain("Open a new chat instead.");
+    expect(homeVsDefault.warningMessage?.toLowerCase()).not.toContain("gateway");
+
+    const defaultVsHome = resolveSessionTargetDisplay({
+      coder: {
+        ...baseAgyCoder,
+        machine: "workstation-posix",
+        machineOnline: true,
+        machineSignIn: { storeId: "home:agy-d2", email: "dev@example.com", isolated: true },
+      },
+      target: {
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "workstation-posix", nodeId: "node-posix" },
+      },
+      availableMachines: machines,
+    });
+    expect(defaultVsHome.mismatched).toBe(true);
+    expect(defaultVsHome.warningMessage).toContain("default sign-in home");
+    expect(defaultVsHome.warningMessage).toContain("~/agy-d2");
+    expect(defaultVsHome.warningMessage).toContain("Open a new chat instead.");
+
+    // Edge case 2: offline recorded computer matching the coder is offline, NOT a mismatch.
+    const offlineMatch = resolveSessionTargetDisplay({
+      coder: baseAgyCoder,
+      target: {
+        kind: "harness",
+        harness: "antigravity",
+        place: "sidekick",
+        computer: { name: "workstation-off", nodeId: "node-off" },
+        signInHome: "agy-d2",
+      },
+      availableMachines: machines,
+    });
+    expect(offlineMatch.mismatched).toBe(false);
+    expect(offlineMatch.offline).toBe(true);
+    expect(offlineMatch.warningBadge).toBeNull();
+    expect(offlineMatch.warningMessage).toBeNull();
+    expect(offlineMatch.subline).toContain("workstation-off is offline.");
+    expect(offlineMatch.subline).not.toContain("Open a new chat");
+  });
+
+  it("detects nodeId mismatch even when machine names match, plus gateway/sidekick, harness, native, and unreadable states without ever saying 'the gateway'", () => {
+    // Different nodeId under the same name -> mismatch.
+    const sameNameDifferentNode = resolveSessionTargetDisplay({
+      coder: baseSidekickCoder,
+      target: {
+        kind: "harness",
+        harness: "claude",
+        place: "sidekick",
+        computer: { name: "workstation-linux", nodeId: "node-old" },
+      },
+      availableMachines: [
+        { name: "workstation-linux", kind: "sidekick", online: true, nodeId: "node-new" },
+      ],
+    });
+    expect(sameNameDifferentNode.mismatched).toBe(true);
+    expect(sameNameDifferentNode.warningMessage).toContain("workstation-linux");
+    expect(sameNameDifferentNode.warningMessage).toContain("Open a new chat instead.");
+    expect(sameNameDifferentNode.warningMessage?.toLowerCase()).not.toContain("gateway");
+
+    // Recorded gateway on a sidekick coder -> mismatch, says "this installation", never "the gateway".
+    const gwOnSidekick = resolveSessionTargetDisplay({
+      coder: baseSidekickCoder,
+      target: { kind: "harness", harness: "claude", place: "gateway" },
+    });
+    expect(gwOnSidekick.mismatched).toBe(true);
+    expect(gwOnSidekick.placeLabel).toBe("this installation");
+    expect(gwOnSidekick.warningMessage).toContain("this installation");
+    expect(gwOnSidekick.warningMessage).toContain("workstation-linux");
+    expect(gwOnSidekick.warningMessage).toContain("Open a new chat instead.");
+    expect(gwOnSidekick.warningMessage?.toLowerCase()).not.toContain("gateway");
+
+    // Recorded sidekick on a local coder -> mismatch, never "the gateway".
+    const sidekickOnLocal = resolveSessionTargetDisplay({
+      coder: { ...baseSidekickCoder, machine: null, machineKind: "local", machineOnline: true },
+      target: {
+        kind: "harness",
+        harness: "claude",
+        place: "sidekick",
+        computer: { name: "workstation-linux", nodeId: "node-linux" },
+      },
+    });
+    expect(sidekickOnLocal.mismatched).toBe(true);
+    expect(sidekickOnLocal.warningMessage).toContain("workstation-linux");
+    expect(sidekickOnLocal.warningMessage).toContain("this installation");
+    expect(sidekickOnLocal.warningMessage).toContain("Open a new chat instead.");
+    expect(sidekickOnLocal.warningMessage?.toLowerCase()).not.toContain("gateway");
+
+    // Recorded native Arc target under a coder -> mismatch.
+    const nativeOnCoder = resolveSessionTargetDisplay({
+      coder: baseSidekickCoder,
+      target: { kind: "native", harness: "arc" },
+    });
+    expect(nativeOnCoder.mismatched).toBe(true);
+    expect(nativeOnCoder.harnessLabel).toBe("Arc");
+    expect(nativeOnCoder.warningMessage).toContain("Open a new chat instead.");
+
+    // Unreadable target -> never mentions Arc or the coder's current harness/computer.
+    const unreadable = resolveSessionTargetDisplay({
+      coder: baseSidekickCoder,
+      target: { kind: "unreadable" },
+    });
+    expect(unreadable.unreadable).toBe(true);
+    expect(unreadable.harnessLabel).toBeNull();
+    expect(unreadable.placeLabel).toBeNull();
+    expect(unreadable.whereHeading).not.toContain("Arc");
+    expect(unreadable.whereHeading).not.toContain("Claude");
+    expect(unreadable.whereHeading).not.toContain("workstation-linux");
+    expect(unreadable.warningMessage).not.toContain("Arc");
+    expect(unreadable.warningMessage).not.toContain("Claude");
+    expect(unreadable.warningMessage).not.toContain("workstation-linux");
+    expect(unreadable.warningMessage).toContain("Open a new chat instead.");
+  });
+
+  it("renders recorded gateway, sidekick (+ signInHome), offline match, unreadable, and mismatch states on CodersTab with Open a new chat links and no move offer", async () => {
+    const overview: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [
+        { id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null },
+      ],
+      availableMachines: [
+        { name: "local", kind: "local", online: true },
+        { name: "workstation-linux", kind: "sidekick", online: true, nodeId: "node-linux" },
+        { name: "workstation-win", kind: "sidekick", online: true, nodeId: "node-win" },
+        { name: "workstation-off", kind: "sidekick", online: false, nodeId: "node-off" },
+      ],
+      coders: [
+        {
+          agentId: "local-claude",
+          name: "Local Wren",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: null,
+          machineKind: "local",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+          agentPoolId: null,
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+          seat: { running: 2, limit: null },
+          runningCount: 2,
+          runningSessions: [
+            {
+              sessionKey: "agent:local-claude:acp:gw-match",
+              label: "Gateway match",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 60_000,
+            },
+            {
+              sessionKey: "agent:local-claude:acp:unreadable-target",
+              label: "Corrupt target",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 90_000,
+            },
+          ],
+        },
+        {
+          agentId: "sidekick-claude",
+          name: "Box Wren",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: "workstation-linux",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "anything",
+          projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+          agentPoolId: null,
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+          seat: { running: 3, limit: 8 },
+          runningCount: 3,
+          runningSessions: [
+            {
+              sessionKey: "agent:sidekick-claude:acp:computer-mismatch",
+              label: "Old machine run",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 30_000,
+            },
+            {
+              sessionKey: "agent:sidekick-claude:acp:harness-mismatch",
+              label: "Codex run on Claude",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 45_000,
+            },
+            {
+              sessionKey: "agent:sidekick-claude:acp:legacy-absent",
+              label: "Older session",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 50_000,
+            },
+          ],
+        },
+        {
+          agentId: "agy-home",
+          name: "Antigravity D2",
+          harnessId: "antigravity",
+          harnessName: "Antigravity CLI",
+          transportMode: "machine-signed-in",
+          machine: "workstation-linux",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+          agentPoolId: null,
+          machineSignIn: { storeId: "home:agy-d2", email: "d2@example.com", isolated: true },
+          seat: { running: 2, limit: null },
+          runningCount: 2,
+          runningSessions: [
+            {
+              sessionKey: "agent:agy-home:acp:home-match",
+              label: "Home matched",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 20_000,
+            },
+            {
+              sessionKey: "agent:agy-home:acp:home-mismatch",
+              label: "Home drifted",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 40_000,
+            },
+          ],
+        },
+        {
+          agentId: "agy-win",
+          name: "Antigravity Win",
+          harnessId: "antigravity",
+          harnessName: "Antigravity CLI",
+          transportMode: "machine-signed-in",
+          machine: "workstation-win",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+          agentPoolId: null,
+          machineSignIn: { storeId: "file", email: "win@example.com", isolated: true },
+          seat: { running: 1, limit: null },
+          runningCount: 1,
+          runningSessions: [
+            {
+              sessionKey: "agent:agy-win:acp:win-default-match",
+              label: "Windows own home",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 25_000,
+            },
+          ],
+        },
+        {
+          agentId: "agy-off",
+          name: "Antigravity Off",
+          harnessId: "antigravity",
+          harnessName: "Antigravity CLI",
+          transportMode: "machine-signed-in",
+          machine: "workstation-off",
+          machineKind: "sidekick",
+          machineOnline: false,
+          mayChange: "folder",
+          projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+          agentPoolId: null,
+          machineSignIn: { storeId: "default", email: "off@example.com", isolated: true },
+          seat: { running: 1, limit: null },
+          runningCount: 1,
+          runningSessions: [
+            {
+              sessionKey: "agent:agy-off:acp:offline-match",
+              label: "Offline machine run",
+              projectId: "proj-a",
+              lastActivityAt: NOW - 15_000,
+            },
+          ],
+        },
+      ],
+    };
+
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return {
+          ok: true,
+          payload: {
+            sessions: [
+              {
+                key: "agent:local-claude:acp:gw-match",
+                status: "running",
+                sessionTarget: { kind: "harness", harness: "claude", place: "gateway" },
+              },
+              {
+                key: "agent:local-claude:acp:unreadable-target",
+                status: "running",
+                sessionTarget: { kind: "unreadable" },
+              },
+              {
+                key: "agent:sidekick-claude:acp:computer-mismatch",
+                status: "running",
+                sessionTarget: {
+                  kind: "harness",
+                  harness: "claude",
+                  place: "sidekick",
+                  computer: { name: "old-box", nodeId: "node-old" },
+                },
+              },
+              {
+                key: "agent:sidekick-claude:acp:harness-mismatch",
+                status: "running",
+                sessionTarget: {
+                  kind: "harness",
+                  harness: "codex",
+                  place: "sidekick",
+                  computer: { name: "workstation-linux", nodeId: "node-linux" },
+                },
+              },
+              {
+                key: "agent:sidekick-claude:acp:legacy-absent",
+                status: "running",
+              },
+              {
+                key: "agent:agy-home:acp:home-match",
+                status: "running",
+                sessionTarget: {
+                  kind: "harness",
+                  harness: "antigravity",
+                  place: "sidekick",
+                  computer: { name: "workstation-linux", nodeId: "node-linux" },
+                  signInHome: "agy-d2",
+                },
+              },
+              {
+                key: "agent:agy-home:acp:home-mismatch",
+                status: "running",
+                sessionTarget: {
+                  kind: "harness",
+                  harness: "antigravity",
+                  place: "sidekick",
+                  computer: { name: "workstation-linux", nodeId: "node-linux" },
+                  signInHome: "agy-old",
+                },
+              },
+              {
+                key: "agent:agy-win:acp:win-default-match",
+                status: "running",
+                sessionTarget: {
+                  kind: "harness",
+                  harness: "antigravity",
+                  place: "sidekick",
+                  computer: { name: "workstation-win", nodeId: "node-win" },
+                },
+              },
+              {
+                key: "agent:agy-off:acp:offline-match",
+                status: "running",
+                sessionTarget: {
+                  kind: "harness",
+                  harness: "antigravity",
+                  place: "sidekick",
+                  computer: { name: "workstation-off", nodeId: "node-off" },
+                },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.test") {
+        return { ok: true, payload: { route: { source: "default" } } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider
+          value={makeSource({ getOverview: async () => ({ supported: true, data: overview }) })}
+        >
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Gateway match");
+
+    // 1. Gateway target: shows harness on "this installation", no mismatch warning, never says "gateway".
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-coder-session-runs-on="agent:local-claude:acp:gw-match"]')?.textContent,
+      ).toContain("this installation"),
+    );
+    expect(
+      container.querySelector('[data-coder-session-target-notice="agent:local-claude:acp:gw-match"]'),
+    ).toBeNull();
+
+    // 2. Unreadable target: plainly unreadable, never shows Arc or agent's current harness/computer.
+    const unreadableRunsOn = container.querySelector(
+      '[data-coder-session-runs-on="agent:local-claude:acp:unreadable-target"]',
+    ) as HTMLElement;
+    expect(unreadableRunsOn.textContent).toBe("Recorded place can't be read");
+    expect(unreadableRunsOn.textContent).not.toContain("Arc");
+    expect(unreadableRunsOn.textContent).not.toContain("Claude");
+    expect(unreadableRunsOn.textContent).not.toContain("local");
+    const unreadableNotice = container.querySelector(
+      '[data-coder-session-target-notice="agent:local-claude:acp:unreadable-target"]',
+    ) as HTMLElement;
+    expect(unreadableNotice).not.toBeNull();
+    expect(unreadableNotice.textContent).toContain("recorded place can't be read");
+    expect(unreadableNotice.textContent).not.toContain("Arc");
+    expect(unreadableNotice.textContent).not.toContain("Claude");
+    expect(
+      unreadableNotice.querySelector('[data-coder-session-new-chat="agent:local-claude:acp:unreadable-target"]'),
+    ).toHaveAttribute("href", "/chat/local-claude");
+
+    // Expand Why on unreadable: Fact 1 still never mentions Arc or Claude Code.
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:local-claude:acp:unreadable-target"]') as HTMLElement,
+    );
+    const unreadableWhere = container.querySelector(
+      '[data-why-where="agent:local-claude:acp:unreadable-target"]',
+    ) as HTMLElement;
+    expect(unreadableWhere.textContent).toContain("Recorded place can't be read");
+    expect(unreadableWhere.textContent).not.toContain("Arc");
+    expect(unreadableWhere.textContent).not.toContain("Claude");
+    await waitFor(() =>
+      expect(
+        state.gateway.request.mock.calls.filter(([m]) => m === "routing.test").length,
+      ).toBeGreaterThanOrEqual(1),
+    );
+
+    // 3. Computer mismatch: shows recorded computer ("old-box"), marks mismatch with Arc wording and Open a new chat.
+    const compRunsOn = container.querySelector(
+      '[data-coder-session-runs-on="agent:sidekick-claude:acp:computer-mismatch"]',
+    ) as HTMLElement;
+    expect(compRunsOn.textContent).toContain("Claude Code");
+    expect(compRunsOn.textContent).toContain("old-box");
+    const compNotice = container.querySelector(
+      '[data-coder-session-target-notice="agent:sidekick-claude:acp:computer-mismatch"]',
+    ) as HTMLElement;
+    expect(compNotice).not.toBeNull();
+    expect(compNotice.textContent).toContain("old-box");
+    expect(compNotice.textContent).toContain("Open a new chat instead.");
+    expect(compNotice.textContent?.toLowerCase()).not.toContain("gateway");
+    expect(compNotice.textContent?.toLowerCase()).not.toContain("move this chat");
+    const compNewChat = compNotice.querySelector(
+      '[data-coder-session-new-chat="agent:sidekick-claude:acp:computer-mismatch"]',
+    ) as HTMLElement;
+    expect(compNewChat).toHaveAttribute("href", "/chat/sidekick-claude");
+    expect(compNewChat.className).toContain("[@media(pointer:coarse)]:min-h-11");
+
+    // 4. Harness mismatch: shows recorded Codex, marks mismatch.
+    const harnessRunsOn = container.querySelector(
+      '[data-coder-session-runs-on="agent:sidekick-claude:acp:harness-mismatch"]',
+    ) as HTMLElement;
+    expect(harnessRunsOn.textContent).toContain("Codex");
+    const harnessNotice = container.querySelector(
+      '[data-coder-session-target-notice="agent:sidekick-claude:acp:harness-mismatch"]',
+    ) as HTMLElement;
+    expect(harnessNotice).not.toBeNull();
+    expect(harnessNotice.textContent).toContain("Codex");
+    expect(harnessNotice.textContent).toContain("Claude Code");
+    expect(harnessNotice.textContent).toContain("Open a new chat instead.");
+
+    // 5. Absent sessionTarget: falls back to current harness and computer with no mismatch notice.
+    const legacyRunsOn = container.querySelector(
+      '[data-coder-session-runs-on="agent:sidekick-claude:acp:legacy-absent"]',
+    ) as HTMLElement;
+    expect(legacyRunsOn.textContent).toContain("Claude Code");
+    expect(legacyRunsOn.textContent).toContain("workstation-linux");
+    expect(
+      container.querySelector('[data-coder-session-target-notice="agent:sidekick-claude:acp:legacy-absent"]'),
+    ).toBeNull();
+
+    // 6. Sidekick + signInHome match vs mismatch.
+    const homeMatchRunsOn = container.querySelector(
+      '[data-coder-session-runs-on="agent:agy-home:acp:home-match"]',
+    ) as HTMLElement;
+    expect(homeMatchRunsOn.textContent).toContain("workstation-linux (~/agy-d2)");
+    expect(
+      container.querySelector('[data-coder-session-target-notice="agent:agy-home:acp:home-match"]'),
+    ).toBeNull();
+
+    const homeDriftRunsOn = container.querySelector(
+      '[data-coder-session-runs-on="agent:agy-home:acp:home-mismatch"]',
+    ) as HTMLElement;
+    expect(homeDriftRunsOn.textContent).toContain("workstation-linux (~/agy-old)");
+    const homeDriftNotice = container.querySelector(
+      '[data-coder-session-target-notice="agent:agy-home:acp:home-mismatch"]',
+    ) as HTMLElement;
+    expect(homeDriftNotice).not.toBeNull();
+    expect(homeDriftNotice.textContent).toContain("~/agy-old");
+    expect(homeDriftNotice.textContent).toContain("~/agy-d2");
+    expect(homeDriftNotice.textContent).toContain("Open a new chat instead.");
+    expect(
+      homeDriftNotice.querySelector('[data-coder-session-new-chat="agent:agy-home:acp:home-mismatch"]'),
+    ).toHaveAttribute("href", "/chat/agy-home");
+
+    // 7. Windows own home (`storeId: "file"`) with absent `signInHome` -> NOT a mismatch.
+    expect(
+      container.querySelector('[data-coder-session-target-notice="agent:agy-win:acp:win-default-match"]'),
+    ).toBeNull();
+
+    // 8. Offline recorded computer matching coder -> NOT a mismatch; shows Offline in Why, no Open a new chat warning.
+    expect(
+      container.querySelector('[data-coder-session-target-notice="agent:agy-off:acp:offline-match"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-coder-session-target-warning="agent:agy-off:acp:offline-match"]'),
+    ).toBeNull();
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:agy-off:acp:offline-match"]') as HTMLElement,
+    );
+    const offlineWhere = container.querySelector(
+      '[data-why-where="agent:agy-off:acp:offline-match"]',
+    ) as HTMLElement;
+    expect(offlineWhere.textContent).toContain("Offline");
+    expect(offlineWhere.textContent).toContain("workstation-off is offline.");
+    expect(offlineWhere.textContent).not.toContain("Open a new chat");
+    await waitFor(() =>
+      expect(
+        state.gateway.request.mock.calls.filter(([m]) => m === "routing.test").length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+
+    // Zero viewport breakpoints inside [data-coders-table] even with mismatch notices and expanded Why panels.
+    const table = container.querySelector("[data-coders-table]") as HTMLElement;
+    const tableClasses = [...table.querySelectorAll("[class]")].flatMap((el) =>
+      (el.getAttribute("class") ?? "").split(/\s+/),
+    );
+    expect(tableClasses.filter((cls) => /^(sm|md|lg|xl):/.test(cls))).toEqual([]);
   });
 });
