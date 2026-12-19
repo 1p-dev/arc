@@ -172,6 +172,10 @@ MSG_PROMPT_TOO_MANY_INVALID='Too many invalid answers; stopping without writing 
 For an unattended install, re-run with --non-interactive and the required flags (--password-file, and one embedding provider: --fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url).
 Run install.sh --help for all options.'
 
+MSG_UPGRADE_PROMPT_EOF_FMT='No answer: stopping. Nothing was changed.
+To upgrade without prompts, run:
+  cd %s && ./upgrade.sh v%s'
+
 MSG_STEP_DOWNLOAD_FMT='Downloading Arc deploy files (v%s)...'
 MSG_STEP_WRITE_ENV_FMT='Writing %s/.env (permissions 600) with generated secrets...'
 MSG_STEP_PULL_FMT='Pulling images for v%s...'
@@ -428,6 +432,7 @@ prompt_line() {
   local prompt="$1"
   local out_var="$2"
   local secret="${3:-0}"
+  local eof_msg="${4:-$MSG_PROMPT_EOF}"
   local line_reply=""
   local rc=0
   if ! can_prompt; then
@@ -462,7 +467,7 @@ prompt_line() {
         printf '\n' > /dev/tty 2>/dev/null || true
       fi
     fi
-    die "$MSG_PROMPT_EOF" 2
+    die "$eof_msg" 2
   fi
   line_reply="${line_reply%$'\r'}"
   printf -v "$out_var" '%s' "$line_reply"
@@ -471,8 +476,9 @@ prompt_line() {
 prompt_yes_no() {
   local prompt="$1"
   local default_ans="$2" # y or n
+  local eof_msg="${3:-$MSG_PROMPT_EOF}"
   local reply=""
-  prompt_line "$prompt" reply 0
+  prompt_line "$prompt" reply 0 "$eof_msg"
   reply="${reply#"${reply%%[![:space:]]*}"}"
   reply="${reply%"${reply##*[![:space:]]}"}"
   if [[ -z "$reply" ]]; then
@@ -1591,10 +1597,12 @@ main() {
 
     if [[ -n "$target_version" && "$current_ver" != "unknown" ]] && [[ "$(semver_cmp "$target_version" "$current_ver")" == "1" ]]; then
       if can_prompt && [[ -x "${install_dir}/upgrade.sh" ]]; then
-        local upgrade_prompt
+        local upgrade_prompt upgrade_eof_msg
         # shellcheck disable=SC2059
         upgrade_prompt="$(printf "$MSG_ALREADY_INSTALLED_NEWER_PROMPT_FMT" "$current_ver" "$target_version")"
-        if prompt_yes_no "$upgrade_prompt" "y"; then
+        # shellcheck disable=SC2059
+        upgrade_eof_msg="$(printf "$MSG_UPGRADE_PROMPT_EOF_FMT" "$install_dir" "$target_version")"
+        if prompt_yes_no "$upgrade_prompt" "y" "$upgrade_eof_msg"; then
           local upgrade_args=("v${target_version}" "--dir" "$install_dir")
           (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
           (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")

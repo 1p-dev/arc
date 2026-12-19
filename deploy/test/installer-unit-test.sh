@@ -899,25 +899,211 @@ assert_eq "$rc" "2" "piped install without controlling TTY exits 2"
 assert_contains "$out" "Cannot prompt because no terminal is attached." "piped no-TTY prints clear error"
 assert_contains "$out" "--non-interactive" "piped no-TTY points to --non-interactive"
 
-# 6e. Piped install WITH a real TTY via `script` reads prompts from /dev/tty while stdin is the script
+# 6e-6g. Piped install WITH a real TTY via `script` reads prompts from /dev/tty while stdin is the script.
+# Run the three `script` flows in parallel to stay well within the suite time budget.
 PIPED_TTY_DIR="${WORK_ROOT}/inst-piped-tty"
+PIPED_TTY_FOLD_DIR="${WORK_ROOT}/inst-piped-tty-fold"
+PIPED_TTY_OR_DIR="${WORK_ROOT}/inst-piped-tty-openrouter"
 if command -v script >/dev/null 2>&1; then
   tty_driver_cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --api-base-url '${MOCK_BASE}' --release-base-url '${MOCK_BASE}' --skip-smoke"
-  # Feed interactive prompt answers into script's PTY with short pauses so read -rs on /dev/tty receives each line cleanly.
-  # There is no Fold question: the provider menu always comes, has no default and no
-  # skip, and asks again on an empty or unknown answer. Here: Enter, 9, then 3 (Ollama).
-  out="$({
-    sleep 0.4; printf '%s\n' "$PIPED_TTY_DIR"
-    sleep 0.6; printf 'bob\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'http://localhost:8080\n'
-    sleep 0.3; printf '\n'
-    sleep 0.3; printf '9\n'
-    sleep 0.3; printf '3\n'
-    sleep 0.3; printf '\n'
-    sleep 0.3; printf 'n\n'
-  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)"
+
+  # 6e: Ollama (Enter, 9, then 3)
+  (
+    {
+      sleep 0.4; printf '%s\n' "$PIPED_TTY_DIR"
+      sleep 0.6; printf 'bob\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'http://localhost:8080\n'
+      sleep 0.3; printf '\n'
+      sleep 0.3; printf '9\n'
+      sleep 0.3; printf '3\n'
+      sleep 0.3; printf '\n'
+      sleep 0.3; printf 'n\n'
+    } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6e.out" 2>&1
+  ) &
+  pid_6e=$!
+
+  # 6f: Gemini (empty key retried, then hidden key)
+  (
+    {
+      sleep 0.4; printf '%s\n' "$PIPED_TTY_FOLD_DIR"
+      sleep 0.6; printf 'bob\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'http://localhost:8080\n'
+      sleep 0.3; printf '1\n'
+      sleep 0.3; printf '\n'
+      sleep 0.3; printf 'tty-gemini-key-77\n'
+      sleep 0.3; printf 'n\n'
+    } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6f.out" 2>&1
+  ) & # secret-scan-ok: fake test value
+  pid_6f=$!
+
+  # 6g: OpenRouter (hidden key)
+  (
+    {
+      sleep 0.4; printf '%s\n' "$PIPED_TTY_OR_DIR"
+      sleep 0.6; printf 'bob\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'tty-secret-99\n'
+      sleep 0.3; printf 'http://localhost:8080\n'
+      sleep 0.3; printf '2\n'
+      sleep 0.3; printf 'tty-openrouter-key-55\n'
+      sleep 0.3; printf 'n\n'
+    } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6g.out" 2>&1
+  ) & # secret-scan-ok: fake test value
+  pid_6g=$!
+
+  # Prompt-synchronised PTY driver for 6h-6m: opens a real controlling TTY (/dev/tty),
+  # replies as soon as each prompt appears (no blind sleeps), and fails fast (rc=124)
+  # if an unbounded loop ever hangs past the 5 s timeout.
+  cat > "${WORK_ROOT}/pty-drive.py" <<'PY'
+import fcntl, json, os, pty, select, signal, subprocess, sys, termios, time
+
+mode = sys.argv[1]      # "eof" | "hold" | "wait"
+timeout_s = float(sys.argv[2])
+steps = json.loads(sys.argv[3])
+cmd = sys.argv[4]
+
+master, slave = pty.openpty()
+
+def preexec():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+proc = subprocess.Popen(
+    ["bash", "-c", cmd],
+    stdin=subprocess.DEVNULL,
+    stdout=slave,
+    stderr=slave,
+    preexec_fn=preexec,
+    close_fds=True,
+)
+os.close(slave)
+
+buf = bytearray()
+step_idx = 0
+eof_sent_at = None
+eof_count = 0
+deadline = time.monotonic() + timeout_s
+timed_out = False
+
+while True:
+    now = time.monotonic()
+    if now >= deadline:
+        timed_out = True
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        break
+    r, _, _ = select.select([master], [], [], min(0.05, deadline - now))
+    if r:
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            break
+        buf.extend(chunk)
+    text = buf.decode("utf-8", "replace")
+    while step_idx < len(steps):
+        needle, reply = steps[step_idx]
+        seen_before = sum(1 for n, _ in steps[:step_idx] if n == needle)
+        if text.count(needle) > seen_before:
+            if reply:
+                os.write(master, reply.encode("utf-8"))
+            step_idx += 1
+        else:
+            break
+    if step_idx == len(steps) and mode == "eof":
+        if eof_sent_at is None or (eof_count < 2 and now - eof_sent_at >= 0.1):
+            try:
+                os.write(master, b"\x04")
+            except OSError:
+                pass
+            eof_sent_at = now
+            eof_count += 1
+    if proc.poll() is not None:
+        while True:
+            r2, _, _ = select.select([master], [], [], 0.05)
+            if not r2:
+                break
+            try:
+                c = os.read(master, 4096)
+            except OSError:
+                break
+            if not c:
+                break
+            buf.extend(c)
+        break
+
+os.close(master)
+rc = 124 if timed_out else proc.wait()
+sys.stdout.buffer.write(buf)
+sys.stdout.buffer.flush()
+sys.exit(rc)
+PY
+
+  pty_case_pids=()
+  start_pty_case() {
+    local name="$1" mode="$2" steps_json="$3" install_dir="$4"
+    shift 4
+    local cmd
+    cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --version v4.1.0 --tarball-url 'file://${TGZ_410}' --dir '${install_dir}' --username bob --url http://localhost:8080 --skip-smoke"
+    local arg
+    for arg in "$@"; do
+      cmd="${cmd} $(printf '%q' "$arg")"
+    done
+    (
+      set +e
+      python3 "${WORK_ROOT}/pty-drive.py" "$mode" 5 "$steps_json" "$cmd" > "${WORK_ROOT}/pty-${name}.out" 2>&1
+      printf '%s' "$?" > "${WORK_ROOT}/pty-${name}.rc"
+    ) &
+    pty_case_pids+=("$!")
+  }
+
+  EOF_MENU_DIR="${WORK_ROOT}/inst-eof-menu"
+  BAD3_MENU_DIR="${WORK_ROOT}/inst-bad3-menu"
+  EOF_KEY_DIR="${WORK_ROOT}/inst-eof-key"
+  BAD3_KEY_DIR="${WORK_ROOT}/inst-bad3-key"
+  EOF_OLLAMA_DIR="${WORK_ROOT}/inst-eof-ollama"
+  BAD3_OLLAMA_DIR="${WORK_ROOT}/inst-bad3-ollama"
+  EOF_PW_DIR="${WORK_ROOT}/inst-eof-pw"
+  EOF_PW2_DIR="${WORK_ROOT}/inst-eof-pw2"
+  BAD3_PW_DIR="${WORK_ROOT}/inst-bad3-pw"
+  RETRY_OLLAMA_DIR="${WORK_ROOT}/inst-retry-ollama"
+  RETRY_PW_DIR="${WORK_ROOT}/inst-retry-pw"
+  EOF_VOICE_DIR="${WORK_ROOT}/inst-eof-voice"
+
+  start_pty_case eof_menu eof '[["Choice [1/2/3]:",""]]' "$EOF_MENU_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case bad3_menu hold '[["Choice [1/2/3]:","9\n"],["Choice [1/2/3]:","x\n"],["Choice [1/2/3]:","\n"]]' "$BAD3_MENU_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case eof_key eof '[["Choice [1/2/3]:","1\n"],["Gemini API key (input hidden):",""]]' "$EOF_KEY_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case bad3_key hold '[["Choice [1/2/3]:","2\n"],["OpenRouter API key","\n"],["OpenRouter API key","\n"],["OpenRouter API key","\n"]]' "$BAD3_KEY_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case eof_ollama eof '[["Choice [1/2/3]:","3\n"],["Ollama URL [",""]]' "$EOF_OLLAMA_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case bad3_ollama hold '[["Choice [1/2/3]:","3\n"],["Ollama URL [","not-a-url\n"],["Ollama URL [","ftp://bad\n"],["Ollama URL [","bad;cmd\n"]]' "$BAD3_OLLAMA_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case eof_pw eof '[["Operator password (input hidden):",""]]' "$EOF_PW_DIR" --no-voice "${PROV[@]}"
+  start_pty_case eof_pw2 eof '[["Operator password (input hidden):","pw-one\n"],["Confirm operator password:",""]]' "$EOF_PW2_DIR" --no-voice "${PROV[@]}"
+  start_pty_case bad3_pw hold '[["Operator password (input hidden):","\n"],["Operator password (input hidden):","pw-one\n"],["Confirm operator password:","pw-two\n"],["Operator password (input hidden):","\n"]]' "$BAD3_PW_DIR" --no-voice "${PROV[@]}"
+  start_pty_case retry_ollama wait '[["Choice [1/2/3]:","3\n"],["Ollama URL [","not-a-url\n"],["Ollama URL [","ftp://bad\n"],["Ollama URL [","http://127.0.0.1:9/\n"]]' "$RETRY_OLLAMA_DIR" --no-voice --password-file "$PW_FILE"
+  start_pty_case retry_pw wait '[["Operator password (input hidden):","\n"],["Operator password (input hidden):","pw-one\n"],["Confirm operator password:","pw-two\n"],["Operator password (input hidden):","pw-final\n"],["Confirm operator password:","pw-final\n"]]' "$RETRY_PW_DIR" --no-voice "${PROV[@]}"
+  start_pty_case eof_voice eof '[["Add real-time voice calls? [y/N]",""]]' "$EOF_VOICE_DIR" --password-file "$PW_FILE" "${PROV[@]}"
+
+  # Step 4 EOF on "Run the upgrade now?" when .env already exists (uses API_INST_DIR at v4.1.0).
+  api_env_sha_before="$(sha256sum "${API_INST_DIR}/.env" | awk '{print $1}')"
+  (
+    set +e
+    upg_eof_cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --version v4.2.0 --dir '${API_INST_DIR}' --skip-smoke"
+    python3 "${WORK_ROOT}/pty-drive.py" eof 5 '[["Run the upgrade now",""]]' "$upg_eof_cmd" > "${WORK_ROOT}/pty-eof_upgrade.out" 2>&1
+    printf '%s' "$?" > "${WORK_ROOT}/pty-eof_upgrade.rc"
+  ) &
+  pty_case_pids+=("$!")
+
+  wait "$pid_6e" "$pid_6f" "$pid_6g" "${pty_case_pids[@]}"
+
+  # 6e assertions
+  out="$(cat "${WORK_ROOT}/tty-6e.out")"
   assert_contains "$out" "Arc v4.1.0 is running at: http://localhost:8080" "piped install with real TTY (script) completes interactively"
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "ARC_VERSION=4.1.0" "piped TTY install pins ARC_VERSION=4.1.0"
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_USERNAME=bob" "piped TTY install captures username from /dev/tty"
@@ -936,20 +1122,8 @@ if command -v script >/dev/null 2>&1; then
   assert_not_contains "$(cat "${PIPED_TTY_DIR}/.env")" "OPENROUTER_API_KEY=" "Ollama choice writes no OpenRouter key"
   assert_contains "$out" "Memory search (Fold) is part of Arc; it uses your Ollama at http://host.docker.internal:11434 for embeddings." "summary names the Ollama URL"
 
-  # 6f. Gemini: the plain steps, the free tier and what it sends, then a hidden key
-  #     that is asked again when empty, written, and never shown.
-  PIPED_TTY_FOLD_DIR="${WORK_ROOT}/inst-piped-tty-fold"
-  out="$({
-    sleep 0.4; printf '%s\n' "$PIPED_TTY_FOLD_DIR"
-    sleep 0.6; printf 'bob\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'http://localhost:8080\n'
-    sleep 0.3; printf '1\n'
-    sleep 0.3; printf '\n'
-    sleep 0.3; printf 'tty-gemini-key-77\n'
-    sleep 0.3; printf 'n\n'
-  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)" # secret-scan-ok: fake test value
+  # 6f assertions
+  out="$(cat "${WORK_ROOT}/tty-6f.out")"
   assert_contains "$out" "1. Open https://aistudio.google.com/apikey and sign in with a Google account." "Gemini steps give the direct link"
   assert_contains "$out" '2. Click "Create API key", then copy the key.' "Gemini steps say how to make the key"
   assert_contains "$out" "The free tier costs nothing; its limits are shown in AI Studio." "Gemini steps state the free tier"
@@ -960,44 +1134,15 @@ if command -v script >/dev/null 2>&1; then
   assert_not_contains "$out" "tty-gemini-key-77" "interactive Gemini key input is hidden" # secret-scan-ok: fake test value
   assert_contains "$out" "Memory search (Fold) is part of Arc; it uses Google Gemini for embeddings." "summary names Gemini"
 
-  # 6g. OpenRouter: a hidden key, written as the only provider.
-  PIPED_TTY_OR_DIR="${WORK_ROOT}/inst-piped-tty-openrouter"
-  out="$({
-    sleep 0.4; printf '%s\n' "$PIPED_TTY_OR_DIR"
-    sleep 0.6; printf 'bob\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'tty-secret-99\n'
-    sleep 0.3; printf 'http://localhost:8080\n'
-    sleep 0.3; printf '2\n'
-    sleep 0.3; printf 'tty-openrouter-key-55\n'
-    sleep 0.3; printf 'n\n'
-  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)" # secret-scan-ok: fake test value
+  # 6g assertions
+  out="$(cat "${WORK_ROOT}/tty-6g.out")"
   assert_contains "$out" "OpenRouter API key from https://openrouter.ai/keys (input hidden):" "OpenRouter choice asks for its key with the link"
   assert_contains "$(cat "${PIPED_TTY_OR_DIR}/.env")" "OPENROUTER_API_KEY=tty-openrouter-key-55" "interactive OpenRouter key written to .env" # secret-scan-ok: fake test value
   assert_not_contains "$(cat "${PIPED_TTY_OR_DIR}/.env")" "GOOGLE_API_KEY=" "OpenRouter choice writes no Gemini key"
   assert_not_contains "$out" "tty-openrouter-key-55" "interactive OpenRouter key input is hidden" # secret-scan-ok: fake test value
 
-  # Helper for prompt EOF / retry-limit tests: runs piped install.sh inside a PTY
-  # with a 10 s timeout so any infinite loop fails promptly as rc=124 instead of hanging.
-  run_tty_prompt_test() {
-    local install_dir="$1"
-    local input_script="$2"
-    shift 2
-    local cmd
-    cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --api-base-url '${MOCK_BASE}' --release-base-url '${MOCK_BASE}' --dir '${install_dir}' --username bob --url http://localhost:8080 --no-voice --skip-smoke"
-    local arg
-    for arg in "$@"; do
-      cmd="${cmd} $(printf '%q' "$arg")"
-    done
-    timeout -k 2 10 bash -c "( ${input_script} ) | script -qec \"\$1\" /dev/null" _ "$cmd" 2>&1
-  }
-
   # 6h. EOF on the provider menu: exits 2 promptly with clear unattended guidance and writes no .env.
-  EOF_MENU_DIR="${WORK_ROOT}/inst-eof-menu"
-  set +e
-  out="$(run_tty_prompt_test "$EOF_MENU_DIR" "sleep 0.6" --password-file "$PW_FILE")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-eof_menu.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_menu.out")"
   assert_eq "$rc" "2" "6h: EOF on provider menu exits 2 promptly (no hang)"
   assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6h: EOF on provider menu prints clear stop message"
   assert_contains "$out" "--non-interactive" "6h: EOF on provider menu names --non-interactive"
@@ -1007,13 +1152,7 @@ if command -v script >/dev/null 2>&1; then
   assert_eq "$([[ -e "${EOF_MENU_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6h: EOF on provider menu writes no .env"
 
   # 6i. 3 invalid menu answers in a row: exits 2 without waiting for EOF (no infinite loop).
-  BAD3_MENU_DIR="${WORK_ROOT}/inst-bad3-menu"
-  set +e
-  out="$(run_tty_prompt_test "$BAD3_MENU_DIR" \
-    "sleep 0.6; printf '9\n'; sleep 0.2; printf 'x\n'; sleep 0.2; printf '\n'; while sleep 0.2; do printf 'still-invalid\n' 2>/dev/null || break; done" \
-    --password-file "$PW_FILE")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-bad3_menu.rc")"; out="$(cat "${WORK_ROOT}/pty-bad3_menu.out")"
   assert_eq "$rc" "2" "6i: 3 invalid menu answers exit 2 promptly (no hang)"
   assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6i: 3 invalid menu answers print clear stop message"
   assert_contains "$out" "--non-interactive" "6i: 3 invalid menu answers name --non-interactive"
@@ -1021,89 +1160,79 @@ if command -v script >/dev/null 2>&1; then
   assert_eq "$([[ -e "${BAD3_MENU_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6i: 3 invalid menu answers write no .env"
 
   # 6j. EOF and 3 invalid answers on the key prompt and on the Ollama URL prompt.
-  EOF_KEY_DIR="${WORK_ROOT}/inst-eof-key"
-  set +e
-  out="$(run_tty_prompt_test "$EOF_KEY_DIR" "sleep 0.6; printf '1\n'; sleep 0.3" --password-file "$PW_FILE")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-eof_key.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_key.out")"
   assert_eq "$rc" "2" "6j: EOF on Gemini key prompt exits 2 promptly"
   assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6j: EOF on key prompt prints stop message"
   assert_eq "$([[ -e "${EOF_KEY_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: EOF on key prompt writes no .env"
 
-  BAD3_KEY_DIR="${WORK_ROOT}/inst-bad3-key"
-  set +e
-  out="$(run_tty_prompt_test "$BAD3_KEY_DIR" \
-    "sleep 0.6; printf '2\n'; sleep 0.2; printf '\n'; sleep 0.2; printf '\n'; sleep 0.2; printf '\n'; while sleep 0.2; do printf '\n' 2>/dev/null || break; done" \
-    --password-file "$PW_FILE")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-bad3_key.rc")"; out="$(cat "${WORK_ROOT}/pty-bad3_key.out")"
   assert_eq "$rc" "2" "6j: 3 empty key answers exit 2 promptly"
   assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6j: 3 empty key answers print stop message"
   assert_eq "$([[ -e "${BAD3_KEY_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: 3 empty key answers write no .env"
 
-  EOF_OLLAMA_DIR="${WORK_ROOT}/inst-eof-ollama"
-  set +e
-  out="$(run_tty_prompt_test "$EOF_OLLAMA_DIR" "sleep 0.6; printf '3\n'; sleep 0.3" --password-file "$PW_FILE")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-eof_ollama.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_ollama.out")"
   assert_eq "$rc" "2" "6j: EOF on Ollama URL prompt exits 2 promptly"
   assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6j: EOF on Ollama URL prompt prints stop message"
   assert_contains "$out" "--fold-ollama-url" "6j: EOF on Ollama URL prompt names --fold-ollama-url"
   assert_eq "$([[ -e "${EOF_OLLAMA_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: EOF on Ollama URL prompt writes no .env"
 
-  BAD3_OLLAMA_DIR="${WORK_ROOT}/inst-bad3-ollama"
-  set +e
-  out="$(run_tty_prompt_test "$BAD3_OLLAMA_DIR" \
-    "sleep 0.6; printf '3\n'; sleep 0.2; printf 'not-a-url\n'; sleep 0.2; printf 'ftp://bad\n'; sleep 0.2; printf 'bad;cmd\n'; while sleep 0.2; do printf 'still-bad\n' 2>/dev/null || break; done" \
-    --password-file "$PW_FILE")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-bad3_ollama.rc")"; out="$(cat "${WORK_ROOT}/pty-bad3_ollama.out")"
   assert_eq "$rc" "2" "6j: 3 invalid Ollama URLs exit 2 promptly"
   assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6j: 3 invalid Ollama URLs print stop message"
   assert_eq "$([[ -e "${BAD3_OLLAMA_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: 3 invalid Ollama URLs write no .env"
 
-  # 6k. EOF and 3 invalid attempts on the operator password prompt.
-  EOF_PW_DIR="${WORK_ROOT}/inst-eof-pw"
-  set +e
-  out="$(run_tty_prompt_test "$EOF_PW_DIR" "sleep 0.6" "${PROV[@]}")"
-  rc=$?
-  set -e
+  # 6k. EOF on password, EOF on password confirmation, and 3 invalid password attempts.
+  rc="$(cat "${WORK_ROOT}/pty-eof_pw.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_pw.out")"
   assert_eq "$rc" "2" "6k: EOF on operator password prompt exits 2 promptly"
   assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6k: EOF on password prompt prints stop message"
   assert_eq "$([[ -e "${EOF_PW_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6k: EOF on password prompt writes no .env"
 
-  BAD3_PW_DIR="${WORK_ROOT}/inst-bad3-pw"
-  set +e
-  out="$(run_tty_prompt_test "$BAD3_PW_DIR" \
-    "sleep 0.6; printf '\n'; sleep 0.2; printf 'pw-one\n'; sleep 0.2; printf 'pw-two\n'; sleep 0.2; printf '\n'; while sleep 0.2; do printf '\n' 2>/dev/null || break; done" \
-    "${PROV[@]}")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-eof_pw2.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_pw2.out")"
+  assert_eq "$rc" "2" "6k: EOF on password confirm prompt exits 2 promptly"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6k: EOF on password confirm prompt prints stop message"
+  assert_eq "$([[ -e "${EOF_PW2_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6k: EOF on password confirm prompt writes no .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-bad3_pw.rc")"; out="$(cat "${WORK_ROOT}/pty-bad3_pw.out")"
   assert_eq "$rc" "2" "6k: 3 invalid password attempts exit 2 promptly"
   assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6k: 3 invalid password attempts print stop message"
   assert_eq "$([[ -e "${BAD3_PW_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6k: 3 invalid password attempts write no .env"
 
   # 6l. Valid answer after 1 or 2 invalid ones still succeeds (Ollama URL and password;
   #     menu after 2 invalid is covered in 6e, key after 1 empty is covered in 6f).
-  RETRY_OLLAMA_DIR="${WORK_ROOT}/inst-retry-ollama"
-  set +e
-  out="$(run_tty_prompt_test "$RETRY_OLLAMA_DIR" \
-    "sleep 0.6; printf '3\n'; sleep 0.2; printf 'not-a-url\n'; sleep 0.2; printf 'ftp://bad\n'; sleep 0.2; printf 'http://127.0.0.1:9/\n'" \
-    --password-file "$PW_FILE")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-retry_ollama.rc")"; out="$(cat "${WORK_ROOT}/pty-retry_ollama.out")"
   assert_eq "$rc" "0" "6l: valid Ollama URL after 2 invalid ones succeeds"
   assert_eq "$(grep -c '^OLLAMA_URL=http://127.0.0.1:9$' "${RETRY_OLLAMA_DIR}/.env" 2>/dev/null)" "1" "6l: recovered Ollama URL written to .env"
 
-  RETRY_PW_DIR="${WORK_ROOT}/inst-retry-pw"
-  set +e
-  out="$(run_tty_prompt_test "$RETRY_PW_DIR" \
-    "sleep 0.6; printf '\n'; sleep 0.2; printf 'pw-one\n'; sleep 0.2; printf 'pw-two\n'; sleep 0.2; printf 'pw-final\n'; sleep 0.2; printf 'pw-final\n'" \
-    "${PROV[@]}")"
-  rc=$?
-  set -e
+  rc="$(cat "${WORK_ROOT}/pty-retry_pw.rc")"; out="$(cat "${WORK_ROOT}/pty-retry_pw.out")"
   assert_eq "$rc" "0" "6l: valid password after 2 invalid attempts succeeds"
   assert_contains "$(cat "${RETRY_PW_DIR}/.env" 2>/dev/null)" "PLAYER_ONE_SEED_PASSWORD=pw-final" "6l: recovered password written to .env"
+
+  # 6m. EOF inside `if prompt_yes_no` (voice prompt), EOF on step 4's upgrade offer,
+  #     and re-running install.sh into a folder left with extracted deploy/ files after a prompt stop.
+  rc="$(cat "${WORK_ROOT}/pty-eof_voice.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_voice.out")"
+  assert_eq "$rc" "2" "6m: EOF inside if prompt_yes_no (voice prompt) exits 2"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6m: EOF on voice prompt prints stop message"
+  assert_eq "$([[ -e "${EOF_VOICE_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6m: EOF on voice prompt writes no .env"
+
+  rc="$(cat "${WORK_ROOT}/pty-eof_upgrade.rc")"; out="$(cat "${WORK_ROOT}/pty-eof_upgrade.out")"
+  assert_eq "$rc" "2" "6m: EOF on step-4 upgrade prompt exits 2"
+  assert_contains "$out" "No answer: stopping. Nothing was changed." "6m: EOF on step-4 upgrade prompt uses upgrade-specific wording"
+  assert_contains "$out" "./upgrade.sh v4.2.0" "6m: EOF on step-4 upgrade prompt names the unattended upgrade command"
+  assert_not_contains "$out" "stopping without writing .env" "6m: EOF on step-4 upgrade prompt does not say without writing .env"
+  assert_eq "$(sha256sum "${API_INST_DIR}/.env" | awk '{print $1}')" "$api_env_sha_before" "6m: EOF on step-4 upgrade prompt leaves .env unchanged"
+
+  # Re-run into EOF_MENU_DIR (which already has extracted deploy/ files from 6h, without .env).
+  assert_eq "$([[ -f "${EOF_MENU_DIR}/docker-compose.yml" ]] && echo present || echo absent)" "present" "6m: stopped folder still holds extracted deploy/ files"
+  set +e
+  out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-voice \
+      --version v4.1.0 --tarball-url "file://${TGZ_410}" --dir "$EOF_MENU_DIR" \
+      --username bob --password-file "$PW_FILE" "${PROV[@]}" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "6m: re-run into folder left after prompt stop exits 0"
+  assert_contains "$(cat "${EOF_MENU_DIR}/.env" 2>/dev/null)" "ARC_VERSION=4.1.0" "6m: re-run writes .env cleanly"
 else
   fail "script command not available to test piped TTY install"
 fi
