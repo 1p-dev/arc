@@ -1,5 +1,6 @@
 import { APP_PAGES_PREFS_KEY } from "../../apps/pages.js";
 import { APP_PLACEMENTS_PREFS_KEY } from "../../apps/placements.js";
+import { APP_SITE_WIDE_PREFS_KEY } from "../../apps/site-wide-confirm.js";
 import { patchUiPrefs, readUiPrefs } from "../../ui-prefs/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
@@ -11,11 +12,15 @@ import type { GatewayRequestHandlers } from "./types.js";
 // the runtime's boot-critical configuration.
 
 /**
- * Keys with one writer of their own, which `ui.prefs.set` refuses: the Arc apps placements and configurable pages are
- * changed only through the `apps` methods (and the `apps` tool), which check each app's manifest. They are still read
- * here.
+ * Keys with one writer of their own, which `ui.prefs.set` refuses: the Arc apps placements, configurable pages, and
+ * one-time whole-site confirmations are changed only through their own methods, which check each app's manifest or
+ * require the operator's confirmation. They are still read here.
  */
-const RESERVED_UI_PREFS_KEYS: ReadonlySet<string> = new Set([APP_PLACEMENTS_PREFS_KEY, APP_PAGES_PREFS_KEY]);
+const RESERVED_UI_PREFS_KEYS: ReadonlySet<string> = new Set([
+  APP_PLACEMENTS_PREFS_KEY,
+  APP_PAGES_PREFS_KEY,
+  APP_SITE_WIDE_PREFS_KEY,
+]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);

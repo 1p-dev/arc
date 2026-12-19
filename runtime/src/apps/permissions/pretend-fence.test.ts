@@ -251,3 +251,73 @@ describe("the pretend list itself", () => {
     expectRefused("sessions.list", {}, inReal, broken);
   });
 });
+
+describe("a pretend project's app set to whole site after its one-time warning", () => {
+  const siteWidePretendArc = {
+    internal: {
+      app: {
+        ...mark(PRETEND),
+        siteWide: true as const,
+        siteWidePageId: "ops",
+        siteWideItemId: "live",
+      },
+    },
+  };
+  const siteWidePretendProjectApp = {
+    internal: {
+      app: {
+        source: "project" as const,
+        projectId: PRETEND,
+        name: "test-dashboard",
+        scopeProjectId: PRETEND,
+        credential: `appcred_${"b".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
+        siteWide: true as const,
+        siteWidePageId: "ops",
+        siteWideItemId: "test-dash",
+      },
+    },
+  };
+
+  it("is not held by pretend-fence once its mark is actively site-wide, for both Arc and project apps", () => {
+    for (const client of [siteWidePretendArc, siteWidePretendProjectApp]) {
+      expect(scope("chat.send", { sessionKey: REAL_CHAT, message: "hi" }, client)).toEqual({
+        ok: true,
+        project: PRETEND,
+        siteWide: true,
+      });
+      expect(scope("journal.query", { project: REAL }, client)).toEqual({
+        ok: true,
+        project: REAL,
+        siteWide: true,
+      });
+      expect(scope("sessions.list", {}, client)).toEqual({
+        ok: true,
+        project: PRETEND,
+        siteWide: true,
+      });
+      expect(scope("operator.respondToRequest", { requestId: "req-real", answer: "yes" }, client)).toEqual({
+        ok: true,
+        project: PRETEND,
+        siteWide: true,
+      });
+    }
+  });
+
+  it("still holds every other app in the same pretend project and re-holds the app immediately if site-wide is revoked", () => {
+    // Another app in the same pretend project without siteWide stays held.
+    expectRefused("chat.send", { sessionKey: REAL_CHAT, message: "hi" }, inPretend);
+    expectRefused("operator.respondToRequest", { requestId: "req-real", answer: "yes" }, inPretend);
+    expectRefused("sessions.list", {}, inPretend);
+
+    // If live site-wide status turns off on the same connection, pretend-fence holds it again immediately.
+    const revokedLookup: AppProjectLookup = { ...lookup, isSiteWideActive: () => false };
+    expectRefused("chat.send", { sessionKey: REAL_CHAT, message: "hi" }, siteWidePretendArc, revokedLookup);
+    expectRefused(
+      "operator.respondToRequest",
+      { requestId: "req-real", answer: "yes" },
+      siteWidePretendArc,
+      revokedLookup,
+    );
+    expectRefused("sessions.list", {}, siteWidePretendArc, revokedLookup);
+  });
+});

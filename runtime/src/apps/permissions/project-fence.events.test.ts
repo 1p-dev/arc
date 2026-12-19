@@ -48,6 +48,21 @@ describe("an event about a chat", () => {
       expect(appHearsPayload(app, { sessionKey: "  " }, lookup, event), `${event} blank`).toBe(false);
     }
   });
+
+  it("is heard for every project by an active site-wide mark, still requiring a sessionKey and respecting live revocation", () => {
+    const siteApp: AppConnectionMark = { ...app, siteWide: true, siteWidePageId: "dashboard", siteWideItemId: "live" };
+    for (const event of CHAT_EVENTS) {
+      expect(appHearsPayload(siteApp, { sessionKey: A_KEY }, lookup, event), `${event} own`).toBe(true);
+      expect(appHearsPayload(siteApp, { sessionKey: B_KEY }, lookup, event), `${event} other`).toBe(true);
+      expect(appHearsPayload(siteApp, { runId: "r-1", stream: "assistant" }, lookup, event), `${event} none`).toBe(
+        false,
+      );
+      expect(
+        appHearsPayload(siteApp, { sessionKey: B_KEY }, { ...lookup, isSiteWideActive: () => false }, event),
+        `${event} revoked`,
+      ).toBe(false);
+    }
+  });
 });
 
 describe("an event no chat can place", () => {
