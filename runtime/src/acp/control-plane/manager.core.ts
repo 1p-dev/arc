@@ -1980,13 +1980,17 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
       });
-      const resolvedMeta = requireReadySessionMeta(resolution);
-      const { runtime, handle } = await this.ensureRuntimeHandle({
-        cfg: params.cfg,
-        sessionKey,
-        meta: resolvedMeta,
-        entry: resolution.kind === "ready" ? resolution.entry : undefined,
-      });
+      // Stopping must still cancel a cached runtime even when the stored target
+      // is invalid or bound to native execution, without spawning a new runtime.
+      const cached = resolution.kind === "ready" ? null : this.runtimeCache.peek(actorKey);
+      const { runtime, handle } = cached
+        ? { runtime: cached.runtime, handle: cached.handle }
+        : await this.ensureRuntimeHandle({
+            cfg: params.cfg,
+            sessionKey,
+            meta: requireReadySessionMeta(resolution),
+            entry: resolution.kind === "ready" ? resolution.entry : undefined,
+          });
       try {
         await withAcpRuntimeErrorBoundary({
           run: async () =>
@@ -1997,25 +2001,29 @@ export class AcpSessionManager {
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP cancel failed before completion.",
         });
-        await this.setSessionState({
-          cfg: params.cfg,
-          sessionKey,
-          state: "idle",
-          clearLastError: true,
-          endWait: true,
-        });
+        if (resolution.kind === "ready") {
+          await this.setSessionState({
+            cfg: params.cfg,
+            sessionKey,
+            state: "idle",
+            clearLastError: true,
+            endWait: true,
+          });
+        }
       } catch (error) {
         const acpError = toAcpRuntimeError({
           error,
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP cancel failed before completion.",
         });
-        await this.setSessionState({
-          cfg: params.cfg,
-          sessionKey,
-          state: "error",
-          lastError: acpError.message,
-        });
+        if (resolution.kind === "ready") {
+          await this.setSessionState({
+            cfg: params.cfg,
+            sessionKey,
+            state: "error",
+            lastError: acpError.message,
+          });
+        }
         throw acpError;
       }
     });
@@ -2036,7 +2044,10 @@ export class AcpSessionManager {
         sessionKey,
       });
       const resolutionError = resolveAcpSessionResolutionError(resolution);
-      if (resolutionError) {
+      // Stopping must still tear down a cached runtime and release its keys
+      // even when the stored target is invalid or bound to native execution.
+      const cached = resolutionError ? this.runtimeCache.peek(normalizeActorKey(sessionKey)) : null;
+      if (resolutionError && !cached) {
         if (input.requireAcpSession ?? true) {
           throw resolutionError;
         }
@@ -2045,18 +2056,19 @@ export class AcpSessionManager {
           metaCleared: false,
         };
       }
-      const meta = requireReadySessionMeta(resolution);
       // The session ends here, whether or not its runtime closes cleanly: its key files go first.
       this.releaseKeyFiles(sessionKey, "closed");
 
       let runtimeClosed = false;
       let runtimeNotice: string | undefined;
       try {
-        const { runtime, handle } = await this.resolveRuntimeHandleForClose({
-          cfg: input.cfg,
-          sessionKey,
-          meta,
-        });
+        const { runtime, handle } = cached
+          ? { runtime: cached.runtime, handle: cached.handle }
+          : await this.resolveRuntimeHandleForClose({
+              cfg: input.cfg,
+              sessionKey,
+              meta: requireReadySessionMeta(resolution),
+            });
         await withAcpRuntimeErrorBoundary({
           run: async () =>
             await runtime.close({
@@ -2090,6 +2102,17 @@ export class AcpSessionManager {
       // Its endpoint key goes once the runtime is closed, since closing it may start the harness's process once more.
       // A session used again later makes a new one: it started routed, and stays so.
       this.endHarnessEndpointKey(sessionKey);
+
+      if (resolutionError) {
+        if (input.requireAcpSession ?? true) {
+          throw resolutionError;
+        }
+        return {
+          runtimeClosed,
+          runtimeNotice,
+          metaCleared: false,
+        };
+      }
 
       let metaCleared = false;
       if (input.clearMeta) {

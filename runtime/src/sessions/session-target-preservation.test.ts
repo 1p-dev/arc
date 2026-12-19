@@ -1,11 +1,15 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpSessionManager } from "../acp/control-plane/manager.core.js";
 import { readHarnessAgentRouting, readHarnessSessionStart } from "../acp/control-plane/manager.hand-over.js";
+import { DEFAULT_DEPS, type AcpSessionManagerDeps } from "../acp/control-plane/manager.types.js";
 import { encodeHarnessHandle } from "../acp/harness-client/handle.js";
+import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import { upsertAcpSessionMeta } from "../acp/runtime/session-meta.js";
+import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../acp/runtime/types.js";
 import { openHarnessAgentChat } from "../agents/agent-harness/open-chat.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "../agents/harness-permissions/session.js";
@@ -27,7 +31,16 @@ import {
 } from "../config/sessions.js";
 import { closeSessionsDb, dbUpsertEntry, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { changeMachine } from "../machines/store.js";
+import {
+  readHarnessSessionMcpAccess,
+  resetHarnessSessionCredentialsForTests,
+} from "../mcp-server/harness-session/credential.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
+import {
+  liveHarnessKeyFiles,
+  rememberHarnessKeyFile,
+  resetHarnessKeyFilesForTests,
+} from "../vault/harness-key-file-registry.js";
 import { upgradeLegacySessionVersion } from "./legacy-session-version.js";
 import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
 import { writeSessionTarget } from "./session-target-store.js";
@@ -98,6 +111,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   await settleOffPathEntryWrites();
+  resetHarnessSessionCredentialsForTests();
+  resetHarnessKeyFilesForTests();
   closePlayerOneDb();
   closeSessionsDb();
   setSessionsDbPathForTests(null);
@@ -663,5 +678,510 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
         byPerson: true,
       }),
     ).toMatchObject({ kind: "refused" });
+  });
+
+  function createCachedTeardownHarness(sessionKey: string) {
+    const entries = new Map<string, SessionEntry>();
+    entries.set(sessionKey, {
+      sessionId: "acp-teardown-1",
+      updatedAt: 1,
+      spawnedBy: "agent:main:main",
+    });
+
+    const ensureSession = vi.fn(
+      async (input: {
+        sessionKey: string;
+        agent: string;
+        mode: "persistent" | "oneshot";
+      }): Promise<AcpRuntimeHandle> => ({
+        sessionKey: input.sessionKey,
+        backend: "acpx",
+        runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
+      }),
+    );
+    const runTurn = vi.fn(async function* () {
+      yield { type: "done" as const };
+    });
+    const cancel = vi.fn(async () => {});
+    const close = vi.fn(async () => {});
+    const setMode = vi.fn(async () => {});
+    const setConfigOption = vi.fn(async () => {});
+    const getStatus = vi.fn(async () => ({
+      summary: "status=alive",
+      details: { status: "alive" },
+    }));
+    const getCapabilities = vi.fn(
+      async (): Promise<AcpRuntimeCapabilities> => ({
+        controls: ["session/set_mode", "session/set_config_option", "session/status"],
+      }),
+    );
+    const runtime: AcpRuntime = {
+      ensureSession,
+      runTurn,
+      cancel,
+      close,
+      setMode,
+      setConfigOption,
+      getStatus,
+      getCapabilities,
+      connectsPlayerOneMcp: () => true,
+      routesThroughEndpoint: () => true,
+    };
+    const endKey = vi.fn(async () => {});
+    const ensureKey = vi.fn(async () => true);
+    const deps: AcpSessionManagerDeps = {
+      ...DEFAULT_DEPS,
+      listAcpSessions: async () => [],
+      readSessionEntry: ({ cfg, sessionKey: key }) => {
+        const entry = entries.get(key);
+        return entry
+          ? {
+              cfg: cfg ?? BASE_CFG,
+              storePath,
+              sessionKey: key,
+              storeSessionKey: key,
+              entry,
+              acp: entry.acp,
+            }
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey: key, mutate }) => {
+        const current = entries.get(key);
+        const nextMeta = mutate(current?.acp, current);
+        if (nextMeta === undefined) {
+          return current ?? null;
+        }
+        const nextEntry: SessionEntry = {
+          sessionId: current?.sessionId ?? "acp-teardown-1",
+          updatedAt: Date.now(),
+          ...current,
+          ...(nextMeta ? { acp: nextMeta } : {}),
+        };
+        if (nextMeta === null) {
+          delete nextEntry.acp;
+        }
+        entries.set(key, nextEntry);
+        return nextEntry;
+      },
+      requireRuntimeBackend: () => ({ id: "acpx", runtime }),
+      isInArc: async () => false,
+      loadArcWorkerSkill: async () => undefined,
+      harnessEndpoint: {
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "claude-opus-5-5", served: [] }),
+        ensureKey,
+        endKey,
+      },
+    };
+    const acpCfg = {
+      ...BASE_CFG,
+      acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } },
+    } as PlayerOneConfig;
+    const manager = new AcpSessionManager(deps);
+
+    const registerFakeKeyFile = () => {
+      const child = Object.assign(new EventEmitter(), {
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        kill: vi.fn(),
+        stdin: {
+          end: vi.fn(() => {
+            child.exitCode = 0;
+            child.emit("exit", 0, null);
+          }),
+        },
+      });
+      rememberHarnessKeyFile({
+        sessionKey,
+        harness: "claude",
+        itemId: "item-1",
+        env: "P1_KEY_FILE_TEST",
+        label: "test-key",
+        path: path.join(tmpRoot, "fake-key-file"),
+        child: child as never,
+      });
+      return child;
+    };
+
+    return {
+      acpCfg,
+      entries,
+      manager,
+      runtime,
+      ensureSession,
+      runTurn,
+      cancel,
+      close,
+      setMode,
+      endKey,
+      ensureKey,
+      registerFakeKeyFile,
+    };
+  }
+
+  async function settleMicrotasks() {
+    for (let i = 0; i < 4; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  it("closes a cached runtime and releases its keys when the stored target becomes invalid", async () => {
+    const { acpCfg, entries, manager, close, endKey, registerFakeKeyFile } =
+      createCachedTeardownHarness(SEEDED_CLAUDE_KEY);
+    await manager.initializeSession({
+      cfg: acpCfg,
+      sessionKey: SEEDED_CLAUDE_KEY,
+      agent: "claude",
+      mode: "persistent",
+    });
+    const keyChild = registerFakeKeyFile();
+    expect(manager.getObservabilitySnapshot(acpCfg).runtimeCache.activeSessions).toBe(1);
+    expect(readHarnessSessionMcpAccess(SEEDED_CLAUDE_KEY)?.token).toBeTruthy();
+    expect(liveHarnessKeyFiles(SEEDED_CLAUDE_KEY)?.size).toBe(1);
+
+    // Corrupt the stored target after the runtime is cached.
+    entries.set(SEEDED_CLAUDE_KEY, {
+      ...entries.get(SEEDED_CLAUDE_KEY)!,
+      sessionTarget: { version: 99, kind: "harness" } as never,
+    });
+
+    const closed = await manager.closeSession({
+      cfg: acpCfg,
+      sessionKey: SEEDED_CLAUDE_KEY,
+      reason: "session-delete",
+      requireAcpSession: false,
+      allowBackendUnavailable: true,
+    });
+    await settleMicrotasks();
+
+    expect(closed).toEqual({
+      runtimeClosed: true,
+      runtimeNotice: undefined,
+      metaCleared: false,
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "session-delete",
+        handle: expect.objectContaining({ sessionKey: SEEDED_CLAUDE_KEY }),
+      }),
+    );
+    expect(manager.getObservabilitySnapshot(acpCfg).runtimeCache.activeSessions).toBe(0);
+    expect(readHarnessSessionMcpAccess(SEEDED_CLAUDE_KEY)).toBeUndefined();
+    expect(liveHarnessKeyFiles(SEEDED_CLAUDE_KEY)).toBeUndefined();
+    expect(keyChild.stdin.end).toHaveBeenCalledTimes(1);
+    expect(endKey).toHaveBeenCalledWith(SEEDED_CLAUDE_KEY, "released");
+
+    // When requireAcpSession is true (default), cached teardown still runs before reporting the target error.
+    entries.set(SEEDED_CLAUDE_KEY, {
+      sessionId: "acp-teardown-2",
+      updatedAt: 2,
+      spawnedBy: "agent:main:main",
+    });
+    await manager.initializeSession({
+      cfg: acpCfg,
+      sessionKey: SEEDED_CLAUDE_KEY,
+      agent: "claude",
+      mode: "persistent",
+    });
+    const keyChild2 = registerFakeKeyFile();
+    entries.set(SEEDED_CLAUDE_KEY, {
+      ...entries.get(SEEDED_CLAUDE_KEY)!,
+      sessionTarget: { version: 99, kind: "harness" } as never,
+    });
+
+    await expect(
+      manager.closeSession({
+        cfg: acpCfg,
+        sessionKey: SEEDED_CLAUDE_KEY,
+        reason: "manual-close",
+      }),
+    ).rejects.toMatchObject({
+      code: "ACP_SESSION_INIT_FAILED",
+      message: expect.stringMatching(/stored session target.*is invalid/i),
+    });
+    await settleMicrotasks();
+
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(manager.getObservabilitySnapshot(acpCfg).runtimeCache.activeSessions).toBe(0);
+    expect(readHarnessSessionMcpAccess(SEEDED_CLAUDE_KEY)).toBeUndefined();
+    expect(liveHarnessKeyFiles(SEEDED_CLAUDE_KEY)).toBeUndefined();
+    expect(keyChild2.stdin.end).toHaveBeenCalledTimes(1);
+    expect(endKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels a cached or running session without throwing when the stored target becomes invalid", async () => {
+    const { acpCfg, entries, manager, ensureSession, runTurn, cancel } = createCachedTeardownHarness(SEEDED_CLAUDE_KEY);
+    await manager.initializeSession({
+      cfg: acpCfg,
+      sessionKey: SEEDED_CLAUDE_KEY,
+      agent: "claude",
+      mode: "persistent",
+    });
+    expect(ensureSession).toHaveBeenCalledTimes(1);
+
+    // 1) Cached runtime without an active turn in activeTurnBySession: cancel must not throw or re-ensure.
+    entries.set(SEEDED_CLAUDE_KEY, {
+      ...entries.get(SEEDED_CLAUDE_KEY)!,
+      sessionTarget: { version: 99, kind: "harness" } as never,
+    });
+
+    await expect(
+      manager.cancelSession({
+        cfg: acpCfg,
+        sessionKey: SEEDED_CLAUDE_KEY,
+        reason: "session-delete",
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "session-delete",
+        handle: expect.objectContaining({ sessionKey: SEEDED_CLAUDE_KEY }),
+      }),
+    );
+    expect(ensureSession).toHaveBeenCalledTimes(1);
+
+    // 2) Active turn in flight when stored target becomes invalid: cancel aborts and cancels it cleanly.
+    const { sessionTarget: _cleared, ...restoredEntry } = entries.get(SEEDED_CLAUDE_KEY)!;
+    entries.set(SEEDED_CLAUDE_KEY, restoredEntry);
+    let enteredTurn = false;
+    let turnAborted = false;
+    runTurn.mockImplementationOnce(async function* (input: { signal?: AbortSignal }) {
+      enteredTurn = true;
+      await new Promise<void>((resolve) => {
+        if (input.signal?.aborted) {
+          turnAborted = true;
+          resolve();
+          return;
+        }
+        input.signal?.addEventListener(
+          "abort",
+          () => {
+            turnAborted = true;
+            resolve();
+          },
+          { once: true },
+        );
+      });
+      yield { type: "done" as const, stopReason: "cancel" };
+    });
+
+    const turnPromise = manager.runTurn({
+      cfg: acpCfg,
+      sessionKey: SEEDED_CLAUDE_KEY,
+      text: "long running work",
+      mode: "prompt",
+      requestId: "req-cancel-invalid",
+    });
+    await vi.waitFor(() => {
+      expect(enteredTurn).toBe(true);
+    });
+
+    entries.set(SEEDED_CLAUDE_KEY, {
+      ...entries.get(SEEDED_CLAUDE_KEY)!,
+      sessionTarget: { version: 99, kind: "harness" } as never,
+    });
+
+    await expect(
+      manager.cancelSession({
+        cfg: acpCfg,
+        sessionKey: SEEDED_CLAUDE_KEY,
+        reason: "manual-cancel",
+      }),
+    ).resolves.toBeUndefined();
+    await turnPromise;
+
+    expect(turnAborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reason: "manual-cancel",
+        handle: expect.objectContaining({ sessionKey: SEEDED_CLAUDE_KEY }),
+      }),
+    );
+  });
+
+  it("cancels and closes a cached runtime when a native target is stored on that key", async () => {
+    const { acpCfg, entries, manager, ensureSession, cancel, close, endKey, registerFakeKeyFile } =
+      createCachedTeardownHarness(NATIVE_KEY);
+    await manager.initializeSession({
+      cfg: acpCfg,
+      sessionKey: NATIVE_KEY,
+      agent: "claude",
+      mode: "persistent",
+    });
+    const keyChild = registerFakeKeyFile();
+
+    const nativeTarget = mustTarget({
+      sessionKey: NATIVE_KEY,
+      kind: "native",
+      recordedAt: 200,
+    });
+    entries.set(NATIVE_KEY, {
+      sessionId: "native-row-1",
+      updatedAt: 2,
+      sessionTarget: nativeTarget,
+    });
+
+    await expect(
+      manager.cancelSession({
+        cfg: acpCfg,
+        sessionKey: NATIVE_KEY,
+        reason: "session-delete",
+      }),
+    ).resolves.toBeUndefined();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(ensureSession).toHaveBeenCalledTimes(1);
+
+    const closed = await manager.closeSession({
+      cfg: acpCfg,
+      sessionKey: NATIVE_KEY,
+      reason: "session-delete",
+      requireAcpSession: false,
+      allowBackendUnavailable: true,
+    });
+    await settleMicrotasks();
+
+    expect(closed).toEqual({
+      runtimeClosed: true,
+      runtimeNotice: undefined,
+      metaCleared: false,
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(manager.getObservabilitySnapshot(acpCfg).runtimeCache.activeSessions).toBe(0);
+    expect(readHarnessSessionMcpAccess(NATIVE_KEY)).toBeUndefined();
+    expect(liveHarnessKeyFiles(NATIVE_KEY)).toBeUndefined();
+    expect(keyChild.stdin.end).toHaveBeenCalledTimes(1);
+    expect(endKey).toHaveBeenCalledWith(NATIVE_KEY, "released");
+
+    // When requireAcpSession is true (default), cached teardown still runs before reporting the native target error.
+    entries.set(NATIVE_KEY, {
+      sessionId: "acp-teardown-native-2",
+      updatedAt: 3,
+      spawnedBy: "agent:main:main",
+    });
+    await manager.initializeSession({
+      cfg: acpCfg,
+      sessionKey: NATIVE_KEY,
+      agent: "claude",
+      mode: "persistent",
+    });
+    const keyChild2 = registerFakeKeyFile();
+    entries.set(NATIVE_KEY, {
+      sessionId: "native-row-2",
+      updatedAt: 4,
+      sessionTarget: nativeTarget,
+    });
+
+    await expect(
+      manager.closeSession({
+        cfg: acpCfg,
+        sessionKey: NATIVE_KEY,
+        reason: "manual-close",
+      }),
+    ).rejects.toMatchObject({
+      code: "ACP_SESSION_INIT_FAILED",
+      message: expect.stringMatching(/bound to native Arc execution/i),
+    });
+    await settleMicrotasks();
+
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(manager.getObservabilitySnapshot(acpCfg).runtimeCache.activeSessions).toBe(0);
+    expect(readHarnessSessionMcpAccess(NATIVE_KEY)).toBeUndefined();
+    expect(liveHarnessKeyFiles(NATIVE_KEY)).toBeUndefined();
+    expect(keyChild2.stdin.end).toHaveBeenCalledTimes(1);
+    expect(endKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("still refuses start, prompt, and mode changes when the stored target is invalid or native even with a cached runtime", async () => {
+    for (const badCase of [
+      {
+        label: "invalid",
+        sessionKey: SEEDED_CLAUDE_KEY,
+        makeBadEntry: (current: SessionEntry): SessionEntry => ({
+          ...current,
+          sessionTarget: { version: 99, kind: "harness" } as never,
+        }),
+        pattern: /stored session target.*is invalid/i,
+      },
+      {
+        label: "native",
+        sessionKey: NATIVE_KEY,
+        makeBadEntry: (current: SessionEntry): SessionEntry => ({
+          sessionId: current.sessionId,
+          updatedAt: current.updatedAt + 1,
+          sessionTarget: mustTarget({ sessionKey: NATIVE_KEY, kind: "native", recordedAt: 300 }),
+        }),
+        pattern: /bound to native Arc execution/i,
+      },
+    ]) {
+      const { acpCfg, entries, manager, ensureSession, runTurn, setMode } = createCachedTeardownHarness(
+        badCase.sessionKey,
+      );
+      await manager.initializeSession({
+        cfg: acpCfg,
+        sessionKey: badCase.sessionKey,
+        agent: "claude",
+        mode: "persistent",
+      });
+      ensureSession.mockClear();
+      runTurn.mockClear();
+      setMode.mockClear();
+
+      entries.set(badCase.sessionKey, badCase.makeBadEntry(entries.get(badCase.sessionKey)!));
+
+      const resolved = manager.resolveSession({ cfg: acpCfg, sessionKey: badCase.sessionKey });
+      expect(resolved.kind, badCase.label).toBe("stale");
+
+      await expect(
+        manager.runTurn({
+          cfg: acpCfg,
+          sessionKey: badCase.sessionKey,
+          text: "should refuse",
+          mode: "prompt",
+          requestId: `req-refuse-${badCase.label}`,
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof AcpRuntimeError && err.code === "ACP_SESSION_INIT_FAILED" && badCase.pattern.test(err.message),
+      );
+      expect(runTurn).not.toHaveBeenCalled();
+
+      await expect(
+        manager.setSessionRuntimeMode({
+          cfg: acpCfg,
+          sessionKey: badCase.sessionKey,
+          runtimeMode: "plan",
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof AcpRuntimeError && err.code === "ACP_SESSION_INIT_FAILED" && badCase.pattern.test(err.message),
+      );
+      expect(setMode).not.toHaveBeenCalled();
+
+      await expect(
+        manager.initializeSession({
+          cfg: acpCfg,
+          sessionKey: badCase.sessionKey,
+          agent: "claude",
+          mode: "persistent",
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof AcpRuntimeError && err.code === "ACP_SESSION_INIT_FAILED" && badCase.pattern.test(err.message),
+      );
+      expect(ensureSession).not.toHaveBeenCalled();
+
+      // Clean up cached runtime before next loop iteration.
+      await manager.closeSession({
+        cfg: acpCfg,
+        sessionKey: badCase.sessionKey,
+        reason: "test-cleanup",
+        requireAcpSession: false,
+      });
+    }
   });
 });
