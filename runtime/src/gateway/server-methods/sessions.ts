@@ -60,6 +60,7 @@ import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { isTopLevelMarker, leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
@@ -2008,6 +2009,27 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             // does not; that is one transcript either way.
             !isSamePath(sourceTranscriptPath, effectiveTargetTranscriptPath));
         const conversationChanged = existing?.sessionId !== newSessionId || transcriptIdentityChanged;
+        if (existing?.sessionTarget !== undefined) {
+          const targetState = readSessionTarget({ sessionKey: primaryKey, entry: existing });
+          if (targetState.status === "invalid") {
+            return {
+              ok: false,
+              error: errorShape(
+                ErrorCodes.INVALID_REQUEST,
+                `sessions.repoint refused because stored session target is invalid: ${targetState.error}`,
+              ),
+            } as const;
+          }
+          if (conversationChanged) {
+            return {
+              ok: false,
+              error: errorShape(
+                ErrorCodes.INVALID_REQUEST,
+                "sessions.repoint cannot repoint a session with an execution target to a different transcript; adopt the transcript under a new session key instead.",
+              ),
+            } as const;
+          }
+        }
         repointedConversationChanged = conversationChanged;
         const transcriptUsage = !conversationChanged
           ? {}

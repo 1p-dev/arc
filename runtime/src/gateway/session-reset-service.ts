@@ -32,6 +32,7 @@ import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { cancelSessionRunNotices } from "../run-notice/cancel.js";
 import { leadKeyOf, storedPlaceOf } from "../sessions/session-lineage.js";
+import { readSessionTarget } from "../sessions/session-target.js";
 import { readTranscriptFile } from "../sessions/transcript-file.js";
 import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../trash/chat-in-trash.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
@@ -96,6 +97,24 @@ function chatInTrashRefusal() {
     error: errorShape(ErrorCodes.INVALID_REQUEST, CHAT_IN_TRASH_RESET_MESSAGE, {
       details: { code: CHAT_IN_TRASH_CODE },
     }),
+  };
+}
+
+/** The chat has a corrupt or conflicting stored session target: refuse reset rather than clear and reopen a default route. */
+class InvalidSessionTargetResetError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidSessionTargetResetError";
+  }
+}
+
+function invalidSessionTargetResetRefusal(detail: string) {
+  return {
+    ok: false as const,
+    error: errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `Session reset refused because stored session target is invalid: ${detail}`,
+    ),
   };
 }
 
@@ -421,6 +440,10 @@ export async function performGatewaySessionReset(params: {
   if (resetKeys.some((key) => isChatGenerationInTrash(key, entry?.sessionId))) {
     return chatInTrashRefusal();
   }
+  const initialTarget = readSessionTarget({ sessionKey: initialResetSessionKey, entry });
+  if (initialTarget.status === "invalid") {
+    return invalidSessionTargetResetRefusal(initialTarget.error);
+  }
   const isPassthroughReset =
     target.agentId === "passthrough" && initialResetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX);
   const passthroughStoreSnapshot = isPassthroughReset ? capturePassthroughResetStoreSnapshot(entry) : undefined;
@@ -494,6 +517,10 @@ export async function performGatewaySessionReset(params: {
     if ([primaryKey, ...resetKeys].some((key) => isChatGenerationInTrash(key, currentEntry?.sessionId))) {
       throw new ChatInTrashResetError();
     }
+    const lockedTarget = readSessionTarget({ sessionKey: primaryKey, entry: currentEntry });
+    if (lockedTarget.status === "invalid") {
+      throw new InvalidSessionTargetResetError(lockedTarget.error);
+    }
     if (passthroughStoreSnapshot && !matchesPassthroughResetStoreSnapshot(currentEntry, passthroughStoreSnapshot)) {
       throw new PassthroughResetSafetyError(`passthrough reset store snapshot changed for ${primaryKey}`);
     }
@@ -544,6 +571,8 @@ export async function performGatewaySessionReset(params: {
       arcApprovedAt: currentEntry?.arcApprovedAt,
       // The keys a harness was started with: a reset starts its conversation again, with the same keys.
       harnessKeys: currentEntry?.harnessKeys,
+      // Same chat reset in place retains its verified execution target (coherent with preserved ACP metadata).
+      ...(lockedTarget.status === "valid" ? { sessionTarget: lockedTarget.target } : {}),
       // The team it works in (`sessions/session-core-team.ts`): the chat stays in it.
       team: currentEntry?.team,
       origin: snapshotSessionOrigin(currentEntry),
@@ -617,6 +646,9 @@ export async function performGatewaySessionReset(params: {
       if (error instanceof ChatInTrashResetError) {
         return chatInTrashRefusal();
       }
+      if (error instanceof InvalidSessionTargetResetError) {
+        return invalidSessionTargetResetRefusal(error.message);
+      }
       if (passthroughTransitionCommitted) {
         throw error;
       }
@@ -665,6 +697,9 @@ export async function performGatewaySessionReset(params: {
     } catch (error) {
       if (error instanceof ChatInTrashResetError) {
         return chatInTrashRefusal();
+      }
+      if (error instanceof InvalidSessionTargetResetError) {
+        return invalidSessionTargetResetRefusal(error.message);
       }
       throw error;
     }
