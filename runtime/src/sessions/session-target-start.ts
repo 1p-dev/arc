@@ -7,8 +7,16 @@
  */
 
 import { isHarnessId, isMachineSignedInHarness } from "../canon/harnesses/index.js";
-import type { HarnessSessionTarget } from "../config/sessions/types.js";
-import { createSessionTarget, type SessionTargetValidationResult } from "./session-target.js";
+import type { HarnessSessionTarget, SessionTarget } from "../config/sessions/types.js";
+import {
+  createSessionTarget,
+  isSameSessionTarget,
+  readSessionTarget,
+  type SessionTargetEntryView,
+  type SessionTargetErrorCode,
+  type SessionTargetValidationResult,
+  validateSessionTargetForEntry,
+} from "./session-target.js";
 
 export type HarnessStartComputer = {
   name: string;
@@ -61,4 +69,70 @@ export function buildHarnessSessionTargetForStart(params: {
     return { kind: "error", code: "invalid_kind", error: "Expected harness session target." };
   }
   return { kind: "ok", target: created.target };
+}
+
+export type SessionTargetRowUpdateResult =
+  | { ok: true; target: SessionTarget }
+  | { ok: false; code: SessionTargetErrorCode | "session_id_mismatch"; error: string };
+
+/**
+ * Validate a candidate `SessionTarget` against the live row inside an existing locked row update.
+ *
+ * Reuses `readSessionTarget`, `isSameSessionTarget`, and `validateSessionTargetForEntry` from
+ * `sessions/session-target.ts` so callers like `upsertAcpSessionMeta` can commit `acp` and
+ * `sessionTarget` in one atomic store update with no intermediate targetless window and no
+ * post-commit snapshot rollback.
+ */
+export function resolveSessionTargetForRowUpdate(params: {
+  sessionKey: string;
+  candidateTarget: SessionTarget;
+  currentEntry: SessionTargetEntryView | undefined;
+  nextEntry: SessionTargetEntryView;
+  expectedSessionId?: string;
+}): SessionTargetRowUpdateResult {
+  if (params.expectedSessionId && params.currentEntry) {
+    const currentSessionId =
+      typeof params.currentEntry.sessionId === "string" ? params.currentEntry.sessionId.trim() : "";
+    if (!currentSessionId || currentSessionId !== params.expectedSessionId) {
+      return {
+        ok: false,
+        code: "session_id_mismatch",
+        error: `Session "${params.sessionKey}" now has sessionId "${currentSessionId || "missing"}", not expected "${params.expectedSessionId}".`,
+      };
+    }
+  }
+  if (params.currentEntry?.sessionTarget !== undefined) {
+    const existing = readSessionTarget({ sessionKey: params.sessionKey, entry: params.currentEntry });
+    if (existing.status !== "valid") {
+      return {
+        ok: false,
+        code: "existing_target_invalid",
+        error:
+          existing.status === "invalid"
+            ? `Existing stored session target is invalid: ${existing.error}`
+            : "Existing stored session target could not be read.",
+      };
+    }
+    const checked = validateSessionTargetForEntry({
+      sessionKey: params.sessionKey,
+      target: params.candidateTarget,
+      entry: params.nextEntry,
+    });
+    if (!checked.ok) {
+      return checked;
+    }
+    if (!isSameSessionTarget(existing.target, checked.target)) {
+      return {
+        ok: false,
+        code: "target_conflict",
+        error: "Session already has a different execution target; a different target requires a new session.",
+      };
+    }
+    return { ok: true, target: existing.target };
+  }
+  return validateSessionTargetForEntry({
+    sessionKey: params.sessionKey,
+    target: params.candidateTarget,
+    entry: params.nextEntry,
+  });
 }

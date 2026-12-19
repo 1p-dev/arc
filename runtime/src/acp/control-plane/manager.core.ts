@@ -966,7 +966,12 @@ export class AcpSessionManager {
           sessionKey,
           mutate: () => meta,
           ...(modelPin ? { modelPin } : {}),
-          ...(sessionTarget ? { sessionTarget } : {}),
+          ...(sessionTarget
+            ? {
+                sessionTarget,
+                ...(initialEntry?.sessionId ? { expectedSessionId: initialEntry.sessionId } : {}),
+              }
+            : {}),
           failOnError: true,
         });
         if (!persisted?.acp) {
@@ -2769,6 +2774,7 @@ export class AcpSessionManager {
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
     modelPin?: AcpSessionModelPin;
     sessionTarget?: SessionTarget;
+    expectedSessionId?: string;
     failOnError?: boolean;
   }): Promise<SessionEntry | null> {
     try {
@@ -2778,6 +2784,7 @@ export class AcpSessionManager {
         mutate: params.mutate,
         ...(params.modelPin ? { modelPin: params.modelPin } : {}),
         ...(params.sessionTarget ? { sessionTarget: params.sessionTarget } : {}),
+        ...(params.expectedSessionId ? { expectedSessionId: params.expectedSessionId } : {}),
       });
     } catch (error) {
       if (params.failOnError) {

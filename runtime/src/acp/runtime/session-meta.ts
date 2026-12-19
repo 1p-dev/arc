@@ -17,7 +17,7 @@ import {
 } from "../../config/sessions/types.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
 import { applyModelOverrideToSessionEntry, splitExplicitModelRef } from "../../sessions/model-overrides.js";
-import { writeSessionTarget } from "../../sessions/session-target-store.js";
+import { resolveSessionTargetForRowUpdate } from "../../sessions/session-target-start.js";
 
 export type AcpSessionStoreEntry = {
   cfg: PlayerOneConfig;
@@ -128,8 +128,10 @@ export async function upsertAcpSessionMeta(params: {
   mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
   /** Explicit model pin (`provider/model` or clear) to apply beside `acp` in the same atomic row update. */
   modelPin?: AcpSessionModelPin;
-  /** Runtime-authored target recorded once via `writeSessionTarget` on a fresh harness start. */
+  /** Runtime-authored target validated and committed in the same locked row update as `acp` on a fresh start. */
   sessionTarget?: SessionTarget;
+  /** Expected generation id for a pre-existing row when committing `sessionTarget`. */
+  expectedSessionId?: string;
 }): Promise<SessionEntry | null> {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {
@@ -139,75 +141,68 @@ export async function upsertAcpSessionMeta(params: {
     sessionKey,
     cfg: params.cfg,
   });
-  let hadEntryBefore = false;
-  let previousEntry: SessionEntry | undefined;
-  let wroteNonNullMeta = false;
-  const entry = await SessionStore.mutate(storePath, sessionKey, (currentEntry) => {
-    const nextMeta = params.mutate(currentEntry?.acp, currentEntry);
-    if (nextMeta === undefined) {
-      return undefined; // no change
-    }
-    if (nextMeta === null && !currentEntry) {
-      return undefined; // nothing to drop
-    }
-    hadEntryBefore = currentEntry !== undefined;
-    previousEntry = currentEntry ? { ...currentEntry } : undefined;
-    wroteNonNullMeta = nextMeta !== null;
-    const nextEntry = mergeSessionEntry(currentEntry, {
-      acp: nextMeta ?? undefined,
-    });
-    if (nextMeta === null) {
-      // Point write persists the entry as-is -- no whole-store preserve pass to
-      // re-add the dropped acp block (that machinery only guarded whole-map saves).
-      delete nextEntry.acp;
-    } else if (params.modelPin) {
-      if ("clear" in params.modelPin) {
-        applyModelOverrideToSessionEntry({
-          entry: nextEntry,
-          selection: { isDefault: true },
-        });
-      } else {
-        const selection = splitExplicitModelRef(params.modelPin.ref);
-        if (selection) {
-          applyModelOverrideToSessionEntry({
-            entry: nextEntry,
-            selection,
-            ...(params.modelPin.initiatedBy ? { initiatedBy: params.modelPin.initiatedBy } : {}),
-          });
-        } else if (params.modelPin.clearIfUnqualified) {
+  return await SessionStore.mutate(
+    storePath,
+    sessionKey,
+    (currentEntry) => {
+      const nextMeta = params.mutate(currentEntry?.acp, currentEntry);
+      if (nextMeta === undefined) {
+        return undefined; // no change
+      }
+      if (nextMeta === null && !currentEntry) {
+        return undefined; // nothing to drop
+      }
+      const nextEntry = mergeSessionEntry(currentEntry, {
+        acp: nextMeta ?? undefined,
+      });
+      if (nextMeta === null) {
+        // Point write persists the entry as-is -- no whole-store preserve pass to
+        // re-add the dropped acp block (that machinery only guarded whole-map saves).
+        delete nextEntry.acp;
+      } else if (params.modelPin) {
+        if ("clear" in params.modelPin) {
           applyModelOverrideToSessionEntry({
             entry: nextEntry,
             selection: { isDefault: true },
           });
+        } else {
+          const selection = splitExplicitModelRef(params.modelPin.ref);
+          if (selection) {
+            applyModelOverrideToSessionEntry({
+              entry: nextEntry,
+              selection,
+              ...(params.modelPin.initiatedBy ? { initiatedBy: params.modelPin.initiatedBy } : {}),
+            });
+          } else if (params.modelPin.clearIfUnqualified) {
+            applyModelOverrideToSessionEntry({
+              entry: nextEntry,
+              selection: { isDefault: true },
+            });
+          }
         }
       }
-    }
-    return nextEntry;
-  });
-  if (!entry || !wroteNonNullMeta || !params.sessionTarget) {
-    return entry;
-  }
-  const writeResult = await writeSessionTarget({
-    sessionKey,
-    expectedSessionId: entry.sessionId,
-    target: params.sessionTarget,
-    cfg: params.cfg,
-    storePath,
-  });
-  if (!writeResult.ok) {
-    // Roll back the row change so a failed target commit never leaves an unbound ACP row behind.
-    if (!hadEntryBefore) {
-      await SessionStore.deleteIfSessionId(storePath, sessionKey, entry.sessionId).catch(() => undefined);
-    } else if (previousEntry) {
-      const restore = previousEntry;
-      await SessionStore.mutate(
-        storePath,
-        sessionKey,
-        (current) => (current && current.sessionId === entry.sessionId ? restore : undefined),
-        { preserveLoadState: false },
-      ).catch(() => undefined);
-    }
-    throw new Error(`Could not record session target for ${sessionKey} (${writeResult.code}): ${writeResult.error}`);
-  }
-  return { ...entry, sessionTarget: writeResult.target };
+      if (params.sessionTarget && nextMeta !== null) {
+        // Never backfill a legacy row that already had ACP metadata without a stored target.
+        if (!(currentEntry?.acp && currentEntry.sessionTarget === undefined)) {
+          const resolvedTarget = resolveSessionTargetForRowUpdate({
+            sessionKey,
+            candidateTarget: params.sessionTarget,
+            currentEntry,
+            nextEntry,
+            expectedSessionId: params.expectedSessionId,
+          });
+          if (!resolvedTarget.ok) {
+            throw new Error(
+              `Could not record session target for ${sessionKey} (${resolvedTarget.code}): ${resolvedTarget.error}`,
+            );
+          }
+          nextEntry.sessionTarget = resolvedTarget.target;
+        }
+      }
+      return nextEntry;
+    },
+    // Writing a brand-new `sessionTarget` onto a pre-existing row (e.g. a pre-created spawn row)
+    // operates directly on the live locked `currentEntry`, so allow the new live-row field through.
+    params.sessionTarget ? { preserveLoadState: false } : undefined,
+  );
 }

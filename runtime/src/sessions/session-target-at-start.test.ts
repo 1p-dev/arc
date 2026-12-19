@@ -664,6 +664,185 @@ describe("write-once guarantees, legacy preservation, and failed start cleanup",
 
     expect(readStoredSessionTarget({ sessionKey: legacyKey, cfg: BASE_CFG })).toEqual({ status: "absent" });
   });
+
+  it("commits acp and sessionTarget in one single row update so no reader ever observes acp without sessionTarget", async () => {
+    const sessionKey = "agent:claude-local:acp:11111111-2222-3333-4444-000000000013";
+    const { runtime } = makeFakeRuntime();
+    const manager = makeManager(runtime);
+
+    const mutateSpy = vi.spyOn(SessionStore, "mutate");
+    const updateSpy = vi.spyOn(SessionStore, "update");
+    try {
+      await manager.initializeSession({
+        cfg: BASE_CFG,
+        sessionKey,
+        agent: "claude",
+        mode: "persistent",
+        backendId: TEST_BACKEND_ID,
+      });
+
+      expect(mutateSpy).toHaveBeenCalledTimes(1);
+      expect(updateSpy).not.toHaveBeenCalled();
+      const committed = await mutateSpy.mock.results[0]?.value;
+      expect(committed?.acp?.agent).toBe("claude");
+      expect(committed?.sessionTarget).toMatchObject({
+        kind: "harness",
+        harness: "claude",
+        place: { kind: "gateway" },
+      });
+    } finally {
+      mutateSpy.mockRestore();
+      updateSpy.mockRestore();
+    }
+  });
+
+  it("leaves a pre-existing row untouched (including concurrent fields) with a single rejected update when target validation fails", async () => {
+    const sessionKey = "agent:claude-local:acp:11111111-2222-3333-4444-000000000014";
+    const storePath = storePathFor("claude-local");
+    await SessionStore.mutate(storePath, sessionKey, () => ({
+      sessionId: "precreated-atomic-1",
+      updatedAt: 1000,
+      spawnedBy: "agent:main:main",
+      poolId: "pool-a",
+      poolAssignedBy: "inherited",
+    }));
+
+    const { runtime } = makeFakeRuntime({
+      ensureSession: vi.fn(async (input) => ({
+        sessionKey: input.sessionKey,
+        backend: TEST_BACKEND_ID,
+        runtimeSessionName: encodeHarnessHandle({
+          name: input.sessionKey,
+          agent: "codex",
+          cwd: "/tmp/work",
+          mode: "persistent",
+          backendSessionId: "mismatch-atomic",
+        }),
+      })),
+    });
+    const manager = makeManager(runtime);
+
+    const origUpdate = SessionStore.update.bind(SessionStore);
+    const mutateSpy = vi.spyOn(SessionStore, "mutate");
+    const updateSpy = vi.spyOn(SessionStore, "update");
+    // Simulate another writer landing a field if a second update ever ran (reproduces snapshot-rollback clobber).
+    updateSpy.mockImplementation(async (sp, key, updater) => {
+      await origUpdate(sp, key, async () => ({ label: "concurrent-writer-label" }));
+      return await origUpdate(sp, key, updater);
+    });
+    try {
+      await expect(
+        manager.initializeSession({
+          cfg: BASE_CFG,
+          sessionKey,
+          agent: "claude",
+          mode: "persistent",
+          backendId: TEST_BACKEND_ID,
+        }),
+      ).rejects.toThrow(/target|handle/i);
+
+      // Single locked attempt only: no second update and no rollback overwrite.
+      expect(mutateSpy).toHaveBeenCalledTimes(1);
+      expect(updateSpy).not.toHaveBeenCalled();
+    } finally {
+      mutateSpy.mockRestore();
+      updateSpy.mockRestore();
+    }
+
+    const row = getSessionEntry(storePath, sessionKey);
+    expect(row).toMatchObject({
+      sessionId: "precreated-atomic-1",
+      spawnedBy: "agent:main:main",
+      poolId: "pool-a",
+      poolAssignedBy: "inherited",
+    });
+    expect(row?.acp).toBeUndefined();
+    expect(row?.sessionTarget).toBeUndefined();
+  });
+
+  it("records a new target from the agent's current settings when an old targetless session whose acp was cleared starts fresh again", async () => {
+    const reopenedKey = "agent:agy-named-home:acp:11111111-2222-3333-4444-000000000015";
+    const storePath = storePathFor("agy-named-home");
+    // Seed an old targetless session that ran on work-box / work-home.
+    await upsertAcpSessionMeta({
+      cfg: BASE_CFG,
+      sessionKey: reopenedKey,
+      mutate: () => ({
+        backend: TEST_BACKEND_ID,
+        agent: "antigravity",
+        runtimeSessionName: encodeHarnessHandle({
+          name: reopenedKey,
+          agent: "antigravity",
+          cwd: "",
+          mode: "persistent",
+          backendSessionId: "old-before-close",
+          computer: { name: "work-box", nodeId: "node-work", reach: "folder", home: "work-home" },
+        }),
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1000,
+      }),
+    });
+    expect(readStoredSessionTarget({ sessionKey: reopenedKey, cfg: BASE_CFG })).toEqual({ status: "absent" });
+
+    // Close the session with clearMeta: true (as /acp close does), leaving the row with no acp and no target.
+    const { runtime } = makeFakeRuntime();
+    const manager = makeManager(runtime);
+    const closed = await manager.closeSession({
+      cfg: BASE_CFG,
+      sessionKey: reopenedKey,
+      reason: "manual-close",
+      clearMeta: true,
+      allowBackendUnavailable: true,
+    });
+    expect(closed.metaCleared).toBe(true);
+    expect(getSessionEntry(storePath, reopenedKey)?.acp).toBeUndefined();
+    expect(readStoredSessionTarget({ sessionKey: reopenedKey, cfg: BASE_CFG })).toEqual({ status: "absent" });
+
+    // Change the agent's settings before the chat starts fresh again.
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("agy-named-home", "antigravity"),
+      machine: "other-box",
+      signInHome: "second-home",
+    });
+
+    const reopened = await openHarnessAgentChat(
+      {
+        cfg: BASE_CFG,
+        sessionKey: reopenedKey,
+        readEntry: () => getSessionEntry(storePath, reopenedKey),
+        byPerson: true,
+      },
+      {
+        initialize: async (initParams) => {
+          await manager.initializeSession({
+            cfg: initParams.cfg,
+            sessionKey: initParams.sessionKey,
+            agent: initParams.agent,
+            mode: "persistent",
+            cwd: initParams.cwd,
+            backendId: TEST_BACKEND_ID,
+          });
+        },
+      },
+    );
+    expect(reopened).toEqual({ kind: "opened" });
+    expect(readStoredSessionTarget({ sessionKey: reopenedKey, cfg: BASE_CFG })).toMatchObject({
+      status: "valid",
+      target: {
+        sessionKey: reopenedKey,
+        agentId: "agy-named-home",
+        kind: "harness",
+        harness: "antigravity",
+        place: { kind: "sidekick", name: "other-box", nodeId: "node-other" },
+        signIn: {
+          provider: "google-antigravity",
+          profileId: machineSignInProfileId("node-other", "google-antigravity", "second-home"),
+          home: "second-home",
+        },
+      },
+    });
+  });
 });
 
 describe("drift refusal after recording target at start", () => {
