@@ -85,6 +85,22 @@ describe("isRetiredCatalogueModel", () => {
     expect(isRetiredCatalogueModel("cliproxy", "anthropic/claude-opus-4-7")).toBe(true);
   });
 
+  it("classifies the seven older Claude router ids against the shipped catalogue", () => {
+    for (const id of [
+      "claude-3-5-haiku-20241022",
+      "claude-haiku-4-5-20251001",
+      "claude-sonnet-4-20250514",
+      "claude-sonnet-4-5-20250929",
+      "claude-sonnet-4-6",
+      "claude-sonnet-5",
+    ]) {
+      expect(isRetiredCatalogueModel("cliproxy", id), id).toBe(true);
+    }
+    // Never catalogued: stays unknown rather than retired or catalogued.
+    expect(isRetiredCatalogueModel("cliproxy", "claude-3-7-sonnet-20250219")).toBe(false);
+    expect(isCataloguedRouterModel("cliproxy", "claude-3-7-sonnet-20250219")).toBe(false);
+  });
+
   it("treats a paused (disabled) row as retired", () => {
     expect(isDisabledModel("anthropic/claude-sonnet-4-6")).toBe(true);
     expect(isRetiredCatalogueModel("anthropic", "claude-sonnet-4-6")).toBe(true);
