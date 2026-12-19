@@ -213,6 +213,68 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
     });
   });
 
+  it("exposes worked-out allowedHarnessesPolicy through action='pools' and never returns an empty allowedHarnesses list", async () => {
+    const rpcMock = vi.fn(async () => ({
+      pools: [
+        {
+          ...STUDIO,
+          id: "unreadable-pool",
+          name: "Unreadable Pool",
+          allowedHarnesses: [],
+          allowedHarnessesError: "Stored allowedHarnesses is unreadable JSON; failing closed.",
+        },
+        {
+          ...STUDIO,
+          id: "restricted-pool",
+          name: "Restricted Pool",
+          allowedHarnesses: ["arc", "claude"],
+        },
+        {
+          ...STUDIO,
+          id: "open-pool",
+          name: "Open Pool",
+        },
+      ],
+      defaultPoolId: "default",
+    }));
+    const rpc = rpcMock as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>;
+
+    const res = await runRoutingPoolAction(
+      "pools",
+      {},
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        rpc,
+      },
+    );
+
+    expect(res.status).toBe("ok");
+    const pools = res.pools as Array<Record<string, unknown>>;
+    const unreadable = pools.find((p) => p.id === "unreadable-pool");
+    expect(unreadable).toMatchObject({
+      allowedHarnessesPolicy: {
+        mode: "invalid",
+        reason: expect.stringContaining("unreadable"),
+      },
+    });
+    expect(unreadable).not.toHaveProperty("allowedHarnesses");
+
+    const restricted = pools.find((p) => p.id === "restricted-pool");
+    expect(restricted).toMatchObject({
+      allowedHarnesses: ["arc", "claude"],
+      allowedHarnessesPolicy: {
+        mode: "restricted",
+        harnesses: ["arc", "claude"],
+      },
+    });
+
+    const open = pools.find((p) => p.id === "open-pool");
+    expect(open).toMatchObject({
+      allowedHarnessesPolicy: { mode: "all-compatible" },
+    });
+    expect(open).not.toHaveProperty("allowedHarnesses");
+  });
+
   it("raises a pool-assign confirmation card for scope='project' with defaultPoolId and allowedPools", async () => {
     const rpc = vi.fn();
     const askAccess = vi.fn(async () => ({
@@ -930,6 +992,680 @@ describe("routing tool set_pool_placement", () => {
         delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
       } else {
         process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("raises a pool-assign card for set_pool_harness_sign_ins and set_pool_allowed_harnesses, writing only on Approve and refusing non-operator turns", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-harness-card-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    process.env.PLAYER_ONE_CONFIG_PATH = join(tempDir, "1p.json");
+    writeFileSync(
+      join(tempDir, "1p.json"),
+      JSON.stringify({ agents: { list: [{ id: "main" }, { id: "jailbot", sandbox: { mode: "all" } }] } }),
+      "utf8",
+    );
+    clearConfigCache();
+    closeRoutingStore();
+    try {
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:default"],
+        strategy: { kind: "inherit" },
+      });
+
+      const asked: Array<Record<string, unknown>> = [];
+      const rpc = vi.fn(async () => ({ ok: true }));
+      const askAccess = vi.fn(async (params: { change: Record<string, unknown> }) => {
+        asked.push(params.change);
+        return {
+          ok: true as const,
+          message: "Waiting for operator confirmation.",
+          requestId: `req-${asked.length}`,
+          question: "Approve pool change?",
+          alreadyAsked: false,
+        };
+      });
+      const refA = "google-antigravity:node-wsl-01~agy2-home";
+      const deps = {
+        sessionKey: operatorTurn.sessionKey,
+        operatorDeviceTurn: operatorTurn,
+        rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+        askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+        readAuthStore: (): AuthProfileStore => ({
+          version: 1,
+          profiles: {
+            [refA]: {
+              type: "machine",
+              provider: "google-antigravity",
+              nodeId: "node-wsl-01",
+              home: "agy2-home",
+              status: "signed-in",
+              statusAt: Date.now(),
+            },
+          },
+        }),
+      };
+
+      // 1. Operator turn raises a card for harnessSignInRefs and writes NOTHING before Approve.
+      const askRefs = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "g1", harnessSignInRefs: [refA] },
+        deps,
+      );
+      expect(askRefs).toMatchObject({
+        status: "pending",
+        requiresConfirmation: true,
+        poolId: "g1",
+        harnessSignInRefs: [refA],
+      });
+      expect(readAccountPool("g1")?.harnessSignInRefs).toBeUndefined();
+      expect(rpc).not.toHaveBeenCalled();
+
+      // Approve applies the change.
+      await applyPoolAssignRequest(asked.at(-1) as Parameters<typeof applyPoolAssignRequest>[0]);
+      expect(readAccountPool("g1")?.harnessSignInRefs).toEqual([refA]);
+
+      // 2. Operator turn raises a card for allowedHarnesses and writes NOTHING before Approve.
+      const askAllowed = await runRoutingPoolAction(
+        "set_pool_allowed_harnesses",
+        { poolId: "g1", allowedHarnesses: ["arc", "antigravity"] },
+        deps,
+      );
+      expect(askAllowed).toMatchObject({
+        status: "pending",
+        requiresConfirmation: true,
+        poolId: "g1",
+        allowedHarnesses: ["arc", "antigravity"],
+      });
+      expect(readAccountPool("g1")?.allowedHarnesses).toBeUndefined();
+
+      await applyPoolAssignRequest(asked.at(-1) as Parameters<typeof applyPoolAssignRequest>[0]);
+      expect(readAccountPool("g1")?.allowedHarnesses).toEqual(["arc", "antigravity"]);
+
+      // 3. Clearing both to null raises cards and writes only on Approve.
+      const clearRefs = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "g1", harnessSignInRefs: null },
+        deps,
+      );
+      expect(clearRefs).toMatchObject({ status: "pending", harnessSignInRefs: null });
+      expect(readAccountPool("g1")?.harnessSignInRefs).toEqual([refA]);
+      await applyPoolAssignRequest(asked.at(-1) as Parameters<typeof applyPoolAssignRequest>[0]);
+      expect(readAccountPool("g1")?.harnessSignInRefs).toBeUndefined();
+
+      const clearAllowed = await runRoutingPoolAction(
+        "set_pool_allowed_harnesses",
+        { poolId: "g1", allowedHarnesses: null },
+        deps,
+      );
+      expect(clearAllowed).toMatchObject({ status: "pending", allowedHarnesses: null });
+      expect(readAccountPool("g1")?.allowedHarnesses).toEqual(["arc", "antigravity"]);
+      await applyPoolAssignRequest(asked.at(-1) as Parameters<typeof applyPoolAssignRequest>[0]);
+      expect(readAccountPool("g1")?.allowedHarnesses).toBeUndefined();
+
+      const asksAfterValid = askAccess.mock.calls.length;
+
+      // 4. Invalid inputs are refused before raising any card.
+      expect(
+        await runRoutingPoolAction("set_pool_allowed_harnesses", { poolId: "g1", allowedHarnesses: [] }, deps),
+      ).toMatchObject({ status: "error", error: "invalid_params" });
+      expect(
+        await runRoutingPoolAction("set_pool_allowed_harnesses", { poolId: "g1", allowedHarnesses: ["bogus"] }, deps),
+      ).toMatchObject({ status: "error", error: "invalid_params" });
+      expect(
+        await runRoutingPoolAction(
+          "set_pool_harness_sign_ins",
+          { poolId: "g1", harnessSignInRefs: ["anthropic:default"] },
+          deps,
+        ),
+      ).toMatchObject({ status: "error", error: "invalid_params" });
+      expect(
+        await runRoutingPoolAction("set_pool_harness_sign_ins", { poolId: "missing", harnessSignInRefs: [refA] }, deps),
+      ).toMatchObject({ status: "error", error: "not_found" });
+      expect(askAccess).toHaveBeenCalledTimes(asksAfterValid);
+
+      // 5. Contact / sandboxed / harness / origin-less turns are refused with operator_only and raise NO card.
+      for (const blockedCase of [
+        { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: undefined },
+        {
+          sessionKey: operatorTurn.sessionKey,
+          operatorDeviceTurn: {
+            sessionKey: operatorTurn.sessionKey,
+            origin: { origin: "contact" as const, passedOn: false },
+          },
+        },
+        {
+          sessionKey: "agent:jailbot:aa:visitor",
+          agentId: "jailbot",
+          operatorDeviceTurn: {
+            sessionKey: "agent:jailbot:aa:visitor",
+            agentId: "jailbot",
+            origin: { origin: "operator" as const, passedOn: false },
+          },
+        },
+        {
+          sessionKey: "agent:main:acp:harness-1",
+          operatorDeviceTurn: {
+            sessionKey: "agent:main:acp:harness-1",
+            origin: { origin: "operator" as const, passedOn: false },
+          },
+        },
+      ]) {
+        const resRefs = await runRoutingPoolAction(
+          "set_pool_harness_sign_ins",
+          { poolId: "g1", harnessSignInRefs: [refA] },
+          { ...deps, ...blockedCase },
+        );
+        expect(resRefs).toMatchObject({ status: "error", error: "operator_only" });
+        const resAllowed = await runRoutingPoolAction(
+          "set_pool_allowed_harnesses",
+          { poolId: "g1", allowedHarnesses: ["arc"] },
+          { ...deps, ...blockedCase },
+        );
+        expect(resAllowed).toMatchObject({ status: "error", error: "operator_only" });
+      }
+      expect(askAccess).toHaveBeenCalledTimes(asksAfterValid);
+      expect(rpc).not.toHaveBeenCalled();
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      clearConfigCache();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("records previous lists at raise time and refuses stale approvals on named and Default pools without writing", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-stale-card-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    closeRoutingStore();
+    try {
+      const refA = "google-antigravity:node-wsl-01~home-a";
+      const refB = "google-antigravity:node-wsl-01~home-b";
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:default"],
+        strategy: { kind: "inherit" },
+        harnessSignInRefs: [refA],
+        allowedHarnesses: ["arc"],
+      });
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:default"],
+        strategy: { kind: "inherit" },
+        harnessSignInRefs: [refA],
+        allowedHarnesses: ["arc"],
+      });
+
+      const asked: Array<Record<string, unknown>> = [];
+      const deps = {
+        sessionKey: operatorTurn.sessionKey,
+        operatorDeviceTurn: operatorTurn,
+        readAuthStore: (): AuthProfileStore => ({
+          version: 1,
+          profiles: {
+            [refA]: {
+              type: "machine",
+              provider: "google-antigravity",
+              nodeId: "node-wsl-01",
+              home: "home-a",
+              status: "signed-in",
+              statusAt: Date.now(),
+            },
+            [refB]: {
+              type: "machine",
+              provider: "google-antigravity",
+              nodeId: "node-wsl-01",
+              home: "home-b",
+              status: "signed-in",
+              statusAt: Date.now(),
+            },
+          },
+        }),
+        askAccess: vi.fn(async (params: { change: Record<string, unknown> }) => {
+          asked.push(params.change);
+          return {
+            ok: true as const,
+            message: "Waiting for operator confirmation.",
+            requestId: `req-${asked.length}`,
+            question: "Approve?",
+            alreadyAsked: false,
+          };
+        }) as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+      };
+
+      // Agent asks to set G1 sign-ins to [A, B] while G1 holds [A].
+      await runRoutingPoolAction("set_pool_harness_sign_ins", { poolId: "g1", harnessSignInRefs: [refA, refB] }, deps);
+      const g1SignInChange = asked.at(-1)!;
+      expect(g1SignInChange).toMatchObject({
+        previousHarnessSignInRefs: [refA],
+        harnessSignInRefs: [refA, refB],
+      });
+
+      // Operator removes A elsewhere before approving the old card.
+      writeAccountPool({ ...readAccountPool("g1")!, harnessSignInRefs: null });
+      await expect(
+        applyPoolAssignRequest(g1SignInChange as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+      // A must NOT come back.
+      expect(readAccountPool("g1")?.harnessSignInRefs).toBeUndefined();
+
+      // Same for allowedHarnesses on G1.
+      await runRoutingPoolAction(
+        "set_pool_allowed_harnesses",
+        { poolId: "g1", allowedHarnesses: ["arc", "claude"] },
+        deps,
+      );
+      const g1AllowedChange = asked.at(-1)!;
+      expect(g1AllowedChange).toMatchObject({
+        previousAllowedHarnesses: ["arc"],
+        allowedHarnesses: ["arc", "claude"],
+      });
+      writeAccountPool({ ...readAccountPool("g1")!, allowedHarnesses: null });
+      await expect(
+        applyPoolAssignRequest(g1AllowedChange as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+      expect(readAccountPool("g1")?.allowedHarnesses).toBeUndefined();
+
+      // Same for Default Pool (both sign-ins and allowedHarnesses).
+      await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: DEFAULT_ACCOUNT_POOL_ID, harnessSignInRefs: [refA, refB] },
+        deps,
+      );
+      const defaultSignInChange = asked.at(-1)!;
+      expect(defaultSignInChange).toMatchObject({
+        previousHarnessSignInRefs: [refA],
+        harnessSignInRefs: [refA, refB],
+      });
+      writeAccountPool({ ...readAccountPool(DEFAULT_ACCOUNT_POOL_ID)!, harnessSignInRefs: null });
+      await expect(
+        applyPoolAssignRequest(defaultSignInChange as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.harnessSignInRefs).toBeUndefined();
+
+      await runRoutingPoolAction(
+        "set_pool_allowed_harnesses",
+        { poolId: DEFAULT_ACCOUNT_POOL_ID, allowedHarnesses: ["arc", "antigravity"] },
+        deps,
+      );
+      const defaultAllowedChange = asked.at(-1)!;
+      expect(defaultAllowedChange).toMatchObject({
+        previousAllowedHarnesses: ["arc"],
+        allowedHarnesses: ["arc", "antigravity"],
+      });
+      writeAccountPool({ ...readAccountPool(DEFAULT_ACCOUNT_POOL_ID)!, allowedHarnesses: ["claude"] });
+      await expect(
+        applyPoolAssignRequest(defaultAllowedChange as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.allowedHarnesses).toEqual(["claude"]);
+
+      // An unchanged pool still applies cleanly.
+      await runRoutingPoolAction(
+        "set_pool_allowed_harnesses",
+        { poolId: DEFAULT_ACCOUNT_POOL_ID, allowedHarnesses: ["claude", "antigravity"] },
+        deps,
+      );
+      await applyPoolAssignRequest(asked.at(-1)! as Parameters<typeof applyPoolAssignRequest>[0]);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.allowedHarnesses).toEqual(["claude", "antigravity"]);
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses missing/non-machine sign-in refs at raise time and populates display facts and cross-project warnings on added sign-ins", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-signin-facts-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    closeRoutingStore();
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(join(tempDir, "1p.db"));
+    try {
+      const refOwn = "google-antigravity:node-wsl-01~home-alpha";
+      const refOther = "google-antigravity:node-wsl-01~home-beta";
+      const refUnused = "google-antigravity:node-win-01";
+      const refMissing = "google-antigravity:node-missing-01";
+      const refRouted = "google-antigravity:node-routed-01";
+
+      writeAccountPool({
+        id: "alpha-pool",
+        name: "Alpha Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:a"],
+        strategy: { kind: "inherit" },
+      });
+      writeAccountPool({
+        id: "studio-pool",
+        name: "Studio Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:s"],
+        strategy: { kind: "inherit" },
+        harnessSignInRefs: [refOther],
+      });
+      writeAccountPool({
+        id: "unattached-pool",
+        name: "Unattached Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:u"],
+        strategy: { kind: "inherit" },
+      });
+
+      const projAlpha = createProject({ name: "Project Alpha" });
+      const projBeta = createProject({ name: "Project Beta" });
+
+      const now = Date.now();
+      const authStore: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [refOwn]: {
+            type: "machine",
+            provider: "google-antigravity",
+            nodeId: "node-wsl-01",
+            home: "home-alpha",
+            email: "alpha@example.com",
+            status: "signed-in",
+            statusAt: now,
+            metadata: { displayName: "Alpha\nSignIn\u0007" },
+          },
+          [refOther]: {
+            type: "machine",
+            provider: "google-antigravity",
+            nodeId: "node-wsl-01",
+            home: "home-beta",
+            email: "beta@example.com",
+            status: "signed-in",
+            statusAt: now,
+            metadata: { displayName: "Beta Seat" },
+          },
+          [refUnused]: {
+            type: "machine",
+            provider: "google-antigravity",
+            nodeId: "node-win-01",
+            email: "unused@example.com",
+            status: "signed-in",
+            statusAt: now,
+          },
+          [refRouted]: {
+            type: "api_key",
+            provider: "google-antigravity",
+            key: "inert-test-key", // secret-scan-ok -- inert test fixture
+          },
+        },
+      };
+
+      const asked: Array<Record<string, unknown>> = [];
+      const deps: Parameters<typeof runRoutingPoolAction>[2] = {
+        sessionKey: operatorTurn.sessionKey,
+        operatorDeviceTurn: operatorTurn,
+        readAuthStore: () => authStore,
+        listProjects: () => [
+          { id: projAlpha.id, name: "Project Alpha", defaultPoolId: "alpha-pool", allowedPools: ["alpha-pool"] },
+          { id: projBeta.id, name: "Project Beta", defaultPoolId: "studio-pool", allowedPools: ["studio-pool"] },
+        ],
+        listMachines: () => [
+          {
+            name: "workstation-wsl",
+            kind: "sidekick",
+            nodeId: "node-wsl-01",
+            setup: [],
+            notes: "",
+            provenance: { createdBy: "test", createdAt: now, updatedBy: "test", updatedAt: now },
+          },
+          {
+            name: "workstation-win",
+            kind: "sidekick",
+            nodeId: "node-win-01",
+            setup: [],
+            notes: "",
+            provenance: { createdBy: "test", createdAt: now, updatedBy: "test", updatedAt: now },
+          },
+        ],
+        listAgentHarnesses: () => [
+          { agentId: "coder-alpha", harness: "antigravity", machine: "workstation-wsl", signInHome: "home-alpha" },
+          { agentId: "coder-beta", harness: "antigravity", machine: "workstation-wsl", signInHome: "home-beta" },
+        ],
+        listProjectIdsForAgents: (ids) => {
+          const map = new Map<string, string[]>();
+          for (const id of ids) {
+            if (id === "coder-alpha") {
+              map.set(id, [projAlpha.id]);
+            } else if (id === "coder-beta") {
+              map.set(id, [projBeta.id]);
+            }
+          }
+          return map;
+        },
+        askAccess: vi.fn(async (params: { change: Record<string, unknown> }) => {
+          asked.push(params.change);
+          return {
+            ok: true as const,
+            message: "Waiting for operator confirmation.",
+            requestId: `req-${asked.length}`,
+            question: "Approve?",
+            alreadyAsked: false,
+          };
+        }) as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+      };
+
+      // Missing sign-in ref and non-machine credential ref are refused at raise time (no card raised).
+      const missingRes = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "alpha-pool", harnessSignInRefs: [refMissing] },
+        deps,
+      );
+      expect(missingRes).toMatchObject({ status: "error" });
+      const routedRes = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "alpha-pool", harnessSignInRefs: [refRouted] },
+        deps,
+      );
+      expect(routedRes).toMatchObject({ status: "error" });
+      expect(asked).toHaveLength(0);
+
+      // 1. Adding sign-in used by agents in another project carries the warning + other pool + sanitized displayName.
+      const crossRes = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "alpha-pool", harnessSignInRefs: [refOther] },
+        deps,
+      );
+      expect(crossRes).toMatchObject({ status: "pending" });
+      expect(asked.at(-1)).toMatchObject({
+        addedHarnessSignIns: [
+          {
+            profileId: refOther,
+            displayName: "Beta Seat",
+            harnessName: "Antigravity CLI",
+            computerName: "workstation-wsl",
+            home: "home-beta",
+            account: "beta@example.com",
+            otherPools: ["Studio Pool (paid by Studio Pool (studio-pool))"],
+            usedByProjects: ["Project Beta"],
+            otherProjectsWarning: ["Project Beta"],
+          },
+        ],
+      });
+
+      // 2. Adding sign-in used only in pool's own project names that project with NO warning and sanitizes displayName.
+      const ownRes = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "alpha-pool", harnessSignInRefs: [refOwn] },
+        deps,
+      );
+      expect(ownRes).toMatchObject({ status: "pending" });
+      const ownAdded = (asked.at(-1) as { addedHarnessSignIns?: Array<Record<string, unknown>> })
+        .addedHarnessSignIns?.[0];
+      expect(ownAdded).toMatchObject({
+        profileId: refOwn,
+        displayName: "Alpha SignIn",
+        computerName: "workstation-wsl",
+        home: "home-alpha",
+        account: "alpha@example.com",
+        usedByProjects: ["Project Alpha"],
+      });
+      expect(ownAdded?.otherProjectsWarning).toBeUndefined();
+
+      // 3. Adding sign-in that no agent uses yet has no usedByProjects / warning and still names computer, home, account.
+      const unusedRes = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "alpha-pool", harnessSignInRefs: [refUnused] },
+        deps,
+      );
+      expect(unusedRes).toMatchObject({ status: "pending" });
+      const unusedAdded = (asked.at(-1) as { addedHarnessSignIns?: Array<Record<string, unknown>> })
+        .addedHarnessSignIns?.[0];
+      expect(unusedAdded).toMatchObject({
+        profileId: refUnused,
+        computerName: "workstation-win",
+        account: "unused@example.com",
+      });
+      expect(unusedAdded?.home).toBeUndefined();
+      expect(unusedAdded?.usedByProjects).toBeUndefined();
+      expect(unusedAdded?.otherProjectsWarning).toBeUndefined();
+
+      // 4. Pool serving no project sets poolServesNoProject: true and never sets otherProjectsWarning.
+      const unattachedRes = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "unattached-pool", harnessSignInRefs: [refOther] },
+        deps,
+      );
+      expect(unattachedRes).toMatchObject({ status: "pending" });
+      const unattachedChange = asked.at(-1) as {
+        poolServesNoProject?: boolean;
+        addedHarnessSignIns?: Array<Record<string, unknown>>;
+      };
+      expect(unattachedChange.poolServesNoProject).toBe(true);
+      expect(unattachedChange.addedHarnessSignIns?.[0]?.usedByProjects).toEqual(["Project Beta"]);
+      expect(unattachedChange.addedHarnessSignIns?.[0]?.otherProjectsWarning).toBeUndefined();
+    } finally {
+      closeRoutingStore();
+      closePlayerOneDb();
+      setPlayerOneDbPathForTests(null);
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("uses effectiveAllowedPoolsForProject so a project whose non-empty allowedPools excludes the target pool carries the another-project warning even if defaultPoolId names it", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-served-rule-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    closeRoutingStore();
+    try {
+      const refGamma = "google-antigravity:node-wsl-01~home-gamma";
+      const now = Date.now();
+      writeAccountPool({
+        id: "alpha-pool",
+        name: "Alpha Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:a"],
+        strategy: { kind: "inherit" },
+      });
+
+      const asked: Array<Record<string, unknown>> = [];
+      const res = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "alpha-pool", harnessSignInRefs: [refGamma] },
+        {
+          sessionKey: operatorTurn.sessionKey,
+          operatorDeviceTurn: operatorTurn,
+          readAuthStore: (): AuthProfileStore => ({
+            version: 1,
+            profiles: {
+              [refGamma]: {
+                type: "machine",
+                provider: "google-antigravity",
+                nodeId: "node-wsl-01",
+                home: "home-gamma",
+                email: "gamma@example.com",
+                status: "signed-in",
+                statusAt: now,
+              },
+            },
+          }),
+          listProjects: () => [
+            // Alpha Pool serves Project Alpha (so Alpha Pool is attached to a project).
+            { id: "proj-alpha", name: "Project Alpha", allowedPools: ["alpha-pool"] },
+            // Project Gamma has defaultPoolId='alpha-pool', but its non-empty allowedPools excludes 'alpha-pool'.
+            // Per effectiveAllowedPoolsForProject, Project Gamma is NOT served by alpha-pool.
+            {
+              id: "proj-gamma",
+              name: "Project Gamma",
+              defaultPoolId: "alpha-pool",
+              allowedPools: ["studio-pool"],
+            },
+          ],
+          listMachines: () => [
+            {
+              name: "workstation-wsl",
+              kind: "sidekick",
+              nodeId: "node-wsl-01",
+              setup: [],
+              notes: "",
+              provenance: { createdBy: "test", createdAt: now, updatedBy: "test", updatedAt: now },
+            },
+          ],
+          listAgentHarnesses: () => [
+            { agentId: "coder-gamma", harness: "antigravity", machine: "workstation-wsl", signInHome: "home-gamma" },
+          ],
+          listProjectIdsForAgents: () => new Map([["coder-gamma", ["proj-gamma"]]]),
+          askAccess: vi.fn(async (params: { change: Record<string, unknown> }) => {
+            asked.push(params.change);
+            return {
+              ok: true as const,
+              message: "Waiting for operator confirmation.",
+              requestId: "req-gamma",
+              question: "Approve?",
+              alreadyAsked: false,
+            };
+          }) as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+        },
+      );
+
+      expect(res).toMatchObject({ status: "pending" });
+      expect(asked.at(-1)).toMatchObject({
+        addedHarnessSignIns: [
+          {
+            profileId: refGamma,
+            usedByProjects: ["Project Gamma"],
+            otherProjectsWarning: ["Project Gamma"],
+          },
+        ],
+      });
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
       }
       rmSync(tempDir, { recursive: true, force: true });
     }

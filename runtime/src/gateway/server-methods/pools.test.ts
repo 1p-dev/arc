@@ -13,13 +13,15 @@ import {
   readAgentPool,
   writeAccountPool,
 } from "../../agents/routing/pools-store.js";
-import { closeRoutingStore } from "../../agents/routing/store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { registerMachineSignInProvider, unregisterMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { setProviderExtensionInstalledResolver } from "../../canon/provider-extension-installed.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, getProject } from "../../projects/store.js";
 import { createApiKey, resolveLiveApiKeyById, revokeApiKey } from "../api-keys-store.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import { ErrorCodes } from "../protocol/index.js";
 import { poolsHandlers } from "./pools.js";
 import type { GatewayClient } from "./types.js";
 
@@ -430,6 +432,323 @@ describe("pools.* RPC handlers", () => {
       const deleted = await invoke("pools.delete", { id: "client-x", moveOrphansTo: "default" });
       expect(deleted.ok).toBe(true);
       expect(resolveLiveApiKeyById(liveA.record.id)?.poolId).toBe("client-x");
+    });
+  });
+
+  describe("harnessSignInRefs and allowedHarnesses on pools.*", () => {
+    it("round-trips harnessSignInRefs and allowedHarnesses on create/update/list, keeping sign-ins out of accountOrder", async () => {
+      const refA = "google-antigravity:pc-1";
+      const refMissing = "google-antigravity:pc-removed~agy2";
+
+      const created = await invoke("pools.create", {
+        name: "Local Co",
+        accountOrder: ["anthropic:sub", refA],
+        harnessSignInRefs: [refA, refMissing],
+        allowedHarnesses: ["arc", "antigravity"],
+      });
+      expect(created.ok).toBe(true);
+      expect(created.payload?.pool).toMatchObject({
+        id: "local-co",
+        accountOrder: ["anthropic:sub"],
+        harnessSignInRefs: [refA, refMissing],
+        allowedHarnesses: ["arc", "antigravity"],
+      });
+
+      const listed = await invoke("pools.list");
+      expect(listed.ok).toBe(true);
+      const pools = listed.payload?.pools as Array<{
+        id: string;
+        accountOrder: string[];
+        accountCount: number;
+        harnessSignInRefs?: string[];
+        allowedHarnesses?: string[];
+        harnessSignIns?: Array<{
+          profileId: string;
+          provider: string;
+          nodeId: string;
+          home?: string;
+          available: boolean;
+          status: string;
+          reason?: string;
+        }>;
+      }>;
+      const localCo = pools.find((p) => p.id === "local-co");
+      expect(localCo?.accountOrder).toEqual(["anthropic:sub"]);
+      expect(localCo?.accountCount).toBe(1);
+      expect(localCo?.harnessSignInRefs).toEqual([refA, refMissing]);
+      expect(localCo?.allowedHarnesses).toEqual(["arc", "antigravity"]);
+      expect(localCo).toMatchObject({
+        allowedHarnessesPolicy: { mode: "restricted", harnesses: ["arc", "antigravity"] },
+      });
+      const defaultRow = pools.find((p) => p.id === DEFAULT_ACCOUNT_POOL_ID);
+      expect(defaultRow).toMatchObject({
+        allowedHarnessesPolicy: { mode: "all-compatible" },
+      });
+      expect(defaultRow).not.toHaveProperty("allowedHarnesses");
+      // Existing sign-in resolves as available; missing sign-in stays stored and reads as unavailable (never dropped or hiding pool).
+      // Carries only id, provider, computer (nodeId), home, status, and available — no profile contents or tokens.
+      expect(localCo?.harnessSignIns).toEqual([
+        {
+          profileId: refA,
+          provider: "google-antigravity",
+          nodeId: "pc-1",
+          status: "signed-in",
+          available: true,
+        },
+        {
+          profileId: refMissing,
+          provider: "google-antigravity",
+          nodeId: "pc-removed",
+          home: "agy2",
+          status: "unavailable",
+          available: false,
+        },
+      ]);
+
+      // Updating unrelated fields without passing harnessSignInRefs or allowedHarnesses leaves both untouched (older UI compatibility).
+      const renamed = await invoke("pools.update", { id: "local-co", name: "Local Co Renamed" });
+      expect(renamed.ok).toBe(true);
+      expect(renamed.payload?.pool).toMatchObject({
+        name: "Local Co Renamed",
+        harnessSignInRefs: [refA, refMissing],
+        allowedHarnesses: ["arc", "antigravity"],
+      });
+
+      // A second pool can reference the same sign-in without duplicating credentials or accountOrder entries.
+      const second = await invoke("pools.create", {
+        name: "Second Co",
+        harnessSignInRefs: [refA],
+      });
+      expect(second.ok).toBe(true);
+
+      // Deleting another pool with moveOrphansTo: "default" keeps Default Pool's harnessSignInRefs and allowedHarnesses intact.
+      const defaultUpdated = await invoke("pools.update", {
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        harnessSignInRefs: [refA],
+        allowedHarnesses: ["arc", "claude"],
+      });
+      expect(defaultUpdated.ok).toBe(true);
+      const orphanPool = await invoke("pools.create", {
+        name: "Orphan Source",
+        accountOrder: ["openai:api"],
+      });
+      expect(orphanPool.ok).toBe(true);
+      const deletedOrphanPool = await invoke("pools.delete", {
+        id: "orphan-source",
+        moveOrphansTo: DEFAULT_ACCOUNT_POOL_ID,
+      });
+      expect(deletedOrphanPool.ok).toBe(true);
+      expect(listAccountPools().find((p) => p.id === DEFAULT_ACCOUNT_POOL_ID)).toMatchObject({
+        harnessSignInRefs: [refA],
+        allowedHarnesses: ["arc", "claude"],
+      });
+
+      // Removing a reference or deleting a pool never disconnects the computer and never triggers pool_remove_last_pool.
+      const cleared = await invoke("pools.update", {
+        id: "local-co",
+        harnessSignInRefs: [],
+        allowedHarnesses: null,
+      });
+      expect(cleared.ok).toBe(true);
+      expect(cleared.payload?.pool).not.toHaveProperty("harnessSignInRefs");
+      expect(cleared.payload?.pool).not.toHaveProperty("allowedHarnesses");
+
+      const deletedSecond = await invoke("pools.delete", { id: "second-co" });
+      expect(deletedSecond.ok).toBe(true);
+      expect(mockAuthStore.current.profiles[refA]).toMatchObject({ type: "machine", status: "signed-in" });
+    });
+
+    it("refuses invalid harnessSignInRefs, empty or unknown allowedHarnesses, and non-owner writes", async () => {
+      const refA = "google-antigravity:pc-1";
+      const badRefs = await invoke("pools.create", {
+        name: "Bad Refs",
+        harnessSignInRefs: ["anthropic:sub"],
+      });
+      expect(badRefs.ok).toBe(false);
+
+      const badVia = await invoke("pools.create", {
+        name: "Bad Via",
+        harnessSignInRefs: ["google-antigravity:via:cliproxy:a1"],
+      });
+      expect(badVia.ok).toBe(false);
+
+      const badEmptyAllowed = await invoke("pools.create", {
+        name: "Empty Allowed",
+        allowedHarnesses: [],
+      });
+      expect(badEmptyAllowed.ok).toBe(false);
+      expect(badEmptyAllowed.error?.message).toContain("empty");
+
+      const badUnknownAllowed = await invoke("pools.create", {
+        name: "Unknown Allowed",
+        allowedHarnesses: ["arc", "nonexistent"],
+      });
+      expect(badUnknownAllowed.ok).toBe(false);
+
+      const nonOwner = {
+        connect: {
+          role: "operator",
+          scopes: ["operator.write"],
+          client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Non-admin" },
+        },
+      } as unknown as GatewayClient;
+      const refusedCreate = await invoke(
+        "pools.create",
+        { name: "Blocked", harnessSignInRefs: [refA], allowedHarnesses: ["arc"] },
+        nonOwner,
+      );
+      expect(refusedCreate.ok).toBe(false);
+      const refusedUpdate = await invoke(
+        "pools.update",
+        { id: DEFAULT_ACCOUNT_POOL_ID, harnessSignInRefs: [refA], allowedHarnesses: ["arc"] },
+        nonOwner,
+      );
+      expect(refusedUpdate.ok).toBe(false);
+    });
+
+    it("surfaces corrupt stored allowed_harnesses_json fail-closed, preserves it byte-for-byte on unrelated updates, and repairs only on explicit write", async () => {
+      const dbPath = join(stateDir, "routing.db");
+      setRoutingDbPathForTests(dbPath);
+      try {
+        const created = await invoke("pools.create", { name: "Corrupt", accountOrder: ["anthropic:sub"] });
+        expect(created.ok).toBe(true);
+        closeRoutingStore();
+
+        const rawCorrupt = "{not-valid-json";
+        const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+        const { DatabaseSync } = requireNodeSqlite();
+        const db = new DatabaseSync(dbPath);
+        db.prepare(`UPDATE account_pools SET allowed_harnesses_json = ? WHERE id = 'corrupt'`).run(rawCorrupt);
+        db.close();
+
+        const listed = await invoke("pools.list");
+        expect(listed.ok).toBe(true);
+        const corrupt = (listed.payload?.pools as Array<Record<string, unknown>> | undefined)?.find(
+          (p) => p.id === "corrupt",
+        );
+        expect(corrupt).toMatchObject({
+          id: "corrupt",
+          allowedHarnessesPolicy: {
+            mode: "invalid",
+            reason: expect.stringContaining("unreadable"),
+          },
+          allowedHarnessesError: expect.stringContaining("unreadable"),
+        });
+        expect(corrupt).not.toHaveProperty("allowedHarnesses");
+
+        // Unrelated account/name update succeeds and leaves raw stored allowed_harnesses_json byte-for-byte unchanged.
+        const unrelatedUpdate = await invoke("pools.update", {
+          id: "corrupt",
+          name: "Corrupt Renamed",
+          accountOrder: ["anthropic:sub", "openai:api"],
+        });
+        expect(unrelatedUpdate.ok).toBe(true);
+        expect(unrelatedUpdate.payload?.pool).toMatchObject({
+          name: "Corrupt Renamed",
+          accountOrder: ["anthropic:sub", "openai:api"],
+          allowedHarnesses: [],
+          allowedHarnessesError: expect.stringContaining("unreadable"),
+        });
+        closeRoutingStore();
+        const checkDb = new DatabaseSync(dbPath);
+        const rawRow = checkDb
+          .prepare(`SELECT allowed_harnesses_json FROM account_pools WHERE id = 'corrupt'`)
+          .get() as {
+          allowed_harnesses_json: string | null;
+        };
+        checkDb.close();
+        expect(rawRow.allowed_harnesses_json).toBe(rawCorrupt);
+
+        // Explicit reset to null (or a valid list) repairs cleanly.
+        const repaired = await invoke("pools.update", { id: "corrupt", name: "Repaired", allowedHarnesses: null });
+        expect(repaired.ok).toBe(true);
+        expect(repaired.payload?.pool).not.toHaveProperty("allowedHarnesses");
+        expect(repaired.payload?.pool).not.toHaveProperty("allowedHarnessesError");
+      } finally {
+        setRoutingDbPathForTests(null);
+      }
+    });
+
+    it("allows re-saving a pool as shown when a stored ref belongs to an unloaded provider, returns INVALID_REQUEST on bad changes, and marks unloaded or routed refs unavailable in pools.list", async () => {
+      const extProvider = "unloaded-cli-ext";
+      const extRef = `${extProvider}:pc-ext-1`;
+      const routedId = "google-antigravity:pc-routed";
+      registerMachineSignInProvider(extProvider);
+      try {
+        const created = await invoke("pools.create", {
+          name: "Ext Pool",
+          accountOrder: ["anthropic:sub"],
+          harnessSignInRefs: [extRef, routedId],
+        });
+        expect(created.ok).toBe(true);
+      } finally {
+        unregisterMachineSignInProvider(extProvider);
+      }
+
+      // Even if auth-profiles still carries a machine entry for the unloaded provider or a routed api_key for routedId,
+      // pools.list resolves both via resolveMachineSignInRef as unavailable.
+      const prevProfiles = mockAuthStore.current.profiles;
+      mockAuthStore.current.profiles = {
+        ...prevProfiles,
+        [extRef]: {
+          type: "machine" as const,
+          provider: extProvider,
+          nodeId: "pc-ext-1",
+          status: "signed-in" as const,
+          statusAt: Date.now(),
+        },
+        [routedId]: {
+          type: "api_key" as const,
+          provider: "google-antigravity",
+          key: "sk-inert", // secret-scan-ok -- inert test fixture
+        },
+      } as typeof prevProfiles;
+      try {
+        const listed = await invoke("pools.list");
+        expect(listed.ok).toBe(true);
+        const extPool = (
+          listed.payload?.pools as Array<{
+            id: string;
+            harnessSignIns?: Array<{ profileId: string; status: string; available: boolean }>;
+          }>
+        )?.find((p) => p.id === "ext-pool");
+        expect(extPool?.harnessSignIns).toEqual([
+          expect.objectContaining({ profileId: extRef, status: "unavailable", available: false }),
+          expect.objectContaining({ profileId: routedId, status: "unavailable", available: false }),
+        ]);
+
+        // Re-saving the pool as shown (same harnessSignInRefs including the unloaded provider) must succeed.
+        const resaved = await invoke("pools.update", {
+          id: "ext-pool",
+          name: "Ext Pool Renamed",
+          harnessSignInRefs: [extRef, routedId],
+        });
+        expect(resaved.ok).toBe(true);
+        expect(resaved.payload?.pool).toMatchObject({
+          name: "Ext Pool Renamed",
+          harnessSignInRefs: [extRef, routedId],
+        });
+
+        // Changing harnessSignInRefs to a different unloaded ref fails with INVALID_REQUEST (from writeAccountPool).
+        const badChange = await invoke("pools.update", {
+          id: "ext-pool",
+          harnessSignInRefs: [`${extProvider}:pc-ext-2`],
+        });
+        expect(badChange.ok).toBe(false);
+        expect(badChange.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(badChange.error?.message).toContain("invalid_account_pool_harness_sign_in_refs");
+
+        // Changing allowedHarnesses to an invalid list also fails with INVALID_REQUEST.
+        const badAllowed = await invoke("pools.update", {
+          id: "ext-pool",
+          allowedHarnesses: ["bogus-harness"],
+        });
+        expect(badAllowed.ok).toBe(false);
+        expect(badAllowed.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(badAllowed.error?.message).toContain("invalid_account_pool_allowed_harnesses");
+      } finally {
+        mockAuthStore.current.profiles = prevProfiles;
+      }
     });
   });
 });

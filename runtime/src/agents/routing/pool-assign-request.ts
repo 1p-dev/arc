@@ -22,8 +22,10 @@ import { isRoutingStorePoolsLost } from "./pool-fence-seen.js";
 import { finishOperatorPoolsWrite } from "./pool-operator-write.js";
 import {
   type AccountPool,
+  type AccountPoolWrite,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
+  type PoolHarnessId,
   readAccountPool,
   seedDefaultAccountPoolFromLegacy,
   writeAccountPool,
@@ -94,16 +96,25 @@ async function defaultWriteSessionPool(sessionKey: string, poolId: string, cover
   });
 }
 
+const POOL_CHANGED_STALE_MESSAGE = "Nothing was changed: this pool changed since it was asked, ask again.";
+
+function sameNullableStringList(a: readonly string[] | null, b: readonly string[] | null): boolean {
+  if (a === null || b === null) {
+    return a === b;
+  }
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
 function assertLivePoolMatches(
   poolId: string,
   expectedName: string | undefined,
   readPool: typeof readAccountPool,
 ): void {
-  if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
-    return;
-  }
   const livePool = readPool(poolId);
   if (!livePool) {
+    if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
+      return;
+    }
     const label = expectedName ? `${expectedName} (${poolId})` : poolId;
     throw new PermissionRequestStaleError(
       `Nothing was changed: account pool ${label} no longer exists.`,
@@ -118,20 +129,10 @@ function assertLivePoolMatches(
   }
 }
 
-/**
- * Persist a pool placement change in-process, for an approved `pool-assign`
- * card (`routing set_pool_placement` always asks on one). Preserves the lost-`routing.db` invariant
- * by finishing through `finishOperatorPoolsWrite()` and never seeding legacy
- * accounts into Default while `isRoutingStorePoolsLost()` is active.
- */
-export function applyPoolPlacementChange(
-  params: { poolId: string; placement: PlacementStrategy | null },
-  deps: Pick<ApplyPoolAssignDeps, "readPool" | "writePool"> = {},
-): { ok: true; pool: AccountPool } | { ok: false; message: string } {
-  const readPool = deps.readPool ?? readAccountPool;
-  const existing =
-    readPool(params.poolId) ??
-    (params.poolId === DEFAULT_ACCOUNT_POOL_ID
+function resolveExistingPoolForOperatorEdit(poolId: string, readPool: typeof readAccountPool): AccountPool | undefined {
+  return (
+    readPool(poolId) ??
+    (poolId === DEFAULT_ACCOUNT_POOL_ID
       ? isRoutingStorePoolsLost()
         ? {
             id: DEFAULT_ACCOUNT_POOL_ID,
@@ -147,16 +148,158 @@ export function applyPoolPlacementChange(
             accountOrder: [],
             strategy: { kind: "inherit" as const },
           })
-      : undefined);
+      : undefined)
+  );
+}
+
+function basePoolWrite(existing: AccountPool): AccountPoolWrite {
+  return {
+    id: existing.id,
+    name: existing.name,
+    isDefault: existing.isDefault,
+    accountOrder: existing.accountOrder,
+    ...(existing.disabledKinds ? { disabledKinds: existing.disabledKinds } : {}),
+    strategy: existing.strategy,
+    ...(existing.placement ? { placement: existing.placement } : {}),
+  };
+}
+
+/**
+ * Persist a pool placement change in-process, for an approved `pool-assign`
+ * card (`routing set_pool_placement` always asks on one). Preserves the lost-`routing.db` invariant
+ * by finishing through `finishOperatorPoolsWrite()` and never seeding legacy
+ * accounts into Default while `isRoutingStorePoolsLost()` is active.
+ */
+export function applyPoolPlacementChange(
+  params: { poolId: string; placement: PlacementStrategy | null },
+  deps: Pick<ApplyPoolAssignDeps, "readPool" | "writePool"> = {},
+): { ok: true; pool: AccountPool } | { ok: false; message: string } {
+  const readPool = deps.readPool ?? readAccountPool;
+  const existing = resolveExistingPoolForOperatorEdit(params.poolId, readPool);
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
   const writePool = deps.writePool ?? writeAccountPool;
-  const nextPool: AccountPool = {
+  const nextPool: AccountPoolWrite = {
+    ...basePoolWrite(existing),
+    ...(params.placement ? { placement: params.placement } : { placement: undefined }),
+  };
+  const saved = writePool(nextPool) ?? {
     ...existing,
     ...(params.placement ? { placement: params.placement } : { placement: undefined }),
   };
-  const saved = writePool(nextPool) ?? nextPool;
+  if (!deps.writePool) {
+    finishOperatorPoolsWrite();
+  }
+  emitRouteEvent({ type: "route.table_updated" });
+  return { ok: true, pool: saved };
+}
+
+/**
+ * Persist a pool's harness sign-in references for an approved `pool-assign` card
+ * (`routing set_pool_harness_sign_ins` always asks on one). Removing references never disconnects any computer.
+ * When `expectedPreviousHarnessSignInRefs` is supplied, checks the live pool before any write (including seeding
+ * Default Pool) and throws `PermissionRequestStaleError` if the stored list changed since the card was raised.
+ */
+export function applyPoolHarnessSignInsChange(
+  params: {
+    poolId: string;
+    harnessSignInRefs: string[] | null;
+    expectedPreviousHarnessSignInRefs?: string[] | null;
+    expectedPreviousHarnessSignInRefsInvalid?: boolean;
+  },
+  deps: Pick<ApplyPoolAssignDeps, "readPool" | "writePool"> = {},
+): { ok: true; pool: AccountPool } | { ok: false; message: string } {
+  const readPool = deps.readPool ?? readAccountPool;
+  const live = readPool(params.poolId);
+  if (!live && params.poolId !== DEFAULT_ACCOUNT_POOL_ID) {
+    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
+  }
+  if (
+    params.expectedPreviousHarnessSignInRefs !== undefined ||
+    params.expectedPreviousHarnessSignInRefsInvalid !== undefined
+  ) {
+    const liveRefs = live?.harnessSignInRefs && live.harnessSignInRefs.length > 0 ? live.harnessSignInRefs : null;
+    const expectedRefs = params.expectedPreviousHarnessSignInRefs ?? null;
+    const liveInvalid = Boolean(live?.harnessSignInRefsError);
+    const expectedInvalid = Boolean(params.expectedPreviousHarnessSignInRefsInvalid);
+    if (!sameNullableStringList(liveRefs, expectedRefs) || liveInvalid !== expectedInvalid) {
+      throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
+    }
+  }
+  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  if (!existing) {
+    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
+  }
+  const writePool = deps.writePool ?? writeAccountPool;
+  const nextRefs = params.harnessSignInRefs && params.harnessSignInRefs.length > 0 ? params.harnessSignInRefs : null;
+  const nextPool: AccountPoolWrite = {
+    ...basePoolWrite(existing),
+    harnessSignInRefs: nextRefs,
+  };
+  const saved =
+    writePool(nextPool) ??
+    ({
+      ...existing,
+      ...(nextRefs ? { harnessSignInRefs: nextRefs } : { harnessSignInRefs: undefined }),
+      harnessSignInRefsError: undefined,
+    } as AccountPool);
+  if (!deps.writePool) {
+    finishOperatorPoolsWrite();
+  }
+  emitRouteEvent({ type: "route.table_updated" });
+  return { ok: true, pool: saved };
+}
+
+/**
+ * Persist a pool's `allowedHarnesses` restriction for an approved `pool-assign` card
+ * (`routing set_pool_allowed_harnesses` always asks on one). `null` clears back to all compatible.
+ * When `expectedPreviousAllowedHarnesses` is supplied, checks the live pool before any write (including seeding
+ * Default Pool) and throws `PermissionRequestStaleError` if the stored policy changed since the card was raised.
+ */
+export function applyPoolAllowedHarnessesChange(
+  params: {
+    poolId: string;
+    allowedHarnesses: PoolHarnessId[] | null;
+    expectedPreviousAllowedHarnesses?: PoolHarnessId[] | null;
+    expectedPreviousAllowedHarnessesInvalid?: boolean;
+  },
+  deps: Pick<ApplyPoolAssignDeps, "readPool" | "writePool"> = {},
+): { ok: true; pool: AccountPool } | { ok: false; message: string } {
+  const readPool = deps.readPool ?? readAccountPool;
+  const live = readPool(params.poolId);
+  if (!live && params.poolId !== DEFAULT_ACCOUNT_POOL_ID) {
+    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
+  }
+  if (
+    params.expectedPreviousAllowedHarnesses !== undefined ||
+    params.expectedPreviousAllowedHarnessesInvalid !== undefined
+  ) {
+    const liveInvalid = Boolean(live?.allowedHarnessesError);
+    const expectedInvalid = Boolean(params.expectedPreviousAllowedHarnessesInvalid);
+    const liveAllowed =
+      !liveInvalid && live?.allowedHarnesses && live.allowedHarnesses.length > 0 ? live.allowedHarnesses : null;
+    const expectedAllowed = params.expectedPreviousAllowedHarnesses ?? null;
+    if (liveInvalid !== expectedInvalid || (!liveInvalid && !sameNullableStringList(liveAllowed, expectedAllowed))) {
+      throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
+    }
+  }
+  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  if (!existing) {
+    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
+  }
+  const writePool = deps.writePool ?? writeAccountPool;
+  const nextPool: AccountPoolWrite = {
+    ...basePoolWrite(existing),
+    allowedHarnesses: params.allowedHarnesses,
+  };
+  const saved =
+    writePool(nextPool) ??
+    ({
+      ...existing,
+      ...(params.allowedHarnesses ? { allowedHarnesses: params.allowedHarnesses } : { allowedHarnesses: undefined }),
+      allowedHarnessesError: undefined,
+    } as AccountPool);
   if (!deps.writePool) {
     finishOperatorPoolsWrite();
   }
@@ -192,6 +335,50 @@ export async function applyPoolAssignRequest(
     }
     log.info(
       `evt=pool-assign-approved targetKind=placement pool=${change.poolId} placement=${change.placement ?? "inherit"}`,
+    );
+    return;
+  }
+
+  if (change.targetKind === "harness-sign-ins") {
+    const applied = applyPoolHarnessSignInsChange(
+      {
+        poolId: change.poolId,
+        harnessSignInRefs: change.harnessSignInRefs ?? null,
+        expectedPreviousHarnessSignInRefs: change.previousHarnessSignInRefs ?? null,
+        expectedPreviousHarnessSignInRefsInvalid: Boolean(change.previousHarnessSignInRefsInvalid),
+      },
+      { readPool: deps.readPool, writePool: deps.writePool },
+    );
+    if (!applied.ok) {
+      throw new PermissionRequestStaleError(
+        `Nothing was changed: account pool ${change.poolName} (${change.poolId}) no longer exists.`,
+        "pool-missing",
+      );
+    }
+    log.info(
+      `evt=pool-assign-approved targetKind=harness-sign-ins pool=${change.poolId} count=${change.harnessSignInRefs?.length ?? 0}`,
+    );
+    return;
+  }
+
+  if (change.targetKind === "allowed-harnesses") {
+    const applied = applyPoolAllowedHarnessesChange(
+      {
+        poolId: change.poolId,
+        allowedHarnesses: change.allowedHarnesses ?? null,
+        expectedPreviousAllowedHarnesses: change.previousAllowedHarnesses ?? null,
+        expectedPreviousAllowedHarnessesInvalid: Boolean(change.previousAllowedHarnessesInvalid),
+      },
+      { readPool: deps.readPool, writePool: deps.writePool },
+    );
+    if (!applied.ok) {
+      throw new PermissionRequestStaleError(
+        `Nothing was changed: account pool ${change.poolName} (${change.poolId}) no longer exists.`,
+        "pool-missing",
+      );
+    }
+    log.info(
+      `evt=pool-assign-approved targetKind=allowed-harnesses pool=${change.poolId} harnesses=${change.allowedHarnesses ? change.allowedHarnesses.join(",") : "all"}`,
     );
     return;
   }
