@@ -325,7 +325,7 @@ describe("the provider access seam follows the turn's account pool", () => {
       });
       await expect(resolveApiKeyForProvider({ provider: "typesafe", store: held })).rejects.toMatchObject({
         reason: "auth",
-        message: expect.stringContaining('pool "g1"'),
+        message: "TypeSafe isn't in this chat's account pool, G1.",
       });
     });
     await runInTurnUseScope({ ...INSIDE, poolId: "default" }, async () => {
