@@ -1,6 +1,6 @@
 import { Check, ChevronDown, Sparkles } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
+import { CHIP_BASE, CHIP_NEUTRAL, ROW_CURRENT, ROW_HOVER } from "@/components/chat/model-picker/pickerStyles";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { CHAIN_ENTRY_AUTO_HARNESS_TOKEN, type ChainEntryHarness } from "@/lib/chainEntry";
 import { RUN_ON_OPTIONS, runOnOption, type RunOnOption } from "@/lib/chainEntryHarness";
@@ -69,7 +69,7 @@ export function RunOnButton({ modelName, harness, onChange, disabled = false }: 
       className={cn(
         CHIP_BASE,
         CHIP_NEUTRAL,
-        "h-8 gap-1 rounded-full [corner-shape:round] px-3 text-xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60 aria-expanded:bg-accent [@media(pointer:coarse)]:min-h-11",
+        "h-8 gap-1 rounded-full [corner-shape:round] px-3 text-xs text-foreground transition-colors hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60 aria-expanded:bg-[hsl(var(--button-hover))] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11",
       )}
     >
       <span className="text-muted-foreground">Run on</span>
@@ -112,8 +112,8 @@ export function RunOnButton({ modelName, harness, onChange, disabled = false }: 
                   onClick={() => pick(option)}
                   onKeyDown={(event) => handleGroupKeyDown(event, index)}
                   className={cn(
-                    "flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
-                    selected ? "bg-accent text-foreground" : "text-foreground hover:bg-accent/70",
+                    "flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
+                    selected ? ROW_CURRENT : ROW_HOVER,
                   )}
                 >
                   <OptionMark option={option} className="size-4" />
