@@ -26,6 +26,42 @@ export function emptyPlaceLists<T>(): Record<AppPlace, T[]> {
 
 export type AppRef = { source: "arc"; name: string } | { source: "project"; projectId: string; name: string };
 
+/** The most configurable pages an operator may keep on the menu or in the Pages list. */
+export const APP_PAGES_MAX = 20;
+/** The most tabs (items) one page may hold. */
+export const APP_PAGE_ITEMS_MAX = 12;
+/** Valid slug for a page id, item id, or app view id: URL segment shaped. */
+export const APP_PAGE_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
+/** Maximum length of a page title, tab title, or manifest view title (one line, required). */
+export const APP_PAGE_TITLE_MAX_CHARS = 24;
+
+export const PAGE_ITEM_SCOPES = ["project", "site"] as const;
+export type PageItemScope = (typeof PAGE_ITEM_SCOPES)[number];
+
+/** Real main-app pages that can sit inside a configurable page as a tab (never rebuilt in a frame). */
+export const ARC_PAGE_IDS = ["dashboard"] as const;
+export type ArcPageId = (typeof ARC_PAGE_IDS)[number];
+
+export type ArcPageTarget = { kind: "arc"; page: ArcPageId };
+export type AppPageItemTarget = { kind: "app"; ref: AppRef; view?: string };
+export type PageItemWhat = ArcPageTarget | AppPageItemTarget;
+
+export type PageItem = {
+  id: string;
+  title: string;
+  scope: PageItemScope;
+  what: PageItemWhat;
+};
+
+/** One configurable sidebar page: a named, ordered list of 0 or more items. */
+export type AppPage = {
+  id: string;
+  title: string;
+  icon?: string;
+  onMenu: boolean;
+  items: PageItem[];
+};
+
 export type AppManifest = {
   name: string;
   title: string;
