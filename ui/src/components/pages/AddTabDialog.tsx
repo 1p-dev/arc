@@ -74,7 +74,10 @@ export function TabPickerCommand({
       <CommandItem
         key={entry.key}
         value={`${entry.title} ${entry.origin} ${entry.groupHeading} ${entry.key}`}
-        onSelect={() => onPick(entry)}
+        disabled={entry.onPage}
+        onSelect={() => {
+          if (!entry.onPage) onPick(entry);
+        }}
       >
         {entryIcon(entry.kind)}
         <span className="truncate">{entry.title}</span>

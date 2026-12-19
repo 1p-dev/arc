@@ -82,6 +82,7 @@ export function buildTabPickerGroups(params: {
     const origin = resolveAppOrigin(app.ref, projectNames);
 
     if (app.views.length > 0) {
+      const viewOrigin = app.ref.source === "arc" ? app.title : `${app.title} · ${origin.short}`;
       const entries: TabPickerEntry[] = app.views.map((view) => {
         const what: PageItemWhat = { kind: "app", ref: app.ref, view: view.id };
         return {
@@ -89,7 +90,7 @@ export function buildTabPickerGroups(params: {
           kind: "app-view",
           title: view.title,
           groupHeading: app.title,
-          origin: origin.short,
+          origin: viewOrigin,
           description: `${app.title} · ${origin.short}`,
           onPage: isAlreadyOnPage(what),
           what,
@@ -101,6 +102,8 @@ export function buildTabPickerGroups(params: {
         heading: app.title,
         entries,
       });
+      // Apps that declare views are offered only via their views group so their internal tab row is never embedded whole.
+      continue;
     }
 
     if (app.places.includes("page")) {

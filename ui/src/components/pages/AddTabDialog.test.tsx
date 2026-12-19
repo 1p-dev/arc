@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppListRow } from "@/components/apps/apps-list-api";
 import { AddTabDialog } from "./AddTabDialog";
@@ -38,10 +38,30 @@ const APPS: AppListRow[] = [
   },
   {
     ok: true,
+    key: "arc/notes",
+    ref: { source: "arc", name: "notes" },
+    title: "Scratchpad",
+    description: "Arc app without declared views",
+    places: ["page"],
+    views: [],
+    problems: [],
+  },
+  {
+    ok: true,
     key: `project/${P1}/spend-by-project`,
     ref: { source: "project", projectId: P1, name: "spend-by-project" },
     title: "Spend by project",
     description: "Spend tracker",
+    places: ["page"],
+    views: [],
+    problems: [],
+  },
+  {
+    ok: true,
+    key: `project/${HOME}/reading-list`,
+    ref: { source: "project", projectId: HOME, name: "reading-list" },
+    title: "Reading list",
+    description: "Saved articles",
     places: ["page"],
     views: [],
     problems: [],
@@ -73,7 +93,7 @@ describe("AddTabDialog", () => {
     cleanup();
   });
 
-  it("shows three groups (Arc's pages, declared app views, and page-capable apps) with each entry's origin", () => {
+  it("shows apps with views only in their views group and apps without views in Apps, each with its origin", () => {
     render(
       <AddTabDialog
         open
@@ -89,17 +109,82 @@ describe("AddTabDialog", () => {
     expect(screen.getByText("Live arc", { selector: "[cmdk-group-heading]" })).toBeInTheDocument();
     expect(screen.getByText("Apps")).toBeInTheDocument();
 
-    // Declared views appear with origin
+    // Declared views appear in the Live arc group, never as a whole app in Apps
     expect(screen.getByText("Activity")).toBeInTheDocument();
     expect(screen.getByText("Organization")).toBeInTheDocument();
     expect(screen.getByText("Tasks")).toBeInTheDocument();
     expect(screen.getByText("Decisions")).toBeInTheDocument();
 
-    // Page-capable project app shows its project origin; panel-only and broken apps are excluded
-    expect(screen.getByText("Spend by project")).toBeInTheDocument();
-    expect(screen.getByText("Player One")).toBeInTheDocument();
+    const appsGroup = screen.getByText("Apps").closest("[cmdk-group]") as HTMLElement;
+    expect(within(appsGroup).queryByRole("option", { name: /Live arc/ })).toBeNull();
+
+    // Apps without views (Arc's own and project apps) appear in Apps with their origin
+    expect(within(appsGroup).getByRole("option", { name: /Scratchpad/ })).toHaveTextContent("Arc's own");
+    expect(within(appsGroup).getByRole("option", { name: /Spend by project/ })).toHaveTextContent("Player One");
+    expect(within(appsGroup).getByRole("option", { name: /Reading list/ })).toHaveTextContent("Home");
+
+    // Panel-only and broken apps are excluded
     expect(screen.queryByText("Panel Only")).toBeNull();
     expect(screen.queryByText("broken")).toBeNull();
+  });
+
+  it("disables items already on the page with origin + On this page, blocking click, Enter, and arrow-key selection", () => {
+    const onAdd = vi.fn();
+    render(
+      <AddTabDialog
+        open
+        onOpenChange={vi.fn()}
+        apps={APPS}
+        projects={PROJECTS}
+        existingItems={buildDefaultDashboardPage(true).items}
+        onAdd={onAdd}
+      />,
+    );
+
+    // Existing items are disabled and keep their origin beside "On this page"
+    const dashboardOption = screen.getByRole("option", { name: /Dashboard/ });
+    expect(dashboardOption).toHaveAttribute("aria-disabled", "true");
+    expect(dashboardOption).toHaveAttribute("data-disabled", "true");
+    expect(dashboardOption).toHaveTextContent("Arc's page · On this page");
+
+    const tasksOption = screen.getByRole("option", { name: /Tasks/ });
+    expect(tasksOption).toHaveAttribute("aria-disabled", "true");
+    expect(tasksOption).toHaveAttribute("data-disabled", "true");
+    expect(tasksOption).toHaveTextContent("Live arc · On this page");
+
+    // Clicking a disabled item does not move to the tab-name step
+    fireEvent.click(tasksOption);
+    expect(screen.queryByLabelText("Tab name")).toBeNull();
+
+    // Arrow keys skip all disabled items and land only on enabled items; Enter selects the enabled item
+    const search = screen.getByPlaceholderText("Search pages and apps");
+    const scratchpadOption = screen.getByRole("option", { name: /Scratchpad/ });
+    const spendOption = screen.getByRole("option", { name: /Spend by project/ });
+
+    // First selectable item is Scratchpad (all 5 Dashboard/Live arc items above it are skipped)
+    expect(scratchpadOption).toHaveAttribute("data-selected", "true");
+    expect(dashboardOption).not.toHaveAttribute("data-selected", "true");
+    expect(tasksOption).not.toHaveAttribute("data-selected", "true");
+
+    // ArrowDown moves to the next enabled item (Spend by project); ArrowUp returns to Scratchpad without touching disabled items
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(spendOption).toHaveAttribute("data-selected", "true");
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(scratchpadOption).toHaveAttribute("data-selected", "true");
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(dashboardOption).not.toHaveAttribute("data-selected", "true");
+    expect(tasksOption).not.toHaveAttribute("data-selected", "true");
+
+    // Filtering down to a disabled-only match and pressing Enter does NOT select it
+    fireEvent.change(search, { target: { value: "Tasks" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.queryByLabelText("Tab name")).toBeNull();
+    expect(onAdd).not.toHaveBeenCalled();
+
+    // Clearing filter and pressing Enter on the enabled item advances to the tab-name step
+    fireEvent.change(search, { target: { value: "Spend" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByText("Add Spend by project")).toBeInTheDocument();
   });
 
   it("filters entries as you type and adds the chosen tab with its pre-filled or edited name", async () => {
@@ -148,7 +233,7 @@ describe("AddTabDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("generates a unique slug id when adding a second tab with a colliding title", async () => {
+  it("generates a unique slug id when a new tab is given a name matching an existing tab's id", async () => {
     const onAdd = vi.fn().mockResolvedValue(true);
     render(
       <AddTabDialog
@@ -161,7 +246,9 @@ describe("AddTabDialog", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Tasks"));
+    fireEvent.click(screen.getByText("Spend by project"));
+    const nameInput = screen.getByLabelText("Tab name") as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "Tasks" } });
     fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
 
     await waitFor(() =>
@@ -171,8 +258,7 @@ describe("AddTabDialog", () => {
         scope: "project",
         what: {
           kind: "app",
-          ref: { source: "arc", name: "arc-live" },
-          view: "tasks",
+          ref: { source: "project", projectId: P1, name: "spend-by-project" },
         },
       }),
     );
