@@ -201,5 +201,31 @@ describe("secret-scan generic-secret and allowedEmailDomains", () => {
     const openaiRes = scanStaged(openaiLongLine, "js");
     expect(openaiRes.status, openaiRes.out).toBe(1);
     expect(openaiRes.out).toContain("OpenAI API key");
+
+    // 6. Unquoted passwords/tokens containing `!`, `;`, `(` / `)` must still fail (no regression vs base).
+    const bangPw = ["Xk9!", "pQ4#mZ2", "@rT8vN"].join("");
+    const semiPw = ["hT7;", "Lm9#nK4", "@xQ2pR"].join("");
+    const parenTok = ["Qw8(", "eR3)vN6", "#tY5mK"].join("");
+    for (const [label, ext, line] of [
+      ["env bang password", "env", ["DB_PASSWORD=", bangPw, "\n"].join("")],
+      ["yaml semicolon password", "yml", ["password: ", semiPw, "\n"].join("")],
+      ["env paren token", "env", ["API_TOKEN=", parenTok, "\n"].join("")],
+    ] as const) {
+      const res = scanStaged(line, ext);
+      expect(res.status, `${label}: ${res.out}`).toBe(1);
+      expect(res.out, label).toContain("hardcoded secret assignment");
+    }
+
+    // 7. A ~900-char JWT crossing the 4,096-char window boundary (starting at ~3,800) must still be caught.
+    const jwtHeader = ["eyJ", "hbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"].join("");
+    const jwtPayload = ["eyJ", "sub_".repeat(190), "end"].join("");
+    const jwtSig = "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c".repeat(3);
+    const longJwt = `${jwtHeader}.${jwtPayload}.${jwtSig}`;
+    expect(longJwt.length).toBeGreaterThan(850);
+    const jwtLine = `${pad(3800)};var t="${longJwt}";${pad(500)}\n`;
+    const jwtRes = scanStaged(jwtLine, "js");
+    expect(jwtRes.status, jwtRes.out).toBe(1);
+    expect(jwtRes.out).toContain("JSON web token");
+    expect(jwtRes.out).toContain("1 finding(s)");
   });
 });

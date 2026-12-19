@@ -211,15 +211,32 @@ function looksLikeBareCodeToken(v) {
 }
 
 // In minified JS/JSON, unquoted expressions have no spaces after commas,
-// braces, or parens (`password:!0,range:!0`, `tokens=a.b(c),d=e`). Trim an
-// unquoted capture at the first code separator, keeping that single delimiter
-// only so `looksLikeBareCodeToken` still sees identifier-followed-by-delimiter.
+// braces, or parens (`password:!0,range:!0`, `tokens=a.b(c),d=e`). Only trim
+// an unquoted capture where JS code syntax actually follows, so real unquoted
+// passwords containing `!`, `;`, `(`, `)`, etc. stay intact and are caught.
 function trimUnquotedSecretCandidate(raw) {
-  const sep = raw.search(/[,;{}()[\]!]/);
-  if (sep === -1) {
-    return { token: raw, value: raw };
+  if (
+    /^![01](?:[,;}\])]|$)/.test(raw) ||
+    /^\{[A-Za-z_$][\w$.]*:/.test(raw) ||
+    /^function\(/.test(raw) ||
+    /^\([A-Za-z_$,]*\)=>/.test(raw)
+  ) {
+    return { forCodeCheck: "", value: "" };
   }
-  return { token: raw.slice(0, sep + 1), value: raw.slice(0, sep) };
+  // Stop before minified JS expression continuations:
+  // - `,` or `;` followed by a JS property/assignment/method/logical expression (`a,b:c`, `n,t.fn()`, `null,t.loc&&`)
+  // - `}` followed by another block/statement/ternary (`null}}_emit()`, `n})}fn()`, `R1(n)}:ii.test(...)`)
+  // Real passwords with `!`, `;`, `(`, `)` (e.g. `Xk9!pQ4#`, `hT7;Lm9#`, `Qw8(eR3)`) are left untouched.
+  const codeSep = raw.search(/[,;](?=[A-Za-z_$][\w$.]*(?:[:=(?.,]|&&|\|\||$))|\}(?=[})A-Za-z_$:])/);
+  const sliced = codeSep === -1 ? raw : raw.slice(0, codeSep);
+  const forCodeCheck = codeSep === -1 ? raw : raw.slice(0, codeSep + 1);
+  // Method call (`a.lineTokens.getResult(...)`) or alpha-only call (`getAccessToken(...)`):
+  // keep the callee plus `(` for `looksLikeBareCodeToken`, never touching passwords like `Qw8(eR3)`.
+  const callMatch = /^(?:[A-Za-z_$][\w$]*\.[A-Za-z_$.]+|[A-Za-z_$]+)\(/.exec(sliced);
+  if (callMatch) {
+    return { forCodeCheck: callMatch[0], value: callMatch[0].slice(0, -1) };
+  }
+  return { forCodeCheck, value: sliced };
 }
 
 const NON_TLD = new Set([
@@ -270,11 +287,12 @@ const RULES = [
   {
     id: "generic-secret",
     label: "hardcoded secret assignment",
+    windowed: true,
     re: /([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*(["'`]?)([^"'`\s]{6,})["'`]?/gi,
     group: 3,
     extractValue: (raw, m) => (m[2] ? raw : trimUnquotedSecretCandidate(raw).value),
     validate: (v, m) => {
-      const tokenForCodeCheck = m[2] ? v : trimUnquotedSecretCandidate(m[3]).token;
+      const tokenForCodeCheck = m[2] ? v : trimUnquotedSecretCandidate(m[3]).forCodeCheck;
       return (
         v.length >= config.minSecretLength &&
         !looksLikePlaceholder(v) &&
@@ -303,13 +321,18 @@ function lineWindows(text) {
 
 function scanLine(rel, lineNo, text) {
   if (!text) return [];
+  const wholeLine = [{ offset: 0, slice: text }];
   const windows = lineWindows(text);
   const windowed = windows.length > 1;
   const out = [];
   const byRuleAndStart = windowed ? new Map() : null;
 
   for (const rule of RULES) {
-    for (const win of windows) {
+    // Anchored high-signal rules (keys, tokens, JWTs, private keys, credentialed URLs)
+    // run linearly across the whole line so long tokens (e.g. 900-char JWTs) crossing a
+    // window edge are never missed. Only unanchored rules (`generic-secret`) are windowed.
+    const slices = rule.windowed ? windows : wholeLine;
+    for (const win of slices) {
       rule.re.lastIndex = 0;
       let m;
       while ((m = rule.re.exec(win.slice)) !== null) {
@@ -323,7 +346,7 @@ function scanLine(rel, lineNo, text) {
         const start = win.offset + m.index;
         const end = start + m[0].length;
         const finding = { rel, lineNo, ruleId: rule.id, label: rule.label, value, isEmail: false, start, end };
-        if (byRuleAndStart) {
+        if (rule.windowed && byRuleAndStart) {
           const key = `${rule.id}:${start}`;
           const prevIndex = byRuleAndStart.get(key);
           if (prevIndex !== undefined) {
