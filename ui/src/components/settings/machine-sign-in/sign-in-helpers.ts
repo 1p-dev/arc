@@ -1,39 +1,25 @@
-import {
-  lookupSignInQuota,
-  type MachineQuotaSnapshot,
-  type MachineSignInRecord,
-} from "@/gateway/harnessManager";
+import { lookupSignInQuota, type MachineQuotaSnapshot, type MachineSignInRecord } from "@/gateway/harnessManager";
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 
-export function signInHomeOf(
-  signIn: Pick<MachineSignInRecord, "home" | "storeId">,
-): string | undefined {
+export function signInHomeOf(signIn: Pick<MachineSignInRecord, "home" | "storeId">): string | undefined {
   const direct = signIn.home?.trim();
   if (direct) return direct;
-  return signIn.storeId.startsWith("home:")
-    ? signIn.storeId.slice("home:".length).trim() || undefined
-    : undefined;
+  return signIn.storeId.startsWith("home:") ? signIn.storeId.slice("home:".length).trim() || undefined : undefined;
 }
 
-export function signInDefaultName(
-  signIn: Pick<MachineSignInRecord, "machine" | "home" | "storeId">,
-): string {
+export function signInDefaultName(signIn: Pick<MachineSignInRecord, "machine" | "home" | "storeId">): string {
   const home = signInHomeOf(signIn);
   return home ? `~/${home}` : signIn.machine;
 }
 
-export function signInPlaceContext(
-  signIn: Pick<MachineSignInRecord, "home" | "storeId" | "storeKind">,
-): string {
+export function signInPlaceContext(signIn: Pick<MachineSignInRecord, "home" | "storeId" | "storeKind">): string {
   const home = signInHomeOf(signIn);
   if (home) return `~/${home}`;
   if (signIn.storeKind === "isolated-file" || signIn.storeId === "file") return "Windows";
   return "default home";
 }
 
-export function signInPlaceLabel(
-  signIn: Pick<MachineSignInRecord, "machine" | "home" | "storeId">,
-): string {
+export function signInPlaceLabel(signIn: Pick<MachineSignInRecord, "machine" | "home" | "storeId">): string {
   const home = signInHomeOf(signIn);
   return home ? `${signIn.machine} (~/${home})` : signIn.machine;
 }
@@ -42,9 +28,7 @@ export function signInPlaceLabel(
  * Same eligibility rules `MachinesTab` + `startHarnessMachineSignInReauth` enforce:
  * an existing store on an online paired computer with the harness installed, never the shared desktop store.
  */
-export function canReauthMachineSignIn(
-  signIn: MachineSignInRecord | undefined,
-): signIn is MachineSignInRecord {
+export function canReauthMachineSignIn(signIn: MachineSignInRecord | undefined): signIn is MachineSignInRecord {
   if (!signIn) return false;
   if (!signIn.harness?.trim() || !signIn.machine?.trim() || !signIn.storeId?.trim()) return false;
   if (signIn.storeId.trim().toLowerCase() === "desktop") return false;
@@ -62,8 +46,7 @@ export function findSignInUsageSnapshot(
   }
   const home = signInHomeOf(signIn);
   return snapshots.find(
-    (snap) =>
-      snap.signIn?.nodeId === signIn.nodeId && (snap.signIn.home?.trim() || undefined) === home,
+    (snap) => snap.signIn?.nodeId === signIn.nodeId && (snap.signIn.home?.trim() || undefined) === home,
   );
 }
 
@@ -74,12 +57,9 @@ export function geminiWeekUsedPercent(
 ): number | null {
   const quota = lookupSignInQuota(quotaByKey, signIn);
   if (quota?.status === "ok" && quota.groups.length > 0) {
-    const gemini =
-      quota.groups.find((group) => group.name.toLowerCase().includes("gemini")) ?? quota.groups[0];
+    const gemini = quota.groups.find((group) => group.name.toLowerCase().includes("gemini")) ?? quota.groups[0];
     const weekly = gemini?.buckets.find(
-      (bucket) =>
-        bucket.window.toLowerCase().includes("week") ||
-        bucket.id.toLowerCase().includes("weekly"),
+      (bucket) => bucket.window.toLowerCase().includes("week") || bucket.id.toLowerCase().includes("weekly"),
     );
     if (weekly && Number.isFinite(weekly.usedPercent)) {
       return Math.max(0, Math.min(100, Math.round(weekly.usedPercent)));
