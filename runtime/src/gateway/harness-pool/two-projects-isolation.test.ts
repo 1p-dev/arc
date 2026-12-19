@@ -644,4 +644,58 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
     });
     expect(listed.map((item) => item.profileId)).toEqual(["anthropic:project-a-1"]);
   });
+
+  it("scopes the early pooled agent-use check strictly to the session's own pool (never another project's enabled account)", async () => {
+    await setAgentHarness({
+      agentId: "claude-shared",
+      harness: "claude",
+      machine: null,
+      reach: "computer",
+      readOnly: false,
+      model: null,
+      models: [],
+      effort: null,
+      mcpServers: [],
+      routingProfile: null,
+      modelSetBy: null,
+      signInHome: null,
+    });
+
+    const db = getPlayerOneDb();
+    const sessionA = "agent:claude-shared:acp:proj-a-1";
+    const sessionB = "agent:claude-shared:acp:proj-b-1";
+    db.prepare(`INSERT OR REPLACE INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)`).run(
+      sessionA,
+      "project-a",
+      Date.now(),
+    );
+    db.prepare(`INSERT OR REPLACE INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)`).run(
+      sessionB,
+      "project-b",
+      Date.now(),
+    );
+
+    // Project A's accounts have agent-use OFF; Project B's and Default's accounts have agent-use ON.
+    const store = makeDualProjectStore(undefined, {
+      "anthropic:project-a-1": { allowed: false, by: "operator", at: "2026-12-19T00:00:00.000Z" },
+      "anthropic:project-a-2": { allowed: false, by: "operator", at: "2026-12-19T00:00:00.000Z" },
+      "anthropic:project-b-1": { allowed: true, by: "operator", at: "2026-12-19T00:00:00.000Z" },
+      "anthropic:project-b-2": { allowed: true, by: "operator", at: "2026-12-19T00:00:00.000Z" },
+      "anthropic:default-1": { allowed: true, by: "operator", at: "2026-12-19T00:00:00.000Z" },
+    });
+    saveAuthProfileStore(store);
+    clearRuntimeAuthProfileStoreSnapshots();
+
+    const refusalA = await harnessAgentUseRefusal({
+      sessionKey: sessionA,
+      origin: { origin: "operator", passedOn: true },
+    });
+    const refusalB = await harnessAgentUseRefusal({
+      sessionKey: sessionB,
+      origin: { origin: "operator", passedOn: true },
+    });
+    expect(refusalA).toBeDefined();
+    expect(refusalA).toContain("Let my agents use it");
+    expect(refusalB).toBeUndefined();
+  });
 });
