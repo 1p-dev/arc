@@ -68,6 +68,7 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
 export function resolveTurnPoolIdOfSession(params: {
   sessionKey: string | undefined;
   agentId?: string;
+  projectId?: string;
   config?: PlayerOneConfig;
 }): string | undefined {
   const sessionKey = params.sessionKey?.trim();
@@ -78,6 +79,7 @@ export function resolveTurnPoolIdOfSession(params: {
     const { resolved } = resolveSessionPoolScope({
       agentId: params.agentId?.trim() || resolveAgentIdFromSessionKey(sessionKey),
       sessionKey,
+      ...(params.projectId ? { projectId: params.projectId } : {}),
       ...(params.config ? { config: params.config } : {}),
     });
     return resolved.poolId;
