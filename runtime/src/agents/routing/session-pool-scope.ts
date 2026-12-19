@@ -11,10 +11,14 @@
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
-import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { type ResolvedActivePool, type ResolvedPoolRef, resolveActivePoolForContext } from "./active-pool.js";
+import {
+  type ResolvedActivePool,
+  type ResolvedPoolRef,
+  resolveActivePoolForContext,
+  sessionRowPoolInput,
+} from "./active-pool.js";
 import { UNREADABLE_ACCOUNT_POOL_ID } from "./pools-store.js";
 
 export type SessionPoolScopeInput = {
@@ -46,27 +50,21 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
     });
     return { resolved, ...(projectId ? { projectId } : {}) };
   }
-  let sessionPoolId = ctx.poolId?.trim() || undefined;
-  let sessionPoolAssignedBy: SessionPoolAssignedBy | undefined = sessionPoolId ? "operator" : undefined;
-  let sessionPoolInheritedFromOperator: true | undefined;
-  if (!sessionPoolId && ctx.sessionKey) {
+  const explicitPoolId = ctx.poolId?.trim() || undefined;
+  let sessionPoolInput: ReturnType<typeof sessionRowPoolInput> = explicitPoolId
+    ? { sessionPoolId: explicitPoolId, sessionPoolAssignedBy: "operator" }
+    : {};
+  if (!explicitPoolId && ctx.sessionKey) {
     try {
       const cfg = ctx.config ?? loadConfig();
       const storePath = resolveStorePath(cfg.session?.store, { agentId: ctx.agentId });
-      const entry = SessionStore.get(storePath, ctx.sessionKey);
-      if (entry?.poolId) {
-        sessionPoolId = entry.poolId;
-        sessionPoolAssignedBy = entry.poolAssignedBy;
-        sessionPoolInheritedFromOperator = entry.poolInheritedFromOperator === true ? true : undefined;
-      }
+      sessionPoolInput = sessionRowPoolInput(SessionStore.get(storePath, ctx.sessionKey));
     } catch {
       // Session store unavailable (e.g. unit tests with minimal config): continue with agent/project pool resolution.
     }
   }
   const resolved = resolveActivePoolForContext({
-    ...(sessionPoolId ? { sessionPoolId } : {}),
-    ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
-    ...(sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+    ...sessionPoolInput,
     agentId: ctx.agentId,
     ...(projectId ? { projectId } : {}),
   });

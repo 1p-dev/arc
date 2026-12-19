@@ -53,14 +53,27 @@ import {
 import {
   type ResolvedPoolRef,
   type ResolvedPoolSource,
+  type SessionRowPoolFields,
   effectiveAllowedPoolsForProject,
   normalizePoolRuleRef,
   resolveSessionPoolChoice,
+  resolvedPoolOfRoute,
+  sessionRowPoolInput,
+  sessionRowRoutingPoolInput,
   toActivePoolSource,
 } from "./session-pool-rule.js";
 
 export const UNREADABLE_ACTIVE_POOL_ID = UNREADABLE_ACCOUNT_POOL_ID;
-export { effectiveAllowedPoolsForProject, UNREADABLE_POOL_DISPLAY_NAME, type ResolvedPoolRef, type ResolvedPoolSource };
+export {
+  effectiveAllowedPoolsForProject,
+  resolvedPoolOfRoute,
+  sessionRowPoolInput,
+  sessionRowRoutingPoolInput,
+  UNREADABLE_POOL_DISPLAY_NAME,
+  type ResolvedPoolRef,
+  type ResolvedPoolSource,
+  type SessionRowPoolFields,
+};
 
 const log = createSubsystemLogger("agents/routing/active-pool");
 

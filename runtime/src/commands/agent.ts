@@ -149,6 +149,7 @@ import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/li
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
+import { resolvedPoolOfRoute, sessionRowRoutingPoolInput } from "../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
@@ -2009,14 +2010,7 @@ async function agentCommandInternalAdmitted(
         jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
         flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
         scope: runContext.routing?.scope ?? derivedRouting.scope,
-        ...(sessionEntry?.poolId ? { poolId: sessionEntry.poolId } : {}),
-        // The same source the chat preview reports (`chatRoutingContext`): it names the tier, it never moves the pool.
-        ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
-          ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
-          : {}),
-        ...(sessionEntry?.poolId && sessionEntry.poolInheritedFromOperator
-          ? { sessionPoolInheritedFromOperator: true as const }
-          : {}),
+        ...sessionRowRoutingPoolInput(sessionEntry),
         ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
         ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
       },
@@ -2024,10 +2018,7 @@ async function agentCommandInternalAdmitted(
     );
     const route = resolveRoute({ cfg, context: routingContext });
     const effectiveTurnPoolId = route.poolId;
-    const effectiveResolvedPool = {
-      poolId: route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
-      source: route.poolSource ?? "default",
-    } as const;
+    const effectiveResolvedPool = resolvedPoolOfRoute(route);
     // A job no person watches (Fold), on an account whose terms rule out
     // background use, has no model: it fails with the reason, and never moves
     // to another account. A caller's own model still runs.

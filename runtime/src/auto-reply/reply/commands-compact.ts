@@ -5,7 +5,7 @@ import { isNeedlessCompactionSkip } from "../../agents/compaction-status.js";
 import { isPersonsOwnChatTurn } from "../../agents/harness-permissions/index.js";
 import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
-import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput } from "../../agents/routing/active-pool.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
@@ -111,9 +111,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
         const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
         const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
         const activePoolId = resolveActivePoolForContext({
-          sessionPoolId: sessionEntry.poolId,
-          sessionPoolAssignedBy: sessionEntry.poolAssignedBy,
-          ...(sessionEntry.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+          ...sessionRowPoolInput(sessionEntry),
           agentId: params.agentId,
           projectId: readSessionProjectId(params.sessionKey),
         }).poolId;

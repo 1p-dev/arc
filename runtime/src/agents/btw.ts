@@ -35,7 +35,7 @@ import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
-import { resolveActivePoolForContext } from "./routing/active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput } from "./routing/active-pool.js";
 import { resolveRoute } from "./routing/router.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
@@ -266,11 +266,9 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     : undefined;
   const sessionProjectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
   const resolvedPool = resolveActivePoolForContext({
-    sessionPoolId: params.poolId ?? params.sessionEntry.poolId,
-    sessionPoolAssignedBy: params.poolId ? "operator" : params.sessionEntry.poolAssignedBy,
-    ...(!params.poolId && params.sessionEntry.poolInheritedFromOperator
-      ? { sessionPoolInheritedFromOperator: true as const }
-      : {}),
+    ...(params.poolId
+      ? { sessionPoolId: params.poolId, sessionPoolAssignedBy: "operator" as const }
+      : sessionRowPoolInput(params.sessionEntry)),
     ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
     ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
   });

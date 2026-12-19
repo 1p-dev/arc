@@ -25,6 +25,7 @@ import {
   checkCrossPayerPoolAccess,
   resolveActivePoolForContext,
   resolveInheritedPoolIdForChild,
+  sessionRowPoolInput,
 } from "../agents/routing/active-pool.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
@@ -712,6 +713,18 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  const projectPolicyDeps = (
+    proj: { defaultPoolId?: string; allowedPools?: readonly string[] } | null | undefined,
+  ) => ({
+    readProjectPoolPolicyStrict: () =>
+      proj
+        ? {
+            status: "present" as const,
+            ...(proj.defaultPoolId?.trim() ? { defaultPoolId: proj.defaultPoolId.trim() } : {}),
+            ...(proj.allowedPools ? { allowedPools: [...proj.allowedPools] } : {}),
+          }
+        : { status: "absent" as const },
+  });
   const readSessionProject = (key: string) => {
     try {
       const projectId = getSessionProjectId(key)?.trim();
@@ -828,18 +841,6 @@ export async function applySessionsPatchToStore(params: {
           return undefined;
         }
       })();
-      const projectPolicyDeps = (
-        proj: { defaultPoolId?: string; allowedPools?: readonly string[] } | null | undefined,
-      ) => ({
-        readProjectPoolPolicyStrict: () =>
-          proj
-            ? {
-                status: "present" as const,
-                ...(proj.defaultPoolId?.trim() ? { defaultPoolId: proj.defaultPoolId.trim() } : {}),
-                ...(proj.allowedPools ? { allowedPools: [...proj.allowedPools] } : {}),
-              }
-            : { status: "absent" as const },
-      });
       const availabilityPoolId = (() => {
         if ("poolId" in patch && typeof patch.poolId === "string" && patch.poolId.trim()) {
           try {
@@ -1075,16 +1076,7 @@ export async function applySessionsPatchToStore(params: {
         const { projectId, project } = readSessionProject(storeKey);
         const fallback = resolveActivePoolForContext(
           { agentId: sessionAgentId, projectId },
-          {
-            readProjectPoolPolicyStrict: () =>
-              project
-                ? {
-                    status: "present",
-                    ...(project.defaultPoolId?.trim() ? { defaultPoolId: project.defaultPoolId.trim() } : {}),
-                    ...(project.allowedPools ? { allowedPools: [...project.allowedPools] } : {}),
-                  }
-                : { status: "absent" },
-          },
+          projectPolicyDeps(project),
         );
         const fallbackPool =
           fallback.pool ??
@@ -1159,18 +1151,7 @@ export async function applySessionsPatchToStore(params: {
             parentAgentId,
             parentProjectId,
           },
-          {
-            readProjectPoolPolicyStrict: () =>
-              parentProject
-                ? {
-                    status: "present",
-                    ...(parentProject.defaultPoolId?.trim()
-                      ? { defaultPoolId: parentProject.defaultPoolId.trim() }
-                      : {}),
-                    ...(parentProject.allowedPools ? { allowedPools: [...parentProject.allowedPools] } : {}),
-                  }
-                : { status: "absent" },
-          },
+          projectPolicyDeps(parentProject),
         );
         verifiedInherited = expectedInherited !== undefined && expectedInherited === normalizedPoolId;
         const parentPoolNorm = parentEntry?.poolId?.trim().toLowerCase();
@@ -1276,22 +1257,11 @@ export async function applySessionsPatchToStore(params: {
     const { projectId: autoProjectId, project: autoProject } = readSessionProject(storeKey);
     const resolvedAutoPool = resolveActivePoolForContext(
       {
-        ...(next.poolId ? { sessionPoolId: next.poolId } : {}),
-        ...(next.poolId && next.poolAssignedBy ? { sessionPoolAssignedBy: next.poolAssignedBy } : {}),
-        ...(next.poolId && next.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+        ...sessionRowPoolInput(next),
         agentId: sessionAgentId,
         ...(autoProjectId ? { projectId: autoProjectId } : {}),
       },
-      {
-        readProjectPoolPolicyStrict: () =>
-          autoProject
-            ? {
-                status: "present",
-                ...(autoProject.defaultPoolId?.trim() ? { defaultPoolId: autoProject.defaultPoolId.trim() } : {}),
-                ...(autoProject.allowedPools ? { allowedPools: [...autoProject.allowedPools] } : {}),
-              }
-            : { status: "absent" },
-      },
+      projectPolicyDeps(autoProject),
     );
     const unavailable = autoModelUnavailable({
       cfg,

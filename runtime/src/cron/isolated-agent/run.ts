@@ -35,7 +35,11 @@ import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compac
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
-import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
+import {
+  resolveActivePoolForContext,
+  sessionRowPoolInput,
+  sessionRowRoutingPoolInput,
+} from "../../agents/routing/active-pool.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
@@ -457,13 +461,7 @@ export async function runCronIsolatedAgentTurn(params: {
       agentId,
       sessionKey: agentSessionKey,
       fromScheduler: params.messageOrigin !== "hook",
-      ...(cronSession.sessionEntry.poolId ? { poolId: cronSession.sessionEntry.poolId } : {}),
-      ...(cronSession.sessionEntry.poolId && cronSession.sessionEntry.poolAssignedBy
-        ? { sessionPoolAssignedBy: cronSession.sessionEntry.poolAssignedBy }
-        : {}),
-      ...(cronSession.sessionEntry.poolId && cronSession.sessionEntry.poolInheritedFromOperator
-        ? { sessionPoolInheritedFromOperator: true as const }
-        : {}),
+      ...sessionRowRoutingPoolInput(cronSession.sessionEntry),
       ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
     }),
     payload: params.job.payload,
@@ -477,13 +475,7 @@ export async function runCronIsolatedAgentTurn(params: {
     ? resolvedModelSelection.route.poolId
     : (() => {
         const resolved = resolveActivePoolForContext({
-          ...(cronSession.sessionEntry.poolId ? { sessionPoolId: cronSession.sessionEntry.poolId } : {}),
-          ...(cronSession.sessionEntry.poolId && cronSession.sessionEntry.poolAssignedBy
-            ? { sessionPoolAssignedBy: cronSession.sessionEntry.poolAssignedBy }
-            : {}),
-          ...(cronSession.sessionEntry.poolId && cronSession.sessionEntry.poolInheritedFromOperator
-            ? { sessionPoolInheritedFromOperator: true as const }
-            : {}),
+          ...sessionRowPoolInput(cronSession.sessionEntry),
           agentId,
           ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
         });

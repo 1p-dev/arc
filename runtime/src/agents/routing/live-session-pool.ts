@@ -1,7 +1,7 @@
 import { resolveSessionEntryByKey } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
-import { resolveActivePoolForContext, type ActivePoolResolutionDeps } from "./active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput, type ActivePoolResolutionDeps } from "./active-pool.js";
 import { DEFAULT_ACCOUNT_POOL_ID } from "./pools-store.js";
 
 /**
@@ -74,9 +74,7 @@ export function resolveLiveSessionPoolId(
 
   return resolveActivePoolForContext(
     {
-      sessionPoolId: entry?.poolId,
-      sessionPoolAssignedBy: entry?.poolAssignedBy,
-      ...(entry?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+      ...sessionRowPoolInput(entry),
       agentId: params.agentId,
       projectId,
     },

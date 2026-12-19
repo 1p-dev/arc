@@ -18,9 +18,14 @@ import {
   resolveReasoningDefault,
   resolveRunPrimaryRefusal,
 } from "../../agents/model-selection.js";
-import { resolveActivePoolForContext, type ResolvedPoolRef } from "../../agents/routing/active-pool.js";
+import {
+  resolveActivePoolForContext,
+  resolvedPoolOfRoute,
+  sessionRowPoolInput,
+  type ResolvedPoolRef,
+} from "../../agents/routing/active-pool.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../../agents/routing/pools-store.js";
+import { isPoolListFenced } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -130,14 +135,11 @@ function resolvePoolFromSessionRow(params: { sessionEntry?: SessionEntry; sessio
   poolId?: string;
   resolvedPool: ResolvedPoolRef;
 } {
-  const entry = params.sessionEntry;
   const agentId =
     params.agentId?.trim() || (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
   const projectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
   const resolved = resolveActivePoolForContext({
-    ...(entry?.poolId ? { sessionPoolId: entry.poolId } : {}),
-    ...(entry?.poolId && entry.poolAssignedBy ? { sessionPoolAssignedBy: entry.poolAssignedBy } : {}),
-    ...(entry?.poolId && entry.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+    ...sessionRowPoolInput(params.sessionEntry),
     ...(agentId ? { agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });
@@ -361,13 +363,7 @@ export async function createModelSelectionState(params: {
   let model = params.model;
 
   const poolState = params.route
-    ? {
-        poolId: params.route.poolId,
-        resolvedPool: {
-          poolId: params.route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
-          source: params.route.poolSource ?? "default",
-        } as ResolvedPoolRef,
-      }
+    ? { poolId: params.route.poolId, resolvedPool: resolvedPoolOfRoute(params.route) }
     : sessionEntry
       ? resolvePoolFromSessionRow({ sessionEntry, sessionKey, agentId: params.agentId })
       : { poolId: undefined, resolvedPool: undefined };

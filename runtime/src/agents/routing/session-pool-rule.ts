@@ -47,6 +47,54 @@ export function toActivePoolSource(
   return source === "harness" ? "default" : source;
 }
 
+/** Build a `ResolvedPoolRef` from an already-resolved route (falling back to Default Pool when unseeded). */
+export function resolvedPoolOfRoute(route: { poolId?: string; poolSource?: ResolvedPoolSource }): ResolvedPoolRef {
+  return {
+    poolId: route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
+    source: route.poolSource ?? "default",
+  };
+}
+
+export type SessionRowPoolFields = {
+  poolId?: string;
+  poolAssignedBy?: SessionPoolAssignedBy;
+  poolInheritedFromOperator?: true;
+};
+
+/** Extract a session row's pool and provenance for `resolveActivePoolForContext` / `HarnessPoolScope`. */
+export function sessionRowPoolInput(row: SessionRowPoolFields | null | undefined): {
+  sessionPoolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  sessionPoolInheritedFromOperator?: true;
+} {
+  const sessionPoolId = row?.poolId?.trim();
+  if (!sessionPoolId) {
+    return {};
+  }
+  return {
+    sessionPoolId,
+    ...(row?.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
+    ...(row?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+  };
+}
+
+/** Extract a session row's pool and provenance for `RoutingContext` / reply / cron helpers. */
+export function sessionRowRoutingPoolInput(row: SessionRowPoolFields | null | undefined): {
+  poolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  sessionPoolInheritedFromOperator?: true;
+} {
+  const poolId = row?.poolId?.trim();
+  if (!poolId) {
+    return {};
+  }
+  return {
+    poolId,
+    ...(row?.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
+    ...(row?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+  };
+}
+
 export function normalizePoolRuleRef(value: string | undefined): string | undefined {
   const trimmed = value?.trim().toLowerCase();
   if (!trimmed) {

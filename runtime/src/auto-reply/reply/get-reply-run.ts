@@ -7,8 +7,12 @@ import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
 import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
-import { resolveActivePoolForContext, type ResolvedPoolRef } from "../../agents/routing/active-pool.js";
-import { DEFAULT_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
+import {
+  resolveActivePoolForContext,
+  resolvedPoolOfRoute,
+  sessionRowPoolInput,
+  type ResolvedPoolRef,
+} from "../../agents/routing/active-pool.js";
 import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
 import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { routeDroppedTraceSteps } from "../../canon/displacement.js";
@@ -491,23 +495,11 @@ export async function runPreparedReply(
   const shouldFollowup =
     resolvedQueue.mode === "followup" || resolvedQueue.mode === "collect" || resolvedQueue.mode === "steer-backlog";
   const turnPoolState: { poolId?: string; resolvedPool?: ResolvedPoolRef } = modelState.route
-    ? {
-        poolId: modelState.route.poolId,
-        resolvedPool: {
-          poolId: modelState.route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
-          source: modelState.route.poolSource ?? "default",
-        },
-      }
+    ? { poolId: modelState.route.poolId, resolvedPool: resolvedPoolOfRoute(modelState.route) }
     : (() => {
         const projectId = sessionKey ? readSessionProjectId(sessionKey) : undefined;
         const resolved = resolveActivePoolForContext({
-          ...(sessionEntry?.poolId ? { sessionPoolId: sessionEntry.poolId } : {}),
-          ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
-            ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
-            : {}),
-          ...(sessionEntry?.poolId && sessionEntry.poolInheritedFromOperator
-            ? { sessionPoolInheritedFromOperator: true as const }
-            : {}),
+          ...sessionRowPoolInput(sessionEntry),
           agentId,
           ...(projectId ? { projectId } : {}),
         });

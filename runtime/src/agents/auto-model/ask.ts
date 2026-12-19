@@ -22,10 +22,9 @@ import { AUTO_MODEL_PINNED_REASON } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { emitSessionLifecycleEvent } from "../../sessions/session-lifecycle-events.js";
 import { modelKey } from "../model-key.js";
-import { DEFAULT_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
 import type { RoutingContext } from "../routing/providers.js";
 import { type ResolvedRoute, resolveRoute } from "../routing/router.js";
-import type { ResolvedPoolRef } from "../routing/session-pool-rule.js";
+import { resolvedPoolOfRoute } from "../routing/session-pool-rule.js";
 import { readRoutingTable } from "../routing/store.js";
 import { resolveAttemptThinking } from "../thinking-resolution.js";
 import { autoHasRoutableChoice } from "./available.js";
@@ -100,12 +99,8 @@ export async function askAutoBeforeTurn(params: {
   // routable is the "Select a model" refusal (agents/no-model-failure.ts).
   // Use the pool already resolved on `route` (never falling back to an ignored
   // `sessionEntry.poolId` when `route.poolId` is unset on unseeded Default Pool).
-  const resolvedPool: ResolvedPoolRef = {
-    poolId: route.poolId ?? DEFAULT_ACCOUNT_POOL_ID,
-    source: route.poolSource ?? "default",
-  };
   const poolScope = {
-    resolvedPool,
+    resolvedPool: resolvedPoolOfRoute(route),
     ...(params.agentId ? { agentId: params.agentId } : {}),
     ...(routingContext.projectId ? { projectId: routingContext.projectId } : {}),
   };

@@ -4,7 +4,7 @@ import { resolveStorePath } from "../../config/sessions/paths.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { resolveActivePoolForContext, type ActivePoolResolutionDeps } from "./active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput, type ActivePoolResolutionDeps } from "./active-pool.js";
 
 /**
  * The account pool a one-shot model run made for a chat pays from: the chat's own, as its turns resolve it (session,
@@ -38,9 +38,7 @@ export function resolveSessionPoolIdForSideRun(
   const projectId = (deps?.readSessionProjectId ?? getSessionProjectId)(sessionKey);
   const resolved = resolveActivePoolForContext(
     {
-      ...(entry?.poolId ? { sessionPoolId: entry.poolId } : {}),
-      ...(entry?.poolAssignedBy ? { sessionPoolAssignedBy: entry.poolAssignedBy } : {}),
-      ...(entry?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+      ...sessionRowPoolInput(entry),
       agentId,
       projectId,
     },

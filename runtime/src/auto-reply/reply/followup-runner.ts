@@ -17,7 +17,11 @@ import {
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
-import { resolveActivePoolForContext, type ResolvedPoolRef } from "../../agents/routing/active-pool.js";
+import {
+  resolveActivePoolForContext,
+  sessionRowPoolInput,
+  type ResolvedPoolRef,
+} from "../../agents/routing/active-pool.js";
 import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import { SessionStore, type SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
@@ -201,13 +205,7 @@ export function createFollowupRunner(params: {
       const liveProjectId = liveSessionKey ? readSessionProjectId(liveSessionKey) : undefined;
       const freshRunPool = liveSessionKey
         ? resolveActivePoolForContext({
-            ...(liveSessionRow?.poolId ? { sessionPoolId: liveSessionRow.poolId } : {}),
-            ...(liveSessionRow?.poolId && liveSessionRow.poolAssignedBy
-              ? { sessionPoolAssignedBy: liveSessionRow.poolAssignedBy }
-              : {}),
-            ...(liveSessionRow?.poolId && liveSessionRow.poolInheritedFromOperator
-              ? { sessionPoolInheritedFromOperator: true as const }
-              : {}),
+            ...sessionRowPoolInput(liveSessionRow),
             agentId: queued.run.agentId,
             ...(liveProjectId ? { projectId: liveProjectId } : {}),
           })
