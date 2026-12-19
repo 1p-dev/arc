@@ -663,6 +663,47 @@ describe("account_pools store", () => {
     ]);
     expect(readAccountPool("local-co")?.allowedHarnesses).toEqual(["antigravity"]);
   });
+
+  it("names up to three truncated unreadable raw entries in harnessSignInRefsError", async () => {
+    const dbPath = join(tempDir, "routing.db");
+    writeAccountPool({
+      id: "bad-refs",
+      name: "Bad Refs",
+      isDefault: false,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+    closeRoutingStore();
+
+    const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+    const { DatabaseSync } = requireNodeSqlite();
+    const longBad = `bad-entry-${"x".repeat(80)}`;
+    const rawList = JSON.stringify([
+      "google-antigravity:node-1",
+      "bad one",
+      longBad,
+      "google-antigravity:via:cliproxy:a1",
+      "fourth bad entry",
+      "fifth bad entry",
+    ]);
+    const db = new DatabaseSync(dbPath);
+    db.prepare(`UPDATE account_pools SET harness_sign_in_refs_json = ? WHERE id = 'bad-refs'`).run(rawList);
+    db.close();
+
+    setRoutingDbPathForTests(dbPath);
+    const pool = readAccountPool("bad-refs");
+    expect(pool?.harnessSignInRefs).toEqual(["google-antigravity:node-1"]);
+    const warn = pool?.harnessSignInRefsError ?? "";
+    expect(warn).toContain("5 invalid reference(s)");
+    expect(warn).toContain("bad one");
+    expect(warn).toContain("bad-entry-");
+    expect(warn).toContain("...");
+    expect(warn).not.toContain(longBad);
+    expect(warn).toContain("google-antigravity:via:cliproxy:a1");
+    expect(warn).not.toContain("fourth bad entry");
+    expect(warn).not.toContain("fifth bad entry");
+    expect(warn).toContain("and 2 more");
+  });
 });
 
 describe("Default Pool additive seeding and provider tie-break derivation", () => {

@@ -25,6 +25,7 @@
  */
 
 import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
+import { resolveMachineSignInRef } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import type { PlacementStrategy } from "../../agents/auth-profiles/placer.js";
 import { listPoolMemberCandidates, reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
@@ -136,8 +137,8 @@ function resolvePoolHarnessSignIns(
     const provider = parsed?.provider ?? profileId.slice(0, Math.max(0, profileId.indexOf(":")));
     const nodeId = parsed?.nodeId ?? "";
     const home = parsed?.home;
-    const cred = store?.profiles?.[profileId];
-    if (!cred || cred.type !== "machine") {
+    const cred = resolveMachineSignInRef(profileId, store);
+    if (!cred) {
       return {
         profileId,
         provider,
@@ -630,41 +631,8 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
       }
     }
 
-    let harnessSignInRefsUpdate: { present: true; value: string[] | null } | { present: false } = { present: false };
-    if ("harnessSignInRefs" in params && params.harnessSignInRefs !== undefined) {
-      try {
-        harnessSignInRefsUpdate = {
-          present: true,
-          value: normalizeAccountPoolHarnessSignInRefs(params.harnessSignInRefs) ?? null,
-        };
-      } catch (err) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, err instanceof Error ? err.message : String(err)),
-        );
-        return;
-      }
-    }
-
-    let allowedHarnessesUpdate: { present: true; value: PoolHarnessId[] | null } | { present: false } = {
-      present: false,
-    };
-    if ("allowedHarnesses" in params && params.allowedHarnesses !== undefined) {
-      try {
-        allowedHarnessesUpdate = {
-          present: true,
-          value: normalizeAccountPoolAllowedHarnesses(params.allowedHarnesses) ?? null,
-        };
-      } catch (err) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, err instanceof Error ? err.message : String(err)),
-        );
-        return;
-      }
-    }
+    const hasHarnessSignInRefs = "harnessSignInRefs" in params && params.harnessSignInRefs !== undefined;
+    const hasAllowedHarnesses = "allowedHarnesses" in params && params.allowedHarnesses !== undefined;
 
     const orphans = orphansOfPoolChange(new Map([[existing.id, accountOrder]]));
     if (orphans.length > 0) {
@@ -673,18 +641,31 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
     }
 
     // Omit `harnessSignInRefs` / `allowedHarnesses` when not provided so `writeAccountPool` leaves stored columns
-    // byte-for-byte untouched (preserving older clients and unreadable stored restrictions on unrelated updates).
-    const pool = writeAccountPool({
-      id: existing.id,
-      name,
-      isDefault: existing.isDefault,
-      accountOrder,
-      ...(disabledKinds ? { disabledKinds } : {}),
-      strategy,
-      ...(placement ? { placement } : {}),
-      ...(harnessSignInRefsUpdate.present ? { harnessSignInRefs: harnessSignInRefsUpdate.value } : {}),
-      ...(allowedHarnessesUpdate.present ? { allowedHarnesses: allowedHarnessesUpdate.value } : {}),
-    });
+    // byte-for-byte untouched. When provided, pass straight through so `writeAccountPool`'s keep-if-equal rule runs
+    // before strict validation (allowing re-saves as shown when a stored ref's provider is currently unloaded).
+    let pool: AccountPool;
+    try {
+      pool = writeAccountPool({
+        id: existing.id,
+        name,
+        isDefault: existing.isDefault,
+        accountOrder,
+        ...(disabledKinds ? { disabledKinds } : {}),
+        strategy,
+        ...(placement ? { placement } : {}),
+        ...(hasHarnessSignInRefs ? { harnessSignInRefs: params.harnessSignInRefs as string[] | null } : {}),
+        ...(hasAllowedHarnesses ? { allowedHarnesses: params.allowedHarnesses as PoolHarnessId[] | null } : {}),
+      });
+    } catch (writeErr) {
+      if (
+        writeErr instanceof Error &&
+        (writeErr.message.startsWith("invalid_account_pool_") || writeErr.message === "account_pool_name_required")
+      ) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, writeErr.message));
+        return;
+      }
+      throw writeErr;
+    }
     finishOperatorPoolsWrite(store);
     log.info(
       `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,

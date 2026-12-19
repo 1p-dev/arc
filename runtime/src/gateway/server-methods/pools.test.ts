@@ -14,12 +14,14 @@ import {
   writeAccountPool,
 } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { registerMachineSignInProvider, unregisterMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { setProviderExtensionInstalledResolver } from "../../canon/provider-extension-installed.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, getProject } from "../../projects/store.js";
 import { createApiKey, resolveLiveApiKeyById, revokeApiKey } from "../api-keys-store.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import { ErrorCodes } from "../protocol/index.js";
 import { poolsHandlers } from "./pools.js";
 import type { GatewayClient } from "./types.js";
 
@@ -664,6 +666,88 @@ describe("pools.* RPC handlers", () => {
         expect(repaired.payload?.pool).not.toHaveProperty("allowedHarnessesError");
       } finally {
         setRoutingDbPathForTests(null);
+      }
+    });
+
+    it("allows re-saving a pool as shown when a stored ref belongs to an unloaded provider, returns INVALID_REQUEST on bad changes, and marks unloaded or routed refs unavailable in pools.list", async () => {
+      const extProvider = "unloaded-cli-ext";
+      const extRef = `${extProvider}:pc-ext-1`;
+      const routedId = "google-antigravity:pc-routed";
+      registerMachineSignInProvider(extProvider);
+      try {
+        const created = await invoke("pools.create", {
+          name: "Ext Pool",
+          accountOrder: ["anthropic:sub"],
+          harnessSignInRefs: [extRef, routedId],
+        });
+        expect(created.ok).toBe(true);
+      } finally {
+        unregisterMachineSignInProvider(extProvider);
+      }
+
+      // Even if auth-profiles still carries a machine entry for the unloaded provider or a routed api_key for routedId,
+      // pools.list resolves both via resolveMachineSignInRef as unavailable.
+      const prevProfiles = mockAuthStore.current.profiles;
+      mockAuthStore.current.profiles = {
+        ...prevProfiles,
+        [extRef]: {
+          type: "machine" as const,
+          provider: extProvider,
+          nodeId: "pc-ext-1",
+          status: "signed-in" as const,
+          statusAt: Date.now(),
+        },
+        [routedId]: {
+          type: "api_key" as const,
+          provider: "google-antigravity",
+          key: "sk-inert", // secret-scan-ok -- inert test fixture
+        },
+      } as typeof prevProfiles;
+      try {
+        const listed = await invoke("pools.list");
+        expect(listed.ok).toBe(true);
+        const extPool = (
+          listed.payload?.pools as Array<{
+            id: string;
+            harnessSignIns?: Array<{ profileId: string; status: string; available: boolean }>;
+          }>
+        )?.find((p) => p.id === "ext-pool");
+        expect(extPool?.harnessSignIns).toEqual([
+          expect.objectContaining({ profileId: extRef, status: "unavailable", available: false }),
+          expect.objectContaining({ profileId: routedId, status: "unavailable", available: false }),
+        ]);
+
+        // Re-saving the pool as shown (same harnessSignInRefs including the unloaded provider) must succeed.
+        const resaved = await invoke("pools.update", {
+          id: "ext-pool",
+          name: "Ext Pool Renamed",
+          harnessSignInRefs: [extRef, routedId],
+        });
+        expect(resaved.ok).toBe(true);
+        expect(resaved.payload?.pool).toMatchObject({
+          name: "Ext Pool Renamed",
+          harnessSignInRefs: [extRef, routedId],
+        });
+
+        // Changing harnessSignInRefs to a different unloaded ref fails with INVALID_REQUEST (from writeAccountPool).
+        const badChange = await invoke("pools.update", {
+          id: "ext-pool",
+          harnessSignInRefs: [`${extProvider}:pc-ext-2`],
+        });
+        expect(badChange.ok).toBe(false);
+        expect(badChange.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(badChange.error?.message).toContain("invalid_account_pool_harness_sign_in_refs");
+
+        // Changing allowedHarnesses to an invalid list also fails with INVALID_REQUEST.
+        const badAllowed = await invoke("pools.update", {
+          id: "ext-pool",
+          allowedHarnesses: ["bogus-harness"],
+        });
+        expect(badAllowed.ok).toBe(false);
+        expect(badAllowed.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(badAllowed.error?.message).toContain("invalid_account_pool_allowed_harnesses");
+      } finally {
+        mockAuthStore.current.profiles = prevProfiles;
       }
     });
   });

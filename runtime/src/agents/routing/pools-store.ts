@@ -313,6 +313,31 @@ export function normalizeAccountPoolAllowedHarnesses(value: unknown): PoolHarnes
   return normalized.harnesses;
 }
 
+const MAX_INVALID_SIGN_IN_REF_SAMPLES = 3;
+const MAX_INVALID_SIGN_IN_REF_SAMPLE_LEN = 40;
+
+function formatUnreadableSignInEntry(entry: unknown): string {
+  let rendered: string;
+  if (typeof entry === "string") {
+    rendered = entry;
+  } else {
+    try {
+      rendered = JSON.stringify(entry) ?? String(entry);
+    } catch {
+      rendered = String(entry);
+    }
+  }
+  const singleLine = rendered
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const clipped =
+    singleLine.length > MAX_INVALID_SIGN_IN_REF_SAMPLE_LEN
+      ? `${singleLine.slice(0, MAX_INVALID_SIGN_IN_REF_SAMPLE_LEN - 3)}...`
+      : singleLine || "(empty)";
+  return JSON.stringify(clipped);
+}
+
 function parseStoredHarnessSignInRefs(raw: string | null | undefined): {
   refs?: string[];
   error?: string;
@@ -324,20 +349,30 @@ function parseStoredHarnessSignInRefs(raw: string | null | undefined): {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { refs: [], error: "Stored harnessSignInRefs is unreadable JSON." };
+    return {
+      refs: [],
+      error: `Stored harnessSignInRefs is unreadable JSON (${formatUnreadableSignInEntry(raw)}).`,
+    };
   }
   if (!Array.isArray(parsed)) {
-    return { refs: [], error: "Stored harnessSignInRefs is not a list." };
+    return {
+      refs: [],
+      error: `Stored harnessSignInRefs is not a list (${formatUnreadableSignInEntry(parsed)}).`,
+    };
   }
   const seen = new Set<string>();
   const refs: string[] = [];
   let invalidCount = 0;
+  const invalidSamples: string[] = [];
   for (const entry of parsed) {
     // On READ validate shape only: dynamically registered machine sign-in providers may not be loaded yet,
     // and a stored ref for an unloaded provider must still read back (as unavailable) rather than blanking the list.
     const valid = parseMachineSignInRef(entry, { requireRegisteredProvider: false });
     if (!valid) {
       invalidCount += 1;
+      if (invalidSamples.length < MAX_INVALID_SIGN_IN_REF_SAMPLES) {
+        invalidSamples.push(formatUnreadableSignInEntry(entry));
+      }
       continue;
     }
     if (!seen.has(valid.profileId)) {
@@ -346,9 +381,10 @@ function parseStoredHarnessSignInRefs(raw: string | null | undefined): {
     }
   }
   if (invalidCount > 0) {
+    const more = invalidCount > invalidSamples.length ? `, and ${invalidCount - invalidSamples.length} more` : "";
     return {
       refs,
-      error: `Stored harnessSignInRefs contains ${invalidCount} invalid reference(s).`,
+      error: `Stored harnessSignInRefs contains ${invalidCount} invalid reference(s): ${invalidSamples.join(", ")}${more}.`,
     };
   }
   return refs.length > 0 ? { refs } : {};
