@@ -1,13 +1,14 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useRef, useState, type ReactElement } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { EyeOff, Pencil, Trash2 } from "lucide-react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import NavMenu from "@/components/nav/NavMenu";
 import { MAIN_NAV, activeNavRoute, type NavNode } from "@/components/nav/nav-tree";
-import { RowActionsContextMenu } from "@/components/RowActionsMenu";
+import { DeletePageAlertDialog } from "./PageConfirmDialogs";
 import { buildDefaultDashboardPage, type AppPage } from "./page-types";
+import { SidebarPageRowMenu } from "./SidebarPageRowMenu";
 import { pageIdFromSidebarNavKey, sidebarPageNavNodes } from "./useSidebarPages";
 
 beforeAll(() => {
@@ -70,6 +71,65 @@ const PAGES: AppPage[] = [
   },
 ];
 
+function SidebarPageMenuHarness({
+  onEdit,
+  onHide,
+  onDelete,
+}: {
+  onEdit: (pageId: string) => void;
+  onHide: (pageId: string) => void;
+  onDelete: (pageId: string) => void;
+}) {
+  const [deletingPage, setDeletingPage] = useState<AppPage | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const nodes = sidebarPageNavNodes(PAGES, { enabled: true, allProjects: true });
+  const pagesById = new Map(PAGES.map((p) => [p.id, p]));
+
+  return (
+    <>
+      <NavMenu
+        tree={nodes}
+        pathname="/pages/spend"
+        onToggle={vi.fn()}
+        onNavigate={vi.fn()}
+        shape="row"
+        renderRowWrapper={(node: NavNode, row) => {
+          const pageId = pageIdFromSidebarNavKey(node.key);
+          const page = pageId ? pagesById.get(pageId) : null;
+          if (!page) return row;
+          return (
+            <SidebarPageRowMenu
+              page={page}
+              onEdit={(target) => onEdit(target.id)}
+              onHide={(target) => onHide(target.id)}
+              onRequestDelete={(target, rowEl) => {
+                returnFocusRef.current = rowEl;
+                setDeletingPage(target);
+              }}
+            >
+              {row as ReactElement}
+            </SidebarPageRowMenu>
+          );
+        }}
+      />
+      <DeletePageAlertDialog
+        open={Boolean(deletingPage)}
+        pageTitle={deletingPage?.title ?? ""}
+        returnFocusTo={returnFocusRef}
+        onOpenChange={(open) => {
+          if (!open) setDeletingPage(null);
+        }}
+        onConfirm={() => {
+          if (!deletingPage) return;
+          const id = deletingPage.id;
+          setDeletingPage(null);
+          onDelete(id);
+        }}
+      />
+    </>
+  );
+}
+
 describe("sidebar own page rows and right-click menu", () => {
   afterEach(cleanup);
 
@@ -94,36 +154,14 @@ describe("sidebar own page rows and right-click menu", () => {
     expect(activeNavRoute(tree, "/pages/spend/weekly")).toBe("/pages/spend");
   });
 
-  it("renders a right-click context menu on own page rows with Edit page, Hide from sidebar, and Delete page", () => {
+  it("confirms Delete page from the sidebar right-click menu, returns focus on Cancel, and deletes on confirm", async () => {
     const onEdit = vi.fn();
     const onHide = vi.fn();
     const onDelete = vi.fn();
-    const nodes = sidebarPageNavNodes(PAGES, { enabled: true, allProjects: true });
 
     render(
       <MemoryRouter initialEntries={["/pages/spend"]}>
-        <NavMenu
-          tree={nodes}
-          pathname="/pages/spend"
-          onToggle={vi.fn()}
-          onNavigate={vi.fn()}
-          shape="row"
-          renderRowWrapper={(node: NavNode, row) => {
-            const pageId = pageIdFromSidebarNavKey(node.key);
-            if (!pageId) return row;
-            return (
-              <RowActionsContextMenu
-                items={[
-                  { key: "edit-page", label: "Edit page", icon: Pencil, onSelect: () => onEdit(pageId) },
-                  { key: "hide-from-sidebar", label: "Hide from sidebar", icon: EyeOff, onSelect: () => onHide(pageId) },
-                  { key: "delete-page", label: "Delete page", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => onDelete(pageId) },
-                ]}
-              >
-                {row}
-              </RowActionsContextMenu>
-            );
-          }}
-        />
+        <SidebarPageMenuHarness onEdit={onEdit} onHide={onHide} onDelete={onDelete} />
       </MemoryRouter>,
     );
 
@@ -131,7 +169,7 @@ describe("sidebar own page rows and right-click menu", () => {
     expect(spendLink).toHaveAttribute("href", "/pages/spend");
     expect(spendLink).toHaveAttribute("data-sidebar-navigation-current", "true");
 
-    // Right-click opens context menu with Edit page, Hide from sidebar, Delete page
+    // Edit page and Hide from sidebar act directly
     fireEvent.contextMenu(spendLink);
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit page" }));
     expect(onEdit).toHaveBeenCalledWith("spend");
@@ -140,8 +178,25 @@ describe("sidebar own page rows and right-click menu", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Hide from sidebar" }));
     expect(onHide).toHaveBeenCalledWith("spend");
 
+    // Delete page opens AlertDialog; Cancel does not delete and returns focus to the sidebar row
     fireEvent.contextMenu(spendLink);
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete page" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText("Delete Spend?")).toBeInTheDocument();
+    expect(within(dialog).getByText("Its tabs go with it. The apps stay.")).toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(spendLink));
+
+    // Reopen and confirm Delete -> calls onDelete once
+    fireEvent.contextMenu(spendLink);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete page" }));
+    const confirmDialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledWith("spend");
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });

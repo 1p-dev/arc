@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Loader2, Plus } from "lucide-react";
+import { LayoutDashboard, Loader2, Plus, Trash2 } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
@@ -12,6 +12,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { cn } from "@/lib/utils";
 import type { CreateAppPageParams } from "./apps-pages-api";
 import { NewPageDialog } from "./NewPageDialog";
+import { DeletePageAlertDialog } from "./PageConfirmDialogs";
 import { DEFAULT_DASHBOARD_PAGE_ID, pageHref, type AppPage } from "./page-types";
 import { useAllPageApps, useAppPages } from "./useAppPages";
 
@@ -31,9 +32,11 @@ function tabsSummary(page: AppPage): string {
 export function AppsPagesTab({ stickyHeader }: AppsPagesTabProps) {
   const navigate = useNavigate();
   const { projects } = useProject();
-  const { pages, ready, isPending, isError, refetch, createPage, updatePage } = useAppPages();
+  const { pages, ready, isPending, isError, refetch, createPage, updatePage, deletePage } = useAppPages();
   const [newOpen, setNewOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deletingPage, setDeletingPage] = useState<AppPage | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const { apps } = useAllPageApps(newOpen);
 
   const loading = !isError && (isPending || !ready);
@@ -57,6 +60,18 @@ export function AppsPagesTab({ stickyHeader }: AppsPagesTabProps) {
       navigate(pageHref(created.id));
     }
     return true;
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingPage) return;
+    const target = deletingPage;
+    setDeletingPage(null);
+    setBusyId(target.id);
+    try {
+      await deletePage(target.id);
+    } finally {
+      setBusyId((current) => (current === target.id ? null : current));
+    }
   };
 
   return (
@@ -125,6 +140,23 @@ export function AppsPagesTab({ stickyHeader }: AppsPagesTabProps) {
                     aria-label={`${page.title}: on the sidebar`}
                     onCheckedChange={(checked) => void handleToggleMenu(page, checked)}
                   />
+                  {isDashboard ? null : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                      disabled={busyId === page.id}
+                      aria-label={`Delete ${page.title}`}
+                      title="Delete page"
+                      onClick={(event) => {
+                        deleteTriggerRef.current = event.currentTarget;
+                        setDeletingPage(page);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden />
+                    </Button>
+                  )}
                 </li>
               );
             })}
@@ -137,6 +169,16 @@ export function AppsPagesTab({ stickyHeader }: AppsPagesTabProps) {
         apps={apps}
         projects={projects}
         onCreate={handleCreate}
+      />
+      <DeletePageAlertDialog
+        open={Boolean(deletingPage)}
+        pageTitle={deletingPage?.title ?? ""}
+        busy={deletingPage !== null && busyId === deletingPage.id}
+        returnFocusTo={deleteTriggerRef}
+        onOpenChange={(open) => {
+          if (!open) setDeletingPage(null);
+        }}
+        onConfirm={handleConfirmDelete}
       />
     </PageShell>
   );

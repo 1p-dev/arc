@@ -1,10 +1,9 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
 import { useInboxRowToList } from "@/components/inbox-unified/inbox-back";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { EyeOff, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
+import { Loader2, Plus, Search } from "lucide-react";
 import NavMenu, { COLUMN_ICON, COLUMN_ICON_STROKE, COLUMN_INACTIVE, COLUMN_LEAF_ACTIVE, COLUMN_ROW } from "@/components/nav/NavMenu";
 import { filterNavTree, type NavNode } from "@/components/nav/nav-tree";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
@@ -41,8 +40,10 @@ import { afterNextPaint, beginSidebarChatNavigation, beginSidebarPageNavigation,
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 import { OPEN_MENU_KEY, isNewChatPath, sidebarMenuStateForPath, sidebarNavItemsForPresentation } from "./nav-items";
-import { pageHref } from "@/components/pages/page-types";
+import { pageHref, type AppPage } from "@/components/pages/page-types";
+import { DeletePageAlertDialog } from "@/components/pages/PageConfirmDialogs";
 import { SidebarPageEditor } from "@/components/pages/SidebarPageEditor";
+import { SidebarPageRowMenu } from "@/components/pages/SidebarPageRowMenu";
 import { pageIdFromSidebarNavKey, useSidebarPages } from "@/components/pages/useSidebarPages";
 import { SidebarRecentChats } from "./recent-chats/SidebarRecentChats";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
@@ -414,6 +415,8 @@ export default function Sidebar({
   const sidebarPages = useSidebarPages();
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const editingPage = editingPageId ? sidebarPages.pagesById.get(editingPageId) ?? null : null;
+  const [deletingSidebarPage, setDeletingSidebarPage] = useState<AppPage | null>(null);
+  const deleteSidebarRowRef = useRef<HTMLElement | null>(null);
 
   const navTree = useMemo(
     () => filterNavTree(visibleNavItems, {
@@ -444,31 +447,21 @@ export default function Sidebar({
       if (!pageId) return row;
       const page = sidebarPages.pagesById.get(pageId);
       if (!page) return row;
-      const actions: RowAction[] = [
-        {
-          key: "edit-page",
-          label: "Edit page",
-          icon: Pencil,
-          onSelect: () => setEditingPageId(page.id),
-        },
-        {
-          key: "hide-from-sidebar",
-          label: "Hide from sidebar",
-          icon: EyeOff,
-          onSelect: () => void sidebarPages.updatePage({ id: page.id, onMenu: false }),
-        },
-        {
-          key: "delete-page",
-          label: "Delete page",
-          icon: Trash2,
-          destructive: true,
-          separatorBefore: true,
-          onSelect: () => void handleDeleteSidebarPage(page.id),
-        },
-      ];
-      return <RowActionsContextMenu items={actions}>{row}</RowActionsContextMenu>;
+      return (
+        <SidebarPageRowMenu
+          page={page}
+          onEdit={(target) => setEditingPageId(target.id)}
+          onHide={(target) => void sidebarPages.updatePage({ id: target.id, onMenu: false })}
+          onRequestDelete={(target, rowEl) => {
+            deleteSidebarRowRef.current = rowEl;
+            setDeletingSidebarPage(target);
+          }}
+        >
+          {row as ReactElement}
+        </SidebarPageRowMenu>
+      );
     },
-    [handleDeleteSidebarPage, sidebarPages],
+    [sidebarPages],
   );
 
   // The Inbox row's count is the corner's tray icon's: what needs the operator, from the one Inbox provider.
@@ -785,6 +778,21 @@ export default function Sidebar({
           onDelete={() => handleDeleteSidebarPage(editingPage.id)}
         />
       ) : null}
+
+      <DeletePageAlertDialog
+        open={Boolean(deletingSidebarPage)}
+        pageTitle={deletingSidebarPage?.title ?? ""}
+        returnFocusTo={deleteSidebarRowRef}
+        onOpenChange={(open) => {
+          if (!open) setDeletingSidebarPage(null);
+        }}
+        onConfirm={() => {
+          if (!deletingSidebarPage) return;
+          const id = deletingSidebarPage.id;
+          setDeletingSidebarPage(null);
+          return handleDeleteSidebarPage(id);
+        }}
+      />
 
       <AlertDialog open={emptyTrashOpen} onOpenChange={(open) => { if (!emptyingTrash) setEmptyTrashOpen(open); }}>
         <AlertDialogContent>

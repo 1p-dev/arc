@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -111,6 +111,10 @@ beforeEach(() => {
       state.pages = state.pages.map((p) => (p.id === params.id ? { ...p, ...params } as AppPage : p));
       return { type: "res", id: "3", ok: true, payload: { ok: true, pages: state.pages } };
     }
+    if (method === "apps.pages.delete") {
+      state.pages = state.pages.filter((p) => p.id !== params.id);
+      return { type: "res", id: "5", ok: true, payload: { ok: true, pages: state.pages } };
+    }
     if (method === "apps.pages.create") {
       const created: AppPage = {
         id: "spend",
@@ -178,5 +182,37 @@ describe("Manage > Apps > Pages tab and New page dialog", () => {
     );
     await screen.findByTestId("custom-page-route");
     expect(screen.getByTestId("current-path")).toHaveTextContent("/pages/spend");
+  });
+
+  it("confirms Delete page on the Pages tab, returns focus on Cancel, and deletes on confirm", async () => {
+    mountAt("/apps/pages");
+
+    await screen.findByText("Pages (2)");
+    // Dashboard cannot be deleted
+    expect(screen.queryByRole("button", { name: "Delete Dashboard" })).toBeNull();
+
+    const deleteTrigger = screen.getByRole("button", { name: "Delete Reading" });
+    fireEvent.click(deleteTrigger);
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText("Delete Reading?")).toBeInTheDocument();
+    expect(within(dialog).getByText("Its tabs go with it. The apps stay.")).toBeInTheDocument();
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.pages.delete", expect.anything());
+
+    // Cancel changes nothing and returns focus to the Delete Reading button
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.pages.delete", expect.anything());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(deleteTrigger));
+
+    // Reopen and confirm Delete -> calls apps.pages.delete and updates the list
+    fireEvent.click(deleteTrigger);
+    const confirmDialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.pages.delete", { id: "reading" }),
+    );
+    await screen.findByText("Pages (1)");
   });
 });

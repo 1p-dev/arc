@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -42,6 +42,7 @@ import { Switch } from "@/components/ui/switch";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import type { UpdateAppPageParams } from "./apps-pages-api";
+import { DeletePageAlertDialog, ResetDashboardAlertDialog } from "./PageConfirmDialogs";
 import {
   APP_PAGE_TITLE_MAX_CHARS,
   DEFAULT_DASHBOARD_PAGE_ID,
@@ -277,6 +278,10 @@ export function EditPageSheet({
   const [renamingItemId, setRenamingItemId] = useState<string | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const resetButtonRef = useRef<HTMLButtonElement | null>(null);
+  const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const pageSyncKey = `${page.id}:${page.title}`;
   if (syncedPageKey !== pageSyncKey) {
@@ -409,51 +414,82 @@ export function EditPageSheet({
 
   const foot = isDashboard ? (
     <Button
+      ref={resetButtonRef}
       type="button"
       variant="ghost"
       className="mr-auto"
-      onClick={() => void onReset?.()}
+      onClick={() => setConfirmResetOpen(true)}
     >
       <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden />
       Reset
     </Button>
   ) : (
     <Button
+      ref={deleteButtonRef}
       type="button"
       variant="ghost"
       className="mr-auto text-destructive hover:text-destructive"
-      onClick={() => void onDelete?.()}
+      onClick={() => setConfirmDeleteOpen(true)}
     >
       <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
       Delete page
     </Button>
   );
 
+  const confirmDialogs = isDashboard ? (
+    <ResetDashboardAlertDialog
+      open={confirmResetOpen}
+      onOpenChange={setConfirmResetOpen}
+      returnFocusTo={resetButtonRef}
+      onConfirm={() => {
+        setConfirmResetOpen(false);
+        return onReset?.();
+      }}
+    />
+  ) : (
+    <DeletePageAlertDialog
+      open={confirmDeleteOpen}
+      pageTitle={page.title}
+      onOpenChange={setConfirmDeleteOpen}
+      returnFocusTo={deleteButtonRef}
+      onConfirm={() => {
+        setConfirmDeleteOpen(false);
+        return onDelete?.();
+      }}
+    />
+  );
+
   if (phone) {
     return (
-      <Drawer open={open} onOpenChange={onOpenChange}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>Edit page</DrawerTitle>
-            <DrawerDescription>Changes are saved as you make them.</DrawerDescription>
-          </DrawerHeader>
-          <div className="grid gap-4 overflow-auto px-4">{body}</div>
-          <DrawerFooter className="flex-row">{foot}</DrawerFooter>
-        </DrawerContent>
-      </Drawer>
+      <>
+        <Drawer open={open} onOpenChange={onOpenChange}>
+          <DrawerContent>
+            <DrawerHeader className="text-left">
+              <DrawerTitle>Edit page</DrawerTitle>
+              <DrawerDescription>Changes are saved as you make them.</DrawerDescription>
+            </DrawerHeader>
+            <div className="grid gap-4 overflow-auto px-4">{body}</div>
+            <DrawerFooter className="flex-row">{foot}</DrawerFooter>
+          </DrawerContent>
+        </Drawer>
+        {confirmDialogs}
+      </>
     );
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-[400px] flex-col gap-5 sm:max-w-[400px]">
-        <SheetHeader>
-          <SheetTitle>Edit page</SheetTitle>
-          <SheetDescription>Changes are saved as you make them.</SheetDescription>
-        </SheetHeader>
-        {body}
-        <SheetFooter className="mt-auto">{foot}</SheetFooter>
-      </SheetContent>
-    </Sheet>
+    <>
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent side="right" className="flex w-[400px] flex-col gap-5 sm:max-w-[400px]">
+          <SheetHeader>
+            <SheetTitle>Edit page</SheetTitle>
+            <SheetDescription>Changes are saved as you make them.</SheetDescription>
+          </SheetHeader>
+          {body}
+          <SheetFooter className="mt-auto">{foot}</SheetFooter>
+        </SheetContent>
+      </Sheet>
+      {confirmDialogs}
+    </>
   );
 }

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppListRow } from "@/components/apps/apps-list-api";
 import { EditPageSheet } from "./EditPageSheet";
@@ -67,7 +67,7 @@ describe("EditPageSheet", () => {
     cleanup();
   });
 
-  it("shows disabled Dashboard Name and Show on the sidebar with their real values, flat divider rows, and Reset", () => {
+  it("shows disabled Dashboard Name and Show on the sidebar with their real values, flat divider rows, and confirmed Reset", async () => {
     const onReset = vi.fn();
     render(
       <EditPageSheet
@@ -99,13 +99,29 @@ describe("EditPageSheet", () => {
     // Desktop drag handles are shown
     expect(screen.getByLabelText("Drag Dashboard")).toBeInTheDocument();
 
-    // Reset button (no Delete page)
+    // Reset button (no Delete page) opens confirmation dialog; Cancel returns focus without calling onReset
     expect(screen.queryByRole("button", { name: /Delete page/i })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Reset/i }));
+    const resetTrigger = screen.getByRole("button", { name: /^Reset$/i });
+    fireEvent.click(resetTrigger);
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText("Reset the Dashboard to Arc's tabs?")).toBeInTheDocument();
+    expect(within(dialog).getByText("Tabs you added go.")).toBeInTheDocument();
+    expect(onReset).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(onReset).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(resetTrigger));
+
+    // Reopen and confirm Reset -> calls onReset once
+    fireEvent.click(resetTrigger);
+    const confirmDialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Reset" }));
     expect(onReset).toHaveBeenCalledTimes(1);
   });
 
-  it("saves page rename, sidebar toggle, tab reorder, tab rename, tab removal, and Delete page immediately", () => {
+  it("saves page rename, sidebar toggle, tab reorder, tab rename, single-click tab removal, and confirmed Delete page", async () => {
     const onUpdate = vi.fn();
     const onDelete = vi.fn();
 
@@ -156,17 +172,35 @@ describe("EditPageSheet", () => {
       ],
     });
 
-    // Remove a tab
+    // Remove a single tab stays one click (no confirm dialog)
     openRowMenu("Tasks");
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(onUpdate).toHaveBeenLastCalledWith({
       id: "ops",
       items: [OWN_PAGE.items[0], OWN_PAGE.items[1]],
     });
 
-    // Delete page button at foot (no Reset)
-    expect(screen.queryByRole("button", { name: /Reset/i })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Delete page/i }));
+    // Delete page button at foot (no Reset) requires AlertDialog confirmation
+    expect(screen.queryByRole("button", { name: /^Reset$/i })).toBeNull();
+    const deleteTrigger = screen.getByRole("button", { name: /Delete page/i });
+    fireEvent.click(deleteTrigger);
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText("Delete Ops?")).toBeInTheDocument();
+    expect(within(dialog).getByText("Its tabs go with it. The apps stay.")).toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    // Cancel changes nothing and returns focus to Delete page button
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(deleteTrigger));
+
+    // Reopen and confirm Delete -> calls onDelete once
+    fireEvent.click(deleteTrigger);
+    const confirmDialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
