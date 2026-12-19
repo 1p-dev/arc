@@ -2516,6 +2516,9 @@ case "$method $path" in
       r_sumcap="{\"id\":\"mf5\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f13k\",\"source\":\"file\",\"keywords\":[\"overview\",\"doc\"],\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":2}}"
       r_c0="{\"id\":\"mf6\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"C1\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":1}"
       r_c1="{\"id\":\"mf7\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"C2\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":1},\"line_start\":2,\"line_end\":2}"
+      r_sum_nokw="{\"id\":\"mf8\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f150\",\"source\":\"file\",\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":2}}"
+      r_single="{\"id\":\"mf9\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Single\",\"content\":\"0123456789\",\"source\":\"file\",\"tags\":[],\"file_path\":\"multi.txt\",\"metadata\":{\"chunk_index\":0},\"line_start\":1,\"line_end\":2}"
+      r_sum_cc1="{\"id\":\"mf10\",\"project_id\":\"$pid\",\"type\":\"codebase\",\"title\":\"Multi File Summary\",\"content\":\"$f150\",\"source\":\"file\",\"tags\":[\"summary\"],\"file_path\":\"multi.txt\",\"metadata\":{\"is_file_summary\":true,\"chunk_count\":1}}"
       case "$STUB_SW_META" in
         fit) reply 200 "{\"memories\":[$r_fit],\"total\":1}" ;;
         drop) reply 200 "{\"memories\":[$r_drop],\"total\":1}" ;;
@@ -2523,6 +2526,9 @@ case "$method $path" in
         summary) reply 200 "{\"memories\":[$r_sum],\"total\":1}" ;;
         summary_cap) reply 200 "{\"memories\":[$r_sumcap],\"total\":1}" ;;
         synth) reply 200 "{\"memories\":[$r_c0,$r_c1,$r_sum],\"total\":3}" ;;
+        kw_multi) reply 200 "{\"memories\":[$r_c0,$r_c1,$r_sum_nokw],\"total\":3}" ;;
+        kw_single) reply 200 "{\"memories\":[$r_single],\"total\":1}" ;;
+        kw_cc1) reply 200 "{\"memories\":[$r_sum_cc1],\"total\":1}" ;;
         all) reply 200 "{\"memories\":[$r_fit,$r_drop,$r_huge,$r_sum],\"total\":4}" ;;
       esac
     fi
@@ -2878,16 +2884,16 @@ assert_eq "$rc" "0" "10s: a capped estimate runs"
 # 150 x (400 + (12288 + 10 + 24) + (9 + 2 + 10 + 24) + 401) = 1,975,200 B
 assert_contains "$out" "Estimated tokens: up to about 493,800 to 1,316,800 (the provider's own count may differ), sent to Google Gemini (GOOGLE_API_KEY in .env)." "10s: practice.5 caps each row at 12,288 B"
 assert_contains "$out" "Cost at published prices: about US\$0.20 on a paid Gemini key (US\$0.15 per million tokens); no charge on the free tier, within its limits." "10s: the Gemini cost line is the high end at published prices"
-assert_contains "$out" "Estimate detail: 1975200 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5." "10s: --verbose gives the byte total for the VM match test"
+assert_contains "$out" "Estimate detail: 1975200 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5; keywords estimated, ≤512 B per file summary." "10s: --verbose gives the byte total and keywords note for the VM match test"
 sw_setup
 printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.4\nFOLD_VERSION=0.6.3-practice.5\n' >> "${SW_ROOT}/inst/.env"
 out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "Estimate detail: 15146700 bytes to send; per-row cap: none; Fold 0.6.3-practice.4." "10s: FOLD_IMAGE's practice.4 tag wins and is uncapped"
+assert_contains "$out" "Estimate detail: 15146700 bytes to send; per-row cap: none; Fold 0.6.3-practice.4; keywords estimated, ≤512 B per file summary." "10s: FOLD_IMAGE's practice.4 tag wins and is uncapped"
 assert_contains "$out" "Cost at published prices: about US\$1.51 on a paid Gemini key" "10s: the uncapped Gemini cost"
 sw_setup
 printf 'FOLD_VERSION=0.6.3-practice.10\n' >> "${SW_ROOT}/inst/.env"
 out="$(sw_run --rebuild-embeddings --yes --verbose </dev/null)"
-assert_contains "$out" "per-row cap: 12288 bytes a row; Fold 0.6.3-practice.10." "10s: practice.10 counts as after practice.5"
+assert_contains "$out" "per-row cap: 12288 bytes a row; Fold 0.6.3-practice.10; keywords estimated, ≤512 B per file summary." "10s: practice.10 counts as after practice.5"
 sw_setup
 sed -i 's/^GOOGLE_API_KEY=.*/GOOGLE_API_KEY=/; s/^OPENROUTER_API_KEY=.*/OPENROUTER_API_KEY=sk-or-test/' "${SW_ROOT}/inst/.env" # secret-scan-ok: fake test value
 out="$(sw_run --rebuild-embeddings --yes </dev/null)"
@@ -3200,6 +3206,20 @@ if command -v mawk >/dev/null 2>&1; then
   assert_contains "$out" "Estimate detail: 29898 bytes to send" "10ad (mawk): capped combined total matches under mawk"
   out="$(STUB_SW_FOLD_BIN="$MAWK_FOLD_BIN" sw_meta_run synth 0.6.3-practice.5)"
   assert_contains "$out" "Estimate detail: 322 bytes to send" "10ad (mawk): synthesized multi-chunk total matches under mawk"
+fi
+
+# 10ae. Fixed 512 B keywords allowance: added to each multi-chunk file-summary row
+#       (is_file_summary == true with chunk_count > 1) when Fold's API omits keywords;
+#       chunk rows, single-chunk files, and chunk_count == 1 summaries add 0.
+out="$(sw_meta_run kw_multi 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 821 bytes to send; per-row cap: 12288 bytes a row; Fold 0.6.3-practice.5; keywords estimated, ≤512 B per file summary." "10ae: multi-chunk file summary adds 512 B allowance while its chunk rows add 0 (44+44+(221+512) = 821 B)"
+out="$(sw_meta_run kw_single 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 54 bytes to send" "10ae: single-chunk file adds 0 B keywords allowance ((11+2+10)+24+7 = 54 B)"
+out="$(sw_meta_run kw_cc1 0.6.3-practice.5)"
+assert_contains "$out" "Estimate detail: 221 bytes to send" "10ae: file summary with chunk_count 1 adds 0 B keywords allowance (150+44+8+19 = 221 B)"
+if command -v mawk >/dev/null 2>&1; then
+  out="$(STUB_SW_FOLD_BIN="$MAWK_FOLD_BIN" sw_meta_run kw_multi 0.6.3-practice.5)"
+  assert_contains "$out" "Estimate detail: 821 bytes to send" "10ae (mawk): multi-chunk file summary allowance matches under mawk"
 fi
 
 # The version upgrade's switch refusal now points at the switch.

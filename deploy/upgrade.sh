@@ -71,7 +71,7 @@ MSG_REBUILD_ESTIMATE_FMT='Estimated tokens: up to about %s to %s (the provider'"
 MSG_REBUILD_COST_GEMINI_FMT='Cost at published prices: %s on a paid Gemini key (US$%s per million tokens); no charge on the free tier, within its limits.'
 MSG_REBUILD_COST_OPENROUTER_FMT='Cost at published prices: %s (US$%s per million tokens).'
 MSG_REBUILD_COST_OLLAMA='Runs on your Ollama: no API cost.'
-MSG_REBUILD_ESTIMATE_DETAIL_FMT='Estimate detail: %s bytes to send; per-row cap: %s; Fold %s.'
+MSG_REBUILD_ESTIMATE_DETAIL_FMT='Estimate detail: %s bytes to send; per-row cap: %s; Fold %s; keywords estimated, ≤%s B per file summary.'
 MSG_REBUILD_STOPPING='Stopping: cancelling the rebuild...'
 MSG_REBUILD_CANCELLED_FMT='Cancelled the rebuild of %s project(s), so Fold makes no further embedding calls for them (jobs: %s). Start it again with: ./upgrade.sh --rebuild-embeddings'
 MSG_REBUILD_CANCEL_UNCONFIRMED_FMT='Warning: could not confirm these rebuild jobs were cancelled, and Fold may keep making embedding calls for them: %s. Check docker compose logs fold, and cancel them as README, "Changing the embedding provider" shows.'
@@ -1374,6 +1374,11 @@ with_commas() {
 FOLD_HEAL_CAP_BYTES=12288
 # The first Fold release whose heal caps each row (bump to its final version).
 FOLD_HEAL_CAP_SINCE="0.6.3-practice.5"
+# Fixed allowance for keywords + "\n" on each multi-chunk file-summary row
+# (is_file_summary == true with chunk_count > 1): Fold's MemoryResponse API at
+# 00b214f does not expose keywords, and the prompts ask for at most 15 terms
+# (about 465 B). Chunk rows have no keywords (indexer.rs:3187).
+FOLD_KEYWORDS_ALLOWANCE_BYTES=512
 # Where the fold container sees the workspaces; the estimate reads no file
 # outside it.
 FOLD_WORKSPACES_MOUNT="${ARC_FOLD_WORKSPACES_MOUNT:-/player-one/workspaces/}"
@@ -1424,6 +1429,7 @@ function arr_part(o, k,   p, s, pos, tot, cnt) {
     ctx = str(o, "context")
     has_ctx = (ctx != "") ? 1 : 0
     meta = has_ctx ? (1 + length(ctx)) : 0
+    has_kw = match(o, /"keywords":[ \t]*\[/)
     meta += arr_part(o, "keywords")
     meta += arr_part(o, "tags")
     title = str(o, "title")
@@ -1432,9 +1438,11 @@ function arr_part(o, k,   p, s, pos, tot, cnt) {
     fp = str(o, "file_path")
     if (src == "file" && fp != "" && index(o, "\"chunk_index\":") > 0)
       printf "C\t%s/%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n", root, fp, num(o, "line_start"), num(o, "line_end"), length(content), meta, has_ctx, num(o, "chunk_index"), fp, pseq
-    else if (src == "file" && fp != "" && match(o, /"is_file_summary":[ \t]*true/))
-      printf "F\t%s/%s\t0\t0\t%d\t%d\t%d\t%d\t%s\t%s\n", root, fp, length(content), meta, has_ctx, num(o, "chunk_count"), fp, pseq
-    else if (src == "file" && fp != "" && match(o, /"raw_content":[ \t]*true/))
+    else if (src == "file" && fp != "" && match(o, /"is_file_summary":[ \t]*true/)) {
+      cc = num(o, "chunk_count")
+      if (!has_kw && cc > 1) meta += kw_allow + 0
+      printf "F\t%s/%s\t0\t0\t%d\t%d\t%d\t%d\t%s\t%s\n", root, fp, length(content), meta, has_ctx, cc, fp, pseq
+    } else if (src == "file" && fp != "" && match(o, /"raw_content":[ \t]*true/))
       printf "R\t-\t0\t0\t%d\t%d\t%d\t0\t%s\t%s\n", length(content), meta, has_ctx, fp, pseq
     else
       printf "N\t-\t0\t0\t%d\t%d\t%d\t0\t-\t%s\n", length(content), meta, has_ctx, pseq
@@ -1521,9 +1529,10 @@ $1 == "C" || $1 == "F" {
 }
 END { flush_group(); if (err) exit 4; printf "%d\n", total }'
 # In the fold container: $1 rows program, $2 sum program, $3 cap (0 = none),
-# $4 the workspaces mount, then project id and root path pairs. Only the total and progress lines leave.
+# $4 the workspaces mount, $5 keywords allowance per multi-chunk file summary,
+# then project id and root path pairs. Only the total and progress lines leave.
 # shellcheck disable=SC2016  # expanded by the container's shell
-FOLD_SH_ESTIMATE='export LC_ALL=C; rows="$1"; sum="$2"; cap="$3"; prefix="$4"; shift 4; all=$(($# / 2)); n=0; tab="$(printf "\t")"
+FOLD_SH_ESTIMATE='export LC_ALL=C; rows="$1"; sum="$2"; cap="$3"; prefix="$4"; kw_allow="$5"; shift 5; all=$(($# / 2)); n=0; tab="$(printf "\t")"
 work="$(mktemp -d)" || exit 4
 trap "rm -rf \"\$work\"" EXIT
 trap "exit 4" INT TERM
@@ -1533,7 +1542,7 @@ while [ $# -ge 2 ]; do
     body="$(api "http://127.0.0.1:3030/projects/$pid/memories?limit=100&offset=$off")" || { echo ERR; break 2; }
     case "$body" in *"\"memories\":["*) ;; *) echo ERR; break 2 ;; esac
     case "$body" in *"\"memories\":[]"*) break ;; esac
-    printf "%s\n" "$body" | awk -v root="$root" -v pseq="$n" "$rows" || { echo ERR; break 2; }
+    printf "%s\n" "$body" | awk -v root="$root" -v pseq="$n" -v kw_allow="$kw_allow" "$rows" || { echo ERR; break 2; }
     off=$((off + 100))
   done
   printf "  estimating: %s of %s project(s) read\n" "$n" "$all" >&2
@@ -1648,7 +1657,7 @@ estimate_rebuild_bytes() {
   done <<< "$pairs"
   (( ${#args[@]} > 0 )) || { printf '0'; return 0; }
   local total
-  total="$(fold_sh "$dir" "$FOLD_SH_ESTIMATE" "$FOLD_AWK_ROWS" "$FOLD_AWK_SUM" "$cap" "$FOLD_WORKSPACES_MOUNT" "${args[@]}")" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
+  total="$(fold_sh "$dir" "$FOLD_SH_ESTIMATE" "$FOLD_AWK_ROWS" "$FOLD_AWK_SUM" "$cap" "$FOLD_WORKSPACES_MOUNT" "$FOLD_KEYWORDS_ALLOWANCE_BYTES" "${args[@]}")" || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
   [[ "$total" =~ ^[0-9]+$ ]] || die "$MSG_SWITCH_ESTIMATE_FAILED" 1
   printf '%s' "$total"
 }
@@ -1867,7 +1876,7 @@ confirm_rebuild() {
     version="$(installed_fold_version "$dir")"
     fold_heal_is_capped "$version" && cap_note="$FOLD_HEAL_CAP_BYTES bytes a row"
     # shellcheck disable=SC2059
-    printf "$MSG_REBUILD_ESTIMATE_DETAIL_FMT\n" "$bytes" "$cap_note" "${version:-unknown}"
+    printf "$MSG_REBUILD_ESTIMATE_DETAIL_FMT\n" "$bytes" "$cap_note" "${version:-unknown}" "$FOLD_KEYWORDS_ALLOWANCE_BYTES"
   fi
   confirm_or_stop "$question"
 }
