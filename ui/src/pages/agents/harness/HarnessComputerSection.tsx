@@ -22,6 +22,8 @@ import { useHarnessChoices } from "./use-harness-choices";
 const ROW = "grid gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-6";
 /** The select's value for Arc's own computer, since an empty value is not one a select takes. */
 const OWN_COMPUTER = "__arc__";
+/** Refusal code returned when a harness signed in on a computer has no paired computer chosen. */
+const HARNESS_MACHINE_REQUIRED_CODE = "harness_machine_required";
 
 type ComputerDraft = { machine: string | null; mayChange: HarnessAccess };
 
@@ -33,7 +35,16 @@ type ScopeNarrowedNotice = {
   message: string;
 };
 
-const draftOf = (harness: AgentHarness): ComputerDraft => ({ machine: harness.machine, mayChange: harness.mayChange });
+/** Normalize stored machine values so `""`, `"local"`, and `null` all mean no computer. */
+function normalizeMachine(machine: string | null | undefined): string | null {
+  const trimmed = typeof machine === "string" ? machine.trim() : "";
+  return trimmed === "" || trimmed === "local" ? null : trimmed;
+}
+
+const draftOf = (harness: AgentHarness): ComputerDraft => ({
+  machine: normalizeMachine(harness.machine),
+  mayChange: harness.mayChange,
+});
 
 function isHarnessAccess(value: unknown): value is HarnessAccess {
   return value === "nothing" || value === "folder" || value === "anything";
@@ -78,7 +89,13 @@ export function HarnessComputerSection({
   const [draft, setDraft] = useState<ComputerDraft>(() => draftOf(harness));
   const [saving, setSaving] = useState(false);
   const [savedNarrowed, setSavedNarrowed] = useState<ScopeNarrowedNotice | null>(null);
+  const [machineRefusal, setMachineRefusal] = useState<string | null>(null);
   const hintId = useId();
+
+  const requiresPairedComputer = harness.ownSignIn === true;
+  const savedMachine = normalizeMachine(harness.machine);
+  const normalizedHarness = savedMachine === harness.machine ? harness : { ...harness, machine: savedMachine };
+  const agentLabel = agentName?.trim() || agentId;
 
   // What is saved moved (a save landed, or another page changed it): the draft starts again from it.
   // Keep the post-save narrowing notice when the refresh matches that save; clear it if something else changed.
@@ -86,6 +103,7 @@ export function HarnessComputerSection({
   useEffect(() => {
     const next = JSON.parse(savedKey) as ComputerDraft;
     setDraft(next);
+    setMachineRefusal(null);
     setSavedNarrowed((current) =>
       current && (next.machine !== current.machine || next.mayChange !== current.to) ? null : current,
     );
@@ -97,27 +115,34 @@ export function HarnessComputerSection({
     ...option,
     disabled: option.value === "nothing" && !readOnlyOffered,
   }));
-  const machines = [...new Set([...(choices?.machines ?? []), ...(harness.machine ? [harness.machine] : [])])];
+  const machines = [
+    ...new Set([
+      ...(choices?.machines ?? []).map(normalizeMachine).filter((name): name is string => name !== null),
+      ...(savedMachine ? [savedMachine] : []),
+    ]),
+  ];
 
-  const patch = harnessSettingsPatch(harness, { ...harnessSettingsDraft(harness), ...draft });
+  const patch = harnessSettingsPatch(normalizedHarness, { ...harnessSettingsDraft(normalizedHarness), ...draft });
   const restarts =
     patch !== null &&
-    harnessChangeTightens(harness, {
-      ...harness,
+    harnessChangeTightens(normalizedHarness, {
+      ...normalizedHarness,
       machine: draft.machine,
       // The columns of a choice the person changed; a row stored some other way (an older build's) is weighed as it is.
       ...(draft.mayChange !== harness.mayChange ? accessColumns(draft.mayChange) : {}),
     });
 
-  const movingToPaired = draft.machine !== null && draft.machine !== harness.machine;
+  const movingToPaired = draft.machine !== null && draft.machine !== savedMachine;
   // Moving a coder saved with "Anything" to another paired computer narrows it to "Its folder" unless kept.
   const willNarrowScope = harness.mayChange === "anything" && movingToPaired && draft.mayChange === "folder";
 
   const chooseComputer = (value: string) => {
-    const machine = value === OWN_COMPUTER ? null : value;
+    const machine = value === OWN_COMPUTER ? null : normalizeMachine(value);
+    if (requiresPairedComputer && machine === null) return;
     setSavedNarrowed(null);
+    setMachineRefusal(null);
     setDraft((current) => {
-      const targetIsOtherPaired = machine !== null && machine !== harness.machine;
+      const targetIsOtherPaired = machine !== null && machine !== savedMachine;
       if (targetIsOtherPaired && harness.mayChange === "anything" && current.mayChange === "anything") {
         return { machine, mayChange: "folder" };
       }
@@ -125,7 +150,7 @@ export function HarnessComputerSection({
         !targetIsOtherPaired &&
         harness.mayChange === "anything" &&
         current.mayChange === "folder" &&
-        current.machine !== harness.machine
+        current.machine !== savedMachine
       ) {
         return { machine, mayChange: "anything" };
       }
@@ -136,6 +161,7 @@ export function HarnessComputerSection({
   const apply = async () => {
     if (!gw || !patch) return;
     setSaving(true);
+    setMachineRefusal(null);
     try {
       // Omit `mayChange` when accepting a move's automatic narrowing so the runtime narrows it and returns
       // `scopeNarrowed`; send `mayChange: "anything"` explicitly when the person chose to keep Anything on the move.
@@ -146,7 +172,22 @@ export function HarnessComputerSection({
           : patch;
       const res = await gw.request("agent.harness.set", { agentId, harness: wirePatch });
       if (!res.ok) {
-        const refusal = (res.payload as { message?: string } | undefined)?.message ?? res.error?.message;
+        const payload = res.payload as { error?: unknown; code?: unknown; message?: unknown } | undefined;
+        const code =
+          typeof payload?.error === "string"
+            ? payload.error
+            : typeof payload?.code === "string"
+              ? payload.code
+              : typeof res.error?.code === "string"
+                ? res.error.code
+                : undefined;
+        const refusal =
+          typeof payload?.message === "string" && payload.message.trim()
+            ? payload.message
+            : res.error?.message;
+        if (code === HARNESS_MACHINE_REQUIRED_CODE && refusal) {
+          setMachineRefusal(refusal);
+        }
         throw new Error(refusal ?? "The settings were not saved.");
       }
       setSavedNarrowed(parseScopeNarrowed(res.payload));
@@ -159,7 +200,7 @@ export function HarnessComputerSection({
     }
   };
 
-  const folder = harness.machine ? `Its own folder on ${harness.machine}` : (harness.home ?? "Its folder on Arc's own computer");
+  const folder = savedMachine ? `Its own folder on ${savedMachine}` : (harness.home ?? "Its folder on Arc's own computer");
 
   return (
     <section
@@ -186,12 +227,30 @@ export function HarnessComputerSection({
         <div className={ROW}>
           <span id={`${hintId}-computer-label`} className="text-sm font-medium text-foreground">Computer</span>
           <div className="space-y-1.5">
-            <Select value={draft.machine ?? OWN_COMPUTER} onValueChange={chooseComputer} disabled={saving}>
+            {machineRefusal ? (
+              <Notice tone="danger" accent role="alert" data-harness-machine-required="refusal">
+                <TriangleAlert aria-hidden="true" />
+                <NoticeText>{machineRefusal}</NoticeText>
+              </Notice>
+            ) : requiresPairedComputer && savedMachine === null ? (
+              <Notice tone="warning" accent data-harness-machine-required="stored-none">
+                <TriangleAlert aria-hidden="true" />
+                <NoticeText>
+                  {harness.displayName} runs only on a paired computer where its own sign-in was made, and {agentLabel}{" "}
+                  has no computer set. The operator can choose one on the agent&apos;s page.
+                </NoticeText>
+              </Notice>
+            ) : null}
+            <Select
+              value={draft.machine ?? (requiresPairedComputer ? "" : OWN_COMPUTER)}
+              onValueChange={chooseComputer}
+              disabled={saving}
+            >
               <SelectTrigger className="h-8 w-full max-w-xs text-xs" aria-labelledby={`${hintId}-computer-label`}>
-                <SelectValue />
+                <SelectValue placeholder={requiresPairedComputer ? "Choose a computer" : undefined} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={OWN_COMPUTER}>Arc&apos;s own computer</SelectItem>
+                {!requiresPairedComputer ? <SelectItem value={OWN_COMPUTER}>Arc&apos;s own computer</SelectItem> : null}
                 {machines.map((name) => (
                   <SelectItem key={name} value={name}>
                     {name}
@@ -218,7 +277,7 @@ export function HarnessComputerSection({
           <span className="text-sm font-medium text-foreground">Its folder</span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <code className="min-w-0 break-all text-sm text-foreground">{folder}</code>
-            {!harness.machine && harness.home ? (
+            {!savedMachine && harness.home ? (
               <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={() => copyText(harness.home ?? "", "Folder path")}>
                 <Copy className="h-3 w-3" aria-hidden="true" />
                 Copy
@@ -307,6 +366,7 @@ export function HarnessComputerSection({
             onApply={() => void apply()}
             onDiscard={() => {
               setSavedNarrowed(null);
+              setMachineRefusal(null);
               setDraft(draftOf(harness));
             }}
             saving={saving}
