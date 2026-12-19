@@ -738,6 +738,7 @@ export async function handleProtocolProxyChatRequest(
   const out = createStreamWriter(res, { ms: STREAM_IDLE_TIMEOUT_MS, arm: abort.arm });
   const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
+  let servingPool: HarnessPool | undefined;
   let prompt: PromptSummary | undefined;
   let streaming = false;
   // The call is recorded once. A reply the model completed is `ok` whatever happens to its
@@ -786,7 +787,6 @@ export async function handleProtocolProxyChatRequest(
     });
     // A harness's key is served from its harness's own list of accounts, holding its session/conversation pin, and falls
     // along its routing profile when no account there can serve the asked model now (`harness-pool/translated.ts`).
-    let servingPool: HarnessPool | undefined;
     resolved = await servedFromHarnessList({
       resolved,
       apiKeyId: opts.apiKey?.id,
@@ -968,6 +968,20 @@ export async function handleProtocolProxyChatRequest(
         prompt,
         failure: { error, profileId: resolved?.profileId },
       });
+      if (!(abort.signal.aborted || stalled) && resolved?.profileId && !(error instanceof ProtocolRequestError)) {
+        try {
+          const { reportTranslatedProxyFailure } = await import("./protocol-proxy-account-health.js");
+          await reportTranslatedProxyFailure({
+            error,
+            resolved,
+            servingPool,
+            aborted: false,
+            cfg: opts.cfg,
+          });
+        } catch (healthErr) {
+          log.warn(`translated proxy account health reporting failed: ${String(healthErr)}`);
+        }
+      }
     }
     // Whatever the exit, the upstream call ends with this handler.
     abort.abort();
@@ -1068,6 +1082,8 @@ export async function handleProtocolProxyResponsesRequest(
   const writeEvent = createResponseEventWriter(out.write);
   const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
+  let servingPool: HarnessPool | undefined;
+  let forwarded = false;
   let streamResponseId: string | undefined;
   let streamCreatedAt: number | undefined;
   let prompt: PromptSummary | undefined;
@@ -1154,6 +1170,7 @@ export async function handleProtocolProxyResponsesRequest(
       refuseStatefulResponsesRequest(body);
       streaming = body.stream === true;
       prompt = summariseResponsesPrompt(body, opts.apiKey);
+      forwarded = true;
       await forwardResponsesToOpenAi({
         req,
         res,
@@ -1174,7 +1191,6 @@ export async function handleProtocolProxyResponsesRequest(
       return;
     }
     // Translated: a harness's key is served from its harness's own list of accounts all the same.
-    let servingPool: HarnessPool | undefined;
     resolved = await servedFromHarnessList({
       resolved,
       apiKeyId: opts.apiKey?.id,
@@ -1436,6 +1452,25 @@ export async function handleProtocolProxyResponsesRequest(
         prompt,
         failure: { error, profileId: resolved?.profileId },
       });
+      if (
+        !forwarded &&
+        !(abort.signal.aborted || stalled) &&
+        resolved?.profileId &&
+        !(error instanceof ProtocolRequestError)
+      ) {
+        try {
+          const { reportTranslatedProxyFailure } = await import("./protocol-proxy-account-health.js");
+          await reportTranslatedProxyFailure({
+            error,
+            resolved,
+            servingPool,
+            aborted: false,
+            cfg: opts.cfg,
+          });
+        } catch (healthErr) {
+          log.warn(`translated proxy account health reporting failed: ${String(healthErr)}`);
+        }
+      }
     }
     // Whatever the exit, the upstream call ends with this handler.
     abort.abort();

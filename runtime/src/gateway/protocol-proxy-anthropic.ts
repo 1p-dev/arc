@@ -260,6 +260,7 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
   const abort = createAbortScope(req, res);
   const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
+  let servingPool: HarnessPool | undefined;
   let prompt: PromptSummary | undefined;
   let streaming = false;
   let ping: { touch: () => void; stop: () => void } | undefined;
@@ -307,7 +308,6 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     });
     // A harness's key is served from its harness's own list of accounts, holding its session/conversation pin, and falls
     // along its routing profile when no account there can serve the asked model now (`harness-pool/translated.ts`).
-    let servingPool: HarnessPool | undefined;
     resolved = await servedFromHarnessList({
       resolved,
       apiKeyId: opts.apiKey?.id,
@@ -424,6 +424,20 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
       prompt,
       failure: { error, profileId: resolved?.profileId },
     });
+    if (!abort.signal.aborted && resolved?.profileId && !(error instanceof ProtocolRequestError)) {
+      try {
+        const { reportTranslatedProxyFailure } = await import("./protocol-proxy-account-health.js");
+        await reportTranslatedProxyFailure({
+          error,
+          resolved,
+          servingPool,
+          aborted: false,
+          cfg: opts.cfg,
+        });
+      } catch (healthErr) {
+        log.warn(`translated proxy account health reporting failed: ${String(healthErr)}`);
+      }
+    }
     const status = error instanceof ProtocolRequestError ? error.status : providerFailureStatus(error);
     const message = error instanceof ProtocolRequestError ? error.message : providerFailureMessage(status);
     const retryAfterHeader =
