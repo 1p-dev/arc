@@ -21,10 +21,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { readUiPrefs, updateUiPrefs, type UiPrefs } from "../ui-prefs/store.js";
+import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
 import { emitAppsChanged } from "./events.js";
 import {
   APP_PAGES_PREFS_KEY,
   fillMissingPageTitles,
+  findSiteWideAppItem,
   mirrorPageRefs,
   pagesEqual,
   pagesFromRefs,
@@ -168,7 +170,16 @@ export function readAppPages(db: DatabaseSync = getPlayerOneDb()): AppPage[] {
 export type UpdateAppPlacementsOptions = {
   /** Resolves an app's manifest title for any upgraded/placed page whose title is still empty before writing. */
   resolveTitle?: (ref: AppRef) => string | undefined;
+  /** Credential store whose stale site-wide sessions are revoked when page items leave `scope: "site"`. */
+  sessions?: AppCredentialStore;
 };
+
+/** Revokes any live site-wide credential whose stored page item no longer grants `scope: "site"` to its app. */
+function revokeStaleSiteWideSessions(pages: readonly AppPage[], sessions?: AppCredentialStore): void {
+  (sessions ?? getAppCredentialStore()).revokeSiteWideUnless(
+    (record) => findSiteWideAppItem(pages, record.ref, record.siteWidePageId, record.siteWideItemId) !== null,
+  );
+}
 
 /**
  * Reads, changes and writes `apps.placements` (v1) and `apps.pages` in one DB transaction. `change` answers the new
@@ -181,6 +192,7 @@ export function updateAppPlacements<R extends { ok: boolean; placements?: AppPla
   options?: UpdateAppPlacementsOptions,
 ): R {
   let result: R | undefined;
+  let writtenPages: AppPage[] = [];
   updateUiPrefs((prefs) => {
     const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
     const currentPages = readPagesFromPrefs(prefs);
@@ -188,6 +200,7 @@ export function updateAppPlacements<R extends { ok: boolean; placements?: AppPla
     const nextPlacements = next.ok && next.placements ? next.placements : currentPlacements;
     const syncedPages = syncPagesFromRefs(currentPages, nextPlacements.page);
     const filledPages = fillMissingPageTitles(syncedPages, options?.resolveTitle);
+    writtenPages = filledPages;
     const mirroredPlacements: AppPlacements = {
       ...nextPlacements,
       page: mirrorPageRefs(filledPages, APP_PLACEMENTS_MAX),
@@ -198,6 +211,7 @@ export function updateAppPlacements<R extends { ok: boolean; placements?: AppPla
       [APP_PAGES_PREFS_KEY]: { v: 1, pages: filledPages },
     };
   }, db);
+  revokeStaleSiteWideSessions(writtenPages, options?.sessions);
   return result as R;
 }
 
@@ -212,12 +226,14 @@ export function updateAppPages<R extends { ok: boolean; pages?: AppPage[] }>(
 ): R {
   let result: R | undefined;
   let changed = false;
+  let writtenPages: AppPage[] = [];
   updateUiPrefs((prefs) => {
     const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
     const currentPages = readPagesFromPrefs(prefs);
     const next = change(currentPages);
     const nextPages = next.ok && next.pages ? next.pages : currentPages;
     const filledPages = fillMissingPageTitles(nextPages, options?.resolveTitle);
+    writtenPages = filledPages;
     const mirroredPlacements: AppPlacements = {
       ...currentPlacements,
       page: mirrorPageRefs(filledPages, APP_PLACEMENTS_MAX),
@@ -233,6 +249,7 @@ export function updateAppPages<R extends { ok: boolean; pages?: AppPage[] }>(
       [APP_PLACEMENTS_PREFS_KEY]: mirroredPlacements,
     };
   }, db);
+  revokeStaleSiteWideSessions(writtenPages, options?.sessions);
   if (changed) {
     emitAppsChanged();
   }

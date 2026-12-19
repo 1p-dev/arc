@@ -78,6 +78,12 @@ export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
  */
 export const APP_SESSION_METHODS: ReadonlySet<string> = new Set(["apps.session.mint", "apps.session.renew"]);
 
+/**
+ * Recording one-time whole-site app confirmation: no app's connection may confirm itself or another app, this
+ * installation's included. Only the operator's own paired device confirms (`apps/site-wide-rpc.ts`).
+ */
+export const APP_SITE_WIDE_CONFIRM_METHOD = "apps.siteWide.confirm";
+
 /** Method families an app never reaches. */
 export const APP_REFUSED_PREFIXES: readonly string[] = ["flow.runtime."];
 
@@ -98,7 +104,7 @@ export function appMethodRefusal(
       details: { code: APP_SESSION_ENDED_CODE },
     });
   }
-  if (APP_SESSION_METHODS.has(method)) {
+  if (APP_SESSION_METHODS.has(method) || method === APP_SITE_WIDE_CONFIRM_METHOD) {
     return refused(method);
   }
   // This installation's apps are the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03): nothing else here
