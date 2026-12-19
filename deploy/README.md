@@ -8,6 +8,7 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 - At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space.
 - **An embedding provider for memory search**, which the install needs: a Google Gemini API key (free tier; see [Getting a free Gemini API key](#getting-a-free-gemini-api-key)), an OpenRouter API key, or your own Ollama. See [Memory search (Fold)](#memory-search-fold).
 - `curl`, `tar`, and `openssl`. Docker Engine 26.0 or later with Docker Compose 2.26.0 or later is required (the `fold` service mounts one subpath of a volume, which older versions reject for the whole Compose file). The one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking, and `install.sh` and `upgrade.sh` stop before changing anything on an older Docker, naming the versions found and how to update.
+- `install.sh`, `upgrade.sh` and `restore.sh` act on whatever Docker your shell points at (your Docker context or `DOCKER_HOST`); check with `docker context show`.
 - An AI model provider account (API key or subscription) to connect in the app once it is up. Nothing answers until a provider is connected, and credentials are stored in the encrypted vault from the UI rather than in plaintext `.env` files.
 
 ## One-line install (recommended)
@@ -146,7 +147,7 @@ Fold turns text into vectors with an **embedding provider**, and it needs exactl
 
 **What Fold can read:** your workspaces only (uploads, imports and agent memory notes), read-only. Fold's container mounts just the `workspaces` folder of `player-one-home` and runs as the gateway's own user (uid 1000), so it never sees the vault keys, sign-in stores, settings (`1p.json`, `.env`) or chat histories. Files a sandboxed agent keeps private to its own user stay unreadable to Fold as well.
 
-**First index:** Fold indexes each project once, on its next index pass (a change in it, or a rebuild). The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
+**First index:** Memory search starts indexing by itself within a minute of connecting an AI account after sign-in. Fold indexes each project once, on its next index pass (a change in it, or a rebuild). The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
 
 Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
 
