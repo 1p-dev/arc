@@ -1,0 +1,588 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  HarnessManagerSourceProvider,
+  type HarnessManagerDataSource,
+  type HarnessesOverviewResponse,
+} from "@/gateway/harnessManager";
+import { forgetHarnessPools } from "@/gateway/harnessPool";
+
+const state = vi.hoisted(() => ({
+  gateway: {
+    httpBaseUrl: "https://mai.example.test",
+    request: vi.fn(async (_method: string, _params?: Record<string, unknown>): Promise<unknown> => ({ ok: false })),
+    on: vi.fn(() => () => {}),
+  },
+  routing: {
+    getTable: vi.fn(async () => ({ rules: [] })),
+    setTable: vi.fn(async () => ({ diagnostics: [] })),
+    setModelSwitch: vi.fn(async () => {}),
+  },
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: vi.fn() }));
+vi.mock("@/gateway/routing", async (original) => ({
+  ...(await original<typeof import("@/gateway/routing")>()),
+  useRoutingApi: () => state.routing,
+}));
+vi.mock("@/monitors/hooks", () => ({
+  useConnectedModels: () => ({ models: [], providers: [], loading: false, error: null }),
+}));
+vi.mock("@/components/ModelRoutingEditor", () => ({
+  ModelRoutingEditor: () => null,
+}));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+  useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: null }),
+}));
+vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
+vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
+vi.mock("sonner", () => ({ toast: state.toast }));
+
+import AdminHarnesses from "@/pages/admin/AdminHarnesses";
+
+const NOW = Date.UTC(2026, 11, 19, 21, 0, 0);
+
+const POOLS = [
+  {
+    id: "default",
+    name: "Default Pool",
+    isDefault: true,
+    accountOrder: ["anthropic:main"],
+    strategy: { kind: "inherit" },
+    accountCount: 1,
+  },
+  {
+    id: "team-b",
+    name: "Team B Pool",
+    isDefault: false,
+    accountOrder: ["anthropic:work"],
+    strategy: { kind: "inherit" },
+    accountCount: 1,
+  },
+];
+
+const OVERVIEW: HarnessesOverviewResponse = {
+  now: NOW,
+  projects: [
+    { id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null },
+    { id: "proj-b", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
+    { id: "proj-empty", name: "Project Empty", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
+  ],
+  availableMachines: [
+    { name: "local", kind: "local", online: true },
+    { name: "workstation-linux", kind: "sidekick", online: true },
+    { name: "workstation-off", kind: "sidekick", online: false },
+  ],
+  coders: [
+    {
+      agentId: "claude-coder",
+      name: "Wren",
+      harnessId: "claude",
+      harnessName: "Claude Code",
+      transportMode: "endpoint-routed",
+      machine: "workstation-linux",
+      machineKind: "sidekick",
+      machineOnline: true,
+      mayChange: "anything",
+      projects: [{ id: "proj-b", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" }],
+      agentPoolId: null,
+      effectivePool: {
+        poolId: "team-b",
+        poolName: "Team B Pool",
+        source: "project",
+        unreadable: false,
+        sourceProjectId: "proj-b",
+        sourceProjectName: "Project Beta",
+      },
+      seat: { running: 2, limit: 8 },
+      runningCount: 2,
+      runningSessions: [
+        {
+          sessionKey: "agent:claude-coder:acp:run-1",
+          label: "Fix auth flow",
+          projectId: "proj-b",
+          lastActivityAt: NOW - 120_000,
+        },
+        {
+          sessionKey: "agent:claude-coder:acp:run-2",
+          label: "Paused task",
+          projectId: "proj-b",
+          lastActivityAt: NOW - 300_000,
+        },
+      ],
+    },
+    {
+      agentId: "agy-offline",
+      name: "Antigravity D2",
+      harnessId: "antigravity",
+      harnessName: "Antigravity CLI",
+      transportMode: "machine-signed-in",
+      machine: "workstation-off",
+      machineKind: "sidekick",
+      machineOnline: false,
+      mayChange: "folder",
+      projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+      agentPoolId: null,
+      machineSignIn: { storeId: "home:agy-d2", email: "dev@example.com", isolated: true },
+      seat: { running: 1, limit: null },
+      runningCount: 1,
+      runningSessions: [
+        {
+          sessionKey: "agent:agy-offline:acp:run-3",
+          label: "Build Coders tab",
+          projectId: "proj-a",
+          lastActivityAt: NOW - 60_000,
+        },
+      ],
+    },
+    {
+      agentId: "codex-idle",
+      name: "Hawk",
+      harnessId: "codex",
+      harnessName: "Codex",
+      transportMode: "endpoint-routed",
+      machine: "workstation-linux",
+      machineKind: "sidekick",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+      agentPoolId: null,
+      effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+      seat: { running: 2, limit: 8 },
+      runningCount: 0,
+      runningSessions: [],
+    },
+  ],
+};
+
+function makeSource(overrides: Partial<HarnessManagerDataSource> = {}): HarnessManagerDataSource {
+  return {
+    getMachines: async () => ({ supported: false }),
+    getMachine: async () => ({ supported: false }),
+    getOverview: async () => ({ supported: true, data: OVERVIEW }),
+    getEffectivePool: async () => ({ supported: false }),
+    setMachineSeatLimit: async () => {
+      throw new Error("unknown method");
+    },
+    listSignIns: async () => ({ supported: false }),
+    refreshSignIns: async () => ({ supported: false }),
+    reauthSignIn: async () => {
+      throw new Error("unknown method");
+    },
+    getQuota: async () => ({ supported: false }),
+    refreshQuota: async () => ({ supported: false }),
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  forgetHarnessPools();
+  state.gateway.request.mockReset();
+  state.toast.success.mockReset();
+  state.toast.error.mockReset();
+});
+
+afterEach(() => cleanup());
+
+describe("Admin > Harnesses > Coders: sessions under each agent, why disclosure, and project filter (step 5)", () => {
+  it("fetches one bounded sessions.list({ keys }) on load, runs zero routing.test until expanded, separates Available from Running, and omits Next session on", async () => {
+    const getEffectivePool = vi.fn(async () => ({ supported: false as const }));
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return {
+          ok: true,
+          payload: {
+            sessions: [
+              {
+                key: "agent:claude-coder:acp:run-1",
+                status: "running",
+                poolId: "team-b",
+                poolAssignedBy: "operator",
+                poolCoversChildren: false,
+                providerAccount: { profileId: "anthropic:work", source: "harness-pin" },
+              },
+              {
+                key: "agent:claude-coder:acp:run-2",
+                status: "paused",
+                pauseReason: "Waiting for operator",
+                poolId: "team-b",
+                poolAssignedBy: "inherited",
+              },
+              {
+                key: "agent:agy-offline:acp:run-3",
+                status: "running",
+              },
+            ],
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeSource({ getEffectivePool })}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Fix auth flow");
+
+    // One bounded sessions.list call with the exact 3 visible session keys.
+    const sessionsCalls = state.gateway.request.mock.calls.filter(([m]) => m === "sessions.list");
+    expect(sessionsCalls).toHaveLength(1);
+    expect(sessionsCalls[0][1]).toEqual({
+      keys: [
+        "agent:agy-offline:acp:run-3",
+        "agent:claude-coder:acp:run-1",
+        "agent:claude-coder:acp:run-2",
+      ],
+      limit: 3,
+    });
+
+    // Zero routing.test and zero harnesses.pool.effective calls on load (strictly lazy on expand).
+    expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.test")).toHaveLength(0);
+    expect(getEffectivePool).not.toHaveBeenCalled();
+
+    // Sessions are nested under their coder with state, chat link, where it runs, and who pays.
+    const wrenSessions = container.querySelector('[data-coder-sessions-for="claude-coder"]') as HTMLElement;
+    expect(wrenSessions).not.toBeNull();
+    const run1Row = wrenSessions.querySelector('[data-coder-session-row="agent:claude-coder:acp:run-1"]') as HTMLElement;
+    expect(within(run1Row).getByRole("link", { name: "Fix auth flow" })).toHaveAttribute(
+      "href",
+      "/chat/agent/claude-coder/acp/run-1",
+    );
+    // Link is never nested inside a button (accessibility contract).
+    expect(run1Row.querySelector("button a, a button")).toBeNull();
+    expect(run1Row.querySelector('[data-coder-session-state="agent:claude-coder:acp:run-1"]')?.textContent).toBe(
+      "Running",
+    );
+    expect(run1Row.querySelector('[data-coder-session-runs-on="agent:claude-coder:acp:run-1"]')?.textContent).toContain(
+      "Claude Code",
+    );
+    expect(run1Row.querySelector('[data-coder-session-runs-on="agent:claude-coder:acp:run-1"]')?.textContent).toContain(
+      "workstation-linux",
+    );
+    await waitFor(() =>
+      expect(run1Row.querySelector('[data-coder-session-pays="agent:claude-coder:acp:run-1"]')?.textContent).toContain(
+        "Claude · work",
+      ),
+    );
+    expect(run1Row.querySelector('[data-coder-session-pays="agent:claude-coder:acp:run-1"]')?.textContent).toContain(
+      "Team B Pool",
+    );
+
+    const run2State = wrenSessions.querySelector('[data-coder-session-state="agent:claude-coder:acp:run-2"]');
+    expect(run2State?.textContent).toBe("Paused");
+
+    // Available for new sessions is separated from Running now.
+    expect(container.querySelector("[data-coders-available-count]")?.textContent).toBe(
+      "1 available for new sessions",
+    );
+    const hawkRow = container.querySelector('[data-coder-row="codex-idle"]') as HTMLElement;
+    expect(hawkRow.textContent).toContain("Available");
+
+    // Left out per plan: no "Next session on" picker and no multi-harness example toggle.
+    expect(container.textContent).not.toContain("Next session on");
+    expect(container.textContent).not.toContain("Example: multi-harness");
+  });
+
+  it("loads routing.test and harnesses.pool.effective when a session's Why is opened, showing live pool source, stored fields, account, and links to every editor", async () => {
+    const getEffectivePool = vi.fn(async () => ({
+      supported: true as const,
+      data: {
+        sessionKey: "agent:claude-coder:acp:run-1",
+        harness: "claude",
+        projectId: "proj-b",
+        source: "session" as const,
+        poolId: "team-b",
+        poolName: "Team B Pool",
+        unreadable: false,
+      },
+    }));
+
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return {
+          ok: true,
+          payload: {
+            sessions: [
+              {
+                key: "agent:claude-coder:acp:run-1",
+                status: "running",
+                poolId: "team-b",
+                poolAssignedBy: "operator",
+                poolCoversChildren: false,
+                providerAccount: {
+                  profileId: "anthropic:work",
+                  source: "last-turn",
+                  override: { profileId: "anthropic:main", source: "override-user" },
+                },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.test") {
+        return {
+          ok: true,
+          payload: {
+            route: {
+              primary: { provider: "anthropic", model: "claude-opus-5-5" },
+              source: "rule",
+              matchedRuleId: "rule-beta",
+              chosenBy: { by: "rule", ruleId: "rule-beta", when: [{ provider: "project", value: "proj-b" }] },
+              poolId: "team-b",
+              poolName: "Team B Pool",
+              poolSource: "session_explicit",
+            },
+            activePool: {
+              id: "team-b",
+              name: "Team B Pool",
+              source: "session_explicit",
+              exists: true,
+              payerSummary: "Work org",
+              inheritedFallback: { id: "team-b", name: "Team B Pool", source: "project" },
+            },
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeSource({ getEffectivePool })}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Fix auth flow");
+    const toggle = container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:run-1"]') as HTMLElement;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.test")).toHaveLength(1),
+    );
+    expect(state.gateway.request.mock.calls.find(([m]) => m === "routing.test")?.[1]).toEqual({
+      context: {
+        chatSessionKey: "agent:claude-coder:acp:run-1",
+        agentId: "claude-coder",
+        projectId: "proj-b",
+      },
+    });
+    expect(getEffectivePool).toHaveBeenCalledTimes(1);
+
+    const whyPanel = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:run-1"]') as HTMLElement;
+    await waitFor(() => expect(whyPanel.textContent).toContain("Team B Pool is in force: set on this chat."));
+    expect(whyPanel.textContent).toContain("Work org");
+    expect(whyPanel.textContent).toContain("Stored on session: Team B Pool (set by you) · does not cover helpers");
+    expect(whyPanel.textContent).toContain("Claude · work (served last turn; next turn prefers Claude · main)");
+    expect(whyPanel.textContent).toContain("anthropic/claude-opus-5-5");
+
+    // Links to the one place each fact is edited.
+    expect(whyPanel.querySelector('[data-why-link="machines"]')).toHaveAttribute("href", "/admin/harnesses?tab=machines");
+    expect(whyPanel.querySelector('[data-why-link="harness"]')).toHaveAttribute("href", "/admin/harnesses/claude");
+    expect(whyPanel.querySelector('[data-why-link="pool"]')).toHaveAttribute("href", "/admin/accounts?pool=team-b");
+    expect(whyPanel.querySelector('[data-why-link="project-pool"]')).toHaveAttribute("href", "/project/advanced");
+    expect(whyPanel.querySelector('[data-why-link="routing"]')).toHaveAttribute("href", "/admin/routing");
+
+    // Collapsing and reopening uses the cached Why result without re-calling routing.test.
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.test")).toHaveLength(1);
+
+    // Container-query invariant still holds with expanded Why panel: zero viewport breakpoints inside [data-coders-table].
+    const table = container.querySelector("[data-coders-table]") as HTMLElement;
+    const tableClasses = [...table.querySelectorAll("[class]")].flatMap((el) =>
+      (el.getAttribute("class") ?? "").split(/\s+/),
+    );
+    expect(tableClasses.filter((cls) => /^(sm|md|lg|xl):/.test(cls))).toEqual([]);
+  });
+
+  it("shows offline warning, home store, and Machines sign-ins link on a machine-signed-in session without calling harnesses.pool.effective", async () => {
+    const getEffectivePool = vi.fn(async () => ({ supported: false as const }));
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return { ok: true, payload: { sessions: [] } };
+      }
+      if (method === "routing.test") {
+        return { ok: true, payload: { route: { source: "default" } } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeSource({ getEffectivePool })}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Build Coders tab");
+    const toggle = container.querySelector('[data-coder-session-toggle="agent:agy-offline:acp:run-3"]') as HTMLElement;
+    fireEvent.click(toggle);
+
+    const whyPanel = container.querySelector('[data-coder-session-why="agent:agy-offline:acp:run-3"]') as HTMLElement;
+    await waitFor(() => expect(whyPanel.textContent).toContain("workstation-off is offline."));
+    expect(whyPanel.textContent).toContain("dev@example.com");
+    expect(whyPanel.textContent).toContain("~/agy-d2");
+    expect(whyPanel.querySelector('[data-why-link="machines-sign-ins"]')).toHaveAttribute(
+      "href",
+      "/admin/harnesses?tab=machines",
+    );
+    expect(getEffectivePool).not.toHaveBeenCalled();
+  });
+
+  it("shows a real inline error with Retry when routing.test fails, and reports deleted/unreadable pools fail-closed", async () => {
+    let routingAttempts = 0;
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return { ok: true, payload: { sessions: [] } };
+      }
+      if (method === "routing.test") {
+        routingAttempts += 1;
+        if (routingAttempts === 1) {
+          return { ok: false, error: { message: "gateway busy" } };
+        }
+        return {
+          ok: true,
+          payload: {
+            activePool: {
+              id: "gone-pool",
+              name: "gone-pool",
+              source: "session_explicit",
+              exists: false,
+              payerSummary: null,
+              inheritedFallback: null,
+            },
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeSource()}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Fix auth flow");
+    fireEvent.click(container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:run-1"]') as HTMLElement);
+
+    const errBox = await waitFor(() => {
+      const el = container.querySelector('[data-coder-session-why-error="agent:claude-coder:acp:run-1"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(errBox.textContent).toContain("gateway busy");
+    expect(errBox.textContent).not.toContain("All compatible");
+
+    // Clicking Try again retries once and displays the deleted-pool fail-closed message.
+    fireEvent.click(within(errBox).getByRole("button", { name: "Try again" }));
+    const whyPanel = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:run-1"]') as HTMLElement;
+    await waitFor(() =>
+      expect(whyPanel.textContent).toContain("The account pool set here (gone-pool) was deleted, so nothing runs on it."),
+    );
+    expect(routingAttempts).toBe(2);
+    expect(whyPanel.querySelector('[data-why-link="pool"]')).toHaveAttribute("href", "/admin/accounts");
+  });
+
+  it("filters coders by project without mutating anything, and shows Available for new sessions even when no coder is linked", async () => {
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    if (!HTMLElement.prototype.hasPointerCapture) {
+      HTMLElement.prototype.hasPointerCapture = () => false;
+    }
+    if (!HTMLElement.prototype.scrollIntoView) {
+      HTMLElement.prototype.scrollIntoView = () => {};
+    }
+
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return { ok: true, payload: { sessions: [] } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeSource()}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Wren");
+    const filterTrigger = container.querySelector("[data-coders-project-filter]") as HTMLElement;
+    expect(filterTrigger.textContent).toContain("All projects");
+
+    // Pick Project Beta: keeps Wren, hides Hawk and Antigravity D2, shows Available strip.
+    fireEvent.click(filterTrigger);
+    fireEvent.click(await screen.findByRole("option", { name: "Project Beta" }));
+
+    const strip = container.querySelector('[data-coders-available-for-project="proj-b"]') as HTMLElement;
+    expect(strip).not.toBeNull();
+    expect(strip.textContent).toContain("Available for new sessions in Project Beta:");
+    expect(strip.textContent).toContain("Team B Pool");
+    expect(strip.textContent).toContain("2 online computers");
+    expect(strip.textContent).toContain("Filter only — changes nothing on the project");
+    expect(container.querySelector('[data-coder-row="claude-coder"]')).not.toBeNull();
+    expect(container.querySelector('[data-coder-row="codex-idle"]')).toBeNull();
+
+    // Pick Project Empty: 0 linked coders still shows Available strip + reset action.
+    fireEvent.click(filterTrigger);
+    fireEvent.click(await screen.findByRole("option", { name: "Project Empty" }));
+
+    expect(container.querySelector('[data-coders-available-for-project="proj-empty"]')).not.toBeNull();
+    const emptyBox = container.querySelector('[data-coders-empty-filter="proj-empty"]') as HTMLElement;
+    expect(emptyBox.textContent).toContain("No coding agents linked to Project Empty");
+
+    fireEvent.click(within(emptyBox).getByRole("button", { name: "Show all projects" }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-coder-row="codex-idle"]')).not.toBeNull();
+      expect(
+        state.gateway.request.mock.calls.filter(([m]) => m === "sessions.list").length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+
+    // Zero write RPCs issued while filtering.
+    const writeCalls = state.gateway.request.mock.calls.filter(
+      ([m]) => m === "agent.harness.set" || m === "pools.assign" || m === "projects.update",
+    );
+    expect(writeCalls).toHaveLength(0);
+    vi.unstubAllGlobals();
+  });
+});

@@ -1,6 +1,15 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, AlertTriangle, Monitor, RefreshCw, Server, SquareCode } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowUpRight,
+  FolderKanban,
+  Monitor,
+  RefreshCw,
+  Server,
+  SquareCode,
+} from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
@@ -22,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import {
   assignAgentAccountPool,
   DEFAULT_POOL_ID,
@@ -36,13 +46,18 @@ import type {
 } from "@/gateway/harnessManager";
 import { useGateway } from "@/gateway/hooks";
 import type { PoolFallback } from "@/gateway/poolContext";
+import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import { HARNESS_RESTART_NOTE } from "@/lib/harness-tightens";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { PROJECT_ADVANCED_ROUTE } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 import { agentsMonitor } from "@/monitors/instances";
+import { CoderSessionsList } from "./CoderSessionsList";
+import { useCoderSessionsMeta } from "./coder-session-why";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
 import {
   HARNESS_PILL_BASE,
+  HARNESS_STATUS_MUTED_CLASS,
   HarnessLogo,
   NotAvailableYet,
   RunningChatsLink,
@@ -50,6 +65,7 @@ import {
 import { plural } from "./model";
 
 const OWN_COMPUTER = "__arc__";
+const ALL_PROJECTS = "__all__";
 
 // Switch between the stacked card row and the 4-column table from the table's own width rather than the viewport:
 // at 1280px with the chat side panel open, the table is ~672px wide while viewport `lg:` stays active, squeezing
@@ -285,6 +301,8 @@ export function CodersTab({
   reload: () => Promise<void>;
 }) {
   const gw = useGateway();
+  const projectCtx = useProjectOptional();
+  const [projectFilter, setProjectFilter] = useState<string>(ALL_PROJECTS);
   const [busyMachineAgent, setBusyMachineAgent] = useState<string | null>(null);
   const [pendingMove, setPendingMove] = useState<{
     coder: HarnessCoderOverviewRow;
@@ -297,12 +315,62 @@ export function CodersTab({
     request: CrossPayerRequest;
   } | null>(null);
 
-  const groups = useMemo(() => (data ? buildCoderGroups(data) : []), [data]);
-  const seats = useMemo(() => computerSeats(data?.coders ?? []), [data]);
-  const totalRunning = useMemo(
-    () => (data ? data.coders.reduce((sum, c) => sum + c.runningCount, 0) : 0),
-    [data],
+  const projectById = useMemo(() => {
+    const map = new Map<string, CoderProjectRef>();
+    for (const p of data?.projects ?? []) map.set(p.id, p);
+    for (const c of data?.coders ?? []) {
+      for (const p of c.projects) {
+        if (!map.has(p.id)) map.set(p.id, p);
+      }
+    }
+    return map;
+  }, [data]);
+
+  const sortedProjects = useMemo(
+    () => [...(data?.projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    [data?.projects],
   );
+
+  const activeProjectFilter =
+    projectFilter !== ALL_PROJECTS && projectById.has(projectFilter)
+      ? projectFilter
+      : ALL_PROJECTS;
+
+  const selectedProject =
+    activeProjectFilter !== ALL_PROJECTS ? (projectById.get(activeProjectFilter) ?? null) : null;
+
+  const filteredData = useMemo<CodersViewData | null>(() => {
+    if (!data) return null;
+    if (activeProjectFilter === ALL_PROJECTS) return data;
+    return {
+      ...data,
+      coders: data.coders.filter((c) => c.projects.some((p) => p.id === activeProjectFilter)),
+    };
+  }, [data, activeProjectFilter]);
+
+  const groups = useMemo(() => (filteredData ? buildCoderGroups(filteredData) : []), [filteredData]);
+  const seats = useMemo(() => computerSeats(data?.coders ?? []), [data]);
+  const visibleCoders = useMemo(() => filteredData?.coders ?? [], [filteredData]);
+  const totalRunning = useMemo(
+    () => visibleCoders.reduce((sum, c) => sum + c.runningCount, 0),
+    [visibleCoders],
+  );
+  const availableForNewCount = useMemo(
+    () => visibleCoders.filter((c) => c.runningCount === 0 && c.machineOnline).length,
+    [visibleCoders],
+  );
+  const onlineComputersCount = useMemo(
+    () => (data?.availableMachines ?? []).filter((m) => m.online).length,
+    [data?.availableMachines],
+  );
+
+  // One bounded `sessions.list({ keys })` call for visible live sessions; routing.test stays lazy on expand.
+  const visibleSessionKeys = useMemo(
+    () => visibleCoders.flatMap((c) => c.runningSessions.map((s) => s.sessionKey)),
+    [visibleCoders],
+  );
+  const { rowsByKey: sessionMetaByKey, error: sessionMetaError } = useCoderSessionsMeta(visibleSessionKeys);
+  const providerAccounts = getCachedProviderAccounts();
 
   const requestMoveMachine = (coder: HarnessCoderOverviewRow, nextValue: string) => {
     const nextMachine = nextValue === OWN_COMPUTER ? null : nextValue;
@@ -464,8 +532,18 @@ export function CodersTab({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="font-medium text-foreground tabular-nums">
-            {plural(data.coders.length, "coder")} · {totalRunning} running
+            {plural(visibleCoders.length, "coder")} · {totalRunning} running now
           </span>
+          {availableForNewCount > 0 ? (
+            <>
+              <span className="hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="tabular-nums" data-coders-available-count>
+                {availableForNewCount} available for new sessions
+              </span>
+            </>
+          ) : null}
           <span className="hidden sm:inline" aria-hidden="true">
             ·
           </span>
@@ -493,267 +571,326 @@ export function CodersTab({
             </>
           ) : null}
         </div>
+
+        {sortedProjects.length > 0 ? (
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-xs text-muted-foreground">Project view:</span>
+            <Select value={activeProjectFilter} onValueChange={setProjectFilter}>
+              <SelectTrigger
+                aria-label="Filter coders by project"
+                data-coders-project-filter=""
+                className="h-8 w-44 rounded-lg text-xs [@media(pointer:coarse)]:min-h-11"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
+                {sortedProjects.map((project) => (
+                  <SelectItem key={project.id} value={project.id}>
+                    {project.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
       </div>
 
-      <div
-        data-coders-table=""
-        className={cn(SECTION_LIST_CLASS, "divide-y-0 overflow-hidden [container-name:coders-table] [container-type:inline-size]")}
-      >
+      {selectedProject ? (
         <div
-          className={cn(
-            "hidden border-b border-border/70 px-4 py-2 text-xs font-medium text-muted-foreground",
-            CODER_GRID_CLASS,
-          )}
-          aria-hidden="true"
+          data-coders-available-for-project={selectedProject.id}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs"
         >
-          <span>Coder</span>
-          <span>Machine</span>
-          <span>Pays with</span>
-          <span className="text-right">Running now</span>
-        </div>
-
-        {groups.map((group) => (
-          <section
-            key={group.id}
-            aria-labelledby={`coder-group-${group.id}`}
-            data-coder-group={group.id}
-            className="border-b border-border/70 last:border-b-0"
-          >
-            <div
-              className={cn(
-                "flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-4 py-1.5 text-xs",
-                group.warn
-                  ? "bg-[color-mix(in_srgb,hsl(var(--tone-warning))_10%,hsl(var(--card)))]"
-                  : "bg-muted/40",
-              )}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <FolderKanban className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="font-medium text-foreground">
+              Available for new sessions in {selectedProject.name}:
+            </span>
+            <span className="text-muted-foreground">
+              Pool{" "}
+              <Link
+                to={
+                  selectedProject.defaultPoolId
+                    ? `/admin/accounts?pool=${encodeURIComponent(selectedProject.defaultPoolId)}`
+                    : `/admin/accounts?pool=${encodeURIComponent(DEFAULT_POOL_ID)}`
+                }
+                className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+              >
+                {selectedProject.defaultPoolName ??
+                  (selectedProject.defaultPoolId
+                    ? (data.pools.find((p) => p.id === selectedProject.defaultPoolId)?.name ??
+                      selectedProject.defaultPoolId)
+                    : DEFAULT_POOL_NAME)}
+                <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+              </Link>
+              {onlineComputersCount > 0
+                ? ` · ${plural(onlineComputersCount, "online computer")}`
+                : " · No online computers"}
+            </span>
+            <Link
+              to={PROJECT_ADVANCED_ROUTE}
+              onClick={() => projectCtx?.setSelectedProjectId(selectedProject.id)}
+              className="font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
             >
-              <div className="flex items-center gap-2">
-                {group.warn ? (
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--tone-warning-fg))]" aria-hidden="true" />
-                ) : null}
-                <h2 id={`coder-group-${group.id}`} className="font-semibold text-foreground">
-                  {group.name}
-                </h2>
-                <span className="text-muted-foreground tabular-nums">{group.coders.length}</span>
-              </div>
-              {group.notes ? (
-                <div className="flex flex-col items-end gap-0.5 text-right font-medium text-[hsl(var(--tone-warning-fg))]">
-                  {group.notes.map((line) => (
-                    <span key={line} data-coder-group-note>
-                      {line}
-                    </span>
-                  ))}
+              Project pool settings
+            </Link>
+          </div>
+          <span className="text-muted-foreground">Filter only — changes nothing on the project</span>
+        </div>
+      ) : null}
+
+      {selectedProject && groups.length === 0 ? (
+        <div className={SECTION_LIST_CLASS} data-coders-empty-filter={selectedProject.id}>
+          <EmptyState
+            icon={SquareCode}
+            title={`No coding agents linked to ${selectedProject.name}`}
+            description="Showing this project is a filter only. New chats can still run on any allowed harness in the project's pool."
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={ADMIN_ACTION_BUTTON_CLASS}
+                onClick={() => setProjectFilter(ALL_PROJECTS)}
+              >
+                Show all projects
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <div
+          data-coders-table=""
+          className={cn(SECTION_LIST_CLASS, "divide-y-0 overflow-hidden [container-name:coders-table] [container-type:inline-size]")}
+        >
+          <div
+            className={cn(
+              "hidden border-b border-border/70 px-4 py-2 text-xs font-medium text-muted-foreground",
+              CODER_GRID_CLASS,
+            )}
+            aria-hidden="true"
+          >
+            <span>Coder</span>
+            <span>Machine</span>
+            <span>Pays with</span>
+            <span className="text-right">Status</span>
+          </div>
+
+          {groups.map((group) => (
+            <section
+              key={group.id}
+              aria-labelledby={`coder-group-${group.id}`}
+              data-coder-group={group.id}
+              className="border-b border-border/70 last:border-b-0"
+            >
+              <div
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-4 py-1.5 text-xs",
+                  group.warn
+                    ? "bg-[color-mix(in_srgb,hsl(var(--tone-warning))_10%,hsl(var(--card)))]"
+                    : "bg-muted/40",
+                )}
+              >
+                <div className="flex items-center gap-2">
+                  {group.warn ? (
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--tone-warning-fg))]" aria-hidden="true" />
+                  ) : null}
+                  <h2 id={`coder-group-${group.id}`} className="font-semibold text-foreground">
+                    {group.name}
+                  </h2>
+                  <span className="text-muted-foreground tabular-nums">{group.coders.length}</span>
                 </div>
-              ) : (
-                <span className="text-muted-foreground">{group.poolNote}</span>
-              )}
-            </div>
+                {group.notes ? (
+                  <div className="flex flex-col items-end gap-0.5 text-right font-medium text-[hsl(var(--tone-warning-fg))]">
+                    {group.notes.map((line) => (
+                      <span key={line} data-coder-group-note>
+                        {line}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground">{group.poolNote}</span>
+                )}
+              </div>
 
-            <ul aria-label={`${group.name} coders`} className="divide-y divide-border/60">
-              {group.coders.map((coder) => {
-                const MachineIcon = coder.machineKind === "local" ? Server : Monitor;
-                const warning = coderWarningText(coder);
-                const payWarnings = coderPayWarnings(coder);
-                // A pay warning is said once, in the group header; only "Pool unavailable" keeps a row chip.
-                const rowChip = payWarnings.length === 0 ? warning : null;
-                const machineLabel = formatMachineLabel(coder.machine);
-                const machineOptions = machineOptionsForCoder(data.availableMachines, coder.machine);
-                const projectNames =
-                  coder.projects.length > 1 ? coder.projects.map((p) => p.name).join(", ") : undefined;
-                // Under an "In every project" or "In N projects" heading the group already says where it is.
-                const projectsNote =
-                  group.id === "in-every-project" || /^in-\d+-projects$/.test(group.id) ? undefined : projectNames;
-                const firstSessionKey = coder.runningSessions[0]?.sessionKey;
+              <ul aria-label={`${group.name} coders`} className="divide-y divide-border/60">
+                {group.coders.map((coder) => {
+                  const MachineIcon = coder.machineKind === "local" ? Server : Monitor;
+                  const warning = coderWarningText(coder);
+                  const payWarnings = coderPayWarnings(coder);
+                  // A pay warning is said once, in the group header; only "Pool unavailable" keeps a row chip.
+                  const rowChip = payWarnings.length === 0 ? warning : null;
+                  const machineLabel = formatMachineLabel(coder.machine);
+                  const machineOptions = machineOptionsForCoder(data.availableMachines, coder.machine);
+                  const projectNames =
+                    coder.projects.length > 1 ? coder.projects.map((p) => p.name).join(", ") : undefined;
+                  // Under an "In every project" or "In N projects" heading the group already says where it is.
+                  const projectsNote =
+                    group.id === "in-every-project" || /^in-\d+-projects$/.test(group.id) ? undefined : projectNames;
+                  const firstSessionKey = coder.runningSessions[0]?.sessionKey;
 
-                const inheritTarget: PoolFallback = {
-                  id: coder.effectivePool?.poolId ?? DEFAULT_POOL_ID,
-                  name: coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME,
-                  source: coder.effectivePool?.source === "project" ? "project" : "default",
-                };
+                  const inheritTarget: PoolFallback = {
+                    id: coder.effectivePool?.poolId ?? DEFAULT_POOL_ID,
+                    name: coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME,
+                    source: coder.effectivePool?.source === "project" ? "project" : "default",
+                  };
 
-                const endpointProvenance = coder.effectivePool?.unreadable
-                  ? "Pool unavailable"
-                  : provenanceLabel(coder.effectivePool?.source, coder.effectivePool?.sourceProjectName);
+                  const endpointProvenance = coder.effectivePool?.unreadable
+                    ? "Pool unavailable"
+                    : provenanceLabel(coder.effectivePool?.source, coder.effectivePool?.sourceProjectName);
 
-                const signInProvenance = coder.machineSignIn
-                  ? payWarnings.some((w) => w.id === "shared-sign-in")
-                    ? `${machineLabel} sign-in`
-                    : coder.machineSignIn.storeId?.startsWith("home:")
-                      ? `${machineLabel} · ~/${coder.machineSignIn.storeId.slice("home:".length)}`
-                      : `${machineLabel} · Isolated store`
-                  : `${machineLabel} sign-in`;
+                  const signInProvenance = coder.machineSignIn
+                    ? payWarnings.some((w) => w.id === "shared-sign-in")
+                      ? `${machineLabel} sign-in`
+                      : coder.machineSignIn.storeId?.startsWith("home:")
+                        ? `${machineLabel} · ~/${coder.machineSignIn.storeId.slice("home:".length)}`
+                        : `${machineLabel} · Isolated store`
+                    : `${machineLabel} sign-in`;
 
-                const machineBusy = busyMachineAgent === coder.agentId;
-                const poolBusy = busyPoolAgent === coder.agentId;
+                  const machineBusy = busyMachineAgent === coder.agentId;
+                  const poolBusy = busyPoolAgent === coder.agentId;
 
-                return (
-                  <li
-                    key={coder.agentId}
-                    data-coder-row={coder.agentId}
-                    data-coder-warning={warning ? coder.agentId : undefined}
-                    className={cn(
-                      "px-4 py-2.5 [@container_coders-table_(min-width:50rem)]:py-2",
-                      CODER_GRID_CLASS,
-                      warning &&
-                        "border-l-4 border-l-[hsl(var(--tone-warning))] bg-[color-mix(in_srgb,hsl(var(--tone-warning))_5%,hsl(var(--card)))] pl-3",
-                    )}
-                  >
-                    {/* Col 1: Coder + Harness (+ warning when applicable) */}
-                    <div className="flex min-w-0 items-center justify-between gap-2 [@container_coders-table_(min-width:50rem)]:justify-start">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-                          <HarnessLogo id={coder.harnessId} name={coder.harnessName} className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link
-                              to={`/agents/${coder.agentId}`}
-                              className="inline-flex items-center truncate text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
-                            >
-                              {coder.name}
-                            </Link>
-                            <span className="text-xs text-muted-foreground">{coder.agentId}</span>
-                            {rowChip ? (
-                              <span
-                                data-coder-warning-chip={coder.agentId}
-                                className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"), "text-[10px]")}
-                              >
-                                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                {rowChip}
-                              </span>
-                            ) : null}
-                          </div>
-                          <p className="truncate text-xs text-muted-foreground" title={projectNames}>
-                            {coder.harnessName}
-                            {projectsNote ? ` · ${projectsNote}` : ""}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="shrink-0 [@container_coders-table_(min-width:50rem)]:hidden">
-                        <RunningChatsLink
-                          count={coder.runningCount}
-                          label={`chats for ${coder.name}`}
-                          firstSessionKey={firstSessionKey}
-                          fallbackHarnessId={coder.harnessId}
-                        />
-                      </div>
-                    </div>
+                  const statusReadout =
+                    coder.runningCount > 0 ? (
+                      <RunningChatsLink
+                        count={coder.runningCount}
+                        label={`chats for ${coder.name}`}
+                        firstSessionKey={firstSessionKey}
+                        fallbackHarnessId={coder.harnessId}
+                      />
+                    ) : !coder.machineOnline ? (
+                      <span
+                        title={`${machineLabel} is offline. Reconnect it or choose another computer.`}
+                        className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"))}
+                      >
+                        Offline
+                      </span>
+                    ) : (
+                      <span
+                        title="Available for new sessions"
+                        className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_MUTED_CLASS)}
+                      >
+                        Available
+                      </span>
+                    );
 
-                    {/* Mobile meta line for pays-with & seat */}
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs [@container_coders-table_(min-width:50rem)]:hidden">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="text-muted-foreground">Pays:</span>
-                        {coder.transportMode === "endpoint-routed" ? (
-                          <>
-                            <span className="font-medium text-foreground">
-                              {coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME}
-                            </span>
-                            <span
-                              className={cn(
-                                "text-muted-foreground",
-                                coder.effectivePool?.unreadable && "font-medium text-[hsl(var(--tone-warning-fg))]",
-                              )}
-                            >
-                              ({endpointProvenance})
-                            </span>
-                          </>
-                        ) : coder.machineSignIn?.email ? (
-                          <>
-                            <span className="font-medium text-foreground">{coder.machineSignIn.email}</span>
-                            <span className="text-muted-foreground">
-                              ({signInProvenance})
-                            </span>
-                          </>
-                        ) : coder.machineSignIn ? (
-                          <>
-                            <span className="font-medium text-foreground">Not signed in</span>
-                            <span className="text-muted-foreground">({signInProvenance})</span>
-                          </>
-                        ) : (
-                          <NotAvailableYet />
+                  return (
+                    <li
+                      key={coder.agentId}
+                      data-coder-agent-item={coder.agentId}
+                      className={cn(
+                        warning &&
+                          "border-l-4 border-l-[hsl(var(--tone-warning))] bg-[color-mix(in_srgb,hsl(var(--tone-warning))_5%,hsl(var(--card)))]",
+                      )}
+                    >
+                      <div
+                        data-coder-row={coder.agentId}
+                        data-coder-warning={warning ? coder.agentId : undefined}
+                        className={cn(
+                          "px-4 py-2.5 [@container_coders-table_(min-width:50rem)]:py-2",
+                          CODER_GRID_CLASS,
+                          warning && "pl-3",
                         )}
-                      </div>
-                    </div>
-
-                    {/* Mobile pickers row */}
-                    <div className="mt-2 flex flex-wrap items-center gap-2 [@container_coders-table_(min-width:50rem)]:hidden">
-                      <Select
-                        value={coder.machine ?? OWN_COMPUTER}
-                        disabled={machineBusy}
-                        onValueChange={(next) => requestMoveMachine(coder, next)}
                       >
-                        <SelectTrigger
-                          aria-label={`Move ${coder.name} to another machine`}
-                          className="h-8 w-auto min-w-[9.5rem] gap-1.5 rounded-lg text-xs [@media(pointer:coarse)]:min-h-11"
-                        >
-                          <MachineIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <SelectValue>{machineLabel}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {machineOptions.map((opt) => (
-                            <SelectItem key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {coder.transportMode === "endpoint-routed" && data.poolsSupported ? (
-                        <AccountPoolChooser
-                          variant="dropdown"
-                          label={`Change account pool for ${coder.name}`}
-                          className="w-auto min-w-[13rem] max-w-full [@media(pointer:coarse)]:min-h-11"
-                          pools={data.pools}
-                          value={coder.agentPoolId}
-                          allowInherit
-                          inheritTarget={inheritTarget}
-                          danglingPoolId={
-                            coder.agentPoolId !== null && !data.pools.some((p) => p.id === coder.agentPoolId)
-                              ? coder.agentPoolId
-                              : null
-                          }
-                          disabled={poolBusy}
-                          onChange={(next) => void handlePickPool(coder, next)}
-                        />
-                      ) : null}
-                    </div>
-
-                    {/* Col 2 (Desktop): Move machine picker */}
-                    <div className="hidden [@container_coders-table_(min-width:50rem)]:block">
-                      <Select
-                        value={coder.machine ?? OWN_COMPUTER}
-                        disabled={machineBusy}
-                        onValueChange={(next) => requestMoveMachine(coder, next)}
-                      >
-                        <SelectTrigger
-                          aria-label={`Move ${coder.name} to another machine (desktop)`}
-                          data-coder-machine-select={coder.agentId}
-                          className="h-8 w-full gap-1.5 rounded-lg px-2.5 text-xs"
-                        >
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <MachineIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                            <span className="truncate">{machineLabel}</span>
+                        {/* Col 1: Coder + Harness (+ warning when applicable) */}
+                        <div className="flex min-w-0 items-center justify-between gap-2 [@container_coders-table_(min-width:50rem)]:justify-start">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                              <HarnessLogo id={coder.harnessId} name={coder.harnessName} className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Link
+                                  to={`/agents/${coder.agentId}`}
+                                  className="inline-flex items-center truncate text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+                                >
+                                  {coder.name}
+                                </Link>
+                                <span className="text-xs text-muted-foreground">{coder.agentId}</span>
+                                {rowChip ? (
+                                  <span
+                                    data-coder-warning-chip={coder.agentId}
+                                    className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"), "text-[10px]")}
+                                  >
+                                    <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    {rowChip}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p className="truncate text-xs text-muted-foreground" title={projectNames}>
+                                {coder.harnessName}
+                                {projectsNote ? ` · ${projectsNote}` : ""}
+                              </p>
+                            </div>
                           </div>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {machineOptions.map((opt) => (
-                            <SelectItem key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                          <div className="shrink-0 [@container_coders-table_(min-width:50rem)]:hidden">
+                            {statusReadout}
+                          </div>
+                        </div>
 
-                    {/* Col 3 (Desktop): Pays with + provenance */}
-                    <div className="hidden min-w-0 [@container_coders-table_(min-width:50rem)]:block">
-                      {coder.transportMode === "endpoint-routed" ? (
-                        <div className="space-y-0.5">
-                          {data.poolsSupported ? (
+                        {/* Mobile meta line for pays-with & seat */}
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs [@container_coders-table_(min-width:50rem)]:hidden">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <span className="text-muted-foreground">Pays:</span>
+                            {coder.transportMode === "endpoint-routed" ? (
+                              <>
+                                <span className="font-medium text-foreground">
+                                  {coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "text-muted-foreground",
+                                    coder.effectivePool?.unreadable && "font-medium text-[hsl(var(--tone-warning-fg))]",
+                                  )}
+                                >
+                                  ({endpointProvenance})
+                                </span>
+                              </>
+                            ) : coder.machineSignIn?.email ? (
+                              <>
+                                <span className="font-medium text-foreground">{coder.machineSignIn.email}</span>
+                                <span className="text-muted-foreground">
+                                  ({signInProvenance})
+                                </span>
+                              </>
+                            ) : coder.machineSignIn ? (
+                              <>
+                                <span className="font-medium text-foreground">Not signed in</span>
+                                <span className="text-muted-foreground">({signInProvenance})</span>
+                              </>
+                            ) : (
+                              <NotAvailableYet />
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Mobile pickers row */}
+                        <div className="mt-2 flex flex-wrap items-center gap-2 [@container_coders-table_(min-width:50rem)]:hidden">
+                          <Select
+                            value={coder.machine ?? OWN_COMPUTER}
+                            disabled={machineBusy}
+                            onValueChange={(next) => requestMoveMachine(coder, next)}
+                          >
+                            <SelectTrigger
+                              aria-label={`Move ${coder.name} to another machine`}
+                              className="h-8 w-auto min-w-[9.5rem] gap-1.5 rounded-lg text-xs [@media(pointer:coarse)]:min-h-11"
+                            >
+                              <MachineIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <SelectValue>{machineLabel}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {machineOptions.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {coder.transportMode === "endpoint-routed" && data.poolsSupported ? (
                             <AccountPoolChooser
                               variant="dropdown"
-                              label={`Account pool for ${coder.name}`}
-                              triggerData={{ "data-coder-pool-select": coder.agentId }}
-                              className="h-7 w-full text-xs"
+                              label={`Change account pool for ${coder.name}`}
+                              className="w-auto min-w-[13rem] max-w-full [@media(pointer:coarse)]:min-h-11"
                               pools={data.pools}
                               value={coder.agentPoolId}
                               allowInherit
@@ -766,56 +903,117 @@ export function CodersTab({
                               disabled={poolBusy}
                               onChange={(next) => void handlePickPool(coder, next)}
                             />
-                          ) : (
-                            <span className="truncate text-xs font-medium text-foreground">
-                              {coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME}
-                            </span>
-                          )}
-                          <p
-                            className={cn(
-                              "truncate pl-0.5 text-[10px]",
-                              coder.effectivePool?.unreadable
-                                ? "font-medium text-[hsl(var(--tone-warning-fg))]"
-                                : "text-muted-foreground",
-                            )}
-                          >
-                            {endpointProvenance}
-                          </p>
+                          ) : null}
                         </div>
-                      ) : (
-                        <div className="space-y-0.5">
-                          {coder.machineSignIn?.email ? (
-                            <span className="block truncate text-xs font-medium text-foreground">
-                              {coder.machineSignIn.email}
-                            </span>
-                          ) : coder.machineSignIn ? (
-                            <span className="block truncate text-xs font-medium text-foreground">Not signed in</span>
-                          ) : (
-                            <NotAvailableYet className="block" />
-                          )}
-                          <p className="truncate text-[10px] text-muted-foreground">
-                            {signInProvenance}
-                          </p>
-                        </div>
-                      )}
-                    </div>
 
-                    {/* Col 4 (Desktop): Running now */}
-                    <div className="hidden justify-end [@container_coders-table_(min-width:50rem)]:flex">
-                      <RunningChatsLink
-                        count={coder.runningCount}
-                        label={`chats for ${coder.name}`}
-                        firstSessionKey={firstSessionKey}
-                        fallbackHarnessId={coder.harnessId}
+                        {/* Col 2 (Desktop): Move machine picker */}
+                        <div className="hidden [@container_coders-table_(min-width:50rem)]:block">
+                          <Select
+                            value={coder.machine ?? OWN_COMPUTER}
+                            disabled={machineBusy}
+                            onValueChange={(next) => requestMoveMachine(coder, next)}
+                          >
+                            <SelectTrigger
+                              aria-label={`Move ${coder.name} to another machine (desktop)`}
+                              data-coder-machine-select={coder.agentId}
+                              className="h-8 w-full gap-1.5 rounded-lg px-2.5 text-xs"
+                            >
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <MachineIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                <span className="truncate">{machineLabel}</span>
+                              </div>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {machineOptions.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        {/* Col 3 (Desktop): Pays with + provenance */}
+                        <div className="hidden min-w-0 [@container_coders-table_(min-width:50rem)]:block">
+                          {coder.transportMode === "endpoint-routed" ? (
+                            <div className="space-y-0.5">
+                              {data.poolsSupported ? (
+                                <AccountPoolChooser
+                                  variant="dropdown"
+                                  label={`Account pool for ${coder.name}`}
+                                  triggerData={{ "data-coder-pool-select": coder.agentId }}
+                                  className="h-7 w-full text-xs"
+                                  pools={data.pools}
+                                  value={coder.agentPoolId}
+                                  allowInherit
+                                  inheritTarget={inheritTarget}
+                                  danglingPoolId={
+                                    coder.agentPoolId !== null && !data.pools.some((p) => p.id === coder.agentPoolId)
+                                      ? coder.agentPoolId
+                                      : null
+                                  }
+                                  disabled={poolBusy}
+                                  onChange={(next) => void handlePickPool(coder, next)}
+                                />
+                              ) : (
+                                <span className="truncate text-xs font-medium text-foreground">
+                                  {coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME}
+                                </span>
+                              )}
+                              <p
+                                className={cn(
+                                  "truncate pl-0.5 text-[10px]",
+                                  coder.effectivePool?.unreadable
+                                    ? "font-medium text-[hsl(var(--tone-warning-fg))]"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {endpointProvenance}
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="space-y-0.5">
+                              {coder.machineSignIn?.email ? (
+                                <span className="block truncate text-xs font-medium text-foreground">
+                                  {coder.machineSignIn.email}
+                                </span>
+                              ) : coder.machineSignIn ? (
+                                <span className="block truncate text-xs font-medium text-foreground">Not signed in</span>
+                              ) : (
+                                <NotAvailableYet className="block" />
+                              )}
+                              <p className="truncate text-[10px] text-muted-foreground">
+                                {signInProvenance}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Col 4 (Desktop): Running now / Available for new sessions */}
+                        <div className="hidden justify-end [@container_coders-table_(min-width:50rem)]:flex">
+                          {statusReadout}
+                        </div>
+                      </div>
+
+                      {/* Nested live sessions directly under this agent */}
+                      <CoderSessionsList
+                        coder={coder}
+                        now={data.now}
+                        pools={data.pools}
+                        poolsSupported={data.poolsSupported}
+                        projectById={projectById}
+                        sessionMetaByKey={sessionMetaByKey}
+                        sessionMetaError={sessionMetaError}
+                        providerAccounts={providerAccounts}
                       />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
-      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
 
       <AlertDialog open={pendingMove !== null} onOpenChange={(open) => !open && setPendingMove(null)}>
         <AlertDialogContent data-move-machine-dialog>

@@ -79,7 +79,8 @@ const HARNESSES_ASSIST = defineAssist({
   },
   summary:
     "Admin > AI Providers > Harnesses has four tabs: Coders (/admin/harnesses, every coding agent with its machine, " +
-    "effective account pool or machine sign-in, optional seat limit, and live chats), Machines " +
+    "effective account pool or machine sign-in, optional project filter, live sessions nested under each agent with " +
+    "where each runs, who pays and an expandable Why panel linking to the right editor, and computer seat counts), Machines " +
     "(/admin/harnesses?tab=machines, paired computers, optional seat limits, and Antigravity sign-ins), Harnesses " +
     "(/admin/harnesses?tab=harnesses and per-harness deep-links at /admin/harnesses/<name> for fallback pool, " +
     "At a limit, Model, Reporting, and Sessions), and LLM Endpoints (/admin/harnesses?tab=endpoints, direct " +
@@ -97,7 +98,8 @@ const HARNESSES_ASSIST = defineAssist({
 });
 
 const TAB_DESCRIPTIONS: Record<Exclude<HarnessesTopTab, "endpoints">, string> = {
-  coders: "Every coding agent by project, the computer it runs on, what pays for it, and what is running now.",
+  coders:
+    "Every coding agent and its live sessions, where each runs, who pays, and why. Open any session to see why.",
   machines: "Computers harnesses run on, optional seat limits, and each machine's Antigravity sign-ins and quota.",
   harnesses: "Fallback defaults for each harness when a session, project, or coder does not pick its own pool.",
 };
