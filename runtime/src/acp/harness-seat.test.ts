@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseHarnessBlock } from "../agents/agent-harness/creation.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../agents/agent-harness/store.js";
 import { planHarnessUpdate } from "../agents/agent-harness/update.js";
-import { CODEX_HARNESS, type HarnessDefinition } from "../canon/harnesses/index.js";
+import { ANTIGRAVITY_HARNESS, CODEX_HARNESS, type HarnessDefinition } from "../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { maybeMarkHarnessDoneAtRunEnd } from "../gateway/harness-done-reap.js";
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
@@ -37,6 +37,10 @@ import {
 import { registerAcpRuntimeBackend, unregisterAcpRuntimeBackend } from "./runtime/registry.js";
 import type { AcpRuntimeEvent, AcpRuntimeHandle } from "./runtime/types.js";
 
+vi.mock("../agents/harnesses/sign-in.js", () => ({
+  harnessSignIn: () => undefined,
+}));
+
 const FAKE_AGENT = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "harness-client",
@@ -62,6 +66,18 @@ function fakeCodexDefinition(logPath: string): HarnessDefinition {
       command: `${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_AGENT)} --log ${JSON.stringify(logPath)}`,
     },
     mcp: { ...CODEX_HARNESS.mcp, arcMcp: "over-acp" },
+  };
+}
+
+function fakeAntigravityDefinition(logPath: string, modelsQueuePath: string): HarnessDefinition {
+  return {
+    ...ANTIGRAVITY_HARNESS,
+    install: { binary: "", binaryPaths: [] },
+    acp: {
+      ...ANTIGRAVITY_HARNESS.acp,
+      command: `${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_AGENT)} --log ${JSON.stringify(logPath)} --models-queue ${JSON.stringify(modelsQueuePath)}`,
+    },
+    mcp: { ...ANTIGRAVITY_HARNESS.mcp, arcMcp: "over-acp" },
   };
 }
 
@@ -1145,5 +1161,137 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     ).rejects.toThrow(/backend down/i);
     expect(sawSeatBeforeTurnInitFailure).toBe(true);
     expect(await lockStatus(RESOURCE)).toEqual([]);
+  });
+
+  it("closes the opened handle and frees the seat when a queued own-sign-in start fails first-turn pinned model verification", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "antigravity"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    const logPath = path.join(dir, "acp-queued-pin-refused.jsonl");
+    const modelsQueuePath = path.join(dir, "acp-queued-pin-models.jsonl");
+    // Offer only gemini-4-hydrogen on both the initial read and the partial-list refresh so the neon pin is refused.
+    const offered = JSON.stringify([{ value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" }]);
+    fs.writeFileSync(modelsQueuePath, `${offered}\n${offered}\n`, "utf8");
+    const workdir = path.join(dir, "work-queued-pin-refused");
+    fs.mkdirSync(workdir, { recursive: true });
+
+    const computer = { name: "pc", nodeId: "node-pc", reach: "computer" as const };
+    const localTransport = new LocalProcessTransport();
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) =>
+        agent === "antigravity" ? fakeAntigravityDefinition(logPath, modelsQueuePath) : undefined,
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
+      computer: {
+        transport: () => localTransport,
+        facts: () => ({ connected: true, platform: "linux", displayName: computer.name, relay: true }),
+        publicEndpoints: () => undefined,
+        ensureHome: async () => workdir,
+        writeFolder: async () => workdir,
+      },
+    });
+    runtime = activeRuntime;
+    registerAcpRuntimeBackend({ id: "arc", runtime: activeRuntime });
+    const cfg: PlayerOneConfig = {
+      acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
+    };
+
+    const persisted = new Map<string, Record<string, unknown>>();
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
+      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+        const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
+        const nextAcp = mutate(current?.acp as never, current as never);
+        if (nextAcp === undefined) {
+          return current as never;
+        }
+        const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
+        persisted.set(sessionKey, row);
+        return row as never;
+      },
+      listAcpSessions: async () => [],
+      requireRuntimeBackend: () => ({ id: "arc", runtime: activeRuntime }),
+      harnessEndpoint: {
+        ...DEFAULT_DEPS.harnessEndpoint,
+        routingAccount: async () => undefined,
+        wasRouted: async () => false,
+        servedModels: async () => ({ main: "", served: [] }),
+        stopOf: async () => undefined,
+        ensureKey: async () => false,
+        endKey: async () => {},
+        ownSignInAccount: async () => undefined,
+      },
+      harnessSessionStart: async ({ cwd }) => ({
+        cwd: cwd ?? workdir,
+        additionalDirectories: [],
+        readOnly: false,
+        computer,
+      }),
+      harnessAgentRouting: async () => ({ machine: "pc" }),
+    });
+
+    // Session 1 occupies the sole machine seat so session 2 starts queued.
+    const firstClaim = await claimHarnessSeatForStart({ sessionKey: SESSION_1 });
+    expect(firstClaim.status).toBe("held");
+
+    const init = await manager.initializeSession({
+      cfg,
+      sessionKey: SESSION_2,
+      agent: "antigravity",
+      mode: "persistent",
+      cwd: workdir,
+      model: "antigravity/gemini-4-neon",
+      pinModel: true,
+      modelInitiatedBy: "agent",
+    });
+    expect(init.seatWait).toMatchObject({
+      resource: RESOURCE,
+      seats: 1,
+      held: 1,
+      position: 1,
+      ahead: 0,
+    });
+
+    // Start session 2's first turn; it waits in the seat queue until session 1 releases.
+    const waitingStatuses: string[] = [];
+    const turnPromise = manager.runTurn({
+      cfg,
+      sessionKey: SESSION_2,
+      text: "first turn on unavailable pinned model",
+      mode: "prompt",
+      requestId: "req-queued-pin-refused",
+      onEvent: (event) => {
+        if (event.type === "status") {
+          waitingStatuses.push(event.text);
+        }
+      },
+    });
+    await vi.waitFor(() => {
+      expect(waitingStatuses.length).toBeGreaterThan(0);
+    });
+
+    // Release session 1: session 2 is promoted, opens its process for live model verification, and is refused.
+    await releaseHarnessSeat({ sessionKey: SESSION_1, why: "done" });
+    await expect(turnPromise).rejects.toMatchObject({
+      code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
+      message: expect.stringMatching(/does not offer antigravity\/gemini-4-neon/i),
+    });
+
+    // Session is marked errored with the refusal, its opened process is closed, and the machine seat is freed.
+    const row = persisted.get(SESSION_2) as { acp?: { state?: string; lastError?: string } } | undefined;
+    expect(row?.acp?.state).toBe("error");
+    expect(row?.acp?.lastError).toMatch(/does not offer antigravity\/gemini-4-neon/i);
+    expect(await activeRuntime.getStatus({ handle: init.handle })).toMatchObject({
+      details: { status: "no-session" },
+    });
+    expect(await lockStatus(RESOURCE)).toEqual([]);
+
+    // Another session can claim the freed seat immediately.
+    const nextClaim = await claimHarnessSeatForStart({ sessionKey: SESSION_1 });
+    expect(nextClaim.status).toBe("held");
   });
 });

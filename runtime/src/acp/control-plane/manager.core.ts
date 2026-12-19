@@ -1775,6 +1775,29 @@ export class AcpSessionManager {
       // The next turn writes them again, as after a stop.
       if (activeTurnStarted) {
         this.releaseKeyFiles(sessionKey, "turn-failed");
+      } else if (acpError.code === "ACP_BACKEND_UNSUPPORTED_CONTROL" && runtime && handle) {
+        // Pre-turn control refusal (such as verifyOwnSignInPinnedModel refusing an unoffered pinned model after opening
+        // the process via readLiveModels): close the unrunnable handle and free its machine seat immediately.
+        releaseTurnHold?.();
+        releaseTurnHold = undefined;
+        skipPostTurnCleanup = true;
+        this.releaseKeyFiles(sessionKey, "turn-init-failed");
+        await runtime
+          .close({
+            handle,
+            reason: "turn-init-failed",
+          })
+          .catch((closeError: unknown) => {
+            logVerbose(`acp-manager: pre-turn refusal close failed for ${sessionKey}: ${String(closeError)}`);
+          });
+        this.clearCachedRuntimeState(sessionKey);
+        if (acquiredSeatGen !== undefined) {
+          await releaseHarnessSeat({
+            sessionKey,
+            why: "turn-init-failed",
+            expectedGeneration: currentHarnessSeatGeneration(sessionKey) ?? acquiredSeatGen,
+          });
+        }
       } else if (acquiredSeatGen !== undefined) {
         const processAlive =
           runtime && handle
@@ -1784,7 +1807,7 @@ export class AcpSessionManager {
           await releaseHarnessSeat({
             sessionKey,
             why: "turn-init-failed",
-            expectedGeneration: acquiredSeatGen,
+            expectedGeneration: currentHarnessSeatGeneration(sessionKey) ?? acquiredSeatGen,
           });
         }
       }
