@@ -115,8 +115,8 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 The Player One name and logo are trademarks of Player One and are not covered by the Apache License 2.0, which says so itself (section 6). [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
 
-Player One is its own project and tracks no upstream. [Heritage](docs/technical/heritage.md) tells the story.
+Arc is its own project and tracks no upstream. [Heritage](docs/technical/heritage.md) tells the story.
 
 PR and issue numbers in commit messages before this repository became public refer to the private repository its history was imported from.
 
-Every agent turn executes on an embedded, reduced and modified build of the [Pi](https://github.com/earendil-works/pi) coding agent: Pi's agent loop and tools, with Player One's own routing, failover, compaction, tool policy and session storage in place of Pi's. Player One is released under the Apache License 2.0 (`LICENSE`). Code derived from other open-source projects keeps its original licence and copyright notices, which travel with the code, and Pi is credited in `NOTICE`. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.
+Every agent turn executes on an embedded, reduced and modified build of the [Pi](https://github.com/earendil-works/pi) coding agent: Pi's agent loop and tools, with Arc's own routing, failover, compaction, tool policy and session storage in place of Pi's. Arc is released under the Apache License 2.0 (`LICENSE`). Code derived from other open-source projects keeps its original licence and copyright notices, which travel with the code, and Pi is credited in `NOTICE`. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.
