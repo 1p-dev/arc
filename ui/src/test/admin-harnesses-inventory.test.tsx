@@ -42,6 +42,7 @@ vi.mock("@/monitors/hooks", () => ({
 vi.mock("@/site-assist/SiteAssistContext", () => ({
   useAssistDefinition: vi.fn(),
   useSiteAssist: () => ({ openWithPrompt: state.openWithPrompt, activeDefinition: null }),
+  useOptionalSiteAssist: () => ({ openWithPrompt: state.openWithPrompt, activeDefinition: null }),
 }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
@@ -50,8 +51,11 @@ vi.mock("sonner", () => ({ toast: state.toast }));
 import AdminHarnesses from "@/pages/admin/AdminHarnesses";
 import {
   canDirectReauthInDialog,
+  canReauthSignInRow,
   instancesForHarness,
+  isHarnessInstalledOnMachine,
   isValidSignInHomeName,
+  offlineNextAction,
   osInfoForMachine,
 } from "@/pages/admin/harnesses/harness-inventory-model";
 
@@ -393,7 +397,7 @@ afterEach(() => {
 });
 
 describe("harness-inventory-model", () => {
-  it("classifies WSL, Windows, macOS, Linux, SSH and unknown OS accurately", () => {
+  it("classifies WSL, Windows (even when name mentions wsl), macOS, Linux, and missing platform accurately", () => {
     expect(osInfoForMachine({ name: "workstation-wsl", kind: "sidekick", platform: "linux", osLabel: "Ubuntu 24.04" })).toEqual({
       label: "WSL",
       isWindows: false,
@@ -401,7 +405,8 @@ describe("harness-inventory-model", () => {
       supportsMultipleSignIns: true,
       defaultStoreId: "default",
     });
-    expect(osInfoForMachine({ name: "workstation-win", kind: "sidekick", platform: "win32", osLabel: "Windows 11" })).toEqual({
+    // Authoritative platform win32 wins even when name contains "wsl".
+    expect(osInfoForMachine({ name: "workstation-wsl-host", kind: "sidekick", platform: "win32", osLabel: "Windows 11" })).toEqual({
       label: "Windows",
       isWindows: true,
       osKnown: true,
@@ -411,7 +416,13 @@ describe("harness-inventory-model", () => {
     expect(osInfoForMachine({ name: "studio", kind: "sidekick", platform: "darwin" })).toMatchObject({
       label: "macOS",
       isWindows: false,
+      osKnown: true,
       supportsMultipleSignIns: true,
+    });
+    // Missing platform keeps osKnown: false even when name looks like Linux/WSL/Windows.
+    expect(osInfoForMachine({ name: "workstation-linux", kind: "sidekick" })).toMatchObject({
+      label: "Linux",
+      osKnown: false,
     });
     expect(osInfoForMachine({ name: "mystery-box", kind: "sidekick" })).toEqual({
       label: "Unknown OS",
@@ -419,6 +430,98 @@ describe("harness-inventory-model", () => {
       osKnown: false,
       supportsMultipleSignIns: false,
       defaultStoreId: "default",
+    });
+  });
+
+  it("requires setup installed or ok probe for install check and never overrides not_installed", () => {
+    const noSetupMachine: MachineListItem = { ...MACHINES[0], setup: [] };
+    expect(
+      isHarnessInstalledOnMachine("antigravity", noSetupMachine, [
+        { ...SIGN_INS[0], probeStatus: "not_checked" },
+      ]),
+    ).toBe(false);
+    expect(
+      isHarnessInstalledOnMachine("antigravity", noSetupMachine, [
+        { ...SIGN_INS[0], probeStatus: "error" },
+      ]),
+    ).toBe(false);
+    expect(
+      isHarnessInstalledOnMachine("antigravity", noSetupMachine, [
+        { ...SIGN_INS[0], probeStatus: "ok" },
+      ]),
+    ).toBe(true);
+    // Explicit not_installed probe overrides stale setup.installed = true.
+    expect(
+      isHarnessInstalledOnMachine("antigravity", MACHINES[0], [
+        { ...SIGN_INS[0], probeStatus: "not_installed" },
+      ]),
+    ).toBe(false);
+  });
+
+  it("guards per-row Sign in again against reauthAllowed=false, desktop store, not_installed, missing platform, and unused home:*", () => {
+    const baseInst = {
+      machineName: "dev-wsl",
+      machineKind: "sidekick" as const,
+      online: true,
+      osKnown: true,
+      isWindows: false,
+      installed: true,
+    };
+    expect(canReauthSignInRow(baseInst, SIGN_INS[0]).allowed).toBe(true);
+    expect(canReauthSignInRow(baseInst, { ...SIGN_INS[0], reauthAllowed: false }).allowed).toBe(false);
+    expect(canReauthSignInRow(baseInst, { ...SIGN_INS[0], storeId: "desktop" }).allowed).toBe(false);
+    expect(canReauthSignInRow(baseInst, { ...SIGN_INS[0], probeStatus: "not_installed" }).allowed).toBe(false);
+    expect(canReauthSignInRow({ ...baseInst, osKnown: false }, SIGN_INS[0]).allowed).toBe(false);
+    // home:* with agentIds present is allowed; home:* with empty agentIds is refused by runtime homeInUse.
+    expect(canReauthSignInRow(baseInst, SIGN_INS[1]).allowed).toBe(true);
+    expect(canReauthSignInRow(baseInst, SIGN_INS[2]).allowed).toBe(false);
+  });
+
+  it("keeps running non-coder sessions visible when an idle coder exists on the same machine, and omits Devices link for SSH", () => {
+    const instances = instancesForHarness({
+      harnessId: "antigravity",
+      transportMode: "machine-signed-in",
+      machines: [MACHINES[0]],
+      machinesSupported: true,
+      signIns: [SIGN_INS[0]],
+      coders: [
+        {
+          agentId: "idle-agy",
+          name: "Idle Agy",
+          harnessId: "antigravity",
+          harnessName: "Antigravity CLI",
+          transportMode: "machine-signed-in",
+          machine: "dev-wsl",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [],
+          agentPoolId: null,
+          runningCount: 0,
+          runningSessions: [],
+        },
+      ],
+      view: {
+        ...ANTIGRAVITY_VIEW,
+        machines: [
+          {
+            nodeId: "node-wsl",
+            displayName: "dev-wsl",
+            online: true,
+            signedIn: true,
+            quotaState: "healthy",
+            activeSessions: 2,
+            staleSessions: 0,
+          },
+        ],
+      },
+    });
+    expect(instances[0].runningCount).toBe(2);
+    expect(
+      offlineNextAction({ machineName: "build-ssh", online: false, connectionKind: "ssh" }),
+    ).toEqual({
+      text: "build-ssh is reached over SSH. Verify SSH access if sessions cannot start there.",
+      showDevicesLink: false,
     });
   });
 
@@ -498,6 +601,14 @@ describe("Harnesses inventory and Set up", () => {
     expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:home:agy-d2"]')?.textContent).toContain("0% wk");
     expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:home:agy-d2"]')?.textContent).toContain("2 limit hits today");
     expect(wslInst.querySelector('[data-harness-instance-signin="antigravity:node-wsl:home:agy-d3"]')?.textContent).toContain("Signed out");
+    // Unused home:* sign-in rows (agentIds: []) disable Sign in again to match runtime homeInUse guard.
+    expect(
+      wslInst.querySelector('[data-harness-instance-signin-reauth="antigravity:node-wsl:home:agy-d3"]'),
+    ).toBeDisabled();
+    // Active home:* sign-in row (agentIds: ["agy-pc-d2"]) keeps Sign in again enabled.
+    expect(
+      wslInst.querySelector('[data-harness-instance-signin-reauth="antigravity:node-wsl:home:agy-d2"]'),
+    ).not.toBeDisabled();
 
     // Windows instance: idle, single isolated store note, no "+ Add another sign-in", unknown quota text.
     const winInst = container.querySelector('[data-harness-instance="antigravity:dev-win"]') as HTMLElement;
@@ -735,6 +846,81 @@ describe("Harnesses inventory and Set up", () => {
         profileId: "google-antigravity:wsl-default",
         name: "Work Ultra",
       }),
+    );
+  });
+
+  it("shows loading copy instead of Not available yet while machines.list is still pending", async () => {
+    let resolveMachines!: (value: { supported: true; data: { now: number; machines: MachineListItem[] } }) => void;
+    const pendingMachines = new Promise<{ supported: true; data: { now: number; machines: MachineListItem[] } }>(
+      (resolve) => {
+        resolveMachines = resolve;
+      },
+    );
+    const source = makeSource({
+      getMachines: () => pendingMachines,
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Antigravity CLI");
+    const agyRow = container.querySelector('[data-harness-inventory-row="antigravity"]') as HTMLElement;
+    expect(agyRow.textContent).toContain("Checking computers…");
+    expect(agyRow.querySelector("[data-harness-instances-loading]")?.textContent).toContain("Loading computers…");
+    expect(agyRow.textContent).not.toContain("Not available yet");
+
+    // Set up dialog also distinguishes loading from unsupported.
+    fireEvent.click(container.querySelector('[data-harness-setup-trigger="antigravity"]') as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector("[data-setup-machines-status]")?.textContent).toContain("Loading registered computers…");
+
+    resolveMachines({ supported: true, data: { now: NOW, machines: MACHINES } });
+    await screen.findByText("Main Ultra");
+  });
+
+  it("reloads both pool views and machine inventory on Refresh, and triggers zero extra RPCs when expanding a collapsed harness", async () => {
+    const getMachines = vi.fn(async () => ({ supported: true as const, data: { now: NOW, machines: MACHINES } }));
+    const refreshSignIns = vi.fn(async () => ({
+      supported: true as const,
+      data: { now: NOW, harness: "antigravity", signIns: SIGN_INS },
+    }));
+    const refreshQuota = vi.fn(async () => ({ supported: false as const }));
+    const source = makeSource({ getMachines, refreshSignIns, refreshQuota });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+    const poolCallsBeforeExpand = state.gateway.request.mock.calls.filter(([m]) => m === "harnesses.pool.get").length;
+    const machineCallsBeforeExpand = getMachines.mock.calls.length;
+
+    // Expanding collapsed Codex triggers zero extra RPCs.
+    fireEvent.click(container.querySelector('[data-harness-inventory-toggle="codex"]') as HTMLElement);
+    expect(state.gateway.request.mock.calls.filter(([m]) => m === "harnesses.pool.get").length).toBe(poolCallsBeforeExpand);
+    expect(getMachines.mock.calls.length).toBe(machineCallsBeforeExpand);
+
+    // Clicking Refresh reloads both harnesses.pool.get and machines/signIns/quota once.
+    const refreshBtn = within(container.querySelector('[data-tab-header-actions="true"]') as HTMLElement).getByRole(
+      "button",
+      { name: "Refresh" },
+    );
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => expect(getMachines.mock.calls.length).toBe(machineCallsBeforeExpand + 1));
+    expect(refreshSignIns).toHaveBeenCalledTimes(1);
+    expect(refreshQuota).toHaveBeenCalledTimes(1);
+    expect(state.gateway.request.mock.calls.filter(([m]) => m === "harnesses.pool.get").length).toBeGreaterThan(
+      poolCallsBeforeExpand,
     );
   });
 });

@@ -17,6 +17,7 @@ import { computerName, splitSignedInComputers } from "./signed-in-machines-model
 export type MachineOsInfo = {
   label: string;
   isWindows: boolean;
+  /** True only when `machine.platform` authoritatively reported a known OS (matches runtime reauth guard). */
   osKnown: boolean;
   supportsMultipleSignIns: boolean;
   defaultStoreId: "default" | "file";
@@ -28,6 +29,7 @@ export type HarnessInventoryInstance = {
   machineKind: MachineListItem["kind"];
   osLabel: string;
   isWindows: boolean;
+  osKnown: boolean;
   supportsMultipleSignIns: boolean;
   defaultStoreId: "default" | "file";
   online: boolean;
@@ -49,6 +51,15 @@ export type SignInQuotaLine = {
   tone: "quiet" | "automatic" | "alert";
 };
 
+export type OfflineNextAction = {
+  text: string;
+  showDevicesLink: boolean;
+};
+
+export type ReauthEligibility =
+  | { allowed: true }
+  | { allowed: false; reason: string };
+
 export type HarnessSetupTarget = {
   harnessId: string;
   harnessLabel: string;
@@ -66,37 +77,49 @@ export function isValidSignInHomeName(raw: string): boolean {
 
 /**
  * Classifies a computer's OS label and whether machine-signed-in harnesses support
- * multiple isolated sign-in homes there. Linux, WSL and macOS support extra homes;
- * native Windows uses one isolated sign-in store per computer (without limiting
- * concurrent sessions).
+ * multiple isolated sign-in homes there.
+ *
+ * Authoritative `machine.platform` is always checked first (a Windows computer whose
+ * name contains "wsl" stays Windows with `defaultStoreId: "file"`). Display fallbacks
+ * from `osLabel`/`name` set `osKnown: false` so direct `harnesses.signIns.reauth` is
+ * never offered when Sidekick did not report its platform (runtime rejects with `unknown_platform`).
  */
 export function osInfoForMachine(
   machine: Pick<MachineListItem, "name" | "displayName" | "kind" | "platform" | "osLabel">,
 ): MachineOsInfo {
   const nameLower = `${machine.name} ${machine.displayName ?? ""}`.toLowerCase();
   const osLower = (machine.osLabel ?? "").toLowerCase();
-  const platformLower = (machine.platform ?? "").toLowerCase();
+  const platformLower = (machine.platform ?? "").trim().toLowerCase();
+  const looksWsl = /\bwsl\b/.test(nameLower) || nameLower.includes("wsl") || osLower.includes("wsl");
 
-  if (/\bwsl\b/.test(nameLower) || nameLower.includes("wsl") || osLower.includes("wsl")) {
-    return { label: "WSL", isWindows: false, osKnown: true, supportsMultipleSignIns: true, defaultStoreId: "default" };
-  }
-  if (
-    platformLower === "win32" ||
-    platformLower === "windows" ||
-    osLower.includes("win") ||
-    /(?:^|[-_\s])win(?:dows|\d+)?(?:$|[-_\s])/.test(nameLower)
-  ) {
+  // 1. Authoritative platform from runtime / Sidekick facts.
+  if (platformLower === "win32" || platformLower === "windows") {
     return { label: "Windows", isWindows: true, osKnown: true, supportsMultipleSignIns: false, defaultStoreId: "file" };
   }
-  if (
-    platformLower === "darwin" ||
-    osLower.includes("mac") ||
-    /(?:^|[-_\s])mac(?:os|book)?(?:$|[-_\s])/.test(nameLower)
-  ) {
+  if (platformLower === "darwin" || platformLower === "mac" || platformLower === "macos") {
     return { label: "macOS", isWindows: false, osKnown: true, supportsMultipleSignIns: true, defaultStoreId: "default" };
   }
+  if (platformLower === "linux") {
+    return {
+      label: looksWsl ? "WSL" : "Linux",
+      isWindows: false,
+      osKnown: true,
+      supportsMultipleSignIns: true,
+      defaultStoreId: "default",
+    };
+  }
+
+  // 2. Display-only fallbacks when `platform` is absent (`osKnown: false` gates direct reauth off).
+  if (looksWsl) {
+    return { label: "WSL", isWindows: false, osKnown: false, supportsMultipleSignIns: true, defaultStoreId: "default" };
+  }
+  if (osLower.includes("win") || /(?:^|[-_\s])win(?:dows|\d+)?(?:$|[-_\s])/.test(nameLower)) {
+    return { label: "Windows", isWindows: true, osKnown: false, supportsMultipleSignIns: false, defaultStoreId: "file" };
+  }
+  if (osLower.includes("mac") || /(?:^|[-_\s])mac(?:os|book)?(?:$|[-_\s])/.test(nameLower)) {
+    return { label: "macOS", isWindows: false, osKnown: false, supportsMultipleSignIns: true, defaultStoreId: "default" };
+  }
   if (
-    platformLower === "linux" ||
     osLower.includes("linux") ||
     osLower.includes("ubuntu") ||
     osLower.includes("debian") ||
@@ -104,13 +127,13 @@ export function osInfoForMachine(
     osLower.includes("arch") ||
     /(?:^|[-_\s])(linux|ubuntu|debian|fedora)(?:$|[-_\s])/.test(nameLower)
   ) {
-    return { label: "Linux", isWindows: false, osKnown: true, supportsMultipleSignIns: true, defaultStoreId: "default" };
+    return { label: "Linux", isWindows: false, osKnown: false, supportsMultipleSignIns: true, defaultStoreId: "default" };
   }
   if (machine.kind === "ssh") {
     return {
       label: machine.osLabel?.trim() || "SSH",
       isWindows: false,
-      osKnown: true,
+      osKnown: false,
       supportsMultipleSignIns: true,
       defaultStoreId: "default",
     };
@@ -119,7 +142,7 @@ export function osInfoForMachine(
     return {
       label: machine.osLabel?.trim() || "Linux",
       isWindows: false,
-      osKnown: true,
+      osKnown: false,
       supportsMultipleSignIns: true,
       defaultStoreId: "default",
     };
@@ -158,15 +181,26 @@ export function signInPrimaryLabel(
   return "Not signed in";
 }
 
-export function offlineNextAction(instance: Pick<HarnessInventoryInstance, "machineName" | "online" | "connectionKind" | "damage">): string | null {
+export function offlineNextAction(
+  instance: Pick<HarnessInventoryInstance, "machineName" | "online" | "connectionKind" | "damage">,
+): OfflineNextAction | null {
   if (instance.connectionKind === "damaged") {
-    return `${instance.machineName} has a damaged machine record${instance.damage ? ` (${instance.damage})` : ""}. Check it in Machines or Devices.`;
+    return {
+      text: `${instance.machineName} has a damaged machine record${instance.damage ? ` (${instance.damage})` : ""}. Check it in Machines or Devices.`,
+      showDevicesLink: true,
+    };
   }
   if (!instance.online && instance.connectionKind === "offline") {
-    return `${instance.machineName} is offline. Reconnect Sidekick on it or choose another computer.`;
+    return {
+      text: `${instance.machineName} is offline. Reconnect Sidekick on it or choose another computer.`,
+      showDevicesLink: true,
+    };
   }
   if (!instance.online && instance.connectionKind === "ssh") {
-    return `${instance.machineName} is reached over SSH. Verify SSH access if sessions cannot start there.`;
+    return {
+      text: `${instance.machineName} is reached over SSH. Verify SSH access if sessions cannot start there.`,
+      showDevicesLink: false,
+    };
   }
   return null;
 }
@@ -225,6 +259,75 @@ export function formatSignInQuotaLine(
   };
 }
 
+/**
+ * Authoritative install check for Set up gating: requires `setup` `installed === true`
+ * or an `"ok"` sign-in probe on that computer, and never overrides an explicit
+ * `"not_installed"` probe or treats `"not_checked"` / `"error"` / `"offline"` as installed.
+ */
+export function isHarnessInstalledOnMachine(
+  harnessId: string,
+  machine: MachineListItem | undefined,
+  signIns: readonly MachineSignInRecord[],
+): boolean {
+  if (!machine) return false;
+  const targetLower = harnessId.toLowerCase();
+  const machineLower = machine.name.toLowerCase();
+  const matchingSignIns = signIns.filter(
+    (s) =>
+      s.harness.toLowerCase() === targetLower &&
+      (s.machine.toLowerCase() === machineLower || Boolean(machine.nodeId && s.nodeId === machine.nodeId)),
+  );
+  if (matchingSignIns.some((s) => s.probeStatus === "not_installed")) {
+    return false;
+  }
+  const setupEntry = machine.setup.find(
+    (item) => item.kind === "harness" && item.name.toLowerCase() === targetLower,
+  );
+  if (setupEntry?.installed === true) return true;
+  return matchingSignIns.some((s) => s.probeStatus === "ok");
+}
+
+/**
+ * Mirrors runtime `startHarnessMachineSignInReauth` acceptance rules for a single
+ * sign-in row so per-row "Sign in again" never fires an RPC the gateway rejects.
+ */
+export function canReauthSignInRow(
+  instance: Pick<
+    HarnessInventoryInstance,
+    "machineName" | "machineKind" | "online" | "osKnown" | "isWindows" | "installed"
+  >,
+  signIn: Pick<MachineSignInRecord, "storeId" | "probeStatus" | "reauthAllowed" | "agentIds">,
+): ReauthEligibility {
+  if (!instance.online) {
+    return { allowed: false, reason: `${instance.machineName} is offline. Reconnect Sidekick first.` };
+  }
+  if (instance.machineKind !== "sidekick") {
+    return { allowed: false, reason: "Interactive sign-in is only supported on paired Sidekick computers." };
+  }
+  if (!instance.osKnown) {
+    return { allowed: false, reason: `${instance.machineName} did not report its operating system.` };
+  }
+  const storeLower = signIn.storeId.trim().toLowerCase();
+  if (storeLower === "desktop" || signIn.reauthAllowed === false) {
+    return { allowed: false, reason: "Interactive sign-in is disabled for this store." };
+  }
+  if (signIn.probeStatus === "not_installed" || !instance.installed) {
+    return { allowed: false, reason: `CLI is not installed on ${instance.machineName}. Use Set up first.` };
+  }
+  if (storeLower.startsWith("home:")) {
+    if (instance.isWindows) {
+      return { allowed: false, reason: "Extra sign-in homes are not supported on native Windows." };
+    }
+    if (!Array.isArray(signIn.agentIds) || signIn.agentIds.length === 0) {
+      return {
+        allowed: false,
+        reason: "No agent uses this sign-in home yet. Use Set up to configure it with the assistant.",
+      };
+    }
+  }
+  return { allowed: true };
+}
+
 function compareInstances(a: HarnessInventoryInstance, b: HarnessInventoryInstance): number {
   if (a.online !== b.online) return a.online ? -1 : 1;
   if (a.runningCount !== b.runningCount) return b.runningCount - a.runningCount;
@@ -276,6 +379,7 @@ export function instancesForHarness(params: {
         machineKind: "sidekick",
         osLabel: os.label,
         isWindows: os.isWindows,
+        osKnown: os.osKnown,
         supportsMultipleSignIns: os.supportsMultipleSignIns,
         defaultStoreId: os.defaultStoreId,
         online: m.online,
@@ -343,7 +447,15 @@ export function instancesForHarness(params: {
     const viewStale = matchingViewMachines.reduce((sum, vm) => sum + (vm.staleSessions || 0), 0);
     const extMissing = matchingViewMachines.find((vm) => vm.extensionStatus === "extension_not_installed");
 
-    const runningCount = machineCoders.length > 0 ? coderRunning : viewRunning;
+    const runningCount = Math.max(coderRunning, viewRunning);
+    const probeSaysMissing = machineSignIns.some((s) => s.probeStatus === "not_installed");
+    const installed =
+      !probeSaysMissing &&
+      Boolean(
+        setupEntry?.installed ||
+          machineSignIns.some((s) => s.probeStatus === "ok") ||
+          (matchingViewMachines.length > 0 && !extMissing),
+      );
 
     out.push({
       machineName: machine.name,
@@ -351,12 +463,13 @@ export function instancesForHarness(params: {
       machineKind: machine.kind,
       osLabel: os.label,
       isWindows: os.isWindows,
+      osKnown: os.osKnown,
       supportsMultipleSignIns: os.supportsMultipleSignIns,
       defaultStoreId: os.defaultStoreId,
       online: machine.online,
       connectionKind,
       damage: machine.damage,
-      installed: Boolean(setupEntry?.installed || (matchingViewMachines.length > 0 && !extMissing)),
+      installed,
       version: setupEntry?.version,
       extensionNotInstalled: Boolean(extMissing),
       missingExtensionHint: extMissing?.missingExtensionHint,
@@ -386,11 +499,12 @@ export function instancesForHarness(params: {
       machineKind: "sidekick",
       osLabel: os.label,
       isWindows: os.isWindows,
+      osKnown: os.osKnown,
       supportsMultipleSignIns: os.supportsMultipleSignIns,
       defaultStoreId: os.defaultStoreId,
       online,
       connectionKind: online ? "online" : "offline",
-      installed: orphanSignIns.some((s) => s.probeStatus !== "not_installed"),
+      installed: orphanSignIns.some((s) => s.probeStatus === "ok"),
       runningCount: 0,
       staleSessions: 0,
       signIns: orphanSignIns,
@@ -402,9 +516,10 @@ export function instancesForHarness(params: {
 
 /**
  * True when `harnesses.signIns.reauth` can run interactive sign-in directly today:
- * only for machine-signed-in harnesses on an online Sidekick computer where the CLI
- * is already installed, targeting the computer's existing default/file store (not a
- * brand-new extra home, which the runtime refuses with `invalid_store`).
+ * only for machine-signed-in harnesses on an online Sidekick computer with an
+ * authoritatively reported OS (`osKnown`) where the CLI is already installed, targeting
+ * the computer's existing default/file store (not a brand-new extra home, which the
+ * runtime refuses with `invalid_store`).
  */
 export function canDirectReauthInDialog(params: {
   target: HarnessSetupTarget;

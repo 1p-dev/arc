@@ -42,8 +42,9 @@ import { saveRoutingProfile } from "@/gateway/routingProfiles";
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import { cn } from "@/lib/utils";
-import { useSiteAssist } from "@/site-assist/SiteAssistContext";
+import { useOptionalSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
+  canReauthSignInRow,
   formatSignInQuotaLine,
   instancesForHarness,
   offlineNextAction,
@@ -150,6 +151,7 @@ function HarnessInventoryRow({
   id,
   view,
   instances,
+  machinesLoading,
   machinesSupported,
   machinesError,
   quotaByKey,
@@ -166,6 +168,7 @@ function HarnessInventoryRow({
   id: string;
   view: HarnessPoolView | undefined;
   instances: readonly HarnessInventoryInstance[];
+  machinesLoading: boolean;
   machinesSupported: boolean;
   machinesError: string | null;
   quotaByKey: Readonly<Record<string, NonNullable<MachinesViewData["quotaByKey"][string]>>>;
@@ -207,6 +210,8 @@ function HarnessInventoryRow({
     summaryBits.push(plural(instances.length, "computer"));
     summaryBits.push(onlineCount > 0 ? `${onlineCount} online` : "offline");
     if (totalSignIns > 0) summaryBits.push(plural(totalSignIns, "sign-in"));
+  } else if (machinesLoading) {
+    summaryBits.push("Checking computers…");
   } else if (machinesError) {
     summaryBits.push("Computers could not be loaded");
   } else if (!machinesSupported) {
@@ -220,9 +225,12 @@ function HarnessInventoryRow({
   }
   if (!isMachine) {
     summaryBits.push(`Fallback: ${poolName}`);
-  } else if (instances.length === 0 && !machinesSupported) {
+  } else if (instances.length === 0 && !machinesSupported && !machinesLoading) {
     summaryBits.push("no account pool");
   }
+
+  const instancesHeadingId = `harness-instances-heading-${id}`;
+  const defaultsHeadingId = `harness-defaults-heading-${id}`;
 
   return (
     <li data-harness-inventory-row={id} data-harness-overview-row={id}>
@@ -313,6 +321,7 @@ function HarnessInventoryRow({
               type="button"
               variant="outline"
               size="sm"
+              aria-label={`Set up ${name}`}
               data-harness-setup-trigger={id}
               onClick={() =>
                 onOpenSetup({
@@ -332,15 +341,21 @@ function HarnessInventoryRow({
         <CollapsibleContent className="border-t border-border">
           <div className="divide-y divide-border px-4 py-1 sm:px-5">
             {/* 1. Configured instances by computer and OS */}
-            <div className="space-y-2 py-3">
+            <section aria-labelledby={instancesHeadingId} className="space-y-2 py-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h4 className="text-xs font-semibold text-foreground">Configured instances</h4>
+                <h2 id={instancesHeadingId} className="text-xs font-semibold text-foreground">
+                  Configured instances
+                </h2>
                 <span className="text-xs text-muted-foreground">
                   Installed software, sign-ins and running sessions shown separately
                 </span>
               </div>
 
-              {machinesError && instances.length === 0 ? (
+              {machinesLoading && instances.length === 0 ? (
+                <p role="status" className="text-xs text-muted-foreground" data-harness-instances-loading>
+                  Loading computers…
+                </p>
+              ) : machinesError && instances.length === 0 ? (
                 <Notice role="status" tone="warning" compact>
                   <AlertCircle aria-hidden="true" />
                   <NoticeText>{machinesError}</NoticeText>
@@ -350,7 +365,7 @@ function HarnessInventoryRow({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className={ADMIN_ACTION_BUTTON_CLASS}
+                        className={cn(ADMIN_ACTION_BUTTON_CLASS, "[@media(pointer:coarse)]:min-h-11")}
                         onClick={onRetryMachines}
                       >
                         Try again
@@ -390,7 +405,9 @@ function HarnessInventoryRow({
                           <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                             <MachineIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                             <span className="truncate font-medium text-foreground">{inst.machineName}</span>
-                            <Badge variant="outline">{inst.osLabel}</Badge>
+                            <Badge variant="outline" className="[corner-shape:round]">
+                              {inst.osLabel}
+                            </Badge>
                             <span
                               className={cn(
                                 "inline-flex items-center gap-1.5 text-xs",
@@ -475,16 +492,26 @@ function HarnessInventoryRow({
 
                         {offlineHint ? (
                           <p
-                            className="pl-5 text-xs text-[hsl(var(--tone-warning-fg))]"
+                            className={cn(
+                              "pl-5 text-xs",
+                              offlineHint.showDevicesLink
+                                ? "text-[hsl(var(--tone-warning-fg))]"
+                                : "text-muted-foreground",
+                            )}
                             data-harness-instance-offline={inst.machineName}
                           >
-                            {offlineHint}{" "}
-                            <Link
-                              to="/admin/devices"
-                              className="underline underline-offset-2 hover:text-foreground"
-                            >
-                              Devices
-                            </Link>
+                            {offlineHint.text}
+                            {offlineHint.showDevicesLink ? (
+                              <>
+                                {" "}
+                                <Link
+                                  to="/admin/devices"
+                                  className="underline underline-offset-2 hover:text-foreground"
+                                >
+                                  Devices
+                                </Link>
+                              </>
+                            ) : null}
                           </p>
                         ) : null}
 
@@ -505,7 +532,8 @@ function HarnessInventoryRow({
                               const quota = quotaSupported ? lookupSignInQuota(quotaByKey, signIn) : null;
                               const quotaLine = formatSignInQuotaLine(signIn, quota, quotaSupported, now);
                               const isReauthing = signIn.reauthInProgress === true || reauthingId === signIn.id;
-                              const reauthDisabled = isReauthing || !inst.online;
+                              const reauthCheck = canReauthSignInRow(inst, signIn);
+                              const reauthDisabled = isReauthing || !reauthCheck.allowed;
 
                               return (
                                 <div
@@ -544,7 +572,7 @@ function HarnessInventoryRow({
                                       {signIn.email && displayName !== signIn.email ? (
                                         <span className="truncate text-muted-foreground">· {signIn.email}</span>
                                       ) : null}
-                                      <PlanTag plan={signIn.plan} />
+                                      <PlanTag plan={signIn.plan} className="[corner-shape:round]" />
                                     </div>
 
                                     <div className="flex shrink-0 items-center gap-2">
@@ -567,11 +595,8 @@ function HarnessInventoryRow({
                                         variant={signIn.signedIn ? "ghost" : "outline"}
                                         size="sm"
                                         disabled={reauthDisabled}
-                                        title={
-                                          !inst.online
-                                            ? `${inst.machineName} is offline. Reconnect Sidekick first.`
-                                            : undefined
-                                        }
+                                        aria-label={`Sign in again for ${displayName}`}
+                                        title={!reauthCheck.allowed ? reauthCheck.reason : undefined}
                                         onClick={() => void onSignInAgain(signIn)}
                                         data-harness-instance-signin-reauth={signIn.id}
                                         className={cn(
@@ -617,12 +642,14 @@ function HarnessInventoryRow({
                   })}
                 </div>
               )}
-            </div>
+            </section>
 
             {/* 2. Fallback defaults (endpoint-routed harnesses) — flat heading-led section */}
             {!isMachine ? (
-              <div className="space-y-2 py-3 text-xs">
-                <h4 className="text-xs font-semibold text-foreground">Fallback defaults</h4>
+              <section aria-labelledby={defaultsHeadingId} className="space-y-2 py-3 text-xs">
+                <h2 id={defaultsHeadingId} className="text-xs font-semibold text-foreground">
+                  Fallback defaults
+                </h2>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -686,7 +713,7 @@ function HarnessInventoryRow({
                     />
                   </div>
                 </div>
-              </div>
+              </section>
             ) : null}
           </div>
         </CollapsibleContent>
@@ -713,6 +740,7 @@ export function HarnessesOverviewTab({
   now,
   reload,
   machinesData,
+  machinesLoading = false,
   machinesError = null,
   reloadMachines,
 }: {
@@ -723,12 +751,13 @@ export function HarnessesOverviewTab({
   now: number;
   reload: () => Promise<void>;
   machinesData?: MachinesViewData | null;
+  machinesLoading?: boolean;
   machinesError?: string | null;
   reloadMachines?: (opts?: { forceProbe?: boolean }) => Promise<void>;
 }) {
   const gw = useGateway();
   const source = useHarnessManagerSource();
-  const siteAssist = useSiteAssist();
+  const siteAssist = useOptionalSiteAssist();
   const assistAvailable = typeof siteAssist?.openWithPrompt === "function";
   const [savingLimitId, setSavingLimitId] = useState<string | null>(null);
   const [reauthingId, setReauthingId] = useState<string | null>(null);
@@ -806,7 +835,7 @@ export function HarnessesOverviewTab({
   };
 
   const handleStartAssist = (prompt: string) => {
-    if (!assistAvailable) return;
+    if (!assistAvailable || !siteAssist) return;
     siteAssist.openWithPrompt(prompt, { mode: "draft" });
   };
 
@@ -827,7 +856,7 @@ export function HarnessesOverviewTab({
               type="button"
               size="sm"
               variant="outline"
-              className={ADMIN_ACTION_BUTTON_CLASS}
+              className={cn(ADMIN_ACTION_BUTTON_CLASS, "[@media(pointer:coarse)]:min-h-11")}
               onClick={() => void reload()}
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -843,6 +872,7 @@ export function HarnessesOverviewTab({
   const totalHarnesses = orderedExternalIds.length + 1;
   const machines = machinesData?.machines ?? [];
   const machinesSupported = machinesData?.machinesSupported ?? false;
+  const machinesPending = machinesLoading && !machinesData;
   const signIns = machinesData?.signIns ?? [];
   const quotaByKey = machinesData?.quotaByKey ?? {};
   const quotaSupported = machinesData?.quotaSupported ?? false;
@@ -863,7 +893,7 @@ export function HarnessesOverviewTab({
               type="button"
               size="sm"
               variant="outline"
-              className={ADMIN_ACTION_BUTTON_CLASS}
+              className={cn(ADMIN_ACTION_BUTTON_CLASS, "[@media(pointer:coarse)]:min-h-11")}
               onClick={() => void reload()}
             >
               Try again
@@ -952,6 +982,7 @@ export function HarnessesOverviewTab({
               id={id}
               view={view}
               instances={instances}
+              machinesLoading={machinesPending}
               machinesSupported={machinesSupported}
               machinesError={machinesError}
               quotaByKey={quotaByKey}
@@ -972,6 +1003,7 @@ export function HarnessesOverviewTab({
       <HarnessSetupDialog
         target={setupTarget}
         machines={machines}
+        machinesLoading={machinesPending}
         machinesSupported={machinesSupported}
         signIns={signIns}
         assistAvailable={assistAvailable}

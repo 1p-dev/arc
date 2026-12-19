@@ -81,9 +81,10 @@ const HARNESSES_ASSIST = defineAssist({
     "Admin > AI Providers > Harnesses has four tabs: Coders (/admin/harnesses, every coding agent with its machine, " +
     "effective account pool or machine sign-in, optional seat limit, and live chats), Machines " +
     "(/admin/harnesses?tab=machines, paired computers, optional seat limits, and Antigravity sign-ins), Harnesses " +
-    "(/admin/harnesses?tab=harnesses and per-harness deep-links at /admin/harnesses/<name> for fallback pool, " +
-    "At a limit, Model, Reporting, and Sessions), and LLM Endpoints (/admin/harnesses?tab=endpoints, direct " +
-    "OpenAI- and Anthropic-compatible HTTP endpoints).",
+    "(/admin/harnesses?tab=harnesses, supported harness inventory with built-in Arc first, configured instances and " +
+    "sign-ins by computer, Set up via direct sign-in or assisted setup, fallback pool links, and per-harness " +
+    "deep-links at /admin/harnesses/<name> for Pool & Accounts, At a limit, Model, Reporting, and Sessions), and " +
+    "LLM Endpoints (/admin/harnesses?tab=endpoints, direct OpenAI- and Anthropic-compatible HTTP endpoints).",
   skills: ["ui-harnesses"],
   panel: { title: "Harnesses", placeholder: "Ask about coders, machines, harnesses, or endpoints…" },
   prompts: [
@@ -368,6 +369,7 @@ function HarnessesOverviewRouteView() {
   const { views, loading, error, now, reload } = useHarnessesSummary(allIds);
   const {
     data: machinesData,
+    loading: machinesLoading,
     error: machinesError,
     reload: reloadMachines,
   } = useMachinesOverview();
@@ -411,6 +413,7 @@ function HarnessesOverviewRouteView() {
           now={now}
           reload={reload}
           machinesData={machinesData}
+          machinesLoading={machinesLoading}
           machinesError={machinesError}
           reloadMachines={reloadMachines}
         />

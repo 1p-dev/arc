@@ -213,6 +213,7 @@ export type MachineSignInRecord = {
   checkedAt?: number;
   probeStatus: "ok" | "offline" | "not_installed" | "error" | "not_checked";
   probeError?: string;
+  reauthAllowed?: boolean;
   reauthInProgress?: boolean;
   agentIds: string[];
   limitHitsToday: number;

@@ -19,6 +19,7 @@ import type { MachineListItem, MachineSignInRecord } from "@/gateway/harnessMana
 import {
   buildAssistedSetupPrompt,
   canDirectReauthInDialog,
+  isHarnessInstalledOnMachine,
   isValidSignInHomeName,
   osInfoForMachine,
   type HarnessSetupTarget,
@@ -34,8 +35,8 @@ const SIGN_IN_STORE_OPTIONS: ReadonlyArray<{ value: "extra-home" | "default"; la
  *
  * Always leads to a real product action (never a stub):
  * - Direct interactive sign-in (`harnesses.signIns.reauth`) when targeting an existing
- *   default/Windows isolated store on an online paired Sidekick computer where the CLI
- *   is already installed.
+ *   default/Windows isolated store on an online paired Sidekick computer with an
+ *   authoritatively reported OS where the CLI is already installed.
  * - Assisted setup via Site Assist (`openWithPrompt(..., { mode: "draft" })`) for
  *   installing software, creating a second isolated home on Linux/WSL, or setting up
  *   endpoint-routed harnesses — prefilling the prompt so the operator reviews the exact
@@ -44,6 +45,7 @@ const SIGN_IN_STORE_OPTIONS: ReadonlyArray<{ value: "extra-home" | "default"; la
 export function HarnessSetupDialog({
   target,
   machines,
+  machinesLoading,
   machinesSupported,
   signIns,
   assistAvailable,
@@ -53,6 +55,7 @@ export function HarnessSetupDialog({
 }: {
   target: HarnessSetupTarget | null;
   machines: readonly MachineListItem[];
+  machinesLoading: boolean;
   machinesSupported: boolean;
   signIns: readonly MachineSignInRecord[];
   assistAvailable: boolean;
@@ -93,22 +96,9 @@ export function HarnessSetupDialog({
   const selectedMachine = usableMachines.find((m) => m.name === machineName) ?? usableMachines[0];
   const os = selectedMachine
     ? osInfoForMachine(selectedMachine)
-    : { label: "Linux", isWindows: false, osKnown: true, supportsMultipleSignIns: true, defaultStoreId: "default" as const };
+    : { label: "Linux", isWindows: false, osKnown: false, supportsMultipleSignIns: true, defaultStoreId: "default" as const };
 
-  const targetLower = target.harnessId.toLowerCase();
-  const alreadyInstalled = Boolean(
-    selectedMachine &&
-      (selectedMachine.setup.some(
-        (item) => item.kind === "harness" && item.name.toLowerCase() === targetLower && item.installed,
-      ) ||
-        signIns.some(
-          (s) =>
-            s.harness.toLowerCase() === targetLower &&
-            (s.machine.toLowerCase() === selectedMachine.name.toLowerCase() ||
-              Boolean(selectedMachine.nodeId && s.nodeId === selectedMachine.nodeId)) &&
-            s.probeStatus !== "not_installed",
-        )),
-  );
+  const alreadyInstalled = isHarnessInstalledOnMachine(target.harnessId, selectedMachine, signIns);
 
   const directReauthReady = canDirectReauthInDialog({
     target,
@@ -118,7 +108,11 @@ export function HarnessSetupDialog({
     alreadyInstalled,
   });
 
-  const homeNameValid = !target.isMachineSignIn || !os.supportsMultipleSignIns || signInMode !== "extra-home" || isValidSignInHomeName(homeName);
+  const homeNameValid =
+    !target.isMachineSignIn ||
+    !os.supportsMultipleSignIns ||
+    signInMode !== "extra-home" ||
+    isValidSignInHomeName(homeName);
   const assistPrompt = buildAssistedSetupPrompt({
     harnessId: target.harnessId,
     harnessLabel: target.harnessLabel,
@@ -161,7 +155,7 @@ export function HarnessSetupDialog({
       }}
     >
       <DialogContent
-        className="max-w-lg rounded-2xl border-0 bg-card shadow-floating"
+        className="w-[calc(100%-2rem)] max-w-lg rounded-2xl border-0 bg-card shadow-floating sm:rounded-2xl"
         data-harness-setup-dialog={target.harnessId}
       >
         <DialogHeader>
@@ -210,12 +204,14 @@ export function HarnessSetupDialog({
               ) : null}
             </div>
           ) : (
-            <Notice role="status" tone="neutral" compact>
+            <Notice role="status" tone="neutral" compact data-setup-machines-status>
               <Info aria-hidden="true" />
               <NoticeText>
-                {machinesSupported
-                  ? "No computers are registered yet. Pair one in Devices or ask the assistant to help set one up."
-                  : "Machine list is not available yet. You can still ask the assistant to guide setup."}
+                {machinesLoading
+                  ? "Loading registered computers…"
+                  : machinesSupported
+                    ? "No computers are registered yet. Pair one in Devices or ask the assistant to help set one up."
+                    : "Machine list is not available yet. You can still ask the assistant to guide setup."}
               </NoticeText>
             </Notice>
           )}
@@ -258,7 +254,7 @@ export function HarnessSetupDialog({
                       onChange={(e) => setHomeName(e.target.value.toLowerCase())}
                       placeholder="e.g. agy-d3"
                       aria-invalid={!homeNameValid}
-                      className="h-9 text-sm"
+                      className="h-9 text-sm [@media(pointer:coarse)]:min-h-11"
                       data-setup-home-input
                     />
                     {!homeNameValid ? (

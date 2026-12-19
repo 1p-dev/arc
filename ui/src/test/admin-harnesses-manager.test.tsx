@@ -45,6 +45,7 @@ vi.mock("@/components/ModelRoutingEditor", () => ({
 vi.mock("@/site-assist/SiteAssistContext", () => ({
   useAssistDefinition: vi.fn(),
   useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: null }),
+  useOptionalSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: null }),
 }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
