@@ -26,6 +26,7 @@ log "Starting Player One..."
 # earliest shell owns every descendant. systemd installs already
 # get this from LimitCORE, which is why bare-metal hosts do not produce
 # one; this is the container's equivalent.
+# shellcheck disable=SC3045  # container /bin/sh (dash) supports ulimit -c; required to disable core dumps
 if [ "${PLAYER_ONE_ALLOW_CORE_DUMPS:-0}" = "1" ]; then
     log "PLAYER_ONE_ALLOW_CORE_DUMPS=1: leaving the core limit alone (debugging)."
 elif ulimit -c 0 2>/dev/null; then
@@ -154,6 +155,7 @@ fi
 reclaim_gateway_files() {
     # Never dereference a symlink while repairing its owner. Its target may be
     # broker-owned or outside these roots even when the link itself is stale.
+    # shellcheck disable=SC2086  # intentional word splitting of POSIX find predicate (literal tokens + numeric uid)
     find "$@" $WRONG_OWNED_UIDS -exec chown -h node:node {} +
 }
 
@@ -170,6 +172,7 @@ reclaim_npm_global_packages() {
     [ -d "$npm_root" ] || return 0
     for npm_scope in "$npm_root" "$npm_root"/@*; do
         [ -d "$npm_scope" ] || continue
+        # shellcheck disable=SC2086  # intentional word splitting of POSIX find predicate (literal tokens + numeric uid)
         find "$npm_scope" -mindepth 1 -maxdepth 1 $WRONG_OWNED_UIDS -print
     done | while IFS= read -r npm_entry; do
         # `IFS= read` scopes the empty IFS to the read builtin alone. Do NOT set IFS
@@ -526,6 +529,7 @@ secure_player_one_vault_sockets() {
 supervise_player_one_vault() (
     broker_pid=""
     trap 'if [ -n "$broker_pid" ]; then kill "$broker_pid" 2>/dev/null; wait "$broker_pid" 2>/dev/null; fi; exit 0' TERM INT
+    # shellcheck disable=SC3045  # container /bin/sh (dash) supports ulimit -c; disables core dumps for vault broker
     ulimit -c 0
 
     while :; do
@@ -640,6 +644,7 @@ stop_auxiliary_services() {
     fi
 }
 
+# shellcheck disable=SC2317,SC2329  # invoked indirectly via trap shutdown TERM INT
 shutdown() {
     trap - TERM INT
     log "Shutting down"
