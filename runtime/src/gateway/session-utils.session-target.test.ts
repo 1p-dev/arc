@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { encodeHarnessHandle } from "../acp/harness-client/handle.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import { buildFullSessionRow } from "../agents/tools/sessions-list-row.js";
-import type { PlayerOneConfig } from "../config/config.js";
+import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import {
   clearSessionStoreCacheForTest,
   resolveStorePath,
@@ -36,13 +36,17 @@ const TEST_CFG: PlayerOneConfig = {
 
 let tmpRoot = "";
 let previousStateDir: string | undefined;
+let previousConfigPath: string | undefined;
 
 beforeEach(() => {
   tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-target-"));
   const stateDir = path.join(tmpRoot, "state");
   fs.mkdirSync(stateDir, { recursive: true });
   previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
+  clearConfigCache();
   setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   closePlayerOneDb();
@@ -60,6 +64,12 @@ afterEach(() => {
   } else {
     process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   }
+  if (previousConfigPath === undefined) {
+    delete process.env.PLAYER_ONE_CONFIG_PATH;
+  } else {
+    process.env.PLAYER_ONE_CONFIG_PATH = previousConfigPath;
+  }
+  clearConfigCache();
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
 
@@ -341,5 +351,118 @@ describe("machine visibility boundary for sessionTarget across consumers", () =>
     const indexEntry = sessionIndexEntryFromRow(gatewayRow);
     expect(indexEntry).not.toBeNull();
     expect("sessionTarget" in (indexEntry ?? {})).toBe(false);
+  });
+
+  it("omits raw sessionTarget from sessions.patch, sessions.create, sessions.reset, and sessions.repoint answers while keeping it stored", async () => {
+    const stateDir = process.env.PLAYER_ONE_STATE_DIR!;
+    fs.writeFileSync(
+      path.join(stateDir, "1p.json"),
+      JSON.stringify({ agents: { list: [{ id: "main", default: true }, { id: "coder" }] } }),
+      "utf8",
+    );
+    clearConfigCache();
+    const harnessKey = "agent:coder:acp:11111111-2222-3333-4444-000000000009";
+    const harnessStorePath = resolveStorePath(TEST_CFG.session?.store, { agentId: "coder" });
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("coder", "antigravity"),
+      machine: "work-box",
+      signInHome: "work-home",
+    });
+    const harnessTarget = mustTarget({
+      sessionKey: harnessKey,
+      kind: "harness",
+      harness: "antigravity",
+      place: { kind: "sidekick", name: "work-box", nodeId: "node-work" },
+      signIn: { home: "work-home" },
+      recordedAt: 900,
+    });
+    await SessionStore.mutate(harnessStorePath, harnessKey, () => ({
+      sessionId: "s-raw-9",
+      updatedAt: 900,
+      acp: {
+        backend: "arc",
+        agent: "antigravity",
+        runtimeSessionName: encodeHarnessHandle({
+          name: harnessKey,
+          agent: "antigravity",
+          cwd: "",
+          mode: "persistent",
+          backendSessionId: "b-raw-9",
+          computer: { name: "work-box", nodeId: "node-work", reach: "folder", home: "work-home" },
+        }),
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 900,
+      },
+      sessionTarget: harnessTarget,
+    }));
+
+    const operatorClient = {
+      connect: { role: "operator", scopes: ["operator.admin", "operator.write", "operator.read"] },
+    } as unknown as GatewayClient;
+    const stubContext = {
+      loadGatewayModelCatalog: async () => [],
+      broadcastToConnIds: () => {},
+      getSessionEventSubscriberConnIds: () => new Set<string>(),
+      logGateway: { info: () => {}, warn: () => {}, error: () => {} },
+    } as never;
+
+    const callMethod = async (
+      method: "sessions.patch" | "sessions.create" | "sessions.reset" | "sessions.repoint",
+      params: Record<string, unknown>,
+    ) => {
+      let captured: { ok: boolean; payload?: unknown; error?: unknown } = { ok: false };
+      await sessionsHandlers[method]({
+        req: { type: "req", id: `req-${method}`, method, params },
+        params,
+        client: operatorClient,
+        isWebchatConnect: () => false,
+        respond: (ok, payload, error) => {
+          captured = { ok, payload, error };
+        },
+        context: stubContext,
+      });
+      return captured;
+    };
+
+    // sessions.patch (paired-computer harness session with nodeId and signIn.profileId)
+    const patchRes = await callMethod("sessions.patch", { key: harnessKey, label: "patched-label" });
+    expect(patchRes).toMatchObject({ ok: true });
+    const patchEntry = (patchRes.payload as { entry: Record<string, unknown> }).entry;
+    expect("sessionTarget" in patchEntry).toBe(false);
+    expect(SessionStore.get(harnessStorePath, harnessKey)?.sessionTarget).toEqual(harnessTarget);
+
+    // sessions.reset (paired-computer harness session)
+    const resetRes = await callMethod("sessions.reset", { key: harnessKey, reason: "reset" });
+    expect(resetRes).toMatchObject({ ok: true });
+    const resetEntry = (resetRes.payload as { entry: Record<string, unknown> }).entry;
+    expect("sessionTarget" in resetEntry).toBe(false);
+    expect(SessionStore.get(harnessStorePath, harnessKey)?.sessionTarget).toEqual(harnessTarget);
+
+    // sessions.create (existing key, no failIfExists) and sessions.repoint on a native session with stored target
+    const nativeKey = "agent:main:chat:repoint-raw-target";
+    const mainStorePath = resolveStorePath(TEST_CFG.session?.store, { agentId: "main" });
+    const nativeTarget = mustTarget({ sessionKey: nativeKey, kind: "native", recordedAt: 950 });
+    await SessionStore.mutate(mainStorePath, nativeKey, () => ({
+      sessionId: "s-native-old",
+      updatedAt: 950,
+      sessionTarget: nativeTarget,
+    }));
+
+    const createRes = await callMethod("sessions.create", { key: nativeKey, agentId: "main" });
+    expect(createRes).toMatchObject({ ok: true });
+    const createEntry = (createRes.payload as { entry: Record<string, unknown> }).entry;
+    expect("sessionTarget" in createEntry).toBe(false);
+    expect(SessionStore.get(mainStorePath, nativeKey)?.sessionTarget).toEqual(nativeTarget);
+
+    const repointRes = await callMethod("sessions.repoint", {
+      key: nativeKey,
+      sessionId: "s-native-new",
+      skipExistenceCheck: true,
+    });
+    expect(repointRes).toMatchObject({ ok: true });
+    const repointEntry = (repointRes.payload as { entry: Record<string, unknown> }).entry;
+    expect("sessionTarget" in repointEntry).toBe(false);
+    expect(SessionStore.get(mainStorePath, nativeKey)?.sessionTarget).toEqual(nativeTarget);
   });
 });
