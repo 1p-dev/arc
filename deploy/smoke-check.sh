@@ -9,6 +9,7 @@
 # Environment:
 #   BASE_URL             Target URL (default: http://localhost:${HTTP_PORT:-8080})
 #   SMOKE_TIMEOUT_S      Seconds to wait for /health to report ready (default: 180)
+#   SMOKE_UI_TIMEOUT_S   Seconds to retry GET / and UI security headers (default: 10)
 #   SMOKE_CHECK_DOCKER   1 to verify compose container health if docker is present (default: 1)
 #   SMOKE_CHECK_FOLD     0 to skip the Fold (memory search) checks (default: 1; Fold is part of Arc)
 #   SMOKE_CHECK_VOICE    1 to also verify /voice-bot/health through Traefik (default: auto)
@@ -121,6 +122,7 @@ warn() {
 MSG_FOLD_NO_EMBEDDING='Fold has no embedding provider, so Arc'"'"'s memory search can'"'"'t work. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d'
 MSG_FOLD_EMBEDDING_ERRORS='Fold'"'"'s embedding provider has reported errors, so memory search may not work. Check the key or Ollama URL in .env, then run: docker compose up -d'
 MSG_FOLD_PROVIDERS_UNREADABLE='Could not read Fold'"'"'s embedding providers (GET /providers/embedding).'
+MSG_FOLD_WAITING_AI_ACCOUNT='Waiting for an AI account. Indexing starts by itself within a minute of connecting one.'
 # The fold entrypoint prints this marker when it refuses a mount wider than workspaces.
 FOLD_REFUSED_MARK='FATAL: Fold will not start: this Docker is too old'
 MSG_FOLD_REFUSED='Fold refused to start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold. Arc itself is running; only Fold memory search is off.'
@@ -158,17 +160,50 @@ else
 fi
 
 # 2. Check the Web UI index page + core security headers.
+#    A restored stack's UI route can register late in Traefik, so retry within
+#    a bounded window (default 10 s, every 1 s) before failing.
+UI_TIMEOUT_S="${SMOKE_UI_TIMEOUT_S:-10}"
 ui_headers="$(mktemp)"
 ui_body="$(mktemp)"
 trap 'rm -f "$ui_headers" "$ui_body"' EXIT
-ui_code="$(curl -sS --max-time 10 -D "$ui_headers" -o "$ui_body" -w '%{http_code}' "$BASE_URL/" 2>/dev/null || echo 000)"
-if [[ "$ui_code" == "200" ]] && grep -q '<div id="root"' "$ui_body"; then
+ui_deadline=$((SECONDS + UI_TIMEOUT_S))
+ui_code="000"
+ui_html_ok=0
+ui_headers_ok=0
+while :; do
+  : > "$ui_headers"
+  : > "$ui_body"
+  ui_remaining=$((ui_deadline - SECONDS))
+  if (( ui_remaining < 1 )); then
+    ui_remaining=1
+  elif (( ui_remaining > 5 )); then
+    ui_remaining=5
+  fi
+  ui_code="$(curl -sS --max-time "$ui_remaining" -D "$ui_headers" -o "$ui_body" -w '%{http_code}' "$BASE_URL/" 2>/dev/null || echo 000)"
+  ui_html_ok=0
+  ui_headers_ok=0
+  if [[ "$ui_code" == "200" ]] && grep -q '<div id="root"' "$ui_body"; then
+    ui_html_ok=1
+  fi
+  if grep -qi '^content-security-policy:' "$ui_headers" && grep -qi '^x-content-type-options:.*nosniff' "$ui_headers"; then
+    ui_headers_ok=1
+  fi
+  if (( ui_html_ok == 1 && ui_headers_ok == 1 )); then
+    break
+  fi
+  if (( SECONDS >= ui_deadline )); then
+    break
+  fi
+  sleep 1
+done
+
+if (( ui_html_ok == 1 )); then
   ok "GET / served Web UI HTML (HTTP 200)"
 else
   fail "GET / did not serve expected Web UI HTML (HTTP $ui_code)"
 fi
 
-if grep -qi '^content-security-policy:' "$ui_headers" && grep -qi '^x-content-type-options:.*nosniff' "$ui_headers"; then
+if (( ui_headers_ok == 1 )); then
   ok "Web UI sends Content-Security-Policy and X-Content-Type-Options: nosniff"
 else
   fail "Web UI missing expected security headers (CSP / X-Content-Type-Options)"
@@ -276,15 +311,27 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           # `ps` would show.
           # shellcheck disable=SC2016  # expanded by the container's shell
           providers_body="$("${fold_compose[@]}" exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s --max-time 10 -K - http://127.0.0.1:3030/providers/embedding' 2>/dev/null || true)"
+          fold_has_embedding=0
           if [[ "$providers_body" != \[* ]]; then
             warn "$MSG_FOLD_PROVIDERS_UNREADABLE"
           elif ! grep -q '"enabled":true' <<<"$providers_body"; then
             fail "$MSG_FOLD_NO_EMBEDDING"
           elif grep -q '"last_error":"' <<<"$providers_body"; then
+            fold_has_embedding=1
             ok "Fold has an embedding provider"
             warn "$MSG_FOLD_EMBEDDING_ERRORS"
           else
+            fold_has_embedding=1
             ok "Fold has an embedding provider"
+          fi
+          if (( fold_has_embedding == 1 )); then
+            # Ask the gateway's own models.list RPC (as uid node, using PLAYER_ONE_GATEWAY_TOKEN
+            # from the container environment, never on a command line) whether any chat model
+            # provider is connected. If unreachable or unreadable, print nothing extra.
+            models_state="$("${fold_compose[@]}" exec -T -u node gateway sh -c 'PLAYER_ONE_NO_RESPAWN=1 node /app/1p.mjs gateway call models.list --json --timeout 10000 2>/dev/null | node -e "const d = JSON.parse(require(\"fs\").readFileSync(0, \"utf8\")); if (!Array.isArray(d.models)) process.exit(2); process.stdout.write(d.models.some((m) => m && m.connected === true && m.chatCapable !== false) ? \"connected\" : \"none\");"' 2>/dev/null || true)"
+            if [[ "$models_state" == "none" ]]; then
+              warn "$MSG_FOLD_WAITING_AI_ACCOUNT"
+            fi
           fi
         elif (( fold_refused == 1 )); then
           fail "$MSG_FOLD_REFUSED"

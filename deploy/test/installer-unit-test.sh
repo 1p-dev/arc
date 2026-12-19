@@ -2079,14 +2079,37 @@ while (( $# > 0 )); do
     *) url="$1"; shift ;;
   esac
 done
+ui_send_headers=1
 case "$url" in
   *127.0.0.1:8081*) exit 7 ;;
   */health) body='{"ok":true}'; code=200 ;;
-  */) body='<div id="root"></div>'; code=200 ;;
+  */)
+    ui_attempt=1
+    if [[ -n "${STUB_UI_COUNT_FILE:-}" ]]; then
+      ui_attempt=$(( $(cat "$STUB_UI_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
+      printf '%s\n' "$ui_attempt" > "$STUB_UI_COUNT_FILE"
+    fi
+    if (( ${STUB_UI_FAILS:-0} > 0 && ui_attempt <= ${STUB_UI_FAILS:-0} )); then
+      body='404 page not found'
+      code="${STUB_UI_FAIL_CODE:-404}"
+      ui_send_headers=0
+    elif (( ${STUB_UI_MISSING_HEADERS_FAILS:-0} > 0 && ui_attempt <= ${STUB_UI_MISSING_HEADERS_FAILS:-0} )); then
+      body='<div id="root"></div>'
+      code=200
+      ui_send_headers=0
+    else
+      body='<div id="root"></div>'
+      code=200
+    fi
+    ;;
   *) body='{}'; code=401 ;;
 esac
 if [[ -n "$hdr_file" ]]; then
-  printf 'Content-Security-Policy: default-src self\r\nX-Content-Type-Options: nosniff\r\n' > "$hdr_file"
+  if (( ui_send_headers == 1 )); then
+    printf 'Content-Security-Policy: default-src self\r\nX-Content-Type-Options: nosniff\r\n' > "$hdr_file"
+  else
+    printf 'HTTP/1.1 %s Error\r\n' "$code" > "$hdr_file"
+  fi
 fi
 if [[ -n "$out_file" && "$out_file" != /dev/null ]]; then printf '%s' "$body" > "$out_file"; fi
 fmt="${fmt//'%{http_code}'/$code}"
@@ -2137,6 +2160,18 @@ case "$args" in
     exit 0
     ;;
   *"exec -T fold sh -c tok="*"/providers/embedding"*) printf '%s' "${STUB_FOLD_PROVIDERS:-}" ;;
+  *"exec -T -u node gateway sh -c "*"models.list"*)
+    if [[ "${STUB_GATEWAY_MODELS_RC:-0}" != "0" ]]; then
+      exit "${STUB_GATEWAY_MODELS_RC}"
+    fi
+    if [[ -n "${STUB_GATEWAY_MODELS_JSON+x}" ]]; then
+      # Run smoke-check.sh's real in-container JSON check against the stubbed models.list payload.
+      cmd="${*: -1}"
+      cmd="${cmd/PLAYER_ONE_NO_RESPAWN=1 node \/app\/1p.mjs gateway call models.list --json --timeout 10000/printf '%s' \"\$STUB_GATEWAY_MODELS_JSON\"}"
+      sh -c "$cmd"
+      exit $?
+    fi
+    ;;
 esac
 exit 0
 DOCKERSTUB
@@ -2260,6 +2295,81 @@ for mode in STUB_FOLD_OLD_REFUSAL STUB_FOLD_QUOTED; do
   assert_eq "$rc" "0" "9m: ${mode}: a slow healthy Fold still passes"
   assert_not_contains "$out" "Fold refused to start" "9m: ${mode}: no false refusal"
 done
+
+# 9r. smoke-check warns (passing, not failing) when Fold has an embedding provider
+# but Arc has no connected chat model account; silent when connected or unreachable.
+MODELS_NONE='{"models":[{"id":"anthropic/claude-sonnet-4","connected":false,"chatCapable":true}]}'
+MODELS_CONNECTED='{"models":[{"id":"anthropic/claude-sonnet-4","connected":true,"chatCapable":true}]}'
+MODELS_NONCHAT_ONLY='{"models":[{"id":"openai/gpt-image-1","connected":true,"chatCapable":false},{"id":"anthropic/claude-sonnet-4","connected":false,"chatCapable":true}]}'
+AI_WAIT_WARN="[WARN] Waiting for an AI account. Indexing starts by itself within a minute of connecting one."
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_GATEWAY_MODELS_JSON="$MODELS_NONE")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9r: smoke-check passes when waiting for an AI account"
+assert_contains "$out" "$AI_WAIT_WARN" "9r: smoke-check prints exact waiting-for-AI-account warning"
+assert_contains "$out" "1 warning(s)" "9r: waiting-for-AI-account counts as a warning, not a failure"
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_GATEWAY_MODELS_JSON="$MODELS_NONCHAT_ONLY")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9r: smoke-check passes when only a non-chat model is connected"
+assert_contains "$out" "$AI_WAIT_WARN" "9r: non-chat-only connected provider still warns"
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_GATEWAY_MODELS_JSON="$MODELS_CONNECTED")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9r: smoke-check passes with a connected AI chat model"
+assert_not_contains "$out" "Waiting for an AI account" "9r: no warning when a chat model is connected"
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_GATEWAY_MODELS_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9r: gateway RPC failure never fails smoke-check"
+assert_not_contains "$out" "Waiting for an AI account" "9r: gateway RPC failure prints nothing extra"
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_GATEWAY_MODELS_JSON='not-json')"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9r: unreadable models.list response never fails smoke-check"
+assert_not_contains "$out" "Waiting for an AI account" "9r: unreadable models.list prints nothing extra"
+
+# 9s. Bounded retry for GET / and UI security headers (late Traefik UI route after restore).
+rm -f "${WORK_ROOT}/ui-count"
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_UI_COUNT_FILE="${WORK_ROOT}/ui-count" STUB_UI_FAILS=2 SMOKE_UI_TIMEOUT_S=5)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9s: smoke-check retries GET / when Traefik UI route registers late"
+assert_eq "$(cat "${WORK_ROOT}/ui-count" 2>/dev/null)" "3" "9s: smoke-check retried GET / until attempt 3 succeeded"
+assert_contains "$out" "[PASS] GET / served Web UI HTML (HTTP 200)" "9s: late GET / passes HTML check"
+assert_contains "$out" "[PASS] Web UI sends Content-Security-Policy and X-Content-Type-Options: nosniff" "9s: late GET / passes header check"
+
+rm -f "${WORK_ROOT}/ui-count"
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_UI_COUNT_FILE="${WORK_ROOT}/ui-count" STUB_UI_MISSING_HEADERS_FAILS=2 SMOKE_UI_TIMEOUT_S=5)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9s: smoke-check retries when UI security headers arrive late"
+assert_eq "$(cat "${WORK_ROOT}/ui-count" 2>/dev/null)" "3" "9s: smoke-check retried UI headers until attempt 3 succeeded"
+
+rm -f "${WORK_ROOT}/ui-count"
+ui_start=$SECONDS
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_UI_COUNT_FILE="${WORK_ROOT}/ui-count" STUB_UI_FAILS=100 SMOKE_UI_TIMEOUT_S=2)"
+rc=$?
+set -e
+ui_elapsed=$((SECONDS - ui_start))
+assert_eq "$rc" "1" "9s: persistent GET / 404 fails after bounded timeout"
+assert_eq "$(( $(cat "${WORK_ROOT}/ui-count" 2>/dev/null || echo 0) > 1 ))" "1" "9s: persistent GET / 404 retried before failing"
+assert_eq "$(( ui_elapsed <= 6 ))" "1" "9s: persistent GET / retry stays bounded (elapsed ${ui_elapsed}s)"
+assert_contains "$out" "[FAIL] GET / did not serve expected Web UI HTML (HTTP 404)" "9s: persistent GET / reports 404 failure"
+assert_contains "$out" "[FAIL] Web UI missing expected security headers" "9s: persistent GET / reports missing headers"
 
 # ============================================================================
 # 10. Fold reads workspaces only, as the gateway's user; Docker version floor
