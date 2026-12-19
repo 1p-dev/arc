@@ -15,14 +15,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { MachineListItem, MachineSignInRecord } from "@/gateway/harnessManager";
+import type {
+  HarnessCoderOverviewRow,
+  MachineListItem,
+  MachineSignInRecord,
+} from "@/gateway/harnessManager";
+import type { HarnessPoolView } from "@/gateway/harnessPool";
 import {
   buildAssistedSetupPrompt,
   canDirectReauthInDialog,
+  formatRecordedDate,
+  harnessInstallEvidenceOnMachine,
   isHarnessInstalledOnMachine,
   isValidSignInHomeName,
   osInfoForMachine,
   type HarnessSetupTarget,
+  type InstallEvidence,
 } from "./harness-inventory-model";
 import { COARSE_TOUCH_REACH } from "./HarnessVisualParts";
 
@@ -43,12 +51,45 @@ const SIGN_IN_STORE_OPTIONS: ReadonlyArray<{ value: "extra-home" | "default"; la
  *   endpoint-routed harnesses — prefilling the prompt so the operator reviews the exact
  *   words before sending.
  */
+function setupInstallStatusSentence(
+  evidence: InstallEvidence,
+  harnessLabel: string,
+  machineName: string,
+  now: number,
+): string {
+  switch (evidence.kind) {
+    case "running":
+      return `${harnessLabel} is installed and working on ${machineName}.`;
+    case "probe-ok":
+      return `${harnessLabel} is already installed on ${machineName}.`;
+    case "recorded-installed": {
+      const date = formatRecordedDate(evidence.checkedAt, now);
+      return date
+        ? `${harnessLabel} was recorded on ${machineName} (${date}).`
+        : `${harnessLabel} was recorded on ${machineName}.`;
+    }
+    case "recorded-not-installed": {
+      const date = formatRecordedDate(evidence.checkedAt, now);
+      return date
+        ? `${harnessLabel} was recorded as not installed on ${machineName} (${date}).`
+        : `${harnessLabel} was recorded as not installed on ${machineName}.`;
+    }
+    case "probe-not-installed":
+      return `${harnessLabel} is not installed on ${machineName}.`;
+    case "not-checked":
+      return `${harnessLabel} has not been checked on ${machineName} yet.`;
+  }
+}
+
 export function HarnessSetupDialog({
   target,
   machines,
   machinesLoading,
   machinesSupported,
   signIns,
+  coders,
+  view,
+  now = Date.now(),
   assistAvailable,
   onClose,
   onDirectReauth,
@@ -59,6 +100,9 @@ export function HarnessSetupDialog({
   machinesLoading: boolean;
   machinesSupported: boolean;
   signIns: readonly MachineSignInRecord[];
+  coders?: readonly HarnessCoderOverviewRow[];
+  view?: HarnessPoolView;
+  now?: number;
   assistAvailable: boolean;
   onClose: () => void;
   onDirectReauth: (params: { harness: string; machine: string; storeId: string }) => Promise<void>;
@@ -99,7 +143,20 @@ export function HarnessSetupDialog({
     ? osInfoForMachine(selectedMachine)
     : { label: "Linux", isWindows: false, osKnown: false, supportsMultipleSignIns: true, defaultStoreId: "default" as const };
 
-  const alreadyInstalled = isHarnessInstalledOnMachine(target.harnessId, selectedMachine, signIns);
+  const installEvidence = harnessInstallEvidenceOnMachine({
+    harnessId: target.harnessId,
+    machine: selectedMachine,
+    signIns,
+    coders,
+    view,
+  });
+  const alreadyInstalled = isHarnessInstalledOnMachine(
+    target.harnessId,
+    selectedMachine,
+    signIns,
+    coders,
+    view,
+  );
 
   const directReauthReady = canDirectReauthInDialog({
     target,
@@ -198,9 +255,7 @@ export function HarnessSetupDialog({
               </Select>
               {selectedMachine ? (
                 <p className="text-xs text-muted-foreground">
-                  {alreadyInstalled
-                    ? `${target.harnessLabel} is already installed on ${selectedMachine.name}.`
-                    : `${target.harnessLabel} is not detected on ${selectedMachine.name} yet.`}
+                  {setupInstallStatusSentence(installEvidence, target.harnessLabel, selectedMachine.name, now)}
                 </p>
               ) : null}
             </div>

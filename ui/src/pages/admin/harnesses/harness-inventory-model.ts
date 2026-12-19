@@ -23,6 +23,14 @@ export type MachineOsInfo = {
   defaultStoreId: "default" | "file";
 };
 
+export type InstallEvidence =
+  | { kind: "running"; version?: string }
+  | { kind: "probe-ok"; version?: string }
+  | { kind: "probe-not-installed" }
+  | { kind: "recorded-installed"; checkedAt?: number; version?: string }
+  | { kind: "recorded-not-installed"; checkedAt?: number }
+  | { kind: "not-checked" };
+
 export type HarnessInventoryInstance = {
   machineName: string;
   nodeId?: string;
@@ -36,6 +44,7 @@ export type HarnessInventoryInstance = {
   connectionKind: "online" | "offline" | "ssh" | "damaged";
   damage?: string;
   installed: boolean;
+  installEvidence: InstallEvidence;
   version?: string;
   extensionNotInstalled?: boolean;
   missingExtensionHint?: string;
@@ -258,17 +267,135 @@ export function formatSignInQuotaLine(
   };
 }
 
+export function formatRecordedDate(checkedAt: number | undefined, now: number): string | null {
+  if (typeof checkedAt !== "number" || !Number.isFinite(checkedAt) || checkedAt <= 0) return null;
+  const recorded = new Date(checkedAt);
+  const current = new Date(now);
+  const sameYear = recorded.getUTCFullYear() === current.getUTCFullYear();
+  return recorded.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  });
+}
+
+export function formatInstallEvidence(evidence: InstallEvidence, now: number): string {
+  switch (evidence.kind) {
+    case "running":
+    case "probe-ok":
+      return evidence.version ? `Installed · v${evidence.version}` : "Installed";
+    case "probe-not-installed":
+      return "Not installed";
+    case "recorded-installed": {
+      const date = formatRecordedDate(evidence.checkedAt, now);
+      return [date ? `Recorded ${date}` : "Recorded", evidence.version ? `v${evidence.version}` : null]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    case "recorded-not-installed": {
+      const date = formatRecordedDate(evidence.checkedAt, now);
+      return date ? `Recorded not installed · ${date}` : "Recorded not installed";
+    }
+    case "not-checked":
+      return "Not checked";
+  }
+}
+
 /**
- * Authoritative install check for Set up gating: requires `setup` `installed === true`
- * or an `"ok"` sign-in probe on that computer, and never overrides an explicit
- * `"not_installed"` probe or treats `"not_checked"` / `"error"` / `"offline"` as installed.
+ * Resolves install evidence in strict order of strength:
+ * 1. A running session of that harness on that computer (installed & working, whatever `setup[]` says)
+ * 2. A sign-in probe result (`ok` or `not_installed`)
+ * 3. A hand-written `setup[]` notebook entry (shown as recorded with its date, not a live check)
+ * 4. Neither -> `"not-checked"` (never treated as `"not installed"`).
  */
-export function isHarnessInstalledOnMachine(
-  harnessId: string,
-  machine: MachineListItem | undefined,
-  signIns: readonly MachineSignInRecord[],
-): boolean {
-  if (!machine) return false;
+export function resolveInstallEvidence(params: {
+  runningCount: number;
+  signIns: readonly Pick<MachineSignInRecord, "probeStatus">[];
+  setupEntry?: Pick<MachineListItem["setup"][number], "installed" | "checkedAt" | "version">;
+  viewMachineSignedIn?: boolean;
+}): InstallEvidence {
+  const { runningCount, signIns, setupEntry, viewMachineSignedIn } = params;
+  if (runningCount > 0) {
+    return { kind: "running", ...(setupEntry?.version ? { version: setupEntry.version } : {}) };
+  }
+  if (signIns.some((s) => s.probeStatus === "not_installed")) {
+    return { kind: "probe-not-installed" };
+  }
+  if (signIns.some((s) => s.probeStatus === "ok") || viewMachineSignedIn) {
+    return { kind: "probe-ok", ...(setupEntry?.version ? { version: setupEntry.version } : {}) };
+  }
+  if (setupEntry) {
+    if (setupEntry.installed) {
+      return {
+        kind: "recorded-installed",
+        ...(typeof setupEntry.checkedAt === "number" ? { checkedAt: setupEntry.checkedAt } : {}),
+        ...(setupEntry.version ? { version: setupEntry.version } : {}),
+      };
+    }
+    return {
+      kind: "recorded-not-installed",
+      ...(typeof setupEntry.checkedAt === "number" ? { checkedAt: setupEntry.checkedAt } : {}),
+    };
+  }
+  return { kind: "not-checked" };
+}
+
+function runningSessionsForMachine(params: {
+  harnessId: string;
+  machine: Pick<MachineListItem, "name" | "nodeId" | "kind">;
+  coders?: readonly HarnessCoderOverviewRow[];
+  view?: HarnessPoolView;
+}): { runningCount: number; firstSessionKey?: string } {
+  const { harnessId, machine, coders = [], view } = params;
+  const targetLower = harnessId.toLowerCase();
+  const machineLower = machine.name.toLowerCase();
+  const isMachineHarness = view?.transportMode === "machine-signed-in";
+
+  const machineCoders = coders.filter(
+    (c) => c.harnessId.toLowerCase() === targetLower && (c.machine ?? "local").toLowerCase() === machineLower,
+  );
+  const coderRunning = machineCoders.reduce(
+    (sum, c) => sum + (c.runningSessions.length > 0 ? c.runningSessions.length : c.runningCount ?? 0),
+    0,
+  );
+  const firstCoderKey = machineCoders
+    .flatMap((c) => c.runningSessions)
+    .sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0]?.sessionKey;
+
+  const activeViewSessions = (view?.sessions ?? []).filter((s) => {
+    if (!(s.liveTurn || (s.state === "running" && !s.halted))) return false;
+    if (s.machine) {
+      if (machine.nodeId && s.machine.nodeId === machine.nodeId) return true;
+      return s.machine.name.toLowerCase() === machineLower;
+    }
+    return !isMachineHarness && machine.kind === "local";
+  });
+
+  const matchingViewMachines = isMachineHarness
+    ? (view?.machines ?? []).filter(
+        (vm) =>
+          (machine.nodeId && vm.nodeId === machine.nodeId) ||
+          computerName(vm).toLowerCase() === machineLower,
+      )
+    : [];
+  const viewMachineRunning = matchingViewMachines.reduce((sum, vm) => sum + (vm.activeSessions || 0), 0);
+
+  return {
+    runningCount: Math.max(coderRunning, activeViewSessions.length, viewMachineRunning),
+    firstSessionKey: firstCoderKey ?? activeViewSessions[0]?.sessionKey,
+  };
+}
+
+export function harnessInstallEvidenceOnMachine(params: {
+  harnessId: string;
+  machine: MachineListItem | undefined;
+  signIns: readonly MachineSignInRecord[];
+  coders?: readonly HarnessCoderOverviewRow[];
+  view?: HarnessPoolView;
+}): InstallEvidence {
+  const { harnessId, machine, signIns, coders, view } = params;
+  if (!machine) return { kind: "not-checked" };
   const targetLower = harnessId.toLowerCase();
   const machineLower = machine.name.toLowerCase();
   const matchingSignIns = signIns.filter(
@@ -276,14 +403,30 @@ export function isHarnessInstalledOnMachine(
       s.harness.toLowerCase() === targetLower &&
       (s.machine.toLowerCase() === machineLower || Boolean(machine.nodeId && s.nodeId === machine.nodeId)),
   );
-  if (matchingSignIns.some((s) => s.probeStatus === "not_installed")) {
-    return false;
-  }
   const setupEntry = machine.setup.find(
     (item) => item.kind === "harness" && item.name.toLowerCase() === targetLower,
   );
-  if (setupEntry?.installed === true) return true;
-  return matchingSignIns.some((s) => s.probeStatus === "ok");
+  const { runningCount } = runningSessionsForMachine({ harnessId, machine, coders, view });
+  return resolveInstallEvidence({ runningCount, signIns: matchingSignIns, setupEntry });
+}
+
+/**
+ * Install gating for Set up direct sign-in: follows the same order of strength
+ * (running session > sign-in probe > recorded `setup[]` entry > Not checked).
+ * A missing `setup[]` entry is never treated as not installed; an explicit
+ * `not_installed` probe (or a recorded `installed: false` entry without a live
+ * running session or `ok` probe) still blocks.
+ */
+export function isHarnessInstalledOnMachine(
+  harnessId: string,
+  machine: MachineListItem | undefined,
+  signIns: readonly MachineSignInRecord[],
+  coders?: readonly HarnessCoderOverviewRow[],
+  view?: HarnessPoolView,
+): boolean {
+  if (!machine) return false;
+  const evidence = harnessInstallEvidenceOnMachine({ harnessId, machine, signIns, coders, view });
+  return evidence.kind !== "probe-not-installed" && evidence.kind !== "recorded-not-installed";
 }
 
 /**
@@ -293,7 +436,7 @@ export function isHarnessInstalledOnMachine(
 export function canReauthSignInRow(
   instance: Pick<
     HarnessInventoryInstance,
-    "machineName" | "machineKind" | "online" | "osKnown" | "isWindows" | "installed"
+    "machineName" | "machineKind" | "online" | "osKnown" | "isWindows" | "installed" | "installEvidence"
   >,
   signIn: Pick<MachineSignInRecord, "storeId" | "probeStatus" | "reauthAllowed" | "agentIds">,
 ): ReauthEligibility {
@@ -310,7 +453,11 @@ export function canReauthSignInRow(
   if (storeLower === "desktop" || signIn.reauthAllowed === false) {
     return { allowed: false, reason: "Interactive sign-in is disabled for this store." };
   }
-  if (signIn.probeStatus === "not_installed" || !instance.installed) {
+  if (
+    signIn.probeStatus === "not_installed" ||
+    instance.installEvidence.kind === "probe-not-installed" ||
+    !instance.installed
+  ) {
     return { allowed: false, reason: `CLI is not installed on ${instance.machineName}. Use Set up first.` };
   }
   if (storeLower.startsWith("home:")) {
@@ -371,6 +518,11 @@ export function instancesForHarness(params: {
       const matchingSignIns = harnessSignIns.filter(
         (s) => s.nodeId === m.nodeId || s.machine.toLowerCase() === name.toLowerCase(),
       );
+      const installEvidence = resolveInstallEvidence({
+        runningCount: activeSessions,
+        signIns: matchingSignIns,
+        viewMachineSignedIn: m.extensionStatus !== "extension_not_installed" && m.signedIn,
+      });
       out.push({
         machineName: name,
         nodeId: m.nodeId,
@@ -382,7 +534,11 @@ export function instancesForHarness(params: {
         defaultStoreId: os.defaultStoreId,
         online: m.online,
         connectionKind: m.online ? "online" : "offline",
-        installed: m.extensionStatus !== "extension_not_installed",
+        installed:
+          m.extensionStatus !== "extension_not_installed" &&
+          installEvidence.kind !== "probe-not-installed" &&
+          installEvidence.kind !== "recorded-not-installed",
+        installEvidence,
         extensionNotInstalled: m.extensionStatus === "extension_not_installed",
         missingExtensionHint: m.missingExtensionHint,
         runningCount: activeSessions,
@@ -420,39 +576,40 @@ export function instancesForHarness(params: {
         )
       : [];
 
+    const { runningCount, firstSessionKey } = runningSessionsForMachine({
+      harnessId,
+      machine,
+      coders: codersForHarness,
+      view,
+    });
+
     if (
-      !setupEntry?.installed &&
+      !setupEntry &&
       machineSignIns.length === 0 &&
       machineCoders.length === 0 &&
-      matchingViewMachines.length === 0
+      matchingViewMachines.length === 0 &&
+      runningCount === 0
     ) {
       continue;
     }
 
     const os = osInfoForMachine(machine);
     const connectionKind = machineConnectionKind(machine);
-
-    const coderRunning = machineCoders.reduce(
-      (sum, c) => sum + (c.runningSessions.length > 0 ? c.runningSessions.length : c.runningCount ?? 0),
-      0,
-    );
-    const firstCoderSessionKey = machineCoders
-      .flatMap((c) => c.runningSessions)
-      .sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0]?.sessionKey;
-
-    const viewRunning = matchingViewMachines.reduce((sum, vm) => sum + (vm.activeSessions || 0), 0);
     const viewStale = matchingViewMachines.reduce((sum, vm) => sum + (vm.staleSessions || 0), 0);
     const extMissing = matchingViewMachines.find((vm) => vm.extensionStatus === "extension_not_installed");
 
-    const runningCount = Math.max(coderRunning, viewRunning);
-    const probeSaysMissing = machineSignIns.some((s) => s.probeStatus === "not_installed");
+    const installEvidence = resolveInstallEvidence({
+      runningCount,
+      signIns: machineSignIns,
+      setupEntry,
+      viewMachineSignedIn: matchingViewMachines.some(
+        (vm) => vm.extensionStatus !== "extension_not_installed" && vm.signedIn,
+      ),
+    });
     const installed =
-      !probeSaysMissing &&
-      Boolean(
-        setupEntry?.installed ||
-          machineSignIns.some((s) => s.probeStatus === "ok") ||
-          (matchingViewMachines.length > 0 && !extMissing),
-      );
+      !extMissing &&
+      installEvidence.kind !== "probe-not-installed" &&
+      installEvidence.kind !== "recorded-not-installed";
 
     out.push({
       machineName: machine.name,
@@ -467,12 +624,13 @@ export function instancesForHarness(params: {
       connectionKind,
       damage: machine.damage,
       installed,
+      installEvidence,
       version: setupEntry?.version,
       extensionNotInstalled: Boolean(extMissing),
       missingExtensionHint: extMissing?.missingExtensionHint,
       runningCount,
       staleSessions: viewStale,
-      firstRunningSessionKey: firstCoderSessionKey,
+      firstRunningSessionKey: firstSessionKey,
       signIns: machineSignIns,
     });
   }
@@ -489,6 +647,7 @@ export function instancesForHarness(params: {
     const first = orphanSignIns[0];
     const os = osInfoForMachine({ name: machineName, kind: "sidekick" });
     const online = orphanSignIns.some((s) => s.probeStatus !== "offline");
+    const installEvidence = resolveInstallEvidence({ runningCount: 0, signIns: orphanSignIns });
     out.push({
       machineName,
       nodeId: first?.nodeId,
@@ -500,7 +659,10 @@ export function instancesForHarness(params: {
       defaultStoreId: os.defaultStoreId,
       online,
       connectionKind: online ? "online" : "offline",
-      installed: orphanSignIns.some((s) => s.probeStatus === "ok"),
+      installed:
+        installEvidence.kind !== "probe-not-installed" &&
+        installEvidence.kind !== "recorded-not-installed",
+      installEvidence,
       runningCount: 0,
       staleSessions: 0,
       signIns: orphanSignIns,

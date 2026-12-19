@@ -433,24 +433,46 @@ describe("harness-inventory-model", () => {
     });
   });
 
-  it("requires setup installed or ok probe for install check and never overrides not_installed", () => {
+  it("follows install strength order (running > probe > recorded setup > Not checked) and still blocks on explicit not_installed probe", () => {
     const noSetupMachine: MachineListItem = { ...MACHINES[0], setup: [] };
+    const staleFalseSetupMachine: MachineListItem = {
+      ...MACHINES[0],
+      setup: [{ name: "antigravity", kind: "harness", installed: false, checkedAt: NOW }],
+    };
+    // Missing setup entry is "Not checked" and never treated as not installed.
     expect(
       isHarnessInstalledOnMachine("antigravity", noSetupMachine, [
         { ...SIGN_INS[0], probeStatus: "not_checked" },
       ]),
-    ).toBe(false);
-    expect(
-      isHarnessInstalledOnMachine("antigravity", noSetupMachine, [
-        { ...SIGN_INS[0], probeStatus: "error" },
-      ]),
-    ).toBe(false);
+    ).toBe(true);
+    // Live ok probe counts.
     expect(
       isHarnessInstalledOnMachine("antigravity", noSetupMachine, [
         { ...SIGN_INS[0], probeStatus: "ok" },
       ]),
     ).toBe(true);
-    // Explicit not_installed probe overrides stale setup.installed = true.
+    // Running session counts even when setup says installed: false.
+    expect(
+      isHarnessInstalledOnMachine("antigravity", staleFalseSetupMachine, [], [
+        {
+          agentId: "agy-pc-d2",
+          name: "Antigravity d2",
+          harnessId: "antigravity",
+          harnessName: "Antigravity CLI",
+          transportMode: "machine-signed-in",
+          machine: "dev-wsl",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "anything",
+          projects: [],
+          agentPoolId: null,
+          runningCount: 1,
+          runningSessions: [{ sessionKey: "agent:agy-pc-d2:acp:r1", label: "Work", lastActivityAt: NOW }],
+        },
+      ]),
+    ).toBe(true);
+    // Recorded setup installed: true counts; explicit not_installed probe still blocks.
+    expect(isHarnessInstalledOnMachine("antigravity", MACHINES[0], [])).toBe(true);
     expect(
       isHarnessInstalledOnMachine("antigravity", MACHINES[0], [
         { ...SIGN_INS[0], probeStatus: "not_installed" },
@@ -466,6 +488,7 @@ describe("harness-inventory-model", () => {
       osKnown: true,
       isWindows: false,
       installed: true,
+      installEvidence: { kind: "probe-ok" as const },
     };
     expect(canReauthSignInRow(baseInst, SIGN_INS[0]).allowed).toBe(true);
     expect(canReauthSignInRow(baseInst, { ...SIGN_INS[0], reauthAllowed: false }).allowed).toBe(false);
@@ -1031,5 +1054,130 @@ describe("Harnesses inventory and Set up", () => {
       expect(el.className).toContain("[@media(pointer:coarse)]:before:-translate-x-1/2");
       expect(el.className).toContain("[@media(pointer:coarse)]:before:-translate-y-1/2");
     }
+  });
+
+  it("ranks install evidence as running session > sign-in probe > recorded setup with date > Not checked (never not detected)", async () => {
+    const RECORDED_AT = Date.UTC(2026, 11, 16, 12, 0, 0);
+    const localMachine: MachineListItem = {
+      name: "local",
+      kind: "local",
+      online: true,
+      connectionState: "online",
+      platform: "linux",
+      osLabel: "Ubuntu 24.04",
+      setup: [], // No setup entry on local!
+      notes: "",
+      runningCount: 1,
+      seatLimit: null,
+    };
+    const recordedMachine: MachineListItem = {
+      name: "build-linux",
+      kind: "sidekick",
+      nodeId: "node-build",
+      online: true,
+      connectionState: "online",
+      platform: "linux",
+      osLabel: "Ubuntu 24.04",
+      setup: [{ name: "claude", kind: "harness", installed: true, version: "2.1.4", checkedAt: RECORDED_AT }],
+      notes: "",
+      runningCount: 0,
+      seatLimit: null,
+    };
+    const uncheckedMachine: MachineListItem = {
+      name: "spare-linux",
+      kind: "sidekick",
+      nodeId: "node-spare",
+      online: true,
+      connectionState: "online",
+      platform: "linux",
+      osLabel: "Ubuntu 24.04",
+      setup: [],
+      notes: "",
+      runningCount: 0,
+      seatLimit: null,
+    };
+
+    const source = makeSource({
+      getMachines: async () => ({
+        supported: true,
+        data: { now: NOW, machines: [localMachine, recordedMachine, uncheckedMachine] },
+      }),
+      getOverview: async () => ({
+        supported: true,
+        data: {
+          now: NOW,
+          projects: [],
+          availableMachines: [],
+          coders: [
+            {
+              agentId: "claude-local",
+              name: "Claude Local",
+              harnessId: "claude",
+              harnessName: "Claude Code",
+              transportMode: "endpoint-routed",
+              machine: null, // local
+              machineKind: "local",
+              machineOnline: true,
+              mayChange: "folder",
+              projects: [],
+              agentPoolId: null,
+              runningCount: 1,
+              runningSessions: [
+                { sessionKey: "agent:claude-local:acp:run-1", label: "Active work", lastActivityAt: NOW - 5_000 },
+              ],
+            },
+            {
+              agentId: "claude-spare",
+              name: "Claude Spare",
+              harnessId: "claude",
+              harnessName: "Claude Code",
+              transportMode: "endpoint-routed",
+              machine: "spare-linux",
+              machineKind: "sidekick",
+              machineOnline: true,
+              mayChange: "folder",
+              projects: [],
+              agentPoolId: null,
+              runningCount: 0,
+              runningSessions: [],
+            },
+          ],
+        },
+      }),
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Claude Code");
+
+    // 1. Running session on local with NO setup entry -> installed and working, NEVER "not detected".
+    const localInst = container.querySelector('[data-harness-instance="claude:local"]') as HTMLElement;
+    expect(localInst).not.toBeNull();
+    expect(localInst.textContent).not.toMatch(/not detected/i);
+    expect(localInst.textContent).toContain("Installed");
+    expect(localInst.textContent).toContain("1 running");
+
+    // 2. Recorded setup entry with no live session/probe -> shown as recorded with its date ("Recorded 16 Dec").
+    const recordedInst = container.querySelector('[data-harness-instance="claude:build-linux"]') as HTMLElement;
+    expect(recordedInst).not.toBeNull();
+    expect(recordedInst.textContent).toContain("Recorded");
+    expect(recordedInst.textContent).toContain("16 Dec");
+
+    // 3. No running session, no probe, no setup entry -> "Not checked", NEVER "not detected".
+    const uncheckedInst = container.querySelector('[data-harness-instance="claude:spare-linux"]') as HTMLElement;
+    expect(uncheckedInst).not.toBeNull();
+    expect(uncheckedInst.textContent).toContain("Not checked");
+    expect(uncheckedInst.textContent).not.toMatch(/not detected/i);
+
+    // 4. Set up dialog for local (with running session, no setup entry) never says "not detected".
+    fireEvent.click(container.querySelector('[data-harness-setup-trigger="claude"]') as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).not.toMatch(/not detected/i);
   });
 });

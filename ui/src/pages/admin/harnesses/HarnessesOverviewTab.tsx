@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { useOptionalSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   canReauthSignInRow,
+  formatInstallEvidence,
   formatSignInQuotaLine,
   instancesForHarness,
   offlineNextAction,
@@ -222,7 +223,7 @@ function HarnessInventoryRow({
       summaryBits.push(plural(totalSessionsCount, "session"));
     }
   } else {
-    summaryBits.push("Not installed on any computer yet");
+    summaryBits.push("Not checked on any computer yet");
   }
   if (!isMachine) {
     summaryBits.push(`Fallback: ${poolName}`);
@@ -380,7 +381,7 @@ function HarnessInventoryRow({
                 </p>
               ) : instances.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Not installed on any registered computer yet. Use Set up to install {name} on a computer.
+                  Not checked or recorded on any computer yet. Use Set up to install or check {name} on a computer.
                 </p>
               ) : (
                 <div className="divide-y divide-border">
@@ -443,12 +444,10 @@ function HarnessInventoryRow({
                               >
                                 Extension not installed
                               </span>
-                            ) : inst.installed ? (
-                              <span className="text-muted-foreground">
-                                {inst.version ? `Installed · v${inst.version}` : "Installed"}
-                              </span>
                             ) : (
-                              <span className="text-muted-foreground">CLI not detected</span>
+                              <span className="text-muted-foreground" data-harness-install-status={inst.installEvidence.kind}>
+                                {formatInstallEvidence(inst.installEvidence, now)}
+                              </span>
                             )}
                           </div>
 
@@ -1015,6 +1014,9 @@ export function HarnessesOverviewTab({
         machinesLoading={machinesPending}
         machinesSupported={machinesSupported}
         signIns={signIns}
+        coders={coders}
+        view={setupTarget ? views[setupTarget.harnessId] : undefined}
+        now={now}
         assistAvailable={assistAvailable}
         onClose={() => setSetupTarget(null)}
         onDirectReauth={handleDirectReauth}
