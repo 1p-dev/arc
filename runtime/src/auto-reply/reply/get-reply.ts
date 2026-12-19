@@ -296,6 +296,8 @@ async function replyToAcceptedMessage(
       messageChannel: ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider,
       surface: "messaging",
       poolId: sessionPoolId,
+      ...(sessionEntry.poolAssignedBy ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy } : {}),
+      ...(sessionEntry.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     });
     defaultProvider = poolResolved.defaultProvider;
     defaultModel = poolResolved.defaultModel;

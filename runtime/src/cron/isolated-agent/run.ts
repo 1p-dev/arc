@@ -457,6 +457,12 @@ export async function runCronIsolatedAgentTurn(params: {
       sessionKey: agentSessionKey,
       fromScheduler: params.messageOrigin !== "hook",
       ...(cronSession.sessionEntry.poolId ? { poolId: cronSession.sessionEntry.poolId } : {}),
+      ...(cronSession.sessionEntry.poolId && cronSession.sessionEntry.poolAssignedBy
+        ? { sessionPoolAssignedBy: cronSession.sessionEntry.poolAssignedBy }
+        : {}),
+      ...(cronSession.sessionEntry.poolId && cronSession.sessionEntry.poolInheritedFromOperator
+        ? { sessionPoolInheritedFromOperator: true as const }
+        : {}),
       ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
     }),
     payload: params.job.payload,
