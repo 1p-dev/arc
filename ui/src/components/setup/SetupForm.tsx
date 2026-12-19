@@ -186,7 +186,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const apiUrl = getPlayerOneAuthUrl();
-  const [showPassword, setShowPassword] = useState(false);
+  const [shownRevealScope, setShownRevealScope] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -554,6 +554,22 @@ export function SetupForm({ initialError }: SetupFormProps) {
     leavingForEndSession ||
     !signInKnown ||
     (platformSignIn && !framed && (completing || (starting && !flowError) || aboutToLeave));
+  // Scope secret reveal to the active form surface (direct token vs auth password)
+  // so switching modes or leaving the form never mounts a secret input as type="text",
+  // not even for one render frame.
+  const revealScope = waiting
+    ? "waiting"
+    : platformSignIn
+      ? "platform"
+      : direct
+        ? "direct"
+        : "auth";
+  const revealActive = shownRevealScope === revealScope;
+  const showToken = direct && revealActive;
+  const showPassword = !direct && revealActive;
+  useEffect(() => {
+    setShownRevealScope(null);
+  }, [revealScope]);
   const waitingLabel = leavingForEndSession
     ? "Signing you out"
     : !signInKnown
@@ -732,6 +748,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
                     to save it as the Player One account's password and then fills it
                     back into the real password box next visit. */}
                 <input
+                  key="gateway-token"
                   id="gateway-token"
                   name="gateway-token"
                   autoComplete="off"
@@ -740,17 +757,19 @@ export function SetupForm({ initialError }: SetupFormProps) {
                   spellCheck={false}
                   className={inputCls + " pr-11 font-mono"}
                   placeholder="Runtime auth token"
-                  type={showPassword ? "text" : "password"}
+                  type={showToken ? "text" : "password"}
                   value={form.token}
                   onChange={(e) => set("token", e.target.value)}
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Hide token" : "Show token"}
+                  onClick={() =>
+                    setShownRevealScope((prev) => (prev === revealScope ? null : revealScope))
+                  }
+                  aria-label={showToken ? "Hide token" : "Show token"}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
@@ -782,6 +801,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               <label htmlFor="login-password" className="text-sm font-medium text-foreground">Password</label>
               <div className="relative">
                 <input
+                  key="login-password"
                   id="login-password"
                   name="password"
                   autoComplete="current-password"
@@ -797,7 +817,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
+                  onClick={() =>
+                    setShownRevealScope((prev) => (prev === revealScope ? null : revealScope))
+                  }
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 >
