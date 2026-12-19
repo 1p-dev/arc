@@ -40,7 +40,13 @@ export const SHELL_CORNER_STORAGE_KEY = "aa:shellCorner";
  * "the full toolbar can show on dashboard", its content moved down to stay clear of it); the bell alone elsewhere.
  */
 export function isFullCornerRoute(pathname: string): boolean {
-  return pathname === "/" || pathname === "/chat" || pathname.startsWith("/chat/") || pathname === "/dashboard";
+  return (
+    pathname === "/" ||
+    pathname === "/chat" ||
+    pathname.startsWith("/chat/") ||
+    pathname === "/dashboard" ||
+    pathname.startsWith("/dashboard/")
+  );
 }
 
 /** Per-tab id sent with every write, so the tab can tell its own echo apart. */

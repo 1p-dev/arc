@@ -1,26 +1,25 @@
-import type { CSSProperties } from "react";
-import { Navigate, useLocation } from "react-router-dom";
-import { DashboardHome } from "@/components/dashboard/DashboardHome";
-import { inboxHrefForOldLink, liveArcHrefForDashboardSearch } from "@/components/dashboard/dashboard-links";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
+import {
+  dashboardHrefForLiveArcTab,
+  inboxHrefForOldLink,
+  liveArcHrefForDashboardSearch,
+} from "@/components/dashboard/dashboard-links";
+import { PageView } from "@/components/pages/PageView";
+import { buildDefaultDashboardPage } from "@/components/pages/page-types";
+import { useProject } from "@/contexts/ProjectContext";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
- * Dashboard page — operator-overview entry from the sidebar nav.
- *
- * Manages its own scroll surface rather than using PageShell, and wears the
- * pages' shared wash (`.page-backdrop` in index.css, the demo's cool and warm
- * washes). Horizontal padding and vertical rhythm deliberately
- * mirror PageShell's (`--page-gutter`, `py-10`): the dashboard sits beside the
- * same nav as every other page, so content that starts at a different left
- * edge reads as a bug rather than a different layout.
- *
- * (The original reason for the bypass -- PageShell capping content at
- * `max-w-5xl` -- no longer applies; the shell runs full width now.)
+ * Dashboard page — operator-overview entry from the sidebar nav, shown under
+ * the site's tab row: Dashboard (`DashboardHome`), then Live arc's Activity,
+ * Organization, Tasks, and Decisions (the last three hidden when the selected
+ * project has no arc). The Dashboard keeps the full status corner at the top
+ * right on desktop, so the tab row sits under the corner's band (`underCorner`).
  */
-const backdropStyle: CSSProperties = {
-  scrollbarGutter: "stable",
-};
 
 const DASHBOARD_ASSIST_DEF = defineAssist({
   id: "dashboard",
@@ -51,21 +50,96 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
   },
 });
 
+/**
+ * Whether the selected project scope has an arc, so Organization, Tasks, and Decisions hide in no-arc projects just as
+ * Live arc's `arcOnly` tabs do. Defaults to `true` while settling to avoid shifting tabs on arc-enabled installs.
+ */
+function useDashboardHasArc(target: ArcTargetState, enabled: boolean): boolean {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const { ready, scopeProjectId, lastProjectId, allProjects } = useProject();
+  const concreteProjectId = ready === false ? null : scopeProjectId || lastProjectId || null;
+  const needsProjectCheck =
+    enabled &&
+    target.settled &&
+    !target.failed &&
+    !target.notSetUp &&
+    !target.pretend &&
+    allProjects !== true &&
+    Boolean(target.chat) &&
+    Boolean(concreteProjectId);
+
+  const [projectArc, setProjectArc] = useState<{ projectId: string; hasArc: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!needsProjectCheck || !concreteProjectId || !gateway || status !== "connected") return;
+    let cancelled = false;
+    void gateway
+      .request("journal.query", { project: concreteProjectId, limit: 1, runtime: true })
+      .then(
+        (res) => {
+          if (cancelled) return;
+          const payload =
+            res.ok && res.payload && typeof res.payload === "object"
+              ? (res.payload as { entries?: unknown })
+              : null;
+          const hasArc = payload && Array.isArray(payload.entries) ? payload.entries.length > 0 : true;
+          setProjectArc({ projectId: concreteProjectId, hasArc });
+        },
+        () => {
+          if (!cancelled) setProjectArc({ projectId: concreteProjectId, hasArc: true });
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [needsProjectCheck, concreteProjectId, gateway, status]);
+
+  if (!target.settled) return true;
+  if (target.failed || target.notSetUp || !target.chat) return false;
+  if (allProjects === true) return !target.pretend && Boolean(target.chat);
+  if (target.pretend) return Boolean(target.chat);
+  if (projectArc && projectArc.projectId === concreteProjectId) return projectArc.hasArc;
+  return true;
+}
+
 export default function DashboardPage() {
   useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
+  const { itemId } = useParams<{ itemId?: string }>();
   const { search } = useLocation();
-  // Links that used to land here: an old Inbox link opens the Inbox page, and any other Live arc link Live arc's page.
+  const navigate = useNavigate();
+
+  // Links that used to land here: Inbox links open /inbox, Live arc view links open /dashboard/<view>,
+  // and chat-pinned Live arc links open Live arc's own page.
   const inbox = inboxHrefForOldLink(search);
+  const dashboardTab = !itemId ? dashboardHrefForLiveArcTab(search) : null;
+  const liveArc = !itemId && !dashboardTab ? liveArcHrefForDashboardSearch(search) : null;
+  const redirecting = Boolean(inbox || dashboardTab || liveArc);
+
+  const arcTarget = useArcTarget(!redirecting);
+  const hasArc = useDashboardHasArc(arcTarget, !redirecting);
+  const page = useMemo(() => buildDefaultDashboardPage(hasArc), [hasArc]);
+  const firstId = page.items[0]?.id ?? "dashboard";
+  const activeId = itemId && page.items.some((item) => item.id === itemId) ? itemId : firstId;
+
+  const handleSelectItem = useCallback(
+    (nextId: string) => {
+      navigate(nextId === firstId ? "/dashboard" : `/dashboard/${nextId}`);
+    },
+    [firstId, navigate],
+  );
+
   if (inbox) return <Navigate to={inbox} replace />;
-  const liveArc = liveArcHrefForDashboardSearch(search);
+  if (dashboardTab) return <Navigate to={dashboardTab} replace />;
   if (liveArc) return <Navigate to={liveArc} replace />;
+
   return (
-    <div className="page-backdrop h-full overflow-auto bg-background" style={backdropStyle}>
-      {/* From md up the full corner floats over the top right (10px down, 32px tall), so the cards start one page
-          gutter (56px) down, in a band of their own under it; on a phone the top row is its own row, so 40px. */}
-      <div className="pt-10 pb-10 md:pt-14">
-        <DashboardHome />
-      </div>
-    </div>
+    <PageView
+      page={page}
+      activeItemId={activeId}
+      onSelectItem={handleSelectItem}
+      underCorner
+      arcTarget={arcTarget}
+    />
   );
 }
