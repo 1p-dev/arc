@@ -3,10 +3,14 @@
 #
 # Usage:
 #   ./upgrade.sh <version> [--backup | --no-backup] [--restore <backup-dir>]
+#   (add --fold-gemini-key-file <path>, --fold-openrouter-key-file <path> or
+#   --fold-ollama-url <url> when this Arc has no embedding provider for Fold yet)
 #
 # Sends no telemetry. Refuses "latest". Refuses downgrades without --restore.
 
 set -euo pipefail
+# Never trace: a `bash -x upgrade.sh` would print an API key read from a key file.
+set +x
 
 # ============================================================================
 # USER-FACING STRINGS (kept in one place for review and edits)
@@ -32,6 +36,23 @@ MSG_RESTORE_VERSION_MISMATCH_FMT='Refusing to restore: %s is from v%s, not v%s.
 Pass a backup taken on v%s, or run ./restore.sh %s directly to restore v%s.'
 
 MSG_HEADER_ARC_FMT='Arc upgrade: v%s -> v%s'
+
+MSG_FOLD_EMBEDDING_MISSING_FMT='Error: this Arc has no embedding provider for its memory search (Fold), so the upgrade stops here. Nothing was changed.
+Re-run with one:
+  ./upgrade.sh %s --fold-gemini-key-file <path>   (a free key: https://aistudio.google.com/apikey)
+  ./upgrade.sh %s --fold-openrouter-key-file <path>
+  ./upgrade.sh %s --fold-ollama-url http://host.docker.internal:11434'
+MSG_FOLD_EMBEDDING_BOTH='Choose one embedding provider for Fold: pass only one of --fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url.'
+MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT='Cannot read Fold embedding key file: %s'
+MSG_FOLD_EMBEDDING_KEY_FILE_EMPTY_FMT='Fold embedding key file is empty: %s'
+MSG_FOLD_OLLAMA_URL_INVALID_FMT='Invalid Ollama URL "%s": use http://host:port or https://host:port.'
+MSG_FOLD_EMBEDDING_SWITCH_REFUSED_FMT='Error: this Arc'"'"'s Fold already uses %s for embeddings. Moving to another provider needs its index rebuilt, which upgrade.sh does not do. Nothing was changed.
+To switch, follow README, "Changing the embedding provider". To keep %s, re-run without the provider flag (or pass a new key for the same provider).'
+
+MSG_PREFLIGHT_RAM_FMT='Memory check failed: found %s GB RAM; Arc requires at least 8 GB.
+No upgrade changes were applied. To continue anyway, re-run with --force-preflight.'
+MSG_PREFLIGHT_DISK_FMT='Disk space check failed: found %s GB free in %s; Arc requires at least 15 GB.
+No upgrade changes were applied. Free up space, or re-run with --force-preflight.'
 MSG_HEADER_FOLD_FMT='Fold Community: %s -> %s'
 MSG_RELEASE_NOTES_HEADER_FMT='Release notes for v%s:'
 MSG_RELEASE_NOTES_FALLBACK_FMT='Could not fetch release notes from GitHub. See https://github.com/%s/%s/releases/tag/v%s'
@@ -144,6 +165,15 @@ OPT_TARBALL_URL=""
 OPT_SKIP_SMOKE=0
 OPT_FORCE=0
 OPT_DRY_RUN=0
+OPT_FORCE_PREFLIGHT=0
+OPT_FOLD_OLLAMA_URL=""
+OPT_FOLD_GEMINI_KEY_FILE=""
+OPT_FOLD_OPENROUTER_KEY_FILE=""
+OPT_FOLD_PROVIDER_FLAGS=0
+
+# Same thresholds as install.sh.
+MIN_RAM_MIB=7500
+MIN_DISK_GIB=15
 
 TMP_WORK_DIR=""
 TMP_ENV_NEW=""
@@ -175,6 +205,14 @@ Options:
   --tarball-url <url>       Override release tarball URL (for staging or tests)
   --skip-smoke              Skip ./smoke-check.sh after restart
   --force                   Allow re-applying the same version
+  --force-preflight         Continue despite low RAM or disk
+  --fold-gemini-key-file <path>
+                            Give Fold (Arc's memory search) a Google Gemini API key
+                            from file (free tier; sends your text to Google)
+  --fold-openrouter-key-file <path>
+                            Give Fold an OpenRouter API key from file
+  --fold-ollama-url <url>   Give Fold your own Ollama (e.g. http://host.docker.internal:11434)
+                            Needed once, when this Arc has no embedding provider yet.
   --dry-run                 Print steps without modifying the stack
   -h, --help                Show this help
 EOF
@@ -684,7 +722,7 @@ take_backup() {
   local req_short=("player-one-home" "player-one-state")
   local opt_short=("player-one-tools" "search-indexer-data")
   if [[ "$fold_enabled" == "1" ]]; then
-    opt_short+=("fold-data" "qdrant-data")
+    opt_short+=("fold-data" "qdrant-data" "fold-secret")
   fi
   # Never include fastembed-cache (model download cache).
 
@@ -811,6 +849,145 @@ take_backup() {
 }
 
 # ============================================================================
+# FOLD EMBEDDING PROVIDER AND PREFLIGHT
+# ============================================================================
+
+# The three .env names Fold takes an embedding provider from, in the order the
+# installer offers them. OpenAI is left out on purpose (see docker-compose.yml).
+FOLD_EMBED_VARS=(GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL)
+
+# The provider .env already has, by variable name (empty when none).
+current_fold_embedding_var() {
+  local env_file="$1" var val
+  for var in "${FOLD_EMBED_VARS[@]}"; do
+    val="$(read_env_value "$env_file" "$var" || true)"
+    if [[ -n "$val" ]]; then
+      printf '%s' "$var"
+      return 0
+    fi
+  done
+}
+
+# The provider from flags: sets FOLD_EMBED_VAR and FOLD_EMBED_VALUE. Key files are
+# read here, before anything changes; the key is never printed.
+FOLD_EMBED_VAR=""
+FOLD_EMBED_VALUE=""
+read_fold_key_file() {
+  local path="$1"
+  # shellcheck disable=SC2059
+  [[ -r "$path" && ! -d "$path" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT" "$path")" 2
+  FOLD_EMBED_VALUE="$(tr -d '[:space:]' < "$path")"
+  # shellcheck disable=SC2059
+  [[ -n "$FOLD_EMBED_VALUE" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_EMPTY_FMT" "$path")" 2
+}
+fold_embedding_from_flags() {
+  if [[ -n "$OPT_FOLD_OLLAMA_URL" ]]; then
+    FOLD_EMBED_VAR="OLLAMA_URL"
+    FOLD_EMBED_VALUE="${OPT_FOLD_OLLAMA_URL%/}"
+  elif [[ -n "$OPT_FOLD_GEMINI_KEY_FILE" ]]; then
+    FOLD_EMBED_VAR="GOOGLE_API_KEY"
+    read_fold_key_file "$OPT_FOLD_GEMINI_KEY_FILE"
+  elif [[ -n "$OPT_FOLD_OPENROUTER_KEY_FILE" ]]; then
+    FOLD_EMBED_VAR="OPENROUTER_API_KEY"
+    read_fold_key_file "$OPT_FOLD_OPENROUTER_KEY_FILE"
+  fi
+}
+
+fold_embedding_name() {
+  case "$1" in
+    GOOGLE_API_KEY) printf 'Google Gemini' ;;
+    OPENROUTER_API_KEY) printf 'OpenRouter' ;;
+    OLLAMA_URL) printf 'Ollama' ;;
+  esac
+}
+
+# Fold is part of Arc and needs exactly one embedding provider. Stops before any
+# change when .env has none and no flag gives one, or when a flag would switch
+# an existing provider (that needs a reindex).
+require_fold_embedding() {
+  local env_file="$1" target_ver="$2" current_var
+  current_var="$(current_fold_embedding_var "$env_file")"
+  fold_embedding_from_flags
+  if [[ -z "$FOLD_EMBED_VAR" ]]; then
+    if [[ -z "$current_var" ]]; then
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_FOLD_EMBEDDING_MISSING_FMT" "$target_ver" "$target_ver" "$target_ver")" 2
+    fi
+    return 0
+  fi
+  if [[ -n "$current_var" && "$current_var" != "$FOLD_EMBED_VAR" ]]; then
+    local current_name
+    current_name="$(fold_embedding_name "$current_var")"
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_FOLD_EMBEDDING_SWITCH_REFUSED_FMT" "$current_name" "$current_name")" 2
+  fi
+}
+
+# Writes the chosen provider into the staged .env and empties the other two.
+apply_fold_embedding() {
+  local staged_env="$1" var
+  [[ -n "$FOLD_EMBED_VAR" ]] || return 0
+  for var in "${FOLD_EMBED_VARS[@]}"; do
+    if [[ "$var" == "$FOLD_EMBED_VAR" ]]; then
+      set_env_value "$staged_env" "$var" "$FOLD_EMBED_VALUE"
+    elif read_env_value "$staged_env" "$var" >/dev/null; then
+      set_env_value "$staged_env" "$var" ""
+    fi
+  done
+}
+
+get_ram_mib() {
+  if [[ -n "${ARC_INSTALL_MEM_MIB_OVERRIDE:-}" ]]; then
+    printf '%s' "$ARC_INSTALL_MEM_MIB_OVERRIDE"
+    return 0
+  fi
+  if [[ "$(uname -s 2>/dev/null)" == "Darwin" ]]; then
+    local bytes
+    bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+    echo $(( bytes / 1024 / 1024 ))
+  elif [[ -r /proc/meminfo ]]; then
+    local kb
+    kb="$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)"
+    echo $(( kb / 1024 ))
+  else
+    echo 0
+  fi
+}
+
+get_free_disk_gib() {
+  if [[ -n "${ARC_INSTALL_DISK_GIB_OVERRIDE:-}" ]]; then
+    printf '%s' "$ARC_INSTALL_DISK_GIB_OVERRIDE"
+    return 0
+  fi
+  local avail_kb
+  avail_kb="$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}')"
+  # -1 when df can't say; under 1 GiB free reads as 0, which is checked.
+  if [[ -z "$avail_kb" || ! "$avail_kb" =~ ^[0-9]+$ ]]; then
+    echo -1
+  else
+    echo $(( avail_kb / 1024 / 1024 ))
+  fi
+}
+
+# RAM and free disk before the pull, with install.sh's thresholds: this upgrade
+# may add Fold and qdrant to an Arc that ran without them.
+run_preflight() {
+  local dir="$1" ram_mib ram_gb disk_gib
+  (( OPT_FORCE_PREFLIGHT == 1 )) && return 0
+  ram_mib="$(get_ram_mib)"
+  ram_gb=$(( (ram_mib + 512) / 1024 ))
+  if (( ram_mib > 0 && ram_mib < MIN_RAM_MIB )); then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_PREFLIGHT_RAM_FMT" "$ram_gb")" 1
+  fi
+  disk_gib="$(get_free_disk_gib "$dir")"
+  if (( disk_gib >= 0 && disk_gib < MIN_DISK_GIB )); then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_PREFLIGHT_DISK_FMT" "$disk_gib" "$dir")" 1
+  fi
+}
+
+# ============================================================================
 # ARGUMENT PARSING
 # ============================================================================
 
@@ -853,6 +1030,28 @@ parse_args() {
         OPT_FORCE=1
         shift
         ;;
+      --force-preflight)
+        OPT_FORCE_PREFLIGHT=1
+        shift
+        ;;
+      --fold-ollama-url)
+        [[ $# -ge 2 ]] || die "Missing value for --fold-ollama-url" 2
+        OPT_FOLD_OLLAMA_URL="$2"
+        OPT_FOLD_PROVIDER_FLAGS=$((OPT_FOLD_PROVIDER_FLAGS + 1))
+        shift 2
+        ;;
+      --fold-gemini-key-file|--fold-embedding-key-file)
+        [[ $# -ge 2 ]] || die "Missing value for $1" 2
+        OPT_FOLD_GEMINI_KEY_FILE="$2"
+        OPT_FOLD_PROVIDER_FLAGS=$((OPT_FOLD_PROVIDER_FLAGS + 1))
+        shift 2
+        ;;
+      --fold-openrouter-key-file)
+        [[ $# -ge 2 ]] || die "Missing value for --fold-openrouter-key-file" 2
+        OPT_FOLD_OPENROUTER_KEY_FILE="$2"
+        OPT_FOLD_PROVIDER_FLAGS=$((OPT_FOLD_PROVIDER_FLAGS + 1))
+        shift 2
+        ;;
       --dry-run)
         OPT_DRY_RUN=1
         shift
@@ -878,6 +1077,13 @@ parse_args() {
   if [[ -z "$OPT_TARGET_VERSION" ]]; then
     usage >&2
     exit 2
+  fi
+  if (( OPT_FOLD_PROVIDER_FLAGS > 1 )); then
+    die "$MSG_FOLD_EMBEDDING_BOTH" 2
+  fi
+  if [[ -n "$OPT_FOLD_OLLAMA_URL" ]] && ! [[ "$OPT_FOLD_OLLAMA_URL" =~ ^https?://[A-Za-z0-9._~:@%/-]+$ ]]; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_FOLD_OLLAMA_URL_INVALID_FMT" "$OPT_FOLD_OLLAMA_URL")" 2
   fi
 }
 
@@ -1010,10 +1216,17 @@ main() {
   fi
   current_fold_ver="${current_fold_ver#v}"
 
-  local fold_enabled="0"
+  # Fold is part of Arc: this upgrade brings it to an Arc that ran without it.
+  # has_fold_profile still says whether the current install already ran it.
+  local fold_enabled="1"
+  local fold_was_on="0"
   if has_fold_profile "$profiles" "$fold_url"; then
-    fold_enabled="1"
+    fold_was_on="1"
   fi
+
+  # Before anything changes: an embedding provider, then RAM and disk.
+  require_fold_embedding "$env_file" "$target_ver"
+  run_preflight "$install_dir"
 
   # 2. Stage target release deploy files (live stack untouched).
   local stage_dir="${TMP_WORK_DIR}/stage-deploy"
@@ -1047,6 +1260,7 @@ main() {
   printf "$MSG_HEADER_ARC_FMT\n" "$current_ver" "$target_ver"
   if [[ "$fold_enabled" == "1" && -n "$target_fold_ver" ]]; then
     local from_fold_display="default"
+    [[ "$fold_was_on" == "1" ]] || from_fold_display="not installed"
     [[ -n "$current_fold_ver" ]] && from_fold_display="v${current_fold_ver}"
     # shellcheck disable=SC2059
     printf "$MSG_HEADER_FOLD_FMT\n" "$from_fold_display" "v${target_fold_ver}"
@@ -1118,6 +1332,7 @@ main() {
     chmod 600 "$staged_env"
   )
   set_env_value "$staged_env" "ARC_VERSION" "$target_ver"
+  apply_fold_embedding "$staged_env"
   update_pin_preserving_override "$staged_env" "TRAEFIK_IMAGE" "$current_traefik_image" "$old_default_traefik" "$target_traefik_image"
   if [[ "$fold_enabled" == "1" ]]; then
     # Update FOLD_VERSION and QDRANT_IMAGE only if unset or still at the old release default;

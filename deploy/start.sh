@@ -579,6 +579,39 @@ if prepare_player_one_vault; then
     log "player-one-vault supervisor started (pid $BROKER_SUPERVISOR_PID)."
 fi
 
+# ── Bundled Fold's admin token ─────────────────────────────────────
+# Fold is part of a self-hosted Arc. An install from before that has no
+# FOLD_TOKEN in .env, and its installed upgrade.sh cannot add one, so the
+# gateway makes one once on the fold-secret volume (root-owned, mode 600), and
+# Fold's entrypoint reads the same file. A FOLD_TOKEN set in .env always wins.
+# Nothing happens where the volume is not mounted (hosted installs).
+ensure_fold_token() {
+    fold_secret_dir="${PLAYER_ONE_FOLD_SECRET_DIR:-/run/fold-secret}"
+    [ -z "${FOLD_TOKEN:-}" ] || return 0
+    [ -d "$fold_secret_dir" ] || return 0
+    if [ ! -s "$fold_secret_dir/token" ]; then
+        fold_prefix="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+        fold_secret="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+        if [ "${#fold_prefix}" -ne 8 ] || [ "${#fold_secret}" -ne 32 ]; then
+            log "WARNING: could not make a Fold token; memory search stays off until FOLD_TOKEN is set in .env."
+            return 0
+        fi
+        # A stale token.tmp would keep its own mode through the redirect: remove it first.
+        if ! (umask 077 && rm -f "$fold_secret_dir/token.tmp" \
+            && printf 'fold_%s_%s' "$fold_prefix" "$fold_secret" > "$fold_secret_dir/token.tmp" \
+            && mv -f "$fold_secret_dir/token.tmp" "$fold_secret_dir/token"); then
+            rm -f "$fold_secret_dir/token.tmp"
+            log "WARNING: could not write the Fold token; memory search stays off until FOLD_TOKEN is set in .env."
+            return 0
+        fi
+        log "Made a Fold token on the fold-secret volume."
+    fi
+    chmod 600 "$fold_secret_dir/token" 2>/dev/null || true
+    FOLD_TOKEN="$(cat "$fold_secret_dir/token")"
+    export FOLD_TOKEN
+}
+ensure_fold_token
+
 # ── Start runtime ───────────────────────────────────────────────────
 log "Starting Player One runtime..."
 # PLAYER_ONE_NO_RESPAWN disables the "full process restart" (spawn child +

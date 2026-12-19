@@ -68,13 +68,12 @@ describe("top-level self-host deploy directory", () => {
     expect(compose).not.toContain("--api.insecure=true");
     expect(compose).not.toContain("8081:8080");
 
-    // Fold and voice-bot are optional profiles; Fold is disabled unless FOLD_URL is set.
-    // Compose interpolates ${VAR:?} across ALL services before filtering profiles, so
-    // optional-profile vars must never use `:?` or default `docker compose up -d` fails.
-    expect(compose).toContain('profiles: ["fold"]');
+    // Fold is part of Arc: no profile, so an installed older upgrade.sh brings it up with
+    // a plain `docker compose up -d`, and FOLD_URL has a default for .env files without it.
+    // FOLD_TOKEN never uses `:?`: an Arc-only .env has none, and start.sh makes one.
+    expect(compose).not.toContain('profiles: ["fold"]');
     expect(compose).toContain('profiles: ["voice-bot"]');
-    expect(compose).toContain("FOLD_URL: ${FOLD_URL:-}");
-    expect(compose).not.toMatch(/^\s*FOLD_URL:\s*http:\/\/fold:3030\s*$/mu);
+    expect(compose).toContain("FOLD_URL: ${FOLD_URL:-http://fold:3030}");
     expect(compose).not.toContain("${FOLD_TOKEN:?");
 
     // Third-party and Fold images are pinned (never :latest).

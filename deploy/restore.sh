@@ -5,7 +5,8 @@
 #   ./restore.sh <backup-dir> [--yes] [--dir <install-dir>]
 #
 # Verifies SHA-256 checksums, enforces complete volume pairs (player-one-home +
-# player-one-state, and fold-data + qdrant-data when Fold is included), and
+# player-one-state, and fold-data + qdrant-data when Fold is included; fold-secret,
+# Fold's token when .env has no FOLD_TOKEN, comes back whenever the backup has it), and
 # pre-pulls the backup's pinned images before touching live volumes.
 
 set -euo pipefail
@@ -209,7 +210,7 @@ prompt_confirm_no_default() {
 
 is_allowed_volume() {
   case "$1" in
-    player-one-home|player-one-state|player-one-tools|search-indexer-data|fold-data|qdrant-data)
+    player-one-home|player-one-state|player-one-tools|search-indexer-data|fold-data|qdrant-data|fold-secret)
       return 0
       ;;
     *)
