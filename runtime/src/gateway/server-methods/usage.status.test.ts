@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { UsageSummary } from "../../infra/provider-usage.types.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/store.js";
 import { ADMIN_SCOPE, READ_SCOPE } from "../method-scopes.js";
@@ -11,7 +12,16 @@ const mocks = vi.hoisted(() => ({
   reconcileProviderUsageCooldowns: vi.fn(),
   antigravityUsageEntries: vi.fn(),
   listProjectIdsForEntities: vi.fn(),
+  loadAuthProfileStoreForRuntime: vi.fn(),
 }));
+
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/auth-profiles/store.js")>();
+  return {
+    ...actual,
+    loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
+  };
+});
 
 vi.mock("../../agents/harnesses/sign-in.js", () => ({
   harnessSignIns: () => [["antigravity", { usageEntries: mocks.antigravityUsageEntries }]],
@@ -45,6 +55,15 @@ const SUMMARY: UsageSummary = {
   ],
 };
 
+const EXPECTED_SUMMARY: UsageSummary = {
+  ...SUMMARY,
+  providers: SUMMARY.providers.map((entry) => ({
+    ...entry,
+    accountLabel: "ChatGPT",
+    status: "active",
+  })),
+};
+
 async function invokeUsageStatus(params: Record<string, unknown> = {}, client?: GatewayClient) {
   const respond = vi.fn();
   const warn = vi.fn();
@@ -57,12 +76,15 @@ async function invokeUsageStatus(params: Record<string, unknown> = {}, client?: 
   return { respond, warn };
 }
 
+const EMPTY_AUTH_STORE: AuthProfileStore = { version: 1, profiles: {} };
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.loadProviderUsageSummaryCached.mockResolvedValue(SUMMARY);
   mocks.reconcileProviderUsageCooldowns.mockResolvedValue([]);
   mocks.antigravityUsageEntries.mockReturnValue([]);
   mocks.listProjectIdsForEntities.mockReturnValue(new Map());
+  mocks.loadAuthProfileStoreForRuntime.mockReturnValue(EMPTY_AUTH_STORE);
 });
 
 describe("usage.status first-boot behavior", () => {
@@ -72,7 +94,7 @@ describe("usage.status first-boot behavior", () => {
     const { respond, warn } = await invokeUsageStatus();
 
     expect(mocks.loadProviderUsageSummaryCached).toHaveBeenCalledWith({ force: false });
-    expect(respond).toHaveBeenCalledWith(true, SUMMARY, undefined);
+    expect(respond).toHaveBeenCalledWith(true, EXPECTED_SUMMARY, undefined);
     expect(warn).not.toHaveBeenCalled();
     expect("__usageStatusWarmedUp" in globalThis).toBe(false);
   });
@@ -87,7 +109,7 @@ describe("usage.status cooldown reconciliation", () => {
     expect(mocks.reconcileProviderUsageCooldowns.mock.invocationCallOrder[0]).toBeLessThan(
       respond.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
-    expect(respond).toHaveBeenCalledWith(true, SUMMARY, undefined);
+    expect(respond).toHaveBeenCalledWith(true, EXPECTED_SUMMARY, undefined);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -96,7 +118,7 @@ describe("usage.status cooldown reconciliation", () => {
 
     const { respond, warn } = await invokeUsageStatus();
 
-    expect(respond).toHaveBeenCalledWith(true, SUMMARY, undefined);
+    expect(respond).toHaveBeenCalledWith(true, EXPECTED_SUMMARY, undefined);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("provider cooldown reconciliation failed"));
   });
 });
@@ -122,8 +144,16 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
     expect(respond).toHaveBeenCalledWith(
       true,
       {
-        ...SUMMARY,
-        providers: [...SUMMARY.providers, { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: ["project-1p"] } }],
+        ...EXPECTED_SUMMARY,
+        providers: [
+          ...EXPECTED_SUMMARY.providers,
+          {
+            ...SIGN_IN,
+            accountLabel: "pc",
+            status: "active",
+            signIn: { ...SIGN_IN.signIn, projectIds: ["project-1p"] },
+          },
+        ],
       },
       undefined,
     );
@@ -180,10 +210,15 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
     expect(unlinkedRespond).toHaveBeenCalledWith(
       true,
       {
-        ...SUMMARY,
+        ...EXPECTED_SUMMARY,
         providers: [
-          ...SUMMARY.providers,
-          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: [DEFAULT_PROJECT_ID] } },
+          ...EXPECTED_SUMMARY.providers,
+          {
+            ...SIGN_IN,
+            accountLabel: "pc",
+            status: "active",
+            signIn: { ...SIGN_IN.signIn, projectIds: [DEFAULT_PROJECT_ID] },
+          },
         ],
       },
       undefined,
@@ -198,10 +233,15 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
     expect(respond).toHaveBeenCalledWith(
       true,
       {
-        ...SUMMARY,
+        ...EXPECTED_SUMMARY,
         providers: [
-          ...SUMMARY.providers,
-          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: [DEFAULT_PROJECT_ID] } },
+          ...EXPECTED_SUMMARY.providers,
+          {
+            ...SIGN_IN,
+            accountLabel: "pc",
+            status: "active",
+            signIn: { ...SIGN_IN.signIn, projectIds: [DEFAULT_PROJECT_ID] },
+          },
         ],
       },
       undefined,
@@ -215,7 +255,7 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
 
     const { respond, warn } = await invokeUsageStatus();
 
-    expect(respond).toHaveBeenCalledWith(true, SUMMARY, undefined);
+    expect(respond).toHaveBeenCalledWith(true, EXPECTED_SUMMARY, undefined);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("antigravity usage entries unavailable"));
   });
 });
@@ -315,5 +355,330 @@ describe("usage.status: a sign-in's told email", () => {
     });
     expect(entry?.profileId).toBe("google-antigravity:node-pc");
     expect(JSON.stringify(payload)).not.toContain("@example.test");
+  });
+});
+
+describe("usage.status: unified accountLabel and status across providers", () => {
+  const OPERATOR_CLIENT = {
+    connect: {
+      role: "operator",
+      scopes: [ADMIN_SCOPE],
+      client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+    },
+  } as unknown as GatewayClient;
+
+  const AGENT_CLIENT = {
+    connect: {
+      client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME },
+    },
+  } as unknown as GatewayClient;
+
+  it("fills accountLabel and active/blocked status for Kimi, suffixed Antigravity, and leaves Claude unchanged", async () => {
+    const kimiWindows = [
+      { label: "5h", usedPercent: 18, resetAt: 1_900_000_000_000 },
+      { label: "Month", usedPercent: 42, resetAt: 1_900_500_000_000 },
+    ];
+    const agyWindows = [
+      { label: "Gemini Models · Week", usedPercent: 30, resetAt: 1_900_100_000_000, accountWide: false as const },
+      {
+        label: "Claude and GPT models · Week",
+        usedPercent: 100,
+        resetAt: 1_900_200_000_000,
+        accountWide: false as const,
+        blocked: true,
+      },
+    ];
+    const claudeActiveWindows = [{ label: "5h", usedPercent: 25, resetAt: 1_900_000_000_000 }];
+    const claudeBlockedWindows = [{ label: "5h", usedPercent: 100, resetAt: 1_900_000_000_000, blocked: true }];
+
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue({
+      updatedAt: 1_700_000_000_000,
+      providers: [
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:default",
+          windows: kimiWindows,
+        },
+        {
+          provider: "anthropic",
+          displayName: "Claude",
+          profileId: "anthropic:via:cliproxy:a1",
+          accountLabel: "a1",
+          viaLabel: "CLIProxyAPI",
+          status: "active",
+          windows: claudeActiveWindows,
+        },
+        {
+          provider: "anthropic",
+          displayName: "Claude",
+          profileId: "anthropic:via:cliproxy:a2",
+          accountLabel: "Claude Team",
+          viaLabel: "CLIProxyAPI",
+          status: "blocked",
+          windows: claudeBlockedWindows,
+        },
+      ],
+    });
+    mocks.antigravityUsageEntries.mockReturnValue([
+      {
+        provider: "antigravity",
+        profileId: "google-antigravity:5aee3d7f~agy-d2",
+        displayName: "Google · pc (~/agy-d2)",
+        windows: agyWindows,
+        signIn: {
+          harness: "antigravity",
+          nodeId: "5aee3d7f",
+          home: "agy-d2",
+          computerName: "pc",
+          customName: "Antigravity d2",
+          agentIds: ["agy-pc-d2"],
+          status: "signed-in",
+          email: "d2@example.test", // pii-ok: fake fixture address
+        },
+      },
+      {
+        provider: "antigravity",
+        profileId: "google-antigravity:5aee3d7f~local-d1",
+        displayName: "Google · pc (~/local-d1)",
+        windows: [
+          { label: "Gemini Models · Week", usedPercent: 10, resetAt: 1_900_100_000_000, accountWide: false as const },
+        ],
+        signIn: {
+          harness: "antigravity",
+          nodeId: "5aee3d7f",
+          home: "local-d1",
+          computerName: "pc",
+          agentIds: ["agy-local-d1"],
+          status: "signed-in",
+          email: "d1@example.test", // pii-ok: fake fixture address
+        },
+      },
+    ]);
+
+    const { respond } = await invokeUsageStatus({}, OPERATOR_CLIENT);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const byId = new Map(payload.providers.map((row) => [row.profileId, row]));
+
+    expect(byId.get("kimi:default")).toMatchObject({
+      accountLabel: "Kimi Code",
+      status: "active",
+      windows: kimiWindows,
+    });
+    expect(byId.get("google-antigravity:5aee3d7f~agy-d2")).toMatchObject({
+      accountLabel: "Antigravity d2",
+      status: "active",
+      windows: agyWindows,
+    });
+    expect(byId.get("google-antigravity:5aee3d7f~local-d1")).toMatchObject({
+      accountLabel: "d1@example.test", // pii-ok: fake fixture address
+      status: "active",
+    });
+    expect(byId.get("anthropic:via:cliproxy:a1")).toMatchObject({
+      accountLabel: "a1",
+      viaLabel: "CLIProxyAPI",
+      status: "active",
+      windows: claudeActiveWindows,
+    });
+    expect(byId.get("anthropic:via:cliproxy:a2")).toMatchObject({
+      accountLabel: "Claude Team",
+      viaLabel: "CLIProxyAPI",
+      status: "blocked",
+      windows: claudeBlockedWindows,
+    });
+  });
+
+  it("uses the profile display name from the auth store for Kimi and marks blocked on 100% window or cooldown", async () => {
+    const futureCooldown = Date.now() + 30 * 60_000;
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue({
+      version: 1,
+      profiles: {
+        "kimi:default": {
+          type: "api_key",
+          provider: "kimi",
+          key: "kimi-fixture-key-1", // secret-scan-ok: inert fixture
+          metadata: { displayName: "Kimi Coding" },
+        },
+        "kimi:full": {
+          type: "api_key",
+          provider: "kimi",
+          key: "kimi-fixture-key-2", // secret-scan-ok: inert fixture
+        },
+      },
+      usageStats: {
+        "kimi:default": {
+          usageCooldownUntil: futureCooldown,
+          usageCooldownReason: "5h-limit",
+        },
+      },
+    });
+    const cooledWindows = [{ label: "5h", usedPercent: 12, resetAt: futureCooldown }];
+    const fullWindows = [
+      { label: "5h", usedPercent: 100, resetAt: futureCooldown },
+      { label: "Month", usedPercent: 40, resetAt: futureCooldown + 86_400_000 },
+    ];
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue({
+      updatedAt: 1_700_000_000_000,
+      providers: [
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:default",
+          windows: cooledWindows,
+        },
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:full",
+          windows: fullWindows,
+        },
+      ],
+    });
+
+    const { respond } = await invokeUsageStatus({}, OPERATOR_CLIENT);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const byId = new Map(payload.providers.map((row) => [row.profileId, row]));
+
+    expect(byId.get("kimi:default")).toMatchObject({
+      accountLabel: "Kimi Coding",
+      status: "blocked",
+      windows: cooledWindows,
+    });
+    expect(byId.get("kimi:full")).toMatchObject({
+      accountLabel: "Kimi Code",
+      status: "blocked",
+      windows: fullWindows,
+    });
+  });
+
+  it("marks suffixed Antigravity rows blocked on resting cooldown or all-groups 100%, and redacts email for non-operators", async () => {
+    const futureRest = Date.now() + 20 * 60_000;
+    const allFullWindows = [
+      {
+        label: "Gemini Models · Week",
+        usedPercent: 100,
+        resetAt: futureRest,
+        accountWide: false as const,
+        blocked: true,
+      },
+      {
+        label: "Claude and GPT models · Week",
+        usedPercent: 100,
+        resetAt: futureRest,
+        accountWide: false as const,
+        blocked: true,
+      },
+    ];
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue({ updatedAt: 1_700_000_000_000, providers: [] });
+    mocks.antigravityUsageEntries.mockReturnValue([
+      {
+        provider: "antigravity",
+        profileId: "google-antigravity:5aee3d7f~agy-d2",
+        displayName: "Google · pc (~/agy-d2)",
+        windows: [{ label: "Gemini Models · Week", usedPercent: 20, resetAt: futureRest, accountWide: false as const }],
+        resting: { until: futureRest, reason: "limit" },
+        signIn: {
+          harness: "antigravity",
+          nodeId: "5aee3d7f",
+          home: "agy-d2",
+          computerName: "pc",
+          agentIds: ["agy-pc-d2"],
+          status: "signed-in",
+          email: "hidden@example.test", // pii-ok: fake fixture address
+        },
+      },
+      {
+        provider: "antigravity",
+        profileId: "google-antigravity:5aee3d7f~local-d1",
+        displayName: "Google · pc (~/local-d1)",
+        windows: allFullWindows,
+        signIn: {
+          harness: "antigravity",
+          nodeId: "5aee3d7f",
+          home: "local-d1",
+          computerName: "pc",
+          agentIds: ["agy-local-d1"],
+          status: "signed-in",
+        },
+      },
+    ]);
+
+    const { respond } = await invokeUsageStatus({}, AGENT_CLIENT);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const byId = new Map(payload.providers.map((row) => [row.profileId, row]));
+
+    expect(byId.get("google-antigravity:5aee3d7f~agy-d2")).toMatchObject({
+      accountLabel: "pc (~/agy-d2)",
+      status: "blocked",
+    });
+    expect(byId.get("google-antigravity:5aee3d7f~local-d1")).toMatchObject({
+      accountLabel: "pc (~/local-d1)",
+      status: "blocked",
+      windows: allFullWindows,
+    });
+    expect(JSON.stringify(payload)).not.toContain("hidden@example.test"); // pii-ok: fake fixture address
+  });
+
+  it("keeps extraUsage.canServe active past 100% and maps expired/needs-verifying sign-ins cleanly", async () => {
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue({
+      updatedAt: 1_700_000_000_000,
+      providers: [
+        {
+          provider: "anthropic",
+          displayName: "Claude",
+          profileId: "anthropic:direct",
+          accountLabel: "direct@example.test", // pii-ok: fake fixture address
+          windows: [{ label: "5h", usedPercent: 100, resetAt: 1_900_000_000_000 }],
+          extraUsage: { enabled: true, canServe: true },
+        },
+      ],
+    });
+    mocks.antigravityUsageEntries.mockReturnValue([
+      {
+        provider: "antigravity",
+        profileId: "google-antigravity:node-pc~expired",
+        displayName: "Google · pc (~/expired)",
+        windows: [],
+        signIn: {
+          harness: "antigravity",
+          nodeId: "node-pc",
+          home: "expired",
+          computerName: "pc",
+          agentIds: ["agy-expired"],
+          status: "expired",
+        },
+      },
+      {
+        provider: "antigravity",
+        profileId: "google-antigravity:node-pc~verify",
+        displayName: "Google · pc (~/verify)",
+        windows: [],
+        signIn: {
+          harness: "antigravity",
+          nodeId: "node-pc",
+          home: "verify",
+          computerName: "pc",
+          agentIds: ["agy-verify"],
+          status: "needs-verifying",
+        },
+      },
+    ]);
+
+    const { respond } = await invokeUsageStatus({}, OPERATOR_CLIENT);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const byId = new Map(payload.providers.map((row) => [row.profileId, row]));
+
+    expect(byId.get("anthropic:direct")).toMatchObject({
+      accountLabel: "direct@example.test", // pii-ok: fake fixture address
+      status: "active",
+    });
+    expect(byId.get("google-antigravity:node-pc~expired")).toMatchObject({
+      accountLabel: "pc (~/expired)",
+      status: "needs-sign-in",
+    });
+    expect(byId.get("google-antigravity:node-pc~verify")).toMatchObject({
+      accountLabel: "pc (~/verify)",
+      status: "blocked",
+    });
   });
 });
