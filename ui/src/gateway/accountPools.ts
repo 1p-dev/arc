@@ -64,6 +64,12 @@ export type AccountPool = {
   id: string;
   name: string;
   isDefault: boolean;
+  /**
+   * Canonical content revision hash for optimistic concurrency on `pools.update`.
+   * `null` means stored values were unreadable and the pool needs repair before saving;
+   * `undefined` when talking to an older runtime without revisions.
+   */
+  revision?: string | null;
   accountOrder: string[];
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   strategy: AccountPoolStrategy;
@@ -119,6 +125,8 @@ export type UpdateAccountPoolInput = {
   harnessSignInRefs?: string[] | null;
   /** Permitted harness ids (`undefined` untouched, `null` cleared to all compatible). */
   allowedHarnesses?: string[] | null;
+  /** Revision hash read from the pool row; omitted only when no revision is present. Never send `null`. */
+  expectedRevision?: string;
 };
 
 export type AssignProjectAccountPoolsInput = {
@@ -260,6 +268,12 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
   if (!id) return null;
   const isDefault = raw.isDefault === true || id === DEFAULT_POOL_ID;
   const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : isDefault ? DEFAULT_POOL_NAME : id;
+  const revision: string | null | undefined =
+    raw.revision === null
+      ? null
+      : typeof raw.revision === "string" && raw.revision.trim()
+        ? raw.revision.trim()
+        : undefined;
   const accountOrder = Array.isArray(raw.accountOrder)
     ? raw.accountOrder.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
     : [];
@@ -284,6 +298,7 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     id,
     name,
     isDefault,
+    ...(revision !== undefined ? { revision } : {}),
     accountOrder,
     ...(disabledKinds ? { disabledKinds } : {}),
     strategy,
@@ -487,7 +502,60 @@ function throwIfOrphans(res: { ok?: boolean; error?: unknown } | undefined): voi
   throw new PoolOrphansError(error.message ?? "That would leave accounts in no pool.", accounts, poolsByAccount);
 }
 
+/**
+ * The runtime refused `pools.update` because the pool changed since it was loaded (or its stored values are
+ * unreadable). Carries the fresh pool row (`details.pool`) parsed with `parseAccountPool` so the editor can show
+ * what changed and let the person redo their edit without a silent retry.
+ */
+export class PoolConflictError extends Error {
+  readonly code = "pool_conflict" as const;
+  readonly poolId: string;
+  readonly currentRevision: string | null;
+  readonly pool: AccountPool | null;
+  constructor(
+    message: string,
+    opts: { poolId: string; currentRevision: string | null; pool: AccountPool | null },
+  ) {
+    super(message);
+    this.name = "PoolConflictError";
+    this.poolId = opts.poolId;
+    this.currentRevision = opts.currentRevision;
+    this.pool = opts.pool;
+  }
+}
+
+/** Throw `PoolConflictError` for a `pool_conflict` refusal; otherwise return. */
+function throwIfPoolConflict(res: { ok?: boolean; error?: unknown } | undefined, fallbackPoolId: string): void {
+  const error = res?.error as
+    | { code?: string; message?: string; details?: { poolId?: unknown; currentRevision?: unknown; pool?: unknown } }
+    | undefined;
+  if (res?.ok || error?.code !== "pool_conflict") return;
+  const details = isRecord(error.details) ? error.details : undefined;
+  const pool = parseAccountPool(details?.pool);
+  const poolId =
+    typeof details?.poolId === "string" && details.poolId.trim()
+      ? details.poolId.trim()
+      : (pool?.id ?? fallbackPoolId);
+  const currentRevision =
+    details?.currentRevision === null
+      ? null
+      : typeof details?.currentRevision === "string" && details.currentRevision.trim()
+        ? details.currentRevision.trim()
+        : (pool?.revision ?? null);
+  throw new PoolConflictError(
+    error.message ?? "This pool changed since it was loaded. Reload the pool and try saving again.",
+    { poolId, currentRevision, pool },
+  );
+}
+
 export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPoolInput): Promise<AccountPool> {
+  if ((input.expectedRevision as unknown) === null) {
+    throw new Error("This pool's saved settings could not be read and need repair before saving.");
+  }
+  const expectedRevision =
+    typeof input.expectedRevision === "string" && input.expectedRevision.trim().length > 0
+      ? input.expectedRevision.trim()
+      : undefined;
   const res = await gw.request("pools.update", {
     id: input.id,
     ...(input.name !== undefined ? { name: input.name } : {}),
@@ -497,7 +565,9 @@ export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPo
     ...(input.placement !== undefined ? { placement: input.placement } : {}),
     ...(input.harnessSignInRefs !== undefined ? { harnessSignInRefs: input.harnessSignInRefs } : {}),
     ...(input.allowedHarnesses !== undefined ? { allowedHarnesses: input.allowedHarnesses } : {}),
+    ...(expectedRevision !== undefined ? { expectedRevision } : {}),
   });
+  throwIfPoolConflict(res, input.id);
   throwIfOrphans(res);
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update pool.");
@@ -594,6 +664,7 @@ export type UseAccountPoolsState = {
   error: string | null;
   reload: () => Promise<AccountPoolsListResult | null>;
   setPools: React.Dispatch<React.SetStateAction<AccountPool[]>>;
+  setUnpooledProfileIds: React.Dispatch<React.SetStateAction<string[]>>;
 };
 
 export function useAccountPools(): UseAccountPoolsState {
@@ -645,5 +716,16 @@ export function useAccountPools(): UseAccountPoolsState {
     };
   }, [connected, gw, reload]);
 
-  return { pools, defaultPoolId, agentPools, unpooledProfileIds, supported, loading, error, reload, setPools };
+  return {
+    pools,
+    defaultPoolId,
+    agentPools,
+    unpooledProfileIds,
+    supported,
+    loading,
+    error,
+    reload,
+    setPools,
+    setUnpooledProfileIds,
+  };
 }

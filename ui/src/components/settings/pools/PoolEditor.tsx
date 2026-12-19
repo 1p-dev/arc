@@ -13,6 +13,8 @@ import { PoolAddAccountControl, type PoolAddableAccount } from "./PoolAddAccount
 import { PoolAdvancedSection, type PoolAdvancedPatch } from "./PoolAdvancedSection";
 import { PoolAllowedHarnessesRow } from "./PoolAllowedHarnessesRow";
 import { PoolBoundKeysSection } from "./PoolBoundKeysSection";
+import { PoolConflictBanner, PoolUnreadableRevisionNotice } from "./PoolConflictBanner";
+import type { PoolConflictFormatContext, PoolConflictState } from "./poolConflict";
 import { PoolHarnessSignInsSection } from "./PoolHarnessSignInsSection";
 import {
   PoolUsedBySection,
@@ -61,6 +63,11 @@ export interface PoolEditorProps {
   profiles: readonly Pick<RoutingProfile, "id" | "label">[];
   onSaveAdvancedPatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
   onDeletePool: (poolId: string) => Promise<void> | void;
+  conflict?: PoolConflictState | null;
+  conflictFormatContext?: PoolConflictFormatContext;
+  onRedoConflict?: () => Promise<void> | void;
+  onDismissConflict?: () => void;
+  onReloadPool?: () => Promise<void> | void;
 }
 
 /**
@@ -109,8 +116,15 @@ export function PoolEditor({
   profiles,
   onSaveAdvancedPatch,
   onDeletePool,
+  conflict = null,
+  conflictFormatContext,
+  onRedoConflict,
+  onDismissConflict,
+  onReloadPool,
 }: PoolEditorProps) {
   const multiPool = !embedded && poolsSupported && pools.length > 1;
+  const revisionUnreadable = Boolean(poolsSupported && activePool && activePool.revision === null);
+  const savesDisabled = savingPool || revisionUnreadable;
   const poolSignInsSupported = Boolean(
     activePool &&
       (activePool.allowedHarnessesPolicy !== undefined ||
@@ -120,6 +134,24 @@ export function PoolEditor({
 
   return (
     <div className="space-y-5" data-pool-editor={activePool?.id ?? "default"}>
+      {revisionUnreadable && activePool ? (
+        <PoolUnreadableRevisionNotice
+          pool={activePool}
+          busy={savingPool}
+          onReload={onReloadPool}
+        />
+      ) : null}
+
+      {conflict && conflictFormatContext && onRedoConflict && onDismissConflict ? (
+        <PoolConflictBanner
+          conflict={conflict}
+          formatContext={conflictFormatContext}
+          busy={savingPool}
+          onRedo={onRedoConflict}
+          onDismiss={onDismissConflict}
+        />
+      ) : null}
+
       {/* Account list — empty custom pool, empty filtered slice, or RoutingList */}
       {poolsSupported && activePool && orderedProviders.length === 0 && !activePoolHasRouter ? (
         <div
@@ -139,7 +171,7 @@ export function PoolEditor({
               poolName={activePool.name}
               multiPool={multiPool}
               availableToAdd={availableToAdd}
-              disabled={savingPool}
+              disabled={savesDisabled}
               onAddExisting={onAddExistingToPool}
               onConnectNew={onConnectNewAccount}
               buttonVariant="default"
@@ -168,7 +200,7 @@ export function PoolEditor({
                     poolName={activePool.name}
                     multiPool
                     availableToAdd={availableToAdd}
-                    disabled={savingPool}
+                    disabled={savesDisabled}
                     onAddExisting={onAddExistingToPool}
                     onConnectNew={onConnectNewAccount}
                     buttonVariant="outline"
@@ -202,7 +234,7 @@ export function PoolEditor({
                   poolName={activePool.name}
                   multiPool
                   availableToAdd={availableToAdd}
-                  disabled={savingPool}
+                  disabled={savesDisabled}
                   onAddExisting={onAddExistingToPool}
                   onConnectNew={onConnectNewAccount}
                 />
@@ -210,7 +242,7 @@ export function PoolEditor({
             </div>
           }
           onChange={(_next, move) => void onListMove(move)}
-          disabled={movingAccount}
+          disabled={movingAccount || revisionUnreadable}
           renderControls={renderRowControls}
           renderFooter={renderRowFooter}
           onOpen={onOpenRow}
@@ -245,7 +277,7 @@ export function PoolEditor({
           allSignIns={allHarnessSignIns}
           quotaByKey={harnessQuotaByKey}
           usageSnapshots={usageSnapshots}
-          busy={savingPool}
+          busy={savesDisabled}
           reauthingId={reauthingSignInId}
           onAddSignIn={onAddSignInToPool}
           onRemoveSignIn={onRemoveSignInFromPool}
@@ -261,7 +293,7 @@ export function PoolEditor({
         <PoolAllowedHarnessesRow
           pool={activePool}
           multiPool={multiPool}
-          busy={savingPool}
+          busy={savesDisabled}
           onChangeAllowed={onChangeAllowedHarnesses}
         />
       ) : null}
@@ -285,7 +317,7 @@ export function PoolEditor({
           multiPool={multiPool}
           profiles={profiles}
           boundKeys={boundKeys}
-          busy={savingPool}
+          busy={savesDisabled}
           onSavePatch={onSaveAdvancedPatch}
           onDeletePool={onDeletePool}
         />

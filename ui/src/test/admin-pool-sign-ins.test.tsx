@@ -510,7 +510,10 @@ describe("ProvidersSection step 2 integration", () => {
               name: "G1",
               isDefault: false,
               accountOrder: ["anthropic:work"],
+              accountCount: 1,
               strategy: { kind: "inherit" },
+              allowedHarnessesPolicy: g1Policy,
+              ...(g1SignIns ? { harnessSignIns: g1SignIns } : {}),
             },
           },
         };
