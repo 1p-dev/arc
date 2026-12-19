@@ -12,7 +12,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
 import type { AppWriteFailure } from "./app-files.js";
-import { APP_REMOVE_REFUSED_EVT, APP_REMOVED_EVT, appsLog, type AppsLog } from "./apps-log.js";
+import { APP_PAGE_SCOPE_SITE_EVT, APP_REMOVE_REFUSED_EVT, APP_REMOVED_EVT, appsLog, type AppsLog } from "./apps-log.js";
 import { emitAppsChanged } from "./events.js";
 import {
   DEFAULT_APP_ROOTS,
@@ -33,6 +33,7 @@ import {
   isPageId,
   isPageItemScope,
   isPageTitle,
+  newlySiteScopedItems,
   readAppRef,
   slugFromPageTitle,
   uniquePageId,
@@ -73,12 +74,16 @@ export type PlacementsView = Record<AppPlace, PlacedApp[]>;
 
 export type AppsRefusal = { ok: false; code: string; message: string };
 
+export type PageSiteScopeActor = "operator" | "owner-turn" | "card-allowed-agent";
+
 export type CreatePageParams = {
   id?: unknown;
   title: unknown;
   icon?: unknown;
   onMenu?: unknown;
   items?: unknown;
+  /** Who authorized any `scope: "site"` items in this write (for `app-page-scope-site` logging). Default `"operator"`. */
+  actor?: PageSiteScopeActor;
 };
 
 export type UpdatePageParams = {
@@ -87,6 +92,8 @@ export type UpdatePageParams = {
   icon?: unknown;
   onMenu?: unknown;
   items?: unknown;
+  /** Who authorized any `scope: "site"` items in this write (for `app-page-scope-site` logging). Default `"operator"`. */
+  actor?: PageSiteScopeActor;
 };
 
 export type DeletePageParams = {
@@ -467,7 +474,9 @@ export function createAppsService(
       const explicitId = params.id;
       const icon = params.icon;
       const onMenu = params.onMenu ?? true;
-      return updateAppPages<PagesMutationResult>(
+      const actor: PageSiteScopeActor = params.actor ?? "operator";
+      let createdId: string | undefined;
+      const result = updateAppPages<PagesMutationResult>(
         (current) => {
           if (current.length >= APP_PAGES_MAX) {
             return {
@@ -481,6 +490,7 @@ export function createAppsService(
             return { ok: false, code: "already_exists", message: `There is already a page "${explicitId}".` };
           }
           const id = explicitId ?? uniquePageId(slugFromPageTitle(title), seen);
+          createdId = id;
           const created: AppPage = {
             id,
             title,
@@ -493,6 +503,10 @@ export function createAppsService(
         db(),
         { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
       );
+      if (result.ok && createdId) {
+        logSiteScopedItems(log, createdId, newlySiteScopedItems(items), actor);
+      }
+      return result;
     },
     async updatePage(params) {
       if (!isPageId(params.id)) {
@@ -538,7 +552,9 @@ export function createAppsService(
       const titles = await resolvePageTitles([], knownTitles);
       const nextIcon = params.icon;
       const nextOnMenu = params.onMenu;
-      return updateAppPages<PagesMutationResult>(
+      const actor: PageSiteScopeActor = params.actor ?? "operator";
+      let grantedSiteItems: PageItem[] = [];
+      const result = updateAppPages<PagesMutationResult>(
         (current) => {
           const index = current.findIndex((page) => page.id === id);
           if (index < 0) {
@@ -553,11 +569,16 @@ export function createAppsService(
             onMenu: nextOnMenu ?? existing.onMenu,
             items: nextItems ?? existing.items,
           };
+          grantedSiteItems = nextItems !== undefined ? newlySiteScopedItems(nextItems, existing.items) : [];
           return { ok: true, pages: current.map((page, i) => (i === index ? updated : page)) };
         },
         db(),
         { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
       );
+      if (result.ok) {
+        logSiteScopedItems(log, id, grantedSiteItems, actor);
+      }
+      return result;
     },
     async deletePage(params) {
       if (!isPageId(params.id)) {
@@ -757,6 +778,14 @@ export function createAppsService(
   }
 
   return service;
+}
+
+/** Logs one `[apps] evt=app-page-scope-site` line per newly site-scoped item (ids and keys only, no secrets). */
+function logSiteScopedItems(log: AppsLog, pageId: string, items: readonly PageItem[], who: PageSiteScopeActor): void {
+  for (const item of items) {
+    const app = item.what.kind === "app" ? appRefKey(item.what.ref) : `arc-page/${item.what.page}`;
+    log.info({ evt: APP_PAGE_SCOPE_SITE_EVT, app, page: pageId, item: item.id, who });
+  }
 }
 
 /** A confirmed remove's one line: what went, or why it did not. A dry run is routine and has none. */

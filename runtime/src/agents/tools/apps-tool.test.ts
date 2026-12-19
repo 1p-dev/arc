@@ -301,11 +301,15 @@ describe("the apps tool", () => {
     expect(setFullMapOpens).toHaveBeenCalledTimes(3);
   });
 
-  it("runs page actions on owner turns, binds project item refs to the chat's project, and defaults item scope", async () => {
-    expect(payload(await tool().execute("c", { action: "pages" }))).toEqual({ pages: [] });
+  it("runs page actions on owner-flagged turns directly, binds project item refs to the chat's project, and defaults item scope", async () => {
+    const askOperator = vi.fn(async () => true);
+    const ownerCtx: AppsToolContext = { sessionKey: SESSION, agentId: "helper", senderIsOwner: true };
+    expect(payload(await tool(ownerCtx, { takeOnCard: { askOperator } }).execute("c", { action: "pages" }))).toEqual({
+      pages: [],
+    });
     expect(service.listPages).toHaveBeenCalledTimes(1);
 
-    await tool().execute("c", {
+    await tool(ownerCtx, { takeOnCard: { askOperator } }).execute("c", {
       action: "page_create",
       id: "ops",
       title: "Ops",
@@ -324,6 +328,7 @@ describe("the apps tool", () => {
         },
       ],
     });
+    expect(askOperator).not.toHaveBeenCalled();
     expect(service.createPage).toHaveBeenCalledWith({
       id: "ops",
       title: "Ops",
@@ -342,18 +347,190 @@ describe("the apps tool", () => {
           what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
         },
       ],
+      actor: "owner-turn",
     });
 
-    await tool().execute("c", { action: "page_update", id: "ops", title: "Ops 2", icon: "" });
-    expect(service.updatePage).toHaveBeenCalledWith({ id: "ops", title: "Ops 2", icon: null });
+    await tool(ownerCtx).execute("c", { action: "page_update", id: "ops", title: "Ops 2", icon: "" });
+    expect(service.updatePage).toHaveBeenCalledWith({
+      id: "ops",
+      title: "Ops 2",
+      icon: null,
+      actor: "owner-turn",
+    });
 
-    await tool().execute("c", { action: "page_delete", id: "ops" });
+    await tool(ownerCtx).execute("c", { action: "page_delete", id: "ops" });
     expect(service.deletePage).toHaveBeenCalledWith({ id: "ops" });
 
-    await tool().execute("c", { action: "page_reset" });
+    await tool(ownerCtx).execute("c", { action: "page_reset" });
     expect(service.resetPage).toHaveBeenCalledWith({});
 
     expect(payload(await tool({}).execute("c", { action: "pages" }))).toMatchObject({ error: "no_chat" });
+  });
+
+  it("holds coding-profile site-scope writes for an operator approval card, writes on Allow, and skips on refuse or timeout", async () => {
+    profile = "coding";
+    const siteCreate = {
+      action: "page_create",
+      title: "Company",
+      items: [{ id: "sales", title: "Sales", scope: "site", what: { kind: "app", ref: { name: "sales" } } }],
+    };
+
+    // Denied: card raised, nothing written.
+    const deny = vi.fn(async () => false);
+    const denied = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder", senderIsOwner: true },
+        { agentName: () => "Wren", takeOnCard: { askOperator: deny } },
+      ).execute("c", siteCreate),
+    );
+    expect(deny).toHaveBeenCalledTimes(1);
+    expect(deny.mock.calls[0]?.[0]?.line).toBe("Let Wren show sales across every project on your Company page?");
+    expect(denied).toMatchObject({ error: "approval_denied" });
+    expect(service.createPage).not.toHaveBeenCalled();
+
+    // Timed out: card raised, nothing written.
+    const expire = vi.fn(async () => null);
+    const expired = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator: expire } },
+      ).execute("c", siteCreate),
+    );
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(expired).toMatchObject({ error: "approval_expired" });
+    expect(service.createPage).not.toHaveBeenCalled();
+
+    // Allowed: card raised, write proceeds with card-allowed-agent actor.
+    const allow = vi.fn(async () => true);
+    const allowed = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator: allow } },
+      ).execute("c", siteCreate),
+    );
+    expect(allow).toHaveBeenCalledTimes(1);
+    expect(allowed).toMatchObject({ ok: true });
+    expect(service.createPage).toHaveBeenCalledWith({
+      title: "Company",
+      items: [
+        {
+          id: "sales",
+          title: "Sales",
+          scope: "site",
+          what: { kind: "app", ref: { source: "project", projectId: CHAT_PROJECT, name: "sales" } },
+        },
+      ],
+      actor: "card-allowed-agent",
+    });
+  });
+
+  it("lets a coding agent write scope: project directly without an approval card, and only asks on page_update when site scope is newly set", async () => {
+    profile = "coding";
+    const askOperator = vi.fn(async () => false);
+
+    // Project-scope create is direct.
+    const created = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator } },
+      ).execute("c", {
+        action: "page_create",
+        title: "Team",
+        items: [{ id: "board", title: "Board", scope: "project", what: { kind: "app", ref: { name: "board" } } }],
+      }),
+    );
+    expect(created).toMatchObject({ ok: true });
+    expect(askOperator).not.toHaveBeenCalled();
+    expect(service.createPage).toHaveBeenCalledTimes(1);
+
+    // Existing page already has arc-live/tasks at site scope; adding a project-scope tab stays direct.
+    vi.mocked(service.listPages).mockResolvedValueOnce([
+      {
+        id: "ops",
+        title: "Ops",
+        onMenu: true,
+        items: [
+          {
+            id: "tasks",
+            title: "Tasks",
+            scope: "site",
+            what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
+          },
+        ],
+      },
+    ]);
+    const updatedUnchangedSite = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator } },
+      ).execute("c", {
+        action: "page_update",
+        id: "ops",
+        items: [
+          {
+            id: "tasks",
+            title: "Tasks",
+            scope: "site",
+            what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
+          },
+          { id: "board", title: "Board", scope: "project", what: { kind: "app", ref: { name: "board" } } },
+        ],
+      }),
+    );
+    expect(updatedUnchangedSite).toMatchObject({ ok: true });
+    expect(askOperator).not.toHaveBeenCalled();
+    expect(service.updatePage).toHaveBeenCalledTimes(1);
+
+    // Flipping board to site scope on page_update raises the card and refuses on deny.
+    vi.mocked(service.listPages).mockResolvedValueOnce([
+      {
+        id: "ops",
+        title: "Ops",
+        onMenu: true,
+        items: [
+          {
+            id: "board",
+            title: "Board",
+            scope: "project",
+            what: { kind: "app", ref: { source: "project", projectId: CHAT_PROJECT, name: "board" } },
+          },
+        ],
+      },
+    ]);
+    const flipped = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator } },
+      ).execute("c", {
+        action: "page_update",
+        id: "ops",
+        items: [{ id: "board", title: "Board", scope: "site", what: { kind: "app", ref: { name: "board" } } }],
+      }),
+    );
+    expect(askOperator).toHaveBeenCalledTimes(1);
+    expect(askOperator.mock.calls[0]?.[0]?.line).toBe("Let Wren show board across every project on your Ops page?");
+    expect(flipped).toMatchObject({ error: "approval_denied" });
+    expect(service.updatePage).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds non-owner-flagged turns (even non-coding profiles) for an approval card on site-scope writes", async () => {
+    profile = "worker";
+    const askOperator = vi.fn(async () => false);
+    const refused = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "helper", senderIsOwner: false },
+        { agentName: () => "Helper", takeOnCard: { askOperator } },
+      ).execute("c", {
+        action: "page_create",
+        title: "All",
+        items: [
+          { id: "p", title: "Pulse", scope: "site", what: { kind: "app", ref: { source: "arc", name: "pulse" } } },
+        ],
+      }),
+    );
+    expect(askOperator).toHaveBeenCalledTimes(1);
+    expect(refused).toMatchObject({ error: "approval_denied" });
+    expect(service.createPage).not.toHaveBeenCalled();
   });
 
   it.each([
