@@ -29,6 +29,7 @@
 import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import { readA2aPeerText } from "../a2a/peer-text.js";
+import { isValidMachineNodeId } from "../canon/machine-sign-in.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import { isReservedName, LOCAL_MACHINE_NAME, SETUP_KINDS, type SetupKind, type SshAddress } from "./types.js";
 
@@ -250,8 +251,6 @@ export function readKeyRef(value: unknown): string | MachineRefusal {
 
 // -- a paired computer ---------------------------------------------------
 
-const NODE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-
 /**
  * The node id a paired computer's record holds: the id its pairing gave it,
  * which `exec`'s `node` takes as it is. Never trimmed or folded, since an id
@@ -259,7 +258,7 @@ const NODE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
  * makes the row damaged (`row.ts`).
  */
 export function readNodeId(value: unknown): string | MachineRefusal {
-  return typeof value === "string" && NODE_ID.test(value)
+  return isValidMachineNodeId(value)
     ? value
     : refuse("a paired computer's node id is letters, digits, dot, colon, underscore and hyphen, at most 128");
 }
