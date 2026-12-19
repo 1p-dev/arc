@@ -201,9 +201,12 @@ export type MachineSignInRecord = {
   harness: string;
   machine: string;
   nodeId: string;
+  home?: string;
   storeKind: MachineSignInStoreKind;
   isolated: boolean;
   label?: string;
+  profileId?: string;
+  customName?: string;
   signedIn: boolean;
   email: string | null;
   plan?: string;

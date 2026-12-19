@@ -2,6 +2,8 @@ import { approvalProgramsOf, type ExecApprovalRequest, type PendingExecApproval 
 import type { MailboxAlert, OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
 import { runnableAction } from "@/hooks/useOperatorActionRunner";
 import type { ShareRequestView } from "@/components/sharing/share-types";
+import { chatTitleOrDefault, NEW_CHAT_TITLE } from "@/components/session-helpers";
+import { chatPreviewText } from "@/lib/chat-preview-text";
 import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import type { HistoryRow, WaitingRow } from "@/lib/inbox/inbox-model";
@@ -23,8 +25,54 @@ export type InboxItemSource =
 
 export type InboxListItem = InboxItem & { source: InboxItemSource; atMs: number };
 
-/** A routed reply alert (`notification.web.alert`, kind "reply"): a pointer to a chat, never stored. */
-export type ReplyAlert = { chatId: string; agentId?: string; projectId?: string; ts: number };
+/**
+ * A routed reply alert (`notification.web.alert`, kind "reply"): a pointer to a chat, never stored. The alert itself
+ * carries no reply text, so `chatTitle` and `preview` come from the chat's catalogue row, read once when the alert
+ * arrives (`replyAlertDetails`), and stay as they were then.
+ */
+export type ReplyAlert = {
+  chatId: string;
+  agentId?: string;
+  projectId?: string;
+  ts: number;
+  chatTitle?: string;
+  preview?: string;
+};
+
+/** The longest reply line a row shows; the row's own truncation clips it further to its width. */
+export const REPLY_PREVIEW_MAX_CHARS = 120;
+
+/** Markdown marks read as plain words: a link keeps its text; bold, italic, code and strike marks and a line's lead mark go (underscores stay, as in `snake_case`). */
+function plainLine(line: string): string {
+  return line
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+    .replace(/\*+|`+|~~/g, "")
+    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-+]\s+|\d+[.)]\s+)/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The chat's name and the reply's first line for a reply alert's row, from the chat's catalogue row: its name as the
+ * sidebar shows it (none when it has no readable one), and the first line of its last text, cleaned to plain words and
+ * capped at `REPLY_PREVIEW_MAX_CHARS`.
+ */
+export function replyAlertDetails(
+  row: { title?: string | null; pinLabel?: string | null; lastText?: string | null } | null | undefined,
+): { chatTitle?: string; preview?: string } {
+  if (!row) return {};
+  const title = chatTitleOrDefault(row.title, row.pinLabel);
+  const chatTitle = title === NEW_CHAT_TITLE ? undefined : title;
+  let preview: string | undefined;
+  for (const line of chatPreviewText(row.lastText).split("\n")) {
+    // Cut before cleaning, so one very long line costs no more than a short one.
+    const plain = plainLine(line.slice(0, REPLY_PREVIEW_MAX_CHARS * 4));
+    if (!plain) continue;
+    preview = plain.length > REPLY_PREVIEW_MAX_CHARS ? `${plain.slice(0, REPLY_PREVIEW_MAX_CHARS - 1).trimEnd()}…` : plain;
+    break;
+  }
+  return { ...(chatTitle ? { chatTitle } : {}), ...(preview ? { preview } : {}) };
+}
 
 const MINUTE = 60_000;
 
@@ -250,8 +298,8 @@ export function itemFromReplyAlert(
     from: sender,
     ...(avatar ? { avatar } : {}),
     project: "",
-    title: `${sender} replied`,
-    preview: "",
+    title: alert.chatTitle ? `${sender} replied in ${alert.chatTitle}` : `${sender} replied`,
+    preview: alert.preview ?? "",
     ago: minutesAgo(alert.ts, now),
     unread: true,
     source: { type: "reply", alert },

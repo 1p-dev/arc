@@ -84,6 +84,29 @@ MSG_DOCKER_CANCELLED='Cancelled. Install Docker and the Compose v2 plugin first,
 MSG_DOCKER_DAEMON_STOPPED='Docker is installed, but the Docker daemon is not running.
 Start Docker (or run `colima start` on macOS) and try again.'
 
+MSG_DOCKER_TOO_OLD_FMT='Arc needs Docker Engine %s or later and Docker Compose %s or later.
+This computer has Docker Engine %s and Docker Compose %s.
+Nothing was changed. Update Docker, then run this again.
+%s'
+
+MSG_DOCKER_UPDATE_DESKTOP='Docker Desktop: update it from its menu (Check for updates), or download the latest from https://docs.docker.com/desktop/.'
+
+# shellcheck disable=SC2016  # backticks are literal text
+MSG_DOCKER_UPDATE_COLIMA='Colima: run `brew upgrade colima docker docker-compose`, then `colima update`.
+If the engine is still too old, `colima delete && colima start` rebuilds the Colima VM. On an older Colima that also removes its images, containers and volumes, including Arc'"'"'s data, so back up Arc first (see "Backing up" in README.md).'
+
+MSG_DOCKER_UPDATE_MACOS_OTHER='Update your Docker app, or install Docker Desktop from https://docs.docker.com/desktop/.'
+
+MSG_DOCKER_UPDATE_DOCKER_IO="Debian/Ubuntu docker.io package: Docker's own packages replace it. Follow https://docs.docker.com/engine/install/ubuntu/ (or /debian/), which removes docker.io first; your images, containers and volumes in /var/lib/docker are kept.
+The installer's --install-docker does not do this: it only installs Docker where none is present."
+
+# shellcheck disable=SC2016  # backticks are literal text
+MSG_DOCKER_UPDATE_DOCKER_CE_APT='Docker from Docker'"'"'s repository: run `sudo apt-get update && sudo apt-get install --only-upgrade docker-ce docker-ce-cli docker-compose-plugin`.'
+
+MSG_DOCKER_UPDATE_LINUX_OTHER='Follow https://docs.docker.com/engine/install/ for your Linux distribution.'
+
+MSG_DOCKER_VERSION_UNKNOWN_FMT='Warning: could not read the Docker Engine or Compose version (found Engine "%s", Compose "%s"). Arc needs Engine %s+ and Compose %s+; carrying on.'
+
 MSG_ALREADY_INSTALLED_FMT='Arc is already installed in %s (version v%s).
 Your existing .env file will not be overwritten.'
 
@@ -175,6 +198,11 @@ RELEASE_BASE_URL="${ARC_RELEASE_BASE_URL:-https://github.com}"
 DEFAULT_INSTALL_DIR="${HOME}/arc"
 MIN_RAM_MIB=7500
 MIN_DISK_GIB=15
+# docker-compose.yml mounts one subpath of a volume into Fold (volume.subpath),
+# which needs Engine API 1.45 (Engine 26.0) and Compose 2.26.0. Older Compose
+# rejects the whole file, so this floor holds with or without Fold.
+MIN_DOCKER_ENGINE="26.0.0"
+MIN_DOCKER_COMPOSE="2.26.0"
 
 # Default companion pins if versions.env is absent during dry-run.
 DEFAULT_FOLD_VERSION="0.6.3"
@@ -830,6 +858,9 @@ ensure_docker() {
     fi
   fi
 
+  # An existing Engine below the floor stops here, before any Compose plugin install.
+  check_docker_floor "$os" engine
+
   if ! run_docker compose version >/dev/null 2>&1; then
     if (( OPT_INSTALL_DOCKER == 0 )); then
       if ! prompt_yes_no "$MSG_COMPOSE_PROMPT" "y"; then
@@ -847,6 +878,72 @@ ensure_docker() {
     if ! run_docker compose version >/dev/null 2>&1; then
       die "Docker Compose v2 plugin still unavailable after installation." 1
     fi
+  fi
+}
+
+# First "N.N" or "N.N.N" in a version string ("Docker Compose version v2.30.0" -> 2.30.0).
+version_number() {
+  if [[ "$1" =~ ([0-9]+\.[0-9]+(\.[0-9]+)?) ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  fi
+}
+
+# Refuse, before anything is written, a Docker too old for docker-compose.yml.
+# A known version below the floor stops; a version that cannot be read only
+# warns, since Compose itself still refuses the file.
+check_docker_floor() {
+  local os="$1" scope="${2:-all}"
+  if (( OPT_DRY_RUN == 1 )); then
+    if [[ "$scope" == "all" ]]; then
+      printf '[dry-run] check Docker Engine >= %s and Docker Compose >= %s\n' "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE"
+    fi
+    return 0
+  fi
+  local engine compose too_old=0
+  engine="$(version_number "$(run_docker version --format '{{.Server.Version}}' 2>/dev/null || true)")"
+  compose="$(version_number "$(run_docker compose version --short 2>/dev/null || true)")"
+  if [[ -n "$engine" && "$(semver_cmp "$engine" "$MIN_DOCKER_ENGINE")" == "-1" ]]; then
+    too_old=1
+  fi
+  if [[ -n "$compose" && "$(semver_cmp "$compose" "$MIN_DOCKER_COMPOSE")" == "-1" ]]; then
+    too_old=1
+  fi
+  if (( too_old == 1 )); then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_DOCKER_TOO_OLD_FMT" "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE" "${engine:-unknown}" "${compose:-unknown}" "$(docker_update_hint "$os")")" 1
+  fi
+  # "engine" scope runs before Compose is set up, so a missing Compose is expected there.
+  if [[ "$scope" == "all" && ( -z "$engine" || -z "$compose" ) ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_DOCKER_VERSION_UNKNOWN_FMT\n" "$engine" "$compose" "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE" >&2
+  fi
+}
+
+dpkg_package_installed() {
+  local status
+  # shellcheck disable=SC2016  # ${Status} is dpkg-query's own format field
+  status="$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true)"
+  [[ "$status" == *"install ok installed"* ]]
+}
+
+# The exact way to update the Docker this computer has.
+docker_update_hint() {
+  local os="$1" docker_os
+  docker_os="$(run_docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)"
+  if [[ "$docker_os" == *"Docker Desktop"* ]]; then
+    printf '%s\n' "$MSG_DOCKER_UPDATE_DESKTOP"
+  elif [[ "$os" == "macos" ]]; then
+    if command -v colima >/dev/null 2>&1; then
+      printf '%s\n' "$MSG_DOCKER_UPDATE_COLIMA"
+    else
+      printf '%s\n' "$MSG_DOCKER_UPDATE_MACOS_OTHER"
+    fi
+  elif dpkg_package_installed docker.io; then
+    printf '%s\n' "$MSG_DOCKER_UPDATE_DOCKER_IO"
+  elif dpkg_package_installed docker-ce || dpkg_package_installed docker-compose-plugin; then
+    printf '%s\n' "$MSG_DOCKER_UPDATE_DOCKER_CE_APT"
+  else
+    printf '%s\n' "$MSG_DOCKER_UPDATE_LINUX_OTHER"
   fi
 }
 
@@ -1503,6 +1600,7 @@ main() {
 
   # 6. Docker and Compose v2 setup (asks first).
   ensure_docker "$os" "$arch"
+  check_docker_floor "$os"
 
   # 7. Download deploy/ at the pinned release tag.
   if [[ -n "$target_version" ]]; then

@@ -1,4 +1,5 @@
 import { resolveA2aHostedTurn } from "../a2a/conversation/hosted-turn.js";
+import { channelCanAnswerAsOperator } from "../channels/operator/inbound-authority.js";
 import { loadConfig } from "../config/config.js";
 import {
   readJobOrigin,
@@ -6,6 +7,7 @@ import {
   readJobScheduledJobs,
   readJobScheduledJobsForSession,
 } from "../jobs/store/job-origin.js";
+import { externalDirectChatOf } from "../sessions/external-direct-chat.js";
 import {
   type InputProvenance,
   isHarnessSessionReport,
@@ -57,9 +59,10 @@ import type { TurnStartTranscriptCheck } from "../sessions/turn-start-transcript
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
+import { isLiveTelephonyVoiceSession, readLiveVoiceSessionOrigin } from "../voice/live-session-origin.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
 import { resolveAgentLocalResourcePrincipal } from "./policy/local-resource-principal.js";
-import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
+import { isContactsChat, withSessionPassOnMark } from "./tools/policy/inside-session.js";
 
 /**
  * A turn's origin (`sessions/message-origin.ts`), read once when its run
@@ -801,20 +804,36 @@ function isOperatorDashboardWebchatKey(sessionKey: string): boolean {
 }
 
 /**
+ * True only when `sessionKey` is an external channel's direct chat (`externalDirectChatOf`) on a channel that may
+ * carry operator authority (`channelCanAnswerAsOperator`, excluding email/IRC) and whose peer is positively verified
+ * on that channel's owner list (`!isContactsChat`). Fails closed whenever `channelChatOwnerCheck` is unregistered or
+ * returns false.
+ */
+function isVerifiedOperatorChannelDm(sessionKey: string): boolean {
+  const chat = externalDirectChatOf(sessionKey);
+  if (!chat || !channelCanAnswerAsOperator(chat.channel)) {
+    return false;
+  }
+  return !isContactsChat(sessionKey);
+}
+
+/**
  * Whether an unrecorded session row belongs to the operator's own dashboard webchat (`main`, `aa:*`, `dashboard:*`,
- * `webchat:*`) of a local, non-hosted, non-shared, non-agent-created, non-external-starter session (Design Gate item
- * 13). On an install with `session.dmScope === "main"`, contacts share `agent:<id>:main`, so unrecorded `main` is
- * outside. Any row recording `startedBy` (such as an MCP API key's `mcp:<keyId>` chat created through `sessions.create`
- * or a software caller's `software:<actor>` chat) is excluded.
+ * `webchat:*`), or — when explicitly opted in by the caller — a verified non-telephony `:voice:` chat or a verified
+ * operator channel DM, of a local, non-hosted, non-shared, non-agent-created, non-external-starter session (Design
+ * Gate item 13). On an install with `session.dmScope === "main"`, contacts share `agent:<id>:main`, so unrecorded
+ * `main` is outside. Any row recording `startedBy` (such as an MCP API key's `mcp:<keyId>` chat created through
+ * `sessions.create` or a software caller's `software:<actor>` chat) is excluded.
  */
 export function isUnrecordedOperatorDashboardSession(
   sessionKey: string,
-  options?: { allowVoiceKey?: boolean },
+  options?: { allowVoiceKey?: boolean; allowOperatorChannelDm?: boolean },
 ): boolean {
-  if (
-    !isOperatorDashboardWebchatKey(sessionKey) &&
-    !(options?.allowVoiceKey === true && isVoiceSessionKey(sessionKey))
-  ) {
+  const allowedKeyShape =
+    isOperatorDashboardWebchatKey(sessionKey) ||
+    (options?.allowVoiceKey === true && isVoiceSessionKey(sessionKey)) ||
+    (options?.allowOperatorChannelDm === true && isVerifiedOperatorChannelDm(sessionKey));
+  if (!allowedKeyShape) {
     return false;
   }
   if (isA2aSessionKeyShape(sessionKey) || resolveA2aHostedTurn(sessionKey)) {
@@ -855,8 +874,23 @@ function receiverSessionCeiling(sessionKey: string, options?: { allowLiveVoiceKe
     if (chatType === "group" || chatType === "channel") {
       rowOrigin = rowOrigin === undefined ? "group" : moreOutsideOrigin(rowOrigin, "group");
     }
+    let allowBrowserVoiceKey = options?.allowLiveVoiceKey === true;
     if (!options?.allowLiveVoiceKey && isVoiceSessionKey(key)) {
-      rowOrigin = rowOrigin === undefined ? "phone" : moreOutsideOrigin(rowOrigin, "phone");
+      const liveVoice = readLiveVoiceSessionOrigin(key);
+      if (liveVoice && isLiveTelephonyVoiceSession(liveVoice)) {
+        rowOrigin = rowOrigin === undefined ? "phone" : moreOutsideOrigin(rowOrigin, "phone");
+      } else if (liveVoice) {
+        const starter: MessageOrigin = liveVoice.startedByOrigin ?? "api";
+        if (starter === "operator") {
+          allowBrowserVoiceKey = true;
+        } else {
+          rowOrigin = rowOrigin === undefined ? starter : moreOutsideOrigin(rowOrigin, starter);
+        }
+      } else if (rowOrigin !== "operator") {
+        // Without a live non-telephony call or a recorded "operator" row origin, a `:voice:` row fails closed to
+        // "phone" so ended or pre-existing telephone calls stay outside.
+        rowOrigin = rowOrigin === undefined ? "phone" : moreOutsideOrigin(rowOrigin, "phone");
+      }
     }
     const jobOrigin = isSubagentSessionKey(key) ? readJobOriginForSession(key) : undefined;
     const jobs = mergeScheduledJobsCarriers(
@@ -864,10 +898,16 @@ function receiverSessionCeiling(sessionKey: string, options?: { allowLiveVoiceKe
       isSubagentSessionKey(key) ? readJobScheduledJobsForSession(key) : undefined,
     );
     if (rowOrigin === undefined && jobOrigin === undefined) {
-      // Only a non-agent, non-shared, local, non-hosted operator dashboard webchat (`main`, `aa:*`, `webchat:*`,
-      // plus a standalone non-telephony `:voice:` chat when verified against the live voice call registry)
-      // may have no row `messageOrigin`. Any other unrecorded chat fails closed as outside.
-      if (!isUnrecordedOperatorDashboardSession(key, { allowVoiceKey: options?.allowLiveVoiceKey })) {
+      // Only a non-agent, non-shared, local, non-hosted operator dashboard webchat (`main`, `aa:*`, `dashboard:*`,
+      // `webchat:*`), a verified operator channel DM (`externalDirectChatOf` + `channelChatOwnerCheck`), or a
+      // verified non-telephony `:voice:` chat may have no row `messageOrigin`. Any other unrecorded chat fails closed
+      // as outside.
+      if (
+        !isUnrecordedOperatorDashboardSession(key, {
+          allowVoiceKey: allowBrowserVoiceKey,
+          allowOperatorChannelDm: true,
+        })
+      ) {
         return { kind: "outside", jobs };
       }
     }

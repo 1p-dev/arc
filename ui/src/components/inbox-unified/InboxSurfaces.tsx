@@ -1,6 +1,6 @@
 /**
  * The Inbox's forms, all drawing the one `InboxView`:
- * - the panel: about 80% of the window, a dialog on the floating tier over the page column, opened by `openInbox()`;
+ * - the panel: 90% of the window's width and 88% of its height, a dialog on the floating tier over the page column, opened by `openInbox()`;
  * - the phone's sheet: the corner's sheet (`BellSheet`), the Inbox above the corner's readouts;
  * - the page, from its sidebar row (`/inbox`, `/inbox/history`, `/inbox/others`, `/inbox/<entry>`).
  */
@@ -126,7 +126,8 @@ function InboxPanel() {
               if (isToastPress(event.target)) event.preventDefault();
             }}
             className="pointer-events-auto fixed left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] bg-background shadow-floating outline-none"
-            style={{ width: "min(80vw, calc(100vw - 64px))", height: "80vh" }}
+            // 90% by 88% (Frank, 18 Dec 2026, "make the inbox width a bit bigger"); the entry's column stays 720.
+            style={{ width: INBOX_PANEL_WIDTH, height: INBOX_PANEL_HEIGHT }}
           >
             <DialogTitle className="sr-only">Inbox</DialogTitle>
             <DialogDescription className="sr-only">What needs you, and what happened.</DialogDescription>
@@ -182,6 +183,10 @@ export function InboxPhoneSheet({ trigger, status }: { trigger: ReactElement; st
     </BellSheet>
   );
 }
+
+/** The panel's size over the page. */
+export const INBOX_PANEL_WIDTH = "min(90vw, calc(100vw - 64px))";
+export const INBOX_PANEL_HEIGHT = "88vh";
 
 /**
  * From this width of the page's own box the list and the open entry sit side by side: a 420px list leaves the entry

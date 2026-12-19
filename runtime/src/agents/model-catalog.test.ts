@@ -496,19 +496,24 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     expect(models.map((m) => m.id).toSorted()).toEqual(["a", "b"]);
   });
 
-  it("preserves manualOnly on configured opt-in rows from explicit flags and curated manualOnly rows/aliases", () => {
+  it("preserves manualOnly on configured opt-in rows from explicit flags and curated manualOnly rows", () => {
     const models: ModelCatalogEntry[] = [];
     const config = {
       models: {
         providers: {
+          openai: {
+            baseUrl: "https://api.openai.com/v1",
+            api: "openai-responses",
+            models: [
+              { id: "gpt-6.3-astra", name: "GPT-6.3 Astra" },
+              { id: "gpt-6.2-astra", name: "GPT-6.2 Astra" },
+            ],
+          },
           anthropic: {
             baseUrl: "https://api.anthropic.com",
             api: "anthropic-messages",
-            models: [
-              { id: "claude-opus-4-6", name: "Claude Opus 4.6" },
-              { id: "opus-4.6", name: "Opus 4.6 Alias" },
-              { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
-            ],
+            // Opus 4.6 was manual-only until catalogue revision 236 retired it: a configured pin no longer marks it.
+            models: [{ id: "claude-opus-4-6", name: "Claude Opus 4.6" }],
           },
           custom: {
             baseUrl: "https://custom.example/v1",
@@ -521,9 +526,9 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
 
     mergeConfiguredOptInProviderModels({ config, models });
 
-    expect(models.find((m) => m.provider === "anthropic" && m.id === "claude-opus-4-6")?.manualOnly).toBe(true);
-    expect(models.find((m) => m.provider === "anthropic" && m.id === "opus-4.6")?.manualOnly).toBe(true);
-    expect(models.find((m) => m.provider === "anthropic" && m.id === "claude-opus-5-5")?.manualOnly).toBeUndefined();
+    expect(models.find((m) => m.provider === "openai" && m.id === "gpt-6.3-astra")?.manualOnly).toBe(true);
+    expect(models.find((m) => m.provider === "openai" && m.id === "gpt-6.2-astra")?.manualOnly).toBeUndefined();
+    expect(models.find((m) => m.provider === "anthropic" && m.id === "claude-opus-4-6")?.manualOnly).toBeUndefined();
     expect(models.find((m) => m.provider === "custom" && m.id === "custom-manual")?.manualOnly).toBe(true);
   });
 });

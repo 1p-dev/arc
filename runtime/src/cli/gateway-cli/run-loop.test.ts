@@ -64,6 +64,7 @@ vi.mock("../../process/command-queue.js", () => ({
   // Pulled in transitively (auto-reply queue cleanup); not exercised by these
   // loop tests, so a no-op keeps the whole-module mock complete.
   clearCommandLane: () => {},
+  isCommandLaneCancelled: () => false,
 }));
 
 vi.mock("../../agents/pi-embedded-runner/runs.js", () => ({

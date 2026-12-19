@@ -76,7 +76,6 @@ export const FAMILY_EPOCH_NAMES = {
   "claude-sonnet-5": "Claude Sonnet 5",
   "claude-haiku-4.5": "Claude Haiku 4.5",
   "claude-sonnet-4.6": "Claude Sonnet 4.6",
-  "claude-opus-4.6": "Claude Opus 4.6",
   "claude-opus-5.5": "Claude Opus 5.5",
   "deepseek-v4-flash-0731": "DeepSeek V4 Flash 0731",
   "deepseek-v4-pro-0813": "DeepSeek V4 Pro 0813",

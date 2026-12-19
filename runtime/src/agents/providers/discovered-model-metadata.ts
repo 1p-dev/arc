@@ -304,7 +304,7 @@ export function isCataloguedRouterModel(provider: string, modelId: string): bool
  * provider, a ref's provider or the maker, or a `removed` entry on the router's own provider or a ref's provider
  * (provider-scoped removals such as `openai-codex`'s GPT-5.3 Codex stay on their provider; `anyProvider` ones match
  * any provider). Upstream routers keep listing ids Arc has dropped (CLIProxyAPI's built-in Claude list still carries
- * Opus 4 to 4.8). A current row (`claude-opus-4-6`, even when `manualOnly`) and an id the catalogue has never heard
+ * Opus 4 to 4.8). A current row (even when `manualOnly`) and an id the catalogue has never heard
  * of are not retired. For display only: nothing here decides routing.
  */
 export function isRetiredCatalogueModel(provider: string, modelId: string): boolean {

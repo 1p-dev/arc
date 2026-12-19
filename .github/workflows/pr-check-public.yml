@@ -118,6 +118,40 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # Secret guard: the pre-commit hook scans staged lines, but a commit made
+      # with the hook off still reaches a push or pull request. This scans the
+      # lines every commit in the range adds (merge commits by their remerge
+      # diff), so a secret added and removed again inside the range still
+      # fails. On pull_request the range is BASE..HEAD^2, the PR head itself
+      # (fork PRs included), and the scanner and allowlist come from the base
+      # commit, so a PR cannot weaken them to pass itself; a base without them
+      # fails rather than trusting the PR's copies. On push it is the pushed
+      # commits. Pure Node.js, before any install. --hide-values keeps every
+      # part of a found value out of the public log: findings name commit,
+      # file:line, rule and fingerprint.
+      - name: Scan added lines for secrets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          SCAN_SCRIPT="scripts/secret-scan.mjs"
+          SCAN_CONFIG=".secret-scan.json"
+          SCAN_HEAD="HEAD"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # refs/pull/<n>/merge: HEAD^1 is the base, HEAD^2 the PR head commit.
+            SCAN_HEAD="$(git rev-parse HEAD^2)"
+            if ! git cat-file -e "${BASE}:scripts/secret-scan.mjs" 2>/dev/null \
+              || ! git cat-file -e "${BASE}:.secret-scan.json" 2>/dev/null; then
+              echo "::error::The base commit has no secret scanner or allowlist to scan this pull request with."
+              exit 1
+            fi
+            SCAN_SCRIPT="$RUNNER_TEMP/secret-scan.mjs"
+            SCAN_CONFIG="$RUNNER_TEMP/secret-scan.json"
+            git show "${BASE}:scripts/secret-scan.mjs" > "$SCAN_SCRIPT"
+            git show "${BASE}:.secret-scan.json" > "$SCAN_CONFIG"
+          fi
+          node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..${SCAN_HEAD}" --hide-values
+
       - name: Enable corepack
         run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
 

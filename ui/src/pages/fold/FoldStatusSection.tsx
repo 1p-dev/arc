@@ -2,7 +2,7 @@ import { Pause, Play } from "lucide-react";
 
 import { SectionHeader } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
-import { formatFoldTokens } from "@/components/fold/FoldRuntimeUi";
+import { FoldNotAnsweringHint, foldNotAnsweringHintShows, formatFoldTokens } from "@/components/fold/FoldRuntimeUi";
 import { Button } from "@/components/ui/button";
 import type { FoldRuntimeRange, FoldStatus } from "@/gateway/foldApi";
 import { cn } from "@/lib/utils";
@@ -158,6 +158,10 @@ export function FoldStatusSection({
             />
           </div>
         </div>
+        {/* A failed read keeps the last reading on screen; the hint waits for a fresh one. */}
+        {!serverFailed && foldNotAnsweringHintShows(server) ? (
+          <FoldNotAnsweringHint className="border-t border-border px-4 py-3 sm:px-5" />
+        ) : null}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-5 border-t border-border px-4 py-4 sm:grid-cols-3 sm:px-5 lg:grid-cols-5">
           <Stat label="Indexes" value={total.toLocaleString()} />
           <Stat label="Updating" value={updating.toLocaleString()} />

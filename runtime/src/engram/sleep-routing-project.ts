@@ -25,7 +25,9 @@ import { getMemorySystem, type MemorySystemRow } from "../knowledge/memory-syste
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
-import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
+import { engramSleepSlugFromSessionKey } from "./runtime-policy.js";
+
+export { engramSleepSlugFromSessionKey };
 
 const log = createSubsystemLogger("engram");
 
@@ -44,19 +46,6 @@ export type EngramSleepRoutingDeps = {
   isRuleMemberAgent?: (agentId: string) => boolean;
   projectPoolId?: (projectId: string) => string;
 };
-
-/** The space slug of an `agent:engram:sleep:<slug>:<queue-id>` key, or null. */
-export function engramSleepSlugFromSessionKey(sessionKey: string | undefined): string | null {
-  const parsed = parseAgentSessionKey(sessionKey);
-  if (parsed?.agentId !== ENGRAM_AGENT_ID) {
-    return null;
-  }
-  const parts = parsed.rest.split(":");
-  if (parts.length !== 3 || parts[0] !== "sleep" || !parts[1] || !parts[2]) {
-    return null;
-  }
-  return parts[1];
-}
 
 function defaultProjectPoolId(projectId: string): string {
   return resolveActivePoolForContext({ agentId: ENGRAM_AGENT_ID, projectId }).poolId;

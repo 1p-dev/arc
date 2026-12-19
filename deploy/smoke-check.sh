@@ -64,6 +64,9 @@ warn() {
 MSG_FOLD_NO_EMBEDDING='Fold has no embedding provider, so Arc'"'"'s memory search can'"'"'t work. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d'
 MSG_FOLD_EMBEDDING_ERRORS='Fold'"'"'s embedding provider has reported errors, so memory search may not work. Check the key or Ollama URL in .env, then run: docker compose up -d'
 MSG_FOLD_PROVIDERS_UNREADABLE='Could not read Fold'"'"'s embedding providers (GET /providers/embedding).'
+# The fold entrypoint prints this marker when it refuses a mount wider than workspaces.
+FOLD_REFUSED_MARK='FATAL: Fold will not start: this Docker is too old'
+MSG_FOLD_REFUSED='Fold refused to start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold. Arc itself is running; only Fold memory search is off.'
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || { echo "FATAL: missing required command: $1" >&2; exit 2; }
@@ -157,12 +160,30 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
       fi
     fi
 
-    # Fold is part of Arc. Without an embedding provider it is held on purpose
-    # (see docker-compose.yml), so say that plainly rather than wait for /health.
+    # Fold is part of Arc. Without an embedding provider, or when Docker is too old
+    # to limit Fold to workspaces, it is held on purpose (see docker-compose.yml),
+    # so say that plainly rather than wait for /health.
     if [[ "${SMOKE_CHECK_FOLD:-1}" != "0" ]]; then
       fold_compose=(docker compose -f "$SCRIPT_DIR/docker-compose.yml")
+      # Read only this container start's logs: an older start's refusal must not count.
+      fold_log_args=(logs --no-color --no-log-prefix --tail 200)
+      fold_cid="$("${fold_compose[@]}" ps -a -q fold 2>/dev/null | head -n 1 || true)"
+      if [[ -n "$fold_cid" ]]; then
+        fold_started_at="$(docker inspect -f '{{.State.StartedAt}}' "$fold_cid" 2>/dev/null || true)"
+        if [[ -n "$fold_started_at" && "$fold_started_at" != 0001-01-01* ]]; then
+          fold_log_args+=(--since "$fold_started_at")
+        fi
+      fi
+      fold_logs_refused() {
+        local fold_logs
+        fold_logs="$("${fold_compose[@]}" "${fold_log_args[@]}" fold 2>/dev/null || true)"
+        # Only a line that starts with the marker counts, never a quote of it.
+        [[ $'\n'"$fold_logs" == *$'\n'"$FOLD_REFUSED_MARK"* ]]
+      }
       # shellcheck disable=SC2016  # the provider test is expanded by the container's shell
-      if ! grep -qx "fold" <<<"$running_services"; then
+      if fold_logs_refused; then
+        fail "$MSG_FOLD_REFUSED"
+      elif ! grep -qx "fold" <<<"$running_services"; then
         fail "Compose service 'fold' is not running"
       # Only the exit status leaves the container: no key is printed.
       elif ! "${fold_compose[@]}" exec -T fold sh -c '[ -n "${GOOGLE_API_KEY:-}${OPENROUTER_API_KEY:-}${OLLAMA_URL:-}" ]' >/dev/null 2>&1; then # secret-scan-ok: variable names only
@@ -173,9 +194,15 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
         fold_started=$SECONDS
         fold_deadline=$((SECONDS + TIMEOUT_S))
         fold_healthy=0
+        fold_refused=0
         while :; do
           if "${fold_compose[@]}" exec -T fold curl -sf http://127.0.0.1:3030/health >/dev/null 2>&1; then
             fold_healthy=1
+            break
+          fi
+          # A Fold that refused its mount never answers: say so at once rather than wait.
+          if fold_logs_refused; then
+            fold_refused=1
             break
           fi
           if (( SECONDS >= fold_deadline )); then
@@ -202,6 +229,8 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           else
             ok "Fold has an embedding provider"
           fi
+        elif (( fold_refused == 1 )); then
+          fail "$MSG_FOLD_REFUSED"
         else
           fail "Fold container /health check failed after waiting ${fold_waited}s"
         fi

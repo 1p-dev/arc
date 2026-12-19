@@ -24,6 +24,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import type { AccountKind } from "../../canon/account-kind.js";
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import type { AccountUseState } from "../../canon/account-use.js";
 import type { AgentUseState } from "../../canon/agent-use.js";
@@ -93,6 +94,7 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
   }
   const facts = account.metadata ?? {};
   const computerName = facts[MACHINE_SIGN_IN_METADATA.computerName];
+  const customName = authProfileDisplayName(account);
   const plan = facts[MACHINE_SIGN_IN_METADATA.plan];
   const planAt = plan ? parseMachineSignInPlanAt(facts) : undefined;
   const onlyHarness = ownSignInHarnessOfProvider(account.provider) ?? machineSignInHarnessOfProvider(account.provider);
@@ -101,6 +103,7 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
     status: account.status,
     statusAt: account.statusAt,
     ...(computerName ? { computerName } : {}),
+    ...(customName ? { customName } : {}),
     ...(account.email ? { email: account.email } : {}),
     ...(account.email && facts[MACHINE_SIGN_IN_METADATA.emailTold] === "1" ? { emailUnchecked: true as const } : {}),
     ...(plan ? { plan } : {}),
@@ -631,6 +634,8 @@ export type MachineSignInRow = {
   nodeId: string;
   /** The computer's name at the last read, when known. */
   computerName?: string;
+  /** Operator-defined name (`metadata.displayName` on the machine sign-in account). */
+  customName?: string;
   /** The account's address, when the person told it. */
   email?: string;
   /** The address is what the person told, which nothing checked. Present only then. */
@@ -1432,6 +1437,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
           providerSwitchedOff: isProviderSwitchedOff(provider, disabledProviders, normalizeProviderIdForAuth),
           source: "profile",
           type: "machine",
+          ...(parsedRow.customName ? { customName: parsedRow.customName } : {}),
           disabled: operatorDisable
             ? {
                 until: operatorDisable.until ?? null,

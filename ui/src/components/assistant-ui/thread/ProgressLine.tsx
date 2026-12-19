@@ -144,13 +144,17 @@ export function ProgressLine({
     return () => {
       // Leaving while live, or in a hand-off, keeps the sequence for the
       // next line; leaving after the line has closed ends it, unless a
-      // successor has already taken it over.
-      stage.cancel();
+      // successor has already taken it over. Either way this element is gone:
+      // nothing may move on it again, and a kept sequence lets go of it
+      // until the next line attaches.
+      stage.dispose();
       const current = controllerRef.current;
       chatDebug.log("state", "progress:line-unmount", undefined,
         `active=${activeRef.current} handoff=${handoffRef.current} release=${Boolean(current && !activeRef.current && !handoffRef.current)}`);
       if (current && !activeRef.current && !handoffRef.current) {
         releaseSequence(sequenceKey, current, stage);
+      } else {
+        current?.detach(stage);
       }
       controllerRef.current = null;
       stageRef.current = null;
