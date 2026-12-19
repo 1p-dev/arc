@@ -15,8 +15,10 @@ import * as poolsStore from "../../agents/routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
 import { buildEmbeddedRunBaseParams, resolveModelFallbackOptions } from "./agent-runner-utils.js";
-import { createModelSelectionState } from "./model-selection.js";
+import { createModelSelectionState, resolveStoredModelOverride } from "./model-selection.js";
 import type { FollowupRun } from "./queue/types.js";
 
 describe("channel turn pool payer fence", () => {
@@ -24,13 +26,17 @@ describe("channel turn pool payer fence", () => {
 
   beforeEach(() => {
     routingTempDir = mkdtempSync(path.join(os.tmpdir(), "p1-chan-pool-fence-"));
+    closePlayerOneDb();
     setRoutingDbPathForTests(path.join(routingTempDir, "routing.db"));
+    setPlayerOneDbPathForTests(path.join(routingTempDir, "1p.db"));
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    closePlayerOneDb();
     setRoutingDbPathForTests(null);
+    setPlayerOneDbPathForTests(null);
     if (routingTempDir) {
       rmSync(routingTempDir, { recursive: true, force: true });
       routingTempDir = "";
@@ -130,5 +136,140 @@ describe("channel turn pool payer fence", () => {
       authProfile: {},
     });
     expect(baseParams).toMatchObject({ poolId: "pool-2" });
+  });
+
+  it("does not leak an ignored sessionEntry.poolId on an unseeded Default Pool route, and resolves from the row with provenance when route is omitted", async () => {
+    poolsStore.writeAccountPool({
+      id: "pool-outside",
+      name: "Outside Pool",
+      isDefault: false,
+      accountOrder: ["openai:acct-o"],
+      strategy: { kind: "inherit" },
+    });
+    poolsStore.writeAccountPool({
+      id: "pool-project",
+      name: "Project Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:acct-a"],
+      strategy: { kind: "inherit" },
+    });
+
+    const project = createProject({ name: "Scoped Chat Project" });
+    updateProject(project.id, { defaultPoolId: "pool-project", allowedPools: ["pool-project"] });
+
+    vi.spyOn(authProfilesRuntime, "ensureAuthProfileStore").mockReturnValue({
+      version: 1,
+      profiles: {
+        "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "k-a" },
+        "openai:acct-o": { type: "api_key", provider: "openai", key: "k-o" },
+      },
+    });
+
+    const cfg: PlayerOneConfig = {};
+
+    // Case 1: route IS present with unseeded Default Pool (route.poolId === undefined)
+    // while sessionEntry carries an out-of-fence inherited poolId ("pool-outside").
+    // The fallback must NOT leak sessionEntry.poolId into pin checks!
+    const unseededKey = "agent:main:telegram:unseeded-1";
+    const unseededEntry: SessionEntry = {
+      sessionId: "unseeded-1",
+      updatedAt: Date.now(),
+      poolId: "pool-outside",
+      poolAssignedBy: "inherited",
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+    };
+    // Seed an empty Default Pool? No: unseeded means no "default" row in account_pools, so route.poolId is undefined.
+    // On unseeded Default Pool, both anthropic and openai are accessible unless fenced; make pool-outside have ONLY
+    // anthropic so we can prove whether pool-outside leaked:
+    poolsStore.writeAccountPool({
+      id: "pool-outside",
+      name: "Outside Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:acct-a"],
+      strategy: { kind: "inherit" },
+    });
+    const unseededState = await createModelSelectionState({
+      cfg,
+      agentId: "main",
+      agentCfg: undefined,
+      sessionEntry: unseededEntry,
+      sessionStore: { [unseededKey]: unseededEntry },
+      sessionKey: unseededKey,
+      defaultProvider: "anthropic",
+      defaultModel: "claude-sonnet-4-6",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+      hasModelDirective: false,
+      route: {
+        primary: { provider: "anthropic", model: "claude-sonnet-4-6" },
+        fallbacks: [],
+        source: "default",
+        poolId: undefined,
+        poolSource: "default",
+        poolExists: true,
+      },
+    });
+    // Because unseeded Default Pool admits openai:acct-o, the openai/gpt-5 pin must survive
+    // (if sessionEntry.poolId="pool-outside" leaked, it would have blocked openai/gpt-5!).
+    expect(unseededState.provider).toBe("openai");
+    expect(unseededState.model).toBe("gpt-5");
+
+    // Case 2: route is OMITTED while sessionEntry holds a legitimate operator-picked pool ("pool-outside",
+    // which holds only anthropic:acct-a) outside the project's list ("pool-project").
+    // Must still resolve from the row with provenance and enforce pool-outside (blocking openai/gpt-5)!
+    const opKey = "agent:main:telegram:op-no-route";
+    setSessionProjectId(opKey, project.id);
+    const opEntry: SessionEntry = {
+      sessionId: "op-no-route",
+      updatedAt: Date.now(),
+      poolId: "pool-outside",
+      poolAssignedBy: "operator",
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+    };
+    const opState = await createModelSelectionState({
+      cfg,
+      agentId: "main",
+      agentCfg: undefined,
+      sessionEntry: opEntry,
+      sessionStore: { [opKey]: opEntry },
+      sessionKey: opKey,
+      defaultProvider: "anthropic",
+      defaultModel: "claude-sonnet-4-6",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+      hasModelDirective: false,
+    });
+    expect(opState.provider).toBe("anthropic");
+    expect(opState.model).toBe("claude-sonnet-4-6");
+
+    // Case 3: resolveStoredModelOverride called without poolId on a session with an out-of-fence inherited pool
+    // must resolve against the project's pool (pool-project, which has anthropic:acct-a), NOT leak pool-outside.
+    poolsStore.writeAccountPool({
+      id: "pool-outside",
+      name: "Outside Pool",
+      isDefault: false,
+      accountOrder: ["openai:acct-o"],
+      strategy: { kind: "inherit" },
+    });
+    const inheritedKey = "agent:main:telegram:inh-override";
+    setSessionProjectId(inheritedKey, project.id);
+    const inheritedEntry: SessionEntry = {
+      sessionId: "inh-override",
+      updatedAt: Date.now(),
+      poolId: "pool-outside",
+      poolAssignedBy: "inherited",
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+    };
+    const stored = resolveStoredModelOverride({
+      sessionEntry: inheritedEntry,
+      sessionKey: inheritedKey,
+      cfg,
+    });
+    // Under pool-project (anthropic only), openai/gpt-5 is not in pool so reconciliation clears/repins it;
+    // if pool-outside (openai only) had leaked, openai/gpt-5 would stay pinned!
+    expect(stored?.provider).not.toBe("openai");
   });
 });

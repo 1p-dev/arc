@@ -20,8 +20,10 @@ const world = vi.hoisted(() => ({
   storeFails: false,
   poolFails: false,
   list: [] as Array<{ profileId: string; needsOk?: true }>,
+  anyPoolList: [] as Array<{ profileId: string; needsOk?: true }>,
   hook: undefined as undefined | Record<string, unknown>,
   askedEffective: [] as Array<Record<string, unknown>>,
+  askedAnyPool: [] as Array<Record<string, unknown>>,
   resolvedScopes: [] as Array<Record<string, unknown>>,
 }));
 
@@ -44,6 +46,15 @@ vi.mock("../../machines/store.js", () => ({
     name === "Studio" ? { name: "Studio", kind: "sidekick", nodeId: "node-1" } : undefined,
 }));
 vi.mock("../../config/config.js", () => ({ loadConfig: () => ({}) }));
+vi.mock("../../gateway/harness-pool/list-store.js", () => ({
+  readHarnessPoolList: (params: Record<string, unknown>) => {
+    world.askedAnyPool.push(params);
+    if (world.poolFails) {
+      throw new Error("Harness pool list unreadable");
+    }
+    return world.anyPoolList;
+  },
+}));
 vi.mock("../../gateway/harness-pool/effective-pool.js", () => ({
   resolveHarnessScopeForSession: (params: Record<string, unknown>) => {
     world.resolvedScopes.push(params);
@@ -82,10 +93,12 @@ describe("readHarnessAgentUseFacts", () => {
     world.row = undefined;
     world.store = { version: 1, profiles: {} };
     world.list = [];
+    world.anyPoolList = [];
     world.hook = HOOK;
     world.storeFails = false;
     world.poolFails = false;
     world.askedEffective = [];
+    world.askedAnyPool = [];
     world.resolvedScopes = [];
   });
 
@@ -185,5 +198,39 @@ describe("readHarnessAgentUseFacts", () => {
   it("is untouched for a pooled harness with nothing in its list", async () => {
     world.row = { harness: "kimi", machine: null };
     expect(await readHarnessAgentUseFacts("coder")).toEqual({ kind: "untouched" });
+  });
+
+  it("pins today's behaviour (known gap to be closed): keeps the any-pool check when neither session nor project is provided (teammate start)", async () => {
+    world.row = { harness: "kimi", machine: null };
+    world.store = {
+      version: 1,
+      profiles: {
+        "kimi:plan": { type: "oauth", provider: "kimi", expires: 0 },
+        "kimi:key": { type: "api_key", provider: "kimi" },
+      },
+    };
+    // Session-scoped effective pool would have only the disallowed plan account,
+    // while another project's pool has an allowed API key account.
+    world.list = [{ profileId: "kimi:plan" }];
+    world.anyPoolList = [{ profileId: "kimi:plan" }, { profileId: "kimi:key" }];
+
+    // With no sessionKey and no projectId (teammate start), keeps any-pool check so a start in another
+    // project is not wrongly refused against Default Project.
+    expect(await readHarnessAgentUseFacts("coder")).toEqual({
+      kind: "pooled",
+      harness: "Kimi Code",
+      anyAllowed: true,
+    });
+    expect(world.askedAnyPool).toHaveLength(1);
+    expect(world.askedAnyPool[0]).toMatchObject({ harness: "kimi", anyPool: true });
+    expect(world.askedEffective).toHaveLength(0);
+
+    // Session-keyed doors keep the strict session-pool check.
+    expect(await readHarnessAgentUseFacts("coder", { sessionKey: "agent:coder:acp:run-strict" })).toEqual({
+      kind: "pooled",
+      harness: "Kimi Code",
+      anyAllowed: false,
+    });
+    expect(world.askedEffective).toHaveLength(1);
   });
 });

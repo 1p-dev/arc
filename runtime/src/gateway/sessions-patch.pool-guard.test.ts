@@ -1026,4 +1026,24 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     expect(store[grandchildKey]?.poolId).toBeUndefined();
     expect(store[grandchildKey]?.poolInheritedFromOperator).toBeUndefined();
   });
+
+  it("refuses any caller attempting to supply resolvedPool directly and never persists it", async () => {
+    const store: Record<string, SessionEntry> = {
+      [SESSION]: { sessionId: "s-1", updatedAt: 1 } as SessionEntry,
+    };
+    const res = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: SESSION,
+      patch: {
+        key: SESSION,
+        resolvedPool: { poolId: "client-b", source: "session_explicit" },
+      } as never,
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.message).toMatch(/resolvedPool/);
+    }
+    expect((store[SESSION] as Record<string, unknown>)?.resolvedPool).toBeUndefined();
+  });
 });
