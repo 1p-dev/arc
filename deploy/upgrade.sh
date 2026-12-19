@@ -26,6 +26,17 @@ MSG_INVALID_VERSION_FMT='Error: invalid version "%s". Pass a release version suc
 MSG_ALREADY_RUNNING_FMT='Arc is already running v%s. Nothing to do.
 To re-pull and recreate containers anyway, pass --force.'
 
+MSG_RECOVERING_STACK_FMT='Arc v%s is already in .env, but the stack is not running cleanly. Bringing it up and running the smoke check...'
+MSG_RECOVER_SUCCESS_FMT='Arc v%s is running again.
+Open Arc at: %s'
+MSG_RECOVER_FAIL_FMT='Could not bring Arc v%s back up: %s.
+
+To inspect the problem:
+  cd %s
+  docker compose ps
+  docker compose logs --tail 100 gateway
+  ./smoke-check.sh'
+
 MSG_DOWNGRADE_REFUSED_FMT='Refusing to downgrade from v%s to v%s.
 Database changes only go forward; going back needs a backup taken before you upgraded.
 
@@ -145,7 +156,7 @@ Open Arc at: %s'
 
 MSG_UPGRADE_SUCCESS_BACKUP_LINE_FMT='Backup saved at: %s'
 
-MSG_UPGRADE_FAIL_WITH_BACKUP_FMT='Upgrade to v%s failed: the smoke check did not pass.
+MSG_UPGRADE_FAIL_WITH_BACKUP_FMT='Upgrade to v%s failed: %s.
 
 To inspect the problem:
   cd %s
@@ -156,7 +167,7 @@ To roll back to v%s using your backup:
   cd %s
   ./restore.sh %s'
 
-MSG_UPGRADE_FAIL_NO_BACKUP_FMT='Upgrade to v%s failed: the smoke check did not pass.
+MSG_UPGRADE_FAIL_NO_BACKUP_FMT='Upgrade to v%s failed: %s.
 
 No backup was taken before this upgrade. Database changes only go forward, so going back to v%s is not possible.
 
@@ -256,19 +267,80 @@ UPGRADE_CURRENT_VER=""
 UPGRADE_STACK_STOPPED=0
 UPGRADE_SIGNAL_PENDING=0
 UPGRADE_TARGET_VER=""
+# Run "$@" inside directory $1 in its own process group (Bash job control
+# `set -m`, portable to Linux and macOS Bash 3.2 with no external tools such as
+# setsid). Terminal Ctrl-C / process-group TERM hits only the parent's process
+# group (held by on_upgrade_signal), never the child — even when Go's docker
+# compose CLI calls signal.Notify and overrides an inherited SIG_IGN.
+run_in_own_pgrp() {
+  local dir="$1" child rc=0
+  shift
+  set -m
+  (
+    cd "$dir" && exec "$@"
+  ) </dev/null &
+  child=$!
+  set +m
+  while :; do
+    wait "$child" && { rc=0; break; }
+    rc=$?
+    kill -0 "$child" 2>/dev/null || break
+  done
+  return "$rc"
+}
+
+# Remove Compose containers left stuck in "created" state (for example a
+# `<hash>_arc-gateway-1` remnant from an interrupted recreate, which causes
+# subsequent `docker compose up -d` and `--force` runs to fail with
+# "dependency failed to start: ... has no healthcheck configured").
+remove_created_containers() {
+  local dir="$1" ids cid
+  ids="$( (cd "$dir" && docker compose ps -a --status created -q) 2>/dev/null || true )"
+  [[ -n "$ids" ]] || return 0
+  local -a id_list=()
+  while IFS= read -r cid; do
+    [[ -n "$cid" ]] && id_list+=("$cid")
+  done <<< "$ids"
+  (( ${#id_list[@]} > 0 )) || return 0
+  run_in_own_pgrp "$dir" docker rm -f "${id_list[@]}" >/dev/null 2>&1 || true
+}
+
+# Returns 0 only when the installed stack is actually up and healthy (no
+# containers stuck in Created/Exited/Restarting/Dead, core services running,
+# gateway not unhealthy). Used so a plain re-run after a half-applied upgrade
+# recovers instead of saying "Nothing to do".
+stack_is_healthy_for_noop() {
+  local dir="$1" created_ids ps_out svc state health
+  created_ids="$( (cd "$dir" && docker compose ps -a --status created -q) 2>/dev/null || true )"
+  [[ -z "$created_ids" ]] || return 1
+  ps_out="$( (cd "$dir" && docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}') 2>/dev/null || true )"
+  [[ -n "$ps_out" ]] || return 1
+  while read -r svc state health; do
+    [[ -n "$svc" ]] || continue
+    [[ "$state" == "running" ]] || return 1
+    if [[ "$svc" == "gateway" && "$health" == "unhealthy" ]]; then
+      return 1
+    fi
+  done <<< "$ps_out"
+  for svc in traefik ui gateway search-indexer; do
+    grep -q "^${svc} running" <<< "$ps_out" || return 1
+  done
+  return 0
+}
+
 on_upgrade_signal() {
   if [[ "$UPGRADE_PHASE" == "apply" ]]; then
     UPGRADE_SIGNAL_PENDING=1
     return 0
   fi
-  trap - INT TERM
+  trap '' INT TERM
   if [[ "$UPGRADE_PHASE" == "post-apply" ]]; then
     # shellcheck disable=SC2059
     printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$UPGRADE_TARGET_VER" >&2
     exit 130
   fi
   if (( UPGRADE_STACK_STOPPED == 1 )) && [[ -n "$UPGRADE_DIR" ]]; then
-    (cd "$UPGRADE_DIR" && docker compose up -d >/dev/null 2>&1) || true
+    run_in_own_pgrp "$UPGRADE_DIR" docker compose up -d >/dev/null 2>&1 || true
     # shellcheck disable=SC2059
     printf "\n$MSG_INTERRUPTED_RESTARTED_FMT\n" "$UPGRADE_CURRENT_VER" >&2
   elif [[ -n "$UPGRADE_CURRENT_VER" ]]; then
@@ -2316,8 +2388,51 @@ main() {
   cmp="$(semver_cmp "$target_ver" "$current_ver")"
 
   if [[ "$cmp" == "0" && "$OPT_FORCE" != "1" ]]; then
+    if stack_is_healthy_for_noop "$install_dir"; then
+      # shellcheck disable=SC2059
+      printf "$MSG_ALREADY_RUNNING_FMT\n" "$current_ver"
+      exit 0
+    fi
+    if (( OPT_DRY_RUN == 1 )); then
+      printf '[dry-run] Arc v%s is in .env but stack is not running cleanly; would remove Created containers, run docker compose up -d, and smoke-check.\n' "$current_ver"
+      exit 0
+    fi
+    local recover_os="linux" recover_url recover_ok=1 recover_reason="the smoke check did not pass"
+    [[ "$(uname -s 2>/dev/null || true)" == "Darwin" ]] && recover_os="macos"
+    check_docker_floor "$recover_os"
+    recover_url="$(read_env_value "$env_file" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
     # shellcheck disable=SC2059
-    printf "$MSG_ALREADY_RUNNING_FMT\n" "$current_ver"
+    printf "$MSG_RECOVERING_STACK_FMT\n" "$current_ver"
+    UPGRADE_DIR="$install_dir"
+    UPGRADE_CURRENT_VER="$current_ver"
+    UPGRADE_TARGET_VER="$target_ver"
+    UPGRADE_PHASE="apply"
+    remove_created_containers "$install_dir"
+    if ! run_in_own_pgrp "$install_dir" docker compose up -d; then
+      recover_ok=0
+      recover_reason="could not start the containers (docker compose up -d failed)"
+    fi
+    UPGRADE_PHASE="post-apply"
+    if (( UPGRADE_SIGNAL_PENDING == 1 && recover_ok == 1 )); then
+      # shellcheck disable=SC2059
+      printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$target_ver" >&2
+      exit 130
+    fi
+    if (( recover_ok == 1 && OPT_SKIP_SMOKE == 0 )); then
+      if ! (
+        cd "$install_dir"
+        ./smoke-check.sh
+      ); then
+        recover_ok=0
+        recover_reason="the smoke check did not pass"
+      fi
+    fi
+    if (( recover_ok == 0 )); then
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_RECOVER_FAIL_FMT" "$target_ver" "$recover_reason" "$install_dir")" 1
+    fi
+    # shellcheck disable=SC2059
+    printf "$MSG_RECOVER_SUCCESS_FMT\n" "$target_ver" "$recover_url"
     exit 0
   fi
 
@@ -2532,14 +2647,16 @@ main() {
   # Back up .env to .env.pre-upgrade.<ts> (0600) first, write .env.new.$$ under umask 077, and
   # mv -f atomically onto .env so a mid-write failure never truncates .env.
   local upgrade_ok=1
+  local fail_reason="the new release files could not be applied"
   local apply_ts pre_upgrade_env=""
   apply_ts="$(date -u +%Y%m%dT%H%M%SZ)"
   local pre_upgrade_candidate="${install_dir}/.env.pre-upgrade.${apply_ts}"
   TMP_ENV_NEW="${install_dir}/.env.new.$$"
   # From here until the stack is started again, a signal is held until the end.
-  # A terminal's Ctrl-C reaches every process in the group, so each step below
-  # runs in a subshell that ignores INT and TERM (its programs inherit that);
-  # this shell still catches them and stops once the stack is up.
+  # A terminal's Ctrl-C reaches every process in the foreground process group;
+  # file steps run with INT/TERM ignored and docker compose runs in its own
+  # process group (run_in_own_pgrp) because Go's signal.Notify overrides an
+  # inherited SIG_IGN. This shell still catches the signal and stops once up.
   UPGRADE_PHASE="apply"
 
   if (
@@ -2598,12 +2715,12 @@ main() {
 
   # 8. Recreate containers and smoke-check.
   if (( upgrade_ok == 1 )); then
-    if ! (
-      trap '' INT TERM
-      cd "$install_dir"
-      docker compose up -d
-    ); then
+    remove_created_containers "$install_dir"
+    local -a up_args=(up -d)
+    (( OPT_FORCE == 1 )) && up_args+=(--force-recreate)
+    if ! run_in_own_pgrp "$install_dir" docker compose "${up_args[@]}"; then
       upgrade_ok=0
+      fail_reason="could not start the updated containers (docker compose up -d failed)"
     fi
   fi
   # The new version is in place: a stop from here on says so, not "nothing was replaced".
@@ -2622,6 +2739,7 @@ main() {
       ./smoke-check.sh
     ); then
       upgrade_ok=0
+      fail_reason="the smoke check did not pass"
     fi
   fi
 
@@ -2629,10 +2747,10 @@ main() {
     local fail_msg
     if [[ -n "$backup_dir" ]]; then
       # shellcheck disable=SC2059
-      fail_msg="$(printf "$MSG_UPGRADE_FAIL_WITH_BACKUP_FMT" "$target_ver" "$install_dir" "$current_ver" "$install_dir" "$backup_dir")"
+      fail_msg="$(printf "$MSG_UPGRADE_FAIL_WITH_BACKUP_FMT" "$target_ver" "$fail_reason" "$install_dir" "$current_ver" "$install_dir" "$backup_dir")"
     else
       # shellcheck disable=SC2059
-      fail_msg="$(printf "$MSG_UPGRADE_FAIL_NO_BACKUP_FMT" "$target_ver" "$current_ver" "$install_dir")"
+      fail_msg="$(printf "$MSG_UPGRADE_FAIL_NO_BACKUP_FMT" "$target_ver" "$fail_reason" "$current_ver" "$install_dir")"
     fi
     if [[ -n "$pre_upgrade_env" && -f "$pre_upgrade_env" ]]; then
       # shellcheck disable=SC2059

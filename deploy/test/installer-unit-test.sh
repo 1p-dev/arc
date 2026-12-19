@@ -119,6 +119,16 @@ case "${1:-}" in
   pull)
     exit "${STUB_DOCKER_PULL_RC:-0}"
     ;;
+  rm)
+    if [[ -f "${STATE}/created-ids" ]]; then
+      for arg in "$@"; do
+        [[ "$arg" == "rm" || "$arg" == -* ]] && continue
+        grep -vxF "$arg" "${STATE}/created-ids" > "${STATE}/created-ids.tmp" 2>/dev/null || true
+        mv -f "${STATE}/created-ids.tmp" "${STATE}/created-ids"
+      done
+    fi
+    exit 0
+    ;;
   volume)
     sub="${2:-}"
     vname="${3:-}"
@@ -235,6 +245,20 @@ case "${1:-}" in
         exit "${STUB_COMPOSE_PULL_RC:-0}"
         ;;
       ps)
+        if [[ "$*" == *"--status created"* ]]; then
+          [[ -s "${STATE}/created-ids" ]] && cat "${STATE}/created-ids"
+          exit 0
+        fi
+        if [[ "$*" == *"--format"* ]]; then
+          if [[ -n "${STUB_PS_STATUS_FILE:-}" && -f "${STUB_PS_STATUS_FILE}" ]]; then
+            cat "${STUB_PS_STATUS_FILE}"
+          elif [[ -s "${STATE}/created-ids" ]]; then
+            printf 'gateway created \nui created \ntraefik running \nsearch-indexer running \n'
+          else
+            printf 'traefik running \nui running \ngateway running healthy\nsearch-indexer running \n'
+          fi
+          exit 0
+        fi
         if [[ -n "${STUB_PS_IDS:-}" ]]; then
           printf '%s\n' $STUB_PS_IDS
         fi
@@ -244,7 +268,23 @@ case "${1:-}" in
         exit 0
         ;;
       up)
-        sleep "${STUB_COMPOSE_UP_SLEEP:-0}"
+        if [[ "${STUB_FAIL_IF_CREATED:-0}" == "1" && -s "${STATE}/created-ids" ]]; then
+          echo "dependency failed to start: container $(head -n 1 "${STATE}/created-ids") has no healthcheck configured" >&2
+          exit 1
+        fi
+        if [[ "${STUB_COMPOSE_UP_CATCH_SIGINT:-0}" == "1" ]]; then
+          python3 -I -c '
+import signal, sys, time
+def on_sig(sig, frame):
+    print("compose-cancelled-by-sigint", flush=True)
+    sys.exit(1)
+signal.signal(signal.SIGINT, on_sig)
+signal.signal(signal.SIGTERM, on_sig)
+time.sleep(float(sys.argv[1]))
+' "${STUB_COMPOSE_UP_SLEEP:-2}" || exit $?
+        else
+          sleep "${STUB_COMPOSE_UP_SLEEP:-0}"
+        fi
         printf 'up-done\n' >> "${STATE}/docker.log"
         exit 0
         ;;
@@ -3306,7 +3346,7 @@ SIG_BIN="${WORK_ROOT}/sig-bin"
 SIG_STATE="${WORK_ROOT}/sig-state"
 make_docker_stub "$SIG_BIN" "$SIG_STATE"
 sig_setup() {
-  rm -rf "$SIG_DIR" "${SIG_STATE}/volumes"
+  rm -rf "$SIG_DIR" "${SIG_STATE}/volumes" "${SIG_STATE}/created-ids"
   mkdir -p "${SIG_STATE}/volumes/arc_player-one-home" "${SIG_STATE}/volumes/arc_player-one-state" "${SIG_STATE}/volumes/arc_fold-data" "${SIG_STATE}/volumes/arc_qdrant-data"
   printf 'k\n' > "${SIG_STATE}/volumes/arc_player-one-home/keyring.json"
   printf 's\n' > "${SIG_STATE}/volumes/arc_player-one-state/vault.db"
@@ -3400,6 +3440,28 @@ os.execvp(sys.argv[1], sys.argv[1:])' "$@" &
   assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d: the stop says the new version is in place"
   assert_not_contains "$out" "smoke check did not pass" "11d: no false upgrade-failed message"
 
+  # 11d2. Ctrl-C (INT to the group) when docker compose installs its own SIGINT
+  #       handler (Go's signal.Notify overrides inherited SIG_IGN): compose runs in
+  #       its own process group, so it finishes cleanly and upgrade.sh exits 130.
+  sig_setup
+  pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    STUB_COMPOSE_UP_SLEEP=2 STUB_COMPOSE_UP_CATCH_SIGINT=1 \
+    "${SIG_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" > "${WORK_ROOT}/sig.out" 2>&1 </dev/null
+  pid=$!
+  for _ in $(seq 1 60); do grep -q 'compose up -d' "${SIG_STATE}/docker.log" 2>/dev/null && break; sleep 0.25; done
+  sleep 0.3
+  kill -INT -- "-$pid" 2>/dev/null
+  set +e
+  wait "$pid"; rc=$?
+  set -e
+  out="$(cat "${WORK_ROOT}/sig.out")"
+  assert_eq "$rc" "130" "11d2: Ctrl-C with Go-style SIGINT handler in docker compose still ends with 130"
+  assert_not_contains "$out" "compose-cancelled-by-sigint" "11d2: terminal SIGINT never reaches docker compose"
+  assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11d2: docker compose up -d finishes cleanly"
+  assert_contains "$(cat "${SIG_DIR}/.env")" "ARC_VERSION=4.2.0" "11d2: .env has the new version"
+  assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d2: prints the post-apply interrupted message"
+  assert_not_contains "$out" "smoke check did not pass" "11d2: no false smoke-check failure"
+
   # 11e. TERM to the group during the smoke check after the apply: the new version is named.
   sig_setup
   pg_start env PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 SMOKE_TIMEOUT_S=30 SMOKE_CHECK_DOCKER=0 \
@@ -3418,6 +3480,44 @@ os.execvp(sys.argv[1], sys.argv[1:])' "$@" &
 else
   fail "python3 not available to start a process group for 11d-e"
 fi
+
+# 11f. Half-applied recovery: .env already names the target version, but containers are
+#      stuck in Created. A plain re-run must NOT say "Nothing to do"; it removes the
+#      stuck Created containers, brings the stack up, and runs the smoke check.
+sig_setup
+printf 'deadbeef1234_arc-gateway-1\ncafebabe5678_arc-ui-1\n' > "${SIG_STATE}/created-ids"
+cat > "${SIG_DIR}/smoke-check.sh" <<'SMK'
+#!/usr/bin/env bash
+printf 'STUB_SMOKE_RAN\n'
+exit 0
+SMK
+chmod +x "${SIG_DIR}/smoke-check.sh"
+set +e
+out="$(PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" STUB_FAIL_IF_CREATED=1 \
+  "${SIG_DIR}/upgrade.sh" v4.1.0 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "11f: plain re-run recovers a stack with containers stuck in Created"
+assert_not_contains "$out" "Nothing to do" "11f: plain re-run does not say Nothing to do when stack is broken"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "rm -f deadbeef1234_arc-gateway-1 cafebabe5678_arc-ui-1" "11f: removes stuck Created containers before up -d"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11f: runs docker compose up -d to bring stack up"
+assert_contains "$out" "STUB_SMOKE_RAN" "11f: runs the smoke check after bringing the stack up"
+assert_eq "$(cat "${SIG_STATE}/created-ids" 2>/dev/null || true)" "" "11f: no containers remain stuck in Created"
+
+# 11g. --force also recovers when a container is stuck in Created (avoids "has no
+#      healthcheck configured" from the half-created container).
+sig_setup
+printf 'deadbeef1234_arc-gateway-1\n' > "${SIG_STATE}/created-ids"
+set +e
+out="$(PATH="${SIG_BIN}:$PATH" STUB_DOCKER_STATE="$SIG_STATE" STUB_FAIL_IF_CREATED=1 ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${SIG_DIR}/upgrade.sh" v4.1.0 --force --no-backup --skip-smoke --tarball-url "file://${TGZ_410}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "11g: --force recovers when a container is stuck in Created"
+assert_not_contains "$out" "has no healthcheck configured" "11g: --force clears stuck Created container before recreate"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "rm -f deadbeef1234_arc-gateway-1" "11g: --force removes stuck Created container"
+assert_contains "$(cat "${SIG_STATE}/docker.log")" "up-done" "11g: --force finishes docker compose up -d"
+rm -f "${SIG_STATE}/created-ids"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
