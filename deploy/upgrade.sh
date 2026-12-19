@@ -534,12 +534,16 @@ has_fold_profile() {
 }
 
 extract_image_tag() {
-  local img="$1"
+  local img="${1:-}"
+  img="${img%%@*}"
   if [[ "$img" == *:* ]]; then
-    printf '%s' "${img##*:}"
-  else
-    printf ''
+    local tag="${img##*:}"
+    if [[ "$tag" != */* ]]; then
+      printf '%s' "$tag"
+      return
+    fi
   fi
+  printf ''
 }
 
 # Extract the default value from `${KEY:-default}` in a docker-compose.yml file

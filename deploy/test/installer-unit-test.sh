@@ -3102,6 +3102,29 @@ for ver in 0.6.3-practice.4 0.6.3-rc.1; do
   assert_eq "$(fold_heal_cap_rc "$ver")" "1" "10ab: heal-cap version check: ${ver} is uncapped"
 done
 
+# 10ac. extract_image_tag and installed_fold_version handle digest-pinned images and
+#       registry ports without mistaking a sha256 digest or port/repo for a tag.
+img_tag_got() {
+  bash -c '
+    source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+    extract_image_tag "$2"
+  ' _ "${DEPLOY_DIR}/upgrade.sh" "$1"
+}
+assert_eq "$(img_tag_got "ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.5@sha256:abcdef0123456789")" "0.6.3-practice.5" "10ac: extract_image_tag strips @sha256 digest after tag"
+assert_eq "$(img_tag_got "repo@sha256:abcdef0123456789")" "" "10ac: extract_image_tag returns empty for digest-only image"
+assert_eq "$(img_tag_got "host:5000/repo:1.2.3")" "1.2.3" "10ac: extract_image_tag reads tag with registry port"
+assert_eq "$(img_tag_got "host:5000/repo")" "" "10ac: extract_image_tag ignores registry port when untagged"
+assert_eq "$(img_tag_got "host:5000/repo@sha256:abcdef0123456789")" "" "10ac: extract_image_tag ignores registry port on digest-only image"
+assert_eq "$(img_tag_got "repo:0.6.3")" "0.6.3" "10ac: extract_image_tag reads plain repo:tag"
+DIGEST_ENV_DIR="${WORK_ROOT}/digest-fold-env"
+mkdir -p "$DIGEST_ENV_DIR"
+printf 'FOLD_IMAGE=ghcr.io/1p-dev/fold-community-staging:0.6.3-practice.5@sha256:abcdef0123456789\n' > "${DIGEST_ENV_DIR}/.env"
+digest_ver="$(bash -c '
+  source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+  installed_fold_version "$2"
+' _ "${DEPLOY_DIR}/upgrade.sh" "$DIGEST_ENV_DIR")"
+assert_eq "$digest_ver" "0.6.3-practice.5" "10ac: installed_fold_version extracts tag from digest-pinned FOLD_IMAGE"
+
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"
 
