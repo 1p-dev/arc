@@ -96,10 +96,22 @@ export async function reportTranslatedProxyFailure(params: {
       return;
     }
     const provider = normalizeProviderId(cred.provider || params.resolved.model.provider);
+    const isHarnessCaller = params.servingPool?.caller !== undefined;
+    const status = extractUpstreamStatus(params.error);
+
+    // Statusless rate-limit errors (mid-stream SSE `rate_limit_error`, Codex WS) carry no HTTP
+    // status. Pre-classify up front so both router/`:via:` and direct accounts apply the caller
+    // gate instead of falling through to the reporter's generic burst / whole-profile bench path.
+    const preclassified = status === undefined ? classifyProviderAccountFailure(params.error) : undefined;
+    const isStatuslessRateLimit =
+      preclassified !== undefined && (preclassified.failoverReason === "rate_limit" || preclassified.genuineRateLimit);
 
     // Virtual (`:via:`) and client-key router accounts route through the reporter's
     // per-model cooldown / adapter classification, matching `protocol-proxy-account-attempts.ts`.
     if (isVirtualAccountCredential(cred) || isClientKeyRouterProvider(provider)) {
+      if (isStatuslessRateLimit && !isHarnessCaller) {
+        return;
+      }
       const reporter = createProviderAccountFailureReporter({
         provider,
         profileId,
@@ -110,7 +122,18 @@ export async function reportTranslatedProxyFailure(params: {
         now: () => now,
         allowedBenchReasons: DIRECT_CALLER_BENCH_REASONS,
       });
-      const verdict = await reporter.report(params.error);
+      // For harness callers on statusless rate-limit errors, pass a 429 hint via `failureTrace` so
+      // `classifyClientKeyRouterFailure` / `adapter.classifyError` applies per-model cooldown
+      // instead of falling back to the generic whole-profile bench + burst path.
+      const failureTrace = isStatuslessRateLimit
+        ? {
+            connectionProfileId: isVirtualAccountCredential(cred) ? cred.via.connectionProfileId : profileId,
+            profileId,
+            modelId: params.resolved.model.id,
+            status: 429,
+          }
+        : undefined;
+      const verdict = await reporter.report(params.error, failureTrace ? { failureTrace } : undefined);
       if (verdict.failoverReason === "rate_limit") {
         params.servingPool?.limitMet(
           profileId,
@@ -122,18 +145,9 @@ export async function reportTranslatedProxyFailure(params: {
       return;
     }
 
-    const isHarnessCaller = params.servingPool?.caller !== undefined;
-    const status = extractUpstreamStatus(params.error);
     const body = extractFailureBody(params.error);
     const headers = extractFailureHeaders(params.error);
     const realRetryAfterMs = parseRealRetryAfterMsFromHeaders(headers, now);
-
-    // Statusless rate-limit errors (mid-stream SSE `rate_limit_error`, Codex WS) must follow the
-    // exact same `readAccountLimit` + caller gate instead of falling through to the reporter,
-    // which counts bursts and writes probe floors unconditionally regardless of `allowedBenchReasons`.
-    const preclassified = status === undefined ? classifyProviderAccountFailure(params.error) : undefined;
-    const isStatuslessRateLimit =
-      preclassified !== undefined && (preclassified.failoverReason === "rate_limit" || preclassified.genuineRateLimit);
     const limitStatus = status ?? (isStatuslessRateLimit ? 429 : undefined);
 
     if (limitStatus !== undefined) {

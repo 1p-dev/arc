@@ -20,10 +20,16 @@ import type {
   Model,
 } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
+import { clearCliProxyConnectionHealth } from "../../extensions/cliproxy/src/virtual-account-errors.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resetCooldownCoordinatorForTests } from "../agents/cooldown/on-failure.js";
 import { resetRateLimitLogForTests } from "../agents/cooldown/rate-limit-log.js";
 import { setAccountUsageProviderForTests } from "../agents/cooldown/usage-provider.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
 import { CommandLaneClearedError } from "../process/command-queue.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
 import { TRANSLATED_PROXY_BENCH_REASONS } from "./protocol-proxy-account-health.js";
@@ -310,6 +316,9 @@ const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearVirtualAccountAdaptersForTests();
+  clearCliProxyConnectionHealth();
+  registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
   resetRateLimitLogForTests();
   resetCooldownCoordinatorForTests();
   setAccountUsageProviderForTests(() => null);
@@ -331,6 +340,21 @@ beforeEach(() => {
             provider: "cliproxy",
             key: UPSTREAM_SECRET,
           },
+          "kimi:via:cliproxy:a1": {
+            type: "api_key",
+            provider: "kimi",
+            key: UPSTREAM_SECRET,
+            accountKind: "subscription",
+            servedModels: ["k3.1-pro"],
+            servedKinds: ["chat"],
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a1",
+              ref: "auth-a1",
+              label: "CLIProxyAPI",
+            },
+          },
         },
       },
       null,
@@ -350,6 +374,8 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   setAccountUsageProviderForTests(null);
+  clearVirtualAccountAdaptersForTests();
+  clearCliProxyConnectionHealth();
   resetRateLimitLogForTests();
   resetCooldownCoordinatorForTests();
   if (testState.agentDir) {
@@ -653,6 +679,119 @@ describe("translated protocol proxy account health and cooldown reporting", () =
       "cliproxy:default",
       expect.objectContaining({ until: stats?.modelCooldowns?.["k3.1-pro"]?.until }),
     );
+  });
+
+  it("never rests, cools, or bursts a client-key router account on statusless rate-limit errors for outside client keys", async () => {
+    testState.servingPool = undefined;
+    inference.resolve.mockResolvedValue(resolvedKimi(undefined, "cliproxy:default"));
+
+    const statuslessRateLimit = errorAssistant(
+      JSON.stringify({
+        type: "error",
+        error: {
+          type: "rate_limit_error",
+          message: "Rate limit exceeded: too many tokens per minute",
+        },
+      }),
+    );
+    inference.run.mockImplementation(() => fakeEventStream({ result: statuslessRateLimit }));
+
+    for (let i = 0; i < 3; i += 1) {
+      await runChat({
+        model: "kimi/k3.1-pro",
+        stream: false,
+        messages: [{ role: "user", content: `router-outside-statusless-${i}` }],
+      });
+    }
+    expect(readStats("cliproxy:default")).toBeUndefined();
+  });
+
+  it("never rests, cools, or bursts a :via: virtual account on statusless rate-limit errors for outside client keys", async () => {
+    testState.servingPool = undefined;
+    inference.resolve.mockResolvedValue(resolvedKimi(undefined, "kimi:via:cliproxy:a1"));
+
+    const statuslessRateLimit = errorAssistant(
+      JSON.stringify({
+        type: "error",
+        error: {
+          type: "rate_limit_error",
+          message: "Rate limit exceeded: too many tokens per minute",
+        },
+      }),
+    );
+    inference.run.mockImplementation(() => fakeEventStream({ result: statuslessRateLimit }));
+
+    for (let i = 0; i < 3; i += 1) {
+      await runChat({
+        model: "kimi/k3.1-pro",
+        stream: false,
+        messages: [{ role: "user", content: `via-outside-statusless-${i}` }],
+      });
+    }
+    expect(readStats("kimi:via:cliproxy:a1")).toBeUndefined();
+  });
+
+  it("cools only the model (never benches the whole router profile) for a harness caller on statusless rate-limit errors", async () => {
+    const { pool, limitMet } = makeHarnessPool();
+    testState.servingPool = pool;
+    inference.resolve.mockResolvedValue(resolvedKimi(undefined, "cliproxy:default"));
+
+    const statuslessRateLimit = errorAssistant(
+      JSON.stringify({
+        type: "error",
+        error: {
+          type: "rate_limit_error",
+          message: "Rate limit exceeded: too many tokens per minute",
+        },
+      }),
+    );
+    inference.run.mockImplementation(() => fakeEventStream({ result: statuslessRateLimit }));
+
+    const before = Date.now();
+    for (let i = 0; i < 3; i += 1) {
+      await runChat({
+        model: "kimi/k3.1-pro",
+        stream: false,
+        messages: [{ role: "user", content: `router-harness-statusless-${i}` }],
+      });
+    }
+
+    const stats = readStats("cliproxy:default");
+    expect(stats?.modelCooldowns?.["k3.1-pro"]?.until).toBeGreaterThanOrEqual(before + 60_000);
+    expect(stats?.cooldownUntil).toBeUndefined();
+    expect(stats?.usageCooldownUntil).toBeUndefined();
+    expect(stats?.failureCounts).toBeUndefined();
+    expect(limitMet).toHaveBeenCalledTimes(3);
+    expect(limitMet).toHaveBeenLastCalledWith(
+      "cliproxy:default",
+      expect.objectContaining({ until: stats?.modelCooldowns?.["k3.1-pro"]?.until }),
+    );
+  });
+
+  it("does not fall through to the burst reporter on statusless rate-limit errors when readAccountLimit returns none", async () => {
+    testState.servingPool = undefined;
+    // `kind: "recheck"` from the provider plugin causes `readAccountLimit` to return `{ kind: "none" }`.
+    providerRuntime.readAccountLimit.mockReturnValue({ kind: "recheck" });
+
+    const statuslessRateLimit = errorAssistant(
+      JSON.stringify({
+        type: "error",
+        error: {
+          type: "rate_limit_error",
+          message: "Rate limit exceeded: too many tokens per minute",
+        },
+      }),
+    );
+    inference.run.mockImplementation(() => fakeEventStream({ result: statuslessRateLimit }));
+
+    for (let i = 0; i < 3; i += 1) {
+      await runChat({
+        model: "kimi/k3.1-pro",
+        stream: false,
+        messages: [{ role: "user", content: `statusless-none-${i}` }],
+      });
+    }
+    expect(readStats("kimi:default")).toBeUndefined();
   });
 
   it("rests kimi:default on sibling translated routes (OpenAI Responses and Anthropic Messages) from real Retry-After headers", async () => {
