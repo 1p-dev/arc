@@ -1573,4 +1573,101 @@ describe("routing tool set_pool_placement", () => {
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  it("uses effectiveAllowedPoolsForProject so a project whose non-empty allowedPools excludes the target pool carries the another-project warning even if defaultPoolId names it", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-served-rule-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    closeRoutingStore();
+    try {
+      const refGamma = "google-antigravity:node-wsl-01~home-gamma";
+      const now = Date.now();
+      writeAccountPool({
+        id: "alpha-pool",
+        name: "Alpha Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:a"],
+        strategy: { kind: "inherit" },
+      });
+
+      const asked: Array<Record<string, unknown>> = [];
+      const res = await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: "alpha-pool", harnessSignInRefs: [refGamma] },
+        {
+          sessionKey: operatorTurn.sessionKey,
+          operatorDeviceTurn: operatorTurn,
+          readAuthStore: (): AuthProfileStore => ({
+            version: 1,
+            profiles: {
+              [refGamma]: {
+                type: "machine",
+                provider: "google-antigravity",
+                nodeId: "node-wsl-01",
+                home: "home-gamma",
+                email: "gamma@example.com",
+                status: "signed-in",
+                statusAt: now,
+              },
+            },
+          }),
+          listProjects: () => [
+            // Alpha Pool serves Project Alpha (so Alpha Pool is attached to a project).
+            { id: "proj-alpha", name: "Project Alpha", allowedPools: ["alpha-pool"] },
+            // Project Gamma has defaultPoolId='alpha-pool', but its non-empty allowedPools excludes 'alpha-pool'.
+            // Per effectiveAllowedPoolsForProject, Project Gamma is NOT served by alpha-pool.
+            {
+              id: "proj-gamma",
+              name: "Project Gamma",
+              defaultPoolId: "alpha-pool",
+              allowedPools: ["studio-pool"],
+            },
+          ],
+          listMachines: () => [
+            {
+              name: "workstation-wsl",
+              kind: "sidekick",
+              nodeId: "node-wsl-01",
+              setup: [],
+              notes: "",
+              provenance: { createdBy: "test", createdAt: now, updatedBy: "test", updatedAt: now },
+            },
+          ],
+          listAgentHarnesses: () => [
+            { agentId: "coder-gamma", harness: "antigravity", machine: "workstation-wsl", signInHome: "home-gamma" },
+          ],
+          listProjectIdsForAgents: () => new Map([["coder-gamma", ["proj-gamma"]]]),
+          askAccess: vi.fn(async (params: { change: Record<string, unknown> }) => {
+            asked.push(params.change);
+            return {
+              ok: true as const,
+              message: "Waiting for operator confirmation.",
+              requestId: "req-gamma",
+              question: "Approve?",
+              alreadyAsked: false,
+            };
+          }) as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+        },
+      );
+
+      expect(res).toMatchObject({ status: "pending" });
+      expect(asked.at(-1)).toMatchObject({
+        addedHarnessSignIns: [
+          {
+            profileId: refGamma,
+            usedByProjects: ["Project Gamma"],
+            otherProjectsWarning: ["Project Gamma"],
+          },
+        ],
+      });
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });

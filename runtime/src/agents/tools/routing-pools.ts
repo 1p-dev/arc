@@ -170,14 +170,7 @@ function projectIdsServedByPool(poolId: string, projects: readonly RoutingPoolPr
   const normalizedPoolId = poolId.trim().toLowerCase();
   const served = new Set<string>();
   for (const project of projects) {
-    const defaultPool = project.defaultPoolId?.trim().toLowerCase();
-    const allowed = Array.isArray(project.allowedPools)
-      ? project.allowedPools.map((id) => id.trim().toLowerCase()).filter(Boolean)
-      : [];
-    const servesViaDefault = defaultPool === normalizedPoolId;
-    const servesViaAllowed =
-      allowed.length > 0 ? allowed.includes(normalizedPoolId) : normalizedPoolId === DEFAULT_ACCOUNT_POOL_ID;
-    if (servesViaDefault || servesViaAllowed) {
+    if (effectiveAllowedPoolsForProject(project).includes(normalizedPoolId)) {
       served.add(project.id);
     }
   }
