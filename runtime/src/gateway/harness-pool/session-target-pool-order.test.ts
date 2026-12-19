@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
@@ -10,8 +10,11 @@ import { sessionPlacements } from "../../agents/auth-profiles/placement-recent.j
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
+import { resolveLiveSessionPoolId } from "../../agents/routing/live-session-pool.js";
 import { DEFAULT_ACCOUNT_POOL_ID, writeAccountPool, writeAgentPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
+import { clearConfigCache } from "../../config/config.js";
+import { resolveStorePath } from "../../config/sessions.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import type { SessionEntry, SessionTarget } from "../../config/sessions/types.js";
@@ -86,15 +89,22 @@ describe("pool before session target and current pool resolution orders", () => 
   let stateDir: string;
   let storePath: string;
   let prevStateDir: string | undefined;
+  let prevConfigPath: string | undefined;
   let prevSingleStore: string | undefined;
 
   beforeEach(() => {
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     stateDir = mkdtempSync(join(tmpdir(), "session-target-pool-order-"));
-    storePath = join(stateDir, "sessions.json");
+    const configPath = join(stateDir, "1p.json");
+    writeFileSync(configPath, "{}", "utf8");
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    clearConfigCache();
+    storePath = resolveStorePath(undefined, { agentId: "builder" });
+    mkdirSync(dirname(storePath), { recursive: true });
     recheckAuthSingleStoreEnabled();
     clearRuntimeAuthProfileStoreSnapshots();
     setPlayerOneDbPathForTests(join(stateDir, "1p.db"));
@@ -153,6 +163,12 @@ describe("pool before session target and current pool resolution orders", () => 
     } else {
       process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
     }
+    if (prevConfigPath === undefined) {
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
+    } else {
+      process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+    }
+    clearConfigCache();
     if (prevSingleStore === undefined) {
       delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     } else {
@@ -162,7 +178,7 @@ describe("pool before session target and current pool resolution orders", () => 
     rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("resolves the same pool for a session whether its stored SessionTarget is absent, native, or a harness", async () => {
+  it("resolves the same pool from the stored session row whether its SessionTarget is absent, native, or a harness", async () => {
     seedProject("proj-alpha", "Project Alpha", "pool-project", ["pool-project", "pool-session"]);
     const store = makeStore();
 
@@ -248,10 +264,13 @@ describe("pool before session target and current pool resolution orders", () => 
       expect(entry?.poolId).toBe("pool-session");
       expect(entry?.poolAssignedBy).toBe("operator");
 
-      const scope = resolveHarnessScopeForSession({
-        sessionKey: key,
-        sessionPoolId: entry?.poolId,
-        sessionPoolAssignedBy: entry?.poolAssignedBy,
+      // Omit pool/project/agent fields so resolveHarnessScopeForSession actually loads the stored session row.
+      const scope = resolveHarnessScopeForSession({ sessionKey: key });
+      expect(scope).toEqual({
+        sessionPoolId: "pool-session",
+        sessionPoolAssignedBy: "operator",
+        projectId: "proj-alpha",
+        agentId: "builder",
       });
       const harnessResolved = resolveEffectiveHarnessPool({ harness: "claude", scope, store });
       expect(harnessResolved).toMatchObject({
@@ -260,17 +279,13 @@ describe("pool before session target and current pool resolution orders", () => 
         poolId: "pool-session",
       });
 
-      const chatResolved = resolveActivePoolForContext({
-        sessionPoolId: entry?.poolId,
-        sessionPoolAssignedBy: entry?.poolAssignedBy,
+      // Read the live session row directly for ordinary chat resolution as well.
+      const liveChatPoolId = resolveLiveSessionPoolId({
+        storePath,
+        sessionKey: key,
         agentId: "builder",
-        projectId: "proj-alpha",
       });
-      expect(chatResolved).toMatchObject({
-        poolId: "pool-session",
-        source: "session_explicit",
-        exists: true,
-      });
+      expect(liveChatPoolId).toBe("pool-session");
     }
   });
 
@@ -457,13 +472,12 @@ describe("pool before session target and current pool resolution orders", () => 
     expect(ordinaryChat.poolId).not.toBe(endpointHarness.poolId);
   });
 
-  it("documents today's divergence: fallback tier and non-operator session pool allowlist differ between active-pool.ts and effective-pool.ts", () => {
+  it("documents today's divergence: fallback tier resolves Default Pool in active-pool.ts vs harness binding in effective-pool.ts", () => {
     const store = makeStore();
     seedProject("proj-plain", "Plain Project", null, null);
-    seedProject("proj-fenced", "Fenced Project", "pool-project", ["pool-project"]);
     writeHarnessPoolRecord("claude", { accounts: [], poolId: "pool-harness" });
 
-    // 1. No session/project/agent binding: active-pool falls back to Default Pool while effective-pool takes harnessPool:claude.
+    // No session/project/agent binding: active-pool falls back to Default Pool while effective-pool takes harnessPool:claude.
     const chatFallback = resolveActivePoolForContext({
       agentId: "unassigned-agent",
       projectId: "proj-plain",
@@ -475,9 +489,13 @@ describe("pool before session target and current pool resolution orders", () => 
     });
     expect(chatFallback).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, source: "default" });
     expect(harnessFallback).toMatchObject({ unreadable: false, poolId: "pool-harness", source: "harness" });
+  });
 
-    // 2. Inherited session pool outside project.allowedPools: effective-pool rejects it and falls back to project pool,
-    // while active-pool honors sessionPoolId without checking project.allowedPools.
+  it("ordinary chat takes an inherited pool without checking the project's allowed pools (pins today's behaviour; a known gap to be closed)", () => {
+    const store = makeStore();
+    seedProject("proj-fenced", "Fenced Project", "pool-project", ["pool-project"]);
+
+    // Pins today's behaviour; a known gap to be closed: ordinary chats accept an inherited session pool without checking the project's allowed pools.
     const chatInherited = resolveActivePoolForContext({
       sessionPoolId: "pool-agent",
       sessionPoolAssignedBy: "inherited",

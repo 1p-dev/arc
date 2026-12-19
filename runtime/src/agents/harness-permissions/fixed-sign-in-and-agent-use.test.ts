@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import googleAntigravityPlugin from "../../../extensions/google-antigravity/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
@@ -9,6 +9,8 @@ import {
   machineSignInProfileId,
   machineSignInTargetOfProfile,
 } from "../../canon/machine-sign-in.js";
+import { clearConfigCache } from "../../config/config.js";
+import { resolveStorePath } from "../../config/sessions.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { homeOfSignInStore, signInHomeStore } from "../../gateway/harness-pool/sign-in-home-store.js";
@@ -45,15 +47,22 @@ describe("fixed machine sign-ins: account mapping, distinct homes, and agent-use
   let stateDir: string;
   let storePath: string;
   let prevStateDir: string | undefined;
+  let prevConfigPath: string | undefined;
   let prevSingleStore: string | undefined;
 
   beforeEach(async () => {
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     stateDir = mkdtempSync(join(tmpdir(), "fixed-sign-in-agent-use-"));
-    storePath = join(stateDir, "sessions.json");
+    const configPath = join(stateDir, "1p.json");
+    writeFileSync(configPath, "{}", "utf8");
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
     process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    clearConfigCache();
+    storePath = resolveStorePath(undefined, { agentId: "ordinary-worker" });
+    mkdirSync(dirname(storePath), { recursive: true });
     recheckAuthSingleStoreEnabled();
     clearRuntimeAuthProfileStoreSnapshots();
     setPlayerOneDbPathForTests(join(stateDir, "1p.db"));
@@ -88,6 +97,12 @@ describe("fixed machine sign-ins: account mapping, distinct homes, and agent-use
     } else {
       process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
     }
+    if (prevConfigPath === undefined) {
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
+    } else {
+      process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+    }
+    clearConfigCache();
     if (prevSingleStore === undefined) {
       delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
     } else {
@@ -335,7 +350,7 @@ describe("fixed machine sign-ins: account mapping, distinct homes, and agent-use
     ).toContain("Let my agents use it");
   });
 
-  it("fails closed when the fixed sign-in account is missing from the store, and documents that readHarnessAgentUseFacts reads agent_harness rather than SessionTarget", async () => {
+  it("fails closed when the fixed sign-in account is missing from the store", async () => {
     // Only the default home is stored and switched on; home-missing is absent.
     const defaultId = machineSignInProfileId(COMPUTER_NODE_ID, GOOGLE_ANTIGRAVITY_PROVIDER);
     saveAuthProfileStore({
@@ -382,9 +397,10 @@ describe("fixed machine sign-ins: account mapping, distinct homes, and agent-use
         origin: { origin: "operator", passedOn: true },
       }),
     ).toContain("~/home-missing");
+  });
 
-    // Document today's gap: an ordinary agent (no agent_harness row) whose session stores a fixed-sign-in
-    // SessionTarget still reads as "untouched" in readHarnessAgentUseFacts(agentId) because it reads agent_harness only.
+  it("agent-use check reads the agent's own setup rather than a session's stored SessionTarget (pins today's behaviour; a known gap to be closed)", async () => {
+    // Pins today's behaviour; a known gap to be closed: the agent-use check reads the agent's own setup and ignores a session's stored fixed sign-in target.
     const mixedSessionKey = "agent:ordinary-worker:acp:mixed-1";
     await SessionStore.upsert(storePath, mixedSessionKey, {
       sessionId: "sid-mixed-1",
@@ -411,5 +427,11 @@ describe("fixed machine sign-ins: account mapping, distinct homes, and agent-use
     expect(write.ok).toBe(true);
     expect(readStoredSessionTarget({ sessionKey: mixedSessionKey, storePath }).status).toBe("valid");
     expect(await readHarnessAgentUseFacts("ordinary-worker")).toEqual({ kind: "untouched" });
+    expect(
+      await harnessAgentUseRefusal({
+        sessionKey: mixedSessionKey,
+        origin: { origin: "operator", passedOn: true },
+      }),
+    ).toBeUndefined();
   });
 });

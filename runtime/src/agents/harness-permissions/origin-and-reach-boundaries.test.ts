@@ -3,13 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { SessionStore } from "../../config/sessions/session-store.js";
-import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { changeMachine, readMachine } from "../../machines/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { resolveEntryOrigin, type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
-import { readStoredSessionTarget, writeSessionTarget } from "../../sessions/session-target-store.js";
-import { createSessionTarget } from "../../sessions/session-target.js";
 import { type AgentHarnessRow, getAgentHarness, setAgentHarness } from "../agent-harness/store.js";
 import { planHarnessUpdate, updateHarnessAgent } from "../agent-harness/update.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
@@ -48,9 +44,8 @@ function baseHarnessRow(overrides: Partial<AgentHarnessRow> = {}): AgentHarnessR
   };
 }
 
-describe("origin and reach boundaries: outside callers refused regardless of SessionTarget, and agents cannot silently widen reach", () => {
+describe("origin and reach boundaries: outside callers are refused from origin and principal (SessionTarget is not read yet), and agents cannot silently widen reach", () => {
   let stateDir: string;
-  let storePath: string;
   let prevStateDir: string | undefined;
   let prevConfigPath: string | undefined;
   let cfg: PlayerOneConfig;
@@ -59,7 +54,6 @@ describe("origin and reach boundaries: outside callers refused regardless of Ses
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
     prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     stateDir = mkdtempSync(join(tmpdir(), "origin-reach-boundaries-"));
-    storePath = join(stateDir, "sessions.json");
     const configPath = join(stateDir, "1p.json");
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
     process.env.PLAYER_ONE_CONFIG_PATH = configPath;
@@ -73,7 +67,6 @@ describe("origin and reach boundaries: outside callers refused regardless of Ses
     invalidateAgentLocalResourcePrincipalCache();
 
     setPlayerOneDbPathForTests(join(stateDir, "1p.db"));
-    setSessionsDbPathForTests(join(stateDir, "sessions.db"));
 
     await changeMachine(COMPUTER_NAME, () => ({
       write: {
@@ -110,8 +103,6 @@ describe("origin and reach boundaries: outside callers refused regardless of Ses
   });
 
   afterEach(() => {
-    closeSessionsDb();
-    setSessionsDbPathForTests(null);
     closePlayerOneDb();
     setPlayerOneDbPathForTests(null);
     invalidateAgentLocalResourcePrincipalCache();
@@ -128,63 +119,18 @@ describe("origin and reach boundaries: outside callers refused regardless of Ses
     rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("refuses channel contact, other instance, API key, and sandboxed callers for harness and paired-computer reach regardless of stored SessionTarget", async () => {
+  it("refuses channel contact, other instance, API key, and sandboxed callers for harness and paired-computer reach from origin and principal (stored SessionTarget is not read yet)", async () => {
     // Verify real principal resolution from the on-disk 1p.json fixture.
     expect(resolveAgentLocalResourcePrincipal("local-worker")).toBe("local");
     expect(resolveAgentLocalResourcePrincipal("visitor-bot")).toBe("sandboxed");
 
-    // Seed four real session rows with absent, native, gateway-harness, and fixed-sign-in-harness SessionTargets.
-    const sessions = [
-      { key: "agent:builder:aa:target-absent", sessionId: "sid-absent", target: undefined },
-      {
-        key: "agent:builder:aa:target-native",
-        sessionId: "sid-native",
-        target: createSessionTarget({ sessionKey: "agent:builder:aa:target-native", kind: "native", recordedAt: NOW }),
-      },
-      {
-        key: "agent:builder:acp:target-claude",
-        sessionId: "sid-claude",
-        target: createSessionTarget({
-          sessionKey: "agent:builder:acp:target-claude",
-          kind: "harness",
-          harness: "claude",
-          place: { kind: "gateway" },
-          recordedAt: NOW,
-        }),
-      },
-      {
-        key: "agent:builder:acp:target-antigravity",
-        sessionId: "sid-antigravity",
-        target: createSessionTarget({
-          sessionKey: "agent:builder:acp:target-antigravity",
-          kind: "harness",
-          harness: "antigravity",
-          place: { kind: "sidekick", name: COMPUTER_NAME, nodeId: COMPUTER_NODE_ID },
-          signIn: { home: "home-alpha" },
-          recordedAt: NOW,
-        }),
-      },
-    ];
-
-    for (const s of sessions) {
-      await SessionStore.upsert(storePath, s.key, { sessionId: s.sessionId, updatedAt: NOW });
-      if (s.target) {
-        expect(s.target.ok).toBe(true);
-        if (s.target.ok) {
-          const write = await writeSessionTarget({
-            sessionKey: s.key,
-            expectedSessionId: s.sessionId,
-            target: s.target.target,
-            storePath,
-          });
-          expect(write.ok).toBe(true);
-        }
-      }
-    }
-    expect(readStoredSessionTarget({ sessionKey: sessions[0].key, storePath }).status).toBe("absent");
-    expect(readStoredSessionTarget({ sessionKey: sessions[1].key, storePath }).status).toBe("valid");
-    expect(readStoredSessionTarget({ sessionKey: sessions[2].key, storePath }).status).toBe("valid");
-    expect(readStoredSessionTarget({ sessionKey: sessions[3].key, storePath }).status).toBe("valid");
+    // Today's refusal gates decide from caller origin, principal, and key shape; they do not read stored SessionTarget yet.
+    const targetSessionKeys = [
+      "agent:builder:aa:target-absent",
+      "agent:builder:aa:target-native",
+      "agent:builder:acp:target-claude",
+      "agent:builder:acp:target-antigravity",
+    ] as const;
 
     // Derive real outside origins through resolveEntryOrigin.
     const directContactOrigin: TurnOrigin = {
@@ -274,9 +220,9 @@ describe("origin and reach boundaries: outside callers refused regardless of Ses
         caller.expectedDenial,
       );
 
-      // Delivery refusal holds for every stored SessionTarget shape (absent, native, claude, antigravity).
-      for (const s of sessions) {
-        expect(harnessTurnOutsideRefusal(s.key, caller.origin)).toBeDefined();
+      // Delivery refusal decides from origin across representative native and ACP session keys (SessionTarget is not read yet).
+      for (const targetKey of targetSessionKeys) {
+        expect(harnessTurnOutsideRefusal(targetKey, caller.origin)).toBeDefined();
       }
 
       // Teammate start refusal.
