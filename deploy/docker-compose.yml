@@ -331,6 +331,10 @@ services:
       FILE_WATCHER_ENABLED: "false"
       # Files over this size are skipped (with a skip record) rather than embedded and summarised.
       INDEXING_MAX_FILE_BYTES: ${INDEXING_MAX_FILE_BYTES:-2097152}
+      # Indexing concurrency (empty leaves Fold's defaults: 4 and 6). Set both to 1
+      # if Arc's own chat model is a slow local model that hits Fold's 60 s LLM timeout.
+      INDEXING_CONCURRENCY: ${INDEXING_CONCURRENCY:-}
+      CHUNK_SUMMARY_CONCURRENCY: ${CHUNK_SUMMARY_CONCURRENCY:-}
     volumes:
       - fold-data:/data
       - fold-secret:/run/fold-secret:ro # secret-scan-ok: volume name and path only

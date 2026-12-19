@@ -1410,8 +1410,11 @@ service_block() {
 fold_block="$(service_block fold)"
 qdrant_block="$(service_block qdrant)"
 gateway_block="$(service_block gateway)"
-for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL; do
+for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
   assert_contains "$fold_block" "      ${var}: \${${var}:-}" "9a: fold service passes ${var} through, empty by default"
+done
+for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
+  assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "$var" "9a: install.sh does not write ${var}"
 done
 assert_not_contains "$fold_block" "      OPENAI_API_KEY:" "9a: fold service gets no OPENAI_API_KEY (Fold would also turn it on as an LLM)"
 assert_contains "$fold_block" '"host.docker.internal:host-gateway"' "9a: fold service maps host.docker.internal to the Docker host"
