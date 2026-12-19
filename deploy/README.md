@@ -415,3 +415,5 @@ docker compose logs --tail 100 search-indexer traefik ui
 ```
 
 If `gateway` stays unhealthy past 90 seconds, check `docker compose logs gateway` for pre-flight errors (`deploy/start.sh` and `deploy/docker-setup.mjs` log every boot phase with UTC timestamps).
+
+On macOS with Colima, if `docker compose ps` shows Arc running but `http://localhost:8080` does not answer (often after the Mac has slept), run `colima restart` and then `./smoke-check.sh`.

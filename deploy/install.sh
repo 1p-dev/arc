@@ -187,6 +187,13 @@ Check what happened:
   docker compose logs --tail 100 gateway
   ./smoke-check.sh'
 
+MSG_COLIMA_PORT_FORWARD_FAILED_FMT='Arc is running in Colima, but Docker'\''s port forward from Colima to this Mac isn'\''t answering on http://localhost:%s.
+Your configuration is saved in %s/.env.
+
+Restart Colima, then run the smoke check:
+  %s
+  cd %s && ./smoke-check.sh'
+
 # ============================================================================
 # DEFAULTS AND CONSTANTS
 # ============================================================================
@@ -941,6 +948,130 @@ docker_update_hint() {
     printf '%s\n' "$MSG_DOCKER_UPDATE_DOCKER_CE_APT"
   else
     printf '%s\n' "$MSG_DOCKER_UPDATE_LINUX_OTHER"
+  fi
+}
+
+# Extract a Colima profile name from a Docker context or daemon name
+# ("colima" / "colima-default" -> "default", "colima-<profile>" -> "<profile>").
+colima_profile_from_name() {
+  local name="$1"
+  case "$name" in
+    colima|colima-default)
+      printf 'default'
+      return 0
+      ;;
+    colima-?*)
+      printf '%s' "${name#colima-}"
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# Extract a Colima profile name from DOCKER_HOST when it points at Colima.
+colima_profile_from_docker_host() {
+  local host="$1"
+  if [[ "$host" =~ (^|/)\.?colima/([^/]+)/docker\.sock ]]; then
+    printf '%s' "${BASH_REMATCH[2]}"
+    return 0
+  fi
+  if [[ "$host" == *colima* ]]; then
+    printf 'default'
+    return 0
+  fi
+  return 1
+}
+
+# Print the active Colima profile name ("default" or "<profile>") and return 0
+# when macOS is talking to a Colima Docker daemon. Returns 1 for Linux, WSL2,
+# Docker Desktop, OrbStack, Rancher Desktop, Lima, Finch, or remote daemons.
+colima_active_profile() {
+  local os="$1"
+  [[ "$os" == "macos" ]] || return 1
+  command -v colima >/dev/null 2>&1 || return 1
+
+  local docker_os docker_name docker_ctx profile=""
+  docker_os="$(run_docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)"
+  case "$docker_os" in
+    *"Docker Desktop"*|*"OrbStack"*|*"Rancher Desktop"*) return 1 ;;
+  esac
+
+  # DOCKER_HOST overrides the active Docker context, so check it first when set.
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    docker_name="$(run_docker info --format '{{.Name}}' 2>/dev/null || true)"
+    if profile="$(colima_profile_from_name "$docker_name")"; then
+      printf '%s' "$profile"
+      return 0
+    fi
+    if profile="$(colima_profile_from_docker_host "$DOCKER_HOST")"; then
+      printf '%s' "$profile"
+      return 0
+    fi
+    return 1
+  fi
+
+  docker_ctx="$(run_docker context show 2>/dev/null || true)"
+  if profile="$(colima_profile_from_name "$docker_ctx")"; then
+    printf '%s' "$profile"
+    return 0
+  fi
+
+  # For default, empty, or other contexts, require positive proof from the daemon name.
+  docker_name="$(run_docker info --format '{{.Name}}' 2>/dev/null || true)"
+  if profile="$(colima_profile_from_name "$docker_name")"; then
+    printf '%s' "$profile"
+    return 0
+  fi
+  return 1
+}
+
+# On macOS with Colima, a VM that has been running across Mac sleep can lose its
+# host port forward while containers inside the VM keep serving. Probe the host
+# port briefly after `docker compose up -d`; probing "/" hits Traefik/static UI
+# (independent of gateway warm-up latency) and any HTTP status proves the forward
+# works. If nothing answers while traefik is running, stop with plain instructions
+# rather than hanging in smoke.
+check_colima_host_port() {
+  local os="$1"
+  local install_dir="$2"
+  local http_port="$3"
+  local colima_profile=""
+
+  colima_profile="$(colima_active_profile "$os")" || return 0
+
+  local wait_s="${ARC_INSTALL_COLIMA_PORT_WAIT_S:-10}"
+  if [[ ! "$wait_s" =~ ^[0-9]+$ ]]; then
+    wait_s=10
+  fi
+
+  local deadline=$((SECONDS + wait_s))
+  local http_code=""
+  while :; do
+    http_code="$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://localhost:${http_port}/" 2>/dev/null || true)"
+    if [[ "$http_code" =~ ^[1-5][0-9][0-9]$ ]]; then
+      return 0
+    fi
+    if (( SECONDS >= deadline )); then
+      break
+    fi
+    sleep 1
+  done
+
+  local running_services=""
+  running_services="$(
+    if cd "$install_dir" 2>/dev/null; then
+      run_docker compose ps --services --status running 2>/dev/null || true
+    fi
+  )"
+  if grep -qx "traefik" <<< "$running_services"; then
+    local restart_cmd="colima restart"
+    if [[ -n "$colima_profile" && "$colima_profile" != "default" ]]; then
+      restart_cmd="colima restart ${colima_profile}"
+    fi
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_COLIMA_PORT_FORWARD_FAILED_FMT" "$http_port" "$install_dir" "$restart_cmd" "$install_dir")" 1
   fi
 }
 
@@ -1714,6 +1845,7 @@ main() {
       run_docker compose up -d
     )
     if (( OPT_SKIP_SMOKE == 0 )); then
+      check_colima_host_port "$os" "$install_dir" "$http_port"
       printf '%s\n' "$MSG_STEP_SMOKE"
       if ! (
         cd "$install_dir"
