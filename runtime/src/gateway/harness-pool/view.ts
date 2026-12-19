@@ -63,6 +63,7 @@ import {
 } from "./list.js";
 import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
 import { buildHarnessMachinesSummary, sessionMachineTarget, type HarnessMachineSummary } from "./machine-sessions.js";
+import { type BelongsElsewhere, readAccountsOfOtherPools } from "./other-pools.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
 import { harnessSettingsView, type HarnessSettingsView } from "./reporting.js";
@@ -224,6 +225,8 @@ export type HarnessPoolViewDeps = {
   hasLiveTurn: (sessionKey: string) => boolean;
   /** The harness's own list as it reads now (`list.ts`). */
   readList: (harness: string, store: AuthProfileStore) => HarnessListedAccount[];
+  /** The accounts of another pool than Default and the one `poolId` names (`other-pools.ts`); read from the pools when absent. */
+  belongsElsewhere?: (poolId: string | undefined) => BelongsElsewhere;
   /** The harness's stored record, for its settings (`list-store.ts`); none stored when absent. */
   readRecord?: (harness: string) => HarnessPoolRecord | undefined;
   /** Strict read used by default so view reads never auto-migrate or overwrite unavailable/malformed rows. */
@@ -319,6 +322,7 @@ export function defaultHarnessPoolViewDeps(
     ruleModels: (rule) => listRefModels(readRoutingTable(), rule.use),
     providerOfEntry: chainEntryProviderReader(cfg),
     readList: (harness, store) => readHarnessPoolList({ harness, store, cfg }),
+    belongsElsewhere: readAccountsOfOtherPools,
     readRecord: readHarnessPoolRecord,
     readRecordStrict: readHarnessPoolRecordStrict,
     ...defaultMachineRegistry(),
@@ -505,7 +509,10 @@ export async function readHarnessPoolView(
         return accountUsableInArc(store, account.profileId) ? entry : { ...entry, state: "parked" as const };
       })
     : [];
-  const addable = store ? addableAccounts(store, listed, served) : [];
+  const belongsElsewhere = recordUnreadable
+    ? () => true
+    : (deps.belongsElsewhere ?? readAccountsOfOtherPools)(record?.poolId);
+  const addable = store ? addableAccounts(store, listed, served, belongsElsewhere) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);
   // Where each session stands is cheap to read; the account it is on is read only for the sessions this answer carries.
   const standings = rows
