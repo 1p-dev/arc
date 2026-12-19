@@ -156,7 +156,7 @@ To enable semantic memory search with Fold and Qdrant:
 
 #### Fold embedding provider
 
-Fold needs an embedding provider; summaries use Arc's own model. Fold's semantic search turns text into vectors with an embedding provider, and Fold Community has no built-in one. Without a provider, Fold starts and Arc keeps working, but Fold memory search is off: Fold-backed searches return an error, not results. Arc's built-in search (the SQLite FTS5 `search-indexer`) still works. Fold's summaries and other LLM calls go through Arc's own model via the gateway passthrough (`LLM_PROVIDER_PLAYER_ONE_*`), which needs no extra key.
+Fold needs an embedding provider; summaries use Arc's own model. Fold's semantic search turns text into vectors with an embedding provider, and Fold Community has no built-in one. Without a provider, Fold starts and Arc keeps working, but Fold memory search is off: Fold-backed searches return an error, not results. Arc's built-in search (the SQLite FTS5 `search-indexer`) still works. Fold's summaries and other LLM calls go through Arc's own model via the gateway passthrough (`LLM_PROVIDER_ARC_*`), which needs no extra key.
 
 Choose one provider and set it in `deploy/.env`:
 
@@ -201,7 +201,7 @@ To enable real-time voice calls in the same Compose stack:
 | `PLAYER_ONE_SEED_USERNAME` | Required | `admin` | Username for the initial operator account seeded on first boot. |
 | `PLAYER_ONE_SEED_PASSWORD` | Required | — | Password for the initial operator account seeded on first boot. |
 | `PLAYER_ONE_PUBLIC_URL` | Required | `http://localhost:8080` | Browser-facing base URL (no trailing slash), used for redirects, webhooks, and OAuth callbacks. |
-| `PLAYER_ONE_GATEWAY_URL` | Optional | `${PLAYER_ONE_PUBLIC_URL}` | Explicit browser-facing runtime URL when different from `PLAYER_ONE_PUBLIC_URL`. |
+| `PLAYER_ONE_GATEWAY_URL` | Optional | *(empty)* | Browser-facing websocket URL. Empty means `ws(s)://<PLAYER_ONE_PUBLIC_URL host>/ws`. Set it only when the browser must reach the runtime elsewhere, and include the `/ws` path. |
 | `PLAYER_ONE_CONTENT_URL` | Optional | *(empty)* | Isolated origin URL for agent-hosted web pages (for example `https://pages.example.net`). |
 | `PLAYER_ONE_CONTENT_HOST` | Optional | `content.invalid` | Hostname matching `PLAYER_ONE_CONTENT_URL`, routed to `gateway` by Traefik. |
 | `PLAYER_ONE_ROUTER_URL` | Optional | *(empty)* | Isolated origin URL for the model-router management UI (distinct from UI and content origins). |
@@ -254,7 +254,7 @@ To enable real-time voice calls in the same Compose stack:
 | `QDRANT_URL` | Internal | `http://qdrant:6334` | Qdrant gRPC endpoint. |
 | `FILE_WATCHER_ENABLED` | Internal | `false` | Keeps indexing driven by the runtime's change notifier. |
 | `INDEXING_MAX_FILE_BYTES` | Optional | `2097152` (2 MiB) | Files larger than this are skipped (Fold records the skip) instead of being embedded and summarised. |
-| `LLM_PROVIDER_PLAYER_ONE_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
+| `LLM_PROVIDER_ARC_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
 
 ### Qdrant (`qdrant`, `--profile fold`)
 

@@ -1327,6 +1327,17 @@ done
 assert_contains "$fold_block" '"host.docker.internal:host-gateway"' "9a: fold service maps host.docker.internal to the Docker host"
 assert_not_contains "$fold_block" "EMBEDDING_DIMENSION" "9a: fold service leaves EMBEDDING_DIMENSION to Fold"
 
+# Fold reads LLM_PROVIDER_<LABEL>_<FIELD> and takes the label up to the next
+# underscore, so a two-word label (PLAYER_ONE) becomes "player", has no TYPE,
+# and is skipped without a word: Fold then has no LLM and pauses every job.
+llm_keys="$(grep -oE '^ +LLM_PROVIDER_[A-Za-z0-9_]+:' <<< "$fold_block" | tr -d ' :' || true)"
+assert_eq "$([[ -n "$llm_keys" ]] && echo yes || echo no)" "yes" "9a: fold service sets an LLM provider"
+llm_bad="$(grep -vE '^LLM_PROVIDER_[A-Z0-9]+_(TYPE|BASE_URL|MODEL|API_KEY|PRIORITY|EXTRA_HEADERS)$' <<< "$llm_keys" || true)"
+assert_eq "$llm_bad" "" "9a: every LLM_PROVIDER_ key has a one-word label Fold can parse"
+while IFS= read -r llm_label; do
+  assert_contains "$llm_keys" "LLM_PROVIDER_${llm_label}_TYPE" "9a: LLM provider label ${llm_label} has the TYPE Fold requires"
+done < <(sed -E 's/^LLM_PROVIDER_([A-Z0-9]+)_.*/\1/' <<< "$llm_keys" | sort -u)
+
 # Run the fold entrypoint's own shell line with the Fold binary swapped for `env`,
 # to prove empty provider variables never reach Fold (Fold seeds an empty one as a provider).
 # shellcheck disable=SC2016
@@ -1948,6 +1959,49 @@ for pair in "25.0.3 dev Engine 25.0.3 and Docker Compose unknown" "dev v2.20.0 E
   assert_contains "$out" "This computer has Docker ${uwant}." "10d: upgrade.sh names ${ueng} / ${ucomp}"
 done
 assert_eq "$(sha256sum "${UFLOOR_DIR}/.env" | cut -d' ' -f1)" "$env_before" "10d: .env still unchanged after the partly unreadable runs"
+
+# ============================================================================
+# 11. Browser gateway URL: the UI's websocket must reach /ws
+# ============================================================================
+# The runtime hands PLAYER_ONE_GATEWAY_URL to the browser as is when it is set,
+# and the UI opens exactly that. Traefik sends only /ws to the gateway; a bare
+# origin lands on the UI container. When the variable reaches the runtime empty,
+# the runtime derives ws(s)://<public host>/ws from PLAYER_ONE_PUBLIC_URL
+# (runtime/src/gateway/player-one-auth-service.ts, resolvePlayerOneGatewayUrl).
+
+echo "=== 11. Browser gateway URL ==="
+
+gateway_block="$(awk '/^  gateway:$/{on=1; print; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")"
+gw_line="$(grep -E '^ +PLAYER_ONE_GATEWAY_URL:' <<< "$gateway_block" | head -n 1)"
+gw_expr="${gw_line#*PLAYER_ONE_GATEWAY_URL: }"
+gw_expr="${gw_expr#\"}"
+gw_expr="${gw_expr%\"}"
+# shellcheck disable=SC2016
+assert_contains "$gw_expr" '${PLAYER_ONE_GATEWAY_URL' "11a: gateway service lets .env set PLAYER_ONE_GATEWAY_URL"
+
+# Expand the compose default as compose would (same ${VAR:-default} rules), with
+# only what install.sh writes to .env, then apply start.sh's own fallback line.
+gw_runtime_value() {
+  # shellcheck disable=SC2016
+  env -i PATH="$PATH" "$@" bash -c '
+    eval "v=\"$1\""
+    PLAYER_ONE_GATEWAY_URL="$v"
+    eval "$(grep -E "^export PLAYER_ONE_GATEWAY_URL=" "$2")"
+    printf "%s" "$PLAYER_ONE_GATEWAY_URL"
+  ' _ "$gw_expr" "${DEPLOY_DIR}/start.sh"
+}
+for gw_public in "http://localhost:8080" "https://arc.example.com"; do
+  gw_got="$(gw_runtime_value PLAYER_ONE_PUBLIC_URL="$gw_public")"
+  if [[ -z "$gw_got" || "$gw_got" == */ws ]]; then gw_ok=yes; else gw_ok="no (got: ${gw_got})"; fi
+  assert_eq "$gw_ok" "yes" "11b: default install at ${gw_public} hands the runtime an empty URL or one ending in /ws"
+done
+gw_got="$(gw_runtime_value PLAYER_ONE_PUBLIC_URL="http://localhost:8080" PLAYER_ONE_GATEWAY_URL="wss://arc.example.com/ws")"
+assert_eq "$gw_got" "wss://arc.example.com/ws" "11c: an operator-set PLAYER_ONE_GATEWAY_URL reaches the runtime unchanged"
+
+# An upgrade runs the installed upgrade.sh and keeps .env, so the fix must not
+# depend on a .env line: neither script may write the key.
+assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

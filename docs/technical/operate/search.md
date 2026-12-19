@@ -47,16 +47,17 @@ Start Qdrant first, then Fold, which declares `depends_on: qdrant`.
 | `QDRANT_URL` | `http://qdrant:6334` | the vector store |
 | `ADMIN_BOOTSTRAP_TOKEN` | `FOLD_TOKEN` | provisions the admin key on a first start |
 | `ADMIN_API_KEY` | `FOLD_TOKEN` | the key the runtime then presents |
-| `LLM_PROVIDER_PLAYER_ONE_BASE_URL` | `http://gateway:18789/v1` | the runtime's OpenAI-compatible endpoint |
-| `LLM_PROVIDER_PLAYER_ONE_MODEL` | `agent:passthrough` | routes to the passthrough agent |
-| `LLM_PROVIDER_PLAYER_ONE_API_KEY` | the runtime token | how Fold authenticates to it |
+| `LLM_PROVIDER_ARC_TYPE` | `openai_compat` | required: Fold skips a provider without it |
+| `LLM_PROVIDER_ARC_BASE_URL` | `http://gateway:18789/v1` | the runtime's OpenAI-compatible endpoint |
+| `LLM_PROVIDER_ARC_MODEL` | `agent:passthrough` | routes to the passthrough agent |
+| `LLM_PROVIDER_ARC_API_KEY` | the runtime token | how Fold authenticates to it |
 | `FILE_WATCHER_ENABLED` | `false` | Fold's own watcher, off by design |
 
 Three of those repay a second look.
 
 The two admin variables carry the same value on purpose: the first bootstraps the key, the second is what is checked afterwards. Point them at one token and the runtime uses that token for everything.
 
-The `LLM_PROVIDER_PLAYER_ONE_*` block sends Fold back to the runtime for the summarising and embedding it needs, so indexing runs on the installation's own provider accounts rather than a second set of keys. The endpoint is governed by `gateway.http.endpoints.chatCompletions.enabled`, which the container bootstrap in `runtime/src/config/container-bootstrap.ts` enables when it is absent. `OPENROUTER_API_KEY` is passed through for an installation that would rather Fold used an account of its own; the shipped stack sets `OPENROUTER_LLM_ENABLED` to `false` and routes through the runtime instead.
+The `LLM_PROVIDER_ARC_*` block sends Fold's LLM calls (summaries) back to the runtime, so they run on the installation's own provider accounts rather than a second set of keys. The endpoint is governed by `gateway.http.endpoints.chatCompletions.enabled`, which the container bootstrap in `runtime/src/config/container-bootstrap.ts` enables when it is absent. `OPENROUTER_API_KEY` is passed through for an installation that would rather Fold used an account of its own; the shipped stack sets `OPENROUTER_LLM_ENABLED` to `false` and routes through the runtime instead.
 
 `FILE_WATCHER_ENABLED` is read by Fold without any prefix. A `FOLD_`-prefixed spelling is inert, so a stack that believes it has turned the watcher off with `FOLD_FILE_WATCHER_ENABLED` has not. It is off here because indexing is driven from the runtime side, which keeps the pipeline the same on a developer's machine as in a hosted deployment.
 

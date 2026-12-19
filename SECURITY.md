@@ -126,7 +126,7 @@ Out of scope means not a vulnerability under this policy. Most of these are stil
 
 Matching isolation to the trust of the content an agent will read is the one decision that matters most. Beyond that:
 
-- Put HTTPS in front. The Compose stack ships Traefik as the front door; behind your own proxy, terminate TLS there and give the browser the public origin as `PLAYER_ONE_GATEWAY_URL`.
+- Put HTTPS in front. The Compose stack ships Traefik as the front door; behind your own proxy, terminate TLS there and set `PLAYER_ONE_PUBLIC_URL` to the public origin. Leave `PLAYER_ONE_GATEWAY_URL` empty so the browser is sent to `wss://<host>/ws`; if you set it, include the `/ws` path.
 - Generate every secret in `.env` with `openssl rand -hex 32`, keep the file out of version control, and never reuse a secret between services.
 - Do not expose the runtime port, Fold, Qdrant, the indexer or the voice bot to the internet directly. Only the front door should be reachable, and even that belongs behind a VPN or an allowlist where the installation is personal.
 - Leave direct-message policy on `pairing` for every channel a stranger could message, and keep group allowlists tight. `open` is for a bot you intend the public to reach, bound to a sandboxed agent.

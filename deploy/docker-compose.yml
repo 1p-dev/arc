@@ -184,8 +184,10 @@ services:
       PLAYER_ONE_SEED_PASSWORD: "${PLAYER_ONE_SEED_PASSWORD:?Set PLAYER_ONE_SEED_PASSWORD in deploy/.env}" # secret-scan-ok: env interpolation only
       PLAYER_ONE_PUBLIC_URL: "${PLAYER_ONE_PUBLIC_URL:?Set PLAYER_ONE_PUBLIC_URL in deploy/.env}"
 
-      # Browser-facing runtime base URL (defaults to PLAYER_ONE_PUBLIC_URL)
-      PLAYER_ONE_GATEWAY_URL: "${PLAYER_ONE_GATEWAY_URL:-${PLAYER_ONE_PUBLIC_URL}}"
+      # Browser-facing websocket URL. Leave it empty: the runtime then hands the
+      # browser ws(s)://<PLAYER_ONE_PUBLIC_URL host>/ws, the path Traefik routes
+      # to the gateway. A value set here is used as is, so it must end in /ws.
+      PLAYER_ONE_GATEWAY_URL: "${PLAYER_ONE_GATEWAY_URL:-}"
 
       # Optional isolated origins
       PLAYER_ONE_CONTENT_URL: "${PLAYER_ONE_CONTENT_URL:-}"
@@ -305,12 +307,13 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-} # secret-scan-ok: env interpolation only
       OLLAMA_URL: ${OLLAMA_URL:-}
       OPENROUTER_LLM_ENABLED: "false"
-      # Route Fold's LLM calls through the runtime's passthrough agent.
-      LLM_PROVIDER_PLAYER_ONE_TYPE: openai_compat
-      LLM_PROVIDER_PLAYER_ONE_BASE_URL: http://gateway:18789/v1
-      LLM_PROVIDER_PLAYER_ONE_MODEL: agent:passthrough
-      LLM_PROVIDER_PLAYER_ONE_API_KEY: "${PLAYER_ONE_GATEWAY_TOKEN}"
-      LLM_PROVIDER_PLAYER_ONE_PRIORITY: "1"
+      # Route Fold's LLM calls through the runtime's passthrough agent. Fold takes the
+      # label up to the next underscore, so it must stay one word (ARC).
+      LLM_PROVIDER_ARC_TYPE: openai_compat
+      LLM_PROVIDER_ARC_BASE_URL: http://gateway:18789/v1
+      LLM_PROVIDER_ARC_MODEL: agent:passthrough
+      LLM_PROVIDER_ARC_API_KEY: "${PLAYER_ONE_GATEWAY_TOKEN}"
+      LLM_PROVIDER_ARC_PRIORITY: "1"
       # Indexing is driven by the runtime's change notifier rather than an in-container watcher.
       FILE_WATCHER_ENABLED: "false"
       # Files over this size are skipped (with a skip record) rather than embedded and summarised.
