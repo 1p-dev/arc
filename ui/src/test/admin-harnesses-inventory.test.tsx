@@ -1,0 +1,740 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  HarnessManagerSourceProvider,
+  type HarnessManagerDataSource,
+  type MachineListItem,
+  type MachineQuotaSnapshot,
+  type MachineSignInRecord,
+} from "@/gateway/harnessManager";
+import { forgetHarnessPools, type HarnessPoolView } from "@/gateway/harnessPool";
+
+const state = vi.hoisted(() => ({
+  gateway: {
+    httpBaseUrl: "https://mai.example.test",
+    request: vi.fn(async (_method: string, _params?: Record<string, unknown>): Promise<unknown> => ({ ok: false })),
+    on: vi.fn(() => () => {}),
+  },
+  routing: {
+    getTable: vi.fn(async () => ({ rules: [] })),
+    setTable: vi.fn(async () => ({ diagnostics: [] })),
+    setModelSwitch: vi.fn(async () => {}),
+  },
+  openWithPrompt: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: vi.fn() }));
+vi.mock("@/gateway/routing", async (original) => ({
+  ...(await original<typeof import("@/gateway/routing")>()),
+  useRoutingApi: () => state.routing,
+}));
+vi.mock("@/monitors/hooks", () => ({
+  useConnectedModels: () => ({ models: [], providers: [], loading: false, error: null }),
+}));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+  useSiteAssist: () => ({ openWithPrompt: state.openWithPrompt, activeDefinition: null }),
+}));
+vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
+vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
+vi.mock("sonner", () => ({ toast: state.toast }));
+
+import AdminHarnesses from "@/pages/admin/AdminHarnesses";
+import {
+  canDirectReauthInDialog,
+  instancesForHarness,
+  isValidSignInHomeName,
+  osInfoForMachine,
+} from "@/pages/admin/harnesses/harness-inventory-model";
+
+const NOW = Date.UTC(2026, 11, 19, 21, 0, 0);
+
+const MACHINES: MachineListItem[] = [
+  {
+    name: "dev-wsl",
+    kind: "sidekick",
+    nodeId: "node-wsl",
+    displayName: "dev-wsl",
+    online: true,
+    connectionState: "online",
+    platform: "linux",
+    osLabel: "Ubuntu 24.04",
+    setup: [
+      { name: "antigravity", kind: "harness", installed: true, version: "1.5.30", checkedAt: NOW },
+      { name: "claude", kind: "harness", installed: true, version: "2.1.4", checkedAt: NOW },
+    ],
+    notes: "",
+    runningCount: 1,
+    seatLimit: null,
+  },
+  {
+    name: "dev-win",
+    kind: "sidekick",
+    nodeId: "node-win",
+    displayName: "dev-win",
+    online: true,
+    connectionState: "online",
+    platform: "win32",
+    osLabel: "Windows 11",
+    setup: [
+      { name: "antigravity", kind: "harness", installed: true, version: "1.5.30", checkedAt: NOW },
+    ],
+    notes: "",
+    runningCount: 0,
+    seatLimit: null,
+  },
+  {
+    name: "workstation-mac",
+    kind: "sidekick",
+    nodeId: "node-mac",
+    displayName: "workstation-mac",
+    online: false,
+    connectionState: "offline",
+    platform: "darwin",
+    osLabel: "macOS 15",
+    setup: [
+      { name: "antigravity", kind: "harness", installed: true, checkedAt: NOW },
+    ],
+    notes: "",
+    runningCount: 0,
+    seatLimit: null,
+  },
+];
+
+const SIGN_INS: MachineSignInRecord[] = [
+  {
+    id: "antigravity:node-wsl:default",
+    storeId: "default",
+    harness: "antigravity",
+    machine: "dev-wsl",
+    nodeId: "node-wsl",
+    storeKind: "default-posix",
+    isolated: true,
+    profileId: "google-antigravity:wsl-default",
+    customName: "Main Ultra",
+    signedIn: true,
+    email: "alpha@example.com",
+    plan: "Google AI Ultra",
+    probeStatus: "ok",
+    agentIds: ["agy-pc"],
+    limitHitsToday: 0,
+  },
+  {
+    id: "antigravity:node-wsl:home:agy-d2",
+    storeId: "home:agy-d2",
+    home: "agy-d2",
+    harness: "antigravity",
+    machine: "dev-wsl",
+    nodeId: "node-wsl",
+    storeKind: "default-posix",
+    isolated: true,
+    profileId: "google-antigravity:wsl-d2",
+    signedIn: true,
+    email: "beta@example.com",
+    plan: "Google AI Ultra",
+    probeStatus: "ok",
+    agentIds: ["agy-pc-d2"],
+    limitHitsToday: 2,
+  },
+  {
+    id: "antigravity:node-wsl:home:agy-d3",
+    storeId: "home:agy-d3",
+    home: "agy-d3",
+    harness: "antigravity",
+    machine: "dev-wsl",
+    nodeId: "node-wsl",
+    storeKind: "default-posix",
+    isolated: true,
+    signedIn: false,
+    email: null,
+    probeStatus: "ok",
+    agentIds: [],
+    limitHitsToday: 0,
+  },
+  {
+    id: "antigravity:node-wsl:home:agy-d4",
+    storeId: "home:agy-d4",
+    home: "agy-d4",
+    harness: "antigravity",
+    machine: "dev-wsl",
+    nodeId: "node-wsl",
+    storeKind: "default-posix",
+    isolated: true,
+    signedIn: true,
+    email: "gamma@example.com",
+    probeStatus: "ok",
+    agentIds: [],
+    limitHitsToday: 0,
+  },
+  {
+    id: "antigravity:node-win:file",
+    storeId: "file",
+    harness: "antigravity",
+    machine: "dev-win",
+    nodeId: "node-win",
+    storeKind: "isolated-file",
+    isolated: true,
+    profileId: "google-antigravity:win-file",
+    signedIn: true,
+    email: "win@example.com",
+    plan: "Google AI Pro",
+    probeStatus: "ok",
+    agentIds: [],
+    limitHitsToday: 0,
+  },
+  {
+    id: "antigravity:node-mac:default",
+    storeId: "default",
+    harness: "antigravity",
+    machine: "workstation-mac",
+    nodeId: "node-mac",
+    storeKind: "default-posix",
+    isolated: true,
+    signedIn: true,
+    email: "mac@example.com",
+    probeStatus: "offline",
+    agentIds: [],
+    limitHitsToday: 0,
+  },
+];
+
+const QUOTA_HEALTHY: MachineQuotaSnapshot = {
+  status: "ok",
+  groups: [
+    {
+      id: "gemini",
+      name: "Gemini",
+      minRemainingPercent: 84,
+      holdingStarts: false,
+      buckets: [
+        { id: "weekly", name: "Weekly", window: "weekly", remainingPercent: 84, usedPercent: 16, remainingFraction: 0.84 },
+        { id: "5h", name: "5-hour", window: "5h", remainingPercent: 100, usedPercent: 0, remainingFraction: 1 },
+      ],
+    },
+  ],
+};
+
+const QUOTA_EXHAUSTED: MachineQuotaSnapshot = {
+  status: "ok",
+  groups: [
+    {
+      id: "gemini",
+      name: "Gemini",
+      minRemainingPercent: 0,
+      holdingStarts: true,
+      buckets: [
+        { id: "weekly", name: "Weekly", window: "weekly", remainingPercent: 0, usedPercent: 100, remainingFraction: 0, resetAt: NOW + 3_600_000 },
+      ],
+    },
+  ],
+};
+
+const CLAUDE_VIEW: HarnessPoolView = {
+  harness: "claude",
+  scope: "harness:claude",
+  transportMode: "endpoint-routed",
+  poolId: "pool-claude",
+  poolName: "Claude Code Pool",
+  routingProfile: "claude-code",
+  profile: "claude-code",
+  rule: {
+    id: "harness-claude",
+    enabled: true,
+    when: [{ provider: "scope", value: "harness:claude" }],
+    use: { models: ["anthropic/claude-opus-5-5"] },
+  },
+  onLimit: "fallover",
+  readyAccounts: [
+    { profileId: "anthropic:work", provider: "anthropic", label: "Work", state: "ready" },
+  ],
+  list: [],
+  pools: [],
+  sessions: [],
+  settings: {
+    maker: "Anthropic",
+    reporting: { on: false, source: "default", switches: "", sources: [] },
+    connectors: { on: true, source: "operator", service: "claude.ai", switches: "", doc: "" },
+  },
+  now: NOW,
+};
+
+const CODEX_VIEW: HarnessPoolView = {
+  ...CLAUDE_VIEW,
+  harness: "codex",
+  scope: "harness:codex",
+  poolId: "default",
+  poolName: "Default Pool",
+  routingProfile: "codex",
+  profile: "codex",
+  settings: {
+    maker: "OpenAI",
+    reporting: { on: false, source: "default", switches: "", sources: [] },
+  },
+};
+
+const ANTIGRAVITY_VIEW: HarnessPoolView = {
+  harness: "antigravity",
+  scope: "harness:antigravity",
+  transportMode: "machine-signed-in",
+  defaultMachineId: "node-wsl",
+  machines: [],
+  rule: null,
+  onLimit: "fallover",
+  list: [],
+  pools: [],
+  sessions: [],
+  now: NOW,
+};
+
+function makeSource(overrides: Partial<HarnessManagerDataSource> = {}): HarnessManagerDataSource {
+  return {
+    getMachines: async () => ({ supported: true, data: { now: NOW, machines: MACHINES } }),
+    getMachine: async () => ({ supported: false }),
+    getOverview: async () => ({
+      supported: true,
+      data: {
+        now: NOW,
+        projects: [],
+        availableMachines: [],
+        coders: [
+          {
+            agentId: "agy-pc-d2",
+            name: "Antigravity d2",
+            harnessId: "antigravity",
+            harnessName: "Antigravity CLI",
+            transportMode: "machine-signed-in",
+            machine: "dev-wsl",
+            machineKind: "sidekick",
+            machineOnline: true,
+            mayChange: "anything",
+            projects: [],
+            agentPoolId: null,
+            runningCount: 1,
+            runningSessions: [
+              { sessionKey: "agent:agy-pc-d2:acp:run-1", label: "Step 4", lastActivityAt: NOW - 10_000 },
+            ],
+          },
+        ],
+      },
+    }),
+    getEffectivePool: async () => ({ supported: false }),
+    setMachineSeatLimit: async () => ({ name: "dev-wsl", seatLimit: null }),
+    listSignIns: async () => ({ supported: true, data: { now: NOW, harness: "antigravity", signIns: SIGN_INS } }),
+    refreshSignIns: async () => ({ supported: true, data: { now: NOW, harness: "antigravity", signIns: SIGN_INS } }),
+    reauthSignIn: vi.fn(async ({ machine, storeId }) => ({
+      ok: true as const,
+      status: "started" as const,
+      machine,
+      nodeId: "node-wsl",
+      storeId,
+    })),
+    getQuota: async () => ({
+      supported: true,
+      data: {
+        harness: "antigravity",
+        now: NOW,
+        hold: { thresholdPercent: 3 },
+        machines: [
+          { nodeId: "node-wsl", storeId: "default", displayName: "dev-wsl", online: true, quota: QUOTA_HEALTHY },
+          { nodeId: "node-wsl", storeId: "home:agy-d2", displayName: "dev-wsl", online: true, quota: QUOTA_EXHAUSTED },
+          {
+            nodeId: "node-win",
+            storeId: "file",
+            displayName: "dev-win",
+            online: true,
+            quota: { status: "not_reported", reason: "unsupported_version", groups: [] },
+          },
+        ],
+      },
+    }),
+    refreshQuota: async () => ({ supported: false }),
+    ...overrides,
+  };
+}
+
+function setupGateway() {
+  state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "harnesses.pool.get") {
+      const h = String(params?.harness ?? "claude");
+      if (h === "antigravity") return { ok: true, payload: ANTIGRAVITY_VIEW };
+      if (h === "codex") return { ok: true, payload: CODEX_VIEW };
+      return { ok: true, payload: { ...CLAUDE_VIEW, harness: h, scope: `harness:${h}` } };
+    }
+    if (method === "providers.setAccountName") {
+      return { ok: true, payload: { ok: true } };
+    }
+    if (method === "routing.profiles.set") {
+      return { ok: true, payload: { profile: { id: params?.id } } };
+    }
+    return { ok: false, error: { message: `unknown method: ${method}` } };
+  });
+}
+
+beforeEach(() => {
+  forgetHarnessPools();
+  state.gateway.request.mockReset();
+  state.routing.getTable.mockReset().mockResolvedValue({ rules: [] });
+  state.openWithPrompt.mockReset();
+  state.toast.success.mockReset();
+  state.toast.error.mockReset();
+  setupGateway();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("harness-inventory-model", () => {
+  it("classifies WSL, Windows, macOS, Linux, SSH and unknown OS accurately", () => {
+    expect(osInfoForMachine({ name: "workstation-wsl", kind: "sidekick", platform: "linux", osLabel: "Ubuntu 24.04" })).toEqual({
+      label: "WSL",
+      isWindows: false,
+      osKnown: true,
+      supportsMultipleSignIns: true,
+      defaultStoreId: "default",
+    });
+    expect(osInfoForMachine({ name: "workstation-win", kind: "sidekick", platform: "win32", osLabel: "Windows 11" })).toEqual({
+      label: "Windows",
+      isWindows: true,
+      osKnown: true,
+      supportsMultipleSignIns: false,
+      defaultStoreId: "file",
+    });
+    expect(osInfoForMachine({ name: "studio", kind: "sidekick", platform: "darwin" })).toMatchObject({
+      label: "macOS",
+      isWindows: false,
+      supportsMultipleSignIns: true,
+    });
+    expect(osInfoForMachine({ name: "mystery-box", kind: "sidekick" })).toEqual({
+      label: "Unknown OS",
+      isWindows: false,
+      osKnown: false,
+      supportsMultipleSignIns: false,
+      defaultStoreId: "default",
+    });
+  });
+
+  it("validates isolated home folder names", () => {
+    expect(isValidSignInHomeName("")).toBe(true);
+    expect(isValidSignInHomeName("agy-d3")).toBe(true);
+    expect(isValidSignInHomeName("work_2.home")).toBe(true);
+    expect(isValidSignInHomeName("../escape")).toBe(false);
+    expect(isValidSignInHomeName("bad space")).toBe(false);
+  });
+
+  it("only allows direct reauth for installed online Sidekick default/Windows stores", () => {
+    const wslOs = osInfoForMachine(MACHINES[0]);
+    const winOs = osInfoForMachine(MACHINES[1]);
+    const macOs = osInfoForMachine(MACHINES[2]);
+    const target = { harnessId: "antigravity", harnessLabel: "Antigravity CLI", isMachineSignIn: true };
+
+    expect(canDirectReauthInDialog({ target, machine: MACHINES[0], os: wslOs, signInMode: "default", alreadyInstalled: true })).toBe(true);
+    expect(canDirectReauthInDialog({ target, machine: MACHINES[0], os: wslOs, signInMode: "extra-home", alreadyInstalled: true })).toBe(false);
+    expect(canDirectReauthInDialog({ target, machine: MACHINES[0], os: wslOs, signInMode: "default", alreadyInstalled: false })).toBe(false);
+    expect(canDirectReauthInDialog({ target, machine: MACHINES[1], os: winOs, signInMode: "extra-home", alreadyInstalled: true })).toBe(true);
+    expect(canDirectReauthInDialog({ target, machine: MACHINES[2], os: macOs, signInMode: "default", alreadyInstalled: true })).toBe(false);
+    expect(
+      canDirectReauthInDialog({
+        target: { harnessId: "claude", harnessLabel: "Claude Code", isMachineSignIn: false },
+        machine: MACHINES[0],
+        os: wslOs,
+        signInMode: "default",
+        alreadyInstalled: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("preserves orphan sign-ins whose machine is missing from machines.list", () => {
+    const instances = instancesForHarness({
+      harnessId: "antigravity",
+      transportMode: "machine-signed-in",
+      machines: [],
+      machinesSupported: true,
+      signIns: [SIGN_INS[0]],
+      coders: [],
+    });
+    expect(instances).toHaveLength(1);
+    expect(instances[0].machineName).toBe("dev-wsl");
+    expect(instances[0].signIns).toHaveLength(1);
+  });
+});
+
+describe("Harnesses inventory and Set up", () => {
+  it("lists Arc built in first, Antigravity sign-ins across WSL/Windows/offline macOS, quota states, and pool tab links", async () => {
+    const source = makeSource();
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+
+    const rows = [...container.querySelectorAll("[data-harness-inventory-row]")].map((el) =>
+      el.getAttribute("data-harness-inventory-row"),
+    );
+    expect(rows[0]).toBe("arc");
+    expect(rows[1]).toBe("antigravity");
+    expect(rows).toContain("claude");
+    expect(rows).toContain("codex");
+
+    // WSL instance: installed software, 4 sign-ins, 1 running session kept apart, + Add another sign-in present.
+    const wslInst = container.querySelector('[data-harness-instance="antigravity:dev-wsl"]') as HTMLElement;
+    expect(wslInst.textContent).toContain("WSL");
+    expect(wslInst.textContent).toContain("Installed · v1.5.30");
+    expect(wslInst.textContent).toContain("1 running");
+    expect(wslInst.querySelector('[data-add-signin-on-machine="dev-wsl"]')).not.toBeNull();
+    expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:default"]')?.textContent).toContain("84% wk");
+    expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:home:agy-d2"]')?.textContent).toContain("0% wk");
+    expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:home:agy-d2"]')?.textContent).toContain("2 limit hits today");
+    expect(wslInst.querySelector('[data-harness-instance-signin="antigravity:node-wsl:home:agy-d3"]')?.textContent).toContain("Signed out");
+
+    // Windows instance: idle, single isolated store note, no "+ Add another sign-in", unknown quota text.
+    const winInst = container.querySelector('[data-harness-instance="antigravity:dev-win"]') as HTMLElement;
+    expect(winInst.textContent).toContain("Windows");
+    expect(winInst.textContent).toContain("Idle");
+    expect(winInst.querySelector('[data-add-signin-on-machine="dev-win"]')).toBeNull();
+    expect(winInst.querySelector("[data-windows-single-store-note]")).not.toBeNull();
+    expect(winInst.querySelector('[data-harness-signin-quota="antigravity:node-win:file"]')?.textContent).toContain(
+      "Quota not reported",
+    );
+
+    // Offline macOS instance: offline guidance with Devices link and Sign in again disabled.
+    const macInst = container.querySelector('[data-harness-instance="antigravity:workstation-mac"]') as HTMLElement;
+    expect(macInst.querySelector('[data-harness-instance-offline="workstation-mac"]')?.textContent).toContain(
+      "workstation-mac is offline. Reconnect Sidekick on it or choose another computer.",
+    );
+    expect(
+      macInst.querySelector('[data-harness-instance-signin-reauth="antigravity:node-mac:default"]'),
+    ).toBeDisabled();
+
+    // Claude Code: pool tab link points to /admin/accounts?pool=pool-claude, Connectors preserved.
+    const claudeRow = container.querySelector('[data-harness-inventory-row="claude"]') as HTMLElement;
+    expect(claudeRow.querySelector('[data-harness-pool-link="pool-claude"]')).toHaveAttribute(
+      "href",
+      "/admin/accounts?pool=pool-claude",
+    );
+    expect(claudeRow.textContent).toContain("Connectors:");
+    expect(claudeRow.textContent).toContain("On");
+  });
+
+  it("wires per-sign-in Sign in again directly to harnesses.signIns.reauth", async () => {
+    const reauthMock = vi.fn(async ({ machine, storeId }) => ({
+      ok: true as const,
+      status: "started" as const,
+      machine,
+      nodeId: "node-wsl",
+      storeId,
+    }));
+    const source = makeSource({ reauthSignIn: reauthMock });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+    const btn = container.querySelector(
+      '[data-harness-instance-signin-reauth="antigravity:node-wsl:home:agy-d2"]',
+    ) as HTMLElement;
+    fireEvent.click(btn);
+
+    await waitFor(() => expect(reauthMock).toHaveBeenCalledTimes(1));
+    expect(reauthMock).toHaveBeenCalledWith({
+      harness: "antigravity",
+      machine: "dev-wsl",
+      storeId: "home:agy-d2",
+    });
+  });
+
+  it("wires Set up to prefilled Site Assist draft for adding a second WSL home (pointing to pools, never agent creation) and to direct reauth for existing default home", async () => {
+    const reauthMock = vi.fn(async ({ machine, storeId }) => ({
+      ok: true as const,
+      status: "started" as const,
+      machine,
+      nodeId: "node-wsl",
+      storeId,
+    }));
+    const source = makeSource({ reauthSignIn: reauthMock });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+
+    // 1. Add another sign-in on WSL -> opens Set up in extra-home mode -> validates & opens Site Assist in draft mode.
+    fireEvent.click(container.querySelector('[data-add-signin-on-machine="dev-wsl"]') as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    const homeInput = within(dialog).getByLabelText(/Home folder name/i);
+
+    fireEvent.change(homeInput, { target: { value: "../bad" } });
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /Open in assistant/i })).toBeDisabled();
+
+    fireEvent.change(homeInput, { target: { value: "agy-d5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Open in assistant/i }));
+
+    expect(state.openWithPrompt).toHaveBeenCalledTimes(1);
+    const [promptText, opts] = state.openWithPrompt.mock.calls[0];
+    expect(opts).toEqual({ mode: "draft" });
+    expect(promptText).toContain("agy-d5");
+    expect(promptText).toContain("dev-wsl");
+    expect(promptText).toContain("Accounts & Pools");
+    expect(promptText).toContain("do not create a new agent");
+
+    // 2. Switch to Default home on installed online WSL -> runs direct reauthSignIn.
+    fireEvent.click(container.querySelector('[data-harness-setup-trigger="antigravity"]') as HTMLElement);
+    const dialog2 = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog2).getByRole("radio", { name: "Default home" }));
+    fireEvent.click(within(dialog2).getByRole("button", { name: /Sign in on dev-wsl/i }));
+
+    await waitFor(() => expect(reauthMock).toHaveBeenCalledTimes(1));
+    expect(reauthMock).toHaveBeenCalledWith({
+      harness: "antigravity",
+      machine: "dev-wsl",
+      storeId: "default",
+    });
+  });
+
+  it("wires endpoint-routed Set up to prefilled Site Assist draft using harness_setup", async () => {
+    const source = makeSource();
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+    fireEvent.click(container.querySelector('[data-harness-setup-trigger="codex"]') as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Open in assistant/i }));
+
+    expect(state.openWithPrompt).toHaveBeenCalledTimes(1);
+    const [promptText, opts] = state.openWithPrompt.mock.calls[0];
+    expect(opts).toEqual({ mode: "draft" });
+    expect(promptText).toContain("harness_setup");
+    expect(promptText).toContain("codex");
+    expect(promptText).toContain("Do not create extra agents");
+  });
+
+  it("shows an honest warning notice with Retry when machines.list fails instead of claiming not installed", async () => {
+    const source = makeSource({
+      getMachines: async () => {
+        throw new Error("Machines service unavailable");
+      },
+    });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Antigravity CLI");
+    await waitFor(() => {
+      const agy = container.querySelector('[data-harness-inventory-row="antigravity"]') as HTMLElement;
+      expect(agy.textContent).toContain("Machines service unavailable");
+      expect(agy.textContent).not.toContain("Not installed on any computer yet");
+    });
+  });
+
+  it("supports Windows single-store direct reauth in Set up and blocks direct reauth on offline computers", async () => {
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    if (!HTMLElement.prototype.hasPointerCapture) {
+      HTMLElement.prototype.hasPointerCapture = () => false;
+    }
+    if (!HTMLElement.prototype.scrollIntoView) {
+      HTMLElement.prototype.scrollIntoView = () => {};
+    }
+
+    const reauthMock = vi.fn(async ({ machine, storeId }) => ({
+      ok: true as const,
+      status: "started" as const,
+      machine,
+      nodeId: "node-win",
+      storeId,
+    }));
+    const source = makeSource({ reauthSignIn: reauthMock });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+    fireEvent.click(container.querySelector('[data-harness-setup-trigger="antigravity"]') as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+
+    // Pick Windows computer -> Native Windows notice + direct reauth with storeId: "file".
+    fireEvent.click(within(dialog).getByLabelText("Computer"));
+    fireEvent.click(await screen.findByRole("option", { name: /dev-win · Windows/i }));
+    expect(dialog.querySelector("[data-setup-windows-store-notice]")).not.toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Sign in on dev-win/i }));
+
+    await waitFor(() => expect(reauthMock).toHaveBeenCalledTimes(1));
+    expect(reauthMock).toHaveBeenCalledWith({
+      harness: "antigravity",
+      machine: "dev-win",
+      storeId: "file",
+    });
+
+    // Pick offline macOS computer -> offline warning notice and routes via assistant, never direct reauth.
+    fireEvent.click(container.querySelector('[data-harness-setup-trigger="antigravity"]') as HTMLElement);
+    const dialog2 = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog2).getByLabelText("Computer"));
+    fireEvent.click(await screen.findByRole("option", { name: /workstation-mac · macOS/i }));
+    expect(dialog2.querySelector("[data-setup-offline-notice]")).not.toBeNull();
+    expect(dialog2.querySelector("[data-setup-reauth-button]")).toBeNull();
+    expect(dialog2.querySelector("[data-setup-assist-button]")).not.toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("supports inline rename of a sign-in row inside an expanded instance", async () => {
+    const source = makeSource();
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+    const row = container.querySelector('[data-harness-instance-signin="antigravity:node-wsl:default"]') as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: /Rename Main Ultra/i }));
+    const input = within(row).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "Work Ultra" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() =>
+      expect(state.gateway.request).toHaveBeenCalledWith("providers.setAccountName", {
+        profileId: "google-antigravity:wsl-default",
+        name: "Work Ultra",
+      }),
+    );
+  });
+});

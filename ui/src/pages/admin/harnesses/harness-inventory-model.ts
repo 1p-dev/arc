@@ -1,0 +1,469 @@
+import type {
+  HarnessCoderOverviewRow,
+  MachineListItem,
+  MachineQuotaSnapshot,
+  MachineSignInRecord,
+} from "@/gateway/harnessManager";
+import type { HarnessPoolView, HarnessTransportMode } from "@/gateway/harnessPool";
+import {
+  extractGroupBuckets,
+  formatQuotaReset,
+  machineConnectionKind,
+  quotaNotReportedText,
+  shortQuotaGroupName,
+} from "./machines-model";
+import { computerName, splitSignedInComputers } from "./signed-in-machines-model";
+
+export type MachineOsInfo = {
+  label: string;
+  isWindows: boolean;
+  osKnown: boolean;
+  supportsMultipleSignIns: boolean;
+  defaultStoreId: "default" | "file";
+};
+
+export type HarnessInventoryInstance = {
+  machineName: string;
+  nodeId?: string;
+  machineKind: MachineListItem["kind"];
+  osLabel: string;
+  isWindows: boolean;
+  supportsMultipleSignIns: boolean;
+  defaultStoreId: "default" | "file";
+  online: boolean;
+  connectionKind: "online" | "offline" | "ssh" | "damaged";
+  damage?: string;
+  installed: boolean;
+  version?: string;
+  extensionNotInstalled?: boolean;
+  missingExtensionHint?: string;
+  isDefaultMachine?: boolean;
+  runningCount: number;
+  staleSessions: number;
+  firstRunningSessionKey?: string;
+  signIns: MachineSignInRecord[];
+};
+
+export type SignInQuotaLine = {
+  text: string;
+  tone: "quiet" | "automatic" | "alert";
+};
+
+export type HarnessSetupTarget = {
+  harnessId: string;
+  harnessLabel: string;
+  isMachineSignIn: boolean;
+  defaultMachine?: string;
+  initialMode?: "default" | "extra-home";
+};
+
+const SIGN_IN_HOME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+export function isValidSignInHomeName(raw: string): boolean {
+  const trimmed = raw.trim();
+  return trimmed.length === 0 || SIGN_IN_HOME_RE.test(trimmed);
+}
+
+/**
+ * Classifies a computer's OS label and whether machine-signed-in harnesses support
+ * multiple isolated sign-in homes there. Linux, WSL and macOS support extra homes;
+ * native Windows uses one isolated sign-in store per computer (without limiting
+ * concurrent sessions).
+ */
+export function osInfoForMachine(
+  machine: Pick<MachineListItem, "name" | "displayName" | "kind" | "platform" | "osLabel">,
+): MachineOsInfo {
+  const nameLower = `${machine.name} ${machine.displayName ?? ""}`.toLowerCase();
+  const osLower = (machine.osLabel ?? "").toLowerCase();
+  const platformLower = (machine.platform ?? "").toLowerCase();
+
+  if (/\bwsl\b/.test(nameLower) || nameLower.includes("wsl") || osLower.includes("wsl")) {
+    return { label: "WSL", isWindows: false, osKnown: true, supportsMultipleSignIns: true, defaultStoreId: "default" };
+  }
+  if (
+    platformLower === "win32" ||
+    platformLower === "windows" ||
+    osLower.includes("win") ||
+    /(?:^|[-_\s])win(?:dows|\d+)?(?:$|[-_\s])/.test(nameLower)
+  ) {
+    return { label: "Windows", isWindows: true, osKnown: true, supportsMultipleSignIns: false, defaultStoreId: "file" };
+  }
+  if (
+    platformLower === "darwin" ||
+    osLower.includes("mac") ||
+    /(?:^|[-_\s])mac(?:os|book)?(?:$|[-_\s])/.test(nameLower)
+  ) {
+    return { label: "macOS", isWindows: false, osKnown: true, supportsMultipleSignIns: true, defaultStoreId: "default" };
+  }
+  if (
+    platformLower === "linux" ||
+    osLower.includes("linux") ||
+    osLower.includes("ubuntu") ||
+    osLower.includes("debian") ||
+    osLower.includes("fedora") ||
+    osLower.includes("arch") ||
+    /(?:^|[-_\s])(linux|ubuntu|debian|fedora)(?:$|[-_\s])/.test(nameLower)
+  ) {
+    return { label: "Linux", isWindows: false, osKnown: true, supportsMultipleSignIns: true, defaultStoreId: "default" };
+  }
+  if (machine.kind === "ssh") {
+    return {
+      label: machine.osLabel?.trim() || "SSH",
+      isWindows: false,
+      osKnown: true,
+      supportsMultipleSignIns: true,
+      defaultStoreId: "default",
+    };
+  }
+  if (machine.kind === "local") {
+    return {
+      label: machine.osLabel?.trim() || "Linux",
+      isWindows: false,
+      osKnown: true,
+      supportsMultipleSignIns: true,
+      defaultStoreId: "default",
+    };
+  }
+  return {
+    label: machine.osLabel?.trim() || "Unknown OS",
+    isWindows: false,
+    osKnown: false,
+    supportsMultipleSignIns: false,
+    defaultStoreId: "default",
+  };
+}
+
+export function signInHomeLabel(signIn: Pick<MachineSignInRecord, "home" | "storeId" | "storeKind">): string {
+  const home = signIn.home?.trim();
+  if (home) return `~/${home}`;
+  if (signIn.storeId.startsWith("home:")) {
+    const sub = signIn.storeId.slice("home:".length).trim();
+    if (sub) return `~/${sub}`;
+  }
+  if (signIn.storeKind === "isolated-file" || signIn.storeId === "file") {
+    return "Isolated store";
+  }
+  return "Default home";
+}
+
+export function signInPrimaryLabel(
+  signIn: Pick<MachineSignInRecord, "customName" | "email" | "signedIn" | "probeStatus" | "home" | "storeId" | "storeKind">,
+): string {
+  const custom = signIn.customName?.trim();
+  if (custom) return custom;
+  const email = signIn.email?.trim();
+  if (email) return email;
+  if (signIn.probeStatus === "offline") return "Offline";
+  if (signIn.signedIn) return signInHomeLabel(signIn);
+  return "Not signed in";
+}
+
+export function offlineNextAction(instance: Pick<HarnessInventoryInstance, "machineName" | "online" | "connectionKind" | "damage">): string | null {
+  if (instance.connectionKind === "damaged") {
+    return `${instance.machineName} has a damaged machine record${instance.damage ? ` (${instance.damage})` : ""}. Check it in Machines or Devices.`;
+  }
+  if (!instance.online && instance.connectionKind === "offline") {
+    return `${instance.machineName} is offline. Reconnect Sidekick on it or choose another computer.`;
+  }
+  if (!instance.online && instance.connectionKind === "ssh") {
+    return `${instance.machineName} is reached over SSH. Verify SSH access if sessions cannot start there.`;
+  }
+  return null;
+}
+
+export function formatSignInQuotaLine(
+  signIn: Pick<MachineSignInRecord, "signedIn" | "probeStatus" | "limitHitsToday">,
+  quota: MachineQuotaSnapshot | null,
+  quotaSupported: boolean,
+  now: number,
+): SignInQuotaLine | null {
+  if (!signIn.signedIn && signIn.probeStatus !== "offline") return null;
+  const hitsSuffix =
+    signIn.limitHitsToday > 0
+      ? ` · ${signIn.limitHitsToday} ${signIn.limitHitsToday === 1 ? "limit hit" : "limit hits"} today`
+      : "";
+
+  if (signIn.probeStatus === "offline") {
+    return { text: `${quotaNotReportedText("offline")}${hitsSuffix}`, tone: "quiet" };
+  }
+  if (!quotaSupported) {
+    return { text: `Quota not available yet${hitsSuffix}`, tone: "quiet" };
+  }
+  if (quota && quota.status === "ok" && quota.groups.length > 0) {
+    let tone: SignInQuotaLine["tone"] = "quiet";
+    const parts: string[] = [];
+    for (const group of quota.groups) {
+      if (group.minRemainingPercent <= 0) {
+        tone = "alert";
+      } else if (tone !== "alert" && (group.holdingStarts || group.minRemainingPercent <= 20)) {
+        tone = "automatic";
+      }
+      const { weekly, fiveHour } = extractGroupBuckets(group);
+      const bucketBits: string[] = [];
+      if (weekly) {
+        const pct = Math.round(weekly.remainingPercent);
+        const reset = pct <= 20 ? formatQuotaReset(weekly.resetAt, now) : null;
+        bucketBits.push(`${pct}% wk${reset ? ` (resets ${reset})` : ""}`);
+      }
+      if (fiveHour) {
+        const pct = Math.round(fiveHour.remainingPercent);
+        const reset = pct <= 20 ? formatQuotaReset(fiveHour.resetAt, now) : null;
+        bucketBits.push(`${pct}% 5h${reset ? ` (resets ${reset})` : ""}`);
+      }
+      if (bucketBits.length > 0) {
+        parts.push(`${shortQuotaGroupName(group.name)} ${bucketBits.join(" · ")}`);
+      }
+    }
+    if (parts.length > 0) {
+      if (signIn.limitHitsToday > 0 && tone === "quiet") tone = "automatic";
+      return { text: `${parts.join(" · ")}${hitsSuffix}`, tone };
+    }
+  }
+  return {
+    text: `${quotaNotReportedText(quota?.reason)}${hitsSuffix}`,
+    tone: signIn.limitHitsToday > 0 ? "automatic" : "quiet",
+  };
+}
+
+function compareInstances(a: HarnessInventoryInstance, b: HarnessInventoryInstance): number {
+  if (a.online !== b.online) return a.online ? -1 : 1;
+  if (a.runningCount !== b.runningCount) return b.runningCount - a.runningCount;
+  return a.machineName.localeCompare(b.machineName);
+}
+
+/**
+ * Builds the per-computer instance rows for one harness, keeping installed software,
+ * sign-ins and running sessions strictly separate.
+ */
+export function instancesForHarness(params: {
+  harnessId: string;
+  transportMode: HarnessTransportMode;
+  machines: readonly MachineListItem[];
+  machinesSupported: boolean;
+  signIns: readonly MachineSignInRecord[];
+  coders: readonly HarnessCoderOverviewRow[];
+  view?: HarnessPoolView;
+}): HarnessInventoryInstance[] {
+  const { harnessId, transportMode, machines, machinesSupported, signIns, coders, view } = params;
+  const targetHarness = harnessId.toLowerCase();
+  const isMachineHarness = transportMode === "machine-signed-in";
+  const codersForHarness = coders.filter((c) => c.harnessId.toLowerCase() === targetHarness);
+  const harnessSignIns = signIns.filter((s) => s.harness.toLowerCase() === targetHarness);
+  const defaultNodeId = view?.defaultMachineId;
+
+  // Fallback when `machines.list` is unsupported on an older runtime:
+  // surface Antigravity's paired computers from `view.machines` so nothing disappears.
+  if (!machinesSupported) {
+    if (!isMachineHarness || !view?.machines || view.machines.length === 0) {
+      return [];
+    }
+    const { shown, folded } = splitSignedInComputers(view.machines);
+    const out: HarnessInventoryInstance[] = [];
+    for (const computer of [...shown, ...folded]) {
+      const m = computer.machine;
+      const name = computerName(m);
+      const os = osInfoForMachine({ name, displayName: m.displayName, kind: "sidekick" });
+      const activeSessions =
+        m.activeSessions + computer.homes.reduce((sum, h) => sum + h.activeSessions, 0);
+      const staleSessions =
+        m.staleSessions + computer.homes.reduce((sum, h) => sum + h.staleSessions, 0);
+      const matchingSignIns = harnessSignIns.filter(
+        (s) => s.nodeId === m.nodeId || s.machine.toLowerCase() === name.toLowerCase(),
+      );
+      out.push({
+        machineName: name,
+        nodeId: m.nodeId,
+        machineKind: "sidekick",
+        osLabel: os.label,
+        isWindows: os.isWindows,
+        supportsMultipleSignIns: os.supportsMultipleSignIns,
+        defaultStoreId: os.defaultStoreId,
+        online: m.online,
+        connectionKind: m.online ? "online" : "offline",
+        installed: m.extensionStatus !== "extension_not_installed",
+        extensionNotInstalled: m.extensionStatus === "extension_not_installed",
+        missingExtensionHint: m.missingExtensionHint,
+        isDefaultMachine: Boolean(defaultNodeId && m.nodeId === defaultNodeId),
+        runningCount: activeSessions,
+        staleSessions,
+        signIns: matchingSignIns,
+      });
+    }
+    return out.sort(compareInstances);
+  }
+
+  const out: HarnessInventoryInstance[] = [];
+  const matchedSignInIds = new Set<string>();
+
+  for (const machine of machines) {
+    const machineLower = machine.name.toLowerCase();
+    const setupEntry = machine.setup.find(
+      (item) => item.kind === "harness" && item.name.toLowerCase() === targetHarness,
+    );
+    const machineSignIns = harnessSignIns.filter(
+      (s) =>
+        s.machine.toLowerCase() === machineLower ||
+        Boolean(machine.nodeId && s.nodeId === machine.nodeId),
+    );
+    for (const s of machineSignIns) matchedSignInIds.add(s.id);
+
+    const machineCoders = codersForHarness.filter(
+      (c) => (c.machine ?? "local").toLowerCase() === machineLower,
+    );
+
+    const matchingViewMachines = isMachineHarness
+      ? (view?.machines ?? []).filter(
+          (vm) =>
+            (machine.nodeId && vm.nodeId === machine.nodeId) ||
+            computerName(vm).toLowerCase() === machineLower,
+        )
+      : [];
+
+    if (
+      !setupEntry?.installed &&
+      machineSignIns.length === 0 &&
+      machineCoders.length === 0 &&
+      matchingViewMachines.length === 0
+    ) {
+      continue;
+    }
+
+    const os = osInfoForMachine(machine);
+    const connectionKind = machineConnectionKind(machine);
+
+    const coderRunning = machineCoders.reduce(
+      (sum, c) => sum + (c.runningSessions.length > 0 ? c.runningSessions.length : c.runningCount ?? 0),
+      0,
+    );
+    const firstCoderSessionKey = machineCoders
+      .flatMap((c) => c.runningSessions)
+      .sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0]?.sessionKey;
+
+    const viewRunning = matchingViewMachines.reduce((sum, vm) => sum + (vm.activeSessions || 0), 0);
+    const viewStale = matchingViewMachines.reduce((sum, vm) => sum + (vm.staleSessions || 0), 0);
+    const extMissing = matchingViewMachines.find((vm) => vm.extensionStatus === "extension_not_installed");
+
+    const runningCount = machineCoders.length > 0 ? coderRunning : viewRunning;
+
+    out.push({
+      machineName: machine.name,
+      nodeId: machine.nodeId,
+      machineKind: machine.kind,
+      osLabel: os.label,
+      isWindows: os.isWindows,
+      supportsMultipleSignIns: os.supportsMultipleSignIns,
+      defaultStoreId: os.defaultStoreId,
+      online: machine.online,
+      connectionKind,
+      damage: machine.damage,
+      installed: Boolean(setupEntry?.installed || (matchingViewMachines.length > 0 && !extMissing)),
+      version: setupEntry?.version,
+      extensionNotInstalled: Boolean(extMissing),
+      missingExtensionHint: extMissing?.missingExtensionHint,
+      isDefaultMachine: Boolean(defaultNodeId && machine.nodeId && machine.nodeId === defaultNodeId),
+      runningCount,
+      staleSessions: viewStale,
+      firstRunningSessionKey: firstCoderSessionKey,
+      signIns: machineSignIns,
+    });
+  }
+
+  // Never drop an orphan sign-in whose computer wasn't returned in `machines.list`.
+  const orphansByMachine = new Map<string, MachineSignInRecord[]>();
+  for (const signIn of harnessSignIns) {
+    if (matchedSignInIds.has(signIn.id)) continue;
+    const list = orphansByMachine.get(signIn.machine) ?? [];
+    list.push(signIn);
+    orphansByMachine.set(signIn.machine, list);
+  }
+  for (const [machineName, orphanSignIns] of orphansByMachine) {
+    const first = orphanSignIns[0];
+    const os = osInfoForMachine({ name: machineName, kind: "sidekick" });
+    const online = orphanSignIns.some((s) => s.probeStatus !== "offline");
+    out.push({
+      machineName,
+      nodeId: first?.nodeId,
+      machineKind: "sidekick",
+      osLabel: os.label,
+      isWindows: os.isWindows,
+      supportsMultipleSignIns: os.supportsMultipleSignIns,
+      defaultStoreId: os.defaultStoreId,
+      online,
+      connectionKind: online ? "online" : "offline",
+      installed: orphanSignIns.some((s) => s.probeStatus !== "not_installed"),
+      runningCount: 0,
+      staleSessions: 0,
+      signIns: orphanSignIns,
+    });
+  }
+
+  return out.sort(compareInstances);
+}
+
+/**
+ * True when `harnesses.signIns.reauth` can run interactive sign-in directly today:
+ * only for machine-signed-in harnesses on an online Sidekick computer where the CLI
+ * is already installed, targeting the computer's existing default/file store (not a
+ * brand-new extra home, which the runtime refuses with `invalid_store`).
+ */
+export function canDirectReauthInDialog(params: {
+  target: HarnessSetupTarget;
+  machine: MachineListItem | undefined;
+  os: MachineOsInfo;
+  signInMode: "default" | "extra-home";
+  alreadyInstalled: boolean;
+}): boolean {
+  const { target, machine, os, signInMode, alreadyInstalled } = params;
+  if (!target.isMachineSignIn) return false;
+  if (!machine || machine.kind !== "sidekick" || !machine.online) return false;
+  if (!alreadyInstalled || !os.osKnown) return false;
+  if (os.isWindows) return true; // Windows single isolated store ("file")
+  return signInMode === "default";
+}
+
+export function buildAssistedSetupPrompt(params: {
+  harnessId: string;
+  harnessLabel: string;
+  isMachineSignIn: boolean;
+  machine?: MachineListItem;
+  os?: MachineOsInfo;
+  alreadyInstalled: boolean;
+  signInMode: "default" | "extra-home";
+  homeName: string;
+}): string {
+  const { harnessId, harnessLabel, isMachineSignIn, machine, os, alreadyInstalled, signInMode, homeName } = params;
+  const computerClause = machine
+    ? `on computer "${machine.name}" (${os?.label ?? machine.osLabel ?? machine.kind}${machine.online ? ", online" : ", currently offline"})`
+    : "on a computer";
+
+  if (isMachineSignIn) {
+    if (os?.supportsMultipleSignIns && signInMode === "extra-home") {
+      const trimmedHome = homeName.trim();
+      const homeClause = trimmedHome
+        ? `using isolated sign-in home "~/${trimmedHome}"`
+        : "using a new isolated sign-in home";
+      return [
+        `Help me set up another ${harnessLabel} (${harnessId}) sign-in ${computerClause} ${homeClause}.`,
+        alreadyInstalled
+          ? `${harnessLabel} is already installed there.`
+          : `Check whether ${harnessLabel} needs to be installed first.`,
+        "Walk me through the sign-in and then help me assign it to an account pool in Accounts & Pools — do not create a new agent for it.",
+      ].join(" ");
+    }
+    return [
+      `Help me set up ${harnessLabel} (${harnessId}) ${computerClause}.`,
+      alreadyInstalled
+        ? `${harnessLabel} is already installed there; help me verify or reconnect its isolated sign-in store.`
+        : `Check and install ${harnessLabel} there, then guide me through signing in.`,
+      "After sign-in finishes, point me to choose its account pool in Accounts & Pools rather than creating extra agents.",
+    ].join(" ");
+  }
+
+  return [
+    `Help me set up ${harnessLabel} (${harnessId}) ${computerClause} using harness_setup.`,
+    alreadyInstalled
+      ? `Verify the existing installation and confirm it is ready to use its fallback pool in Accounts & Pools.`
+      : `Install and verify ${harnessLabel} so it runs through Arc's endpoint using my account pool (no separate login on that computer needed).`,
+    "Do not create extra agents.",
+  ].join(" ");
+}

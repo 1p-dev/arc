@@ -99,7 +99,7 @@ const HARNESSES_ASSIST = defineAssist({
 const TAB_DESCRIPTIONS: Record<Exclude<HarnessesTopTab, "endpoints">, string> = {
   coders: "Every coding agent by project, the computer it runs on, what pays for it, and what is running now.",
   machines: "Computers harnesses run on, optional seat limits, and each machine's Antigravity sign-ins and quota.",
-  harnesses: "Fallback defaults for each harness when a session, project, or coder does not pick its own pool.",
+  harnesses: "Supported harnesses, configured instances and sign-ins by computer, setup, and fallback defaults.",
 };
 
 type TabWarnings = {
@@ -366,7 +366,17 @@ function HarnessesOverviewRouteView() {
   const endpointIds = useMemo(() => endpointHarnessTabs(inTable), [inTable]);
   const allIds = useMemo(() => [...MACHINE_HARNESSES, ...endpointIds], [endpointIds]);
   const { views, loading, error, now, reload } = useHarnessesSummary(allIds);
+  const {
+    data: machinesData,
+    error: machinesError,
+    reload: reloadMachines,
+  } = useMachinesOverview();
   const harnessWarnings = countHarnessWarnings(views, now);
+
+  const handleRefresh = () => {
+    void reload();
+    void reloadMachines({ forceProbe: true });
+  };
 
   return (
     <PageShell
@@ -374,7 +384,7 @@ function HarnessesOverviewRouteView() {
         <HarnessesTopTabs
           activeTab="harnesses"
           warnings={{ harnesses: harnessWarnings }}
-          onRefresh={() => void reload()}
+          onRefresh={handleRefresh}
         />
       }
       fullBleedHeader
@@ -384,7 +394,7 @@ function HarnessesOverviewRouteView() {
           title="Harnesses"
           titleAction={
             <AssistExplainButton
-              prompt="Explain the Harnesses tab: default account pools, what happens at a limit, models, and computer sign-ins."
+              prompt="Explain the Harnesses tab: built-in Arc, configured harness instances and sign-ins per computer, Set up, and fallback defaults."
               title="Help with this page"
             />
           }
@@ -400,6 +410,9 @@ function HarnessesOverviewRouteView() {
           error={error}
           now={now}
           reload={reload}
+          machinesData={machinesData}
+          machinesError={machinesError}
+          reloadMachines={reloadMachines}
         />
       </div>
     </PageShell>

@@ -567,7 +567,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(groups.some((g) => g.warn)).toBe(false);
   });
 
-  it("renders Harnesses overview at /admin/harnesses?tab=harnesses with Antigravity link to Machines, endpoint defaults, and working At a limit toggle", async () => {
+  it("renders Harnesses overview at /admin/harnesses?tab=harnesses with Arc built in, Antigravity instances and link to Machines, endpoint defaults, and working At a limit toggle", async () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
         <AdminHarnesses />
@@ -576,10 +576,12 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
 
     await screen.findByText("Antigravity CLI");
     expect(container.querySelector('[data-harnesses-tab="harnesses"]')?.getAttribute("aria-current")).toBe("page");
+    expect(container.querySelector('[data-harness-inventory-row="arc"]')?.textContent).toContain("Built-in");
 
     const agyStrip = container.querySelector('[data-harness-overview-row="antigravity"]') as HTMLElement;
-    expect(agyStrip.textContent).toContain("Pays with machine sign-ins");
-    expect(agyStrip.textContent).toContain("2 online machines");
+    expect(agyStrip.textContent).toContain("2 computers · 2 online");
+    expect(agyStrip.textContent).toContain("workstation-linux");
+    expect(agyStrip.textContent).toContain("workstation-win");
     expect(within(agyStrip).getByRole("link", { name: /Open Machines/i })).toHaveAttribute(
       "href",
       "/admin/harnesses?tab=machines",
@@ -592,6 +594,10 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(within(claudeRow).getByRole("link", { name: "Configure Claude Code" })).toHaveAttribute(
       "href",
       "/admin/harnesses/claude",
+    );
+    expect(claudeRow.querySelector('[data-harness-fallback-pool-link="default"]')).toHaveAttribute(
+      "href",
+      "/admin/accounts?pool=default",
     );
 
     // Inline At a limit saves through routing.profiles.set.
