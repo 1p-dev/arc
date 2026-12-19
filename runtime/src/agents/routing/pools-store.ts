@@ -112,11 +112,12 @@ export type AccountPool = {
 };
 
 /**
- * Input shape for `writeAccountPool`: three-valued for `harnessSignInRefs` and `allowedHarnesses` so existing writers
- * (and older clients) that omit either field leave the stored column byte-for-byte untouched:
- * - `undefined` (omitted): keep stored column untouched (`NULL` on insert).
+ * Input shape for `writeAccountPool`:
+ * - `undefined` (omitted): keep stored column byte-for-byte untouched (`NULL` on insert).
  * - `null`: clear stored column to `NULL`.
- * - array: validate strictly and overwrite stored column.
+ * - array equal to the stored column as it reads now: keep stored column byte-for-byte untouched.
+ * - any other value: validate strictly and overwrite stored column.
+ * Read-only error fields (`allowedHarnessesError`, `harnessSignInRefsError`) are ignored on write.
  */
 export type AccountPoolWrite = Omit<
   AccountPool,
@@ -124,9 +125,9 @@ export type AccountPoolWrite = Omit<
 > & {
   harnessSignInRefs?: string[] | null;
   allowedHarnesses?: PoolHarnessId[] | null;
-  /** Read-only diagnostic carried when spreading an `AccountPool`; never written to SQLite. */
+  /** Ignored on write; allowed here only so spreading a read `AccountPool` type-checks. */
   allowedHarnessesError?: string;
-  /** Read-only diagnostic carried when spreading an `AccountPool`; never written to SQLite. */
+  /** Ignored on write; allowed here only so spreading a read `AccountPool` type-checks. */
   harnessSignInRefsError?: string;
 };
 
@@ -642,17 +643,25 @@ export function readDefaultAccountPool(): AccountPool | undefined {
   return readAccountPool(DEFAULT_ACCOUNT_POOL_ID);
 }
 
+function sameStringList(incoming: unknown, stored: readonly string[] | undefined): boolean {
+  if (!Array.isArray(incoming) || stored === undefined || incoming.length !== stored.length) {
+    return false;
+  }
+  return incoming.every((item, index) => typeof item === "string" && item === stored[index]);
+}
+
 /**
  * Create or update an account pool atomically.
  * Enforces built-in default invariants: `id === "default"` is always default,
  * and non-default IDs can never claim `isDefault: true`.
  *
- * Three-valued semantics for `harnessSignInRefs` and `allowedHarnesses`:
+ * Preservation semantics for `harnessSignInRefs` and `allowedHarnesses` (checked inside the write transaction):
  * - `undefined` (omitted): leaves the stored column byte-for-byte untouched (`NULL` on insert).
  * - `null`: clears the stored column to `NULL`.
- * - array: validates strictly and overwrites the stored column.
- * Spreading a read `AccountPool` with a read error (`allowedHarnessesError` / `harnessSignInRefsError`) also leaves
- * the raw stored column byte-for-byte untouched so unrelated updates never overwrite or repair corrupt values.
+ * - array equal to the stored column as it currently reads: leaves the raw stored column byte-for-byte untouched
+ *   (so spreading a read `AccountPool` never rewrites or fails on unloaded providers or unreadable values).
+ * - any other value: validates strictly and overwrites the stored column.
+ * Carried error fields (`allowedHarnessesError`, `harnessSignInRefsError`) are ignored and change nothing.
  */
 export function writeAccountPool(pool: AccountPoolWrite, opts?: { position?: number; now?: number }): AccountPool {
   const handle = openRoutingStoreHandle();
@@ -669,36 +678,6 @@ export function writeAccountPool(pool: AccountPoolWrite, opts?: { position?: num
   const disabledKinds = normalizeAccountPoolDisabledKinds(pool.disabledKinds);
   const strategy = normalizeAccountPoolStrategy(pool.strategy);
   const placement = normalizeAccountPoolPlacement(pool.placement);
-
-  // Determine three-valued intent for `harnessSignInRefs` before opening the write transaction.
-  let harnessSignInRefsMode: "keep" | "clear" | "set";
-  let nextHarnessSignInRefs: string[] | undefined;
-  if (pool.harnessSignInRefs === undefined) {
-    harnessSignInRefsMode = "keep";
-  } else if (pool.harnessSignInRefs === null) {
-    harnessSignInRefsMode = "clear";
-  } else if (pool.harnessSignInRefsError) {
-    // Spread from a read pool whose raw column had a read error: leave the stored column byte-for-byte untouched.
-    harnessSignInRefsMode = "keep";
-  } else {
-    nextHarnessSignInRefs = normalizeAccountPoolHarnessSignInRefs(pool.harnessSignInRefs);
-    harnessSignInRefsMode = nextHarnessSignInRefs ? "set" : "clear";
-  }
-
-  // Determine three-valued intent for `allowedHarnesses` before opening the write transaction.
-  let allowedHarnessesMode: "keep" | "clear" | "set";
-  let nextAllowedHarnesses: PoolHarnessId[] | undefined;
-  if (pool.allowedHarnesses === undefined) {
-    allowedHarnessesMode = "keep";
-  } else if (pool.allowedHarnesses === null) {
-    allowedHarnessesMode = "clear";
-  } else if (pool.allowedHarnessesError && Array.isArray(pool.allowedHarnesses) && pool.allowedHarnesses.length === 0) {
-    // Spread from a read pool whose raw column failed closed (`[]` + error): leave stored column byte-for-byte untouched.
-    allowedHarnessesMode = "keep";
-  } else {
-    nextAllowedHarnesses = normalizeAccountPoolAllowedHarnesses(pool.allowedHarnesses);
-    allowedHarnessesMode = nextAllowedHarnesses ? "set" : "clear";
-  }
 
   const now = opts?.now ?? Date.now();
   let persistedHarnessSignInRefsJson: string | null = null;
@@ -733,18 +712,36 @@ export function writeAccountPool(pool: AccountPoolWrite, opts?: { position?: num
                 }
               ).max_pos + 1;
     const createdAt = existing?.created_at ?? now;
-    persistedHarnessSignInRefsJson =
-      harnessSignInRefsMode === "keep"
-        ? (existing?.harness_sign_in_refs_json ?? null)
-        : harnessSignInRefsMode === "clear"
-          ? null
-          : JSON.stringify(nextHarnessSignInRefs);
-    persistedAllowedHarnessesJson =
-      allowedHarnessesMode === "keep"
-        ? (existing?.allowed_harnesses_json ?? null)
-        : allowedHarnessesMode === "clear"
-          ? null
-          : JSON.stringify(nextAllowedHarnesses);
+    if (pool.harnessSignInRefs === undefined) {
+      persistedHarnessSignInRefsJson = existing?.harness_sign_in_refs_json ?? null;
+    } else if (pool.harnessSignInRefs === null) {
+      persistedHarnessSignInRefsJson = null;
+    } else if (
+      existing !== undefined &&
+      sameStringList(pool.harnessSignInRefs, parseStoredHarnessSignInRefs(existing.harness_sign_in_refs_json).refs)
+    ) {
+      persistedHarnessSignInRefsJson = existing.harness_sign_in_refs_json;
+    } else {
+      const nextHarnessSignInRefs = normalizeAccountPoolHarnessSignInRefs(pool.harnessSignInRefs);
+      persistedHarnessSignInRefsJson = nextHarnessSignInRefs ? JSON.stringify(nextHarnessSignInRefs) : null;
+    }
+
+    if (pool.allowedHarnesses === undefined) {
+      persistedAllowedHarnessesJson = existing?.allowed_harnesses_json ?? null;
+    } else if (pool.allowedHarnesses === null) {
+      persistedAllowedHarnessesJson = null;
+    } else if (
+      existing !== undefined &&
+      sameStringList(
+        pool.allowedHarnesses,
+        parseStoredAllowedHarnesses(existing.allowed_harnesses_json).allowedHarnesses,
+      )
+    ) {
+      persistedAllowedHarnessesJson = existing.allowed_harnesses_json;
+    } else {
+      const nextAllowedHarnesses = normalizeAccountPoolAllowedHarnesses(pool.allowedHarnesses);
+      persistedAllowedHarnessesJson = nextAllowedHarnesses ? JSON.stringify(nextAllowedHarnesses) : null;
+    }
     handle.db
       .prepare(
         `INSERT INTO account_pools

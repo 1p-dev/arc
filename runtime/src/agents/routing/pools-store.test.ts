@@ -430,6 +430,126 @@ describe("account_pools store", () => {
     expect(reread?.harnessSignInRefsError).toBeUndefined();
   });
 
+  it("allows appendProfilesToDefaultPool when Default Pool holds a ref for a currently unloaded provider", () => {
+    const extProvider = "custom-unloaded-cli";
+    const extRef = `${extProvider}:node-ext-02~work-home`;
+    registerMachineSignInProvider(extProvider);
+    try {
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:a"],
+        strategy: { kind: "inherit" },
+        harnessSignInRefs: [extRef],
+      });
+    } finally {
+      unregisterMachineSignInProvider(extProvider);
+    }
+
+    const appended = appendProfilesToDefaultPool(["openai:new-account"]);
+    expect(appended.changed).toBe(true);
+    expect(appended.pool?.accountOrder).toEqual(["anthropic:a", "openai:new-account"]);
+    expect(appended.pool?.harnessSignInRefs).toEqual([extRef]);
+    expect(readDefaultAccountPool()?.harnessSignInRefs).toEqual([extRef]);
+  });
+
+  it("writes an explicit new list even when spreading a pool with a read error, and keeps equal lists untouched", async () => {
+    const dbPath = join(tempDir, "routing.db");
+    writeAccountPool({
+      id: "repairable",
+      name: "Repairable",
+      isDefault: false,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+    closeRoutingStore();
+
+    const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+    const { DatabaseSync } = requireNodeSqlite();
+
+    // Inject unreadable raw JSON into both columns.
+    const corruptDb = new DatabaseSync(dbPath);
+    corruptDb
+      .prepare(
+        `UPDATE account_pools SET harness_sign_in_refs_json = ?, allowed_harnesses_json = ? WHERE id = 'repairable'`,
+      )
+      .run("{corrupt-refs", "{corrupt-allowed");
+    corruptDb.close();
+    setRoutingDbPathForTests(dbPath);
+
+    const broken = readAccountPool("repairable");
+    expect(broken?.harnessSignInRefs).toEqual([]);
+    expect(broken?.harnessSignInRefsError).toContain("unreadable");
+    expect(broken?.allowedHarnesses).toEqual([]);
+    expect(broken?.allowedHarnessesError).toContain("unreadable");
+
+    // 1. Spreading without changing either column leaves both raw columns byte-for-byte untouched.
+    writeAccountPool({ ...broken!, accountOrder: ["anthropic:a", "anthropic:b"] });
+    closeRoutingStore();
+    const afterSpreadDb = new DatabaseSync(dbPath);
+    const afterSpread = afterSpreadDb
+      .prepare(`SELECT harness_sign_in_refs_json, allowed_harnesses_json FROM account_pools WHERE id = 'repairable'`)
+      .get() as { harness_sign_in_refs_json: string | null; allowed_harnesses_json: string | null };
+    afterSpreadDb.close();
+    expect(afterSpread.harness_sign_in_refs_json).toBe("{corrupt-refs");
+    expect(afterSpread.allowed_harnesses_json).toBe("{corrupt-allowed");
+
+    // 2. Spreading with explicit new lists overwrites both columns despite carried error fields.
+    setRoutingDbPathForTests(dbPath);
+    const repaired = writeAccountPool({
+      ...broken!,
+      harnessSignInRefs: ["google-antigravity:node-2"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    expect(repaired.harnessSignInRefs).toEqual(["google-antigravity:node-2"]);
+    expect(repaired.harnessSignInRefsError).toBeUndefined();
+    expect(repaired.allowedHarnesses).toEqual(["arc", "claude"]);
+    expect(repaired.allowedHarnessesError).toBeUndefined();
+
+    // 3. Carrying error fields on a valid write changes nothing (neither forces keep nor skips validation).
+    const withStaleErrors = writeAccountPool({
+      ...repaired,
+      harnessSignInRefs: ["google-antigravity:node-3"],
+      harnessSignInRefsError: "stale error",
+      allowedHarnesses: ["antigravity"],
+      allowedHarnessesError: "stale error",
+    });
+    expect(withStaleErrors.harnessSignInRefs).toEqual(["google-antigravity:node-3"]);
+    expect(withStaleErrors.allowedHarnesses).toEqual(["antigravity"]);
+
+    // 4. An explicit list equal to the stored one keeps the raw column untouched (writes nothing new).
+    closeRoutingStore();
+    const rawRefsWithSpaces = '["google-antigravity:node-3", "google-antigravity:node-4"]';
+    const rawAllowedWithSpaces = '["arc", "antigravity"]';
+    const formatDb = new DatabaseSync(dbPath);
+    formatDb
+      .prepare(
+        `UPDATE account_pools SET harness_sign_in_refs_json = ?, allowed_harnesses_json = ? WHERE id = 'repairable'`,
+      )
+      .run(rawRefsWithSpaces, rawAllowedWithSpaces);
+    formatDb.close();
+    setRoutingDbPathForTests(dbPath);
+
+    writeAccountPool({
+      id: "repairable",
+      name: "Repairable",
+      isDefault: false,
+      accountOrder: ["anthropic:a", "anthropic:b"],
+      strategy: { kind: "inherit" },
+      harnessSignInRefs: ["google-antigravity:node-3", "google-antigravity:node-4"],
+      allowedHarnesses: ["arc", "antigravity"],
+    });
+    closeRoutingStore();
+    const afterEqualDb = new DatabaseSync(dbPath);
+    const afterEqual = afterEqualDb
+      .prepare(`SELECT harness_sign_in_refs_json, allowed_harnesses_json FROM account_pools WHERE id = 'repairable'`)
+      .get() as { harness_sign_in_refs_json: string | null; allowed_harnesses_json: string | null };
+    afterEqualDb.close();
+    expect(afterEqual.harness_sign_in_refs_json).toBe(rawRefsWithSpaces);
+    expect(afterEqual.allowed_harnesses_json).toBe(rawAllowedWithSpaces);
+  });
+
   it("preserves harnessSignInRefs and allowedHarnesses across all existing pool writers", () => {
     const refs = ["google-antigravity:node-wsl-01~agy2-home"];
     const allowed: Array<"arc" | "antigravity"> = ["arc", "antigravity"];
