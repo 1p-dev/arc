@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import type { AccountPool } from "@/gateway/accountPools";
 import type {
@@ -120,6 +121,7 @@ function SessionRowWithWhy({
     sessionProject,
     meta,
     pools,
+    poolsSupported,
   });
   const whyRouteLine = formatWhyRouteLine(why.data, meta);
 
@@ -128,12 +130,12 @@ function SessionRowWithWhy({
     ? payer.poolId
     : whyPool.unreadable
       ? null
-      : (whyPool.poolId ?? payer.poolId);
+      : whyPool.poolId;
   const poolLinkName = isMachine
     ? payer.poolName
-    : whyPool.unreadable
+    : whyPool.unreadable || !whyPool.poolId
       ? null
-      : whyPool.poolName || payer.poolName;
+      : whyPool.poolName;
   const poolHref = poolLinkId
     ? `/admin/accounts?pool=${encodeURIComponent(poolLinkId)}`
     : "/admin/accounts";
@@ -260,33 +262,34 @@ function SessionRowWithWhy({
             </div>
 
             {why.error || sessionMetaError ? (
-              <div
+              <Notice
                 role="status"
                 aria-live="polite"
+                tone="warning"
+                accent
                 data-coder-session-why-error={session.sessionKey}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[color-mix(in_srgb,hsl(var(--tone-warning))_10%,hsl(var(--card)))] px-3 py-2 text-[hsl(var(--tone-warning-fg))]"
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>
-                    {why.error
-                      ? `Could not read live route: ${why.error}`
-                      : `Could not read stored session details: ${sessionMetaError}`}
-                  </span>
-                </span>
+                <AlertTriangle aria-hidden="true" />
+                <NoticeText>
+                  {why.error
+                    ? `Could not read live route: ${why.error}`
+                    : `Could not read stored session details: ${sessionMetaError}`}
+                </NoticeText>
                 {why.error ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 gap-1 px-2 text-xs [@media(pointer:coarse)]:min-h-11"
-                    onClick={why.retry}
-                  >
-                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                    Try again
-                  </Button>
+                  <NoticeEnd>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1 px-2 text-xs [@media(pointer:coarse)]:min-h-11"
+                      onClick={why.retry}
+                    >
+                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                      Try again
+                    </Button>
+                  </NoticeEnd>
                 ) : null}
-              </div>
+              </Notice>
             ) : null}
 
             <div className="divide-y divide-border/50">

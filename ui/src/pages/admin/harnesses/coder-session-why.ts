@@ -70,6 +70,8 @@ export type SessionWhyRouteSummary = {
   poolId?: string;
   poolName?: string;
   poolSource?: ActivePoolSource | EffectivePoolSource;
+  poolExists?: boolean;
+  poolStoreUnavailableFenced?: boolean;
   reason?: string;
 };
 
@@ -159,8 +161,29 @@ function parseWhyRoute(payload: unknown): SessionWhyRouteSummary | null {
     | ActivePoolSource
     | EffectivePoolSource
     | undefined;
+  const poolExists =
+    typeof rawRoute.poolExists === "boolean"
+      ? rawRoute.poolExists
+      : typeof payload.poolExists === "boolean"
+        ? payload.poolExists
+        : undefined;
+  const poolStoreUnavailableFenced =
+    rawRoute.poolStoreUnavailableFenced === true || payload.poolStoreUnavailableFenced === true
+      ? true
+      : undefined;
   const reason = readText(rawRoute.reason);
-  if (!primary && !source && !chosenBy && !poolId && !poolSource && !reason) return null;
+  if (
+    !primary &&
+    !source &&
+    !chosenBy &&
+    !poolId &&
+    !poolSource &&
+    poolExists !== false &&
+    !poolStoreUnavailableFenced &&
+    !reason
+  ) {
+    return null;
+  }
   return {
     ...(primary ? { primary } : {}),
     ...(source ? { source } : {}),
@@ -169,6 +192,8 @@ function parseWhyRoute(payload: unknown): SessionWhyRouteSummary | null {
     ...(poolId ? { poolId } : {}),
     ...(poolName ? { poolName } : {}),
     ...(poolSource ? { poolSource } : {}),
+    ...(poolExists !== undefined ? { poolExists } : {}),
+    ...(poolStoreUnavailableFenced ? { poolStoreUnavailableFenced } : {}),
     ...(reason ? { reason } : {}),
   };
 }
@@ -310,9 +335,16 @@ export function useCoderSessionWhy(params: {
           ...(projectId ? { projectId } : {}),
         },
       });
+      let effectiveError: string | null = null;
       const effectivePromise =
         transportMode === "endpoint-routed"
-          ? source.getEffectivePool({ sessionKey, harness: harnessId }).catch(() => ({ supported: false as const }))
+          ? source.getEffectivePool({ sessionKey, harness: harnessId }).catch((err) => {
+              const msg = err instanceof Error ? err.message : String(err);
+              if (!isUnsupportedRpcMessage(msg)) {
+                effectiveError = msg;
+              }
+              return { supported: false as const };
+            })
           : Promise.resolve({ supported: false as const });
 
       const [routingRes, effectiveRes] = await Promise.all([routingPromise, effectivePromise]);
@@ -336,13 +368,17 @@ export function useCoderSessionWhy(params: {
       }
 
       const harnessEffective = effectiveRes.supported ? effectiveRes.data : null;
+      const combinedError =
+        routingError && effectiveError
+          ? `${routingError}; ${effectiveError}`
+          : (routingError ?? effectiveError);
 
       setState({
         forKey: requestKey,
         fetched: true,
         data: { poolContext, route, routingSupported, harnessEffective },
         loading: false,
-        error: routingError,
+        error: combinedError,
       });
     } catch (err) {
       if (id !== seq.current) return;
@@ -459,7 +495,7 @@ export function formatEffectivePoolSource(
     case "default":
       return "Default Pool";
     default:
-      return "Default Pool";
+      return "Unknown source";
   }
 }
 
@@ -538,16 +574,27 @@ export function resolveSessionPayerSummary(params: {
     };
   }
 
+  const isDeletedPool = (id: string) => poolsSupported && pools.length > 0 && !poolById.has(id);
+
   // Endpoint-routed: prefer explicit stored session poolId, then per-project effective pool, then coder's effective pool.
   if (meta?.poolId) {
     const matchedPool = poolById.get(meta.poolId);
-    const deleted = poolsSupported && pools.length > 0 && !matchedPool;
-    const name = matchedPool?.name ?? meta.poolId;
+    const deleted = isDeletedPool(meta.poolId);
+    if (deleted) {
+      return {
+        label: `Pool unavailable (${meta.poolId})`,
+        poolId: null,
+        poolName: null,
+        unreadable: true,
+        accountLabel,
+      };
+    }
+    const name = matchedPool?.name ?? (meta.poolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : meta.poolId);
     return {
       label: accountLabel ? `${name} · ${accountLabel}` : name,
-      poolId: deleted ? null : meta.poolId,
+      poolId: meta.poolId,
       poolName: name,
-      unreadable: deleted,
+      unreadable: false,
       accountLabel,
     };
   }
@@ -556,7 +603,17 @@ export function resolveSessionPayerSummary(params: {
     (sessionProjectId ? coder.effectivePoolByProject?.[sessionProjectId] : undefined) ??
     coder.effectivePool;
 
-  if (effective?.unreadable) {
+  if (effective?.source === "legacy") {
+    return {
+      label: accountLabel ? `Legacy account list · ${accountLabel}` : "Legacy account list",
+      poolId: null,
+      poolName: null,
+      unreadable: false,
+      accountLabel,
+    };
+  }
+
+  if (!effective || effective.unreadable || !effective.poolId) {
     return {
       label: "Pool unavailable",
       poolId: null,
@@ -566,9 +623,20 @@ export function resolveSessionPayerSummary(params: {
     };
   }
 
-  const poolId = effective?.poolId ?? DEFAULT_POOL_ID;
+  if (isDeletedPool(effective.poolId)) {
+    const missingName = effective.poolName?.trim() || effective.poolId;
+    return {
+      label: `Pool unavailable (${missingName})`,
+      poolId: null,
+      poolName: null,
+      unreadable: true,
+      accountLabel,
+    };
+  }
+
+  const poolId = effective.poolId;
   const poolName =
-    effective?.poolName ?? poolById.get(poolId)?.name ?? (poolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : poolId);
+    effective.poolName ?? poolById.get(poolId)?.name ?? (poolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : poolId);
 
   return {
     label: accountLabel ? `${poolName} · ${accountLabel}` : poolName,
@@ -579,12 +647,51 @@ export function resolveSessionPayerSummary(params: {
   };
 }
 
+const FENCED_STORE_UNAVAILABLE_LINE =
+  "Account pool settings could not be read on this fenced install, so nothing runs until the pool store is readable again.";
+
+function harnessAndRoutingTierAgree(
+  harnessSource: EffectivePoolSource,
+  routingSource: ActivePoolSource,
+): boolean {
+  if (harnessSource === "session") {
+    return routingSource === "session_explicit" || routingSource === "session_inherited";
+  }
+  if (harnessSource === "project") return routingSource === "project";
+  if (harnessSource === "agent") return routingSource === "agent";
+  return false;
+}
+
+function formatHarnessEffectiveReason(params: {
+  source: EffectivePoolSource;
+  poolName: string;
+  coder: HarnessCoderOverviewRow;
+  sessionProject?: CoderProjectRef;
+}): string {
+  const { source, poolName, coder, sessionProject } = params;
+  switch (source) {
+    case "session":
+      return `${poolName} is in force: set on this session.`;
+    case "project":
+      return sessionProject?.name
+        ? `${poolName} is in force: ${sessionProject.name}'s default pool.`
+        : `${poolName} is in force: this project's default pool.`;
+    case "agent":
+      return `${poolName} is in force: ${coder.name}'s own pool.`;
+    case "harness":
+      return `${poolName} is in force: ${coder.harnessName}'s harness default.`;
+    case "legacy":
+      return `Legacy account list is in force for ${coder.harnessName}.`;
+  }
+}
+
 export function resolveWhyActivePool(params: {
   why: CoderSessionWhyData | null;
   coder: HarnessCoderOverviewRow;
   sessionProject?: CoderProjectRef;
   meta?: CoderSessionRowMeta;
   pools: readonly AccountPool[];
+  poolsSupported: boolean;
 }): {
   poolId: string | null;
   poolName: string;
@@ -592,78 +699,183 @@ export function resolveWhyActivePool(params: {
   reasonLine: string;
   payerSummary: string | null;
 } {
-  const { why, coder, sessionProject, meta, pools } = params;
-  const poolNameOf = (id: string | null | undefined, fallback?: string | null) => {
+  const { why, coder, sessionProject, meta, pools, poolsSupported } = params;
+  const poolById = new Map(pools.map((p) => [p.id, p]));
+  const isDeletedPool = (id: string) => poolsSupported && pools.length > 0 && !poolById.has(id);
+  const poolNameOf = (id: string, fallback?: string | null) => {
     if (fallback?.trim()) return fallback.trim();
-    if (!id) return DEFAULT_POOL_NAME;
-    return pools.find((p) => p.id === id)?.name ?? (id === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : id);
+    return poolById.get(id)?.name ?? (id === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : id);
   };
+  const payerSummaryForPool = (id: string) => poolById.get(id)?.payerSummary ?? null;
 
-  // Authoritative harness pool read (`harnesses.pool.effective`) wins for endpoint-routed harnesses when present.
   const harnessEff = why?.harnessEffective;
   const routingActive: ActivePoolInfo | null = why?.poolContext.activePool ?? null;
 
-  if (harnessEff?.unreadable) {
-    return {
-      poolId: null,
-      poolName: poolNameOf(harnessEff.poolId, "Pool unavailable"),
-      unreadable: true,
-      reasonLine: "The pool set for this session could not be read, so this session is blocked until its pool is fixed.",
-      payerSummary: null,
-    };
-  }
-
-  if (routingActive && !routingActive.exists) {
-    return {
-      poolId: null,
-      poolName: routingActive.name,
-      unreadable: true,
-      reasonLine: inForceSentence(routingActive),
-      payerSummary: routingActive.payerSummary,
-    };
-  }
-
-  if (routingActive) {
-    const poolId = harnessEff?.poolId ?? routingActive.id;
-    const poolName = poolNameOf(poolId, harnessEff?.poolName ?? routingActive.name);
-    const reasonLine =
-      harnessEff && harnessEff.source === "harness" && routingActive.source === "default"
-        ? `${poolName} is in force from ${coder.harnessName}'s harness default.`
-        : inForceSentence(routingActive);
-    return {
-      poolId,
-      poolName,
-      unreadable: false,
-      reasonLine,
-      payerSummary: routingActive.payerSummary,
-    };
-  }
-
-  if (why?.route?.poolId || why?.route?.poolSource) {
-    const poolId = why.route.poolId ?? DEFAULT_POOL_ID;
-    const poolName = poolNameOf(poolId, why.route.poolName);
-    return {
-      poolId,
-      poolName,
-      unreadable: false,
-      reasonLine: `${poolName} is in force (${formatEffectivePoolSource(why.route.poolSource, sessionProject?.name)}).`,
-      payerSummary: null,
-    };
-  }
-
-  if (harnessEff && harnessEff.source !== "legacy") {
-    const poolId = harnessEff.poolId ?? DEFAULT_POOL_ID;
+  // 1. Authoritative harness pool read (`harnesses.pool.effective`) wins for endpoint-routed harnesses when present.
+  if (harnessEff) {
+    if (harnessEff.unreadable) {
+      return {
+        poolId: null,
+        poolName: "Pool unavailable",
+        unreadable: true,
+        reasonLine: "The pool set for this session could not be read, so this session is blocked until its pool is fixed.",
+        payerSummary: null,
+      };
+    }
+    if (harnessEff.source === "legacy") {
+      return {
+        poolId: null,
+        poolName: "Legacy account list",
+        unreadable: false,
+        reasonLine: `Legacy account list is in force for ${coder.harnessName}.`,
+        payerSummary: null,
+      };
+    }
+    if (!harnessEff.poolId) {
+      return {
+        poolId: null,
+        poolName: "Pool unavailable",
+        unreadable: true,
+        reasonLine: "No readable account pool was returned for this session, so nothing runs until its pool is fixed.",
+        payerSummary: null,
+      };
+    }
+    if (isDeletedPool(harnessEff.poolId)) {
+      const missingName = harnessEff.poolName?.trim() || harnessEff.poolId;
+      return {
+        poolId: null,
+        poolName: `Pool unavailable (${missingName})`,
+        unreadable: true,
+        reasonLine: `The account pool set here (${harnessEff.poolId}) was deleted, so nothing runs on it.`,
+        payerSummary: null,
+      };
+    }
+    const poolId = harnessEff.poolId;
     const poolName = poolNameOf(poolId, harnessEff.poolName);
+    const routingAgrees =
+      routingActive !== null &&
+      routingActive.exists &&
+      !routingActive.storeUnavailableFenced &&
+      routingActive.id === poolId &&
+      harnessAndRoutingTierAgree(harnessEff.source, routingActive.source);
+
     return {
       poolId,
       poolName,
       unreadable: false,
-      reasonLine: `${poolName} is in force (${formatEffectivePoolSource(harnessEff.source, sessionProject?.name)}).`,
-      payerSummary: null,
+      reasonLine: routingAgrees
+        ? inForceSentence(routingActive)
+        : formatHarnessEffectiveReason({ source: harnessEff.source, poolName, coder, sessionProject }),
+      payerSummary: routingAgrees
+        ? (routingActive.payerSummary ?? payerSummaryForPool(poolId))
+        : payerSummaryForPool(poolId),
     };
   }
 
+  // 2. `routing.test` activePool (fail-closed on storeUnavailableFenced, exists === false, or deleted pool).
+  if (routingActive) {
+    if (routingActive.storeUnavailableFenced) {
+      return {
+        poolId: null,
+        poolName: "Pool unavailable",
+        unreadable: true,
+        reasonLine: FENCED_STORE_UNAVAILABLE_LINE,
+        payerSummary: null,
+      };
+    }
+    if (!routingActive.exists || isDeletedPool(routingActive.id)) {
+      return {
+        poolId: null,
+        poolName: `Pool unavailable (${routingActive.name})`,
+        unreadable: true,
+        reasonLine: inForceSentence({ ...routingActive, exists: false }),
+        payerSummary: null,
+      };
+    }
+    return {
+      poolId: routingActive.id,
+      poolName: poolNameOf(routingActive.id, routingActive.name),
+      unreadable: false,
+      reasonLine: inForceSentence(routingActive),
+      payerSummary: routingActive.payerSummary ?? payerSummaryForPool(routingActive.id),
+    };
+  }
+
+  // 3. `routing.test` route-level pool fields (older runtimes without top-level `activePool`).
+  const route = why?.route;
+  if (
+    route &&
+    (route.poolId || route.poolSource || route.poolExists === false || route.poolStoreUnavailableFenced)
+  ) {
+    if (route.poolStoreUnavailableFenced) {
+      return {
+        poolId: null,
+        poolName: "Pool unavailable",
+        unreadable: true,
+        reasonLine: FENCED_STORE_UNAVAILABLE_LINE,
+        payerSummary: null,
+      };
+    }
+    if (route.poolExists === false) {
+      const missingName = route.poolName?.trim() || route.poolId || "unknown";
+      return {
+        poolId: null,
+        poolName: `Pool unavailable (${missingName})`,
+        unreadable: true,
+        reasonLine: `The account pool set here (${route.poolId ?? missingName}) was deleted, so nothing runs on it.`,
+        payerSummary: null,
+      };
+    }
+    if (route.poolSource === "legacy") {
+      return {
+        poolId: null,
+        poolName: "Legacy account list",
+        unreadable: false,
+        reasonLine: "Legacy account list is in force.",
+        payerSummary: null,
+      };
+    }
+    const resolvedPoolId = route.poolId ?? (route.poolSource === "default" ? DEFAULT_POOL_ID : null);
+    if (!resolvedPoolId) {
+      return {
+        poolId: null,
+        poolName: "Pool unavailable",
+        unreadable: true,
+        reasonLine: "No readable account pool was returned for this session.",
+        payerSummary: null,
+      };
+    }
+    if (isDeletedPool(resolvedPoolId)) {
+      const missingName = route.poolName?.trim() || resolvedPoolId;
+      return {
+        poolId: null,
+        poolName: `Pool unavailable (${missingName})`,
+        unreadable: true,
+        reasonLine: `The account pool set here (${resolvedPoolId}) was deleted, so nothing runs on it.`,
+        payerSummary: null,
+      };
+    }
+    const poolName = poolNameOf(resolvedPoolId, route.poolName);
+    return {
+      poolId: resolvedPoolId,
+      poolName,
+      unreadable: false,
+      reasonLine: `${poolName} is in force (${formatEffectivePoolSource(route.poolSource, sessionProject?.name)}).`,
+      payerSummary: payerSummaryForPool(resolvedPoolId),
+    };
+  }
+
+  // 4. Stored session poolId from `sessions.list`, checked against live pools when supported.
   if (meta?.poolId) {
+    if (isDeletedPool(meta.poolId)) {
+      return {
+        poolId: null,
+        poolName: `Pool unavailable (${meta.poolId})`,
+        unreadable: true,
+        reasonLine: `The account pool stored on this session (${meta.poolId}) was deleted, so nothing runs on it.`,
+        payerSummary: null,
+      };
+    }
     const poolName = poolNameOf(meta.poolId);
     const assigned = formatPoolAssignedBy(meta.poolAssignedBy);
     return {
@@ -673,14 +885,24 @@ export function resolveWhyActivePool(params: {
       reasonLine: assigned
         ? `${poolName} is stored on this session (${assigned}).`
         : `${poolName} is stored on this session.`,
-      payerSummary: null,
+      payerSummary: payerSummaryForPool(meta.poolId),
     };
   }
 
+  // 5. Fallback to coder/project effective pool from overview (fail-closed when missing, unreadable, or deleted).
   const effective =
     (sessionProject?.id ? coder.effectivePoolByProject?.[sessionProject.id] : undefined) ??
     coder.effectivePool;
-  if (effective?.unreadable) {
+  if (effective?.source === "legacy") {
+    return {
+      poolId: null,
+      poolName: "Legacy account list",
+      unreadable: false,
+      reasonLine: "Legacy account list is in force.",
+      payerSummary: null,
+    };
+  }
+  if (!effective || effective.unreadable || !effective.poolId) {
     return {
       poolId: null,
       poolName: "Pool unavailable",
@@ -689,15 +911,23 @@ export function resolveWhyActivePool(params: {
       payerSummary: null,
     };
   }
-
-  const fallbackId = effective?.poolId ?? DEFAULT_POOL_ID;
-  const fallbackName = poolNameOf(fallbackId, effective?.poolName);
+  if (isDeletedPool(effective.poolId)) {
+    const missingName = effective.poolName?.trim() || effective.poolId;
+    return {
+      poolId: null,
+      poolName: `Pool unavailable (${missingName})`,
+      unreadable: true,
+      reasonLine: `The account pool set for this coder (${effective.poolId}) was deleted, so nothing runs on it.`,
+      payerSummary: null,
+    };
+  }
+  const fallbackName = poolNameOf(effective.poolId, effective.poolName);
   return {
-    poolId: fallbackId,
+    poolId: effective.poolId,
     poolName: fallbackName,
     unreadable: false,
-    reasonLine: `${fallbackName} (${formatEffectivePoolSource(effective?.source, effective?.sourceProjectName ?? sessionProject?.name)}).`,
-    payerSummary: null,
+    reasonLine: `${fallbackName} (${formatEffectivePoolSource(effective.source, effective.sourceProjectName ?? sessionProject?.name)}).`,
+    payerSummary: payerSummaryForPool(effective.poolId),
   };
 }
 

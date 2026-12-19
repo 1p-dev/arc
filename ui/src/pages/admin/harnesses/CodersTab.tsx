@@ -32,11 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProjectOptional } from "@/contexts/ProjectContext";
-import {
-  assignAgentAccountPool,
-  DEFAULT_POOL_ID,
-  DEFAULT_POOL_NAME,
-} from "@/gateway/accountPools";
+import { assignAgentAccountPool } from "@/gateway/accountPools";
 import type {
   AvailableMachineOption,
   CoderProjectRef,
@@ -356,7 +352,13 @@ export function CodersTab({
     [visibleCoders],
   );
   const availableForNewCount = useMemo(
-    () => visibleCoders.filter((c) => c.runningCount === 0 && c.machineOnline).length,
+    () =>
+      visibleCoders.filter(
+        (c) =>
+          c.runningCount === 0 &&
+          c.machineOnline &&
+          !(c.transportMode === "endpoint-routed" && c.effectivePool?.unreadable),
+      ).length,
     [visibleCoders],
   );
   const onlineComputersCount = useMemo(
@@ -596,48 +598,71 @@ export function CodersTab({
         ) : null}
       </div>
 
-      {selectedProject ? (
-        <div
-          data-coders-available-for-project={selectedProject.id}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs"
-        >
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <FolderKanban className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="font-medium text-foreground">
-              Available for new sessions in {selectedProject.name}:
-            </span>
-            <span className="text-muted-foreground">
-              Pool{" "}
+      {selectedProject ? (() => {
+        const projectPoolId = selectedProject.defaultPoolId;
+        const matchedProjectPool = projectPoolId
+          ? data.pools.find((p) => p.id === projectPoolId)
+          : undefined;
+        const projectPoolDeleted = Boolean(
+          projectPoolId && data.poolsSupported && data.pools.length > 0 && !matchedProjectPool,
+        );
+        const projectPoolName = projectPoolId
+          ? (selectedProject.defaultPoolName ?? matchedProjectPool?.name ?? projectPoolId)
+          : null;
+        return (
+          <div
+            data-coders-available-for-project={selectedProject.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <FolderKanban className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="font-medium text-foreground">
+                Available for new sessions in {selectedProject.name}:
+              </span>
+              <span className="text-muted-foreground">
+                {projectPoolDeleted ? (
+                  <>
+                    <Link
+                      to="/admin/accounts"
+                      data-project-filter-pool-link
+                      className="inline-flex items-center gap-0.5 rounded-sm font-medium text-[hsl(var(--tone-warning-fg))] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+                    >
+                      Pool unavailable ({projectPoolName})
+                      <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </Link>
+                  </>
+                ) : projectPoolId && projectPoolName ? (
+                  <>
+                    Pool{" "}
+                    <Link
+                      to={`/admin/accounts?pool=${encodeURIComponent(projectPoolId)}`}
+                      data-project-filter-pool-link
+                      className="inline-flex items-center gap-0.5 rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+                    >
+                      {projectPoolName}
+                      <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                    </Link>
+                  </>
+                ) : (
+                  "No project pool (uses coder or harness default)"
+                )}
+                {onlineComputersCount > 0
+                  ? ` · ${plural(onlineComputersCount, "online computer")}`
+                  : " · No online computers"}
+              </span>
               <Link
-                to={
-                  selectedProject.defaultPoolId
-                    ? `/admin/accounts?pool=${encodeURIComponent(selectedProject.defaultPoolId)}`
-                    : `/admin/accounts?pool=${encodeURIComponent(DEFAULT_POOL_ID)}`
-                }
-                className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                to={PROJECT_ADVANCED_ROUTE}
+                onClick={() => projectCtx?.setSelectedProjectId(selectedProject.id)}
+                data-project-filter-settings-link
+                className="inline-flex items-center rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
               >
-                {selectedProject.defaultPoolName ??
-                  (selectedProject.defaultPoolId
-                    ? (data.pools.find((p) => p.id === selectedProject.defaultPoolId)?.name ??
-                      selectedProject.defaultPoolId)
-                    : DEFAULT_POOL_NAME)}
-                <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                Project pool settings
               </Link>
-              {onlineComputersCount > 0
-                ? ` · ${plural(onlineComputersCount, "online computer")}`
-                : " · No online computers"}
-            </span>
-            <Link
-              to={PROJECT_ADVANCED_ROUTE}
-              onClick={() => projectCtx?.setSelectedProjectId(selectedProject.id)}
-              className="font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-            >
-              Project pool settings
-            </Link>
+            </div>
+            <span className="text-muted-foreground">Filter only — changes nothing on the project</span>
           </div>
-          <span className="text-muted-foreground">Filter only — changes nothing on the project</span>
-        </div>
-      ) : null}
+        );
+      })() : null}
 
       {selectedProject && groups.length === 0 ? (
         <div className={SECTION_LIST_CLASS} data-coders-empty-filter={selectedProject.id}>
@@ -729,9 +754,21 @@ export function CodersTab({
                     group.id === "in-every-project" || /^in-\d+-projects$/.test(group.id) ? undefined : projectNames;
                   const firstSessionKey = coder.runningSessions[0]?.sessionKey;
 
+                  const endpointPoolUnavailable =
+                    coder.transportMode === "endpoint-routed" && Boolean(coder.effectivePool?.unreadable);
+
+                  const endpointPoolDisplay = coder.effectivePool?.unreadable
+                    ? "Pool unavailable"
+                    : coder.effectivePool?.source === "legacy"
+                      ? "Legacy account list"
+                      : (coder.effectivePool?.poolName ?? "Pool unavailable");
+
                   const inheritTarget: PoolFallback = {
-                    id: coder.effectivePool?.poolId ?? DEFAULT_POOL_ID,
-                    name: coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME,
+                    id:
+                      coder.effectivePool?.unreadable || coder.effectivePool?.source === "legacy"
+                        ? ""
+                        : (coder.effectivePool?.poolId ?? ""),
+                    name: endpointPoolDisplay,
                     source: coder.effectivePool?.source === "project" ? "project" : "default",
                   };
 
@@ -764,6 +801,13 @@ export function CodersTab({
                         className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"))}
                       >
                         Offline
+                      </span>
+                    ) : endpointPoolUnavailable ? (
+                      <span
+                        title="Account pool is unavailable. Fix the pool before starting new sessions."
+                        className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"))}
+                      >
+                        Unavailable
                       </span>
                     ) : (
                       <span
@@ -834,17 +878,19 @@ export function CodersTab({
                             <span className="text-muted-foreground">Pays:</span>
                             {coder.transportMode === "endpoint-routed" ? (
                               <>
-                                <span className="font-medium text-foreground">
-                                  {coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME}
-                                </span>
                                 <span
                                   className={cn(
-                                    "text-muted-foreground",
-                                    coder.effectivePool?.unreadable && "font-medium text-[hsl(var(--tone-warning-fg))]",
+                                    "font-medium",
+                                    coder.effectivePool?.unreadable
+                                      ? "text-[hsl(var(--tone-warning-fg))]"
+                                      : "text-foreground",
                                   )}
                                 >
-                                  ({endpointProvenance})
+                                  {endpointPoolDisplay}
                                 </span>
+                                {!coder.effectivePool?.unreadable ? (
+                                  <span className="text-muted-foreground">({endpointProvenance})</span>
+                                ) : null}
                               </>
                             ) : coder.machineSignIn?.email ? (
                               <>
@@ -956,8 +1002,15 @@ export function CodersTab({
                                   onChange={(next) => void handlePickPool(coder, next)}
                                 />
                               ) : (
-                                <span className="truncate text-xs font-medium text-foreground">
-                                  {coder.effectivePool?.poolName ?? DEFAULT_POOL_NAME}
+                                <span
+                                  className={cn(
+                                    "truncate text-xs font-medium",
+                                    coder.effectivePool?.unreadable
+                                      ? "text-[hsl(var(--tone-warning-fg))]"
+                                      : "text-foreground",
+                                  )}
+                                >
+                                  {endpointPoolDisplay}
                                 </span>
                               )}
                               <p

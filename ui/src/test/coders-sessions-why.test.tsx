@@ -585,4 +585,359 @@ describe("Admin > Harnesses > Coders: sessions under each agent, why disclosure,
     expect(writeCalls).toHaveLength(0);
     vi.unstubAllGlobals();
   });
+
+  it("fails closed on deleted stored meta.poolId even when routing.test is unsupported, and on storeUnavailableFenced", async () => {
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return {
+          ok: true,
+          payload: {
+            sessions: [
+              {
+                key: "agent:claude-coder:acp:run-1",
+                status: "running",
+                poolId: "deleted-pool-id",
+                poolAssignedBy: "operator",
+              },
+              {
+                key: "agent:claude-coder:acp:run-2",
+                status: "running",
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.test") {
+        return { ok: false, error: { message: "unknown method: routing.test" } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeSource()}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Fix auth flow");
+
+    // Collapsed session row names the deleted pool explicitly (not colour-only).
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-coder-session-pays="agent:claude-coder:acp:run-1"]')?.textContent,
+      ).toContain("Pool unavailable (deleted-pool-id)"),
+    );
+
+    // Expanding Why with unsupported routing.test still fails closed and links to /admin/accounts.
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:run-1"]') as HTMLElement,
+    );
+    const whyPanel = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:run-1"]') as HTMLElement;
+    await waitFor(() =>
+      expect(whyPanel.textContent).toContain("The account pool stored on this session (deleted-pool-id) was deleted"),
+    );
+    expect(whyPanel.querySelector('[data-why-link="pool"]')).toHaveAttribute("href", "/admin/accounts");
+  });
+
+  it("fails closed when routing.test returns storeUnavailableFenced: true instead of showing Default Pool", async () => {
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return { ok: true, payload: { sessions: [] } };
+      }
+      if (method === "routing.test") {
+        return {
+          ok: true,
+          payload: {
+            activePool: {
+              id: "default",
+              name: "Default Pool",
+              source: "default",
+              exists: true,
+              storeUnavailableFenced: true,
+              payerSummary: "Default Pool",
+            },
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeSource()}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Fix auth flow");
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:run-1"]') as HTMLElement,
+    );
+    const whyPanel = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:run-1"]') as HTMLElement;
+    await waitFor(() =>
+      expect(whyPanel.textContent).toContain("Account pool settings could not be read on this fenced install"),
+    );
+    expect(whyPanel.textContent).not.toContain("Default Pool is in force");
+    expect(whyPanel.querySelector('[data-why-link="pool"]')).toHaveAttribute("href", "/admin/accounts");
+  });
+
+  it("keeps harnesses.pool.effective authoritative on disagreement, legacy, unreadable, and real errors", async () => {
+    const poolsWithPayer = [
+      ...POOLS.map((p) =>
+        p.id === "team-b" ? { ...p, payerSummary: "Team B billing" } : { ...p, payerSummary: "Default billing" },
+      ),
+      {
+        id: "agent-pool",
+        name: "Agent Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:agent"],
+        strategy: { kind: "inherit" },
+        accountCount: 1,
+        payerSummary: "Agent billing",
+      },
+    ];
+
+    const getEffectivePool = vi.fn(async ({ sessionKey }: { sessionKey: string }) => {
+      if (sessionKey === "agent:claude-coder:acp:run-1") {
+        // Disagrees with routing.test (project Team B Pool vs agent Agent Pool)
+        return {
+          supported: true as const,
+          data: {
+            sessionKey,
+            harness: "claude",
+            projectId: "proj-b",
+            source: "project" as const,
+            poolId: "team-b",
+            poolName: "Team B Pool",
+            unreadable: false,
+          },
+        };
+      }
+      // run-2: legacy account list
+      return {
+        supported: true as const,
+        data: {
+          sessionKey,
+          harness: "claude",
+          projectId: "proj-b",
+          source: "legacy" as const,
+          poolId: null,
+          poolName: null,
+          unreadable: false,
+        },
+      };
+    });
+
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: poolsWithPayer, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return { ok: true, payload: { sessions: [] } };
+      }
+      if (method === "routing.test") {
+        return {
+          ok: true,
+          payload: {
+            activePool: {
+              id: "agent-pool",
+              name: "Agent Pool",
+              source: "agent",
+              exists: true,
+              payerSummary: "Agent billing",
+            },
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeSource({ getEffectivePool })}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Fix auth flow");
+
+    // Disagreement case: heading, reason, payerSummary, and link all agree on Team B Pool (no Agent Pool leak).
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:run-1"]') as HTMLElement,
+    );
+    const why1 = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:run-1"]') as HTMLElement;
+    await waitFor(() =>
+      expect(why1.textContent).toContain("Team B Pool is in force: Project Beta's default pool."),
+    );
+    expect(why1.textContent).toContain("Team B billing");
+    expect(why1.textContent).not.toContain("Agent Pool");
+    expect(why1.textContent).not.toContain("Agent billing");
+    expect(why1.querySelector('[data-why-link="pool"]')).toHaveAttribute("href", "/admin/accounts?pool=team-b");
+
+    // Legacy case: renders Legacy account list, never Default Pool.
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:run-2"]') as HTMLElement,
+    );
+    const why2 = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:run-2"]') as HTMLElement;
+    await waitFor(() => expect(why2.textContent).toContain("Legacy account list is in force for Claude Code."));
+    expect(why2.textContent).not.toContain("Default Pool");
+    expect(why2.querySelector('[data-why-link="pool"]')).toHaveAttribute("href", "/admin/accounts");
+  });
+
+  it("handles missing or unreadable coder effectivePool without inventing Default Pool, and surfaces getEffectivePool errors in Notice", async () => {
+    const overviewWithProblems: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [
+        { id: "proj-none", name: "Project Unpooled", defaultPoolId: null, defaultPoolName: null },
+        { id: "proj-gone", name: "Project Gone Pool", defaultPoolId: "deleted-proj-pool", defaultPoolName: null },
+      ],
+      availableMachines: [{ name: "workstation-linux", kind: "sidekick", online: true }],
+      coders: [
+        {
+          agentId: "coder-missing-pool",
+          name: "Missing Pool Coder",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: "workstation-linux",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [{ id: "proj-none", name: "Project Unpooled", defaultPoolId: null, defaultPoolName: null }],
+          agentPoolId: null,
+          effectivePool: undefined,
+          seat: null,
+          runningCount: 1,
+          runningSessions: [
+            {
+              sessionKey: "agent:coder-missing-pool:acp:run-missing",
+              label: "Mystery pool run",
+              projectId: "proj-none",
+              lastActivityAt: NOW - 10_000,
+            },
+          ],
+        },
+        {
+          agentId: "coder-unreadable-idle",
+          name: "Broken Pool Coder",
+          harnessId: "codex",
+          harnessName: "Codex",
+          transportMode: "endpoint-routed",
+          machine: "workstation-linux",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [
+            { id: "proj-gone", name: "Project Gone Pool", defaultPoolId: "deleted-proj-pool", defaultPoolName: null },
+          ],
+          agentPoolId: null,
+          effectivePool: { poolId: "deleted-proj-pool", poolName: null, source: "project", unreadable: true },
+          seat: null,
+          runningCount: 0,
+          runningSessions: [],
+        },
+      ],
+    };
+
+    const getEffectivePool = vi.fn(async () => {
+      throw new Error("pool store offline");
+    });
+
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "sessions.list") {
+        return { ok: true, payload: { sessions: [] } };
+      }
+      if (method === "routing.test") {
+        return { ok: false, error: { message: "unknown method: routing.test" } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    if (!HTMLElement.prototype.hasPointerCapture) {
+      HTMLElement.prototype.hasPointerCapture = () => false;
+    }
+    if (!HTMLElement.prototype.scrollIntoView) {
+      HTMLElement.prototype.scrollIntoView = () => {};
+    }
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider
+          value={makeSource({
+            getOverview: async () => ({ supported: true, data: overviewWithProblems }),
+            getEffectivePool,
+          })}
+        >
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Mystery pool run");
+
+    // Missing effectivePool never invents Default Pool on the session row.
+    const paysCell = container.querySelector(
+      '[data-coder-session-pays="agent:coder-missing-pool:acp:run-missing"]',
+    ) as HTMLElement;
+    expect(paysCell.textContent).toBe("Pool unavailable");
+
+    // Idle coder with unreadable pool is excluded from available count, shows Unavailable, and never prints Default Pool.
+    expect(container.querySelector("[data-coders-available-count]")).toBeNull();
+    const brokenRow = container.querySelector('[data-coder-row="coder-unreadable-idle"]') as HTMLElement;
+    expect(brokenRow.textContent).toContain("Unavailable");
+    expect(brokenRow.textContent).not.toContain("Default Pool");
+
+    // Expanding Why surfaces the real getEffectivePool error inside a <Notice> and keeps Pool unavailable.
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:coder-missing-pool:acp:run-missing"]') as HTMLElement,
+    );
+    const notice = await waitFor(() => {
+      const el = container.querySelector(
+        '[data-coder-session-why-error="agent:coder-missing-pool:acp:run-missing"]',
+      ) as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(notice.getAttribute("data-notice")).toBe("warning");
+    expect(notice.textContent).toContain("pool store offline");
+    const whyPanel = container.querySelector(
+      '[data-coder-session-why="agent:coder-missing-pool:acp:run-missing"]',
+    ) as HTMLElement;
+    expect(whyPanel.textContent).not.toContain("Default Pool");
+
+    // Project filter strip: unpooled project avoids claiming Default Pool; deleted project pool warns and links to /admin/accounts.
+    const filterTrigger = container.querySelector("[data-coders-project-filter]") as HTMLElement;
+    fireEvent.click(filterTrigger);
+    fireEvent.click(await screen.findByRole("option", { name: "Project Unpooled" }));
+    const unpooledStrip = container.querySelector('[data-coders-available-for-project="proj-none"]') as HTMLElement;
+    expect(unpooledStrip.textContent).toContain("No project pool (uses coder or harness default)");
+    expect(unpooledStrip.textContent).not.toContain("Default Pool");
+    expect(unpooledStrip.querySelector("[data-project-filter-settings-link]")?.className).toContain(
+      "[@media(pointer:coarse)]:min-h-11",
+    );
+
+    fireEvent.click(filterTrigger);
+    fireEvent.click(await screen.findByRole("option", { name: "Project Gone Pool" }));
+    const goneStrip = container.querySelector('[data-coders-available-for-project="proj-gone"]') as HTMLElement;
+    expect(goneStrip.textContent).toContain("Pool unavailable (deleted-proj-pool)");
+    const goneLink = goneStrip.querySelector("[data-project-filter-pool-link]") as HTMLElement;
+    expect(goneLink).toHaveAttribute("href", "/admin/accounts");
+    expect(goneLink.className).toContain("[@media(pointer:coarse)]:min-h-11");
+
+    vi.unstubAllGlobals();
+  });
 });
