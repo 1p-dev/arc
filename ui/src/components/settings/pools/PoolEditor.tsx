@@ -3,14 +3,22 @@ import { Layers } from "lucide-react";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import type { AccountPool } from "@/gateway/accountPools";
+import type { MachineQuotaSnapshot, MachineSignInRecord } from "@/gateway/harnessManager";
+import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
 import type { PoolAccountDescriptor } from "@/lib/accountPoolDisplay";
 import type { ApiKeyRecord } from "@/pages/api-keys/key-format";
 import { AccountFilterPopover } from "./AccountFilterPopover";
 import { PoolAddAccountControl, type PoolAddableAccount } from "./PoolAddAccountControl";
 import { PoolAdvancedSection, type PoolAdvancedPatch } from "./PoolAdvancedSection";
+import { PoolAllowedHarnessesRow } from "./PoolAllowedHarnessesRow";
 import { PoolBoundKeysSection } from "./PoolBoundKeysSection";
-import { PoolUsedBySection, type PoolUsedByProjectRef } from "./PoolUsedBySection";
+import { PoolHarnessSignInsSection } from "./PoolHarnessSignInsSection";
+import {
+  PoolUsedBySection,
+  type PoolUsedByHarnessRef,
+  type PoolUsedByProjectRef,
+} from "./PoolUsedBySection";
 import { UnpooledAccountsSection, type UnpooledAccountItem } from "./UnpooledAccountsSection";
 
 export interface PoolEditorProps {
@@ -38,7 +46,17 @@ export interface PoolEditorProps {
   onOpenAccount: (accountId: string) => void;
   onCreatePool: () => void;
   harnessSignInsSlot: ReactNode;
+  allHarnessSignIns?: readonly MachineSignInRecord[];
+  harnessQuotaByKey?: Readonly<Record<string, MachineQuotaSnapshot>>;
+  usageSnapshots?: readonly ProviderUsageSnapshot[];
+  reauthingSignInId?: string | null;
+  onAddSignInToPool?: (profileId: string) => Promise<void> | void;
+  onRemoveSignInFromPool?: (profileId: string) => Promise<void> | void;
+  onRenameSignIn?: (profileId: string, name: string) => Promise<void>;
+  onSignInAgain?: (signIn: MachineSignInRecord) => Promise<void> | void;
+  onChangeAllowedHarnesses?: (next: string[] | null) => Promise<void> | void;
   projects: readonly PoolUsedByProjectRef[];
+  harnesses?: readonly PoolUsedByHarnessRef[];
   onSelectProject?: (projectId: string) => void;
   profiles: readonly Pick<RoutingProfile, "id" | "label">[];
   onSaveAdvancedPatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
@@ -76,13 +94,29 @@ export function PoolEditor({
   onOpenAccount,
   onCreatePool,
   harnessSignInsSlot,
+  allHarnessSignIns = [],
+  harnessQuotaByKey = {},
+  usageSnapshots = [],
+  reauthingSignInId = null,
+  onAddSignInToPool,
+  onRemoveSignInFromPool,
+  onRenameSignIn,
+  onSignInAgain,
+  onChangeAllowedHarnesses,
   projects,
+  harnesses = [],
   onSelectProject,
   profiles,
   onSaveAdvancedPatch,
   onDeletePool,
 }: PoolEditorProps) {
   const multiPool = !embedded && poolsSupported && pools.length > 1;
+  const poolSignInsSupported = Boolean(
+    activePool &&
+      (activePool.allowedHarnessesPolicy !== undefined ||
+        activePool.harnessSignIns !== undefined ||
+        activePool.harnessSignInRefsError !== undefined),
+  );
 
   return (
     <div className="space-y-5" data-pool-editor={activePool?.id ?? "default"}>
@@ -184,15 +218,46 @@ export function PoolEditor({
         />
       ) : null}
 
-      {/* Harness sign-ins as today (step 2 changes them) */}
-      {harnessSignInsSlot}
+      {/* Harness sign-ins: per-pool editor when multi-pool on a #1670+ runtime; Default-Pool-only keeps today's section */}
+      {multiPool &&
+      activePool &&
+      poolSignInsSupported &&
+      onAddSignInToPool &&
+      onRemoveSignInFromPool &&
+      onRenameSignIn ? (
+        <PoolHarnessSignInsSection
+          pool={activePool}
+          allSignIns={allHarnessSignIns}
+          quotaByKey={harnessQuotaByKey}
+          usageSnapshots={usageSnapshots}
+          busy={savingPool}
+          reauthingId={reauthingSignInId}
+          onAddSignIn={onAddSignInToPool}
+          onRemoveSignIn={onRemoveSignInFromPool}
+          onRenameSignIn={onRenameSignIn}
+          onSignInAgain={onSignInAgain}
+        />
+      ) : (
+        harnessSignInsSlot
+      )}
 
-      {/* Used by — projects and API keys on this pool, each a link */}
+      {/* Allowed harnesses · All compatible (hidden on older runtimes without allowedHarnessesPolicy) */}
+      {!embedded && poolsSupported && activePool && onChangeAllowedHarnesses ? (
+        <PoolAllowedHarnessesRow
+          pool={activePool}
+          multiPool={multiPool}
+          busy={savingPool}
+          onChangeAllowed={onChangeAllowedHarnesses}
+        />
+      ) : null}
+
+      {/* Used by — projects, harnesses and API keys on this pool, each a link */}
       {!embedded && poolsSupported && activePool ? (
         <PoolUsedBySection
           pool={activePool}
           multiPool={multiPool}
           projects={projects}
+          harnesses={harnesses}
           boundKeys={boundKeys}
           onSelectProject={onSelectProject}
         />

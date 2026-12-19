@@ -412,8 +412,8 @@ describe("Accounts & Pools excludes computers' own sign-ins", () => {
     expect(section).toHaveTextContent("Google AI Ultra");
     expect(section).toHaveTextContent("Gemini · week");
     expect(section).toHaveTextContent("95%");
-    expect(section).toHaveTextContent("These belong to their computer and don't go in pools.");
-    expect(within(section).getByRole("link", { name: "Admin › Harnesses › Machines" })).toHaveAttribute(
+    expect(section).toHaveTextContent("All sign-ins on your computers are managed in");
+    expect(within(section).getByRole("link", { name: "Harnesses › Machines" })).toHaveAttribute(
       "href",
       "/admin/harnesses?tab=machines",
     );

@@ -1,6 +1,12 @@
-import type { AccountPool, AccountPoolPlacement, AccountPoolStrategy } from "@/gateway/accountPools";
+import {
+  POOL_NATIVE_HARNESS_ID,
+  type AccountPool,
+  type AccountPoolPlacement,
+  type AccountPoolStrategy,
+} from "@/gateway/accountPools";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { providerDisplayName } from "@/lib/provider-display";
 
 /**
@@ -401,6 +407,13 @@ export function summarizePoolPlacement(placement: AccountPoolPlacement | undefin
   if (placement === "spread") return "Spread";
   if (placement === "reserve") return "Reserve";
   return "Inherit install setting";
+}
+
+/** Human label for a pool's allowed-harness id (`"arc"` -> "Arc", built-in harnesses via `acpHarnessDisplayName`). */
+export function poolHarnessLabel(harnessId: string): string {
+  const normalized = harnessId.trim().toLowerCase();
+  if (normalized === POOL_NATIVE_HARNESS_ID) return "Arc";
+  return acpHarnessDisplayName(normalized);
 }
 
 /** Short location label for a router card ("Local" for loopback addresses, else hostname). */

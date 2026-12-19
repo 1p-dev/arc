@@ -129,13 +129,16 @@ export type PermissionRequestSummary = {
 /** The runtime's `details.reason` when a card no longer matches what it would change (registry.ts). */
 export const PERMISSION_REQUEST_STALE = "terms_changed";
 
+/** What changed when a card's approval is refused as stale (`runtime/src/permission-requests/registry.ts`). */
+export type PermissionRequestStaleWhat = "billing" | "uses" | "pool-changed";
+
 /**
- * An Allow refused because what the card shows no longer holds: nothing changed, and the card says to ask again.
- * `what` is what changed: the account's billing, or what it can be used for (anything else).
+ * An Allow/Approve refused because what the card shows no longer holds: nothing changed, and the card says to ask again.
+ * `what` is what changed: the account's billing, the pool's stored settings, or what it can be used for (anything else).
  */
 export class PermissionRequestStaleError extends Error {
-  readonly what: "billing" | "uses";
-  constructor(message: string, what: "billing" | "uses") {
+  readonly what: PermissionRequestStaleWhat;
+  constructor(message: string, what: PermissionRequestStaleWhat) {
     super(message);
     this.name = "PermissionRequestStaleError";
     this.what = what;
@@ -151,8 +154,14 @@ export async function resolvePermissionRequest(
   if (!response.ok) {
     const message = response.error?.message ?? "Could not answer the request.";
     const details = (response.error as { details?: { reason?: unknown; what?: unknown } } | undefined)?.details;
+    const what: PermissionRequestStaleWhat =
+      details?.what === "billing"
+        ? "billing"
+        : details?.what === "pool-changed"
+          ? "pool-changed"
+          : "uses";
     throw details?.reason === PERMISSION_REQUEST_STALE
-      ? new PermissionRequestStaleError(message, details.what === "billing" ? "billing" : "uses")
+      ? new PermissionRequestStaleError(message, what)
       : new Error(message);
   }
   return (response.payload as { request: PermissionRequestSummary }).request;

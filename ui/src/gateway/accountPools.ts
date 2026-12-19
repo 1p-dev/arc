@@ -19,6 +19,42 @@ export const DEFAULT_POOL_NAME = "Default Pool";
 export const ACCOUNT_POOL_PLACEMENTS = ["spread", "fill", "reserve"] as const;
 export type AccountPoolPlacement = (typeof ACCOUNT_POOL_PLACEMENTS)[number];
 
+/** Native Arc execution id when narrowing a pool's allowed harnesses (`runtime/src/canon/harnesses/pool-harnesses.ts`). */
+export const POOL_NATIVE_HARNESS_ID = "arc";
+
+/** Built-in harness ids accepted by `pools.update` `allowedHarnesses` (`"arc"` plus built-in coding harnesses). */
+export const POOL_HARNESS_IDS = [
+  POOL_NATIVE_HARNESS_ID,
+  "claude",
+  "codex",
+  "kimi",
+  "opencode",
+  "copilot",
+  "antigravity",
+] as const;
+export type PoolHarnessId = (typeof POOL_HARNESS_IDS)[number];
+
+export function isPoolHarnessId(value: unknown): value is PoolHarnessId {
+  return typeof value === "string" && (POOL_HARNESS_IDS as readonly string[]).includes(value);
+}
+
+/** Fail-closed worked-out allowed-harnesses policy returned by `pools.list`. */
+export type PoolAllowedHarnessesPolicy =
+  | { mode: "all-compatible" }
+  | { mode: "restricted"; harnesses: string[] }
+  | { mode: "invalid"; reason: string };
+
+export type PoolHarnessSignInStatus = "signed-in" | "needs-verifying" | "expired" | "unavailable";
+
+export type PoolHarnessSignInRefView = {
+  profileId: string;
+  provider: string;
+  nodeId: string;
+  home?: string;
+  status: PoolHarnessSignInStatus;
+  available: boolean;
+};
+
 export type AccountPoolStrategy =
   | { kind: "inherit" }
   | { kind: "profile"; profileId: string }
@@ -33,6 +69,12 @@ export type AccountPool = {
   strategy: AccountPoolStrategy;
   /** Optional per-pool account placement strategy; undefined inherits install-wide placement. */
   placement?: AccountPoolPlacement;
+  /** Worked-out allowed-harnesses policy from `pools.list`; absent on older runtimes. Never read `allowedHarnesses` for display. */
+  allowedHarnessesPolicy?: PoolAllowedHarnessesPolicy;
+  /** Resolved machine sign-in references held by this pool (`pools.list` only). */
+  harnessSignIns?: PoolHarnessSignInRefView[];
+  /** Present when stored harness sign-in references on this pool were unreadable or invalid. */
+  harnessSignInRefsError?: string;
   readyCount?: number;
   accountCount: number;
   /** Number of live non-seat model API keys currently bound to this pool. */
@@ -60,6 +102,10 @@ export type CreateAccountPoolInput = {
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   strategy?: AccountPoolStrategy;
   placement?: AccountPoolPlacement | null;
+  /** Machine sign-in references (`undefined` omitted, `null` cleared). */
+  harnessSignInRefs?: string[] | null;
+  /** Permitted harness ids (`undefined` omitted, `null` cleared to all compatible). */
+  allowedHarnesses?: string[] | null;
 };
 
 export type UpdateAccountPoolInput = {
@@ -69,6 +115,10 @@ export type UpdateAccountPoolInput = {
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   strategy?: AccountPoolStrategy;
   placement?: AccountPoolPlacement | null;
+  /** Machine sign-in references (`undefined` untouched, `null` cleared). */
+  harnessSignInRefs?: string[] | null;
+  /** Permitted harness ids (`undefined` untouched, `null` cleared to all compatible). */
+  allowedHarnesses?: string[] | null;
 };
 
 export type AssignProjectAccountPoolsInput = {
@@ -135,6 +185,75 @@ export function parseAccountPoolPlacement(raw: unknown): AccountPoolPlacement | 
     : undefined;
 }
 
+const POOL_SIGN_IN_STATUSES: ReadonlySet<PoolHarnessSignInStatus> = new Set([
+  "signed-in",
+  "needs-verifying",
+  "expired",
+  "unavailable",
+]);
+
+export function parsePoolAllowedHarnessesPolicy(raw: unknown): PoolAllowedHarnessesPolicy | undefined {
+  if (!isRecord(raw) || typeof raw.mode !== "string") return undefined;
+  if (raw.mode === "all-compatible") {
+    return { mode: "all-compatible" };
+  }
+  if (raw.mode === "restricted") {
+    if (!Array.isArray(raw.harnesses)) {
+      return { mode: "invalid", reason: "Stored allowed harnesses list is invalid." };
+    }
+    const seen = new Set<string>();
+    const harnesses: string[] = [];
+    for (const entry of raw.harnesses) {
+      if (typeof entry !== "string") continue;
+      const normalized = entry.trim().toLowerCase();
+      if (!normalized || seen.has(normalized)) continue;
+      seen.add(normalized);
+      harnesses.push(normalized);
+    }
+    if (harnesses.length === 0) {
+      return { mode: "invalid", reason: "Stored allowed harnesses list is empty." };
+    }
+    return { mode: "restricted", harnesses };
+  }
+  if (raw.mode === "invalid") {
+    const reason =
+      typeof raw.reason === "string" && raw.reason.trim()
+        ? raw.reason.trim()
+        : "Stored allowed harnesses value could not be read.";
+    return { mode: "invalid", reason };
+  }
+  return { mode: "invalid", reason: `Unrecognised allowed harnesses policy (${raw.mode}).` };
+}
+
+export function parsePoolHarnessSignIns(raw: unknown): PoolHarnessSignInRefView[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: PoolHarnessSignInRefView[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const profileId = typeof item.profileId === "string" ? item.profileId.trim() : "";
+    if (!profileId || seen.has(profileId)) continue;
+    seen.add(profileId);
+    const provider = typeof item.provider === "string" ? item.provider.trim() : "";
+    const nodeId = typeof item.nodeId === "string" ? item.nodeId.trim() : "";
+    const home = typeof item.home === "string" && item.home.trim() ? item.home.trim() : undefined;
+    const status: PoolHarnessSignInStatus =
+      typeof item.status === "string" && POOL_SIGN_IN_STATUSES.has(item.status as PoolHarnessSignInStatus)
+        ? (item.status as PoolHarnessSignInStatus)
+        : "unavailable";
+    const available = item.available === true;
+    out.push({
+      profileId,
+      provider,
+      nodeId,
+      ...(home ? { home } : {}),
+      status,
+      available,
+    });
+  }
+  return out;
+}
+
 export function parseAccountPool(raw: unknown): AccountPool | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === "string" ? raw.id.trim() : "";
@@ -147,6 +266,12 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
   const disabledKinds = parseDisabledKinds(raw.disabledKinds);
   const strategy = parseAccountPoolStrategy(raw.strategy);
   const placement = parseAccountPoolPlacement(raw.placement);
+  const allowedHarnessesPolicy = parsePoolAllowedHarnessesPolicy(raw.allowedHarnessesPolicy);
+  const harnessSignIns = parsePoolHarnessSignIns(raw.harnessSignIns);
+  const harnessSignInRefsError =
+    typeof raw.harnessSignInRefsError === "string" && raw.harnessSignInRefsError.trim()
+      ? raw.harnessSignInRefsError.trim()
+      : undefined;
   const readyCount = typeof raw.readyCount === "number" && Number.isFinite(raw.readyCount) ? raw.readyCount : undefined;
   const accountCount =
     typeof raw.accountCount === "number" && Number.isFinite(raw.accountCount) ? raw.accountCount : accountOrder.length;
@@ -163,6 +288,9 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     ...(disabledKinds ? { disabledKinds } : {}),
     strategy,
     ...(placement ? { placement } : {}),
+    ...(allowedHarnessesPolicy ? { allowedHarnessesPolicy } : {}),
+    ...(harnessSignIns ? { harnessSignIns } : {}),
+    ...(harnessSignInRefsError ? { harnessSignInRefsError } : {}),
     ...(readyCount !== undefined ? { readyCount } : {}),
     accountCount,
     ...(apiKeyCount !== undefined ? { apiKeyCount } : {}),
@@ -271,6 +399,8 @@ export async function createAccountPool(gw: PoolsGateway, input: CreateAccountPo
     ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
     ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
     ...(input.placement !== undefined ? { placement: input.placement } : {}),
+    ...(input.harnessSignInRefs !== undefined ? { harnessSignInRefs: input.harnessSignInRefs } : {}),
+    ...(input.allowedHarnesses !== undefined ? { allowedHarnesses: input.allowedHarnesses } : {}),
   });
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not create pool.");
@@ -365,6 +495,8 @@ export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPo
     ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
     ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
     ...(input.placement !== undefined ? { placement: input.placement } : {}),
+    ...(input.harnessSignInRefs !== undefined ? { harnessSignInRefs: input.harnessSignInRefs } : {}),
+    ...(input.allowedHarnesses !== undefined ? { allowedHarnesses: input.allowedHarnesses } : {}),
   });
   throwIfOrphans(res);
   if (!res?.ok) {

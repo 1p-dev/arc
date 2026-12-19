@@ -1,0 +1,450 @@
+import { AlertTriangle, LogIn, Plus } from "lucide-react";
+import { useState } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
+import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
+import { PlanTag } from "@/components/provider-detail/PlanTag";
+import { ProviderLogo } from "@/components/ProviderLogo";
+import { SectionCount } from "@/components/SectionHeader";
+import { AccountRowName } from "@/components/settings/AccountRowName";
+import {
+  canReauthMachineSignIn,
+  findSignInUsageSnapshot,
+  geminiWeekUsedPercent,
+  signInDefaultName,
+  signInHomeOf,
+  signInPlaceContext,
+} from "@/components/settings/machine-sign-in/sign-in-helpers";
+import { Button } from "@/components/ui/button";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { ResponsivePopover } from "@/components/ui/responsive-popover";
+import { usageBarColor } from "@/components/UsageBar";
+import type { AccountPool, PoolHarnessSignInRefView } from "@/gateway/accountPools";
+import type { MachineQuotaSnapshot, MachineSignInRecord } from "@/gateway/harnessManager";
+import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
+import { cn } from "@/lib/utils";
+
+function harnessIdForRef(ref: PoolHarnessSignInRefView, record: MachineSignInRecord | undefined): string {
+  if (record?.harness?.trim()) return record.harness.trim().toLowerCase();
+  if (ref.provider === "google-antigravity") return "antigravity";
+  return ref.provider.trim().toLowerCase();
+}
+
+function findMatchingMachineSignIn(
+  allSignIns: readonly MachineSignInRecord[],
+  ref: PoolHarnessSignInRefView,
+): MachineSignInRecord | undefined {
+  const byProfile = allSignIns.find((s) => s.profileId === ref.profileId);
+  if (byProfile) return byProfile;
+  return allSignIns.find((s) => s.nodeId === ref.nodeId && (signInHomeOf(s) ?? undefined) === (ref.home ?? undefined));
+}
+
+function signInStatusBadge(ref: PoolHarnessSignInRefView): {
+  label: string;
+  className: string;
+  title: string;
+} | null {
+  if (ref.status === "unavailable") {
+    return {
+      label: "Unavailable",
+      className: availabilityToneClasses("automatic"),
+      title: "This sign-in is not currently found on its computer.",
+    };
+  }
+  if (ref.status === "expired") {
+    return {
+      label: "Signed out",
+      className: "bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] text-destructive",
+      title: "This sign-in has expired on its computer.",
+    };
+  }
+  if (ref.status === "needs-verifying") {
+    return {
+      label: "Needs verifying",
+      className: availabilityToneClasses("automatic"),
+      title: "This sign-in needs verification on its computer before it can serve.",
+    };
+  }
+  if (!ref.available) {
+    return {
+      label: "Turned off",
+      className: availabilityToneClasses("intent"),
+      title: "This sign-in is currently turned off.",
+    };
+  }
+  return null;
+}
+
+/**
+ * Per-pool "Harness sign-ins" section on Admin > Accounts & Pools (step 2).
+ *
+ * Reads membership strictly from `pool.harnessSignIns` (`pools.list`), never
+ * inferred from agent usage. Offers Add sign-in (machine sign-ins not in this
+ * pool), inline Rename, per-row Sign in again when eligible, and Remove from
+ * pool (never "Sign out"). Keeps sign-ins whose harness is disallowed by
+ * `allowedHarnessesPolicy` visibly listed and marked unavailable.
+ */
+export function PoolHarnessSignInsSection({
+  pool,
+  allSignIns,
+  quotaByKey,
+  usageSnapshots,
+  busy = false,
+  reauthingId = null,
+  onAddSignIn,
+  onRemoveSignIn,
+  onRenameSignIn,
+  onSignInAgain,
+}: {
+  pool: AccountPool;
+  allSignIns: readonly MachineSignInRecord[];
+  quotaByKey: Readonly<Record<string, MachineQuotaSnapshot>>;
+  usageSnapshots: readonly ProviderUsageSnapshot[];
+  busy?: boolean;
+  reauthingId?: string | null;
+  onAddSignIn: (profileId: string) => Promise<void> | void;
+  onRemoveSignIn: (profileId: string) => Promise<void> | void;
+  onRenameSignIn: (profileId: string, name: string) => Promise<void>;
+  onSignInAgain?: (signIn: MachineSignInRecord) => Promise<void> | void;
+}) {
+  const inRouter = useInRouterContext();
+  const [addOpen, setAddOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const members = pool.harnessSignIns ?? [];
+  const memberIds = new Set(members.map((entry) => entry.profileId));
+  const addable = allSignIns.filter(
+    (signIn): signIn is MachineSignInRecord & { profileId: string } =>
+      Boolean(signIn.profileId?.trim()) && !memberIds.has(signIn.profileId!),
+  );
+
+  const policy = pool.allowedHarnessesPolicy;
+  const isHarnessDisallowed = (harnessId: string): boolean => {
+    if (policy?.mode === "restricted") {
+      return !policy.harnesses.includes(harnessId);
+    }
+    return false;
+  };
+  const policyInvalid = policy?.mode === "invalid";
+
+  return (
+    <section
+      aria-labelledby="pool-harness-sign-ins-heading"
+      className="space-y-2.5 border-t border-border pt-4"
+      data-pool-harness-sign-ins={pool.id}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h3 id="pool-harness-sign-ins-heading" className="text-sm font-semibold text-foreground">
+            Harness sign-ins
+          </h3>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            <SectionCount value={members.length} label={members.length === 1 ? "sign-in" : "sign-ins"} />
+          </span>
+        </div>
+
+        {addable.length > 0 ? (
+          <ResponsivePopover
+            open={addOpen}
+            onOpenChange={setAddOpen}
+            title={`Add sign-in to ${pool.name}`}
+            popover={{
+              align: "end",
+              "data-pool-add-signin-popover": "",
+              className:
+                "flex w-80 flex-col p-1.5 max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
+            }}
+            sheetClassName="px-2 pb-4"
+            trigger={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                aria-expanded={addOpen}
+                data-pool-add-signin-trigger
+                className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Add sign-in
+              </Button>
+            }
+          >
+            {(surface) => (
+              <>
+                {surface === "popover" ? (
+                  <p className="shrink-0 px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                    Machine sign-ins not yet in {pool.name}
+                  </p>
+                ) : (
+                  <p className="shrink-0 px-2 pb-1.5 text-xs text-muted-foreground">
+                    Machine sign-ins not yet in {pool.name}
+                  </p>
+                )}
+                <ul
+                  className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain"
+                  aria-label={`Machine sign-ins not in ${pool.name}`}
+                >
+                  {addable.map((signIn) => {
+                    const displayName = signIn.customName?.trim() || signInDefaultName(signIn);
+                    const place = signInPlaceContext(signIn);
+                    const harnessName = acpHarnessDisplayName(signIn.harness);
+                    const logoId = signIn.harness === "antigravity" ? "google-antigravity" : signIn.harness;
+                    const disallowed = isHarnessDisallowed(signIn.harness);
+                    return (
+                      <li key={signIn.profileId}>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          data-pool-add-signin-option={signIn.profileId}
+                          onClick={() => {
+                            setAddOpen(false);
+                            void onAddSignIn(signIn.profileId);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                        >
+                          <ProviderLogo
+                            providerId={logoId}
+                            name={harnessName}
+                            className="h-6 w-6 shrink-0 rounded-md"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-sm font-medium text-foreground">{displayName}</span>
+                              {disallowed ? (
+                                <span
+                                  className={cn(
+                                    "inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-[10px] font-medium",
+                                    availabilityToneClasses("intent"),
+                                  )}
+                                >
+                                  Harness not allowed
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {harnessName} · {signIn.machine} · {place}
+                              {signIn.email ? ` · ${signIn.email}` : ""}
+                            </p>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+          </ResponsivePopover>
+        ) : null}
+      </div>
+
+      {pool.harnessSignInRefsError ? (
+        <Notice tone="danger" accent role="alert" data-pool-signins-error>
+          <AlertTriangle aria-hidden="true" />
+          <NoticeTitle>Stored harness sign-ins could not be read</NoticeTitle>
+          <NoticeText>{pool.harnessSignInRefsError}</NoticeText>
+        </Notice>
+      ) : null}
+
+      {members.length === 0 ? (
+        <p className="text-xs text-muted-foreground" data-pool-signins-empty>
+          No harness sign-ins are in {pool.name} yet.
+        </p>
+      ) : (
+        <ul aria-label={`Harness sign-ins in ${pool.name}`} className="rounded-2xl bg-card shadow-surface">
+          {members.map((ref) => {
+            const record = findMatchingMachineSignIn(allSignIns, ref);
+            const harnessId = harnessIdForRef(ref, record);
+            const harnessName = acpHarnessDisplayName(harnessId);
+            const computerName = record?.machine || ref.nodeId || "Unknown computer";
+            const defaultName = record ? signInDefaultName(record) : ref.home ? `~/${ref.home}` : computerName;
+            const customName = record?.customName?.trim() || undefined;
+            const displayName = customName || defaultName;
+            const homeLabel = record ? signInPlaceContext(record) : ref.home ? `~/${ref.home}` : "default home";
+            const usage = record
+              ? findSignInUsageSnapshot(usageSnapshots, record)
+              : usageSnapshots.find((snap) => snap.profileId === ref.profileId);
+            const email = record?.email?.trim() || usage?.signIn?.email?.trim() || undefined;
+            const plan = record?.plan?.trim() || usage?.plan?.trim() || undefined;
+            const geminiUsed = record ? geminiWeekUsedPercent(record, quotaByKey, usage) : null;
+            const logoId = ref.provider || (harnessId === "antigravity" ? "google-antigravity" : harnessId);
+
+            const disallowed = isHarnessDisallowed(harnessId);
+            const statusBadge = signInStatusBadge(ref);
+            const rowUnavailable = disallowed || policyInvalid || !ref.available;
+            const showReauth = Boolean(onSignInAgain) && canReauthMachineSignIn(record);
+            const isReauthing = Boolean(record) && (record!.reauthInProgress === true || reauthingId === record!.id);
+            const canRename = Boolean(record || ref.status !== "unavailable");
+
+            return (
+              <li
+                key={ref.profileId}
+                data-pool-signin-row={ref.profileId}
+                data-pool-signin-unavailable={rowUnavailable ? "true" : undefined}
+                className={cn(
+                  "group relative transition-colors first:rounded-t-2xl last:rounded-b-2xl",
+                  MODEL_ROW_DIVIDER,
+                  MODEL_ROW_HOVER_FILL,
+                  rowUnavailable && UNAVAILABLE_CONFIG_ROW_CLASSES,
+                )}
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                  <ProviderLogo
+                    providerId={logoId}
+                    name={harnessName}
+                    className="size-9 shrink-0 rounded-lg border border-border"
+                  />
+
+                  <div className="min-w-0 flex-1">
+                    <AccountRowName
+                      name={displayName}
+                      customName={customName}
+                      defaultName={defaultName}
+                      editing={editingId === ref.profileId}
+                      onEditingChange={(open) => setEditingId(open ? ref.profileId : null)}
+                      onRename={canRename ? (nextName) => onRenameSignIn(ref.profileId, nextName) : undefined}
+                    />
+                    <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5 sm:gap-y-1">
+                      <span className="truncate">
+                        {harnessName} · {computerName} · {homeLabel}
+                      </span>
+                      {email || plan ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="hidden sm:inline" aria-hidden="true">
+                            ·
+                          </span>
+                          {email ? <span className="truncate">{email}</span> : null}
+                          <PlanTag plan={plan} />
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    {/* Availability tags come first (ui-design) */}
+                    {disallowed ? (
+                      <span
+                        data-pool-signin-disallowed={ref.profileId}
+                        className={cn(
+                          "inline-flex h-6 shrink-0 items-center rounded-md px-2 text-xs font-medium",
+                          availabilityToneClasses("intent"),
+                        )}
+                        title="This harness is switched off in Allowed harnesses below."
+                      >
+                        Harness not allowed
+                      </span>
+                    ) : policyInvalid ? (
+                      <span
+                        data-pool-signin-policy-invalid={ref.profileId}
+                        className={cn(
+                          "inline-flex h-6 shrink-0 items-center rounded-md px-2 text-xs font-medium",
+                          availabilityToneClasses("automatic"),
+                        )}
+                        title="Allowed harnesses could not be read; repair or reset it below."
+                      >
+                        Unavailable
+                      </span>
+                    ) : null}
+
+                    {statusBadge ? (
+                      <span
+                        data-pool-signin-status={ref.status}
+                        className={cn(
+                          "inline-flex h-6 shrink-0 items-center rounded-md px-2 text-xs font-medium",
+                          statusBadge.className,
+                        )}
+                        title={statusBadge.title}
+                      >
+                        {statusBadge.label}
+                      </span>
+                    ) : null}
+
+                    {geminiUsed !== null ? (
+                      <>
+                        <span
+                          data-harness-sign-in-meter-phone
+                          className="inline-flex whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:hidden"
+                        >
+                          Gemini {geminiUsed}% wk
+                        </span>
+                        <span
+                          data-harness-sign-in-meter
+                          className="hidden shrink-0 items-center justify-end gap-2 sm:inline-flex"
+                          title={`Gemini · week: ${geminiUsed}% used`}
+                        >
+                          <span className="whitespace-nowrap text-xs text-muted-foreground">Gemini · week</span>
+                          <span
+                            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted dark:bg-input"
+                            role="meter"
+                            aria-label={`Gemini week usage: ${geminiUsed}% used`}
+                            aria-valuenow={geminiUsed}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                          >
+                            <span
+                              className={`block h-full rounded-full ${usageBarColor(geminiUsed)}`}
+                              style={{ width: `${geminiUsed}%` }}
+                            />
+                          </span>
+                          <span className="w-8 text-right text-xs tabular-nums text-muted-foreground">
+                            {geminiUsed}%
+                          </span>
+                        </span>
+                      </>
+                    ) : null}
+
+                    {showReauth && record ? (
+                      <Button
+                        type="button"
+                        variant={record.signedIn ? "ghost" : "outline"}
+                        size="sm"
+                        disabled={isReauthing || busy}
+                        onClick={() => void onSignInAgain?.(record)}
+                        data-pool-signin-reauth={ref.profileId}
+                        className={cn(
+                          "h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium [@media(pointer:coarse)]:min-h-11",
+                          record.signedIn && "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {isReauthing ? "Signing in…" : "Sign in again"}
+                      </Button>
+                    ) : null}
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void onRemoveSignIn(ref.profileId)}
+                      aria-label={`Remove from pool: ${displayName}`}
+                      data-pool-signin-remove={ref.profileId}
+                      className="h-8 shrink-0 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+                    >
+                      Remove from pool
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <p className="text-xs text-muted-foreground" data-pool-signin-truth-note>
+        A sign-in stays on its computer; the pool only decides who may use it. All sign-ins on your computers are on{" "}
+        {inRouter ? (
+          <Link to="/admin/harnesses?tab=machines" className="underline underline-offset-2 hover:text-foreground">
+            Harnesses › Machines
+          </Link>
+        ) : (
+          <a href="/admin/harnesses?tab=machines" className="underline underline-offset-2 hover:text-foreground">
+            Harnesses › Machines
+          </a>
+        )}
+        .
+      </p>
+    </section>
+  );
+}

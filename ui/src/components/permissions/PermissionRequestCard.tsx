@@ -53,6 +53,7 @@ import {
   PermissionRequestStaleError,
   resolvePermissionRequest,
   type PermissionRequestDecision,
+  type PermissionRequestStaleWhat,
 } from "@/gateway/permissionRequests";
 import { useGateway } from "@/gateway/hooks";
 import { GatewayRequestError } from "@/gateway/requestError";
@@ -646,9 +647,9 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const [answered, setAnswered] = useState<"approved" | "denied" | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
-  // Allow refused because what the card shows no longer holds (an account's billing changed since it was asked):
-  // Allow goes, and the card says so where the buttons were (A-1201).
-  const [stale, setStale] = useState<{ what: "billing" | "uses"; message: string } | undefined>(undefined);
+  // Allow/Approve refused because what the card shows no longer holds (billing, uses, or pool changed since it was asked):
+  // Approve/Allow goes, and the card says so where the buttons were (A-1201).
+  const [stale, setStale] = useState<{ what: PermissionRequestStaleWhat; message: string } | undefined>(undefined);
 
   const live = event === "requested" && answered === undefined;
   const now = useNowAt(live && expiresAtMs !== undefined ? [expiresAtMs - EXPIRES_SOON_MS, expiresAtMs] : []);
@@ -747,8 +748,17 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           {reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
           <ChangeDetail change={change} />
           {stale ? (
-            <p role="alert" data-permission-request-stale className="mt-2 text-xs font-medium text-foreground">
-              {stale.what === "billing" ? "Billing changed since this was asked. Ask again." : stale.message}
+            <p
+              role="alert"
+              data-permission-request-stale
+              data-permission-request-stale-what={stale.what}
+              className="mt-2 text-xs font-medium text-foreground"
+            >
+              {stale.what === "billing"
+                ? "Billing changed since this was asked. Ask again."
+                : stale.what === "pool-changed"
+                  ? stale.message || "Nothing was changed: this pool changed since it was asked. Ask again."
+                  : stale.message}
             </p>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

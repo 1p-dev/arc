@@ -7,6 +7,7 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import {
   createAccountPool,
+  DEFAULT_POOL_ID,
   deleteAccountPool,
   listAccountPools,
   poolDisconnectConfirmOf,
@@ -177,12 +178,17 @@ import {
   MachineWeekLeftBar,
 } from "@/components/settings/machine-sign-in/MachineSignInRowParts";
 import { HarnessSignInsSection } from "@/components/settings/machine-sign-in/HarnessSignInsSection";
-import type {
-  HarnessesQuotaResponse,
-  HarnessesSignInsListResponse,
-  MachineQuotaSnapshot,
-  MachineSignInRecord,
+import { signInPlaceLabel } from "@/components/settings/machine-sign-in/sign-in-helpers";
+import {
+  useHarnessManagerSource,
+  type HarnessesQuotaResponse,
+  type HarnessesSignInsListResponse,
+  type MachineQuotaSnapshot,
+  type MachineSignInRecord,
 } from "@/gateway/harnessManager";
+import { HARNESS_POOL_METHOD, type HarnessPoolView } from "@/gateway/harnessPool";
+import { ALWAYS_HARNESSES, harnessLabel } from "@/pages/admin/harnesses/model";
+import type { PoolUsedByHarnessRef } from "@/components/settings/pools/PoolUsedBySection";
 import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
 import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
@@ -604,8 +610,12 @@ export function ProvidersSection({
   // compatibility source for providers whose usage reader already surfaced it.
   // Transient refresh failures retain last-good data and stay retryable.
   const { data: providerUsage } = useProviderUsage();
+  const harnessManagerSource = useHarnessManagerSource();
   const [harnessSignIns, setHarnessSignIns] = useState<MachineSignInRecord[]>([]);
   const [harnessQuotaByKey, setHarnessQuotaByKey] = useState<Record<string, MachineQuotaSnapshot>>({});
+  const [reauthingSignInId, setReauthingSignInId] = useState<string | null>(null);
+  const [harnessPoolUsages, setHarnessPoolUsages] = useState<PoolUsedByHarnessRef[]>([]);
+  const harnessPoolUsagesLoadedRef = useRef(false);
   const signedOutAccounts = useMemo(() => {
     const map: Record<string, boolean> = {};
     for (const snap of providerUsage?.providers ?? []) {
@@ -1342,6 +1352,44 @@ export function ProvidersSection({
     [gw, setPools],
   );
 
+  // Lazy one-shot load of endpoint-routed harnesses' pool bindings for Used by when multi-pool is visible.
+  const usedByHarnessesVisible = !embedded && poolsSupported && displayPools.length > 1;
+  const gatewayConnected = status === "connected";
+  useEffect(() => {
+    if (!gatewayConnected) {
+      harnessPoolUsagesLoadedRef.current = false;
+      return;
+    }
+    if (!usedByHarnessesVisible || harnessPoolUsagesLoadedRef.current) return;
+    harnessPoolUsagesLoadedRef.current = true;
+    let cancelled = false;
+    void Promise.all(
+      ALWAYS_HARNESSES.map(async (harness): Promise<PoolUsedByHarnessRef | null> => {
+        try {
+          const res = await gw.request(HARNESS_POOL_METHOD, { harness });
+          if (!res?.ok || !res.payload) return null;
+          const view = res.payload as Partial<HarnessPoolView>;
+          if (view.transportMode === "machine-signed-in") return null;
+          const poolId = typeof view.poolId === "string" && view.poolId.trim() ? view.poolId.trim() : DEFAULT_POOL_ID;
+          return {
+            id: harness,
+            label: harnessLabel(harness),
+            poolId,
+            detail: "Coding harness",
+          };
+        } catch {
+          return null;
+        }
+      }),
+    ).then((rows) => {
+      if (cancelled) return;
+      setHarnessPoolUsages(rows.filter((row): row is PoolUsedByHarnessRef => row !== null));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gatewayConnected, gw, usedByHarnessesVisible]);
+
   const handleSaveAdvancedPatch = useCallback(
     async (patch: PoolAdvancedPatch) => {
       if (!activePool) return;
@@ -1351,7 +1399,8 @@ export function ProvidersSection({
           id: activePool.id,
           ...patch,
         });
-        setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        setPools((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
+        void reloadPools();
         toast.success(`Saved ${updated.name}.`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Could not save pool.");
@@ -1359,7 +1408,105 @@ export function ProvidersSection({
         setSavingPool(false);
       }
     },
-    [activePool, gw, setPools],
+    [activePool, gw, reloadPools, setPools],
+  );
+
+  const handleAddSignInToPool = useCallback(
+    async (profileId: string) => {
+      if (!activePool) return;
+      const existing = (activePool.harnessSignIns ?? []).map((entry) => entry.profileId);
+      if (existing.includes(profileId)) return;
+      setSavingPool(true);
+      try {
+        await updateAccountPool(gw, {
+          id: activePool.id,
+          harnessSignInRefs: [...existing, profileId],
+        });
+        await reloadPools();
+        toast.success(`Added sign-in to ${activePool.name}.`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not add sign-in to pool.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [activePool, gw, reloadPools],
+  );
+
+  const handleRemoveSignInFromPool = useCallback(
+    async (profileId: string) => {
+      if (!activePool) return;
+      const remaining = (activePool.harnessSignIns ?? [])
+        .map((entry) => entry.profileId)
+        .filter((id) => id !== profileId);
+      setSavingPool(true);
+      try {
+        await updateAccountPool(gw, {
+          id: activePool.id,
+          harnessSignInRefs: remaining.length > 0 ? remaining : null,
+        });
+        await reloadPools();
+        toast.success(`Removed sign-in from ${activePool.name}. The computer stays signed in.`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not remove sign-in from pool.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [activePool, gw, reloadPools],
+  );
+
+  const handleChangeAllowedHarnesses = useCallback(
+    async (next: string[] | null) => {
+      if (!activePool) return;
+      setSavingPool(true);
+      try {
+        await updateAccountPool(gw, {
+          id: activePool.id,
+          allowedHarnesses: next,
+        });
+        await reloadPools();
+        toast.success(
+          next === null
+            ? `Allowed all compatible harnesses in ${activePool.name}.`
+            : `Updated allowed harnesses for ${activePool.name}.`,
+        );
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not update allowed harnesses.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [activePool, gw, reloadPools],
+  );
+
+  const handleReauthSignIn = useCallback(
+    async (signIn: MachineSignInRecord) => {
+      setReauthingSignInId(signIn.id);
+      try {
+        const res = await harnessManagerSource.reauthSignIn({
+          harness: signIn.harness,
+          machine: signIn.machine,
+          storeId: signIn.storeId,
+        });
+        const place = signInPlaceLabel(signIn);
+        const own =
+          res.status === "already_running"
+            ? `Sign-in is already open on ${place}.`
+            : `Sign-in started on ${place}. Complete it in the browser there.`;
+        toast.success(place === signIn.machine ? (res.message ?? own) : own);
+        void loadProviders();
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : `Could not start sign-in on ${signInPlaceLabel(signIn)}.`,
+        );
+      } finally {
+        setReauthingSignInId(null);
+      }
+    },
+    [harnessManagerSource, loadProviders],
   );
 
   const handleDeletePool = useCallback(
@@ -3340,13 +3487,16 @@ export function ProvidersSection({
             )}
           </div>
           {!embedded ? (
-            harnessSignIns.length > 0 ? (
+            harnessSignIns.length > 0 || activePool?.harnessSignInRefsError ? (
               <HarnessSignInsSection
                 signIns={harnessSignIns}
                 quotaByKey={harnessQuotaByKey}
                 usageSnapshots={providerUsage?.providers ?? []}
                 inRouter={inRouter}
                 onRename={handleRenameAccount}
+                onSignInAgain={handleReauthSignIn}
+                reauthingId={reauthingSignInId}
+                refsError={activePool?.harnessSignInRefsError}
               />
             ) : (
               <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
@@ -3398,13 +3548,16 @@ export function ProvidersSection({
           onCreatePool={openCreatePoolModal}
           harnessSignInsSlot={
             !embedded ? (
-              harnessSignIns.length > 0 ? (
+              harnessSignIns.length > 0 || activePool?.harnessSignInRefsError ? (
                 <HarnessSignInsSection
                   signIns={harnessSignIns}
                   quotaByKey={harnessQuotaByKey}
                   usageSnapshots={providerUsage?.providers ?? []}
                   inRouter={inRouter}
                   onRename={handleRenameAccount}
+                  onSignInAgain={handleReauthSignIn}
+                  reauthingId={reauthingSignInId}
+                  refsError={activePool?.harnessSignInRefsError}
                 />
               ) : (
                 <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
@@ -3429,7 +3582,17 @@ export function ProvidersSection({
               )
             ) : null
           }
+          allHarnessSignIns={harnessSignIns}
+          harnessQuotaByKey={harnessQuotaByKey}
+          usageSnapshots={providerUsage?.providers ?? []}
+          reauthingSignInId={reauthingSignInId}
+          onAddSignInToPool={handleAddSignInToPool}
+          onRemoveSignInFromPool={handleRemoveSignInFromPool}
+          onRenameSignIn={handleRenameAccount}
+          onSignInAgain={handleReauthSignIn}
+          onChangeAllowedHarnesses={handleChangeAllowedHarnesses}
           projects={projectCtx?.projects ?? []}
+          harnesses={harnessPoolUsages}
           onSelectProject={projectCtx?.setSelectedProjectId}
           profiles={routingProfiles ?? []}
           onSaveAdvancedPatch={handleSaveAdvancedPatch}

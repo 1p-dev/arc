@@ -1,13 +1,26 @@
 /**
  * A `pool-assign` permission request's change, as the card reads it off the wire: an agent asks to use or assign an
  * account pool outside its project's allowed pools, bind an agent's default pool, set a project's pools, a pool's
- * placement, or the install's placement stop (`runtime/src/canon/permission-requests-pool-assign.ts`). The card draws it in `PoolAssignTerms`, with the same facts
+ * placement, the install's placement stop, a pool's harness sign-in references, or a pool's allowed harnesses
+ * (`runtime/src/canon/permission-requests-pool-assign.ts`). The card draws it in `PoolAssignTerms`, with the same facts
  * block the operator's own cross-payer dialog uses.
  */
 
 import { appliesToWords } from "@/components/pools/pool-chooser-model";
 import { parseAccountPoolPlacement, type AccountPoolPlacement } from "@/gateway/accountPools";
-import { summarizePoolPlacement } from "@/lib/accountPoolDisplay";
+import { poolHarnessLabel, summarizePoolPlacement } from "@/lib/accountPoolDisplay";
+
+export interface PoolAssignAddedSignInSummary {
+  profileId: string;
+  displayName?: string;
+  harnessName: string;
+  computerName: string;
+  home?: string;
+  account?: string;
+  otherPools?: string[];
+  usedByProjects?: string[];
+  otherProjectsWarning?: string[];
+}
 
 export interface PoolAssignChange {
   kind: "pool-assign";
@@ -15,7 +28,15 @@ export interface PoolAssignChange {
   poolName: string;
   /** Who pays, one line, as the runtime wrote it. */
   payerSummary: string;
-  targetKind: "session" | "spawn" | "agent" | "project" | "placement" | "placement-stop";
+  targetKind:
+    | "session"
+    | "spawn"
+    | "agent"
+    | "project"
+    | "placement"
+    | "placement-stop"
+    | "harness-sign-ins"
+    | "allowed-harnesses";
   targetId: string;
   /** Whether approval covers the task's delegated children too. */
   coversChildren: boolean;
@@ -23,6 +44,24 @@ export interface PoolAssignChange {
   placement?: AccountPoolPlacement | null;
   /** Placement-stop scope only: percent left at which an account takes no new session (`null`: the default). */
   stopPercentLeft?: number | null;
+  /** Harness-sign-ins scope only: target ordered machine sign-in ids (`null` clears all references). */
+  harnessSignInRefs?: string[] | null;
+  /** Harness-sign-ins scope only: stored sign-in refs at ask time (`null` when none). */
+  previousHarnessSignInRefs?: string[] | null;
+  /** Harness-sign-ins scope only: true when stored sign-in refs had a read error at ask time. */
+  previousHarnessSignInRefsInvalid?: true;
+  /** Harness-sign-ins scope only: resolved display facts for each sign-in being added. */
+  addedHarnessSignIns?: PoolAssignAddedSignInSummary[];
+  /** Harness-sign-ins scope only: short human labels for sign-ins being removed (keyed by profileId). */
+  removedHarnessSignInLabels?: Record<string, string>;
+  /** Harness-sign-ins scope only: true when the target pool serves no project at all. */
+  poolServesNoProject?: true;
+  /** Allowed-harnesses scope only: exact non-empty list of permitted harness ids (`null` resets to all compatible). */
+  allowedHarnesses?: string[] | null;
+  /** Allowed-harnesses scope only: stored allowed harnesses at ask time (`null` for all compatible). */
+  previousAllowedHarnesses?: string[] | null;
+  /** Allowed-harnesses scope only: true when stored allowed harnesses were unreadable/invalid at ask time. */
+  previousAllowedHarnessesInvalid?: true;
   projectName?: string;
   /** Project scope only: the pools the project allowed before this change, by name where the ask named them. */
   previousAllowedPools?: string[];
@@ -44,6 +83,65 @@ function readNames(value: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function readStringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    const trimmed = line(item);
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function readHarnessIdList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    const normalized = line(item).toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push(normalized);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function readAddedHarnessSignIns(value: unknown): PoolAssignAddedSignInSummary[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: PoolAssignAddedSignInSummary[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const rec = entry as Record<string, unknown>;
+    const profileId = line(rec.profileId);
+    const harnessName = line(rec.harnessName);
+    const computerName = line(rec.computerName);
+    if (!profileId || !harnessName || !computerName || seen.has(profileId)) continue;
+    seen.add(profileId);
+    const displayName = line(rec.displayName) || undefined;
+    const home = line(rec.home) || undefined;
+    const account = line(rec.account) || undefined;
+    const otherPools = readStringList(rec.otherPools);
+    const usedByProjects = readStringList(rec.usedByProjects);
+    const otherProjectsWarning = readStringList(rec.otherProjectsWarning);
+    out.push({
+      profileId,
+      ...(displayName ? { displayName } : {}),
+      harnessName,
+      computerName,
+      ...(home ? { home } : {}),
+      ...(account ? { account } : {}),
+      ...(otherPools ? { otherPools } : {}),
+      ...(usedByProjects ? { usedByProjects } : {}),
+      ...(otherProjectsWarning ? { otherProjectsWarning } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** A `pool-assign` change off the wire, or undefined when it is not one this build can draw. */
 export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignChange | undefined {
   const poolId = line(raw.poolId);
@@ -56,7 +154,9 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
     raw.targetKind === "agent" ||
     raw.targetKind === "project" ||
     raw.targetKind === "placement" ||
-    raw.targetKind === "placement-stop"
+    raw.targetKind === "placement-stop" ||
+    raw.targetKind === "harness-sign-ins" ||
+    raw.targetKind === "allowed-harnesses"
       ? raw.targetKind
       : undefined;
   if (!poolId || !poolName || !payerSummary || !targetId || !targetKind || typeof raw.coversChildren !== "boolean") {
@@ -88,6 +188,62 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
       return undefined;
     }
   }
+
+  let harnessSignInRefs: string[] | null | undefined;
+  let previousHarnessSignInRefs: string[] | null | undefined;
+  let previousHarnessSignInRefsInvalid: true | undefined;
+  let addedHarnessSignIns: PoolAssignAddedSignInSummary[] | undefined;
+  let removedHarnessSignInLabels: Record<string, string> | undefined;
+  let poolServesNoProject: true | undefined;
+  if (targetKind === "harness-sign-ins") {
+    if (raw.harnessSignInRefs === null) {
+      harnessSignInRefs = null;
+    } else if (Array.isArray(raw.harnessSignInRefs)) {
+      harnessSignInRefs = readStringList(raw.harnessSignInRefs) ?? null;
+    } else {
+      return undefined;
+    }
+    if ("previousHarnessSignInRefs" in raw && raw.previousHarnessSignInRefs !== undefined) {
+      if (raw.previousHarnessSignInRefs === null) {
+        previousHarnessSignInRefs = null;
+      } else if (Array.isArray(raw.previousHarnessSignInRefs)) {
+        previousHarnessSignInRefs = readStringList(raw.previousHarnessSignInRefs) ?? null;
+      }
+    }
+    if (raw.previousHarnessSignInRefsInvalid === true) {
+      previousHarnessSignInRefsInvalid = true;
+    }
+    addedHarnessSignIns = readAddedHarnessSignIns(raw.addedHarnessSignIns);
+    removedHarnessSignInLabels = readNames(raw.removedHarnessSignInLabels);
+    if (raw.poolServesNoProject === true) {
+      poolServesNoProject = true;
+    }
+  }
+
+  let allowedHarnesses: string[] | null | undefined;
+  let previousAllowedHarnesses: string[] | null | undefined;
+  let previousAllowedHarnessesInvalid: true | undefined;
+  if (targetKind === "allowed-harnesses") {
+    if (raw.allowedHarnesses === null) {
+      allowedHarnesses = null;
+    } else {
+      const parsed = readHarnessIdList(raw.allowedHarnesses);
+      if (!parsed) return undefined;
+      allowedHarnesses = parsed;
+    }
+    if ("previousAllowedHarnesses" in raw && raw.previousAllowedHarnesses !== undefined) {
+      if (raw.previousAllowedHarnesses === null) {
+        previousAllowedHarnesses = null;
+      } else {
+        const parsed = readHarnessIdList(raw.previousAllowedHarnesses);
+        if (parsed) previousAllowedHarnesses = parsed;
+      }
+    }
+    if (raw.previousAllowedHarnessesInvalid === true) {
+      previousAllowedHarnessesInvalid = true;
+    }
+  }
+
   const projectName = line(raw.projectName) || undefined;
   const previous = Array.isArray(raw.previousAllowedPools)
     ? raw.previousAllowedPools.filter((id): id is string => typeof id === "string" && id.trim() !== "")
@@ -103,10 +259,53 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
     coversChildren: raw.coversChildren,
     ...(placement !== undefined ? { placement } : {}),
     ...(stopPercentLeft !== undefined ? { stopPercentLeft } : {}),
+    ...(harnessSignInRefs !== undefined ? { harnessSignInRefs } : {}),
+    ...(previousHarnessSignInRefs !== undefined ? { previousHarnessSignInRefs } : {}),
+    ...(previousHarnessSignInRefsInvalid ? { previousHarnessSignInRefsInvalid: true } : {}),
+    ...(addedHarnessSignIns ? { addedHarnessSignIns } : {}),
+    ...(removedHarnessSignInLabels ? { removedHarnessSignInLabels } : {}),
+    ...(poolServesNoProject ? { poolServesNoProject: true } : {}),
+    ...(allowedHarnesses !== undefined ? { allowedHarnesses } : {}),
+    ...(previousAllowedHarnesses !== undefined ? { previousAllowedHarnesses } : {}),
+    ...(previousAllowedHarnessesInvalid ? { previousAllowedHarnessesInvalid: true } : {}),
     ...(projectName ? { projectName } : {}),
     ...(previous && previous.length > 0 ? { previousAllowedPools: previous } : {}),
     ...(allowedPoolNames ? { allowedPoolNames } : {}),
   };
+}
+
+/** Format an allowed-harnesses list (or null for all compatible, or invalid stored value) in human words. */
+export function formatPoolAssignAllowedHarnesses(
+  harnesses: readonly string[] | null | undefined,
+  invalid?: true,
+): string {
+  if (invalid) return "Invalid (stored value could not be read)";
+  if (harnesses === null || harnesses === undefined || harnesses.length === 0) {
+    return "All compatible";
+  }
+  return harnesses.map((id) => poolHarnessLabel(id)).join(", ");
+}
+
+/** Diff between previous and target harness sign-in references on a `harness-sign-ins` card. */
+export function poolAssignHarnessSignInDiff(change: PoolAssignChange): {
+  addedIds: string[];
+  removedIds: string[];
+  reordered: boolean;
+  clearingAll: boolean;
+} {
+  const prev = change.previousHarnessSignInRefs ?? [];
+  const next = change.harnessSignInRefs ?? [];
+  const prevSet = new Set(prev);
+  const nextSet = new Set(next);
+  const addedIds = next.filter((id) => !prevSet.has(id));
+  const removedIds = prev.filter((id) => !nextSet.has(id));
+  const reordered =
+    addedIds.length === 0 &&
+    removedIds.length === 0 &&
+    prev.length === next.length &&
+    prev.some((id, index) => id !== next[index]);
+  const clearingAll = next.length === 0;
+  return { addedIds, removedIds, reordered, clearingAll };
 }
 
 /** What the approval covers, as the card's "Applies to" row (the runtime's own scope words). */
@@ -117,6 +316,12 @@ export function poolAssignAppliesTo(change: PoolAssignChange): string {
   }
   if (change.targetKind === "placement") {
     return `Account placement for ${change.poolName}: ${summarizePoolPlacement(change.placement ?? undefined)}`;
+  }
+  if (change.targetKind === "harness-sign-ins") {
+    return `Harness sign-ins for ${change.poolName}`;
+  }
+  if (change.targetKind === "allowed-harnesses") {
+    return `Allowed harnesses for ${change.poolName}: ${formatPoolAssignAllowedHarnesses(change.allowedHarnesses)}`;
   }
   if (change.targetKind === "project") return projectScope(change);
   if (change.targetKind === "agent") {

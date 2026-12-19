@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
-import { ArrowRight, FolderKanban, KeyRound } from "lucide-react";
+import { ArrowRight, FolderKanban, KeyRound, Terminal } from "lucide-react";
 import type { AccountPool } from "@/gateway/accountPools";
 import { PROJECT_ADVANCED_ROUTE } from "@/lib/project-routes";
+import { harnessPath } from "@/pages/admin/harnesses/model";
 import type { ApiKeyRecord } from "@/pages/api-keys/key-format";
 
 export type PoolUsedByProjectRef = {
@@ -10,6 +11,13 @@ export type PoolUsedByProjectRef = {
   name: string;
   defaultPoolId?: string;
   allowedPools?: string[];
+};
+
+export type PoolUsedByHarnessRef = {
+  id: string;
+  label: string;
+  poolId: string;
+  detail?: string;
 };
 
 const MAX_VISIBLE_PROJECTS = 4;
@@ -50,23 +58,25 @@ function RowLink({
 }
 
 /**
- * Used by: projects and API keys on this pool, each a link to where that choice
- * is edited (harnesses join in step 2).
+ * Used by: projects, harnesses and API keys on this pool, each a link to where
+ * that choice is edited.
  *
  * Flat, heading-led section directly on the page (no card wrapper). Hidden in
  * Default Pool only when there is nothing meaningful to show (single project,
- * no bound keys).
+ * no bound harnesses or keys).
  */
 export function PoolUsedBySection({
   pool,
   multiPool,
   projects,
+  harnesses = [],
   boundKeys,
   onSelectProject,
 }: {
   pool: AccountPool;
   multiPool: boolean;
   projects: readonly PoolUsedByProjectRef[];
+  harnesses?: readonly PoolUsedByHarnessRef[];
   boundKeys: readonly ApiKeyRecord[];
   onSelectProject?: (projectId: string) => void;
 }) {
@@ -84,9 +94,11 @@ export function PoolUsedBySection({
     return false;
   });
 
-  const totalCount = poolProjects.length + boundKeys.length;
+  const poolHarnesses = harnesses.filter((harness) => harness.poolId === pool.id);
 
-  if (!multiPool && projects.length <= 1 && boundKeys.length === 0) {
+  const totalCount = poolProjects.length + poolHarnesses.length + boundKeys.length;
+
+  if (!multiPool && projects.length <= 1 && poolHarnesses.length === 0 && boundKeys.length === 0) {
     return null;
   }
 
@@ -98,6 +110,9 @@ export function PoolUsedBySection({
   const affectParts = [
     poolProjects.length > 0
       ? `${poolProjects.length} ${poolProjects.length === 1 ? "project" : "projects"}`
+      : null,
+    poolHarnesses.length > 0
+      ? `${poolHarnesses.length} ${poolHarnesses.length === 1 ? "harness" : "harnesses"}`
       : null,
     boundKeys.length > 0
       ? `${boundKeys.length} ${boundKeys.length === 1 ? "API key" : "API keys"}`
@@ -121,7 +136,7 @@ export function PoolUsedBySection({
 
       {totalCount === 0 ? (
         <p className="text-xs text-muted-foreground">
-          No projects or API keys use {pool.name} yet.
+          No projects, harnesses or API keys use {pool.name} yet.
         </p>
       ) : (
         <div className="divide-y divide-border/60">
@@ -168,6 +183,31 @@ export function PoolUsedBySection({
               <span>Show all</span>
             </button>
           ) : null}
+
+          {poolHarnesses.map((usage) => (
+            <RowLink
+              key={usage.id}
+              to={harnessPath(usage.id)}
+              dataAttr={{ "data-used-by-harness": usage.id }}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Terminal
+                  className="h-4 w-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-foreground">{usage.label}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {usage.detail ?? "Coding harness"}
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
+                Harnesses
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            </RowLink>
+          ))}
 
           {boundKeys.map((key) => (
             <RowLink key={key.id} to="/admin/api-keys" dataAttr={{ "data-used-by-key": key.id }}>
