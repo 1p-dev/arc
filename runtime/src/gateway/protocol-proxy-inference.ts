@@ -32,6 +32,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { carriesNonApiKeyCredential, usesCodexWire } from "./protocol-proxy-carried-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
+import { observeProxyUpstreamFetch } from "./protocol-proxy-failure.js";
 import { errorClass, logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-inference");
@@ -480,11 +481,14 @@ export function runProtocolProxyModel(params: {
       : createAnthropicEffortWrapper(transport as unknown as StreamFn, effort, {
           keepThinkingWithoutLevel: true,
         });
-  return shaped(
-    params.resolved.model,
-    params.context,
-    options as Parameters<StreamFn>[2],
-  ) as unknown as AssistantMessageEventStream;
+  return observeProxyUpstreamFetch(
+    () =>
+      shaped(
+        params.resolved.model,
+        params.context,
+        options as Parameters<StreamFn>[2],
+      ) as unknown as AssistantMessageEventStream,
+  );
 }
 
 // Chunk 23 (ruling R10): the kimi harness config reads the lister through the

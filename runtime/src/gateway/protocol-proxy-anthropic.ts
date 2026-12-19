@@ -21,6 +21,7 @@ import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel, type ProtocolProxyEndpoint, surfaceServesModel } from "./protocol-proxy-endpoints.js";
+import { proxyErrorFromAssistantMessage, readProxyStreamFailure } from "./protocol-proxy-failure.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
   announceDropped,
@@ -32,6 +33,7 @@ import {
   isObject,
   narrowToolsForRefusedChoice,
   providerFailureMessage,
+  providerFailureRetryAfterHeader,
   providerFailureStatus,
   ProtocolRequestError,
   readBody,
@@ -78,10 +80,18 @@ type AnthropicProxyOptions = {
  */
 const STREAM_PING_INTERVAL_MS = 15_000;
 
-function sendAnthropicError(res: ServerResponse, status: number, message: string): void {
+function sendAnthropicError(
+  res: ServerResponse,
+  status: number,
+  message: string,
+  opts?: { retryAfterHeader?: string },
+): void {
   if (res.headersSent || res.destroyed) {
     res.destroy();
     return;
+  }
+  if (opts?.retryAfterHeader) {
+    res.setHeader("Retry-After", opts.retryAfterHeader);
   }
   sendJson(res, status, anthropicErrorBody(status, message));
 }
@@ -324,7 +334,7 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     if (!parsed.stream) {
       const message = await eventStream.result();
       if (message.stopReason === "error" || message.stopReason === "aborted") {
-        throw new Error(message.errorMessage || "provider failed");
+        throw proxyErrorFromAssistantMessage(message, readProxyStreamFailure(eventStream));
       }
       recordProxyCall({
         apiKey: opts.apiKey,
@@ -353,15 +363,23 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
       messageId: `msg_${randomUUID()}`,
       model: parsed.requestedModel,
     });
-    setSseHeaders(res);
-    for (const event of renderer.start()) {
-      res.write(anthropicSseFrame(event));
-    }
-    ping = createPingClock(res);
+    let streamStarted = false;
+    const ensureStreamStarted = () => {
+      if (streamStarted) {
+        return;
+      }
+      streamStarted = true;
+      setSseHeaders(res);
+      for (const frame of renderer.start()) {
+        res.write(anthropicSseFrame(frame));
+      }
+      ping = createPingClock(res);
+    };
     for await (const event of eventStream) {
       if (event.type === "error") {
-        throw new Error(event.error.errorMessage || "provider failed");
+        throw proxyErrorFromAssistantMessage(event.error, readProxyStreamFailure(eventStream));
       }
+      ensureStreamStarted();
       if (event.type === "done") {
         recordProxyCall({
           apiKey: opts.apiKey,
@@ -387,9 +405,10 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
       for (const frame of frames) {
         res.write(anthropicSseFrame(frame));
       }
-      ping.touch();
+      ping?.touch();
     }
-    ping.stop();
+    ensureStreamStarted();
+    ping?.stop();
     // No `data: [DONE]`: the Anthropic wire ends at message_stop.
     res.end();
   } catch (error) {
@@ -403,9 +422,12 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
       streaming,
       startedAt,
       prompt,
+      failure: { error, profileId: resolved?.profileId },
     });
     const status = error instanceof ProtocolRequestError ? error.status : providerFailureStatus(error);
     const message = error instanceof ProtocolRequestError ? error.message : providerFailureMessage(status);
+    const retryAfterHeader =
+      !(error instanceof ProtocolRequestError) && status === 429 ? providerFailureRetryAfterHeader(error) : undefined;
     if (!(error instanceof ProtocolRequestError) && resolved) {
       log.warn(`anthropic proxy inference failed for ${resolved.id} (status ${status})`);
     }
@@ -414,7 +436,7 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
       res.end();
       return;
     }
-    sendAnthropicError(res, status, message);
+    sendAnthropicError(res, status, message, { retryAfterHeader });
   } finally {
     abort.dispose();
   }
