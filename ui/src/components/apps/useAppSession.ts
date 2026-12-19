@@ -48,6 +48,8 @@ export type AppSessionOptions = {
   onOpen: (ask: AppOpenAsk) => void;
   /** The app says what it shows now (`app-view.ts`). */
   onView?: (query: string) => void;
+  /** The app reports a non-negative integer count for one of its declared views (`app-view.ts`). */
+  onCount?: (view: string, n: number) => void;
   /** The app asks for a window of its own: only a place that can give one passes this. */
   onPopout?: () => void;
   /** Host-delegated voice capture: runs on Arc's own origin when the app asks via its MessagePort. */
@@ -160,6 +162,9 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
             onCanOpen: openCheck,
             onView: (query) => {
               if (!cancelled) latest.current.options.onView?.(query);
+            },
+            onCount: (view, n) => {
+              if (!cancelled) latest.current.options.onCount?.(view, n);
             },
             onPopout: () => {
               if (!cancelled) latest.current.options.onPopout?.();

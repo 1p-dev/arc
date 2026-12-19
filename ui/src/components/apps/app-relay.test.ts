@@ -249,4 +249,31 @@ describe("the relay between an app's port and the app's own connection", () => {
     expect(request).not.toHaveBeenCalled();
     expect(port.sent).toEqual([]);
   });
+
+  it("hands valid view counts to the page and drops malformed ones unanswered", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({}));
+    const onCount = vi.fn();
+    relayAppPort(port, { request }, { onCount });
+    port.deliver({ t: "count", view: "tasks", n: 0 });
+    port.deliver({ t: "count", view: "tasks", n: 12 });
+    for (const bad of [
+      { t: "count", view: "Tasks", n: 1 },
+      { t: "count", view: "", n: 1 },
+      { t: "count", view: "tasks", n: -1 },
+      { t: "count", view: "tasks", n: 1.5 },
+      { t: "count", view: "tasks", n: Number.NaN },
+      { t: "count", view: "tasks", n: "3" },
+      { t: "count", view: "tasks", n: 3, extra: true },
+    ]) {
+      port.deliver(bad);
+    }
+    await flush();
+    expect(onCount.mock.calls).toEqual([
+      ["tasks", 0],
+      ["tasks", 12],
+    ]);
+    expect(request).not.toHaveBeenCalled();
+    expect(port.sent).toEqual([]);
+  });
 });
