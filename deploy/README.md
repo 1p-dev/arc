@@ -254,8 +254,6 @@ The installer writes `FOLD_TOKEN` to `.env`. An Arc without one (installed befor
 
 ## Optional profiles
 
-Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
-
 ### Voice bot (`--profile voice-bot`)
 
 To enable real-time voice calls in the same Compose stack:
