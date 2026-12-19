@@ -210,10 +210,20 @@ function looksLikeBareCodeToken(v) {
   return false;
 }
 
+const CODE_OR_BUNDLE_EXT_RE = /\.(?:[cm]?js|ts|json)$/i;
+const LONG_LINE_TRIM_THRESHOLD = 500;
+
+function shouldTrimUnquotedCodeCandidate(ctx) {
+  if (!ctx) return false;
+  return ctx.text.length > LONG_LINE_TRIM_THRESHOLD || CODE_OR_BUNDLE_EXT_RE.test(ctx.rel);
+}
+
 // In minified JS/JSON, unquoted expressions have no spaces after commas,
-// braces, or parens (`password:!0,range:!0`, `tokens=a.b(c),d=e`). Only trim
-// an unquoted capture where JS code syntax actually follows, so real unquoted
-// passwords containing `!`, `;`, `(`, `)`, etc. stay intact and are caught.
+// braces, or parens (`password:!0,range:!0`, `tokens=a.b(c),d=e`). Only run
+// this in JS/TS/JSON files or on long lines (>500 chars), leaving `.env`,
+// `.yaml`, `.ini`, `.sh` and other config values whole, and even in code only
+// cut where real JS syntax follows so passwords with `,`, `;`, `(`, `}`, `!`
+// stay intact and are caught.
 function trimUnquotedSecretCandidate(raw) {
   if (
     /^![01](?:[,;}\])]|$)/.test(raw) ||
@@ -224,17 +234,16 @@ function trimUnquotedSecretCandidate(raw) {
     return { forCodeCheck: "", value: "" };
   }
   // Stop before minified JS expression continuations:
-  // - `,` or `;` followed by a JS property/assignment/method/logical expression (`a,b:c`, `n,t.fn()`, `null,t.loc&&`)
-  // - `}` followed by another block/statement/ternary (`null}}_emit()`, `n})}fn()`, `R1(n)}:ii.test(...)`)
-  // Real passwords with `!`, `;`, `(`, `)` (e.g. `Xk9!pQ4#`, `hT7;Lm9#`, `Qw8(eR3)`) are left untouched.
-  const codeSep = raw.search(/[,;](?=[A-Za-z_$][\w$.]*(?:[:=(?.,]|&&|\|\||$))|\}(?=[})A-Za-z_$:])/);
+  // - `,` or `;` followed by an identifier and a real code token (`:`, `=`, `(`, `?`, `&&`, `||`)
+  // - `}` followed by another closing delimiter, ternary `:`, or destructuring `=` (`}}`, `})`, `},`, `};`, `}:`, `}=`)
+  const codeSep = raw.search(/[,;](?=[A-Za-z_$][\w$.]*(?:[:=(?]|&&|\|\|))|\}(?=[}),;:=])/);
   const sliced = codeSep === -1 ? raw : raw.slice(0, codeSep);
   const forCodeCheck = codeSep === -1 ? raw : raw.slice(0, codeSep + 1);
-  // Method call (`a.lineTokens.getResult(...)`) or alpha-only call (`getAccessToken(...)`):
-  // keep the callee plus `(` for `looksLikeBareCodeToken`, never touching passwords like `Qw8(eR3)`.
-  const callMatch = /^(?:[A-Za-z_$][\w$]*\.[A-Za-z_$.]+|[A-Za-z_$]+)\(/.exec(sliced);
+  // Dotted method calls (`a.lineTokens.getResult(...)`) or zero-arg calls (`getAccessToken()`):
+  // keep the callee plus `(` for `looksLikeBareCodeToken`, never touching passwords like `Summer(9xQ...)`.
+  const callMatch = /^(?:[A-Za-z_$][\w$]*\.[A-Za-z_$.]+(?=\()|[A-Za-z_$]+(?=\(\)))/.exec(sliced);
   if (callMatch) {
-    return { forCodeCheck: callMatch[0], value: callMatch[0].slice(0, -1) };
+    return { forCodeCheck: `${callMatch[0]}(`, value: callMatch[0] };
   }
   return { forCodeCheck, value: sliced };
 }
@@ -290,9 +299,11 @@ const RULES = [
     windowed: true,
     re: /([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*(["'`]?)([^"'`\s]{6,})["'`]?/gi,
     group: 3,
-    extractValue: (raw, m) => (m[2] ? raw : trimUnquotedSecretCandidate(raw).value),
-    validate: (v, m) => {
-      const tokenForCodeCheck = m[2] ? v : trimUnquotedSecretCandidate(m[3]).forCodeCheck;
+    extractValue: (raw, m, ctx) =>
+      m[2] || !shouldTrimUnquotedCodeCandidate(ctx) ? raw : trimUnquotedSecretCandidate(raw).value,
+    validate: (v, m, ctx) => {
+      const tokenForCodeCheck =
+        m[2] || !shouldTrimUnquotedCodeCandidate(ctx) ? v : trimUnquotedSecretCandidate(m[3]).forCodeCheck;
       return (
         v.length >= config.minSecretLength &&
         !looksLikePlaceholder(v) &&
@@ -327,6 +338,7 @@ function scanLine(rel, lineNo, text) {
   const out = [];
   const byRuleAndStart = windowed ? new Map() : null;
 
+  const ctx = { rel, text };
   for (const rule of RULES) {
     // Anchored high-signal rules (keys, tokens, JWTs, private keys, credentialed URLs)
     // run linearly across the whole line so long tokens (e.g. 900-char JWTs) crossing a
@@ -337,12 +349,12 @@ function scanLine(rel, lineNo, text) {
       let m;
       while ((m = rule.re.exec(win.slice)) !== null) {
         const rawValue = rule.group ? m[rule.group] : m[0];
-        const value = rule.extractValue ? rule.extractValue(rawValue, m) : rawValue;
+        const value = rule.extractValue ? rule.extractValue(rawValue, m, ctx) : rawValue;
         if (!value) {
           if (m[0].length === 0) rule.re.lastIndex += 1;
           continue;
         }
-        if (rule.validate && !rule.validate(value, m)) continue;
+        if (rule.validate && !rule.validate(value, m, ctx)) continue;
         const start = win.offset + m.index;
         const end = start + m[0].length;
         const finding = { rel, lineNo, ruleId: rule.id, label: rule.label, value, isEmail: false, start, end };

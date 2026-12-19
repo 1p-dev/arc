@@ -202,13 +202,24 @@ describe("secret-scan generic-secret and allowedEmailDomains", () => {
     expect(openaiRes.status, openaiRes.out).toBe(1);
     expect(openaiRes.out).toContain("OpenAI API key");
 
-    // 6. Unquoted passwords/tokens containing `!`, `;`, `(` / `)` must still fail (no regression vs base).
+    // 6. Unquoted passwords/tokens with punctuation (`,`, `;`, `(`, `)`, `}`, `!`) in `.env` and `.yaml`
+    //    must still fail (no regression vs base), even without `#` or extra symbols.
     const bangPw = ["Xk9!", "pQ4#mZ2", "@rT8vN"].join("");
-    const semiPw = ["hT7;", "Lm9#nK4", "@xQ2pR"].join("");
+    const semiPw = ["hT7;", "Lm9nK4", "xQ2pR8vW"].join("");
+    const commaPw = ["Xk9mQ2,", "vL7pR4tZ8", "wN3sB6"].join("");
+    const summerPw = ["Summer(", "9xQ2vL7pR4", "tZ8wN3s)"].join("");
+    const bracePw = ["a8Kd}", "Zq9Lm4Pq8", "Rt6Vw2Zx"].join("");
     const parenTok = ["Qw8(", "eR3)vN6", "#tY5mK"].join("");
     for (const [label, ext, line] of [
       ["env bang password", "env", ["DB_PASSWORD=", bangPw, "\n"].join("")],
-      ["yaml semicolon password", "yml", ["password: ", semiPw, "\n"].join("")],
+      ["yaml semicolon password", "yaml", ["password: ", semiPw, "\n"].join("")],
+      ["env semicolon password", "env", ["DB_PASSWORD=", semiPw, "\n"].join("")],
+      ["env comma password", "env", ["DB_PASSWORD=", commaPw, "\n"].join("")],
+      ["yaml comma password", "yaml", ["password: ", commaPw, "\n"].join("")],
+      ["env summer paren password", "env", ["DB_PASSWORD=", summerPw, "\n"].join("")],
+      ["yaml summer paren password", "yaml", ["password: ", summerPw, "\n"].join("")],
+      ["env brace password", "env", ["DB_PASSWORD=", bracePw, "\n"].join("")],
+      ["yaml brace password", "yaml", ["password: ", bracePw, "\n"].join("")],
       ["env paren token", "env", ["API_TOKEN=", parenTok, "\n"].join("")],
     ] as const) {
       const res = scanStaged(line, ext);
