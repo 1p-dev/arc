@@ -156,6 +156,10 @@ export function isArcPageId(value: unknown): value is ArcPageId {
   return typeof value === "string" && (ARC_PAGE_IDS as readonly string[]).includes(value);
 }
 
+export function isPageIcon(value: unknown): value is string {
+  return typeof value === "string" && ICONS.includes(value);
+}
+
 /** Builds a valid non-empty title up to `APP_PAGE_TITLE_MAX_CHARS`, falling back to `fallbackId` when blank. */
 export function clampPageTitle(raw: string | undefined, fallbackId: string): string {
   if (typeof raw === "string") {

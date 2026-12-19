@@ -30,9 +30,24 @@ export const APPS_REMOVE_METHOD = "apps.remove";
 export const APPS_PLACE_METHOD = "apps.place";
 export const APPS_UNPLACE_METHOD = "apps.unplace";
 
-/** Every apps method. Listing, reading and the placements (with each app's title and problems) read every project's
+export const APPS_PAGES_LIST_METHOD = "apps.pages.list";
+export const APPS_PAGES_CREATE_METHOD = "apps.pages.create";
+export const APPS_PAGES_UPDATE_METHOD = "apps.pages.update";
+export const APPS_PAGES_DELETE_METHOD = "apps.pages.delete";
+export const APPS_PAGES_RESET_METHOD = "apps.pages.reset";
+
+/** Configurable sidebar pages RPC methods (WRITE-scoped like `apps.placements`). */
+export const APPS_PAGES_METHODS = [
+  APPS_PAGES_LIST_METHOD,
+  APPS_PAGES_CREATE_METHOD,
+  APPS_PAGES_UPDATE_METHOD,
+  APPS_PAGES_DELETE_METHOD,
+  APPS_PAGES_RESET_METHOD,
+] as const;
+
+/** Every apps method. Listing, reading, placements and pages (titles are workspace content) read every project's
  *  workspace, so they are WRITE, as `workspace.files.list` is (operator ruling, 20 Nov 2026); adding, copying,
- *  removing and placing are WRITE as changes. */
+ *  removing, placing and editing pages are WRITE as changes. */
 export const APPS_WRITE_SCOPE_METHODS = [
   APPS_LIST_METHOD,
   APPS_GET_METHOD,
@@ -42,24 +57,7 @@ export const APPS_WRITE_SCOPE_METHODS = [
   APPS_REMOVE_METHOD,
   APPS_PLACE_METHOD,
   APPS_UNPLACE_METHOD,
-] as const;
-
-export const APPS_PAGES_LIST_METHOD = "apps.pages.list";
-export const APPS_PAGES_CREATE_METHOD = "apps.pages.create";
-export const APPS_PAGES_UPDATE_METHOD = "apps.pages.update";
-export const APPS_PAGES_DELETE_METHOD = "apps.pages.delete";
-export const APPS_PAGES_RESET_METHOD = "apps.pages.reset";
-
-/**
- * Configurable pages RPC names, exported here as names and types only; handlers and gateway method-scope
- * registrations are added when the pages service lands so unregistered names do not trip gateway method guards.
- */
-export const APPS_PAGES_METHODS = [
-  APPS_PAGES_LIST_METHOD,
-  APPS_PAGES_CREATE_METHOD,
-  APPS_PAGES_UPDATE_METHOD,
-  APPS_PAGES_DELETE_METHOD,
-  APPS_PAGES_RESET_METHOD,
+  ...APPS_PAGES_METHODS,
 ] as const;
 
 export type AppsPagesMethod = (typeof APPS_PAGES_METHODS)[number];
@@ -208,6 +206,69 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
         throw new BadParams(`place must be one of ${APP_PLACES.join(", ")}`);
       }
       return service.unplace({ ref: ref(p.ref), ...(isAppPlace(place) ? { place } : {}) });
+    }),
+    [APPS_PAGES_LIST_METHOD]: handle(APPS_PAGES_LIST_METHOD, async (_p, service) => ({
+      pages: await service.listPages(),
+    })),
+    [APPS_PAGES_CREATE_METHOD]: handle(APPS_PAGES_CREATE_METHOD, (p, service) => {
+      if (typeof p.title !== "string") {
+        throw new BadParams("title must be a string");
+      }
+      if (p.id !== undefined && typeof p.id !== "string") {
+        throw new BadParams("id must be a string");
+      }
+      if (p.icon !== undefined && typeof p.icon !== "string") {
+        throw new BadParams("icon must be a string");
+      }
+      if (p.onMenu !== undefined && typeof p.onMenu !== "boolean") {
+        throw new BadParams("onMenu must be a boolean");
+      }
+      if (p.items !== undefined && !Array.isArray(p.items)) {
+        throw new BadParams("items must be an array");
+      }
+      return service.createPage({
+        ...(p.id !== undefined ? { id: p.id } : {}),
+        title: p.title,
+        ...(p.icon !== undefined ? { icon: p.icon } : {}),
+        ...(p.onMenu !== undefined ? { onMenu: p.onMenu } : {}),
+        ...(p.items !== undefined ? { items: p.items } : {}),
+      });
+    }),
+    [APPS_PAGES_UPDATE_METHOD]: handle(APPS_PAGES_UPDATE_METHOD, (p, service) => {
+      if (typeof p.id !== "string") {
+        throw new BadParams("id must be a string");
+      }
+      if (p.title !== undefined && typeof p.title !== "string") {
+        throw new BadParams("title must be a string");
+      }
+      if (p.icon !== undefined && p.icon !== null && typeof p.icon !== "string") {
+        throw new BadParams("icon must be a string or null");
+      }
+      if (p.onMenu !== undefined && typeof p.onMenu !== "boolean") {
+        throw new BadParams("onMenu must be a boolean");
+      }
+      if (p.items !== undefined && !Array.isArray(p.items)) {
+        throw new BadParams("items must be an array");
+      }
+      return service.updatePage({
+        id: p.id,
+        ...(p.title !== undefined ? { title: p.title } : {}),
+        ...(p.icon !== undefined ? { icon: p.icon } : {}),
+        ...(p.onMenu !== undefined ? { onMenu: p.onMenu } : {}),
+        ...(p.items !== undefined ? { items: p.items } : {}),
+      });
+    }),
+    [APPS_PAGES_DELETE_METHOD]: handle(APPS_PAGES_DELETE_METHOD, (p, service) => {
+      if (typeof p.id !== "string") {
+        throw new BadParams("id must be a string");
+      }
+      return service.deletePage({ id: p.id });
+    }),
+    [APPS_PAGES_RESET_METHOD]: handle(APPS_PAGES_RESET_METHOD, (p, service) => {
+      if (p.id !== undefined && typeof p.id !== "string") {
+        throw new BadParams("id must be a string");
+      }
+      return service.resetPage(p.id !== undefined ? { id: p.id } : {});
     }),
   };
 }
