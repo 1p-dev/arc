@@ -3,6 +3,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { readHarnessAgentForRefusal } from "./agent-reading.js";
 
@@ -26,6 +27,10 @@ export function harnessSessionKeyAuthority(params: {
   if (isAcpSessionKey(params.sessionKey)) {
     return isAuthorizedAcpSession(params.sessionKey, params.entry) ? "allowed" : "refused";
   }
+  const target = readSessionTarget({ sessionKey: params.sessionKey, entry: params.entry });
+  if (target.status === "invalid" || (target.status === "valid" && target.target.kind !== "native")) {
+    return "refused";
+  }
   return readHarnessAgentForRefusal(params.agentId) === "ordinary" ? "not_a_harness_key" : "refused";
 }
 
@@ -48,6 +53,10 @@ export function isAuthorizedAcpSession(
   entry: SessionEntry | undefined,
 ): boolean {
   if (!entry?.sessionId?.trim() || !entry.acp || !isAcpSessionKey(sessionKey)) {
+    return false;
+  }
+  const target = readSessionTarget({ sessionKey, entry });
+  if (target.status === "invalid" || (target.status === "valid" && target.target.kind !== "harness")) {
     return false;
   }
   const parsed = parseAgentSessionKey(sessionKey);
