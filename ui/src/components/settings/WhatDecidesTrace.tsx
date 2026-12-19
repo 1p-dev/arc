@@ -52,53 +52,55 @@ export function WhatDecidesTrace({
         <div className="w-full min-w-0 space-y-1 sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-semibold text-foreground">What decides?</h3>
-            <span
-              data-what-decides-pool
-              className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full [corner-shape:round] bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground"
-            >
-              <Layers className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="inline-flex min-w-0 items-center gap-1">
-                <span className="shrink-0">Active pool:</span>
-                {inRouter ? (
-                  <Link
-                    to={resolvedPoolHref}
-                    className="relative inline-flex min-w-0 items-center underline decoration-muted-foreground/60 underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:content-[''] [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:w-[max(100%,44px)] [@media(pointer:coarse)]:after:min-w-11 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 motion-reduce:transition-none"
-                  >
+            {!failed ? (
+              <span
+                data-what-decides-pool
+                className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full [corner-shape:round] bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground"
+              >
+                <Layers className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <span className="shrink-0">Active pool:</span>
+                  {inRouter ? (
+                    <Link
+                      to={resolvedPoolHref}
+                      className="relative inline-flex min-w-0 items-center underline decoration-muted-foreground/60 underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:content-[''] [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:w-[max(100%,44px)] [@media(pointer:coarse)]:after:min-w-11 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 motion-reduce:transition-none"
+                    >
+                      <span className="truncate">{trace.activePoolName}</span>
+                    </Link>
+                  ) : (
                     <span className="truncate">{trace.activePoolName}</span>
-                  </Link>
-                ) : (
-                  <span className="truncate">{trace.activePoolName}</span>
-                )}
+                  )}
+                </span>
+                {trace.poolStoreUnavailableFenced || (trace.poolRefused && !trace.activePoolExists) ? (
+                  <span
+                    data-what-decides-pool-source="unavailable"
+                    className={cn(
+                      "inline-flex shrink-0 items-center rounded-full [corner-shape:round] px-1.5 py-0.5 text-[10px] font-semibold",
+                      availabilityToneClasses("automatic"),
+                    )}
+                  >
+                    Unavailable
+                  </span>
+                ) : !trace.activePoolExists ? (
+                  <span
+                    data-what-decides-pool-source="deleted"
+                    className={cn(
+                      "inline-flex shrink-0 items-center rounded-full [corner-shape:round] px-1.5 py-0.5 text-[10px] font-semibold",
+                      availabilityToneClasses("intent"),
+                    )}
+                  >
+                    Deleted
+                  </span>
+                ) : trace.activePoolSourceLabel ? (
+                  <span
+                    data-what-decides-pool-source={trace.activePoolSource ?? undefined}
+                    className="inline-flex shrink-0 items-center rounded-full [corner-shape:round] bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                  >
+                    {trace.activePoolSourceLabel}
+                  </span>
+                ) : null}
               </span>
-              {trace.poolStoreUnavailableFenced || (trace.poolRefused && !trace.activePoolExists) ? (
-                <span
-                  data-what-decides-pool-source="unavailable"
-                  className={cn(
-                    "inline-flex shrink-0 items-center rounded-full [corner-shape:round] px-1.5 py-0.5 text-[10px] font-semibold",
-                    availabilityToneClasses("automatic"),
-                  )}
-                >
-                  Unavailable
-                </span>
-              ) : !trace.activePoolExists ? (
-                <span
-                  data-what-decides-pool-source="deleted"
-                  className={cn(
-                    "inline-flex shrink-0 items-center rounded-full [corner-shape:round] px-1.5 py-0.5 text-[10px] font-semibold",
-                    availabilityToneClasses("intent"),
-                  )}
-                >
-                  Deleted
-                </span>
-              ) : trace.activePoolSourceLabel ? (
-                <span
-                  data-what-decides-pool-source={trace.activePoolSource ?? undefined}
-                  className="inline-flex shrink-0 items-center rounded-full [corner-shape:round] bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-                >
-                  {trace.activePoolSourceLabel}
-                </span>
-              ) : null}
-            </span>
+            ) : null}
           </div>
           <p
             role="status"
@@ -151,158 +153,162 @@ export function WhatDecidesTrace({
         ) : null}
       </div>
 
-      {trace.poolStoreUnavailableFenced ? (
-        <Notice tone="warning" accent role="status" data-what-decides-fenced>
-          <TriangleAlert aria-hidden="true" />
-          <NoticeTitle>Pool settings unavailable</NoticeTitle>
-          <NoticeText>
-            {trace.poolRefusalReason ??
-              (trace.activePoolExists
-                ? "Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers."
-                : "Pool settings could not be read, so chat paused until the store recovers.")}
-          </NoticeText>
-        </Notice>
-      ) : trace.poolRefused && !trace.activePoolExists ? (
-        <Notice tone="warning" accent role="status" data-what-decides-refused-pool>
-          <TriangleAlert aria-hidden="true" />
-          <NoticeTitle>Pool unavailable</NoticeTitle>
-          <NoticeText>
-            {trace.poolRefusalReason ??
-              "This account pool is unavailable, so nothing runs until another pool is chosen."}
-          </NoticeText>
-        </Notice>
-      ) : !trace.activePoolExists ? (
-        <Notice tone="danger" accent role="status" data-what-decides-missing-pool>
-          <TriangleAlert aria-hidden="true" />
-          <NoticeTitle>Assigned pool deleted</NoticeTitle>
-          <NoticeText>
-            The account pool assigned to this context no longer exists, so nothing runs until another pool is chosen.
-          </NoticeText>
-        </Notice>
-      ) : null}
+      {!failed ? (
+        <>
+          {trace.poolStoreUnavailableFenced ? (
+            <Notice tone="warning" accent role="status" data-what-decides-fenced>
+              <TriangleAlert aria-hidden="true" />
+              <NoticeTitle>Pool settings unavailable</NoticeTitle>
+              <NoticeText>
+                {trace.poolRefusalReason ??
+                  (trace.activePoolExists
+                    ? "Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers."
+                    : "Pool settings could not be read, so chat paused until the store recovers.")}
+              </NoticeText>
+            </Notice>
+          ) : trace.poolRefused && !trace.activePoolExists ? (
+            <Notice tone="warning" accent role="status" data-what-decides-refused-pool>
+              <TriangleAlert aria-hidden="true" />
+              <NoticeTitle>Pool unavailable</NoticeTitle>
+              <NoticeText>
+                {trace.poolRefusalReason ??
+                  "This account pool is unavailable, so nothing runs until another pool is chosen."}
+              </NoticeText>
+            </Notice>
+          ) : !trace.activePoolExists ? (
+            <Notice tone="danger" accent role="status" data-what-decides-missing-pool>
+              <TriangleAlert aria-hidden="true" />
+              <NoticeTitle>Assigned pool deleted</NoticeTitle>
+              <NoticeText>
+                The account pool assigned to this context no longer exists, so nothing runs until another pool is chosen.
+              </NoticeText>
+            </Notice>
+          ) : null}
 
-      {/* Exact 6-step precedence chain on one flat surface with hairline dividers */}
-      <ol
-        aria-label="Model resolution chain"
-        data-what-decides-steps
-        className={MODEL_LIST_CONTAINER}
-      >
-        {trace.steps.map((step, index) => {
-          const isWon = step.state === "won";
-          const isStopped = step.state === "stopped";
-          const isNotReached = step.state === "not_reached";
-          return (
-            <li
-              key={step.id}
-              data-trace-step={step.id}
-              data-trace-state={step.state}
-              className={cn(
-                "flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3 transition-colors duration-150 motion-reduce:transition-none",
-                MODEL_ROW_DIVIDER,
-                isWon
-                  ? "bg-[color-mix(in_srgb,hsl(var(--primary))_6%,hsl(var(--card)))] shadow-[inset_0_0_0_1.5px_hsl(var(--ring)/0.35)]"
-                  : isStopped
-                    ? "bg-[color-mix(in_srgb,hsl(var(--status-warn))_8%,hsl(var(--card)))] shadow-[inset_0_0_0_1.5px_hsl(var(--status-warn)/0.35)]"
-                    : isNotReached
-                      ? "bg-[color-mix(in_srgb,hsl(var(--muted))_45%,hsl(var(--card)))]"
-                      : "bg-card",
-              )}
-            >
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <span
+          {/* Exact 6-step precedence chain on one flat surface with hairline dividers */}
+          <ol
+            aria-label="Model resolution chain"
+            data-what-decides-steps
+            className={MODEL_LIST_CONTAINER}
+          >
+            {trace.steps.map((step, index) => {
+              const isWon = step.state === "won";
+              const isStopped = step.state === "stopped";
+              const isNotReached = step.state === "not_reached";
+              return (
+                <li
+                  key={step.id}
+                  data-trace-step={step.id}
+                  data-trace-state={step.state}
                   className={cn(
-                    "inline-flex items-center gap-2 text-sm font-medium",
-                    isNotReached ? "text-muted-foreground" : "text-foreground",
+                    "flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3 transition-colors duration-150 motion-reduce:transition-none",
+                    MODEL_ROW_DIVIDER,
+                    isWon
+                      ? "bg-[color-mix(in_srgb,hsl(var(--primary))_6%,hsl(var(--card)))] shadow-[inset_0_0_0_1.5px_hsl(var(--ring)/0.35)]"
+                      : isStopped
+                        ? "bg-[color-mix(in_srgb,hsl(var(--status-warn))_8%,hsl(var(--card)))] shadow-[inset_0_0_0_1.5px_hsl(var(--status-warn)/0.35)]"
+                        : isNotReached
+                          ? "bg-[color-mix(in_srgb,hsl(var(--muted))_45%,hsl(var(--card)))]"
+                          : "bg-card",
                   )}
                 >
-                  <span
-                    data-trace-step-badge
-                    className={cn(
-                      "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-[10px] font-semibold tabular-nums",
-                      isWon
-                        ? "bg-[color-mix(in_srgb,hsl(var(--primary))_14%,hsl(var(--card)))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--ring)/0.3)]"
-                        : isStopped
-                          ? "bg-[color-mix(in_srgb,hsl(var(--status-warn))_16%,hsl(var(--card)))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--status-warn)/0.35)]"
-                          : "bg-[hsl(var(--button-hover))] text-[hsl(var(--admin-row-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--button-border)/0.5)]",
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-2 text-sm font-medium",
+                        isNotReached ? "text-muted-foreground" : "text-foreground",
+                      )}
+                    >
+                      <span
+                        data-trace-step-badge
+                        className={cn(
+                          "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-[10px] font-semibold tabular-nums",
+                          isWon
+                            ? "bg-[color-mix(in_srgb,hsl(var(--primary))_14%,hsl(var(--card)))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--ring)/0.3)]"
+                            : isStopped
+                              ? "bg-[color-mix(in_srgb,hsl(var(--status-warn))_16%,hsl(var(--card)))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--status-warn)/0.35)]"
+                              : "bg-[hsl(var(--button-hover))] text-[hsl(var(--admin-row-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--button-border)/0.5)]",
+                        )}
+                      >
+                        {index + 1}
+                      </span>
+                      <span>{step.label}</span>
+                    </span>
+                    <p className="pl-7 text-xs leading-snug text-muted-foreground break-words">
+                      {step.detail}
+                    </p>
+                  </div>
+                  <div className="shrink-0 pt-0.5">
+                    {isWon ? (
+                      <span
+                        data-trace-won-badge
+                        className="inline-flex items-center gap-1 rounded-full [corner-shape:round] bg-[color-mix(in_srgb,hsl(var(--primary))_12%,hsl(var(--card)))] px-2 py-0.5 text-[10px] font-semibold text-foreground shadow-[inset_0_0_0_1px_hsl(var(--ring)/0.25)]"
+                      >
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        Won
+                      </span>
+                    ) : isStopped ? (
+                      <span
+                        data-trace-stopped-badge
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full [corner-shape:round] px-2 py-0.5 text-[10px] font-semibold",
+                          availabilityToneClasses("automatic"),
+                        )}
+                      >
+                        <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                        Stopped
+                      </span>
+                    ) : isNotReached ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                        <Circle className="h-2.5 w-2.5" aria-hidden="true" />
+                        Not reached
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                        <SkipForward className="h-3 w-3" aria-hidden="true" />
+                        Passed
+                      </span>
                     )}
-                  >
-                    {index + 1}
-                  </span>
-                  <span>{step.label}</span>
-                </span>
-                <p className="pl-7 text-xs leading-snug text-muted-foreground break-words">
-                  {step.detail}
-                </p>
-              </div>
-              <div className="shrink-0 pt-0.5">
-                {isWon ? (
-                  <span
-                    data-trace-won-badge
-                    className="inline-flex items-center gap-1 rounded-full [corner-shape:round] bg-[color-mix(in_srgb,hsl(var(--primary))_12%,hsl(var(--card)))] px-2 py-0.5 text-[10px] font-semibold text-foreground shadow-[inset_0_0_0_1px_hsl(var(--ring)/0.25)]"
-                  >
-                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                    Won
-                  </span>
-                ) : isStopped ? (
-                  <span
-                    data-trace-stopped-badge
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-full [corner-shape:round] px-2 py-0.5 text-[10px] font-semibold",
-                      availabilityToneClasses("automatic"),
-                    )}
-                  >
-                    <TriangleAlert className="h-3 w-3" aria-hidden="true" />
-                    Stopped
-                  </span>
-                ) : isNotReached ? (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                    <Circle className="h-2.5 w-2.5" aria-hidden="true" />
-                    Not reached
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                    <SkipForward className="h-3 w-3" aria-hidden="true" />
-                    Passed
-                  </span>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
 
-      {/* Why skipped models/accounts were skipped */}
-      {trace.skipped.length > 0 ? (
-        <div className="space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-            <TriangleAlert className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-            <span>Skipped models &amp; accounts</span>
-          </div>
-          <ul data-what-decides-skipped className={MODEL_LIST_CONTAINER}>
-            {trace.skipped.map((item) => (
-              <li
-                key={item.key}
-                data-skipped-item={item.key}
-                className={cn(
-                  "flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs",
-                  MODEL_ROW_DIVIDER,
-                )}
-              >
-                <span className="min-w-0 break-words font-medium text-foreground">
-                  {item.modelLabel}
-                </span>
-                <span
-                  className={cn(
-                    "inline-flex max-w-full items-center rounded-lg px-2 py-0.5 text-xs font-medium",
-                    availabilityToneClasses(item.tone),
-                  )}
-                >
-                  {item.reason}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+          {/* Why skipped models/accounts were skipped */}
+          {trace.skipped.length > 0 ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <TriangleAlert className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>Skipped models &amp; accounts</span>
+              </div>
+              <ul data-what-decides-skipped className={MODEL_LIST_CONTAINER}>
+                {trace.skipped.map((item) => (
+                  <li
+                    key={item.key}
+                    data-skipped-item={item.key}
+                    className={cn(
+                      "flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs",
+                      MODEL_ROW_DIVIDER,
+                    )}
+                  >
+                    <span className="min-w-0 break-words font-medium text-foreground">
+                      {item.modelLabel}
+                    </span>
+                    <span
+                      className={cn(
+                        "inline-flex max-w-full items-center rounded-lg px-2 py-0.5 text-xs font-medium",
+                        availabilityToneClasses(item.tone),
+                      )}
+                    >
+                      {item.reason}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </>
       ) : null}
     </section>
   );
