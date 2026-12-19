@@ -78,8 +78,10 @@ import {
   normalizeAccountPoolId,
   normalizeAccountPoolPlacement,
   POOL_HARNESS_IDS,
+  type PoolAllowedHarnessesPolicy,
   type PoolHarnessId,
   readAccountPool,
+  resolvePoolAllowedHarnessesPolicy,
 } from "../routing/pools-store.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
 import {
@@ -508,9 +510,27 @@ export async function runRoutingPoolAction(
     }
     const allowedPools = effectiveAllowedPoolsForProject(inspectedProject ?? undefined);
     const payload = await rpc<{
-      pools?: Array<AccountPool & { readyCount?: number; accountCount: number }>;
+      pools?: Array<
+        AccountPool & {
+          readyCount?: number;
+          accountCount: number;
+          allowedHarnessesPolicy?: PoolAllowedHarnessesPolicy;
+        }
+      >;
       defaultPoolId?: string;
     }>("pools.list", {});
+
+    const normalizedPools = (payload.pools ?? []).map((pool) => {
+      const allowedHarnessesPolicy = pool.allowedHarnessesPolicy ?? resolvePoolAllowedHarnessesPolicy(pool);
+      const { allowedHarnesses: _rawAllowed, ...rest } = pool;
+      return {
+        ...rest,
+        ...(allowedHarnessesPolicy.mode === "restricted"
+          ? { allowedHarnesses: [...allowedHarnessesPolicy.harnesses] }
+          : {}),
+        allowedHarnessesPolicy,
+      };
+    });
 
     const inspectingDifferentProject = Boolean(requestedProjectRef) && inspectedProject?.id !== sessionProject?.id;
     const activeDeps: ActivePoolResolutionDeps | undefined =
@@ -532,7 +552,7 @@ export async function runRoutingPoolAction(
       activeDeps,
     );
     return ok({
-      pools: payload.pools ?? [],
+      pools: normalizedPools,
       defaultPoolId: payload.defaultPoolId ?? DEFAULT_ACCOUNT_POOL_ID,
       activePoolId: active.poolId,
       activePoolSource: active.source,

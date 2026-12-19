@@ -59,9 +59,11 @@ import {
   normalizeAccountPoolOrder,
   normalizeAccountPoolPlacement,
   normalizeAccountPoolStrategy,
+  type PoolAllowedHarnessesPolicy,
   type PoolHarnessId,
   readAccountPool,
   removeProfileFromNamedAccountPools,
+  resolvePoolAllowedHarnessesPolicy,
   seedDefaultAccountPoolFromLegacy,
   writeAccountPool,
   writeAgentPool,
@@ -115,6 +117,8 @@ export type PoolListRow = AccountPool & {
   apiKeyCount: number;
   /** Who pays for the pool, from the one helper the cross-payer card uses (`describePoolPayer`). */
   payerSummary: string;
+  /** Worked-out fail-closed allowed-harnesses policy (`all-compatible` | `restricted` | `invalid`). */
+  allowedHarnessesPolicy: PoolAllowedHarnessesPolicy;
   /** Resolved status for each stored `harnessSignInRefs` entry (missing sign-ins stay stored and read as unavailable). */
   harnessSignIns?: PoolHarnessSignInRefView[];
 };
@@ -407,9 +411,15 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
     const rows: PoolListRow[] = pools.map((pool) => {
       const accountOrder = filterOutMachineProfiles(pool.accountOrder, store);
       const visiblePool = accountOrder.length === pool.accountOrder.length ? pool : { ...pool, accountOrder };
+      const allowedHarnessesPolicy = resolvePoolAllowedHarnessesPolicy(visiblePool);
+      const { allowedHarnesses: _rawAllowedHarnesses, ...poolWithoutRawAllowed } = visiblePool;
       const harnessSignIns = resolvePoolHarnessSignIns(visiblePool.harnessSignInRefs, store, now);
       return {
-        ...visiblePool,
+        ...poolWithoutRawAllowed,
+        ...(allowedHarnessesPolicy.mode === "restricted"
+          ? { allowedHarnesses: [...allowedHarnessesPolicy.harnesses] }
+          : {}),
+        allowedHarnessesPolicy,
         accountCount: accountOrder.length,
         readyCount: countReadyAccounts(accountOrder, store, now),
         apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,

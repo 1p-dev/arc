@@ -213,6 +213,68 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
     });
   });
 
+  it("exposes worked-out allowedHarnessesPolicy through action='pools' and never returns an empty allowedHarnesses list", async () => {
+    const rpcMock = vi.fn(async () => ({
+      pools: [
+        {
+          ...STUDIO,
+          id: "unreadable-pool",
+          name: "Unreadable Pool",
+          allowedHarnesses: [],
+          allowedHarnessesError: "Stored allowedHarnesses is unreadable JSON; failing closed.",
+        },
+        {
+          ...STUDIO,
+          id: "restricted-pool",
+          name: "Restricted Pool",
+          allowedHarnesses: ["arc", "claude"],
+        },
+        {
+          ...STUDIO,
+          id: "open-pool",
+          name: "Open Pool",
+        },
+      ],
+      defaultPoolId: "default",
+    }));
+    const rpc = rpcMock as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>;
+
+    const res = await runRoutingPoolAction(
+      "pools",
+      {},
+      {
+        sessionKey: "agent:main:aa:chat-1",
+        rpc,
+      },
+    );
+
+    expect(res.status).toBe("ok");
+    const pools = res.pools as Array<Record<string, unknown>>;
+    const unreadable = pools.find((p) => p.id === "unreadable-pool");
+    expect(unreadable).toMatchObject({
+      allowedHarnessesPolicy: {
+        mode: "invalid",
+        reason: expect.stringContaining("unreadable"),
+      },
+    });
+    expect(unreadable).not.toHaveProperty("allowedHarnesses");
+
+    const restricted = pools.find((p) => p.id === "restricted-pool");
+    expect(restricted).toMatchObject({
+      allowedHarnesses: ["arc", "claude"],
+      allowedHarnessesPolicy: {
+        mode: "restricted",
+        harnesses: ["arc", "claude"],
+      },
+    });
+
+    const open = pools.find((p) => p.id === "open-pool");
+    expect(open).toMatchObject({
+      allowedHarnessesPolicy: { mode: "all-compatible" },
+    });
+    expect(open).not.toHaveProperty("allowedHarnesses");
+  });
+
   it("raises a pool-assign confirmation card for scope='project' with defaultPoolId and allowedPools", async () => {
     const rpc = vi.fn();
     const askAccess = vi.fn(async () => ({

@@ -475,6 +475,14 @@ describe("pools.* RPC handlers", () => {
       expect(localCo?.accountCount).toBe(1);
       expect(localCo?.harnessSignInRefs).toEqual([refA, refMissing]);
       expect(localCo?.allowedHarnesses).toEqual(["arc", "antigravity"]);
+      expect(localCo).toMatchObject({
+        allowedHarnessesPolicy: { mode: "restricted", harnesses: ["arc", "antigravity"] },
+      });
+      const defaultRow = pools.find((p) => p.id === DEFAULT_ACCOUNT_POOL_ID);
+      expect(defaultRow).toMatchObject({
+        allowedHarnessesPolicy: { mode: "all-compatible" },
+      });
+      expect(defaultRow).not.toHaveProperty("allowedHarnesses");
       // Existing sign-in resolves as available; missing sign-in stays stored and reads as unavailable (never dropped or hiding pool).
       // Carries only id, provider, computer (nodeId), home, status, and available — no profile contents or tokens.
       expect(localCo?.harnessSignIns).toEqual([
@@ -618,9 +626,13 @@ describe("pools.* RPC handlers", () => {
         );
         expect(corrupt).toMatchObject({
           id: "corrupt",
-          allowedHarnesses: [],
+          allowedHarnessesPolicy: {
+            mode: "invalid",
+            reason: expect.stringContaining("unreadable"),
+          },
           allowedHarnessesError: expect.stringContaining("unreadable"),
         });
+        expect(corrupt).not.toHaveProperty("allowedHarnesses");
 
         // Unrelated account/name update succeeds and leaves raw stored allowed_harnesses_json byte-for-byte unchanged.
         const unrelatedUpdate = await invoke("pools.update", {
