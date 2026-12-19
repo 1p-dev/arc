@@ -1449,7 +1449,7 @@ entry_line="${entry_line//\'\'/\'}" # YAML's escaped single quote, as compose re
 entry_line="${entry_line//\/run\/fold-secret\/token/${FOLD_SECRET_TEST_DIR}/token}"
 entry_line="${entry_line//\/player-one/${WORK_ROOT}/guard-ok/player-one}"
 entry_line="${entry_line/find \/data/true}"
-entry_line="${entry_line/sleep infinity &/sleep 30 \&}"
+entry_line="${entry_line//sleep infinity &/sleep 30 \&}"
 entry_line="${entry_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \/app\/fold/exec env}"
 if [[ "$entry_line" == *"exec env" && "$entry_line" == *"sleep 30 &"* && "$entry_line" == *"${FOLD_SECRET_TEST_DIR}/token"* && "$entry_line" == *"; true "* ]]; then
   pass "9b: fold entrypoint line found and made runnable"
@@ -2022,7 +2022,7 @@ fold_entry="$(grep -F -- "- 'refuse_wide_mount()" <<< "$fold_block" | head -n 1)
 assert_contains "$fold_entry" "exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'" "10b: fold drops to uid:gid 1000:1000 to run Fold"
 assert_not_contains "$fold_entry" "su -s" "10b: fold no longer runs as the image's fold user"
 assert_eq "$(grep -o '; exec setpriv ' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10b: Fold is started once, by setpriv"
-assert_eq "$(grep -o '; exec ' <<< "$fold_entry" | wc -l | tr -d ' ')" "2" "10b: the only other exec is the refusal's hold"
+assert_eq "$(grep -o '; exec ' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10b: setpriv is the only exec (both holds keep the shell as PID 1)"
 
 # Ownership fix: run the entrypoint's own find/chown on a temp /data with chown stubbed.
 FOWN_DIR="${WORK_ROOT}/fold-own"
@@ -2082,13 +2082,18 @@ assert_not_contains "$out" "FOLD-STARTED" "10b: Fold never starts on data it can
 # home volume. Fold must refuse to start (before any chown) unless /player-one holds only
 # workspaces/ and that folder is not the volume's root.
 GUARD_MSG="FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold."
-# A refusal holds the container with `exec sleep infinity`; here it exits 3 instead.
-assert_contains "$fold_entry" 'then run docker compose up -d --force-recreate fold." >&2; exec sleep infinity; }' "10e: a refusal holds the container up instead of exiting into a restart loop"
-assert_eq "$(grep -o 'exec sleep infinity' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10e: only the refusal holds the container"
+# A refusal holds the container with a TERM trap (never a bare `exec sleep` as PID 1,
+# which ignores TERM, gets killed with 137, and breaks upgrade.sh backups); here it exits 3
+# for the fast matrix, and one live run checks the real TERM exit.
+# shellcheck disable=SC2016  # literal compose YAML text
+assert_contains "$fold_entry" "then run docker compose up -d --force-recreate fold.\" >&2; trap ''kill \$\$fold_wait 2>/dev/null; exit 0'' TERM INT; sleep infinity & fold_wait=\$\$!; wait \$\$fold_wait; exit 0; }" "10e: a refusal holds the container up with a TERM trap instead of exiting into a restart loop"
+assert_not_contains "$fold_entry" "exec sleep" "10e: no bare exec sleep as PID 1 (would ignore TERM and exit 137)"
 run_guard() {
   # $1: the folder that stands in for /player-one
   local line="${guard_base//\/player-one/$1}"
-  line="${line/exec sleep infinity/exit 3}"
+  # shellcheck disable=SC2016  # literal shell snippet inside entrypoint
+  local hold_trap="trap 'kill \$fold_wait 2>/dev/null; exit 0' TERM INT; sleep infinity & fold_wait=\$!; wait \$fold_wait; exit 0"
+  line="${line/"$hold_trap"/exit 3}"
   rm -f "${WORK_ROOT}/fold-own.log"
   env -i PATH="${FOWN_BIN}:$PATH" FOWN_LOG="${WORK_ROOT}/fold-own.log" ADMIN_BOOTSTRAP_TOKEN=t OLLAMA_URL=http://ollama.test:11434 sh -c "$line" 2>&1
 }
@@ -2115,6 +2120,29 @@ assert_contains "$out" "FOLD-STARTED" "10e: only workspaces/ mounted: Fold start
 mkdir -p "${GR}/whole/workspaces/vault-keys" "${GR}/whole/workspaces/workspaces/main" "${GR}/whole/workspaces/agents"
 ln -s /data/state/1p.json "${GR}/whole/workspaces/1p.json"
 guard_refuses "whole home volume at workspaces" "${GR}/whole"
+# Live TERM check on the real refusal hold (not substituted to exit 3): must stop at once with exit 0.
+guard_term_line="${guard_base//\/player-one/${GR}/whole}"
+guard_term_line="${guard_term_line//sleep infinity &/sleep 30 \&}"
+GUARD_TERM_OUT="${WORK_ROOT}/guard-term.out"
+env -i PATH="${FOWN_BIN}:$PATH" FOWN_LOG="${WORK_ROOT}/fold-own.log" ADMIN_BOOTSTRAP_TOKEN=t OLLAMA_URL=http://ollama.test:11434 \
+  sh -c "$guard_term_line" > "$GUARD_TERM_OUT" 2>&1 &
+guard_pid=$!
+guard_held=0
+sleep 1
+kill -0 "$guard_pid" 2>/dev/null && guard_held=1
+guard_start=$SECONDS
+kill -TERM "$guard_pid" 2>/dev/null
+set +e
+wait "$guard_pid"
+guard_rc=$?
+set -e
+guard_secs=$((SECONDS - guard_start))
+guard_out="$(cat "$GUARD_TERM_OUT")"
+assert_eq "$guard_held" "1" "10e: refusal hold stays up until stopped"
+assert_eq "$guard_rc" "0" "10e: refusal hold stops with exit 0 on TERM (docker compose stop, upgrade backups)"
+assert_eq "$(( guard_secs <= 1 ))" "1" "10e: refusal hold stops at once on TERM (not after a 10 s kill)"
+assert_contains "$guard_out" "$GUARD_MSG" "10e: refusal hold prints the refusal message"
+assert_not_contains "$guard_out" "FOLD-STARTED" "10e: refusal hold never starts Fold"
 mkdir -p "${GR}/keys-only/workspaces/vault-keys"
 guard_refuses "vault-keys inside workspaces" "${GR}/keys-only"
 mkdir -p "${GR}/link-only/workspaces"
