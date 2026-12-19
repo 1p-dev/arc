@@ -26,7 +26,11 @@ import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
 import { WhatDecidesTrace } from "@/components/settings/WhatDecidesTrace";
-import { buildWhatDecidesTrace, resolveWhatDecidesPoolHref } from "@/components/settings/what-decides-trace";
+import {
+  buildWhatDecidesTrace,
+  resolveWhatDecidesPoolHref,
+  sanitizeTraceText,
+} from "@/components/settings/what-decides-trace";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useAccountPools, type AccountPool } from "@/gateway/accountPools";
 import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
@@ -52,7 +56,7 @@ import { formatChainRefDisplay, resolveChainEntryModel } from "@/lib/chainEntryD
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import type { AccountKind } from "@/lib/accountKind";
-import { resolveChainEntryState } from "@/lib/modelAvailability";
+import { availabilityToneClasses, resolveChainEntryState } from "@/lib/modelAvailability";
 import { chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
@@ -683,7 +687,16 @@ export function describeDefaultRoute(route: ResolvedRoute | null): {
 // ── Simulate box ────────────────────────────────────────────────────────────
 
 const SIMULATE_SELECT_CLASS =
-  "h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
+  "h-11 sm:h-9 [@media(pointer:coarse)]:h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
+
+const COARSE_TOUCH_REACH_H8 =
+  "relative [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-y-1.5 [@media(pointer:coarse)]:before:inset-x-0";
+
+type CompletedSimulation = {
+  key: string;
+  poolId: string;
+  route: ResolvedRoute;
+};
 
 function simulateContextKey(ctx: {
   agentId: string;
@@ -695,6 +708,15 @@ function simulateContextKey(ctx: {
 }): string {
   return JSON.stringify([ctx.agentId, ctx.surface, ctx.taskKind, ctx.scope, ctx.poolId, ctx.projectId]);
 }
+
+const DEFAULT_SIMULATE_KEY = simulateContextKey({
+  agentId: "",
+  surface: "",
+  taskKind: "",
+  scope: "",
+  poolId: "",
+  projectId: "",
+});
 
 export function SimulateBox(props: {
   agents: { id: string; name?: string }[];
@@ -718,12 +740,8 @@ export function SimulateBox(props: {
   const [projectId, setProjectId] = useState("");
   const [sessionPin, setSessionPin] = useState("");
   const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<ResolvedRoute | null>(null);
+  const [lastRun, setLastRun] = useState<CompletedSimulation | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [lastRunKey, setLastRunKey] = useState(() =>
-    simulateContextKey({ agentId: "", surface: "", taskKind: "", scope: "", poolId: "", projectId: "" }),
-  );
-  const [lastRunPoolId, setLastRunPoolId] = useState("");
   const requestSeqRef = useRef(0);
   const showSpinner = useDelayedTrue(running, LOADER_DELAY_MS);
 
@@ -745,6 +763,13 @@ export function SimulateBox(props: {
     [duplicateAgentNames],
   );
 
+  // Drop any in-flight simulation when inputs change so a late reply for earlier inputs never lands.
+  const invalidateInFlight = useCallback(() => {
+    requestSeqRef.current += 1;
+    setRunning(false);
+    setError(null);
+  }, []);
+
   const runContext = useCallback(
     async (context: RoutingTestContext) => {
       const seq = ++requestSeqRef.current;
@@ -761,13 +786,11 @@ export function SimulateBox(props: {
       try {
         const nextRoute = await routing.test(context);
         if (requestSeqRef.current !== seq) return;
-        setResult(nextRoute);
-        setLastRunKey(runKey);
-        setLastRunPoolId(context.poolId ?? "");
+        setLastRun({ key: runKey, poolId: context.poolId ?? "", route: nextRoute });
       } catch (err) {
         if (requestSeqRef.current !== seq) return;
         setError(err instanceof Error ? err.message : String(err));
-        setResult(null);
+        setLastRun(null);
       } finally {
         if (requestSeqRef.current === seq) {
           setRunning(false);
@@ -806,15 +829,17 @@ export function SimulateBox(props: {
   );
 
   const currentContextKey = simulateContextKey({ agentId, surface, taskKind, scope, poolId, projectId });
-  const inputsStale = currentContextKey !== lastRunKey;
-  const activeRoute = result ?? props.initialRoute ?? null;
+  const effectiveRunKey = lastRun ? lastRun.key : DEFAULT_SIMULATE_KEY;
+  const inputsStale = !error && currentContextKey !== effectiveRunKey;
+  const result = lastRun?.route ?? null;
+  const activeRoute = error ? null : (result ?? props.initialRoute ?? null);
   const trace = useMemo(
     () =>
       buildWhatDecidesTrace({
         route: activeRoute,
         table: props.table ?? {},
         pools: props.pools ?? [],
-        activePoolId: result ? lastRunPoolId || undefined : undefined,
+        activePoolId: lastRun ? lastRun.poolId || undefined : undefined,
         connectedModels: props.connectedModels ?? [],
         connectedProviders: props.connectedProviders ?? [],
         unavailable: props.unavailable ?? [],
@@ -824,8 +849,7 @@ export function SimulateBox(props: {
       activeRoute,
       props.table,
       props.pools,
-      result,
-      lastRunPoolId,
+      lastRun,
       props.connectedModels,
       props.connectedProviders,
       props.unavailable,
@@ -838,14 +862,32 @@ export function SimulateBox(props: {
       resolveWhatDecidesPoolHref({
         route: activeRoute,
         pools: props.pools ?? [],
-        activePoolId: result ? lastRunPoolId || undefined : undefined,
+        activePoolId: lastRun ? lastRun.poolId || undefined : undefined,
       }),
-    [activeRoute, props.pools, result, lastRunPoolId],
+    [activeRoute, props.pools, lastRun],
   );
+
+  const noPrimaryReason = result?.primary
+    ? null
+    : trace.poolStoreUnavailableFenced
+      ? "None: pool settings could not be read"
+      : !trace.activePoolExists
+        ? "None: assigned pool was deleted"
+        : trace.poolChatDisabled
+          ? `None: chat is switched off for ${trace.activePoolName}`
+          : result?.reason
+            ? sanitizeTraceText(result.reason, props.pools)
+            : "None: no provider is connected (Admin → Accounts)";
 
   return (
     <div className="space-y-5" data-routing-simulate>
-      <WhatDecidesTrace trace={trace} poolHref={poolHref} loading={running} stale={inputsStale} />
+      <WhatDecidesTrace
+        trace={trace}
+        poolHref={poolHref}
+        loading={running}
+        stale={inputsStale}
+        failed={Boolean(error)}
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-xs font-medium text-muted-foreground">Quick preview</span>
@@ -854,9 +896,11 @@ export function SimulateBox(props: {
             key={scenario.id}
             type="button"
             onClick={() => runPreview(scenario.previewContext)}
-            disabled={running}
             title={scenario.description}
-            className="inline-flex h-8 items-center rounded-full [corner-shape:round] border border-[hsl(var(--button-border))] bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground motion-reduce:transition-none"
+            className={cn(
+              COARSE_TOUCH_REACH_H8,
+              "inline-flex h-8 items-center rounded-full [corner-shape:round] border border-[hsl(var(--button-border))] bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+            )}
           >
             {scenario.label}
           </button>
@@ -868,7 +912,10 @@ export function SimulateBox(props: {
           <span className="block text-xs font-medium text-muted-foreground mb-1.5">Agent</span>
           <select
             value={agentId}
-            onChange={(e) => setAgentId(e.target.value)}
+            onChange={(e) => {
+              invalidateInFlight();
+              setAgentId(e.target.value);
+            }}
             data-simulate-agent-select
             className={SIMULATE_SELECT_CLASS}
           >
@@ -886,7 +933,10 @@ export function SimulateBox(props: {
           </span>
           <select
             value={surface}
-            onChange={(e) => setSurface(e.target.value)}
+            onChange={(e) => {
+              invalidateInFlight();
+              setSurface(e.target.value);
+            }}
             className={SIMULATE_SELECT_CLASS}
           >
             <option value="">Any surface</option>
@@ -903,7 +953,10 @@ export function SimulateBox(props: {
           </span>
           <select
             value={taskKind}
-            onChange={(e) => setTaskKind(e.target.value)}
+            onChange={(e) => {
+              invalidateInFlight();
+              setTaskKind(e.target.value);
+            }}
             className={SIMULATE_SELECT_CLASS}
           >
             <option value="">Just chatting</option>
@@ -918,7 +971,10 @@ export function SimulateBox(props: {
           <span className="block text-xs font-medium text-muted-foreground mb-1.5">Run scope</span>
           <select
             value={scope}
-            onChange={(e) => setScope(e.target.value)}
+            onChange={(e) => {
+              invalidateInFlight();
+              setScope(e.target.value);
+            }}
             className={SIMULATE_SELECT_CLASS}
           >
             <option value="">Any scope</option>
@@ -934,7 +990,10 @@ export function SimulateBox(props: {
             <span className="block text-xs font-medium text-muted-foreground mb-1.5">Account pool</span>
             <select
               value={poolId}
-              onChange={(e) => setPoolId(e.target.value)}
+              onChange={(e) => {
+                invalidateInFlight();
+                setPoolId(e.target.value);
+              }}
               data-simulate-pool-select
               className={SIMULATE_SELECT_CLASS}
             >
@@ -952,7 +1011,10 @@ export function SimulateBox(props: {
             <span className="block text-xs font-medium text-muted-foreground mb-1.5">Project</span>
             <select
               value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
+              onChange={(e) => {
+                invalidateInFlight();
+                setProjectId(e.target.value);
+              }}
               data-simulate-project-select
               className={SIMULATE_SELECT_CLASS}
             >
@@ -1004,8 +1066,10 @@ export function SimulateBox(props: {
         type="button"
         size="sm"
         onClick={() => void run()}
-        disabled={running}
-        className="h-8 gap-1.5 rounded-full [corner-shape:round] px-4 text-xs font-medium"
+        className={cn(
+          COARSE_TOUCH_REACH_H8,
+          "h-8 gap-1.5 rounded-full [corner-shape:round] px-4 text-xs font-medium",
+        )}
       >
         {showSpinner ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -1025,9 +1089,8 @@ export function SimulateBox(props: {
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 text-xs"
+              className={cn(COARSE_TOUCH_REACH_H8, "h-8 text-xs")}
               onClick={() => void run()}
-              disabled={running}
             >
               Retry
             </Button>
@@ -1035,11 +1098,29 @@ export function SimulateBox(props: {
         </Notice>
       )}
       {result && (
-        <div className="space-y-2 rounded-2xl bg-[color-mix(in_srgb,hsl(var(--brand-icon))_6%,hsl(var(--card)))] px-4 py-3.5 shadow-surface">
-          <div className="flex flex-wrap items-baseline gap-2">
+        <div
+          data-simulate-result
+          className="space-y-2 rounded-2xl bg-[color-mix(in_srgb,hsl(var(--brand-icon))_6%,hsl(var(--card)))] px-4 py-3.5 shadow-surface"
+        >
+          {inputsStale && !running ? (
+            <p className="text-xs text-muted-foreground" data-simulate-result-stale>
+              Showing the previous simulation — click Run simulation to refresh.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-baseline gap-2" data-simulate-result-model>
             <span className="text-xs text-muted-foreground w-20 shrink-0">Model</span>
             <span className="min-w-0 break-words text-sm font-semibold text-foreground font-mono">
-              {result.primary ? (
+              {sessionPin && trace.winningStepId === "session_pin" && trace.winningModelLabel ? (
+                <>
+                  <span className="font-sans">{trace.winningModelLabel}</span>
+                  <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">
+                    (session pin override)
+                  </span>
+                </>
+              ) : result.primary &&
+                trace.activePoolExists &&
+                !trace.poolStoreUnavailableFenced &&
+                !trace.poolChatDisabled ? (
                 <>
                   {result.primary.provider}/{result.primary.model}
                   <AccountKindLabel
@@ -1049,17 +1130,33 @@ export function SimulateBox(props: {
                 </>
               ) : (
                 <span className="font-sans font-normal text-muted-foreground">
-                  None: no provider is connected (Admin → Accounts)
+                  {noPrimaryReason ?? "None: no provider is connected (Admin → Accounts)"}
                 </span>
               )}
             </span>
           </div>
           <div className="flex flex-wrap items-baseline gap-2" data-simulate-result-pool>
             <span className="text-xs text-muted-foreground w-20 shrink-0">Pool</span>
-            <span className="min-w-0 break-words text-sm text-foreground">
+            <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 break-words text-sm text-foreground">
               <span className="font-medium">{trace.activePoolName}</span>
-              {!trace.activePoolExists ? (
-                <span className="text-muted-foreground"> · deleted</span>
+              {trace.poolStoreUnavailableFenced ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-lg px-1.5 py-0.5 text-xs font-medium",
+                    availabilityToneClasses("automatic"),
+                  )}
+                >
+                  Unavailable
+                </span>
+              ) : !trace.activePoolExists ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-lg px-1.5 py-0.5 text-xs font-medium",
+                    availabilityToneClasses("intent"),
+                  )}
+                >
+                  Deleted
+                </span>
               ) : trace.activePoolSourceLabel ? (
                 <span className="text-muted-foreground">{` · ${trace.activePoolSourceLabel}`}</span>
               ) : null}
@@ -1120,12 +1217,15 @@ export function SimulateBox(props: {
               </span>
             </div>
           )}
-          <div className="flex flex-wrap items-baseline gap-2">
+          <div className="flex flex-wrap items-baseline gap-2" data-simulate-result-decided-by>
             <span className="text-xs text-muted-foreground w-20 shrink-0">Decided by</span>
             <span className="min-w-0 break-words text-sm text-foreground">
               {result.source === "rule" ? (
                 <>
-                  rule <span className="font-mono">{result.matchedRuleId}</span>
+                  rule{" "}
+                  <span className="font-mono">
+                    {result.matchedRuleId ? sanitizeTraceText(result.matchedRuleId, props.pools) : ""}
+                  </span>
                 </>
               ) : result.source === "pool_strategy" ? (
                 `${trace.activePoolName} pool strategy`
@@ -1136,7 +1236,7 @@ export function SimulateBox(props: {
               ) : result.source === "need" ? (
                 "a pick by need for background jobs: the best graded models among your connected providers"
               ) : result.source === "none" ? (
-                result.reason ? result.reason : "no ready model"
+                result.reason ? sanitizeTraceText(result.reason, props.pools) : "no ready model"
               ) : (
                 result.source
               )}

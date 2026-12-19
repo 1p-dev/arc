@@ -19,15 +19,18 @@ export function WhatDecidesTrace({
   poolHref = "/admin/accounts",
   loading = false,
   stale = false,
+  failed = false,
 }: {
   trace: WhatDecidesTraceModel;
   poolHref?: string;
   loading?: boolean;
   stale?: boolean;
+  failed?: boolean;
 }) {
   const inRouter = useInRouterContext();
   const showLoading = useDelayedTrue(loading, LOADER_DELAY_MS);
   const canRun =
+    !failed &&
     Boolean(trace.winningModelLabel) &&
     !trace.poolChatDisabled &&
     trace.activePoolExists &&
@@ -55,7 +58,7 @@ export function WhatDecidesTrace({
                 {inRouter ? (
                   <Link
                     to={resolvedPoolHref}
-                    className="underline decoration-border underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                    className="relative inline-flex items-center underline decoration-muted-foreground/60 underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-1 [@media(pointer:coarse)]:after:-inset-y-3 motion-reduce:transition-none"
                   >
                     {trace.activePoolName}
                   </Link>
@@ -63,7 +66,17 @@ export function WhatDecidesTrace({
                   trace.activePoolName
                 )}
               </span>
-              {!trace.activePoolExists ? (
+              {trace.poolStoreUnavailableFenced ? (
+                <span
+                  data-what-decides-pool-source="unavailable"
+                  className={cn(
+                    "inline-flex items-center rounded-full [corner-shape:round] px-1.5 py-0.5 text-[10px] font-semibold",
+                    availabilityToneClasses("automatic"),
+                  )}
+                >
+                  Unavailable
+                </span>
+              ) : !trace.activePoolExists ? (
                 <span
                   data-what-decides-pool-source="deleted"
                   className={cn(
@@ -76,7 +89,7 @@ export function WhatDecidesTrace({
               ) : trace.activePoolSourceLabel ? (
                 <span
                   data-what-decides-pool-source={trace.activePoolSource ?? undefined}
-                  className="inline-flex items-center rounded-full [corner-shape:round] bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                  className="inline-flex items-center rounded-full [corner-shape:round] bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
                 >
                   {trace.activePoolSourceLabel}
                 </span>
@@ -89,14 +102,18 @@ export function WhatDecidesTrace({
             className="text-sm text-muted-foreground"
             data-what-decides-summary
           >
-            {showLoading ? "Checking resolution chain…" : trace.decidingSummary}
+            {showLoading
+              ? "Checking resolution chain…"
+              : failed
+                ? "Simulation failed — retry to inspect this context."
+                : trace.decidingSummary}
           </p>
-          {trace.activePoolReason ? (
+          {!failed && trace.activePoolReason ? (
             <p className="text-xs text-muted-foreground" data-what-decides-pool-why>
               {trace.activePoolReason}
             </p>
           ) : null}
-          {stale && !loading ? (
+          {stale && !loading && !failed ? (
             <p className="text-xs text-muted-foreground" data-what-decides-stale>
               Inputs changed — run simulation to refresh this trace.
             </p>
@@ -126,7 +143,9 @@ export function WhatDecidesTrace({
           <TriangleAlert aria-hidden="true" />
           <NoticeTitle>Pool settings unavailable</NoticeTitle>
           <NoticeText>
-            Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers.
+            {trace.activePoolExists
+              ? "Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers."
+              : "Pool settings could not be read, so chat paused until the store recovers."}
           </NoticeText>
         </Notice>
       ) : !trace.activePoolExists ? (

@@ -243,6 +243,95 @@ describe("buildWhatDecidesTrace pool facts and safety", () => {
     expect(trace.decidingSummary).toMatch(/fenced to an empty Default Pool/i);
   });
 
+  it("treats the __unreadable__ sentinel as unreadable/fenced rather than deleted", () => {
+    const trace = buildWhatDecidesTrace({
+      route: {
+        fallbacks: [],
+        source: "none",
+        poolId: "__unreadable__",
+        poolName: "Account pools",
+        poolSource: "agent",
+        poolExists: false,
+      },
+      table: {},
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    expect(trace.poolStoreUnavailableFenced).toBe(true);
+    expect(trace.activePoolName).toBe("Account pools");
+    expect(trace.decidingSummary).toMatch(/could not be read/i);
+    expect(trace.decidingSummary).not.toMatch(/deleted/i);
+    expect(
+      resolveWhatDecidesPoolHref({
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "__unreadable__",
+          poolName: "Account pools",
+          poolSource: "agent",
+          poolExists: false,
+        },
+        pools: POOLS,
+      }),
+    ).toBe("/admin/accounts");
+  });
+
+  it("does not let sessionPin win when the pool is deleted, fenced, or has chat disabled", () => {
+    const cases: Array<{ label: string; route: ResolvedRoute; pools: AccountPool[] }> = [
+      {
+        label: "deleted pool",
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "99999999-1111-2222-3333-444444444444",
+          poolSource: "agent",
+          poolExists: false,
+        },
+        pools: POOLS,
+      },
+      {
+        label: "fenced pool",
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "default",
+          poolSource: "default",
+          poolExists: true,
+          poolStoreUnavailableFenced: true,
+        },
+        pools: POOLS,
+      },
+      {
+        label: "chat disabled pool",
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "pool-disabled-chat",
+          poolName: "Images Only",
+          poolSource: "agent",
+          poolExists: true,
+        },
+        pools: POOLS,
+      },
+    ];
+
+    for (const c of cases) {
+      const trace = buildWhatDecidesTrace({
+        route: c.route,
+        table: {},
+        pools: c.pools,
+        connectedModels: MODELS,
+        unavailable: [],
+        sessionPinModel: "anthropic/claude-opus-5-5",
+      });
+      expect(trace.winningStepId, c.label).toBeNull();
+      expect(trace.winningModelLabel, c.label).toBeNull();
+      expect(trace.steps.find((s) => s.id === "session_pin")?.state, c.label).toBe("passed");
+    }
+  });
+
   it("builds /admin/accounts?pool=<id> for readable pools and plain /admin/accounts when deleted or unreadable", () => {
     expect(
       resolveWhatDecidesPoolHref({
@@ -363,13 +452,20 @@ describe("WhatDecidesTrace UI dev-skills & states", () => {
     // Fixed type scale: no text-[11px]
     expect(container.innerHTML).not.toContain("text-[11px]");
 
-    // Pool UUID sanitized in rule detail; pool links to /admin/accounts; strictly no harness line
+    // Pool UUID sanitized in rule detail; pool links to /admin/accounts?pool=<id>; strictly no harness line
     expect(container.textContent).toContain("Rule: Pool Studio Pool coding");
     expect(container.textContent).not.toContain("550e8400-e29b-41d4-a716-446655440000");
-    expect(screen.getByRole("link", { name: "Studio Pool" })).toHaveAttribute(
+    const poolLink = screen.getByRole("link", { name: "Studio Pool" });
+    expect(poolLink).toHaveAttribute(
       "href",
       "/admin/accounts?pool=550e8400-e29b-41d4-a716-446655440000",
     );
+    expect(poolLink.className).toContain("[@media(pointer:coarse)]:after:");
+    expect(poolLink.className).toContain("decoration-muted-foreground/60");
+
+    // Source tag inside bg-muted pill uses bg-background for dark-mode separation
+    const sourceTag = container.querySelector('[data-what-decides-pool-source="project"]') as HTMLElement;
+    expect(sourceTag.className).toContain("bg-background");
     expect(container.textContent).not.toMatch(/run on|harness/i);
   });
 
@@ -458,8 +554,36 @@ describe("WhatDecidesTrace UI dev-skills & states", () => {
       </MemoryRouter>,
     );
     expect(container.querySelector("[data-what-decides-fenced]")).not.toBeNull();
+    expect(container.querySelector('[data-what-decides-pool-source="unavailable"]')).not.toBeNull();
     expect(screen.getByRole("link", { name: "Default Pool" })).toHaveAttribute("href", "/admin/accounts");
     expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
+  });
+
+  it("renders warning Notice (not deleted) for the __unreadable__ sentinel", () => {
+    const trace = buildWhatDecidesTrace({
+      route: {
+        fallbacks: [],
+        source: "none",
+        poolId: "__unreadable__",
+        poolName: "Account pools",
+        poolSource: "agent",
+        poolExists: false,
+      },
+      table: {},
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <WhatDecidesTrace trace={trace} />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector("[data-what-decides-fenced]")).not.toBeNull();
+    expect(container.querySelector("[data-what-decides-missing-pool]")).toBeNull();
+    expect(container.querySelector('[data-what-decides-pool-source="unavailable"]')).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Account pools" })).toHaveAttribute("href", "/admin/accounts");
   });
 });
 
@@ -571,7 +695,7 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
     expect(container.querySelector("[data-what-decides-winner]")?.textContent).toContain("Claude Opus 5.5");
   });
 
-  it("keeps the trace faithful to the completed simulation when inputs change mid-flight", async () => {
+  it("drops a late earlier routing.test response when a concurrent newer run finishes first", async () => {
     let resolveFirst!: (value: unknown) => void;
     let resolveSecond!: (value: unknown) => void;
     const request = vi
@@ -581,49 +705,28 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
 
     const { container } = render(
       <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
-        <SimulateBox
-          agents={[{ id: "main", name: "Main Agent" }]}
-          pools={POOLS}
-          connectedModels={MODELS}
-          accountKindOf={() => undefined}
-        />
+        <MemoryRouter>
+          <SimulateBox
+            agents={[{ id: "main", name: "Main Agent" }]}
+            pools={POOLS}
+            connectedModels={MODELS}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
       </GatewayContext.Provider>,
     );
 
     const poolSelect = container.querySelector("[data-simulate-pool-select]") as HTMLSelectElement;
+    // Start request 1 for Studio Pool
     fireEvent.change(poolSelect, { target: { value: "550e8400-e29b-41d4-a716-446655440000" } });
     fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
 
+    // While request 1 is still in flight, switch to Default Pool and start request 2 concurrently
     fireEvent.change(poolSelect, { target: { value: "default" } });
     fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
-
-    // Wait: button is disabled while running; verify Quick preview / second run stays guarded
-    // Instead test sequential: first call resolves second request, then stale first resolves
-    expect(request).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      resolveFirst({
-        ok: true,
-        payload: {
-          route: {
-            primary: { provider: "openai", model: "gpt-5.3" },
-            fallbacks: [],
-            source: "default",
-            poolId: "550e8400-e29b-41d4-a716-446655440000",
-            poolName: "Studio Pool",
-            poolSource: "session_explicit",
-            poolExists: true,
-          },
-        },
-      });
-    });
-
-    await waitFor(() => expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Studio Pool"));
-    // Because the dropdown was changed to "default" while Studio Pool was running, stale cue alerts the user
-    expect(container.querySelector("[data-what-decides-stale]")).not.toBeNull();
-
-    // Now run the second simulation for Default Pool
-    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
     expect(request).toHaveBeenCalledTimes(2);
+
+    // Resolve request 2 FIRST
     await act(async () => {
       resolveSecond({
         ok: true,
@@ -641,7 +744,173 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
       });
     });
 
-    await waitFor(() => expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Default Pool"));
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Default Pool"),
+    );
+
+    // Resolve request 1 LATE — must be ignored (Default Pool remains displayed)
+    await act(async () => {
+      resolveFirst({
+        ok: true,
+        payload: {
+          route: {
+            primary: { provider: "openai", model: "gpt-5.3" },
+            fallbacks: [],
+            source: "default",
+            poolId: "550e8400-e29b-41d4-a716-446655440000",
+            poolName: "Studio Pool",
+            poolSource: "session_explicit",
+            poolExists: true,
+          },
+        },
+      });
+    });
+
+    expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Default Pool");
+    expect(container.querySelector("[data-what-decides-winner]")?.textContent).toContain("Claude Opus 5.5");
     expect(container.querySelector("[data-what-decides-stale]")).toBeNull();
+  });
+
+  it("resets lastRun on failed simulation so switching back to an earlier project never shows Default as fresh", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            primary: { provider: "openai", model: "gpt-5.3" },
+            fallbacks: [],
+            source: "default",
+            poolId: "550e8400-e29b-41d4-a716-446655440000",
+            poolName: "Studio Pool",
+            poolSource: "project",
+            poolExists: true,
+          },
+        },
+      })
+      .mockResolvedValueOnce({ ok: false, error: { message: "gateway busy" } });
+
+    const initialRoute: ResolvedRoute = {
+      primary: { provider: "anthropic", model: "claude-opus-5-5" },
+      fallbacks: [],
+      source: "default",
+      poolId: "default",
+      poolName: "Default Pool",
+      poolSource: "default",
+      poolExists: true,
+    };
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox
+            agents={[]}
+            pools={POOLS}
+            projects={[
+              { id: "proj-a", name: "Project A" },
+              { id: "proj-b", name: "Project B" },
+            ]}
+            connectedModels={MODELS}
+            initialRoute={initialRoute}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    const projectSelect = container.querySelector("[data-simulate-project-select]") as HTMLSelectElement;
+    // 1. Run Project A (succeeds)
+    fireEvent.change(projectSelect, { target: { value: "proj-a" } });
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Studio Pool"),
+    );
+
+    // 2. Switch to Project B and run (fails)
+    fireEvent.change(projectSelect, { target: { value: "proj-b" } });
+    expect(container.querySelector("[data-simulate-result-stale]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+    await waitFor(() => expect(container.querySelector("[data-simulate-error]")).not.toBeNull());
+    expect(container.querySelector("[data-what-decides-summary]")?.textContent).toMatch(/simulation failed/i);
+    expect(container.querySelector("[data-simulate-result]")).toBeNull();
+
+    // 3. Switch back to Project A: must mark trace stale (never present Default initialRoute as Project A)
+    fireEvent.change(projectSelect, { target: { value: "proj-a" } });
+    expect(container.querySelector("[data-what-decides-stale]")).not.toBeNull();
+  });
+
+  it("scrubs deleted-pool UUIDs from Decided by, explains deleted/fenced Model rows honestly, and keeps 44px phone touch targets", async () => {
+    const missingUuid = "99999999-1111-2222-3333-444444444444";
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            fallbacks: [],
+            source: "none",
+            poolId: missingUuid,
+            poolName: missingUuid,
+            poolSource: "agent",
+            poolExists: false,
+            reason: `Account pool "${missingUuid}" could not be found, so chat paused.`,
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            fallbacks: [],
+            source: "none",
+            poolId: "default",
+            poolName: "Default Pool",
+            poolSource: "default",
+            poolExists: true,
+            poolStoreUnavailableFenced: true,
+          },
+        },
+      });
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox
+            agents={[{ id: "main", name: "Main Agent" }]}
+            pools={POOLS}
+            connectedModels={MODELS}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    // Check 44px phone/coarse touch targets on selects and action buttons
+    const select = container.querySelector("[data-simulate-agent-select]") as HTMLElement;
+    expect(select.className).toContain("h-11");
+    expect(select.className).toContain("[@media(pointer:coarse)]:h-11");
+    const runBtn = screen.getByRole("button", { name: /run simulation/i });
+    expect(runBtn.className).toContain("[@media(pointer:coarse)]:before:");
+
+    // 1. Deleted pool simulation: never claims "no provider is connected" and never leaks raw UUID
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector("[data-simulate-result-model]")?.textContent).toContain(
+        "assigned pool was deleted",
+      ),
+    );
+    expect(container.textContent).not.toContain("no provider is connected");
+    expect(container.textContent).not.toContain(missingUuid);
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Deleted");
+
+    // 2. Fenced pool simulation: shows Unavailable tag in both trace pill and detail readout
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector("[data-simulate-result-model]")?.textContent).toContain(
+        "pool settings could not be read",
+      ),
+    );
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Unavailable");
+    expect(container.querySelector('[data-what-decides-pool-source="unavailable"]')).not.toBeNull();
   });
 });

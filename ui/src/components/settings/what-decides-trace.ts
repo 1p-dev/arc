@@ -90,18 +90,26 @@ const DROPPED_REASONS: Record<RouteDroppedModel["reason"], { text: string; tone:
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const INLINE_UUID_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu;
 const VIA_ID_PATTERN = /via:[^\s),]+/giu;
+const UNREADABLE_ACTIVE_POOL_ID = "__unreadable__";
 
 /** Never leak internal UUIDs or `via:cliproxy:*` strings in operator copy. */
 export function sanitizeTraceText(text: string, pools?: readonly AccountPool[]): string {
   let clean = text.replace(VIA_ID_PATTERN, "routed account");
   if (pools && pools.length > 0) {
     for (const pool of pools) {
-      if (pool.id && pool.id !== DEFAULT_POOL_ID && clean.includes(pool.id)) {
+      if (
+        pool.id &&
+        pool.id !== DEFAULT_POOL_ID &&
+        pool.id !== UNREADABLE_ACTIVE_POOL_ID &&
+        clean.includes(pool.id)
+      ) {
         clean = clean.split(pool.id).join(pool.name);
       }
     }
   }
+  clean = clean.replace(INLINE_UUID_PATTERN, "deleted pool");
   return clean.trim();
 }
 
@@ -121,7 +129,19 @@ function safePoolResolution(
   // so simulating an agent or project shows its real pool rather than masking it as Default Pool.
   const effectiveId = route?.activePool?.id || route?.poolId || requestedPoolId || DEFAULT_POOL_ID;
   const source = route?.activePool?.source ?? route?.poolSource ?? null;
-  const storeUnavailableFenced = route?.poolStoreUnavailableFenced === true;
+  const unreadableSentinel = effectiveId === UNREADABLE_ACTIVE_POOL_ID;
+  const storeUnavailableFenced =
+    route?.poolStoreUnavailableFenced === true || unreadableSentinel;
+  if (unreadableSentinel) {
+    return {
+      pool: undefined,
+      id: UNREADABLE_ACTIVE_POOL_ID,
+      name: "Account pools",
+      source,
+      exists: false,
+      storeUnavailableFenced: true,
+    };
+  }
   const matched = pools.find((pool) => pool.id === effectiveId);
   const exists =
     route?.poolExists === false || route?.activePool?.exists === false
@@ -186,7 +206,9 @@ function buildActivePoolReason(params: {
 }): string | null {
   const { id, name, source, exists, storeUnavailableFenced, route, pools } = params;
   if (storeUnavailableFenced) {
-    return "Pool settings could not be read; fenced to an empty Default Pool.";
+    return id === UNREADABLE_ACTIVE_POOL_ID
+      ? "Pool settings could not be read, so chat paused until the store recovers."
+      : "Pool settings could not be read; fenced to an empty Default Pool.";
   }
   if (!exists) {
     return "The assigned account pool was deleted, so nothing runs on it.";
@@ -221,7 +243,9 @@ function resolveWinningStepId(
   route: ResolvedRoute | null,
   sessionPinModel: string | undefined,
   pool: AccountPool | undefined,
+  poolCanRun: boolean,
 ): TraceStepId | null {
+  if (!poolCanRun) return null;
   if (sessionPinModel?.trim()) return "session_pin";
   if (!route) return null;
   const decisionSource = route.routeDecision?.source;
@@ -274,6 +298,9 @@ function stepDetail(params: {
     case "session_pin":
       if (state === "won" && sessionPinModel) {
         return `Chat pinned to ${formatModelLabel(sessionPinModel, models)}`;
+      }
+      if (sessionPinModel?.trim()) {
+        return `Chat pinned to ${formatModelLabel(sessionPinModel, models)}, but this pool cannot run chat`;
       }
       return state === "won" ? "Chat pin is active" : "No session pin set";
 
@@ -411,17 +438,20 @@ export function buildWhatDecidesTrace(params: {
     pools,
   });
   const poolChatDisabled = pool?.disabledKinds?.chat === true;
+  const poolCanRun = activePoolExists && !poolStoreUnavailableFenced && !poolChatDisabled;
 
-  const winningStepId = resolveWinningStepId(route, sessionPinModel, pool);
+  const winningStepId = resolveWinningStepId(route, sessionPinModel, pool, poolCanRun);
   const winningIndex = winningStepId ? STEP_ORDER.findIndex((step) => step.id === winningStepId) : -1;
 
-  const winningModelLabel = sessionPinModel?.trim()
-    ? formatModelLabel(sessionPinModel.trim(), connectedModels)
-    : route?.routeDecision?.effectiveModel?.label
-      ? sanitizeTraceText(route.routeDecision.effectiveModel.label)
-      : route?.primary
-        ? formatModelLabel(`${route.primary.provider}/${route.primary.model}`, connectedModels)
-        : null;
+  const winningModelLabel = !poolCanRun
+    ? null
+    : sessionPinModel?.trim()
+      ? formatModelLabel(sessionPinModel.trim(), connectedModels)
+      : route?.routeDecision?.effectiveModel?.label
+        ? sanitizeTraceText(route.routeDecision.effectiveModel.label, pools)
+        : route?.primary
+          ? formatModelLabel(`${route.primary.provider}/${route.primary.model}`, connectedModels)
+          : null;
 
   const winningEffort =
     route?.routeDecision?.effectiveModel?.effort ??
@@ -526,7 +556,10 @@ export function buildWhatDecidesTrace(params: {
 
   let decidingSummary: string;
   if (poolStoreUnavailableFenced) {
-    decidingSummary = "Pool settings could not be read; fenced to an empty Default Pool.";
+    decidingSummary =
+      activePoolId === UNREADABLE_ACTIVE_POOL_ID
+        ? "Pool settings could not be read, so chat paused until the store recovers."
+        : "Pool settings could not be read; fenced to an empty Default Pool.";
   } else if (!activePoolExists) {
     decidingSummary = `Assigned pool (${activePoolName}) was deleted, so nothing runs on it.`;
   } else if (poolChatDisabled) {
