@@ -83,4 +83,28 @@ describe("#206 v3: a bare alias read by value is placed by another rule than its
     expectRefused("agent", turn("main"));
     expect(appParamsRefusal("agent", turn("main"), inA)).not.toBeNull();
   });
+
+  it("site-wide mark counterpart: allows aborting another project's run only when naming its chat, and still refuses teamChat stamps", () => {
+    const siteMark: AppConnectionMark = {
+      ...mark,
+      siteWide: true,
+      siteWidePageId: "dashboard",
+      siteWideItemId: "live",
+    };
+    const siteClient = { internal: { app: siteMark } };
+    const withRuns: AppProjectLookup = {
+      ...lookup,
+      sessionOfRun: (runId) => (runId === "run-in-project-b-0001" ? MAIN_KEY : undefined),
+    };
+    // Mismatched chat is still refused even when site-wide.
+    expect(
+      appProjectScope("sessions.abort", { key: A_KEY, runId: "run-in-project-b-0001" }, siteClient, withRuns).ok,
+    ).toBe(false);
+    // Naming the run's actual chat passes when site-wide.
+    expect(
+      appProjectScope("sessions.abort", { key: MAIN_KEY, runId: "run-in-project-b-0001" }, siteClient, withRuns),
+    ).toEqual({ ok: true, project: PROJECT_A, siteWide: true });
+    // Stamped params stay refused even when site-wide.
+    expect(appParamsRefusal("agent", turn("main"), siteClient)).not.toBeNull();
+  });
 });

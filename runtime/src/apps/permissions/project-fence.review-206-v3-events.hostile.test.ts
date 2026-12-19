@@ -52,4 +52,19 @@ describe("#206 review v3: a chat event names only its own project's sessions", (
     };
     expect(appHearsPayload(mark, payload, lookup, "arc.changed")).toBe(false);
   });
+
+  it("site-wide mark counterpart: hears chat events for sessions in any project", () => {
+    const siteMark: AppConnectionMark = {
+      ...mark,
+      siteWide: true,
+      siteWidePageId: "dashboard",
+      siteWideItemId: "live",
+    };
+    expect(
+      appHearsPayload(siteMark, { sessionKey: PARENT_IN_B, reason: "patched", ts: 1 }, lookup, "sessions.changed"),
+    ).toBe(true);
+    expect(
+      appHearsPayload(mark, { sessionKey: PARENT_IN_B, reason: "patched", ts: 1 }, lookup, "sessions.changed"),
+    ).toBe(false);
+  });
 });

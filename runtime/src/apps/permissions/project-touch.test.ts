@@ -226,3 +226,65 @@ describe("the reads that cover every project", () => {
     refused("session_index.search", { query: "salary", projectId: "cccccccc-0000-4000-8000-00000000000c" });
   });
 });
+
+describe("site-wide mark vs project-held mark", () => {
+  const siteMark: AppConnectionMark = {
+    ...mark,
+    siteWide: true,
+    siteWidePageId: "dashboard",
+    siteWideItemId: "live",
+  };
+  const siteClient = { internal: { app: siteMark } };
+
+  it("still refuses a project-held app that sends allProjects and a siteWide marker in its params", () => {
+    refused("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true, siteWide: true, scope: "site" });
+    refused("chat.send", send({ target: B_KEY, allProjects: true, siteWide: true }));
+  });
+
+  it("allows widening flags and cross-project sessions, entities, and unpinned reads for a site-wide mark", () => {
+    expect(
+      appProjectScope("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true }, siteClient, lookup),
+    ).toEqual({ ok: true, project: PROJECT_A, siteWide: true });
+    expect(
+      appProjectScope(
+        "sidebar.chats.list",
+        { projectId: PROJECT_A, filter: { includeAllChats: 1 } },
+        siteClient,
+        lookup,
+      ),
+    ).toEqual({ ok: true, project: PROJECT_A, siteWide: true });
+    expect(
+      appProjectScope("chat.send", send({ target: B_KEY, who: "job-b", scope: PROJECT_B }), siteClient, lookup),
+    ).toEqual({ ok: true, project: PROJECT_A, siteWide: true });
+    expect(appProjectScope("chat.send", send({ target: "bsession" }), siteClient, lookup)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+    // Unpinned reads stay unpinned for site-wide marks.
+    expect(appProjectScope("session_index.search", { query: "salary" }, siteClient, lookup)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+    expect(appProjectScope("journal.query", { project: "all" }, siteClient, lookup)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+  });
+
+  it("keeps the size limit, sessionId refusal, and method-scope declarations for a site-wide mark", () => {
+    const tooWide = appProjectScope(
+      "chat.send",
+      send({ rows: Array.from({ length: 600 }, () => 1) }),
+      siteClient,
+      lookup,
+    );
+    expect(tooWide.ok).toBe(false);
+    const withSessionId = appProjectScope("chat.send", send({ sessionId: "sid-1" }), siteClient, lookup);
+    expect(withSessionId.ok).toBe(false);
+    const missingChat = appProjectScope("chat.send", { message: "hi" }, siteClient, lookup);
+    expect(missingChat.ok).toBe(false);
+  });
+});
