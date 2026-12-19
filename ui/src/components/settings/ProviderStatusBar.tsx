@@ -1,33 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, ExternalLink } from "lucide-react";
-import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { subscribeProviderUsageRefresh } from "@/gateway/providerUsage";
+import { Activity, ChevronDown, ExternalLink } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
+import { ResponsivePopover } from "@/components/ui/responsive-popover";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { subscribeProviderUsageRefresh } from "@/gateway/providerUsage";
+import {
+  configEntryRunsWithoutKey,
+  keylessProviderIdsFromAvailable,
+} from "@/lib/keyless-config-provider";
 import { providerDisplayName } from "@/lib/provider-display";
 import { parseProviderLinks } from "@/lib/provider-links";
 import { parseConnectableProviders } from "@/lib/providerConnectCards";
-import { configEntryRunsWithoutKey, keylessProviderIdsFromAvailable } from "@/lib/keyless-config-provider";
+import { cn } from "@/lib/utils";
 
 /**
- * A horizontal strip of "service status" boxes, one per provider currently in
- * use, shown above the model-routing / providers panels. Each box links to that
- * provider's official status page (new tab) so an operator can check upstream
- * health at a glance. The status page is the one the provider's catalogue file
- * links (its onboard.status row's `catalogueLinks`); a provider with none
- * (e.g. Ollama Cloud) gets no box.
+ * Quiet "Provider status" link for Admin > Accounts & Pools.
  *
- * The provider set is derived the same way as ProvidersSection (onboard.status
- * plus config-only providers), and it refetches whenever a provider is added or
- * removed -- it subscribes to the same refresh signal that ProvidersSection
- * fires on add/remove, plus the runtime's config.changed broadcast.
+ * Replaces the horizontal strip of tab-like status boxes with one quiet inline
+ * trigger opening an anchored popover (sheet on a phone) that lists official
+ * status page links only. Arc does not poll or check upstream status pages.
  */
 export function ProviderStatusBar() {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  // Each provider in use with its status page, from the catalogue links its
-  // own onboard.status rows carry.
-  const [providers, setProviders] = useState<Array<{ id: string; url: string }>>([]);
+  const [open, setOpen] = useState(false);
+  const [providers, setProviders] = useState<Array<{ id: string; name: string; url: string }>>([]);
 
   const load = useCallback(async () => {
     if (gw.status !== "connected") return;
@@ -37,7 +35,8 @@ export function ProviderStatusBar() {
       gw.request("providers.available", {}).catch(() => ({ ok: false as const })),
     ]);
     const availableRows = availableRes.ok ? parseConnectableProviders(availableRes.payload) : [];
-    const keylessIds = availableRows.length > 0 ? keylessProviderIdsFromAvailable(availableRows) : undefined;
+    const keylessIds =
+      availableRows.length > 0 ? keylessProviderIdsFromAvailable(availableRows) : undefined;
     const ids = new Set<string>();
     const statusPages = new Map<string, string>();
     const displayNames = new Map<string, string>();
@@ -57,34 +56,34 @@ export function ProviderStatusBar() {
       for (const p of list) {
         // An environment key row is listed for import only, and an uninstalled
         // extension's preserved account is not actively serving.
-        if (!p.provider || p.source === "env" || p.extensionStatus === "extension_not_installed") continue;
+        if (!p.provider || p.source === "env" || p.extensionStatus === "extension_not_installed")
+          continue;
         ids.add(p.provider);
-        if (p.providerDisplay?.displayName) displayNames.set(p.provider, p.providerDisplay.displayName);
+        if (p.providerDisplay?.displayName)
+          displayNames.set(p.provider, p.providerDisplay.displayName);
         const url = providerStatusUrl(p.provider, parseProviderLinks(p.catalogueLinks));
         if (url) statusPages.set(p.provider, url);
       }
     }
     if (configRes.ok) {
-      const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
+      const cfg = (
+        configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }
+      ).config;
       const customProviders = cfg?.models?.providers ?? {};
       for (const [id, entry] of Object.entries(customProviders)) {
         if (ids.has(id) || !configEntryRunsWithoutKey(id, entry, keylessIds)) continue;
         ids.add(id);
       }
     }
-    // Only providers with a published status page get a box -- a provider with
-    // no status link (e.g. Ollama Cloud) is omitted, not shown as a dead box.
+    // Only providers with a published status page are listed — a provider with
+    // no status link (e.g. Ollama Cloud) is omitted, never shown as a dead link.
     setProviders(
       [...ids]
         .flatMap((id) => {
           const url = statusPages.get(id);
-          return url ? [{ id, url }] : [];
+          return url ? [{ id, name: displayNames.get(id) ?? providerDisplayName(id), url }] : [];
         })
-        .sort((a, b) =>
-          (displayNames.get(a.id) ?? providerDisplayName(a.id)).localeCompare(
-            displayNames.get(b.id) ?? providerDisplayName(b.id),
-          ),
-        ),
+        .sort((a, b) => a.name.localeCompare(b.name)),
     );
   }, [gw]);
 
@@ -100,30 +99,77 @@ export function ProviderStatusBar() {
   if (providers.length === 0) return null;
 
   return (
-    <div>
-      <div className="flex items-center gap-1.5 mb-2 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-        <Activity className="h-3 w-3" />
-        Provider status
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {providers.map(({ id, url }) => {
-          const name = providerDisplayName(id);
-          return (
-            <a
-              key={id}
-              href={url}
-              target="_blank"
-              rel="noreferrer noopener"
-              title={`${name} service status`}
-              className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 transition-colors hover:bg-accent"
-            >
-              <ProviderLogo providerId={id} name={name} className="h-5 w-5 shrink-0" />
-              <span className="text-xs font-medium text-foreground truncate">{name}</span>
-              <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground/50" />
-            </a>
-          );
-        })}
-      </div>
+    <div data-provider-status-bar>
+      <ResponsivePopover
+        open={open}
+        onOpenChange={setOpen}
+        title="Provider status"
+        description="Official status pages for your connected providers."
+        popover={{
+          align: "start",
+          "data-provider-status-popover": "",
+          className:
+            "flex w-64 flex-col p-1.5 max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
+        }}
+        sheetClassName="px-2 pb-4"
+        trigger={
+          <button
+            type="button"
+            aria-expanded={open}
+            data-provider-status-link
+            className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+          >
+            <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Provider status</span>
+            <ChevronDown
+              className={cn(
+                "h-3 w-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                open && "rotate-180",
+              )}
+              aria-hidden="true"
+            />
+          </button>
+        }
+      >
+        {(surface) => (
+          <>
+            {surface === "popover" ? (
+              <div className="shrink-0 px-2 py-1.5">
+                <p className="text-xs font-semibold text-foreground">Provider status</p>
+                <p className="text-xs text-muted-foreground">
+                  Official status pages for your connected providers.
+                </p>
+              </div>
+            ) : (
+              <p className="shrink-0 px-2 pb-2 text-xs text-muted-foreground">
+                Official status pages for your connected providers.
+              </p>
+            )}
+            <div className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto overscroll-contain">
+              {providers.map(({ id, name, url }) => (
+                <a
+                  key={id}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  title={`${name} status page`}
+                  data-provider-status-entry={id}
+                  className="flex items-center justify-between gap-2.5 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ProviderLogo providerId={id} name={name} className="h-5 w-5 shrink-0" />
+                    <span className="truncate text-sm font-medium text-foreground">{name}</span>
+                  </div>
+                  <ExternalLink
+                    className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </a>
+              ))}
+            </div>
+          </>
+        )}
+      </ResponsivePopover>
     </div>
   );
 }

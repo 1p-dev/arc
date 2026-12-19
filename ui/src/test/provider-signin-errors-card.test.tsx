@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayRequestError } from "@/gateway/requestError";
 
@@ -152,7 +152,8 @@ describe("the refresh button's fallback to a sign-in", () => {
       "Refreshing this account failed: OAuth refresh requires reconnecting this provider account. Sign in again to reconnect it.",
     );
 
-    // Close the sign-in dialog; if the account window also closed on Escape, reopen it — the refresh failure stays until dismissed.
+    // Close the sign-in dialog; let Radix DismissableLayer finish registering the topmost layer first.
+    await act(async () => {});
     fireEvent.keyDown(signIn, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("sign-in")).not.toBeInTheDocument());
     const openWindow = screen.queryByRole("dialog") ?? (await openAccountWindow());
@@ -191,7 +192,7 @@ describe("the sign-in dialog while its answer is on the way", () => {
         <ProvidersSection />
       </ProviderAddTriggerProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add account" }));
     fireEvent.click(await screen.findByRole("button", { name: "Claude Subscription" }));
     await screen.findByTestId("sign-in");
 

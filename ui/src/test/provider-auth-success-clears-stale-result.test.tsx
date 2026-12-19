@@ -212,7 +212,7 @@ describe("ProvidersSection credential changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText("ChatGPT sign-in expired")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add an account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }));
     fireEvent.click(await screen.findByRole("button", { name: "ChatGPT Subscription" }));
     fireEvent.click(await screen.findByRole("button", { name: "Complete provider sign-in" }));
 
@@ -271,11 +271,11 @@ describe("ProvidersSection credential changes", () => {
     expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
   });
 
-  it("returns focus to Add an account when the provider picker closes", async () => {
+  it("returns focus to Add account when the provider picker closes", async () => {
     render(<ProvidersSection embedded />);
 
     await screen.findByText("ChatGPT");
-    const addProvider = screen.getByRole("button", { name: "Add an account" });
+    const addProvider = screen.getByRole("button", { name: "Add account" });
     addProvider.focus();
     fireEvent.click(addProvider);
 

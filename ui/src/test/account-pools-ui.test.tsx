@@ -211,7 +211,7 @@ describe("pure account pool display & ordering helpers", () => {
 });
 
 describe("Admin Accounts & Pools UI", () => {
-  it("hides pool tabs when only Default Pool exists, shows + New pool in header, hides raw via IDs, and renders compact Routers block", async () => {
+  it("hides pool tabs and pool words when only Default Pool exists, shows plain Add account in header, hides raw via IDs, and renders compact Routers block", async () => {
     state.request.mockImplementation(async (method: string) => {
       if (method === "onboard.status") {
         return { ok: true, payload: { providers: [DIRECT_CLAUDE, VIA_CLAUDE, DIRECT_CHATGPT, ROUTER_LOCAL] } };
@@ -265,11 +265,14 @@ describe("Admin Accounts & Pools UI", () => {
 
     await waitFor(() => {
       expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(3);
-      // Header has + New pool beside + Add an account once ProvidersSection's registration effect commits.
-      expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
+      // Default Pool only shows plain "Add account" in header and hides "New pool" (zero pool words).
+      expect(screen.getByRole("button", { name: "Add account" })).toBeInTheDocument();
     });
-    // Zero pool tab clutter when only Default Pool exists.
+    expect(container.querySelector("[data-header-new-pool]")).toBeNull();
+    // Zero pool tab clutter, no row remove button, no Advanced when uncustomised.
     expect(container.querySelector("[data-pool-header-strip]")).toBeNull();
+    expect(container.querySelector("[data-row-remove-from-pool]")).toBeNull();
+    expect(container.querySelector("[data-pool-advanced]")).toBeNull();
     // Never show raw `via:cliproxy:a1` internal IDs in visible UI text.
     expect(container.textContent).not.toContain("via:cliproxy:a1");
     expect(container.textContent).toContain("Claude · via CLIProxyAPI");
@@ -326,7 +329,7 @@ describe("Admin Accounts & Pools UI", () => {
     expect(container.querySelector("[data-router-connection-card]")).toBeNull();
   });
 
-  it("shows multi-pool selector tabs, Pool Settings modal (all 13 capability switches, rename, strategy, delete), and filter bar for long lists", async () => {
+  it("shows multi-pool selector tabs, pool tab editor (Add account, Remove from this pool, collapsed Advanced with all 13 capability switches), header New pool, and filter popover for long lists", async () => {
     const allAccounts = [
       DIRECT_CLAUDE,
       VIA_CLAUDE,
@@ -381,36 +384,47 @@ describe("Admin Accounts & Pools UI", () => {
 
     const { container } = render(
       <MemoryRouter>
-        <ProvidersSection />
+        <ProviderAddTriggerProvider>
+          <ProviderAddButton />
+          <ProvidersSection />
+        </ProviderAddTriggerProvider>
       </MemoryRouter>,
     );
 
     await waitFor(() => expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull());
+    // Header keeps "New pool" in multi-pool view and hides duplicate header "Add account" (owned by pool tab).
+    expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
+    // Pool settings pop-up button is gone.
+    expect(container.querySelector("[data-pool-settings-trigger]")).toBeNull();
     // Connected Routers block renders above the pool selector strip and accounts list.
     const routersSection = container.querySelector("[data-routers-section]") as HTMLElement;
     const poolStrip = container.querySelector("[data-pool-header-strip]") as HTMLElement;
     expect(routersSection).not.toBeNull();
     expect(routersSection.compareDocumentPosition(poolStrip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Optional filter bar appears because Default Pool has 6 accounts.
-    expect(container.querySelector("[data-account-filter-bar]")).not.toBeNull();
-    fireEvent.click(container.querySelector('[data-account-filter="via:cliproxy"]')!);
+    // Filter lives behind one icon trigger because Default Pool has 6 accounts.
+    expect(container.querySelector("[data-account-filter-trigger]")).not.toBeNull();
+    fireEvent.click(container.querySelector("[data-account-filter-trigger]")!);
+    fireEvent.click(await screen.findByRole("option", { name: /CLIProxyAPI/ }));
     await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(2));
+    expect(container.querySelector('[data-account-filter-active-chip="via:cliproxy"]')).not.toBeNull();
 
     // Switch to Studio pool tab.
     fireEvent.click(container.querySelector('[data-pool-tab="studio"]')!);
     await waitFor(() => expect(container.querySelectorAll("[data-routing-row]")).toHaveLength(2));
-    expect(container.querySelector("[data-pool-summary]")?.textContent).toContain("Auto");
-    expect(container.querySelector("[data-pool-summary]")?.textContent).toContain("Making images");
+    // Visible "Remove from this pool" button on each row.
+    expect(container.querySelectorAll("[data-row-remove-from-pool]")).toHaveLength(2);
+    // Collapsed Advanced line carries the strategy and capability summary.
+    expect(container.querySelector("[data-pool-advanced-summary]")?.textContent).toContain("Auto");
+    expect(container.querySelector("[data-pool-advanced-summary]")?.textContent).toContain("1 capability off");
 
-    // Open Pool Settings modal for Studio and verify all 13 routing kind switches exist.
-    fireEvent.click(container.querySelector("[data-pool-settings-trigger]")!);
-    const modal = await screen.findByRole("dialog");
-    expect(modal.querySelectorAll("[data-pool-kind-switch]")).toHaveLength(ROUTING_KINDS.length);
-    expect(modal.querySelector("[data-pool-delete-trigger]")).not.toBeNull();
-    expect(modal.querySelector("[data-pool-placement-select]")?.textContent).toContain("Inherit install setting");
+    // Expand Advanced for Studio and verify all 13 routing kind switches, placement, and delete exist.
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+    expect(container.querySelectorAll("[data-pool-kind-switch]")).toHaveLength(ROUTING_KINDS.length);
+    expect(container.querySelector("[data-pool-delete-trigger]")).not.toBeNull();
+    expect(container.querySelector("[data-pool-placement-select]")?.textContent).toContain("Inherit install setting");
   });
 
-  it("shows Account placement in the pool header summary when overridden and saves placement via pools.update", async () => {
+  it("shows Account placement in the Advanced summary when overridden and saves capability/placement edits via pools.update", async () => {
     let pools: Array<{
       id: string;
       name: string;
@@ -465,23 +479,22 @@ describe("Admin Accounts & Pools UI", () => {
     );
 
     await waitFor(() => expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull());
-    // Default Pool has no override, so no summary bar is shown.
-    expect(container.querySelector("[data-pool-summary]")).toBeNull();
+    // Default Pool has no override, so Advanced shows the default summary.
+    expect(container.querySelector("[data-pool-advanced-summary]")?.textContent).toBe("Placement, routing, capabilities");
 
-    // Switch to G1: header summary displays the fill override.
+    // Switch to G1: Advanced summary displays the fill override.
     fireEvent.click(container.querySelector('[data-pool-tab="g1"]')!);
     await waitFor(() =>
-      expect(container.querySelector("[data-pool-summary]")?.textContent).toContain("Account placement: Fill (use order first)"),
+      expect(container.querySelector("[data-pool-advanced-summary]")?.textContent).toContain("Fill (use order first)"),
     );
 
-    // Open Pool Settings modal for G1, verify placement select reflects Fill, and save.
-    fireEvent.click(container.querySelector("[data-pool-settings-trigger]")!);
-    const modal = await screen.findByRole("dialog");
-    const placementTrigger = modal.querySelector("[data-pool-placement-select]");
+    // Expand Advanced for G1, verify placement select reflects Fill, and toggle a capability switch to trigger pools.update.
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+    const placementTrigger = container.querySelector("[data-pool-placement-select]");
     expect(placementTrigger?.textContent).toContain("Fill (use order first)");
-    fireEvent.click(modal.querySelector("[data-pool-save-button]")!);
+    fireEvent.click(container.querySelector('[data-pool-kind-switch="image-generation"]')!);
     await waitFor(() => expect(updateCalls).toHaveLength(1));
-    expect(updateCalls[0]).toMatchObject({ id: "g1", placement: "fill" });
+    expect(updateCalls[0]).toMatchObject({ id: "g1", disabledKinds: { "image-generation": true } });
   });
 
   it("renders router rows with via CLIProxyAPI + observed plan tier, direct rows with Direct + plan tier, and CLIProxyAPI filter chip", async () => {
@@ -574,9 +587,9 @@ describe("Admin Accounts & Pools UI", () => {
     expect(container.textContent).toContain("ChatGPT · via CLIProxyAPI · ChatGPT Plus");
     expect(container.textContent).toContain("Antigravity · via CLIProxyAPI");
     expect(container.textContent).not.toContain("Google AI Pro");
-    const chip = container.querySelector('[data-account-filter="via:cliproxy"]');
-    expect(chip).not.toBeNull();
-    expect(chip?.textContent).toContain("CLIProxyAPI");
+    fireEvent.click(container.querySelector("[data-account-filter-trigger]")!);
+    const option = await screen.findByRole("option", { name: /CLIProxyAPI/ });
+    expect(option.textContent).toContain("CLIProxyAPI");
   });
 
   it("keeps the header + New pool button mounted without effect churn when sibling context values update", async () => {
@@ -611,7 +624,7 @@ describe("Admin Accounts & Pools UI", () => {
         <Harness count={3} addFn={onAddFirst} />
       </ProviderAddTriggerProvider>,
     );
-    await waitFor(() => expect(screen.getByRole("button", { name: /Add an account/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /Add account/ })).toBeInTheDocument());
     observedButtons.push(container.querySelector("[data-header-new-pool]"));
 
     rerender(

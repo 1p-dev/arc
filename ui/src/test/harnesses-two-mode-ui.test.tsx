@@ -192,10 +192,13 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     // Mode groups exist cleanly.
     expect(container.querySelector('[data-harness-group="endpoint-routed"]')).not.toBeNull();
     expect(container.querySelector('[data-harness-group="machine-signed-in"]')).not.toBeNull();
-    // Pool & profile selectors + Edit pool button exist.
+    // Pool & profile selectors + Manage in Accounts link exist (no Pool Settings modal button).
     expect(container.querySelector("[data-harness-pool-select]")).not.toBeNull();
     expect(container.querySelector("[data-harness-profile-select]")).not.toBeNull();
-    expect(container.querySelector("[data-harness-edit-pool]")).not.toBeNull();
+    expect(container.querySelector("[data-harness-edit-pool]")).toBeNull();
+    const manageLink = container.querySelector("[data-harness-manage-pool-link]") as HTMLAnchorElement | null;
+    expect(manageLink).not.toBeNull();
+    expect(manageLink?.getAttribute("href")).toBe("/admin/accounts?pool=default");
     // Read-only ready accounts preview shows human names & tags, never raw via:cliproxy:a1 IDs.
     expect(container.textContent).toContain("Claude · via CLIProxyAPI · Claude Max 20x");
     expect(container.textContent).not.toContain("via:cliproxy:a1");
@@ -288,7 +291,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(container.querySelector("[data-endpoints-page]")).not.toBeNull();
   });
 
-  it("opens Pool Settings modal when clicking Edit pool on an endpoint-routed harness", async () => {
+  it("links to the pool's tab in Accounts instead of opening a Pool Settings modal", async () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
         <AdminHarnesses />
@@ -296,9 +299,9 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     );
 
     await screen.findByText("Claude Work");
-    fireEvent.click(container.querySelector("[data-harness-edit-pool]")!);
-    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
-    expect(screen.getByText(/Pool settings: Default Pool/)).toBeInTheDocument();
+    expect(container.querySelector("[data-harness-edit-pool]")).toBeNull();
+    const manageLink = screen.getByRole("link", { name: "Manage in Accounts" });
+    expect(manageLink).toHaveAttribute("href", "/admin/accounts?pool=default");
   });
 
   it("shows a plain-English warning notice when an endpoint-routed harness references a deleted pool ID (P3-1)", async () => {

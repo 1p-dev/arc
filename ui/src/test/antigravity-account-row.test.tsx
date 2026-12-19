@@ -203,13 +203,17 @@ describe("Accounts & Pools excludes computers' own sign-ins", () => {
       "/admin/harnesses?tab=machines",
     );
 
-    // Pool Settings modal does not offer the machine sign-in row.
-    fireEvent.click(document.querySelector("[data-pool-settings-trigger]") as HTMLElement);
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("Work");
-    expect(dialog).toHaveTextContent("Shared Antigravity");
-    expect(dialog).not.toHaveTextContent("studio-laptop");
-    expect(dialog).not.toHaveTextContent("google-antigravity:node-1");
+    // Pool Add account popover does not offer the machine sign-in row.
+    fireEvent.click(document.querySelector('[data-pool-tab="pool-client"]') as HTMLElement);
+    fireEvent.click(document.querySelector("[data-pool-add-account]") as HTMLElement);
+    const addList = await waitFor(() => {
+      const el = document.querySelector("[data-pool-add-accounts-list]") as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(addList).toHaveTextContent("Shared Antigravity");
+    expect(addList).not.toHaveTextContent("studio-laptop");
+    expect(addList).not.toHaveTextContent("google-antigravity:node-1");
   });
 
   it("shows the empty state and quiet link when only a machine sign-in exists, and hides the link when embedded", async () => {
@@ -418,7 +422,7 @@ describe("Accounts & Pools excludes computers' own sign-ins", () => {
     const claudeAccountRow = rowOf("anthropic:max") as HTMLElement;
     expect(claudeAccountRow).not.toBeNull();
     expect(rowOf("google-antigravity:node-1")).toBeNull();
-    expect(document.querySelector("[data-accounts-title]")).toHaveTextContent("Accounts (1)");
+    await waitFor(() => expect(document.querySelector("[data-accounts-title]")).toHaveTextContent("Accounts (1)"));
 
     // Harness sign-ins section sits below the pool's accounts and API keys card, and stays the same across pool tabs.
     const poolBoundKeys = document.querySelector('[data-pool-bound-keys="default"]') as HTMLElement | null;

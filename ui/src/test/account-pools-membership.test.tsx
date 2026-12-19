@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountActionBar } from "@/components/provider-detail/AccountActionBar";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import { PoolMembershipDialog, type PoolMembershipAsk } from "@/components/settings/pools/PoolMembershipDialog";
-import { PoolSettingsModal } from "@/components/settings/pools/PoolSettingsModal";
+import { PoolAdvancedSection } from "@/components/settings/pools/PoolAdvancedSection";
 import { providerDefs } from "@/components/setup/provider-defs";
 import { orderAccountsForPool } from "@/lib/accountPoolDisplay";
 import { disconnectStopNote, disconnectThenApply, type RemoveResponse } from "@/lib/poolMembershipDisconnect";
@@ -341,9 +341,7 @@ describe("one-account pool remove reachability (D-1207 done-gate gap A)", () => 
 describe("delete-pool confirmation wording (D-1207 done-gate gap C)", () => {
   it("explains that accounts only in the pool ask whether to disconnect or move to Default", () => {
     render(
-      <PoolSettingsModal
-        open
-        mode="edit"
+      <PoolAdvancedSection
         pool={{
           id: "g1",
           name: "G1",
@@ -352,14 +350,15 @@ describe("delete-pool confirmation wording (D-1207 done-gate gap C)", () => {
           accountCount: 1,
           strategy: { kind: "inherit" },
         }}
-        accounts={[{ id: "anthropic:g1", name: "Claude G1", logoId: "anthropic", tag: "Anthropic · Direct" }]}
+        multiPool
         profiles={[]}
-        onOpenChange={vi.fn()}
-        onSave={vi.fn()}
-        onDelete={vi.fn()}
+        boundKeys={[]}
+        onSavePatch={vi.fn()}
+        onDeletePool={vi.fn()}
       />,
     );
 
+    fireEvent.click(document.querySelector("[data-pool-advanced-trigger]")!);
     fireEvent.click(screen.getByRole("button", { name: "Delete pool" }));
     const confirm = document.querySelector("[data-pool-delete-confirm]");
     expect(confirm).not.toBeNull();

@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Layers,
   PackageX,
-  Settings2,
   Snowflake,
   UserX,
   WifiOff,
@@ -17,11 +16,7 @@ import { ProviderLogo } from "@/components/ProviderLogo";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { ADMIN_ACTION_BUTTON_CLASS, AdminSettingRow } from "@/components/settings/AdminSettingRow";
-import {
-  PoolSettingsModal,
-  type PoolSelectableAccount,
-  type PoolSettingsPayload,
-} from "@/components/settings/pools/PoolSettingsModal";
+import { CreatePoolDialog } from "@/components/settings/pools/CreatePoolDialog";
 import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText } from "@/components/ui/notice";
@@ -35,7 +30,6 @@ import {
 import {
   createAccountPool,
   DEFAULT_POOL_ID,
-  updateAccountPool,
   useAccountPools,
   type AccountPool,
 } from "@/gateway/accountPools";
@@ -65,7 +59,6 @@ import {
 } from "@/lib/accountPoolDisplay";
 import { formatExactInstant } from "@/lib/duration";
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
-import { providerDisplayName } from "@/lib/provider-display";
 import { cn } from "@/lib/utils";
 import {
   coolingChipText,
@@ -367,7 +360,7 @@ export function HarnessPoolBindingSection({
   }, [gw]);
 
   const [savingBinding, setSavingBinding] = useState(false);
-  const [poolModal, setPoolModal] = useState<{ mode: "create" | "edit"; pool?: AccountPool } | null>(null);
+  const [createPoolOpen, setCreatePoolOpen] = useState(false);
   const [savingPool, setSavingPool] = useState(false);
 
   const rawPoolId = view.poolId?.trim() || "";
@@ -410,55 +403,6 @@ export function HarnessPoolBindingSection({
   const readyCount = previewAccounts.filter((item) => standingOf(item, now) === "ready").length;
   const coolingCount = previewAccounts.filter((item) => standingOf(item, now) === "cooling").length;
 
-  const selectableAccounts: PoolSelectableAccount[] = useMemo(() => {
-    const raw = Object.entries(byProfile)
-      .filter(([, row]) => row.provider.toLowerCase() !== "cliproxy" || Boolean(row.via))
-      .map(([id, row]) => {
-        const serviceLabel = accountServiceLabel({ provider: row.provider });
-        return {
-          id,
-          row,
-          serviceLabel,
-          baseName: accountDisplayName({
-            accountName: row.customName,
-            email: row.email,
-            providerName: providerDisplayName(row.provider),
-          }),
-        };
-      });
-    const disambiguated = disambiguateAccountNames(
-      raw.map((item) => ({ id: item.id, name: item.baseName, serviceLabel: item.serviceLabel })),
-    );
-    return raw.map(({ id, row, baseName }) => ({
-      id,
-      name: disambiguated[id] ?? baseName,
-      logoId: accountServiceLogoId({ provider: row.provider }),
-      tag: accountRowTag(
-        {
-          id,
-          provider: row.provider,
-          customName: row.customName,
-          account: { email: row.email, planLabel: row.accountKind === "api" ? undefined : row.planLabel },
-          via: row.via,
-        },
-        { usagePlan: matchingVirtualUsagePlan(usageByProfile.get(id), row.via?.ref, row.accountKind) },
-      ),
-      status: {
-        notUsedInArc: isAccountNotUsedInArc(row.uses),
-        routerPaused: row.routerPaused === true,
-        routerSwitchedOff: row.disabledInRouter === true,
-        notServing: row.notServing === true,
-        routerDown: row.routerDown === true,
-        suspendedByProvider: row.suspendedByProvider,
-        onlyWhenPicked: row.routable === false && row.placeStepOpen !== true,
-        stepOffered: row.placeStepOpen === true,
-        extensionNotInstalled: row.extensionStatus === "extension_not_installed",
-        missingExtensionHint: row.missingExtensionHint,
-        nowMs: now,
-      },
-    }));
-  }, [byProfile, usageByProfile, now]);
-
   const handlePoolChange = async (nextValue: string) => {
     if (nextValue === assignedPoolId && !isDanglingPool) return;
     setSavingBinding(true);
@@ -489,26 +433,17 @@ export function HarnessPoolBindingSection({
     }
   };
 
-  const handleSavePoolModal = async (payload: PoolSettingsPayload) => {
-    if (!poolModal) return;
+  const handleCreatePool = async (poolName: string) => {
     setSavingPool(true);
     try {
-      if (poolModal.mode === "create") {
-        const created = await createAccountPool(gw, payload);
-        setPools((prev) => [...prev.filter((p) => p.id !== created.id), created]);
-        await setHarnessPoolBinding(gw, view.harness, { poolId: created.id });
-        await Promise.all([reloadPools(), reload()]);
-        setPoolModal(null);
-        toast.success(`Created ${created.name} and assigned it to ${name}.`);
-      } else if (poolModal.pool) {
-        const updated = await updateAccountPool(gw, { id: poolModal.pool.id, ...payload });
-        setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-        await reload();
-        setPoolModal(null);
-        toast.success(`Saved ${updated.name}.`);
-      }
+      const created = await createAccountPool(gw, { name: poolName });
+      setPools((prev) => [...prev.filter((p) => p.id !== created.id), created]);
+      await setHarnessPoolBinding(gw, view.harness, { poolId: created.id });
+      await Promise.all([reloadPools(), reload()]);
+      setCreatePoolOpen(false);
+      toast.success(`Created ${created.name} and assigned it to ${name}.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save pool.");
+      toast.error(err instanceof Error ? err.message : "Could not create pool.");
     } finally {
       setSavingPool(false);
     }
@@ -531,26 +466,17 @@ export function HarnessPoolBindingSection({
         }
         description={`${name} routes through Arc's endpoint using the accounts in its assigned pool, in that pool's priority order.`}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {assignedPool ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className={ADMIN_ACTION_BUTTON_CLASS}
-                onClick={() => setPoolModal({ mode: "edit", pool: assignedPool })}
-                data-harness-edit-pool
-              >
-                <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Edit pool
-              </Button>
-            ) : null}
-            <Button asChild variant="outline" size="sm" className={ADMIN_ACTION_BUTTON_CLASS}>
-              <Link to={isDanglingPool ? "/admin/accounts" : `/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`}>
-                Manage in Accounts
-              </Link>
-            </Button>
-          </div>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className={ADMIN_ACTION_BUTTON_CLASS}
+            data-harness-manage-pool-link
+          >
+            <Link to={isDanglingPool ? "/admin/accounts" : `/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`}>
+              Manage in Accounts
+            </Link>
+          </Button>
         }
       />
 
@@ -582,7 +508,7 @@ export function HarnessPoolBindingSection({
               onChange={(next) => {
                 if (next !== null) void handlePoolChange(next);
               }}
-              onCreatePool={() => setPoolModal({ mode: "create" })}
+              onCreatePool={() => setCreatePoolOpen(true)}
             />
           )}
         />
@@ -702,18 +628,12 @@ export function HarnessPoolBindingSection({
         )}
       </div>
 
-      <PoolSettingsModal
-        open={poolModal !== null}
-        mode={poolModal?.mode ?? "create"}
-        pool={poolModal?.pool ?? null}
+      <CreatePoolDialog
+        open={createPoolOpen}
         defaultName={nextDefaultPoolName(pools)}
-        accounts={selectableAccounts}
-        profiles={profiles ?? []}
         busy={savingPool}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setPoolModal(null);
-        }}
-        onSave={handleSavePoolModal}
+        onOpenChange={setCreatePoolOpen}
+        onCreate={handleCreatePool}
       />
     </section>
   );

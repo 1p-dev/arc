@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import { PoolBoundKeysSection } from "@/components/settings/pools/PoolBoundKeysSection";
-import { PoolSettingsModal } from "@/components/settings/pools/PoolSettingsModal";
+import { PoolAdvancedSection } from "@/components/settings/pools/PoolAdvancedSection";
 import { parseAccountPool, type AccountPool } from "@/gateway/accountPools";
 import type { ApiKeyRecord } from "@/pages/api-keys/key-format";
 
@@ -116,21 +116,19 @@ describe("Accounts & Pools: bound API keys and delete-pool warning", () => {
     const onDelete = vi.fn();
     render(
       <MemoryRouter>
-        <PoolSettingsModal
-          open
-          mode="edit"
+        <PoolAdvancedSection
           pool={POOL_1P}
-          accounts={[{ id: "anthropic:1p", name: "Claude 1p", logoId: "anthropic", tag: "Anthropic · Direct" }]}
+          multiPool
           profiles={[]}
+          boundKeys={BOUND_KEYS}
           boundKeyCount={2}
-          boundKeyNames={["1p-only backend", "1p release bot"]}
-          onOpenChange={() => undefined}
-          onSave={() => undefined}
-          onDelete={onDelete}
+          onSavePatch={() => undefined}
+          onDeletePool={onDelete}
         />
       </MemoryRouter>,
     );
 
+    fireEvent.click(document.querySelector("[data-pool-advanced-trigger]")!);
     fireEvent.click(screen.getByRole("button", { name: /delete pool/i }));
     const alert = await screen.findByRole("alertdialog");
     expect(within(alert).getByText("2 API keys are bound to 1p")).toBeTruthy();
@@ -142,21 +140,19 @@ describe("Accounts & Pools: bound API keys and delete-pool warning", () => {
   it("omits the bound API keys warning in the delete-pool dialog when no keys are bound", async () => {
     render(
       <MemoryRouter>
-        <PoolSettingsModal
-          open
-          mode="edit"
+        <PoolAdvancedSection
           pool={{ ...POOL_1P, apiKeyCount: 0 }}
-          accounts={[{ id: "anthropic:1p", name: "Claude 1p", logoId: "anthropic", tag: "Anthropic · Direct" }]}
+          multiPool
           profiles={[]}
+          boundKeys={[]}
           boundKeyCount={0}
-          boundKeyNames={[]}
-          onOpenChange={() => undefined}
-          onSave={() => undefined}
-          onDelete={() => undefined}
+          onSavePatch={() => undefined}
+          onDeletePool={() => undefined}
         />
       </MemoryRouter>,
     );
 
+    fireEvent.click(document.querySelector("[data-pool-advanced-trigger]")!);
     fireEvent.click(screen.getByRole("button", { name: /delete pool/i }));
     const alert = await screen.findByRole("alertdialog");
     expect(alert.querySelector("[data-pool-delete-keys-warning]")).toBeNull();
