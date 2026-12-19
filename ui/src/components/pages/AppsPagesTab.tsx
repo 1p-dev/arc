@@ -1,0 +1,143 @@
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { LayoutDashboard, Loader2, Plus } from "lucide-react";
+import EmptyState from "@/components/EmptyState";
+import PageHeader from "@/components/PageHeader";
+import PageShell from "@/components/PageShell";
+import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
+import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { Switch } from "@/components/ui/switch";
+import { useProject } from "@/contexts/ProjectContext";
+import { cn } from "@/lib/utils";
+import type { CreateAppPageParams } from "./apps-pages-api";
+import { NewPageDialog } from "./NewPageDialog";
+import { DEFAULT_DASHBOARD_PAGE_ID, pageHref, type AppPage } from "./page-types";
+import { useAllPageApps, useAppPages } from "./useAppPages";
+
+export interface AppsPagesTabProps {
+  stickyHeader: React.ReactNode;
+}
+
+function tabsSummary(page: AppPage): string {
+  if (page.items.length === 0) return "No tabs yet";
+  return page.items.map((item) => item.title).join(", ");
+}
+
+/**
+ * Manage > Apps > Pages tab (`/apps/pages`): lists every configurable page with its tabs,
+ * an On the sidebar switch (disabled for the built-in Dashboard), and New page.
+ */
+export function AppsPagesTab({ stickyHeader }: AppsPagesTabProps) {
+  const navigate = useNavigate();
+  const { projects } = useProject();
+  const { pages, ready, isPending, isError, refetch, createPage, updatePage } = useAppPages();
+  const [newOpen, setNewOpen] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const { apps } = useAllPageApps(newOpen);
+
+  const loading = !isError && (isPending || !ready);
+
+  const handleToggleMenu = async (page: AppPage, onMenu: boolean) => {
+    if (page.id === DEFAULT_DASHBOARD_PAGE_ID) return;
+    setBusyId(page.id);
+    try {
+      await updatePage({ id: page.id, onMenu });
+    } finally {
+      setBusyId((current) => (current === page.id ? null : current));
+    }
+  };
+
+  const handleCreate = async (params: CreateAppPageParams): Promise<boolean> => {
+    const previousIds = new Set(pages.map((entry) => entry.id));
+    const nextPages = await createPage(params);
+    if (!nextPages) return false;
+    const created = nextPages.find((entry) => !previousIds.has(entry.id)) ?? nextPages[nextPages.length - 1];
+    if (created) {
+      navigate(pageHref(created.id));
+    }
+    return true;
+  };
+
+  return (
+    <PageShell
+      fullBleedHeader
+      stickyHeader={stickyHeader}
+      pageHeader={
+        <PageHeader
+          icon={LayoutDashboard}
+          title={ready ? `Pages (${pages.length})` : "Pages"}
+          description="Pages on your sidebar, each one app or a row of tabs."
+          actions={
+            <Button type="button" onClick={() => setNewOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+              New page
+            </Button>
+          }
+        />
+      }
+    >
+      <div data-assist-surface="Pages">
+        {loading ? (
+          <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+            <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+            Loading pages...
+          </div>
+        ) : isError ? (
+          <Notice tone="danger" accent>
+            <NoticeText>Could not load your pages.</NoticeText>
+            <NoticeEnd>
+              <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            </NoticeEnd>
+          </Notice>
+        ) : pages.length === 0 ? (
+          <EmptyState
+            icon={LayoutDashboard}
+            title="No pages yet"
+            description="Create a page to hold one app or a row of tabs on your sidebar."
+          />
+        ) : (
+          <ul aria-label="Pages" className={cn(SECTION_LIST_CLASS, "overflow-hidden")}>
+            {pages.map((page) => {
+              const isDashboard = page.id === DEFAULT_DASHBOARD_PAGE_ID;
+              return (
+                <li
+                  key={page.id}
+                  data-page-row={page.id}
+                  className="flex items-center gap-3 px-4 py-3"
+                >
+                  <LayoutDashboard className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to={pageHref(page.id)}
+                      className="block truncate text-sm font-medium text-foreground underline-offset-2 hover:underline"
+                    >
+                      {page.title}
+                    </Link>
+                    <p className="truncate text-xs text-muted-foreground">{tabsSummary(page)}</p>
+                  </div>
+                  <span className="text-xs text-muted-foreground">On the sidebar</span>
+                  <Switch
+                    checked={isDashboard ? true : page.onMenu}
+                    disabled={isDashboard || busyId === page.id}
+                    aria-label={`${page.title}: on the sidebar`}
+                    onCheckedChange={(checked) => void handleToggleMenu(page, checked)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <NewPageDialog
+        open={newOpen}
+        onOpenChange={setNewOpen}
+        apps={apps}
+        projects={projects}
+        onCreate={handleCreate}
+      />
+    </PageShell>
+  );
+}

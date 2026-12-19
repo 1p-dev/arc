@@ -3,7 +3,8 @@ import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-source
 import { useInboxRowToList } from "@/components/inbox-unified/inbox-back";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Loader2, Plus, Search } from "lucide-react";
+import { EyeOff, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import NavMenu, { COLUMN_ICON, COLUMN_ICON_STROKE, COLUMN_INACTIVE, COLUMN_LEAF_ACTIVE, COLUMN_ROW } from "@/components/nav/NavMenu";
 import { filterNavTree, type NavNode } from "@/components/nav/nav-tree";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
@@ -40,7 +41,9 @@ import { afterNextPaint, beginSidebarChatNavigation, beginSidebarPageNavigation,
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 import { OPEN_MENU_KEY, isNewChatPath, sidebarMenuStateForPath, sidebarNavItemsForPresentation } from "./nav-items";
-import { useAppPageNavNodes } from "@/components/apps/useAppPageNavNodes";
+import { pageHref } from "@/components/pages/page-types";
+import { SidebarPageEditor } from "@/components/pages/SidebarPageEditor";
+import { pageIdFromSidebarNavKey, useSidebarPages } from "@/components/pages/useSidebarPages";
 import { SidebarRecentChats } from "./recent-chats/SidebarRecentChats";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 import { usePanelsOpen } from "@/lib/panels-open-store";
@@ -406,9 +409,12 @@ export default function Sidebar({
   }, [hidden, finishSidebarReveal]);
 
   // "New chat" renders as the pinned row above the scroller instead of inside
-  // the nav, so it is dropped from the tree. The apps the operator placed as
-  // Pages follow the tree's own rows, one row each.
-  const appPageNodes = useAppPageNavNodes();
+  // the nav, so it is dropped from the tree. Own configurable pages (`onMenu: true`)
+  // follow the tree's own rows, one row each, opening `/pages/<pageId>`.
+  const sidebarPages = useSidebarPages();
+  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const editingPage = editingPageId ? sidebarPages.pagesById.get(editingPageId) ?? null : null;
+
   const navTree = useMemo(
     () => filterNavTree(visibleNavItems, {
       projects: projectsEnabled,
@@ -416,8 +422,53 @@ export default function Sidebar({
       advanced: devMode,
       development: showDevelopmentMenu,
       promptCapture: promptCaptureEnabled,
-    }).filter((node) => node.to !== "/").concat(appPageNodes),
-    [appPageNodes, concreteProjectAvailable, devMode, projectsEnabled, promptCaptureEnabled, showDevelopmentMenu, visibleNavItems],
+    }).filter((node) => node.to !== "/").concat(sidebarPages.nodes),
+    [concreteProjectAvailable, devMode, projectsEnabled, promptCaptureEnabled, showDevelopmentMenu, sidebarPages.nodes, visibleNavItems],
+  );
+
+  const handleDeleteSidebarPage = useCallback(
+    async (pageId: string) => {
+      const deleted = await sidebarPages.deletePage(pageId);
+      if (!deleted) return;
+      const targetPath = pageHref(pageId);
+      if (location.pathname === targetPath || location.pathname.startsWith(`${targetPath}/`)) {
+        navigate("/dashboard", { replace: true });
+      }
+    },
+    [location.pathname, navigate, sidebarPages],
+  );
+
+  const renderPageRowWrapper = useCallback(
+    (node: NavNode, row: ReactNode) => {
+      const pageId = pageIdFromSidebarNavKey(node.key);
+      if (!pageId) return row;
+      const page = sidebarPages.pagesById.get(pageId);
+      if (!page) return row;
+      const actions: RowAction[] = [
+        {
+          key: "edit-page",
+          label: "Edit page",
+          icon: Pencil,
+          onSelect: () => setEditingPageId(page.id),
+        },
+        {
+          key: "hide-from-sidebar",
+          label: "Hide from sidebar",
+          icon: EyeOff,
+          onSelect: () => void sidebarPages.updatePage({ id: page.id, onMenu: false }),
+        },
+        {
+          key: "delete-page",
+          label: "Delete page",
+          icon: Trash2,
+          destructive: true,
+          separatorBefore: true,
+          onSelect: () => void handleDeleteSidebarPage(page.id),
+        },
+      ];
+      return <RowActionsContextMenu items={actions}>{row}</RowActionsContextMenu>;
+    },
+    [handleDeleteSidebarPage, sidebarPages],
   );
 
   // The Inbox row's count is the corner's tray icon's: what needs the operator, from the one Inbox provider.
@@ -505,6 +556,7 @@ export default function Sidebar({
           isLeafActive={navLeafActive}
           destinationFor={navDestination}
           renderLabelSuffix={navLabelSuffix}
+          renderRowWrapper={renderPageRowWrapper}
           badgeCounts={navBadgeCounts}
           shape="row"
         />
@@ -724,6 +776,15 @@ export default function Sidebar({
           )}
         </>
       )}
+
+      {editingPage ? (
+        <SidebarPageEditor
+          page={editingPage}
+          onClose={() => setEditingPageId(null)}
+          onUpdate={sidebarPages.updatePage}
+          onDelete={() => handleDeleteSidebarPage(editingPage.id)}
+        />
+      ) : null}
 
       <AlertDialog open={emptyTrashOpen} onOpenChange={(open) => { if (!emptyingTrash) setEmptyTrashOpen(open); }}>
         <AlertDialogContent>

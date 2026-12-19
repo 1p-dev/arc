@@ -128,6 +128,7 @@ export const KNOWN_UI_ROUTE_PREFIXES = [
   "/login",
   "/manage",
   "/new-chat",
+  "/pages",
   "/project",
   "/projects",
   // A read-only copy's way in for people signed in to this instance (sharing/readonly/signin.ts).

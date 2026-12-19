@@ -184,4 +184,88 @@ describe("PageView", () => {
     expect(headerWrapper.hasAttribute("data-first-header-row")).toBe(true);
     expect(headerWrapper.className).not.toContain("md:pt-14");
   });
+
+  it("wires + and ⋯ action buttons when handlers are supplied, including the empty-state Add a tab button", () => {
+    const onAddTab = vi.fn();
+    const onEditPage = vi.fn();
+    const emptyPage: AppPage = { id: "reading", title: "Reading", onMenu: true, items: [] };
+    const { rerender } = render(
+      <PageView page={emptyPage} onSelectItem={vi.fn()} onAddTab={onAddTab} onEditPage={onEditPage} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Add a tab" }));
+    expect(onAddTab).toHaveBeenCalledTimes(1);
+
+    const multiPage = buildDefaultDashboardPage(true);
+    rerender(
+      <PageView
+        page={multiPage}
+        activeItemId="dashboard"
+        onSelectItem={vi.fn()}
+        onAddTab={onAddTab}
+        onEditPage={onEditPage}
+        renderArcPage={() => <div />}
+        renderApp={() => <div />}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add a tab" }));
+    expect(onAddTab).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Edit page" }));
+    expect(onEditPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounts eager slots hidden on first load so the Tasks count shows before any Live arc tab is visited", () => {
+    const page = buildDefaultDashboardPage(true);
+    let appMounts = 0;
+    let latestAppProps: PageAppRenderProps | null = null;
+
+    function FakeLiveArc(props: PageAppRenderProps) {
+      latestAppProps = props;
+      useEffect(() => {
+        appMounts += 1;
+      }, []);
+      return (
+        <div data-testid="shared-live-arc" data-initial={props.initialView ?? ""} data-active={props.activeView ?? ""} />
+      );
+    }
+
+    const { rerender } = render(
+      <PageView
+        page={page}
+        activeItemId="dashboard"
+        onSelectItem={vi.fn()}
+        eagerSlotKeys={["app:arc/arc-live:project"]}
+        underCorner
+        renderArcPage={() => <div data-testid="real-dashboard" />}
+        renderApp={(props) => <FakeLiveArc {...props} />}
+      />,
+    );
+
+    // Live arc frame mounted hidden right away on Dashboard load, before visiting any Live arc tab.
+    expect(appMounts).toBe(1);
+    expect(screen.getByTestId("shared-live-arc").closest("[data-page-slot]")).toHaveClass("hidden");
+    expect(screen.getByTestId("real-dashboard").closest("[data-page-slot]")).not.toHaveClass("hidden");
+
+    // Reporting the Tasks count immediately updates the Tasks tab while still on Dashboard.
+    act(() => {
+      latestAppProps?.onCount("tasks", 12);
+    });
+    expect(screen.getByRole("button", { name: /Tasks/ }).textContent).toBe("Tasks12");
+
+    // Switching to Tasks reuses the already-mounted frame without remounting.
+    rerender(
+      <PageView
+        page={page}
+        activeItemId="tasks"
+        onSelectItem={vi.fn()}
+        eagerSlotKeys={["app:arc/arc-live:project"]}
+        underCorner
+        renderArcPage={() => <div data-testid="real-dashboard" />}
+        renderApp={(props) => <FakeLiveArc {...props} />}
+      />,
+    );
+    expect(appMounts).toBe(1);
+    expect(screen.getByTestId("shared-live-arc")).toHaveAttribute("data-active", "tasks");
+    expect(screen.getByTestId("shared-live-arc").closest("[data-page-slot]")).not.toHaveClass("hidden");
+  });
 });

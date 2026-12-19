@@ -3,7 +3,7 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { appAddress, isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
 import { createAppOpener, pageOpenCheck, type AppOpenAsk } from "./app-open";
-import { mintAppSession, type AppSession, type UiRequest } from "./app-session";
+import { AppSessionError, mintAppSession, type AppSession, type UiRequest } from "./app-session";
 import {
   createAppVoiceCaptureGate,
   type AppVoiceCaptureAsk,
@@ -14,7 +14,7 @@ import { useAppContext } from "./useAppContext";
 
 export type AppSessionState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; message: string; code?: string }
   | { status: "ready"; app: ArcAppView; session: AppSession; host: AppConnectionHost }
   /** The runtime refused the app: `session` is the frame's, kept on screen (with what was typed) under the notice. */
   | { status: "ended"; app: ArcAppView; message: string; session?: AppSession };
@@ -174,7 +174,13 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         });
         setState({ status: "ready", app, session, host });
       } catch (error) {
-        if (!cancelled) setState({ status: "error", message: error instanceof Error ? error.message : "The app could not be opened." });
+        if (!cancelled) {
+          setState({
+            status: "error",
+            message: error instanceof Error ? error.message : "The app could not be opened.",
+            code: error instanceof AppSessionError ? error.code : undefined,
+          });
+        }
       }
     })();
     return () => {
