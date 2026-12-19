@@ -165,7 +165,12 @@ describe("configurable pages pure parsing, mirroring and reconciliation", () => 
       onMenu: true,
       items: [
         { id: "dashboard", title: "Dashboard", scope: "project", what: { kind: "arc", page: "dashboard" } },
-        { id: "activity", title: "Activity", scope: "project", what: { kind: "app", ref: arc("arc-live"), view: "activity" } },
+        {
+          id: "activity",
+          title: "Activity",
+          scope: "project",
+          what: { kind: "app", ref: arc("arc-live"), view: "activity" },
+        },
         {
           id: "organization",
           title: "Organization",
