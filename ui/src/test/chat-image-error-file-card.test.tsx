@@ -52,4 +52,35 @@ describe("UserImagePart when the image cannot load", () => {
     // A file on this site still downloads; another site's opens in a new tab (file-part-download-link.test.tsx).
     expect(screen.getByLabelText(`Download ${FILE}`).getAttribute("href")).toBe(`${window.location.origin}/api/files/file`);
   });
+
+  it("renders an attached picture button with an aria-label and no native title tooltip", () => {
+    const onWorkspaceOpen = vi.fn();
+    const { unmount } = render(
+      <MessageCallbacksContext.Provider value={{ onWorkspaceOpen }}>
+        <UserImagePart
+          image="/api/files/photo.png"
+          filename="photo.png"
+          mimeType="image/png"
+          workspaceId="ws-1"
+          path="attachments/photo.png"
+        />
+      </MessageCallbacksContext.Provider>,
+    );
+    const workspaceButton = screen.getByRole("button", { name: "Open photo.png in workspace viewer" });
+    expect(workspaceButton.getAttribute("title")).toBeNull();
+    fireEvent.click(workspaceButton);
+    expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: "ws-1", path: "attachments/photo.png" });
+    unmount();
+
+    const onImagePreviewOpen = vi.fn();
+    render(
+      <MessageCallbacksContext.Provider value={{ onImagePreviewOpen }}>
+        <UserImagePart image="/api/files/photo.png" filename="photo.png" mimeType="image/png" />
+      </MessageCallbacksContext.Provider>,
+    );
+    const previewButton = screen.getByRole("button", { name: "Open photo.png" });
+    expect(previewButton.getAttribute("title")).toBeNull();
+    fireEvent.click(previewButton);
+    expect(onImagePreviewOpen).toHaveBeenCalledWith({ url: "/api/files/photo.png", fileName: "photo.png" });
+  });
 });
