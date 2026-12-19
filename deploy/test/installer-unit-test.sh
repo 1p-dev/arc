@@ -105,9 +105,19 @@ printf '%s\n' "$*" >> "${STATE}/docker.log"
 case "${1:-}" in
   info)
     if [[ "${2:-}" == "--format" ]]; then
-      echo "${STUB_DOCKER_OS:-Ubuntu 24.04 LTS}"
+      if [[ "${3:-}" == *"Name"* ]]; then
+        echo "${STUB_DOCKER_NAME:-docker-host}"
+      else
+        echo "${STUB_DOCKER_OS:-Ubuntu 24.04 LTS}"
+      fi
     fi
     exit "${STUB_DOCKER_INFO_RC:-0}"
+    ;;
+  context)
+    if [[ "${2:-}" == "show" && -n "${STUB_DOCKER_CONTEXT:-}" ]]; then
+      echo "${STUB_DOCKER_CONTEXT}"
+    fi
+    exit 0
     ;;
   version)
     echo "${STUB_ENGINE_VERSION:-28.5.1}"
@@ -233,7 +243,11 @@ case "${1:-}" in
         exit "${STUB_COMPOSE_PULL_RC:-0}"
         ;;
       ps)
-        if [[ -n "${STUB_PS_IDS:-}" ]]; then
+        if [[ "$*" == *"--services"* && -n "${STUB_PS_SERVICES+x}" ]]; then
+          if [[ -n "${STUB_PS_SERVICES}" ]]; then
+            printf '%s\n' ${STUB_PS_SERVICES}
+          fi
+        elif [[ -n "${STUB_PS_IDS:-}" ]]; then
           printf '%s\n' $STUB_PS_IDS
         fi
         exit 0
@@ -2367,6 +2381,175 @@ assert_eq "$gw_got" "wss://arc.example.com/ws" "11c: an operator-set PLAYER_ONE_
 # depend on a .env line: neither script may write the key.
 assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
 assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+
+# ============================================================================
+# 12. macOS Colima host port-forward check after docker compose up -d
+# ============================================================================
+
+echo "=== 12. macOS Colima host port-forward check ==="
+
+COL_BIN="${WORK_ROOT}/colima-port-bin"
+COL_STATE="${WORK_ROOT}/colima-port-state"
+make_docker_stub "$COL_BIN" "$COL_STATE"
+REAL_CURL="$(command -v curl)"
+
+cat > "${COL_BIN}/colima" <<'COLSTUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${STUB_DOCKER_STATE:?}/colima.log"
+exit 0
+COLSTUB
+chmod +x "${COL_BIN}/colima"
+
+cat > "${COL_BIN}/curl" <<CURLSTUB
+#!/usr/bin/env bash
+url="\${!#}"
+if [[ "\$url" == http://localhost:*/health ]]; then
+  printf '%s\n' "\$url" >> "\${STUB_DOCKER_STATE:?}/curl.log"
+  if [[ -n "\${STUB_HEALTH_HTTP_CODE:-}" && "\${STUB_HEALTH_HTTP_CODE}" != "000" ]]; then
+    printf '%s' "\${STUB_HEALTH_HTTP_CODE}"
+    exit 0
+  fi
+  printf '000'
+  exit 7
+fi
+exec "${REAL_CURL}" "\$@"
+CURLSTUB
+chmod +x "${COL_BIN}/curl"
+
+# Tarball with a stubbed smoke-check.sh that logs whether it ran and exits STUB_SMOKE_RC.
+TGZ_COLIMA="${WORK_ROOT}/v4.1.0-colima.tar.gz"
+COL_STAGE="${WORK_ROOT}/pkg-colima"
+mkdir -p "${COL_STAGE}/arc-4.1.0/deploy"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${COL_STAGE}/arc-4.1.0/deploy/"
+cat > "${COL_STAGE}/arc-4.1.0/deploy/smoke-check.sh" <<'SMKSTUB'
+#!/usr/bin/env bash
+printf 'SMOKE_RAN\n' >> "${STUB_DOCKER_STATE:?}/smoke.log"
+exit "${STUB_SMOKE_RC:-0}"
+SMKSTUB
+chmod +x "${COL_STAGE}/arc-4.1.0/deploy/smoke-check.sh"
+cat > "${COL_STAGE}/arc-4.1.0/deploy/versions.env" <<'EOF'
+ARC_VERSION=4.1.0
+FOLD_VERSION=0.6.3
+QDRANT_IMAGE=qdrant/qdrant:v1.13.6
+TRAEFIK_IMAGE=traefik:v3.6.25
+BACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+EOF
+tar -czf "$TGZ_COLIMA" -C "$COL_STAGE" "arc-4.1.0"
+rm -rf "$COL_STAGE"
+
+colima_port_install() {
+  local os="$1" dir="$2"
+  shift 2
+  rm -f "${COL_STATE}/colima.log" "${COL_STATE}/curl.log" "${COL_STATE}/smoke.log"
+  PATH="${COL_BIN}:$PATH" STUB_DOCKER_STATE="$COL_STATE" \
+    ARC_INSTALL_OS_OVERRIDE="$os" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    ARC_INSTALL_COLIMA_PORT_WAIT_S=2 \
+    "$@" "${DEPLOY_DIR}/install.sh" --non-interactive --dir "$dir" \
+    --tarball-url "file://${TGZ_COLIMA}" --password-file "$PW_FILE" --port 18080 --no-voice "${PROV[@]}" 2>&1
+}
+
+# 12a. Colima + dead host port + containers running: prints plain message, does not run
+#      colima restart, skips the 180s smoke check, and stays within the bounded wait.
+COL_DEAD_DIR="${WORK_ROOT}/colima-dead"
+col_start=$SECONDS
+set +e
+out="$(colima_port_install macos "$COL_DEAD_DIR" env \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="colima" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+col_elapsed=$((SECONDS - col_start))
+assert_eq "$rc" "1" "12a: Colima with dead host port exits 1"
+assert_contains "$out" "Arc is running in Colima, but Docker's port forward from Colima to this Mac isn't answering on http://localhost:18080/health." "12a: explains Colima port forward is not answering"
+assert_contains "$out" "Your configuration is saved in ${COL_DEAD_DIR}/.env." "12a: confirms .env is saved"
+assert_contains "$out" "colima restart" "12a: suggests colima restart"
+assert_contains "$out" "cd ${COL_DEAD_DIR} && ./smoke-check.sh" "12a: tells user to run smoke-check.sh in install dir"
+assert_eq "$([[ -s "${COL_STATE}/colima.log" ]] && echo ran || echo untouched)" "untouched" "12a: never runs colima restart itself"
+assert_eq "$([[ -e "${COL_STATE}/smoke.log" ]] && echo ran || echo skipped)" "skipped" "12a: stops before smoke-check.sh instead of hanging on it"
+col_curl_count="$([[ -f "${COL_STATE}/curl.log" ]] && wc -l < "${COL_STATE}/curl.log" | tr -d ' ' || echo 0)"
+assert_eq "$(( col_curl_count >= 2 ))" "1" "12a: retries host /health during the short bounded wait"
+assert_eq "$(( col_elapsed <= 8 ))" "1" "12a: wait stays bounded (took ${col_elapsed}s for 2s budget)"
+
+# 12b. Colima + live host port (200, and 502 while gateway warms up): prints nothing new and runs smoke-check.sh.
+for live_code in 200 502; do
+  COL_LIVE_DIR="${WORK_ROOT}/colima-live-${live_code}"
+  col_start=$SECONDS
+  set +e
+  out="$(colima_port_install macos "$COL_LIVE_DIR" env \
+    STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="colima" \
+    STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+    STUB_HEALTH_HTTP_CODE="$live_code" STUB_SMOKE_RC=0)"
+  rc=$?
+  set -e
+  col_elapsed=$((SECONDS - col_start))
+  col_curl_count="$([[ -f "${COL_STATE}/curl.log" ]] && wc -l < "${COL_STATE}/curl.log" | tr -d ' ' || echo 0)"
+  assert_eq "$rc" "0" "12b: Colima with live host port (HTTP ${live_code}) exits 0"
+  assert_not_contains "$out" "port forward from Colima" "12b: live port (HTTP ${live_code}) prints no Colima warning"
+  assert_not_contains "$out" "colima restart" "12b: live port (HTTP ${live_code}) does not suggest colima restart"
+  assert_eq "$([[ -s "${COL_STATE}/colima.log" ]] && echo ran || echo untouched)" "untouched" "12b: live port (HTTP ${live_code}) never invokes colima"
+  assert_eq "$col_curl_count" "1" "12b: live port (HTTP ${live_code}) probes host /health once and moves on"
+  assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12b: live port (HTTP ${live_code}) proceeds to smoke-check.sh"
+  assert_eq "$(( col_elapsed <= 5 ))" "1" "12b: live port (HTTP ${live_code}) returns promptly (${col_elapsed}s)"
+done
+
+# 12c. Colima + dead host port when traefik container is not running: no Colima port-forward message.
+COL_DOWN_DIR="${WORK_ROOT}/colima-down"
+set +e
+out="$(colima_port_install macos "$COL_DOWN_DIR" env \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="colima" \
+  STUB_PS_SERVICES="" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12c: Colima with stopped containers still fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12c: stopped containers do not trigger Colima port-forward message"
+assert_not_contains "$out" "colima restart" "12c: stopped containers do not suggest colima restart"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12c: stopped containers hand off to smoke-check.sh"
+
+# 12d. Docker Desktop on macOS (even with colima on PATH) + dead port: no Colima message, no probe.
+COL_DD_DIR="${WORK_ROOT}/colima-dd"
+set +e
+out="$(colima_port_install macos "$COL_DD_DIR" env \
+  STUB_DOCKER_OS="Docker Desktop" STUB_DOCKER_CONTEXT="desktop-linux" STUB_DOCKER_NAME="docker-desktop" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12d: Docker Desktop with dead port fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12d: Docker Desktop prints no Colima message"
+assert_not_contains "$out" "colima restart" "12d: Docker Desktop does not suggest colima restart"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12d: Docker Desktop skips Colima host-port probe"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12d: Docker Desktop runs smoke-check.sh"
+
+# 12e. OrbStack on macOS (even with colima on PATH) + dead port: no Colima message, no probe.
+COL_ORB_DIR="${WORK_ROOT}/colima-orb"
+set +e
+out="$(colima_port_install macos "$COL_ORB_DIR" env \
+  STUB_DOCKER_OS="OrbStack" STUB_DOCKER_CONTEXT="orbstack" STUB_DOCKER_NAME="orbstack" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12e: OrbStack with dead port fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12e: OrbStack prints no Colima message"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12e: OrbStack skips Colima host-port probe"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12e: OrbStack runs smoke-check.sh"
+
+# 12f. Linux (even with colima on PATH) + dead port: no Colima message, no probe.
+COL_LIN_DIR="${WORK_ROOT}/colima-linux"
+set +e
+out="$(colima_port_install linux "$COL_LIN_DIR" env \
+  STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="default" STUB_DOCKER_NAME="linux-host" \
+  STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
+  STUB_HEALTH_HTTP_CODE="000" STUB_SMOKE_RC=1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "12f: Linux with dead port fails via smoke-check.sh"
+assert_not_contains "$out" "port forward from Colima" "12f: Linux prints no Colima message"
+assert_not_contains "$out" "colima restart" "12f: Linux does not suggest colima restart"
+assert_eq "$([[ -s "${COL_STATE}/curl.log" ]] && echo probed || echo skipped)" "skipped" "12f: Linux skips Colima host-port probe"
+assert_eq "$(cat "${COL_STATE}/smoke.log" 2>/dev/null || true)" "SMOKE_RAN" "12f: Linux runs smoke-check.sh"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
