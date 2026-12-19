@@ -15,6 +15,7 @@ import { getOperatorExtensions } from "../../plugins/operator-extensions/state.j
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { everyLiveHarnessKeyFile, liveHarnessKeyFiles } from "../../vault/harness-key-file-registry.js";
 import {
   hasHarnessKeyFileSink,
@@ -551,10 +552,32 @@ export class AcpSessionManager {
         sessionKey,
       };
     }
-    const acp = this.deps.readSessionEntry({
+    const entry = this.deps.readSessionEntry({
       cfg: params.cfg,
       sessionKey,
-    })?.acp;
+    })?.entry;
+    const target = readSessionTarget({ sessionKey, entry });
+    if (target.status === "invalid") {
+      return {
+        kind: "stale",
+        sessionKey,
+        error: new AcpRuntimeError(
+          "ACP_SESSION_INIT_FAILED",
+          `Stored session target for ${sessionKey} is invalid (${target.error}). Start a new chat.`,
+        ),
+      };
+    }
+    if (target.status === "valid" && target.target.kind !== "harness") {
+      return {
+        kind: "stale",
+        sessionKey,
+        error: new AcpRuntimeError(
+          "ACP_SESSION_INIT_FAILED",
+          `Session ${sessionKey} is bound to native Arc execution and cannot run as an ACP session.`,
+        ),
+      };
+    }
+    const acp = entry?.acp;
     if (acp) {
       return {
         kind: "ready",
@@ -2848,7 +2871,7 @@ export class AcpSessionManager {
     pinnedModel?: string;
   }): Promise<boolean> {
     try {
-      const agent = await this.harnessAgentRouting(params.sessionKey);
+      const agent = await this.harnessAgentRouting(params.sessionKey, params.cfg);
       return await routeHarnessSession({
         ...params,
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
@@ -2973,11 +2996,15 @@ export class AcpSessionManager {
   }
 
   /** The account a harness agent's row names (`manager.hand-over.ts`); none for any other session. */
-  private async harnessAgentRouting(sessionKey: string): Promise<HarnessAgentRouting | undefined> {
+  private async harnessAgentRouting(
+    sessionKey: string,
+    cfg: PlayerOneConfig,
+  ): Promise<HarnessAgentRouting | undefined> {
     if (this.deps.harnessAgentRouting) {
       return await this.deps.harnessAgentRouting(sessionKey);
     }
-    return await (await import("./manager.hand-over.js")).readHarnessAgentRouting(sessionKey);
+    const entry = this.deps.readSessionEntry({ cfg, sessionKey })?.entry;
+    return await (await import("./manager.hand-over.js")).readHarnessAgentRouting(sessionKey, { cfg, entry });
   }
 
   /** What a harness agent's session starts with (`manager.hand-over.ts`); nothing for any other session. */
@@ -2989,7 +3016,8 @@ export class AcpSessionManager {
     if (this.deps.harnessSessionStart) {
       return await this.deps.harnessSessionStart(params);
     }
-    return await (await import("./manager.hand-over.js")).readHarnessSessionStart(params);
+    const entry = this.deps.readSessionEntry({ cfg: params.cfg, sessionKey: params.sessionKey })?.entry;
+    return await (await import("./manager.hand-over.js")).readHarnessSessionStart({ ...params, entry });
   }
 
   /** One structured line per hand-over delivery so operators and logs can see what reached the harness. */

@@ -42,8 +42,11 @@ import { createEndpoint, getEndpointById } from "../infra/webhook-endpoints.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { insertSeatKeyRow } from "../seat-keys/store.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
+import { writeSessionTarget } from "../sessions/session-target-store.js";
+import { createSessionTarget } from "../sessions/session-target.js";
 import { getTrashItem } from "../trash/store.js";
 import { forgetStickyAccountsForTests, rememberStickyAccount, stickyAccountOf } from "./harness-pool/sticky.js";
+import { sessionsHandlers } from "./server-methods/sessions.js";
 import { trashHandlers } from "./server-methods/trash.js";
 import { performGatewaySessionReset } from "./session-reset-service.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
@@ -351,5 +354,149 @@ describe("pending run_notice endpoints on reset and Trash", () => {
 
     expect(getEndpointById(own.id)).toMatchObject({ revokedReason: "run_terminated" });
     expect(getEndpointById(other.id)?.revokedAt).toBeNull();
+  });
+});
+
+describe("session target preservation across reset and repoint", () => {
+  const NATIVE_CHAT = "agent:main:chat:bound-native-reset";
+
+  function mustTarget(input: Parameters<typeof createSessionTarget>[0]) {
+    const result = createSessionTarget(input);
+    if (!result.ok) {
+      throw new Error(`Expected valid session target: ${result.code} (${result.error})`);
+    }
+    return result.target;
+  }
+
+  async function callRepoint(params: Record<string, unknown>) {
+    let outcome: { ok: boolean; payload?: unknown; error?: unknown } | undefined;
+    await sessionsHandlers["sessions.repoint"]({
+      req: { id: "repoint-test" } as never,
+      params,
+      respond: (ok, payload, error) => {
+        outcome = { ok, payload, error };
+      },
+      context: { broadcast: () => {}, getSessionEventSubscriberConnIds: () => new Set() } as never,
+      client: null,
+      isWebchatConnect: () => false,
+    });
+    return outcome;
+  }
+
+  it("preserves verified sessionTarget and ACP metadata across performGatewaySessionReset while rejecting stale generation writes", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    const { storePath } = loadSessionEntry(HARNESS_CHAT);
+    const target = mustTarget({
+      sessionKey: HARNESS_CHAT,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+      recordedAt: 100,
+    });
+    expect(
+      await writeSessionTarget({
+        sessionKey: HARNESS_CHAT,
+        expectedSessionId: first,
+        target,
+        storePath,
+      }),
+    ).toEqual({ ok: true, target, created: true });
+
+    const next = await reset(HARNESS_CHAT);
+    expect(next).not.toBe(first);
+    const after = loadSessionEntry(HARNESS_CHAT).entry;
+    expect(after?.sessionTarget).toEqual(target);
+    expect(after?.acp?.agent).toBe("claude");
+
+    // Late writer holding the pre-reset sessionId is still refused by CAS.
+    expect(
+      await writeSessionTarget({
+        sessionKey: HARNESS_CHAT,
+        expectedSessionId: first,
+        target,
+        storePath,
+      }),
+    ).toMatchObject({ ok: false, code: "session_id_mismatch" });
+  });
+
+  it("preserves verified native sessionTarget on reset and keeps legacy absent sessions absent", async () => {
+    const { sessionId: nativeFirst } = await ensureAppendableSession(NATIVE_CHAT);
+    const { storePath } = loadSessionEntry(NATIVE_CHAT);
+    const nativeTarget = mustTarget({ sessionKey: NATIVE_CHAT, kind: "native", recordedAt: 120 });
+    expect(
+      await writeSessionTarget({
+        sessionKey: NATIVE_CHAT,
+        expectedSessionId: nativeFirst,
+        target: nativeTarget,
+        storePath,
+      }),
+    ).toEqual({ ok: true, target: nativeTarget, created: true });
+
+    const nativeNext = await reset(NATIVE_CHAT);
+    expect(nativeNext).not.toBe(nativeFirst);
+    expect(loadSessionEntry(NATIVE_CHAT).entry?.sessionTarget).toEqual(nativeTarget);
+
+    // Legacy chat with absent sessionTarget stays absent after reset.
+    const legacyKey = "agent:main:chat:legacy-absent-reset";
+    await ensureAppendableSession(legacyKey);
+    await reset(legacyKey);
+    expect(loadSessionEntry(legacyKey).entry?.sessionTarget).toBeUndefined();
+  });
+
+  it("refuses performGatewaySessionReset when stored sessionTarget is corrupt instead of clearing it", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    await harnessTurn(HARNESS_CHAT, "keep my history");
+    const { storePath } = loadSessionEntry(HARNESS_CHAT);
+    await SessionStore.update(storePath, HARNESS_CHAT, async () => ({
+      sessionTarget: { version: 99, kind: "harness" } as never,
+    }));
+
+    const result = await performGatewaySessionReset({
+      key: HARNESS_CHAT,
+      reason: "reset",
+      commandSource: "test",
+    });
+    expect(result.ok).toBe(false);
+    expect(storedSessionId(HARNESS_CHAT)).toBe(first);
+    expect(loadSessionEntry(HARNESS_CHAT).entry?.sessionTarget).toEqual({ version: 99, kind: "harness" });
+  });
+
+  it("preserves target on same-conversation sessions.repoint, refuses cross-conversation repoint of a bound session, and leaves legacy repoint untouched", async () => {
+    const { sessionId: boundId, filePath: boundFile } = await ensureAppendableSession(NATIVE_CHAT);
+    const { storePath } = loadSessionEntry(NATIVE_CHAT);
+    const nativeTarget = mustTarget({ sessionKey: NATIVE_CHAT, kind: "native", recordedAt: 200 });
+    await writeSessionTarget({
+      sessionKey: NATIVE_CHAT,
+      expectedSessionId: boundId,
+      target: nativeTarget,
+      storePath,
+    });
+
+    // Same-conversation repoint keeps the target intact.
+    const sameRes = await callRepoint({ key: NATIVE_CHAT, sessionId: boundId });
+    expect(sameRes?.ok).toBe(true);
+    expect(loadSessionEntry(NATIVE_CHAT).entry?.sessionTarget).toEqual(nativeTarget);
+
+    // Create another transcript file under main's sessions dir.
+    const otherId = "22222222-3333-4444-5555-666666666666";
+    const otherFile = path.join(path.dirname(boundFile), `${otherId}.jsonl`);
+    fs.writeFileSync(
+      otherFile,
+      `${JSON.stringify({ type: "session", version: 3, id: otherId, timestamp: new Date().toISOString(), cwd: tempRoot })}\n`,
+    );
+
+    // Cross-conversation repoint on a bound session must fail closed.
+    const crossRes = await callRepoint({ key: NATIVE_CHAT, sessionId: otherId });
+    expect(crossRes?.ok).toBe(false);
+    expect(loadSessionEntry(NATIVE_CHAT).entry?.sessionId).toBe(boundId);
+    expect(loadSessionEntry(NATIVE_CHAT).entry?.sessionTarget).toEqual(nativeTarget);
+
+    // Legacy session with absent sessionTarget can still repoint across transcripts unchanged.
+    const legacyKey = "agent:main:chat:legacy-repoint";
+    await ensureAppendableSession(legacyKey);
+    const legacyRes = await callRepoint({ key: legacyKey, sessionId: otherId });
+    expect(legacyRes?.ok).toBe(true);
+    expect(loadSessionEntry(legacyKey).entry?.sessionId).toBe(otherId);
+    expect(loadSessionEntry(legacyKey).entry?.sessionTarget).toBeUndefined();
   });
 });
