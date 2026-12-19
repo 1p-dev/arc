@@ -17,8 +17,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 
-# Load HTTP_PORT / optional flags from deploy/.env when present (without clobbering
-# variables already set in the caller's environment).
+# Read HTTP_PORT from deploy/.env (takes precedence over a shell HTTP_PORT)
+# and optional SMOKE_* flags without exporting secrets from .env.
+ENV_HTTP_PORT=""
 if [[ -f "$SCRIPT_DIR/.env" ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
@@ -28,14 +29,70 @@ if [[ -f "$SCRIPT_DIR/.env" ]]; then
       val="${BASH_REMATCH[2]}"
       val="${val#\"}" ; val="${val%\"}"
       val="${val#\'}" ; val="${val%\'}"
-      if [[ -z "${!key+x}" ]]; then
+      if [[ "$key" == "HTTP_PORT" ]]; then
+        ENV_HTTP_PORT="$val"
+      elif [[ "$key" == SMOKE_* && -z "${!key+x}" ]]; then
         export "$key=$val"
       fi
     fi
   done < "$SCRIPT_DIR/.env"
 fi
 
-BASE_URL="${1:-${BASE_URL:-http://localhost:${HTTP_PORT:-8080}}}"
+# Variables owned by .env (secrets, service wiring, and Compose steering).
+# Unset before calling `docker compose` so host shell exports never redirect
+# the smoke check to another project or compose file.
+COMPOSE_UNSET_VARS=(
+  ARC_VERSION
+  HTTP_PORT
+  COMPOSE_FILE
+  COMPOSE_PATH_SEPARATOR
+  COMPOSE_PROJECT_NAME
+  COMPOSE_PROFILES
+  COMPOSE_ENV_FILES
+  COMPOSE_IGNORE_ORPHANS
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_CONTENT_HOST
+  PLAYER_ONE_ROUTER_URL
+  PLAYER_ONE_ROUTER_HOST
+  SEARCH_INDEXER_API_KEY
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  VOICE_BOT_LOG_LEVEL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
+run_compose() {
+  (
+    unset "${COMPOSE_UNSET_VARS[@]}"
+    docker compose "$@"
+  )
+}
+
+EFFECTIVE_HTTP_PORT="${ENV_HTTP_PORT:-${HTTP_PORT:-8080}}"
+BASE_URL="${1:-${BASE_URL:-http://localhost:${EFFECTIVE_HTTP_PORT}}}"
 BASE_URL="${BASE_URL%/}"
 TIMEOUT_S="${SMOKE_TIMEOUT_S:-180}"
 CHECK_DOCKER="${SMOKE_CHECK_DOCKER:-1}"
@@ -140,8 +197,8 @@ fi
 
 # 5. Optional Docker Compose container checks when running beside docker-compose.yml.
 if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/docker-compose.yml" ]]; then
-  if docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running >/dev/null 2>&1; then
-    running_services="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running 2>/dev/null || true)"
+  if run_compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running >/dev/null 2>&1; then
+    running_services="$(run_compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running 2>/dev/null || true)"
     for svc in traefik ui gateway search-indexer; do
       if grep -qx "$svc" <<<"$running_services"; then
         ok "Compose service '$svc' is running"
@@ -164,7 +221,7 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
     # to limit Fold to workspaces, it is held on purpose (see docker-compose.yml),
     # so say that plainly rather than wait for /health.
     if [[ "${SMOKE_CHECK_FOLD:-1}" != "0" ]]; then
-      fold_compose=(docker compose -f "$SCRIPT_DIR/docker-compose.yml")
+      fold_compose=(run_compose -f "$SCRIPT_DIR/docker-compose.yml")
       # Read only this container start's logs: an older start's refusal must not count.
       fold_log_args=(logs --no-color --no-log-prefix --tail 200)
       fold_cid="$("${fold_compose[@]}" ps -a -q fold 2>/dev/null | head -n 1 || true)"
@@ -218,7 +275,7 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           # from stdin (-K -), so the token is never on a command line that host
           # `ps` would show.
           # shellcheck disable=SC2016  # expanded by the container's shell
-          providers_body="$("${fold_compose[@]}" exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s --max-time 10 -K - http://127.0.0.1:3030/providers/embedding' 2>/dev/null || true)"
+          providers_body="$("${fold_compose[@]}" exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s --max-time 10 -K - http://127.0.0.1:3030/providers/embedding' 2>/dev/null || true)"
           if [[ "$providers_body" != \[* ]]; then
             warn "$MSG_FOLD_PROVIDERS_UNREADABLE"
           elif ! grep -q '"enabled":true' <<<"$providers_body"; then

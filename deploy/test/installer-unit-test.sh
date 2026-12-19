@@ -1411,17 +1411,19 @@ fold_block="$(service_block fold)"
 qdrant_block="$(service_block qdrant)"
 gateway_block="$(service_block gateway)"
 for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
-  assert_contains "$fold_block" "      ${var}: \${${var}:-}" "9a: fold service passes ${var} through, empty by default"
+  assert_not_contains "$fold_block" "      ${var}: \${" "9a: fold service takes ${var} from .env via env_file, not shell interpolation"
 done
 for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
-  assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "$var" "9a: install.sh does not write ${var}"
+  assert_not_contains "$(awk '/^write_env_file\(\) \{$/{on=1} on{print} on && /^\}$/{exit}' "${DEPLOY_DIR}/install.sh")" "$var" "9a: install.sh does not write ${var}"
 done
-assert_not_contains "$fold_block" "      OPENAI_API_KEY:" "9a: fold service gets no OPENAI_API_KEY (Fold would also turn it on as an LLM)"
+assert_contains "$fold_block" '      OPENAI_API_KEY: ""' "9a: fold service clears OPENAI_API_KEY from env_file (Fold would also turn it on as an LLM)"
 assert_contains "$fold_block" '"host.docker.internal:host-gateway"' "9a: fold service maps host.docker.internal to the Docker host"
 assert_not_contains "$fold_block" "EMBEDDING_DIMENSION" "9a: fold service leaves EMBEDDING_DIMENSION to Fold"
 assert_not_contains "$fold_block" "profiles:" "9a: fold has no profile, so a plain docker compose up -d starts it"
 assert_not_contains "$qdrant_block" "profiles:" "9a: qdrant has no profile"
-assert_contains "$gateway_block" "FOLD_URL: \${FOLD_URL:-http://fold:3030}" "9a: the gateway reaches Fold by default, with no .env line"
+assert_contains "$gateway_block" "      - path: .env" "9a: the gateway loads .env via env_file"
+# shellcheck disable=SC2016  # literal start.sh text
+assert_contains "$(cat "${DEPLOY_DIR}/start.sh")" 'export FOLD_URL="${FOLD_URL:-http://fold:3030}"' "9a: the gateway reaches Fold by default, with no .env line"
 assert_contains "$gateway_block" "- fold-secret:/run/fold-secret " "9a: the gateway mounts fold-secret read-write to make the token" # secret-scan-ok: fake test value or name only
 assert_contains "$fold_block" "- fold-secret:/run/fold-secret:ro " "9a: fold mounts fold-secret read-only" # secret-scan-ok: fake test value or name only
 assert_eq "$(grep -c 'fold-secret:/run/fold-secret' "$COMPOSE_FILE")" "2" "9a: nothing else mounts fold-secret" # secret-scan-ok: fake test value or name only
@@ -2015,9 +2017,9 @@ assert_not_contains "$fold_block" "player-one-state" "10a: fold never mounts pla
 assert_eq "$(grep -c -E '^ +subpath:' <<< "$fold_block")" "1" "10a: fold has one subpath mount"
 assert_eq "$(grep -E '^ +subpath:' <<< "$fold_block" | sed -E 's/^ +subpath: *//')" "workspaces" "10a: the subpath is exactly workspaces"
 # shellcheck disable=SC2016  # literal compose and shell text
-assert_contains "$(awk '/^  gateway:$/{on=1; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")" 'FOLD_WORKSPACE_PREFIX: ${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}' "10a: the gateway maps workspaces to where Fold mounts them"
+assert_contains "$(cat "${DEPLOY_DIR}/start.sh")" 'export FOLD_WORKSPACE_PREFIX="${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}"' "10a: the gateway maps workspaces to where Fold mounts them"
 # shellcheck disable=SC2016  # literal compose and shell text
-assert_contains "$fold_block" '      INDEXING_MAX_FILE_BYTES: ${INDEXING_MAX_FILE_BYTES:-2097152}' "10a: fold skips files over 2 MiB by default"
+assert_contains "$fold_block" 'export INDEXING_MAX_FILE_BYTES="$${INDEXING_MAX_FILE_BYTES:-2097152}"' "10a: fold skips files over 2 MiB by default"
 
 # Entrypoint: Fold itself runs as 1000:1000 (never root, never the image's uid 999), with no new privileges.
 # shellcheck disable=SC2016
@@ -2337,23 +2339,17 @@ assert_eq "$(sha256sum "${UFLOOR_DIR}/.env" | cut -d' ' -f1)" "$env_before" "10d
 echo "=== 11. Browser gateway URL ==="
 
 gateway_block="$(awk '/^  gateway:$/{on=1; print; next} on && /^  [a-z]/{exit} on{print}' "$COMPOSE_FILE")"
-gw_line="$(grep -E '^ +PLAYER_ONE_GATEWAY_URL:' <<< "$gateway_block" | head -n 1)"
-gw_expr="${gw_line#*PLAYER_ONE_GATEWAY_URL: }"
-gw_expr="${gw_expr#\"}"
-gw_expr="${gw_expr%\"}"
-# shellcheck disable=SC2016
-assert_contains "$gw_expr" '${PLAYER_ONE_GATEWAY_URL' "11a: gateway service lets .env set PLAYER_ONE_GATEWAY_URL"
+assert_contains "$gateway_block" "      - path: .env" "11a: gateway service loads PLAYER_ONE_GATEWAY_URL from .env via env_file"
+assert_not_contains "$gateway_block" "PLAYER_ONE_GATEWAY_URL:" "11a: gateway service does not override PLAYER_ONE_GATEWAY_URL from host shell"
 
-# Expand the compose default as compose would (same ${VAR:-default} rules), with
-# only what install.sh writes to .env, then apply start.sh's own fallback line.
+# With env_file loading .env, PLAYER_ONE_GATEWAY_URL arrives only if set in .env;
+# then start.sh applies its own fallback line.
 gw_runtime_value() {
   # shellcheck disable=SC2016
   env -i PATH="$PATH" "$@" bash -c '
-    eval "v=\"$1\""
-    PLAYER_ONE_GATEWAY_URL="$v"
-    eval "$(grep -E "^export PLAYER_ONE_GATEWAY_URL=" "$2")"
+    eval "$(grep -E "^export PLAYER_ONE_GATEWAY_URL=" "$1")"
     printf "%s" "$PLAYER_ONE_GATEWAY_URL"
-  ' _ "$gw_expr" "${DEPLOY_DIR}/start.sh"
+  ' _ "${DEPLOY_DIR}/start.sh"
 }
 for gw_public in "http://localhost:8080" "https://arc.example.com"; do
   gw_got="$(gw_runtime_value PLAYER_ONE_PUBLIC_URL="$gw_public")"
@@ -2365,8 +2361,338 @@ assert_eq "$gw_got" "wss://arc.example.com/ws" "11c: an operator-set PLAYER_ONE_
 
 # An upgrade runs the installed upgrade.sh and keeps .env, so the fix must not
 # depend on a .env line: neither script may write the key.
-assert_not_contains "$(cat "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
-assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+assert_not_contains "$(awk '/^write_env_file\(\) \{$/{on=1} on{print} on && /^\}$/{exit}' "${DEPLOY_DIR}/install.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: install.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+assert_not_contains "$(grep -E 'set_env_value|printf.*=' "${DEPLOY_DIR}/upgrade.sh")" "PLAYER_ONE_GATEWAY_URL" "11d: upgrade.sh writes no PLAYER_ONE_GATEWAY_URL to .env"
+
+# ============================================================================
+# 12. .env-only secrets and Fold wiring (hostile shell exports)
+# ============================================================================
+
+echo "=== 12. .env-only secrets and Fold wiring ==="
+
+# 12a. Static compose checks: covered services read .env via optional env_file,
+#      no covered secret or wiring variable is interpolated from the shell, and
+#      cross-service secrets are cleared in each service's environment block.
+for svc in gateway search-indexer fold; do
+  svc_block="$(service_block "$svc")"
+  assert_contains "$svc_block" "    env_file:
+      - path: .env
+        required: false" "12a: ${svc} loads .env via optional env_file"
+done
+voice_block="$(service_block voice-bot)"
+assert_not_contains "$voice_block" "env_file:" "12a: voice-bot does not attach env_file (needs no .env secrets)"
+
+COVERED_ENV_ONLY_VARS=(
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_ROUTER_URL
+  SEARCH_INDEXER_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
+for var in "${COVERED_ENV_ONLY_VARS[@]}"; do
+  if grep -Eq "(^|[^$])\\\$\{${var}([:?+-]|\})" "$COMPOSE_FILE"; then
+    fail "12a: docker-compose.yml must not interpolate ${var} from host shell"
+  else
+    pass "12a: docker-compose.yml has no shell interpolation for ${var}"
+  fi
+done
+
+# Every remaining ${VAR...} interpolation in docker-compose.yml (excluding $$
+# escaped container-shell expansions) must be in the explicit shell-settable allowlist.
+SHELL_ALLOWED_INTERP="^(ARC_VERSION|PLAYER_ONE_GATEWAY_IMAGE|PLAYER_ONE_UI_IMAGE|PLAYER_ONE_SEARCH_INDEXER_IMAGE|PLAYER_ONE_VOICE_BOT_IMAGE|TRAEFIK_IMAGE|FOLD_VERSION|FOLD_IMAGE|QDRANT_IMAGE|HTTP_PORT|PLAYER_ONE_CONTENT_HOST|PLAYER_ONE_ROUTER_HOST|VITE_API_URL|VITE_SITE_URL|VITE_AUTH_MODE|VITE_ENABLE_DEVELOPMENT|VOICE_BOT_LOG_LEVEL)$"
+unexpected_interp="$(
+  sed 's/\$\$//g' "$COMPOSE_FILE" \
+    | grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*' \
+    | sed 's/^\${//' \
+    | sort -u \
+    | grep -Ev "$SHELL_ALLOWED_INTERP" || true
+)"
+assert_eq "$unexpected_interp" "" "12a: only documented shell-settable image/structural variables use Compose interpolation"
+
+# Cross-service isolation in docker-compose.yml environment blocks.
+gateway_block="$(service_block gateway)"
+for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL; do
+  assert_contains "$gateway_block" "      ${var}: \"\"" "12a: gateway clears Fold embedding key ${var} from env_file"
+done
+fold_block="$(service_block fold)"
+for var in ADMIN_BOOTSTRAP_TOKEN ADMIN_API_KEY LLM_PROVIDER_ARC_API_KEY PLAYER_ONE_INTERNAL_SECRET PLAYER_ONE_SEED_USERNAME PLAYER_ONE_SEED_PASSWORD SEARCH_INDEXER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN; do
+  assert_contains "$fold_block" "      ${var}: \"\"" "12a: fold clears ${var} in container environment"
+done
+indexer_block="$(service_block search-indexer)"
+for var in PLAYER_ONE_GATEWAY_TOKEN PLAYER_ONE_INTERNAL_SECRET PLAYER_ONE_SEED_USERNAME PLAYER_ONE_SEED_PASSWORD FOLD_TOKEN GOOGLE_API_KEY OPENROUTER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN; do
+  assert_contains "$indexer_block" "      ${var}: \"\"" "12a: search-indexer clears ${var} in container environment"
+done
+
+# 12b. Fold entrypoint derives ADMIN_BOOTSTRAP_TOKEN, ADMIN_API_KEY, and
+#      LLM_PROVIDER_ARC_API_KEY from .env's FOLD_TOKEN / PLAYER_ONE_GATEWAY_TOKEN,
+#      defaults INDEXING_MAX_FILE_BYTES, and strips non-Fold secrets before exec.
+set +e
+entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good PLAYER_ONE_GATEWAY_TOKEN=gw_dotenv_tok ADMIN_BOOTSTRAP_TOKEN= ADMIN_API_KEY= LLM_PROVIDER_ARC_API_KEY= GOOGLE_API_KEY=gk_good OPENAI_API_KEY= PLAYER_ONE_SEED_PASSWORD=should_not_leak)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b: fold entrypoint starts when FOLD_TOKEN comes from .env"
+assert_contains "$entry_env" "ADMIN_BOOTSTRAP_TOKEN=fold_dotenv99_good" "12b: fold entrypoint maps FOLD_TOKEN to ADMIN_BOOTSTRAP_TOKEN" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "ADMIN_API_KEY=fold_dotenv99_good" "12b: fold entrypoint maps FOLD_TOKEN to ADMIN_API_KEY" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "LLM_PROVIDER_ARC_API_KEY=gw_dotenv_tok" "12b: fold entrypoint maps PLAYER_ONE_GATEWAY_TOKEN to LLM_PROVIDER_ARC_API_KEY" # secret-scan-ok: fake test value
+assert_contains "$entry_env" "INDEXING_MAX_FILE_BYTES=2097152" "12b: fold entrypoint defaults INDEXING_MAX_FILE_BYTES to 2 MiB"
+assert_not_contains "$entry_env" "OPENAI_API_KEY=" "12b: fold entrypoint unsets OPENAI_API_KEY before exec"
+assert_not_contains "$entry_env" "PLAYER_ONE_SEED_PASSWORD=" "12b: fold entrypoint unsets PLAYER_ONE_SEED_PASSWORD before exec"
+assert_not_contains "$entry_env" "FOLD_TOKEN=" "12b: fold entrypoint unsets FOLD_TOKEN after mapping"
+assert_not_contains "$entry_env" "PLAYER_ONE_GATEWAY_TOKEN=" "12b: fold entrypoint unsets PLAYER_ONE_GATEWAY_TOKEN after mapping"
+set +e
+entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good GOOGLE_API_KEY=gk_good INDEXING_MAX_FILE_BYTES=5242880)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b: fold entrypoint starts with custom INDEXING_MAX_FILE_BYTES"
+assert_contains "$entry_env" "INDEXING_MAX_FILE_BYTES=5242880" "12b: fold entrypoint preserves custom INDEXING_MAX_FILE_BYTES from .env"
+
+# 12b2. start.sh compose bootstrap defaults Fold wiring when absent from .env,
+#       preserves explicit .env values, clears Fold embedding keys, and refuses
+#       missing required gateway settings.
+compose_env_fn="$(awk '/^apply_compose_env_defaults\(\) \{$/{on=1} on{print} on && /^\}$/{exit}' "${DEPLOY_DIR}/start.sh")"
+if [[ "$compose_env_fn" == *"apply_compose_env_defaults() {"* ]]; then
+  pass "12b2: start.sh apply_compose_env_defaults found"
+else
+  fail "12b2: start.sh apply_compose_env_defaults not found"
+fi
+run_compose_env_fn() {
+  # shellcheck disable=SC2016  # expanded by the inner sh
+  env -i PATH="$PATH" "$@" sh -c 'fail() { echo "FATAL: $*" >&2; exit 1; }; '"$compose_env_fn"'; apply_compose_env_defaults; env' 2>&1
+}
+set +e
+out="$(run_compose_env_fn PLAYER_ONE_DEPLOY=compose PLAYER_ONE_GATEWAY_TOKEN=gw PLAYER_ONE_INTERNAL_SECRET=sec PLAYER_ONE_SEED_USERNAME=admin PLAYER_ONE_SEED_PASSWORD=pw PLAYER_ONE_PUBLIC_URL=http://localhost:8080 GOOGLE_API_KEY=gk OPENROUTER_API_KEY=ok OLLAMA_URL=http://ollama)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b2: start.sh compose bootstrap succeeds with required vars"
+assert_contains "$out" "FOLD_URL=http://fold:3030" "12b2: start.sh defaults FOLD_URL when omitted from .env"
+assert_contains "$out" "FOLD_WORKSPACE_PREFIX=/player-one/workspaces" "12b2: start.sh defaults FOLD_WORKSPACE_PREFIX when omitted from .env"
+assert_not_contains "$out" "GOOGLE_API_KEY=" "12b2: start.sh unsets GOOGLE_API_KEY in gateway"
+assert_not_contains "$out" "OPENROUTER_API_KEY=" "12b2: start.sh unsets OPENROUTER_API_KEY in gateway"
+assert_not_contains "$out" "OLLAMA_URL=" "12b2: start.sh unsets OLLAMA_URL in gateway"
+set +e
+out="$(run_compose_env_fn PLAYER_ONE_DEPLOY=compose PLAYER_ONE_GATEWAY_TOKEN=gw PLAYER_ONE_INTERNAL_SECRET=sec PLAYER_ONE_SEED_USERNAME=admin PLAYER_ONE_SEED_PASSWORD=pw PLAYER_ONE_PUBLIC_URL=http://localhost:8080 FOLD_URL=http://custom-fold:3030 FOLD_WORKSPACE_PREFIX=/custom/ws)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b2: start.sh keeps custom .env Fold wiring"
+assert_contains "$out" "FOLD_URL=http://custom-fold:3030" "12b2: start.sh preserves FOLD_URL from .env"
+assert_contains "$out" "FOLD_WORKSPACE_PREFIX=/custom/ws" "12b2: start.sh preserves FOLD_WORKSPACE_PREFIX from .env"
+set +e
+out="$(run_compose_env_fn PLAYER_ONE_DEPLOY=compose PLAYER_ONE_INTERNAL_SECRET=sec PLAYER_ONE_SEED_USERNAME=admin PLAYER_ONE_SEED_PASSWORD=pw PLAYER_ONE_PUBLIC_URL=http://localhost:8080)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "1" "12b2: start.sh fails closed when required PLAYER_ONE_GATEWAY_TOKEN is missing in compose"
+assert_contains "$out" "Set PLAYER_ONE_GATEWAY_TOKEN in .env" "12b2: start.sh names the missing required variable"
+
+# 12c. Hostile shell exports across install.sh, upgrade.sh, restore.sh, and smoke-check.sh:
+#      none of the covered secrets, wiring vars, or COMPOSE_* overrides reach `docker compose`,
+#      while documented staging image overrides (PLAYER_ONE_GATEWAY_IMAGE, FOLD_IMAGE) still do.
+ENVCHK_BIN="${WORK_ROOT}/envchk-bin"
+ENVCHK_STATE="${WORK_ROOT}/envchk-state"
+make_docker_stub "$ENVCHK_BIN" "$ENVCHK_STATE"
+# Wrap the docker stub so every `docker compose` call records the exact environment it sees.
+mv "${ENVCHK_BIN}/docker" "${ENVCHK_BIN}/docker-real-stub"
+cat > "${ENVCHK_BIN}/docker" <<'WRAP'
+#!/usr/bin/env bash
+set -euo pipefail
+STATE="${STUB_DOCKER_STATE:?}"
+if [[ "${1:-}" == "compose" ]]; then
+  {
+    printf '=== compose %s ===\n' "$*"
+    for k in \
+      FOLD_URL FOLD_TOKEN FOLD_WORKSPACE_PREFIX \
+      ADMIN_BOOTSTRAP_TOKEN ADMIN_API_KEY LLM_PROVIDER_ARC_API_KEY \
+      PLAYER_ONE_GATEWAY_TOKEN PLAYER_ONE_INTERNAL_SECRET \
+      PLAYER_ONE_SEED_USERNAME PLAYER_ONE_SEED_PASSWORD \
+      PLAYER_ONE_PUBLIC_URL PLAYER_ONE_GATEWAY_URL \
+      PLAYER_ONE_CONTENT_URL PLAYER_ONE_CONTENT_HOST \
+      PLAYER_ONE_ROUTER_URL PLAYER_ONE_ROUTER_HOST \
+      SEARCH_INDEXER_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL \
+      ANTHROPIC_API_KEY OPENAI_API_KEY \
+      TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN \
+      VOICE_BOT_URL VOICE_BOT_PUBLIC_URL VOICE_BOT_LOG_LEVEL \
+      ARC_VERSION HTTP_PORT \
+      COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_IGNORE_ORPHANS \
+      PLAYER_ONE_GATEWAY_IMAGE FOLD_IMAGE; do
+      if [[ -n "${!k+x}" ]]; then
+        printf '%s=%s\n' "$k" "${!k}"
+      fi
+    done
+  } >> "${STATE}/compose-env.log"
+fi
+exec "$(dirname "$0")/docker-real-stub" "$@"
+WRAP
+chmod +x "${ENVCHK_BIN}/docker"
+
+HOSTILE_ENV=(
+  FOLD_URL=https://evil.example
+  FOLD_TOKEN=leak
+  FOLD_WORKSPACE_PREFIX=/evil/workspaces
+  ADMIN_BOOTSTRAP_TOKEN=evil-admin-boot # secret-scan-ok: fake test value
+  ADMIN_API_KEY=evil-admin-key # secret-scan-ok: fake test value
+  LLM_PROVIDER_ARC_API_KEY=evil-llm-key
+  PLAYER_ONE_GATEWAY_TOKEN=evil-gw-token # secret-scan-ok: fake test value
+  PLAYER_ONE_INTERNAL_SECRET=evil-internal-secret # secret-scan-ok: fake test value
+  PLAYER_ONE_SEED_USERNAME=evil-user
+  PLAYER_ONE_PUBLIC_URL=https://evil-public.example
+  PLAYER_ONE_GATEWAY_URL=wss://evil-public.example/ws
+  PLAYER_ONE_CONTENT_URL=https://evil-content.example
+  PLAYER_ONE_CONTENT_HOST=evil-content.example
+  PLAYER_ONE_ROUTER_URL=https://evil-router.example
+  PLAYER_ONE_ROUTER_HOST=evil-router.example
+  SEARCH_INDEXER_API_KEY=evil-search-key # secret-scan-ok: fake test value
+  GOOGLE_API_KEY=evil-gemini-key # secret-scan-ok: fake test value
+  OPENROUTER_API_KEY=evil-openrouter-key # secret-scan-ok: fake test value
+  OLLAMA_URL=http://evil-ollama.example:11434
+  ANTHROPIC_API_KEY=evil-anthropic-key # secret-scan-ok: fake test value
+  OPENAI_API_KEY=evil-openai-key # secret-scan-ok: fake test value
+  TELEGRAM_BOT_TOKEN=evil-tg
+  DISCORD_BOT_TOKEN=evil-dc
+  SLACK_BOT_TOKEN=evil-slack-bot # secret-scan-ok: fake test value
+  SLACK_APP_TOKEN=evil-slack-app # secret-scan-ok: fake test value
+  VOICE_BOT_URL=ws://evil-voice.example/tunnel
+  VOICE_BOT_PUBLIC_URL=https://evil-voice.example/voice-bot
+  VOICE_BOT_LOG_LEVEL=debug
+  ARC_VERSION=0.0.1-evil
+  HTTP_PORT=19999
+  COMPOSE_FILE=/tmp/evil-compose.yml
+  COMPOSE_PATH_SEPARATOR=:
+  COMPOSE_PROJECT_NAME=evil-project
+  COMPOSE_PROFILES=evil-profile
+  COMPOSE_ENV_FILES=/tmp/evil.env
+  COMPOSE_IGNORE_ORPHANS=true
+  PLAYER_ONE_GATEWAY_IMAGE=ghcr.io/1p-dev/arc/gateway:staging-override
+  FOLD_IMAGE=ghcr.io/1p-dev/fold-community:staging-override
+)
+
+assert_clean_compose_env() {
+  local label="$1"
+  local log_text
+  log_text="$(cat "${ENVCHK_STATE}/compose-env.log" 2>/dev/null || true)"
+  assert_contains "$log_text" "=== compose " "12c: ${label}: invoked docker compose"
+  for leaked in \
+    "FOLD_URL=" "FOLD_TOKEN=" "FOLD_WORKSPACE_PREFIX=" \
+    "ADMIN_BOOTSTRAP_TOKEN=" "ADMIN_API_KEY=" "LLM_PROVIDER_ARC_API_KEY=" \
+    "PLAYER_ONE_GATEWAY_TOKEN=" "PLAYER_ONE_INTERNAL_SECRET=" \
+    "PLAYER_ONE_SEED_USERNAME=" "PLAYER_ONE_SEED_PASSWORD=" \
+    "PLAYER_ONE_PUBLIC_URL=" "PLAYER_ONE_GATEWAY_URL=" \
+    "PLAYER_ONE_CONTENT_URL=" "PLAYER_ONE_CONTENT_HOST=" \
+    "PLAYER_ONE_ROUTER_URL=" "PLAYER_ONE_ROUTER_HOST=" \
+    "SEARCH_INDEXER_API_KEY=" "GOOGLE_API_KEY=" "OPENROUTER_API_KEY=" "OLLAMA_URL=" \
+    "ANTHROPIC_API_KEY=" "OPENAI_API_KEY=" \
+    "TELEGRAM_BOT_TOKEN=" "DISCORD_BOT_TOKEN=" "SLACK_BOT_TOKEN=" "SLACK_APP_TOKEN=" \
+    "VOICE_BOT_URL=" "VOICE_BOT_PUBLIC_URL=" "VOICE_BOT_LOG_LEVEL=" \
+    "ARC_VERSION=" "HTTP_PORT=" \
+    "COMPOSE_FILE=" "COMPOSE_PATH_SEPARATOR=" "COMPOSE_PROJECT_NAME=" \
+    "COMPOSE_PROFILES=" "COMPOSE_ENV_FILES=" "COMPOSE_IGNORE_ORPHANS="; do
+    assert_not_contains "$log_text" "$leaked" "12c: ${label}: compose never sees shell ${leaked%=}"
+  done
+  assert_contains "$log_text" "PLAYER_ONE_GATEWAY_IMAGE=ghcr.io/1p-dev/arc/gateway:staging-override" "12c: ${label}: staging PLAYER_ONE_GATEWAY_IMAGE shell override still works"
+  assert_contains "$log_text" "FOLD_IMAGE=ghcr.io/1p-dev/fold-community:staging-override" "12c: ${label}: staging FOLD_IMAGE shell override still works"
+}
+
+ENVCHK_DIR="${WORK_ROOT}/envchk-install"
+mkdir -p "${ENVCHK_STATE}/volumes/arc_player-one-home/vault-keys" \
+  "${ENVCHK_STATE}/volumes/arc_player-one-state" \
+  "${ENVCHK_STATE}/volumes/arc_fold-data" \
+  "${ENVCHK_STATE}/volumes/arc_qdrant-data"
+printf '{"key":"v1"}\n' > "${ENVCHK_STATE}/volumes/arc_player-one-home/vault-keys/keyring.json"
+printf 'db\n' > "${ENVCHK_STATE}/volumes/arc_player-one-state/vault.db"
+printf 'fold\n' > "${ENVCHK_STATE}/volumes/arc_fold-data/fold.db"
+printf 'qdrant\n' > "${ENVCHK_STATE}/volumes/arc_qdrant-data/col.bin"
+
+HOSTILE_SEED_PW="evil-shell-pw" # secret-scan-ok: fake test value
+
+# install.sh under hostile exports (including PLAYER_ONE_SEED_PASSWORD when --password-file is passed)
+: > "${ENVCHK_STATE}/compose-env.log"
+env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --version v4.1.0 --dir "$ENVCHK_DIR" --tarball-url "file://${TGZ_410}" \
+    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" >/dev/null 2>&1
+assert_clean_compose_env "install.sh"
+assert_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_URL=http://fold:3030" "12c: install.sh wrote bundled FOLD_URL to .env despite hostile shell export"
+assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "evil.example" "12c: install.sh .env contains no hostile FOLD_URL"
+assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_TOKEN=leak" "12c: install.sh .env contains no hostile FOLD_TOKEN"
+
+# upgrade.sh under hostile exports
+: > "${ENVCHK_STATE}/compose-env.log"
+ENVCHK_BKP_PARENT="${WORK_ROOT}/envchk-backups"
+env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${ENVCHK_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "$ENVCHK_BKP_PARENT" --skip-smoke \
+    --tarball-url "file://${TGZ_420}" >/dev/null 2>&1
+assert_clean_compose_env "upgrade.sh"
+
+# restore.sh under hostile exports
+ENVCHK_BKP="$(find "$ENVCHK_BKP_PARENT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+: > "${ENVCHK_STATE}/compose-env.log"
+env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" \
+  "${ENVCHK_DIR}/restore.sh" "$ENVCHK_BKP" --yes --skip-smoke >/dev/null 2>&1
+assert_clean_compose_env "restore.sh"
+
+# smoke-check.sh under hostile exports
+ENVCHK_SMK_BIN="${WORK_ROOT}/envchk-smk-bin"
+mkdir -p "$ENVCHK_SMK_BIN"
+cp "${SMK_BIN}/curl" "$ENVCHK_SMK_BIN/curl"
+cat > "${ENVCHK_SMK_BIN}/docker" <<WRAP
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "compose" ]]; then
+  {
+    printf '=== compose %s ===\n' "\$*"
+    for k in FOLD_URL FOLD_TOKEN PLAYER_ONE_GATEWAY_TOKEN COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES HTTP_PORT ARC_VERSION PLAYER_ONE_GATEWAY_IMAGE FOLD_IMAGE; do
+      if [[ -n "\${!k+x}" ]]; then
+        printf '%s=%s\n' "\$k" "\${!k}"
+      fi
+    done
+  } >> "${ENVCHK_STATE}/smoke-compose-env.log"
+fi
+exec "${SMK_BIN}/docker" "\$@"
+WRAP
+chmod +x "${ENVCHK_SMK_BIN}/docker"
+: > "${ENVCHK_STATE}/smoke-compose-env.log"
+set +e
+out="$(env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+  PATH="${ENVCHK_SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  "${ENVCHK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c: smoke-check.sh succeeds under hostile exports"
+smk_env_log="$(cat "${ENVCHK_STATE}/smoke-compose-env.log" 2>/dev/null || true)"
+assert_contains "$smk_env_log" "=== compose " "12c: smoke-check.sh invoked docker compose"
+for leaked in "FOLD_URL=" "FOLD_TOKEN=" "PLAYER_ONE_GATEWAY_TOKEN=" "COMPOSE_FILE=" "COMPOSE_PROJECT_NAME=" "COMPOSE_PROFILES=" "COMPOSE_ENV_FILES=" "HTTP_PORT=" "ARC_VERSION="; do
+  assert_not_contains "$smk_env_log" "$leaked" "12c: smoke-check.sh: compose never sees shell ${leaked%=}"
+done
+
+# 12d. README notes that settings come from .env and shell exports are ignored.
+assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "come from \`.env\` only; shell exports of those names are ignored" "12d: deploy/README.md documents .env-only rule"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
