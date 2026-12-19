@@ -40,7 +40,9 @@ export default function FoldIndexPrompt({
   const index = async () => {
     setBusy(true);
     try {
-      const project = await api.attachWorkspace({ workspaceId });
+      // The dialog below has told the operator Fold reads every file, so the
+      // attach queues that first index rather than waiting for a change.
+      const project = await api.attachWorkspace({ workspaceId, initialIndex: true });
       toast.success(`Indexing "${project.name}".`);
       setOpen(false);
       onIndexed();

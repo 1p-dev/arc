@@ -148,6 +148,8 @@ Fold turns text into vectors with an **embedding provider**, and it needs exactl
 
 **First index:** Fold indexes each project once, on its next index pass (a change in it, or a rebuild). The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
 
+Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
+
 | Provider | `.env` variable | Model (768 dimensions) | Cost | Where your text goes |
 | --- | --- | --- | --- | --- |
 | Google Gemini | `GOOGLE_API_KEY` | `gemini-embedding-001` | Free tier | Google. On the free tier, Google may use what you send to improve its products. |
