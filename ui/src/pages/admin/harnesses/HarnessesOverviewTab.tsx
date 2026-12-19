@@ -57,6 +57,7 @@ import {
 import { HarnessSetupDialog } from "./HarnessSetupDialog";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
 import {
+  COARSE_TOUCH_REACH,
   HARNESS_PILL_BASE,
   HARNESS_STATUS_MUTED_CLASS,
   HARNESS_STATUS_OK_CLASS,
@@ -503,7 +504,10 @@ function HarnessInventoryRow({
                                 {" "}
                                 <Link
                                   to="/admin/devices"
-                                  className="underline underline-offset-2 hover:text-foreground"
+                                  className={cn(
+                                    COARSE_TOUCH_REACH,
+                                    "inline-flex items-center underline underline-offset-2 hover:text-foreground",
+                                  )}
                                 >
                                   Devices
                                 </Link>
@@ -654,7 +658,10 @@ function HarnessInventoryRow({
                       <Link
                         to={poolTabHref(poolId)}
                         data-harness-fallback-pool-link={poolId}
-                        className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+                        className={cn(
+                          COARSE_TOUCH_REACH,
+                          "inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline",
+                        )}
                       >
                         {poolName}
                         <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
@@ -678,7 +685,11 @@ function HarnessInventoryRow({
                       <span className="shrink-0 text-muted-foreground">Model chain:</span>
                       <Link
                         to={PROFILES_PATH}
-                        className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+                        data-harness-model-chain-link={id}
+                        className={cn(
+                          COARSE_TOUCH_REACH,
+                          "inline-flex min-w-0 items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline",
+                        )}
                       >
                         <span className="truncate">{formatModelChain(view)}</span>
                         <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -706,6 +717,7 @@ function HarnessInventoryRow({
                       options={[...ON_LIMIT_OPTIONS]}
                       disabled={!canToggleLimit || savingLimit}
                       onChange={onChangeLimit}
+                      itemClassName={COARSE_TOUCH_REACH}
                       onCard
                     />
                   </div>

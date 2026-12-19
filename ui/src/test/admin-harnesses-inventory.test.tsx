@@ -997,4 +997,39 @@ describe("Harnesses inventory and Set up", () => {
     expect(within(machineRow).queryByText("Default")).toBeNull();
     expect(detail.container.querySelector("[data-harness-quota-hold-row]")).not.toBeNull();
   });
+
+  it("gives compact links, At a limit segments, and running pill a centred 44px coarse-pointer reach pseudo-element", async () => {
+    const source = makeSource();
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+
+    const claudeRow = container.querySelector('[data-harness-inventory-row="claude"]') as HTMLElement;
+    const fallbackPoolLink = claudeRow.querySelector('[data-harness-fallback-pool-link="pool-claude"]') as HTMLElement;
+    const modelChainLink = claudeRow.querySelector('[data-harness-model-chain-link="claude"]') as HTMLElement;
+    const switchAccountBtn = within(claudeRow).getByRole("radio", { name: "Switch account" });
+    const waitBtn = within(claudeRow).getByRole("radio", { name: "Wait" });
+
+    const wslInst = container.querySelector('[data-harness-instance="antigravity:dev-wsl"]') as HTMLElement;
+    const runningLink = within(wslInst).getByRole("link", { name: /1 running/i });
+
+    const macOffline = container.querySelector('[data-harness-instance-offline="workstation-mac"]') as HTMLElement;
+    const devicesLink = within(macOffline).getByRole("link", { name: "Devices" });
+
+    for (const el of [fallbackPoolLink, modelChainLink, switchAccountBtn, waitBtn, runningLink, devicesLink]) {
+      expect(el).not.toBeNull();
+      expect(el.className).toContain("relative");
+      expect(el.className).toContain("[@media(pointer:coarse)]:before:absolute");
+      expect(el.className).toContain("[@media(pointer:coarse)]:before:h-11");
+      expect(el.className).toContain("[@media(pointer:coarse)]:before:w-[max(100%,44px)]");
+      expect(el.className).toContain("[@media(pointer:coarse)]:before:-translate-x-1/2");
+      expect(el.className).toContain("[@media(pointer:coarse)]:before:-translate-y-1/2");
+    }
+  });
 });

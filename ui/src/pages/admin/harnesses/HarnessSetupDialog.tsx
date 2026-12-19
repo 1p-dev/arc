@@ -24,6 +24,7 @@ import {
   osInfoForMachine,
   type HarnessSetupTarget,
 } from "./harness-inventory-model";
+import { COARSE_TOUCH_REACH } from "./HarnessVisualParts";
 
 const SIGN_IN_STORE_OPTIONS: ReadonlyArray<{ value: "extra-home" | "default"; label: string }> = [
   { value: "extra-home", label: "Add another home" },
@@ -239,6 +240,7 @@ export function HarnessSetupDialog({
                     options={[...SIGN_IN_STORE_OPTIONS]}
                     disabled={submitting}
                     onChange={setSignInMode}
+                    itemClassName={COARSE_TOUCH_REACH}
                     onCard
                   />
                 </div>
