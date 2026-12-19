@@ -100,10 +100,10 @@ async function capture(page, name, fullPage = false) {
   await context.close();
 }
 
-// 3. Accounts & Pools — Pool Settings modal open on Studio (light desktop 1280x860)
+// 3. Accounts & Pools — Studio pool tab editor with Advanced expanded (light desktop 1280x860)
 {
   const { context, page } = await openShot(
-    "accounts-pool-settings-modal",
+    "accounts-pool-advanced",
     "/dev-cards/gallery-p3-2.html?screen=accounts&pools=multi&theme=light",
     { width: 1280, height: 860 },
     false,
@@ -111,10 +111,10 @@ async function capture(page, name, fullPage = false) {
   );
   await page.locator("[data-pool-tab='studio']").click();
   await sleep(250);
-  await page.locator("[data-pool-settings-trigger]").click();
-  await page.locator("[data-pool-settings-modal]").waitFor({ state: "visible" });
+  await page.locator("[data-pool-advanced-trigger]").click();
+  await page.locator("[data-pool-advanced-name]").waitFor({ state: "visible" });
   await sleep(350);
-  await capture(page, "p3-2-accounts-pool-settings-modal-light", false);
+  await capture(page, "p3-2-accounts-pool-advanced-light", false);
   await context.close();
 }
 
