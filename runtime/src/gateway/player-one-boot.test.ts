@@ -286,24 +286,24 @@ async function bootAndSettle(
   opts?: { bootJobs?: ReturnType<typeof createBootJobs> },
 ): Promise<void> {
   runPlayerOneBootSequence({ cfg, log, bootJobs: opts?.bootJobs ?? quietBootJobs() });
-  // Settle the fire-and-forget chains, then walk the delayed passes
-  // (500ms core memory, 3s fold backfill, 10s fold heal). The hydration and
-  // provisioning chains do REAL fs reads (the config fixture), whose
-  // completions arrive on the IO loop -- fake timers flush timer callbacks
-  // and microtasks but not IO, so interleave real setImmediate turns
-  // (deliberately left un-faked below) to let those land.
-  // Condition-driven, bounded: under a loaded worker pool the real-fs reads
-  // can take arbitrarily many IO turns, so advance until the last delayed
-  // step families have fired (or a generous bound trips the assertions).
+  // Walk the delayed passes up to the 10s fold-heal mark (500ms core memory,
+  // 3s fold backfill, 10s fold heal) without advancing the fake clock into the
+  // 30s/45s capture sweeps while waiting on real fs IO.
+  for (let elapsed = 0; elapsed < 10_000; elapsed += 500) {
+    await vi.advanceTimersByTimeAsync(500);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  // The hydration and provisioning chains do REAL fs reads (the config
+  // fixture), whose completions arrive on the IO loop -- fake timers flush
+  // timer callbacks and microtasks but not IO, so wait by wall clock on real
+  // setImmediate turns until the expected step families have landed.
   const settled = () =>
     ["wait-for-fold", "core-memory", "context-sources", "profiles-load"].every((name) =>
       stepMocks.order.includes(name),
     );
-  for (let i = 0; i < 400 && !settled(); i += 1) {
-    await vi.advanceTimersByTimeAsync(500);
-    for (let turn = 0; turn < 4; turn += 1) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+  const giveUpAt = performance.now() + 10_000;
+  while (!settled() && performance.now() < giveUpAt) {
+    await new Promise((resolve) => setImmediate(resolve));
   }
 }
 
@@ -314,8 +314,8 @@ function profileRowLines(): unknown[] {
 
 /** The provisioning job's tail does real file reads; give one of its steps the IO turns to land. */
 async function settleStep(name: string): Promise<void> {
-  for (let i = 0; i < 400 && !stepMocks.order.includes(name); i += 1) {
-    await vi.advanceTimersByTimeAsync(10);
+  const giveUpAt = performance.now() + 10_000;
+  while (!stepMocks.order.includes(name) && performance.now() < giveUpAt) {
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
