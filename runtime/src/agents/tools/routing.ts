@@ -26,6 +26,7 @@
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { POOL_HARNESS_IDS } from "../../canon/harnesses/pool-harnesses.js";
 import type { DecidingLevel } from "../../canon/model-routability.js";
 import {
   CHAT_ROUTE_SETTING,
@@ -886,8 +887,7 @@ export function createRoutingTool(registrationCtx?: {
         allowedHarnesses: {
           type: ["array", "null"],
           items: { type: "string" },
-          description:
-            "set_pool_allowed_harnesses only: exact non-empty list of permitted harness ids ('arc', 'claude', 'codex', 'kimi', 'opencode', 'copilot', 'antigravity'), or null for all compatible.",
+          description: `set_pool_allowed_harnesses only: exact non-empty list of permitted harness ids (${POOL_HARNESS_IDS.map((id) => `'${id}'`).join(", ")}), or null for all compatible.`,
         },
         stopPercentLeft: {
           type: ["integer", "null"],

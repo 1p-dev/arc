@@ -6,7 +6,13 @@
  * keeping legacy `providerOrder` and per-provider `accountOrder` intact.
  */
 
-import { HARNESS_IDS } from "../../canon/harnesses/types.js";
+import {
+  isPoolHarnessId,
+  normalizePoolAllowedHarnessesList,
+  POOL_HARNESS_IDS,
+  POOL_NATIVE_HARNESS_ID,
+  type PoolHarnessId,
+} from "../../canon/harnesses/pool-harnesses.js";
 import { parseMachineSignInRef } from "../../canon/machine-sign-in.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
@@ -59,17 +65,7 @@ export type AccountPoolStrategy =
   | { kind: "profile"; profileId: string }
   | { kind: "auto"; models?: string[] };
 
-/** Native Arc execution id when narrowing a pool's allowed harnesses. */
-export const POOL_NATIVE_HARNESS_ID = "arc";
-
-/** Every valid harness id that may appear in a pool's `allowedHarnesses` restriction. */
-export const POOL_HARNESS_IDS = [POOL_NATIVE_HARNESS_ID, ...HARNESS_IDS] as const;
-export type PoolHarnessId = (typeof POOL_HARNESS_IDS)[number];
-
-/** True when `value` is a canonical pool harness id (`"arc"` or a built-in `HarnessId`). */
-export function isPoolHarnessId(value: unknown): value is PoolHarnessId {
-  return typeof value === "string" && (POOL_HARNESS_IDS as readonly string[]).includes(value);
-}
+export { isPoolHarnessId, POOL_HARNESS_IDS, POOL_NATIVE_HARNESS_ID, type PoolHarnessId };
 
 /** Fail-closed policy interpretation of a pool's `allowedHarnesses` restriction. */
 export type PoolAllowedHarnessesPolicy =
@@ -310,32 +306,11 @@ export function normalizeAccountPoolAllowedHarnesses(value: unknown): PoolHarnes
   if (value === undefined || value === null) {
     return undefined;
   }
-  if (!Array.isArray(value)) {
-    throw new Error("invalid_account_pool_allowed_harnesses: expected a non-empty array of harness ids or null");
+  const normalized = normalizePoolAllowedHarnessesList(value);
+  if (!normalized.ok) {
+    throw new Error(`invalid_account_pool_allowed_harnesses: ${normalized.reason}`);
   }
-  if (value.length === 0) {
-    throw new Error(
-      "invalid_account_pool_allowed_harnesses: empty list is not allowed (pass null to allow all compatible harnesses)",
-    );
-  }
-  const seen = new Set<PoolHarnessId>();
-  const out: PoolHarnessId[] = [];
-  for (const entry of value) {
-    if (typeof entry !== "string") {
-      throw new Error("invalid_account_pool_allowed_harnesses: every entry must be a harness id string");
-    }
-    const normalized = entry.trim().toLowerCase();
-    if (!isPoolHarnessId(normalized)) {
-      throw new Error(
-        `invalid_account_pool_allowed_harnesses: unknown harness id "${entry}" (expected one of ${POOL_HARNESS_IDS.join(", ")})`,
-      );
-    }
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-      out.push(normalized);
-    }
-  }
-  return out;
+  return normalized.harnesses;
 }
 
 function parseStoredHarnessSignInRefs(raw: string | null | undefined): {
@@ -395,44 +370,14 @@ function parseStoredAllowedHarnesses(raw: string | null | undefined): {
       error: "Stored allowedHarnesses is unreadable JSON; failing closed instead of treating it as all compatible.",
     };
   }
-  if (!Array.isArray(parsed)) {
+  const normalized = normalizePoolAllowedHarnessesList(parsed);
+  if (!normalized.ok) {
     return {
       allowedHarnesses: [],
-      error:
-        "Stored allowedHarnesses is not a list of harness ids; failing closed instead of treating it as all compatible.",
+      error: `Stored allowedHarnesses is invalid (${normalized.reason}); failing closed instead of treating it as all compatible.`,
     };
   }
-  if (parsed.length === 0) {
-    return {
-      allowedHarnesses: [],
-      error: "Stored allowedHarnesses list is empty; empty never means all compatible.",
-    };
-  }
-  const seen = new Set<PoolHarnessId>();
-  const out: PoolHarnessId[] = [];
-  const invalid: string[] = [];
-  for (const entry of parsed) {
-    if (typeof entry !== "string") {
-      invalid.push(String(entry));
-      continue;
-    }
-    const normalized = entry.trim().toLowerCase();
-    if (!isPoolHarnessId(normalized)) {
-      invalid.push(entry.trim() || "(empty)");
-      continue;
-    }
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-      out.push(normalized);
-    }
-  }
-  if (invalid.length > 0) {
-    return {
-      allowedHarnesses: [],
-      error: `Stored allowedHarnesses contains unknown or invalid harness id(s): ${invalid.join(", ")}; failing closed instead of treating it as all compatible.`,
-    };
-  }
-  return { allowedHarnesses: out };
+  return { allowedHarnesses: normalized.harnesses };
 }
 
 /**

@@ -13,7 +13,7 @@
  * changes nothing.
  */
 
-import { HARNESS_IDS, type HarnessId } from "./harnesses/types.js";
+import { normalizePoolAllowedHarnessesList, type PoolHarnessId } from "./harnesses/pool-harnesses.js";
 import { parseMachineSignInRef } from "./machine-sign-in.js";
 import { DEFAULT_PLACEMENT_STOP_PERCENT_LEFT, normalizePlacementStopPercentLeft } from "./placement-stop.js";
 
@@ -23,8 +23,7 @@ export const PLACEMENT_STOP_TARGET_ID = "install";
 export const PLACEMENT_STOP_POOL_ID = "default";
 const POOL_ASSIGN_PLACEMENTS = ["spread", "fill", "reserve"] as const;
 export type PoolAssignPlacement = (typeof POOL_ASSIGN_PLACEMENTS)[number];
-const POOL_ASSIGN_HARNESS_IDS = ["arc", ...HARNESS_IDS] as const;
-export type PoolAssignAllowedHarness = "arc" | HarnessId;
+export type PoolAssignAllowedHarness = PoolHarnessId;
 
 export type PoolAssignRequestChange = {
   kind: "pool-assign";
@@ -260,34 +259,12 @@ export function normalizePoolAssignRequestChange(
     }
     if (raw.allowedHarnesses === null) {
       allowedHarnesses = null;
-    } else if (!Array.isArray(raw.allowedHarnesses)) {
-      return { ok: false, reason: "allowedHarnesses must be a non-empty array of harness ids or null" };
-    } else if (raw.allowedHarnesses.length === 0) {
-      return {
-        ok: false,
-        reason: "allowedHarnesses cannot be empty; pass null to allow all compatible harnesses",
-      };
     } else {
-      const seen = new Set<PoolAssignAllowedHarness>();
-      const out: PoolAssignAllowedHarness[] = [];
-      for (const item of raw.allowedHarnesses) {
-        if (typeof item !== "string") {
-          return { ok: false, reason: "allowedHarnesses entries must be harness id strings" };
-        }
-        const normalized = item.trim().toLowerCase();
-        if (!(POOL_ASSIGN_HARNESS_IDS as readonly string[]).includes(normalized)) {
-          return {
-            ok: false,
-            reason: `allowedHarnesses contains unknown harness id "${item}" (expected one of ${POOL_ASSIGN_HARNESS_IDS.join(", ")})`,
-          };
-        }
-        const typed = normalized as PoolAssignAllowedHarness;
-        if (!seen.has(typed)) {
-          seen.add(typed);
-          out.push(typed);
-        }
+      const normalized = normalizePoolAllowedHarnessesList(raw.allowedHarnesses);
+      if (!normalized.ok) {
+        return { ok: false, reason: `allowedHarnesses: ${normalized.reason}` };
       }
-      allowedHarnesses = out;
+      allowedHarnesses = normalized.harnesses;
     }
   }
 
