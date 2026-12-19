@@ -1,6 +1,6 @@
 import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
-import { logDebug } from "../logger.js";
+import { logDebug, logWarn } from "../logger.js";
 import { isPlainObject } from "../utils.js";
 import type { ClientToolDefinition } from "./pi-embedded-runner/run/params.js";
 import type { HookContext } from "./pi-tools.before-tool-call.js";
@@ -106,27 +106,220 @@ function markReturnedRefusal(result: AgentToolResult<unknown>): AgentToolResult<
   };
 }
 
+export type ToolResultLogContext = {
+  runId?: string;
+  sessionKey?: string;
+  agentId?: string;
+};
+
+const MAX_REFUSAL_LOG_TEXT_CHARS = 16_384;
+const MAX_REFUSAL_LOG_REASON_CHARS = 300;
+const CONFIRM_RETRY_TAIL_RE = /\s+If you mean to [^.]*?, send the same [\s\S]*$/i;
+const CONFIRM_TOKEN_RE = /\bconfirm-[A-Za-z0-9._-]+\b/g;
+
+const NON_DENIAL_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "not_found",
+  "computer_not_found",
+  "memory_space_not_found",
+  "invalid_argument",
+  "missing_argument",
+  "invalid_request",
+  "machine_exists",
+  "machines_full",
+]);
+
+function normalizeRefusalCodeForLog(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const normalized = value.trim().toLowerCase().replace(/-/g, "_");
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+function isConfirmRequiredCode(code: string | undefined, status: string | undefined): boolean {
+  if (status === "confirm_required") {
+    return true;
+  }
+  if (!code) {
+    return false;
+  }
+  return code === "confirm_required" || code === "confirm_reason_required" || code.endsWith("_confirm_required");
+}
+
+function isDenialCode(code: string | undefined): boolean {
+  if (!code) {
+    return false;
+  }
+  return /(?:^|_)(?:denied|forbidden|unauthori[sz]ed|not_allowed|blocked|refused)(?:$|_)/.test(code);
+}
+
+function extractResultPayloadRecords(result: AgentToolResult<unknown>): Array<Record<string, unknown>> {
+  const records: Array<Record<string, unknown>> = [];
+  const root = result as unknown as Record<string, unknown>;
+  if (isPlainObject(root.details)) {
+    records.push(root.details);
+  }
+  if (isPlainObject(root)) {
+    records.push(root);
+  }
+  if (Array.isArray(result.content)) {
+    for (const block of result.content) {
+      if (!isPlainObject(block) || typeof block.text !== "string") {
+        continue;
+      }
+      const trimmed = block.text.trim();
+      if (!trimmed.startsWith("{") || !trimmed.endsWith("}") || trimmed.length > MAX_REFUSAL_LOG_TEXT_CHARS) {
+        continue;
+      }
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        if (isPlainObject(parsed)) {
+          records.push(parsed);
+        }
+      } catch {
+        // Ignore non-JSON text blocks.
+      }
+    }
+  }
+  return records;
+}
+
+function sanitizeRefusalReasonForLog(raw: string): string {
+  const stripped = raw.replace(CONFIRM_RETRY_TAIL_RE, "").replace(CONFIRM_TOKEN_RE, "confirm-[redacted]");
+  const flat = stripped.replace(/\s+/gu, " ").trim();
+  return flat.length > MAX_REFUSAL_LOG_REASON_CHARS ? `${flat.slice(0, MAX_REFUSAL_LOG_REASON_CHARS - 3)}...` : flat;
+}
+
+function classifyReturnedRefusalForLog(
+  result: AgentToolResult<unknown>,
+): { outcome: "confirm_required" | "denied"; code: string; reason: string } | undefined {
+  const records = extractResultPayloadRecords(result);
+  let status: string | undefined;
+  let errorCode: string | undefined;
+  let reasonCode: string | undefined;
+  let message: string | undefined;
+  let indicatesFailure = isMarkedToolRefusal(result.details);
+
+  for (const record of records) {
+    if (!status && typeof record.status === "string" && record.status.trim()) {
+      status = normalizeRefusalCodeForLog(record.status);
+    }
+    if (
+      record.ok === false ||
+      record.success === false ||
+      record.updated === false ||
+      record.isError === true ||
+      status === "error" ||
+      status === "forbidden" ||
+      status === "denied" ||
+      status === "confirm_required"
+    ) {
+      indicatesFailure = true;
+    }
+    if (!errorCode) {
+      const nestedErr = record.error;
+      const rawCode =
+        typeof record.code === "string"
+          ? record.code
+          : isPlainObject(nestedErr) && typeof nestedErr.code === "string"
+            ? nestedErr.code
+            : typeof nestedErr === "string" && !/\s/.test(nestedErr.trim())
+              ? nestedErr
+              : undefined;
+      errorCode = normalizeRefusalCodeForLog(rawCode);
+    }
+    if (!reasonCode && typeof record.reason === "string" && !/\s/.test(record.reason.trim())) {
+      reasonCode = normalizeRefusalCodeForLog(record.reason);
+    }
+    if (!message) {
+      if (typeof record.message === "string" && record.message.trim()) {
+        message = record.message;
+      } else if (typeof record.detail === "string" && record.detail.trim()) {
+        message = record.detail;
+      } else if (typeof record.error === "string" && record.error.trim() && /\s/.test(record.error.trim())) {
+        message = record.error;
+      } else if (typeof record.reason === "string" && record.reason.trim() && /\s/.test(record.reason.trim())) {
+        message = record.reason;
+      }
+    }
+  }
+
+  const refusalCode = normalizeRefusalCodeForLog(readToolResultRefusalCode(result));
+  const specificCode =
+    errorCode === "access_denied" && reasonCode ? reasonCode : (errorCode ?? refusalCode ?? reasonCode);
+  if (!indicatesFailure && !isConfirmRequiredCode(specificCode, status)) {
+    return undefined;
+  }
+
+  if (isConfirmRequiredCode(specificCode, status)) {
+    const code = specificCode ?? "confirm_required";
+    const reason = sanitizeRefusalReasonForLog(message ?? code);
+    return { outcome: "confirm_required", code, reason };
+  }
+
+  const markedDenied =
+    isMarkedToolRefusal(result.details) && (!specificCode || !NON_DENIAL_REFUSAL_CODES.has(specificCode));
+  if (status === "denied" || status === "forbidden" || markedDenied || isDenialCode(specificCode)) {
+    const code = specificCode ?? status ?? "denied";
+    const reason = sanitizeRefusalReasonForLog(message ?? code);
+    return { outcome: "denied", code, reason };
+  }
+
+  return undefined;
+}
+
+function logReturnedToolRefusalIfNeeded(
+  toolName: string,
+  result: AgentToolResult<unknown>,
+  logContext?: ToolResultLogContext,
+): void {
+  const classified = classifyReturnedRefusalForLog(result);
+  if (!classified) {
+    return;
+  }
+  const metaParts: string[] = [`code=${classified.code}`];
+  if (logContext?.runId?.trim()) {
+    metaParts.push(`runId=${logContext.runId.trim()}`);
+  }
+  if (logContext?.sessionKey?.trim()) {
+    metaParts.push(`sessionKey=${logContext.sessionKey.trim()}`);
+  }
+  if (logContext?.agentId?.trim()) {
+    metaParts.push(`agentId=${logContext.agentId.trim()}`);
+  }
+  logWarn(`tools: ${toolName} ${classified.outcome} ${metaParts.join(" ")}: ${classified.reason}`);
+}
+
 /**
  * A tool's answer as the model reads it: a result with a `content[]` as it is, anything else (a tool that returns its
  * payload as a plain object) as that payload's text with the payload as its details. Also read by a harness session's
  * MCP (`mcp-server/tools/agent-tool-shape.ts`), so an agent tool answers a harness as it answers its own agent.
  */
-export function normalizeToolExecutionResult(params: { toolName: string; result: unknown }): AgentToolResult<unknown> {
-  const { toolName, result } = params;
+export function normalizeToolExecutionResult(params: {
+  toolName: string;
+  result: unknown;
+  logContext?: ToolResultLogContext;
+}): AgentToolResult<unknown> {
+  const { toolName, result, logContext } = params;
+  let normalized: AgentToolResult<unknown>;
   if (result && typeof result === "object") {
     const record = result as Record<string, unknown>;
     if (Array.isArray(record.content)) {
-      return markReturnedRefusal(result as AgentToolResult<unknown>);
+      normalized = markReturnedRefusal(result as AgentToolResult<unknown>);
+    } else {
+      logDebug(`tools: ${toolName} returned non-standard result (missing content[]); coercing`);
+      const details = "details" in record ? record.details : record;
+      const safeDetails = details ?? { status: "ok", tool: toolName };
+      const coerced = payloadTextResult(safeDetails);
+      const addedToolNames = extractAddedToolNames(record);
+      normalized = markReturnedRefusal(addedToolNames ? { ...coerced, addedToolNames } : coerced);
     }
-    logDebug(`tools: ${toolName} returned non-standard result (missing content[]); coercing`);
-    const details = "details" in record ? record.details : record;
-    const safeDetails = details ?? { status: "ok", tool: toolName };
-    const coerced = payloadTextResult(safeDetails);
-    const addedToolNames = extractAddedToolNames(record);
-    return markReturnedRefusal(addedToolNames ? { ...coerced, addedToolNames } : coerced);
+  } else {
+    const safeDetails = result ?? { status: "ok", tool: toolName };
+    normalized = markReturnedRefusal(payloadTextResult(safeDetails));
   }
-  const safeDetails = result ?? { status: "ok", tool: toolName };
-  return markReturnedRefusal(payloadTextResult(safeDetails));
+  logReturnedToolRefusalIfNeeded(toolName, normalized, logContext);
+  return normalized;
 }
 
 function splitToolExecuteArgs(args: ToolExecuteArgsAny): {
@@ -226,6 +419,7 @@ export function toToolDefinitions(
           const result = normalizeToolExecutionResult({
             toolName: normalizedName,
             result: rawResult,
+            logContext: hookContext,
           });
           const finalResult = await masked(result);
           if (onToolExecuted) {
