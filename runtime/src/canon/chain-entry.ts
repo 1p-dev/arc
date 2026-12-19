@@ -86,6 +86,30 @@ export type ParsedChainEntry = {
 
 const TRAILING_LEVEL = /^([\s\S]*?)\s*\[([^[\]]*)\]$/;
 
+/**
+ * True when the text inside `[...]` is a chain-entry attribute block (one or
+ * more comma-separated thinking levels, `default`, or `key=value` entries).
+ * Used to refuse split attribute brackets such as `p/m[high][harness=claude]`
+ * without breaking model names that carry a non-attribute variant bracket such
+ * as `provider/model[1m][high]`.
+ */
+function isBracketAttributeBlock(rawBracket: string): boolean {
+  if (rawBracket === "") {
+    return false;
+  }
+  return rawBracket.split(",").every((rawPart) => {
+    const part = rawPart.trim();
+    if (!part) {
+      return false;
+    }
+    if (part.includes("=")) {
+      return true;
+    }
+    const token = part.toLowerCase();
+    return token === CHAIN_ENTRY_DEFAULT_TOKEN || isChainEntryThinkingLevel(token);
+  });
+}
+
 export function isChainEntryThinkingLevel(value: string): value is EffortLevel {
   return (CHAIN_ENTRY_THINKING_LEVELS as readonly string[]).includes(value);
 }
@@ -109,13 +133,21 @@ export function splitTrailingThinkingLevel(raw: string): ParsedChainEntry {
   const ref = match[1].trim();
   const rawBracket = match[2].trim();
 
-  // Reject double trailing brackets such as `provider/model[high][harness=claude]`.
-  if (TRAILING_LEVEL.test(ref)) {
-    const looksLikeHarness = rawBracket.includes("=");
+  // Reject split attribute brackets such as `provider/model[high][harness=claude]`
+  // while leaving non-attribute model variant brackets like `provider/model[1m][high]`
+  // as part of the model name, matching main.
+  const earlierMatch = TRAILING_LEVEL.exec(ref);
+  if (earlierMatch && isBracketAttributeBlock(earlierMatch[2].trim())) {
+    const earlierBracket = earlierMatch[2].trim();
+    const harnessAttr = rawBracket.includes("=")
+      ? rawBracket
+      : earlierBracket.includes("=")
+        ? earlierBracket
+        : undefined;
     return {
       ref,
       invalidThinking: rawBracket || "[]",
-      ...(looksLikeHarness ? { invalidHarness: rawBracket } : {}),
+      ...(harnessAttr !== undefined ? { invalidHarness: harnessAttr } : {}),
     };
   }
 
@@ -214,6 +246,17 @@ export function describeChainEntryError(
   raw: string,
   parsed: ParsedChainEntry = splitTrailingThinkingLevel(raw),
 ): string | undefined {
+  const earlierMatch = TRAILING_LEVEL.exec(parsed.ref);
+  if (
+    earlierMatch &&
+    isBracketAttributeBlock(earlierMatch[2].trim()) &&
+    (parsed.invalidThinking !== undefined || parsed.invalidHarness !== undefined)
+  ) {
+    return (
+      `"${raw}": combine thinking level and harness preference inside one trailing bracket, ` +
+      `for example [high,harness=claude].`
+    );
+  }
   if (parsed.invalidHarness !== undefined) {
     if (parsed.invalidHarness === "") {
       return (
@@ -285,7 +328,8 @@ export function formatChainEntry(
   harness?: ChainEntryHarness | typeof CHAIN_ENTRY_AUTO_HARNESS_TOKEN | null,
 ): string {
   const parsed = splitTrailingThinkingLevel(ref);
-  const bare = parsed.ref;
+  const bare =
+    parsed.invalidThinking === undefined && parsed.invalidHarness === undefined ? parsed.ref : (ref ?? "").trim();
   const resolvedThinking = !thinking || thinking === CHAIN_ENTRY_DEFAULT_TOKEN ? undefined : thinking;
 
   let resolvedHarness: ChainEntryHarness | undefined;

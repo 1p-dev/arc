@@ -140,6 +140,9 @@ describe("write-boundary validation and diagnostics", () => {
 
     const doubleBracket = ChainEntrySchema.safeParse("anthropic/claude-opus-4-8[high][harness=claude]");
     expect(doubleBracket.success).toBe(false);
+    if (!doubleBracket.success) {
+      expect(doubleBracket.error.issues[0]?.message).toMatch(/one trailing bracket/i);
+    }
 
     // Table commit and session override schemas enforce the exact same boundary.
     freshStores();
@@ -689,6 +692,41 @@ describe("fail-closed on read and zero routing behavior change", () => {
     expect(harnessRoute.poolId).toEqual(plainRoute.poolId);
     expect(harnessRoute.poolSource).toEqual(plainRoute.poolSource);
     expect(harnessRoute.dropped).toEqual(plainRoute.dropped);
+  });
+
+  it("preserves variant-bracket model names like provider/model[1m][high] through parse, validation, format, and routing", () => {
+    freshStores({ connectFakeProvider: true });
+    const variantModel = "player-one-dev-fake/echo-32k[1m]";
+    setModelSwitch("chat", variantModel, "always");
+
+    expect(ChainEntrySchema.safeParse(`${variantModel}[high]`).success).toBe(true);
+    expect(ChainEntrySchema.safeParse(`${variantModel}[high,harness=claude]`).success).toBe(true);
+
+    const committed = commitRoutingTable({
+      rules: [
+        {
+          id: "variant-plain",
+          when: [{ provider: "agent", value: "a-variant-plain" }],
+          use: { models: [`${variantModel}[high]`] },
+        },
+        {
+          id: "variant-harness",
+          when: [{ provider: "agent", value: "a-variant-harness" }],
+          use: { models: [`${variantModel}[high,harness=claude]`] },
+        },
+      ],
+    });
+    expect(committed.ok).toBe(true);
+    flushRouterCaches();
+
+    const plainRoute = resolveRoute({ cfg: {}, context: { agentId: "a-variant-plain" } });
+    const harnessRoute = resolveRoute({ cfg: {}, context: { agentId: "a-variant-harness" } });
+    expect(plainRoute.source).toBe("rule");
+    expect(plainRoute.primary).toEqual({ provider: "player-one-dev-fake", model: "echo-32k[1m]" });
+    expect(plainRoute.thinking).toEqual({ [variantModel]: "high" });
+    expect(harnessRoute.source).toBe("rule");
+    expect(harnessRoute.primary).toEqual(plainRoute.primary);
+    expect(harnessRoute.thinking).toEqual(plainRoute.thinking);
   });
 
   // Intentional tripwire: pins that routing does NOT read or act on the entry's

@@ -202,6 +202,43 @@ describe("harness preference grammar", () => {
       invalidThinking: "harness=claude",
       invalidHarness: "harness=claude",
     });
+    expect(splitTrailingThinkingLevel("p/m[default][harness=claude]")).toEqual({
+      ref: "p/m[default]",
+      invalidThinking: "harness=claude",
+      invalidHarness: "harness=claude",
+    });
+    expect(splitTrailingThinkingLevel("p/m[harness=claude][high]")).toEqual({
+      ref: "p/m[harness=claude]",
+      invalidThinking: "high",
+      invalidHarness: "harness=claude",
+    });
+  });
+
+  it("keeps non-attribute variant brackets in model names while rejecting split attribute brackets", () => {
+    expect(splitTrailingThinkingLevel("provider/model[1m][high]")).toEqual({
+      ref: "provider/model[1m]",
+      thinking: "high",
+    });
+    expect(splitTrailingThinkingLevel("provider/model[1m][high,harness=claude]")).toEqual({
+      ref: "provider/model[1m]",
+      thinking: "high",
+      harness: "claude",
+    });
+    expect(splitTrailingThinkingLevel("provider/model[1m][harness=claude]")).toEqual({
+      ref: "provider/model[1m]",
+      harness: "claude",
+    });
+    expect(splitTrailingThinkingLevel("provider/model[1m][harness=bogus]")).toEqual({
+      ref: "provider/model[1m]",
+      invalidThinking: "harness=bogus",
+      invalidHarness: "bogus",
+    });
+    expect(formatChainEntry("provider/model[1m]", "high")).toBe("provider/model[1m][high]");
+    expect(formatChainEntry("provider/model[1m][high]", "low")).toBe("provider/model[1m][low]");
+    expect(formatChainEntry("provider/model[1m]", "high", "claude")).toBe("provider/model[1m][high,harness=claude]");
+    expect(formatChainEntry("provider/model[1m][high,harness=claude]", "low")).toBe(
+      "provider/model[1m][low,harness=claude]",
+    );
   });
 
   it("formats canonical order level-then-harness, omits auto/default, preserves ref harness when 3rd arg omitted, and refuses bad harness", () => {
