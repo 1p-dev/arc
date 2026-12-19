@@ -470,8 +470,8 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
     });
     if (signInNorm.ok) {
       const askedText = describePermissionChangeAsked(signInNorm.change);
-      expect(askedText).toContain("set harness sign-in references");
-      expect(askedText).toContain("who can spend on that sign-in");
+      expect(askedText).toContain("add harness sign-in reference");
+      expect(askedText).toContain("agy2-home");
       expect(
         describePermissionRequestOutcome(
           { requester: "Main", target: "Main", self: true },
@@ -481,12 +481,16 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       ).toContain("Nothing changed");
     }
 
-    // Clear sign-ins normalizes empty array to null and mentions spending + machines stay signed in.
-    const clearSignIns = normalizePermissionRequestChange({ ...signInRaw, harnessSignInRefs: [] });
+    // Clear sign-ins normalizes empty array to null and mentions machines stay signed in.
+    const clearSignIns = normalizePermissionRequestChange({
+      ...signInRaw,
+      previousHarnessSignInRefs: ["google-antigravity:node-wsl-01~agy2-home"],
+      harnessSignInRefs: [],
+    });
     expect(clearSignIns).toMatchObject({ ok: true, change: { harnessSignInRefs: null } });
     if (clearSignIns.ok) {
       const clearText = describePermissionChangeAsked(clearSignIns.change);
-      expect(clearText).toContain("who can spend");
+      expect(clearText).toContain("remove harness sign-in reference");
       expect(clearText).toContain("machines stay signed in");
     }
 
@@ -519,12 +523,18 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       },
     });
     if (allowedNorm.ok) {
-      expect(describePermissionChangeAsked(allowedNorm.change)).toContain("restrict which harnesses");
+      expect(describePermissionChangeAsked(allowedNorm.change)).toContain("narrow which harnesses");
+      expect(describePermissionChangeAsked(allowedNorm.change)).toContain("all compatible");
     }
-    const resetAllowed = normalizePermissionRequestChange({ ...allowedRaw, allowedHarnesses: null });
+    const resetAllowed = normalizePermissionRequestChange({
+      ...allowedRaw,
+      previousAllowedHarnesses: ["arc", "claude"],
+      allowedHarnesses: null,
+    });
     expect(resetAllowed).toMatchObject({ ok: true, change: { allowedHarnesses: null } });
     if (resetAllowed.ok) {
-      expect(describePermissionChangeAsked(resetAllowed.change)).toContain("all compatible harnesses");
+      expect(describePermissionChangeAsked(resetAllowed.change)).toContain("widen which harnesses");
+      expect(describePermissionChangeAsked(resetAllowed.change)).toContain("all compatible");
     }
 
     // Empty array, unknown harness id, or mismatched targetId are refused.
@@ -731,5 +741,237 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
     });
     expect(writePool).toHaveBeenCalledTimes(1);
     expect(writePool).toHaveBeenLastCalledWith(expect.objectContaining({ id: "default", harnessSignInRefs: [refA] }));
+  });
+
+  it("describes added/removed sign-ins with computer, home, account, other pools, project usage, and cross-project warnings", () => {
+    const refA = "google-antigravity:node-wsl-01~agy2-home";
+    const refB = "google-antigravity:node-win-01";
+    const base = {
+      kind: "pool-assign" as const,
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "harness-sign-ins" as const,
+      targetId: "g1",
+      coversChildren: true,
+    };
+
+    // 1. Adding a sign-in used by agents in another project + already in another pool, while removing an old ref.
+    const crossProject = normalizePermissionRequestChange({
+      ...base,
+      previousHarnessSignInRefs: [refB],
+      harnessSignInRefs: [refA],
+      addedHarnessSignIns: [
+        {
+          profileId: refA,
+          displayName: "Work AGY",
+          harnessName: "Antigravity CLI",
+          computerName: "workstation-wsl",
+          home: "agy2-home",
+          account: "dev2@example.com",
+          otherPools: ["Studio Pool (paid by Studio Pool (studio))"],
+          usedByProjects: ["Project Beta"],
+          otherProjectsWarning: ["Project Beta"],
+        },
+      ],
+      removedHarnessSignInLabels: {
+        [refB]: "Antigravity CLI on workstation-win, default home",
+      },
+    });
+    expect(crossProject.ok).toBe(true);
+    if (!crossProject.ok) {
+      return;
+    }
+    const crossText = describePermissionChangeAsked(crossProject.change);
+    expect(crossText).toContain("Work AGY");
+    expect(crossText).toContain("Antigravity CLI");
+    expect(crossText).toContain("workstation-wsl");
+    expect(crossText).toContain("agy2-home");
+    expect(crossText).toContain("dev2@example.com");
+    expect(crossText).toContain("Studio Pool (paid by Studio Pool (studio))");
+    expect(crossText).toContain("used by agents in: Project Beta");
+    expect(crossText).toContain("used by agents in another project: Project Beta");
+    expect(crossText).toContain("remove");
+    expect(crossText).toContain("machines stay signed in");
+    expect(crossText.toLowerCase()).not.toContain("owner");
+    expect(crossText.toLowerCase()).not.toContain("belongs to");
+
+    // 2. Adding a sign-in used only in the pool's own project names that project without the warning.
+    const ownProject = normalizePermissionRequestChange({
+      ...base,
+      previousHarnessSignInRefs: null,
+      harnessSignInRefs: [refB],
+      addedHarnessSignIns: [
+        {
+          profileId: refB,
+          harnessName: "Antigravity CLI",
+          computerName: "workstation-win",
+          account: "dev1@example.com",
+          usedByProjects: ["Project Alpha"],
+        },
+      ],
+    });
+    expect(ownProject.ok).toBe(true);
+    if (!ownProject.ok) {
+      return;
+    }
+    const ownText = describePermissionChangeAsked(ownProject.change);
+    expect(ownText).toContain("default home");
+    expect(ownText).toContain("dev1@example.com");
+    expect(ownText).toContain("used by agents in: Project Alpha");
+    expect(ownText).not.toContain("another project");
+    expect(ownText.toLowerCase()).not.toContain("owner");
+
+    // 3. Adding a sign-in that no agent uses yet says so and still names computer, home, and account.
+    const unusedSignIn = normalizePermissionRequestChange({
+      ...base,
+      previousHarnessSignInRefs: null,
+      harnessSignInRefs: [refB],
+      addedHarnessSignIns: [
+        {
+          profileId: refB,
+          harnessName: "Antigravity CLI",
+          computerName: "workstation-win",
+          account: "idle@example.com",
+        },
+      ],
+    });
+    expect(unusedSignIn.ok).toBe(true);
+    if (!unusedSignIn.ok) {
+      return;
+    }
+    const unusedText = describePermissionChangeAsked(unusedSignIn.change);
+    expect(unusedText).toContain("workstation-win");
+    expect(unusedText).toContain("default home");
+    expect(unusedText).toContain("idle@example.com");
+    expect(unusedText).toContain("no agent uses this sign-in yet");
+    expect(unusedText).not.toContain("another project");
+
+    // 4. Pool serving no project states both facts and NEVER says "another".
+    const unattachedPool = normalizePermissionRequestChange({
+      ...base,
+      previousHarnessSignInRefs: null,
+      harnessSignInRefs: [refA],
+      poolServesNoProject: true,
+      addedHarnessSignIns: [
+        {
+          profileId: refA,
+          harnessName: "Antigravity CLI",
+          computerName: "workstation-wsl",
+          home: "agy2-home",
+          usedByProjects: ["Project Beta"],
+        },
+      ],
+    });
+    expect(unattachedPool.ok).toBe(true);
+    if (!unattachedPool.ok) {
+      return;
+    }
+    const unattachedText = describePermissionChangeAsked(unattachedPool.change);
+    expect(unattachedText).toContain("this pool is not any project's pool");
+    expect(unattachedText).toContain("used by agents in: Project Beta");
+    expect(unattachedText.toLowerCase()).not.toContain("another");
+
+    // 5. Long lists (>5) are capped at 5 + "and N more", and control chars / newlines in display fields are rejected.
+    const longLists = normalizePermissionRequestChange({
+      ...base,
+      previousHarnessSignInRefs: null,
+      harnessSignInRefs: [refA],
+      addedHarnessSignIns: [
+        {
+          profileId: refA,
+          harnessName: "Antigravity CLI",
+          computerName: "workstation-wsl",
+          usedByProjects: ["P1", "P2", "P3", "P4", "P5", "P6", "P7"],
+        },
+      ],
+    });
+    expect(longLists.ok).toBe(true);
+    if (longLists.ok) {
+      const longText = describePermissionChangeAsked(longLists.change);
+      expect(longText).toContain("P1, P2, P3, P4, P5 and 2 more");
+      expect(longText).not.toContain("P6");
+    }
+    expect(
+      normalizePermissionRequestChange({
+        ...base,
+        previousHarnessSignInRefs: null,
+        harnessSignInRefs: [refA],
+        addedHarnessSignIns: [
+          {
+            profileId: refA,
+            displayName: "Bad\nLine",
+            harnessName: "Antigravity CLI",
+            computerName: "workstation-wsl",
+          },
+        ],
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("describes allowed-harnesses changes with widen vs narrow wording and names 'all compatible'", () => {
+    const base = {
+      kind: "pool-assign" as const,
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "allowed-harnesses" as const,
+      targetId: "g1",
+      coversChildren: true,
+    };
+
+    // Narrow from all compatible -> [arc, claude].
+    const narrowFromAll = normalizePermissionRequestChange({
+      ...base,
+      previousAllowedHarnesses: null,
+      allowedHarnesses: ["arc", "claude"],
+    });
+    expect(narrowFromAll.ok).toBe(true);
+    if (narrowFromAll.ok) {
+      const text = describePermissionChangeAsked(narrowFromAll.change);
+      expect(text).toContain("narrow");
+      expect(text).toContain("all compatible");
+      expect(text).toContain("arc and claude");
+    }
+
+    // Widen from [arc] -> [arc, claude]: must say widen, NEVER restrict.
+    const widenList = normalizePermissionRequestChange({
+      ...base,
+      previousAllowedHarnesses: ["arc"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    expect(widenList.ok).toBe(true);
+    if (widenList.ok) {
+      const text = describePermissionChangeAsked(widenList.change);
+      expect(text).toContain("widen");
+      expect(text.toLowerCase()).not.toContain("restrict");
+    }
+
+    // Widen from [arc, claude] -> null (all compatible): must say widen and "all compatible", NEVER restrict.
+    const widenToAll = normalizePermissionRequestChange({
+      ...base,
+      previousAllowedHarnesses: ["arc", "claude"],
+      allowedHarnesses: null,
+    });
+    expect(widenToAll.ok).toBe(true);
+    if (widenToAll.ok) {
+      const text = describePermissionChangeAsked(widenToAll.change);
+      expect(text).toContain("widen");
+      expect(text).toContain("all compatible");
+      expect(text.toLowerCase()).not.toContain("restrict");
+    }
+
+    // Narrow from [arc, claude] -> [arc]: must say narrow and mention removing claude.
+    const narrowList = normalizePermissionRequestChange({
+      ...base,
+      previousAllowedHarnesses: ["arc", "claude"],
+      allowedHarnesses: ["arc"],
+    });
+    expect(narrowList.ok).toBe(true);
+    if (narrowList.ok) {
+      const text = describePermissionChangeAsked(narrowList.change);
+      expect(text).toContain("narrow");
+      expect(text).toContain("claude");
+    }
   });
 });

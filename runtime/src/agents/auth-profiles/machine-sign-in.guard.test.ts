@@ -267,7 +267,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/auth-profiles/agent-use.ts": { mentions: 2, does: "its own agent-use switch" },
   "src/agents/auth-profiles/credential-state.ts": { mentions: 1, does: "never eligible" },
   "src/agents/auth-profiles/extension-ready.ts": { mentions: 2, does: "whether its extension is installed" },
-  "src/agents/auth-profiles/machine-sign-in-credential.ts": { mentions: 3, does: "parses the record; no secret ref" },
+  "src/agents/auth-profiles/machine-sign-in-credential.ts": {
+    mentions: 4,
+    does: "parses and resolves the record; no secret ref",
+  },
   "src/agents/auth-profiles/migrate-saved-choices.ts": { mentions: 1, does: "skipped" },
   "src/agents/auth-profiles/oauth.ts": { mentions: 1, does: "resolves no key" },
   "src/agents/auth-profiles/onboard-status.ts": { mentions: 3, does: "its own Accounts row" },
