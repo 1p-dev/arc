@@ -1,6 +1,12 @@
 import { displayModelName, resolveProviderFamily } from "@/components/modelProviders";
 import { parseVirtualVia, stripInternalViaIds } from "@/lib/accountPoolDisplay";
-import { splitTrailingThinkingLevel, type ChainEntryThinkingLevel } from "@/lib/chainEntry";
+import {
+  formatChainEntry,
+  splitTrailingThinkingLevel,
+  type ChainEntryHarness,
+  type ChainEntryThinkingLevel,
+} from "@/lib/chainEntry";
+import { runOnOption } from "@/lib/chainEntryHarness";
 import { splitEntryProfile } from "@/lib/providerAccountKind";
 import type { ProviderMeta } from "@/monitors/hooks";
 
@@ -13,17 +19,20 @@ export interface ParsedChainEntryRef {
   profile?: string;
   /** Valid trailing thinking level (`low`, `medium`, `high`, ...), if present. */
   thinking?: ChainEntryThinkingLevel;
+  /** Valid trailing harness preference (`arc`, `claude`, ...), if present. Absent means Auto. */
+  harness?: ChainEntryHarness;
 }
 
-/** Parse `provider/model[@profileId][ [level] ]` into its model ref, optional profile id, and optional thinking level. */
+/** Parse `provider/model[@profileId][ [level,harness=<id>] ]` into its model ref, optional profile id, optional thinking level, and optional harness. */
 export function parseChainEntryRef(raw: string): ParsedChainEntryRef {
-  const { ref: refWithoutThinking, thinking } = splitTrailingThinkingLevel(raw);
+  const { ref: refWithoutThinking, thinking, harness } = splitTrailingThinkingLevel(raw);
   const { model: modelRef, profile } = splitEntryProfile(refWithoutThinking);
   return {
     refWithoutThinking,
     modelRef,
     ...(profile ? { profile } : {}),
     ...(thinking ? { thinking } : {}),
+    ...(harness ? { harness } : {}),
   };
 }
 
@@ -168,9 +177,11 @@ export function formatChainRefDisplay(
   options: {
     models?: readonly ChainModelCandidate[];
     providers?: readonly ProviderMeta[];
+    /** When true, omit the harness label from the formatted string (e.g. when a separate Run on badge renders it). */
+    stripHarness?: boolean;
   } = {},
 ): string {
-  const { modelRef, profile, thinking } = parseChainEntryRef(raw);
+  const { modelRef, profile, thinking, harness } = parseChainEntryRef(raw);
   const models = options.models ?? [];
   const matched = resolveChainEntryModel(raw, models);
   const isFoldedSibling = Boolean(
@@ -179,7 +190,13 @@ export function formatChainRefDisplay(
   const hasRawVia = HAS_RAW_VIA_ID_RE.test(raw);
 
   if (!profile && !hasRawVia && !isFoldedSibling) {
-    return raw;
+    if (!harness) {
+      return raw;
+    }
+    const withoutHarness = formatChainEntry(raw, thinking ?? null, null);
+    return options.stripHarness
+      ? withoutHarness
+      : `${withoutHarness} · ${runOnOption(harness).badgeLabel}`;
   }
 
   const slash = modelRef.indexOf("/");
@@ -201,5 +218,8 @@ export function formatChainRefDisplay(
   const parts = [modelLabel];
   if (accountLabel) parts.push(`(${accountLabel})`);
   if (thinking) parts.push(`[${thinking}]`);
+  if (harness && !options.stripHarness) {
+    parts.push(`· ${runOnOption(harness).badgeLabel}`);
+  }
   return parts.join(" ");
 }
