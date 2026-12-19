@@ -22,6 +22,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { voiceCallStartedStarterData } from "./call-started-data.js";
 import { FAST_VOICE_SET_LANGUAGE, type FastVoiceTool } from "./fast-voice-tool-specs.js";
 import { voiceLanguageTag } from "./language-tag.js";
+import { VOICE_SESSION_STATE_SYMBOL } from "./live-session-origin.js";
 import type { RealtimeVoiceContext } from "./realtime-context.js";
 import {
   pinRemoteLiveVoiceSkill,
@@ -144,6 +145,12 @@ export type VoiceSessionRecord = {
   startedByOrigin?: MessageOrigin;
   /** Operator id of the authenticated human who started this call, when `startedByOrigin === "operator"`. */
   startedByOperatorId?: string;
+  /**
+   * Server-set on the live record in `voice.session.start` (never accepted in `VoiceSessionStartInput`): true when no
+   * session row existed for the resolved `sessionKey` before this call began, so a deferred `voice.session.prime`
+   * still knows the row was born with this call even if the UI patched settings first.
+   */
+  startedOnNewRow?: boolean;
 };
 
 export type VoiceSessionStartInput = {
@@ -239,7 +246,7 @@ type VoiceSessionState = {
   primesInFlight: Map<string, { instanceId: string; controller: AbortController }>;
 };
 
-const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("player-one.voice.session-state"), () => ({
+const voiceState = resolveGlobalSingleton<VoiceSessionState>(VOICE_SESSION_STATE_SYMBOL, () => ({
   sessionsBySessionKey: new Map<string, VoiceSessionRecord>(),
   sessionKeyByCallId: new Map<string, string>(),
   primeRuns: [],
@@ -476,6 +483,7 @@ function buildRecord(
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
     ...startedByFieldsFor(input, existing, transport),
+    ...(existing?.startedOnNewRow === true ? { startedOnNewRow: true } : {}),
   };
 }
 
@@ -583,7 +591,13 @@ function realtimeFields(
  * given, or the tools, which only the voice bot uses.
  */
 export function browserVoiceSession(session: VoiceSessionRecord): VoiceSessionRecord {
-  const { realtimeInstructions: _instructions, realtimeTools: _tools, realtimeContext: _context, ...rest } = session;
+  const {
+    realtimeInstructions: _instructions,
+    realtimeTools: _tools,
+    realtimeContext: _context,
+    startedOnNewRow: _startedOnNewRow,
+    ...rest
+  } = session;
   return rest;
 }
 
