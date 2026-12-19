@@ -60,6 +60,9 @@ export interface WhatDecidesTraceModel {
   activePoolReason: string | null;
   activePoolExists: boolean;
   poolStoreUnavailableFenced: boolean;
+  poolRefused: boolean;
+  poolRefusalReason: string | null;
+  poolConfirmationNote: string | null;
   poolChatDisabled: boolean;
   winningModelLabel: string | null;
   winningEffort: string | null;
@@ -94,6 +97,10 @@ const INLINE_UUID_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
 const VIA_ID_PATTERN = /via:[^\s),]+/giu;
 const UNREADABLE_ACTIVE_POOL_ID = "__unreadable__";
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
 /** Never leak internal UUIDs or `via:cliproxy:*` strings in operator copy. */
 export function sanitizeTraceText(text: string, pools?: readonly AccountPool[]): string {
   let clean = text.replace(VIA_ID_PATTERN, "routed account");
@@ -105,12 +112,69 @@ export function sanitizeTraceText(text: string, pools?: readonly AccountPool[]):
         pool.id !== UNREADABLE_ACTIVE_POOL_ID &&
         clean.includes(pool.id)
       ) {
-        clean = clean.split(pool.id).join(pool.name);
+        const pattern = new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(pool.id)}(?![A-Za-z0-9_-])`, "gu");
+        clean = clean.replace(pattern, pool.name);
       }
     }
   }
   clean = clean.replace(INLINE_UUID_PATTERN, "deleted pool");
   return clean.trim();
+}
+
+function traceSourceLabel(source: ActivePoolSource): string {
+  return source === "session_explicit" ? "Your pick" : sourceLabel(source);
+}
+
+function resolvePoolDisplayName(id: string, pools: readonly AccountPool[]): string | null {
+  const trimmed = id.trim();
+  if (!trimmed) return null;
+  const lowered = trimmed.toLowerCase();
+  const found = pools.find((pool) => pool.id.toLowerCase() === lowered);
+  if (found) return found.name;
+  if (lowered === DEFAULT_POOL_ID) {
+    const defaultPool = pools.find((pool) => pool.isDefault || pool.id === DEFAULT_POOL_ID);
+    return defaultPool?.name ?? DEFAULT_POOL_NAME;
+  }
+  if (UUID_PATTERN.test(trimmed)) return null;
+  return sanitizeTraceText(trimmed, pools);
+}
+
+function buildPoolConfirmationNote(params: {
+  activePoolName: string;
+  activePoolExists: boolean;
+  storeUnavailableFenced: boolean;
+  poolRefused: boolean;
+  route: ResolvedRoute | null;
+  pools: readonly AccountPool[];
+}): string | null {
+  const { activePoolName, activePoolExists, storeUnavailableFenced, poolRefused, route, pools } = params;
+  if (!route?.activePool?.needsConfirmation || !activePoolExists || storeUnavailableFenced || poolRefused) {
+    return null;
+  }
+  const policy = route.projectPoolPolicy;
+  const rawProjectName = policy?.projectName?.trim();
+  const projectLabel = rawProjectName ? sanitizeTraceText(rawProjectName, pools) : null;
+  const allowedIds =
+    (policy?.effectiveAllowedPools?.length ?? 0) > 0
+      ? (policy?.effectiveAllowedPools ?? [])
+      : (policy?.allowedPools ?? []);
+  const allowedNames: string[] = [];
+  for (const id of allowedIds) {
+    const label = resolvePoolDisplayName(id, pools);
+    if (label && !allowedNames.includes(label)) {
+      allowedNames.push(label);
+    }
+  }
+  if (projectLabel && allowedNames.length > 0) {
+    return `A real chat in ${projectLabel} would ask you to confirm ${activePoolName} (allowed here: ${allowedNames.join(", ")}).`;
+  }
+  if (projectLabel) {
+    return `A real chat in ${projectLabel} would ask you to confirm ${activePoolName}.`;
+  }
+  if (allowedNames.length > 0) {
+    return `A real chat would ask you to confirm ${activePoolName} (allowed here: ${allowedNames.join(", ")}).`;
+  }
+  return `A real chat would ask you to confirm ${activePoolName}.`;
 }
 
 function safePoolResolution(
@@ -124,10 +188,17 @@ function safePoolResolution(
   source: ActivePoolSource | null;
   exists: boolean;
   storeUnavailableFenced: boolean;
+  poolRefused: boolean;
 } {
   // Prefer the pool `routing.test` actually resolved (`activePool` or `route.poolId`) over a default fallback,
   // so simulating an agent or project shows its real pool rather than masking it as Default Pool.
-  const effectiveId = route?.activePool?.id || route?.poolId || requestedPoolId || DEFAULT_POOL_ID;
+  const poolRefused = route?.poolRefused === true;
+  const explicitMissing = route?.poolExists === false || route?.activePool?.exists === false;
+  const effectiveId =
+    route?.activePool?.id ||
+    route?.poolId ||
+    requestedPoolId ||
+    (poolRefused && explicitMissing ? "" : DEFAULT_POOL_ID);
   const source = route?.activePool?.source ?? route?.poolSource ?? null;
   const unreadableSentinel = effectiveId === UNREADABLE_ACTIVE_POOL_ID;
   const storeUnavailableFenced =
@@ -140,18 +211,65 @@ function safePoolResolution(
       source,
       exists: false,
       storeUnavailableFenced: true,
+      poolRefused,
     };
   }
-  const matched = pools.find((pool) => pool.id === effectiveId);
-  const exists =
-    route?.poolExists === false || route?.activePool?.exists === false
-      ? false
-      : matched !== undefined ||
-          effectiveId === DEFAULT_POOL_ID ||
-          Boolean(route?.activePool?.name || route?.poolName);
+  const matched = effectiveId ? pools.find((pool) => pool.id === effectiveId) : undefined;
+  const exists = explicitMissing
+    ? false
+    : matched !== undefined ||
+      effectiveId === DEFAULT_POOL_ID ||
+      Boolean(route?.activePool?.name || route?.poolName);
+
+  // Unknown or unreadable refused pool: never fall back to Default Pool.
+  if (poolRefused && !exists) {
+    if (matched && effectiveId !== DEFAULT_POOL_ID) {
+      return {
+        pool: matched,
+        id: matched.id,
+        name: matched.name,
+        source,
+        exists: false,
+        storeUnavailableFenced,
+        poolRefused: true,
+      };
+    }
+    if (!effectiveId || effectiveId === DEFAULT_POOL_ID) {
+      return {
+        pool: undefined,
+        id: effectiveId,
+        name: "Account pools",
+        source,
+        exists: false,
+        storeUnavailableFenced,
+        poolRefused: true,
+      };
+    }
+    const reportedName = route?.activePool?.name ?? route?.poolName;
+    if (reportedName && !UUID_PATTERN.test(reportedName.trim()) && reportedName.trim() !== effectiveId) {
+      return {
+        pool: undefined,
+        id: effectiveId,
+        name: sanitizeTraceText(reportedName, pools),
+        source,
+        exists: false,
+        storeUnavailableFenced,
+        poolRefused: true,
+      };
+    }
+    return {
+      pool: undefined,
+      id: effectiveId,
+      name: "Unavailable pool",
+      source,
+      exists: false,
+      storeUnavailableFenced,
+      poolRefused: true,
+    };
+  }
 
   if (matched) {
-    return { pool: matched, id: matched.id, name: matched.name, source, exists, storeUnavailableFenced };
+    return { pool: matched, id: matched.id, name: matched.name, source, exists, storeUnavailableFenced, poolRefused };
   }
   const reportedName = route?.activePool?.name ?? route?.poolName;
   if (reportedName && !UUID_PATTERN.test(reportedName.trim()) && reportedName.trim() !== effectiveId) {
@@ -162,6 +280,7 @@ function safePoolResolution(
       source,
       exists,
       storeUnavailableFenced,
+      poolRefused,
     };
   }
   const defaultPool = pools.find((pool) => pool.isDefault || pool.id === DEFAULT_POOL_ID);
@@ -171,8 +290,9 @@ function safePoolResolution(
       id: DEFAULT_POOL_ID,
       name: defaultPool?.name ?? DEFAULT_POOL_NAME,
       source,
-      exists: true,
+      exists,
       storeUnavailableFenced,
+      poolRefused,
     };
   }
   if (!exists) {
@@ -183,6 +303,7 @@ function safePoolResolution(
       source,
       exists: false,
       storeUnavailableFenced,
+      poolRefused,
     };
   }
   return {
@@ -192,6 +313,7 @@ function safePoolResolution(
     source,
     exists: !UUID_PATTERN.test(effectiveId.trim()),
     storeUnavailableFenced,
+    poolRefused,
   };
 }
 
@@ -201,19 +323,28 @@ function buildActivePoolReason(params: {
   source: ActivePoolSource | null;
   exists: boolean;
   storeUnavailableFenced: boolean;
+  poolRefused: boolean;
+  poolRefusalReason: string | null;
   route: ResolvedRoute | null;
   pools: readonly AccountPool[];
 }): string | null {
-  const { id, name, source, exists, storeUnavailableFenced, route, pools } = params;
+  const { id, name, source, exists, storeUnavailableFenced, poolRefused, poolRefusalReason, route, pools } = params;
   if (storeUnavailableFenced) {
     return id === UNREADABLE_ACTIVE_POOL_ID
       ? "Pool settings could not be read, so chat paused until the store recovers."
       : "Pool settings could not be read; fenced to an empty Default Pool.";
   }
+  if (poolRefused && !exists) {
+    // The refusal reason is shown directly in the summary and notice; avoid repeating it twice.
+    return poolRefusalReason ? null : "This account pool is unavailable, so nothing runs on it.";
+  }
   if (!exists) {
     return "The assigned account pool was deleted, so nothing runs on it.";
   }
   if (!source) return null;
+  if (source === "session_explicit") {
+    return `${name} is in force: picked by you.`;
+  }
   if (source === "project" && route?.projectPoolPolicy?.projectName) {
     return `${name} is in force: ${sanitizeTraceText(route.projectPoolPolicy.projectName, pools)}'s pool.`;
   }
@@ -426,19 +557,32 @@ export function buildWhatDecidesTrace(params: {
     source: activePoolSource,
     exists: activePoolExists,
     storeUnavailableFenced: poolStoreUnavailableFenced,
+    poolRefused,
   } = safePoolResolution(pools, activePoolIdParam, route);
-  const activePoolSourceLabel = activePoolSource ? sourceLabel(activePoolSource) : null;
+  const poolRefusalReason =
+    poolRefused && route?.reason ? sanitizeTraceText(route.reason, pools) : null;
+  const activePoolSourceLabel = activePoolSource ? traceSourceLabel(activePoolSource) : null;
   const activePoolReason = buildActivePoolReason({
     id: activePoolId,
     name: activePoolName,
     source: activePoolSource,
     exists: activePoolExists,
     storeUnavailableFenced: poolStoreUnavailableFenced,
+    poolRefused,
+    poolRefusalReason,
+    route,
+    pools,
+  });
+  const poolConfirmationNote = buildPoolConfirmationNote({
+    activePoolName,
+    activePoolExists,
+    storeUnavailableFenced: poolStoreUnavailableFenced,
+    poolRefused,
     route,
     pools,
   });
   const poolChatDisabled = pool?.disabledKinds?.chat === true;
-  const poolCanRun = activePoolExists && !poolStoreUnavailableFenced && !poolChatDisabled;
+  const poolCanRun = activePoolExists && !poolStoreUnavailableFenced && !poolChatDisabled && !poolRefused;
 
   const winningStepId = resolveWinningStepId(route, sessionPinModel, pool, poolCanRun);
   const winningIndex = winningStepId ? STEP_ORDER.findIndex((step) => step.id === winningStepId) : -1;
@@ -560,6 +704,10 @@ export function buildWhatDecidesTrace(params: {
       activePoolId === UNREADABLE_ACTIVE_POOL_ID
         ? "Pool settings could not be read, so chat paused until the store recovers."
         : "Pool settings could not be read; fenced to an empty Default Pool.";
+  } else if (poolRefused && poolRefusalReason) {
+    decidingSummary = poolRefusalReason;
+  } else if (poolRefused && !activePoolExists) {
+    decidingSummary = "This account pool is unavailable, so nothing runs on it.";
   } else if (!activePoolExists) {
     decidingSummary = `Assigned pool (${activePoolName}) was deleted, so nothing runs on it.`;
   } else if (poolChatDisabled) {
@@ -586,6 +734,9 @@ export function buildWhatDecidesTrace(params: {
     activePoolReason,
     activePoolExists,
     poolStoreUnavailableFenced,
+    poolRefused,
+    poolRefusalReason,
+    poolConfirmationNote,
     poolChatDisabled,
     winningModelLabel,
     winningEffort,

@@ -781,10 +781,17 @@ export function SimulateBox(props: {
         poolId: context.poolId ?? "",
         projectId: context.projectId ?? "",
       });
+      // A picked pool in Simulate must never be sent together with a chat session key or sessionId:
+      // runtime routing.test honours context.poolId only on a sessionless operator simulation.
+      const testContext: RoutingTestContext = { ...context };
+      if (testContext.poolId) {
+        delete testContext.sessionId;
+        delete (testContext as Record<string, unknown>).chatSessionKey;
+      }
       setRunning(true);
       setError(null);
       try {
-        const nextRoute = await routing.test(context);
+        const nextRoute = await routing.test(testContext);
         if (requestSeqRef.current !== seq) return;
         setLastRun({ key: runKey, poolId: context.poolId ?? "", route: nextRoute });
       } catch (err) {
@@ -869,15 +876,17 @@ export function SimulateBox(props: {
 
   const noPrimaryReason = result?.primary
     ? null
-    : trace.poolStoreUnavailableFenced
-      ? "None: pool settings could not be read"
-      : !trace.activePoolExists
-        ? "None: assigned pool was deleted"
-        : trace.poolChatDisabled
-          ? `None: chat is switched off for ${trace.activePoolName}`
-          : result?.reason
-            ? sanitizeTraceText(result.reason, props.pools)
-            : "None: no provider is connected (Admin → Accounts)";
+    : trace.poolRefused && trace.poolRefusalReason
+      ? `None: ${trace.poolRefusalReason}`
+      : trace.poolStoreUnavailableFenced
+        ? "None: pool settings could not be read"
+        : !trace.activePoolExists
+          ? "None: assigned pool was deleted"
+          : trace.poolChatDisabled
+            ? `None: chat is switched off for ${trace.activePoolName}`
+            : result?.reason
+              ? sanitizeTraceText(result.reason, props.pools)
+              : "None: no provider is connected (Admin → Accounts)";
 
   return (
     <div className="space-y-5" data-routing-simulate>
@@ -1120,7 +1129,8 @@ export function SimulateBox(props: {
               ) : result.primary &&
                 trace.activePoolExists &&
                 !trace.poolStoreUnavailableFenced &&
-                !trace.poolChatDisabled ? (
+                !trace.poolChatDisabled &&
+                !trace.poolRefused ? (
                 <>
                   {result.primary.provider}/{result.primary.model}
                   <AccountKindLabel
@@ -1139,7 +1149,7 @@ export function SimulateBox(props: {
             <span className="text-xs text-muted-foreground w-20 shrink-0">Pool</span>
             <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 break-words text-sm text-foreground">
               <span className="font-medium">{trace.activePoolName}</span>
-              {trace.poolStoreUnavailableFenced ? (
+              {trace.poolStoreUnavailableFenced || (trace.poolRefused && !trace.activePoolExists) ? (
                 <span
                   className={cn(
                     "inline-flex items-center rounded-lg px-1.5 py-0.5 text-xs font-medium",

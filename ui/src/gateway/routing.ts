@@ -113,6 +113,13 @@ export type RoutePassedOverEntry = {
   why?: string;
 };
 
+export type SimulatedActivePoolInfo = ActivePoolInfo & {
+  /** Present on an operator-simulated pool outside the project's allowed pools (routing.test). */
+  needsConfirmation?: true;
+  /** Runtime confirmation sentence paired with `needsConfirmation`. */
+  confirmationNote?: string;
+};
+
 export type ResolvedRoute = {
   /** Absent when the route has no model: no provider is connected (runtime NoRoute, source "none"). */
   primary?: { provider: string; model: string };
@@ -127,10 +134,12 @@ export type ResolvedRoute = {
   poolSource?: ActivePoolSource;
   /** False when the active pool id no longer exists (fail-closed, never quietly Default Pool). */
   poolExists?: boolean;
+  /** True when routing refused the active pool (unknown, unreadable, disabled, or empty fenced pool). */
+  poolRefused?: boolean;
   /** True when the pool store was unreadable on a fenced install. */
   poolStoreUnavailableFenced?: boolean;
   /** Structured active-pool report from routing.test (`describeRoutingTestPools`). */
-  activePool?: ActivePoolInfo | null;
+  activePool?: SimulatedActivePoolInfo | null;
   /** Project pool policy from routing.test (`describeRoutingTestPools`). */
   projectPoolPolicy?: ProjectPoolPolicy | null;
   /** Configured entries the winning chain lost at compile time (absent when none). */
@@ -362,21 +371,36 @@ export function useRoutingApi() {
         chosenBy?: { kind: string; label?: string } | null;
         passedOver?: RoutePassedOverEntry[];
         reason?: string;
-        activePool?: { storeUnavailableFenced?: boolean };
+        activePool?: {
+          storeUnavailableFenced?: boolean;
+          needsConfirmation?: boolean;
+          confirmationNote?: string;
+        };
       };
       const poolContext = parsePoolContext(payload);
+      const confirmationNote =
+        typeof payload.activePool?.confirmationNote === "string" && payload.activePool.confirmationNote.trim()
+          ? payload.activePool.confirmationNote.trim()
+          : undefined;
+      const activePool: SimulatedActivePoolInfo | null = poolContext.activePool
+        ? {
+            ...poolContext.activePool,
+            ...(payload.activePool?.needsConfirmation === true ? { needsConfirmation: true as const } : {}),
+            ...(confirmationNote ? { confirmationNote } : {}),
+          }
+        : null;
       const storeUnavailableFenced =
         payload.route?.poolStoreUnavailableFenced === true ||
         payload.activePool?.storeUnavailableFenced === true;
       return {
         ...payload.route,
-        ...(poolContext.activePool ? { activePool: poolContext.activePool } : {}),
+        ...(activePool ? { activePool } : {}),
         ...(poolContext.projectPoolPolicy ? { projectPoolPolicy: poolContext.projectPoolPolicy } : {}),
-        ...(poolContext.activePool && !payload.route?.poolSource
-          ? { poolSource: poolContext.activePool.source }
+        ...(activePool && !payload.route?.poolSource
+          ? { poolSource: activePool.source }
           : {}),
-        ...(poolContext.activePool && payload.route?.poolExists === undefined
-          ? { poolExists: poolContext.activePool.exists }
+        ...(activePool && payload.route?.poolExists === undefined
+          ? { poolExists: activePool.exists }
           : {}),
         ...(storeUnavailableFenced ? { poolStoreUnavailableFenced: true } : {}),
         ...(payload.effort ? { effort: payload.effort } : {}),

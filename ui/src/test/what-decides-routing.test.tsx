@@ -99,6 +99,74 @@ describe("useRoutingApi().test pool context parsing", () => {
     expect(route.projectPoolPolicy?.projectName).toBe("North Project");
   });
 
+  it("propagates needsConfirmation, confirmationNote, and poolRefused from routing.test", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            primary: { provider: "openai", model: "gpt-5.3" },
+            fallbacks: [],
+            source: "default",
+            poolId: "outside-pool",
+            poolName: "Outside Pool",
+            poolSource: "session_explicit",
+            poolExists: true,
+          },
+          activePool: {
+            id: "outside-pool",
+            name: "Outside Pool",
+            source: "session_explicit",
+            exists: true,
+            payerSummary: "Outside Pool pays",
+            needsConfirmation: true,
+            confirmationNote:
+              'Account pool "Outside Pool" is outside Studio Project\'s allowed pools (studio); picking it for a chat in Studio Project asks the operator to confirm first.',
+          },
+          projectPoolPolicy: {
+            projectId: "studio-project",
+            projectName: "Studio Project",
+            defaultPoolId: "studio",
+            allowedPools: [],
+            effectiveAllowedPools: ["studio"],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            fallbacks: [],
+            source: "none",
+            poolId: "ghost-pool",
+            poolSource: "session_explicit",
+            poolExists: false,
+            poolRefused: true,
+          },
+          activePool: {
+            id: "ghost-pool",
+            name: "ghost-pool",
+            source: "session_explicit",
+            exists: false,
+          },
+          reason:
+            'Account pool "ghost-pool" could not be found, so chat paused instead of falling back to another payer\'s accounts.',
+        },
+      });
+    const api = apiWith(request);
+
+    const confirmed = await api.test({ projectId: "studio-project", poolId: "outside-pool" });
+    expect(confirmed.activePool?.needsConfirmation).toBe(true);
+    expect(confirmed.activePool?.confirmationNote).toContain("Outside Pool");
+    expect(confirmed.poolSource).toBe("session_explicit");
+
+    const refused = await api.test({ projectId: "studio-project", poolId: "ghost-pool" });
+    expect(refused.poolRefused).toBe(true);
+    expect(refused.poolExists).toBe(false);
+    expect(refused.reason).toMatch(/could not be found/i);
+  });
+
   it("propagates deleted pool and fenced store flags from routing.test", async () => {
     const request = vi.fn().mockResolvedValueOnce({
       ok: true,
@@ -173,7 +241,7 @@ describe("buildWhatDecidesTrace pool facts and safety", () => {
   it("explains every ActivePoolSource tier cleanly", () => {
     const cases: Array<[NonNullable<ResolvedRoute["poolSource"]>, string, RegExp]> = [
       ["agent", "Agent", /this agent's own pool/i],
-      ["session_explicit", "This chat", /set on this chat/i],
+      ["session_explicit", "Your pick", /picked by you/i],
       ["session_inherited", "Inherited", /inherited from the chat/i],
       ["default", "Default", /no chat, agent or project pool is set/i],
     ];
@@ -384,6 +452,168 @@ describe("buildWhatDecidesTrace pool facts and safety", () => {
           poolSource: "default",
           poolExists: true,
           poolStoreUnavailableFenced: true,
+        },
+        pools: POOLS,
+      }),
+    ).toBe("/admin/accounts");
+  });
+
+  it("builds a one-line confirmation note with pool names (not raw ids) when activePool.needsConfirmation is true", () => {
+    const poolsWithSlugs: AccountPool[] = [
+      ...POOLS,
+      {
+        id: "studio",
+        name: "Studio Slug Pool",
+        isDefault: false,
+        accountOrder: ["openai:studio"],
+        strategy: { kind: "inherit" },
+        accountCount: 1,
+      },
+      {
+        id: "outside-pool",
+        name: "Outside Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:outside"],
+        strategy: { kind: "inherit" },
+        accountCount: 1,
+      },
+    ];
+    const trace = buildWhatDecidesTrace({
+      route: {
+        primary: { provider: "anthropic", model: "claude-opus-5-5" },
+        fallbacks: [],
+        source: "default",
+        poolId: "outside-pool",
+        poolName: "Outside Pool",
+        poolSource: "session_explicit",
+        poolExists: true,
+        activePool: {
+          id: "outside-pool",
+          name: "Outside Pool",
+          source: "session_explicit",
+          exists: true,
+          payerSummary: "Outside Pool pays",
+          inheritedFallback: null,
+          needsConfirmation: true,
+          confirmationNote:
+            'Account pool "Outside Pool" is outside Studio Project\'s allowed pools (default, studio, 550e8400-e29b-41d4-a716-446655440000); picking it asks to confirm.',
+        },
+        projectPoolPolicy: {
+          projectId: "studio-project",
+          projectName: "Studio Project",
+          defaultPoolId: "studio",
+          allowedPools: ["default", "studio", "550e8400-e29b-41d4-a716-446655440000"],
+          effectiveAllowedPools: ["default", "studio", "550e8400-e29b-41d4-a716-446655440000"],
+        },
+      },
+      table: { default: { models: ["anthropic/claude-opus-5-5"] } },
+      pools: poolsWithSlugs,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    expect(trace.activePoolSourceLabel).toBe("Your pick");
+    expect(trace.activePoolReason).toBe("Outside Pool is in force: picked by you.");
+    expect(trace.poolConfirmationNote).toBe(
+      "A real chat in Studio Project would ask you to confirm Outside Pool (allowed here: Default Pool, Studio Slug Pool, Studio Pool).",
+    );
+    expect(trace.poolConfirmationNote).not.toContain("550e8400-e29b-41d4-a716-446655440000");
+    expect(trace.poolConfirmationNote).not.toMatch(/\bstudio\b/);
+    expect(trace.poolConfirmationNote).not.toMatch(/\bdefault\b/);
+  });
+
+  it("shows refusal reasons plainly for unknown or unreadable picked pools without falling back to Default Pool", () => {
+    const unknownReason =
+      'Account pool "ghost-pool" could not be found, so chat paused instead of falling back to another payer\'s accounts. Choose an active pool or restore it.';
+    const unknownTrace = buildWhatDecidesTrace({
+      route: {
+        fallbacks: [],
+        source: "none",
+        poolId: "ghost-pool",
+        poolName: "ghost-pool",
+        poolSource: "session_explicit",
+        poolExists: false,
+        poolRefused: true,
+        reason: unknownReason,
+        activePool: {
+          id: "ghost-pool",
+          name: "ghost-pool",
+          source: "session_explicit",
+          exists: false,
+          payerSummary: null,
+          inheritedFallback: null,
+        },
+      },
+      table: {},
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    expect(unknownTrace.poolRefused).toBe(true);
+    expect(unknownTrace.activePoolExists).toBe(false);
+    expect(unknownTrace.activePoolName).not.toBe("Default Pool");
+    expect(unknownTrace.activePoolName).not.toBe("Deleted pool");
+    expect(unknownTrace.decidingSummary).toBe(unknownReason);
+    expect(unknownTrace.poolRefusalReason).toBe(unknownReason);
+    expect(unknownTrace.winningStepId).toBeNull();
+    expect(unknownTrace.winningModelLabel).toBeNull();
+    expect(
+      resolveWhatDecidesPoolHref({
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "ghost-pool",
+          poolSource: "session_explicit",
+          poolExists: false,
+          poolRefused: true,
+          reason: unknownReason,
+        },
+        pools: POOLS,
+      }),
+    ).toBe("/admin/accounts");
+
+    const unreadableReason =
+      "Could not read the account pools, so chats can't use your connected accounts until it's readable again. Accounts that need no sign-in still work.";
+    const unreadableDefaultTrace = buildWhatDecidesTrace({
+      route: {
+        fallbacks: [],
+        source: "none",
+        poolId: "default",
+        poolName: "Default Pool",
+        poolSource: "session_explicit",
+        poolExists: false,
+        poolRefused: true,
+        reason: unreadableReason,
+        activePool: {
+          id: "default",
+          name: "Default Pool",
+          source: "session_explicit",
+          exists: false,
+          payerSummary: null,
+          inheritedFallback: null,
+        },
+      },
+      table: {},
+      pools: POOLS,
+      connectedModels: MODELS,
+      unavailable: [],
+    });
+
+    expect(unreadableDefaultTrace.poolRefused).toBe(true);
+    expect(unreadableDefaultTrace.activePoolExists).toBe(false);
+    expect(unreadableDefaultTrace.activePoolName).not.toBe("Default Pool");
+    expect(unreadableDefaultTrace.decidingSummary).toBe(unreadableReason);
+    expect(
+      resolveWhatDecidesPoolHref({
+        route: {
+          fallbacks: [],
+          source: "none",
+          poolId: "default",
+          poolSource: "session_explicit",
+          poolExists: false,
+          poolRefused: true,
+          reason: unreadableReason,
         },
         pools: POOLS,
       }),
@@ -962,5 +1192,249 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
     );
     expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Unavailable");
     expect(container.querySelector('[data-what-decides-pool-source="unavailable"]')).not.toBeNull();
+  });
+
+  it("never sends poolId together with chatSessionKey or sessionId, shows Your pick and confirmation note with pool names", async () => {
+    const poolsWithOutside: AccountPool[] = [
+      ...POOLS,
+      {
+        id: "outside-pool",
+        name: "Outside Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:outside"],
+        strategy: { kind: "inherit" },
+        accountCount: 1,
+      },
+    ];
+    const request = vi.fn().mockResolvedValue({
+      ok: true,
+      payload: {
+        route: {
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          fallbacks: [],
+          source: "default",
+          poolId: "outside-pool",
+          poolName: "Outside Pool",
+          poolSource: "session_explicit",
+          poolExists: true,
+        },
+        activePool: {
+          id: "outside-pool",
+          name: "Outside Pool",
+          source: "session_explicit",
+          exists: true,
+          payerSummary: "Outside Pool pays",
+          needsConfirmation: true,
+          confirmationNote:
+            'Account pool "Outside Pool" is outside Studio Project\'s allowed pools (550e8400-e29b-41d4-a716-446655440000); picking it asks to confirm.',
+        },
+        projectPoolPolicy: {
+          projectId: "studio-project",
+          projectName: "Studio Project",
+          defaultPoolId: "550e8400-e29b-41d4-a716-446655440000",
+          allowedPools: [],
+          effectiveAllowedPools: ["550e8400-e29b-41d4-a716-446655440000"],
+        },
+      },
+    });
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox
+            agents={[{ id: "main", name: "Main Agent" }]}
+            pools={poolsWithOutside}
+            projects={[{ id: "studio-project", name: "Studio Project" }]}
+            connectedModels={MODELS}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    const poolSelect = container.querySelector("[data-simulate-pool-select]") as HTMLSelectElement;
+    const projectSelect = container.querySelector("[data-simulate-project-select]") as HTMLSelectElement;
+    fireEvent.change(poolSelect, { target: { value: "outside-pool" } });
+    fireEvent.change(projectSelect, { target: { value: "studio-project" } });
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-pool-confirmation]")).not.toBeNull(),
+    );
+
+    // Must send poolId without chatSessionKey or sessionId
+    expect(request).toHaveBeenCalledTimes(1);
+    const [method, params] = request.mock.calls[0] as [string, { context: Record<string, unknown> }];
+    expect(method).toBe("routing.test");
+    expect(params.context.poolId).toBe("outside-pool");
+    expect(params.context.projectId).toBe("studio-project");
+    expect(params.context).not.toHaveProperty("chatSessionKey");
+    expect(params.context).not.toHaveProperty("sessionId");
+
+    // Picked pool reads as the person's pick in both trace and Pool line
+    expect(container.querySelector('[data-what-decides-pool-source="session_explicit"]')?.textContent).toBe(
+      "Your pick",
+    );
+    expect(container.querySelector("[data-what-decides-pool-why]")?.textContent).toContain("picked by you");
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Outside Pool");
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Your pick");
+
+    // Confirmation note names pools by human name, never raw pool id
+    const confirmation = container.querySelector("[data-what-decides-pool-confirmation]")?.textContent ?? "";
+    expect(confirmation).toContain("Studio Project");
+    expect(confirmation).toContain("Outside Pool");
+    expect(confirmation).toContain("Studio Pool");
+    expect(confirmation).toMatch(/confirm/i);
+    expect(confirmation).not.toContain("550e8400-e29b-41d4-a716-446655440000");
+    expect(screen.getByRole("link", { name: "Outside Pool" })).toHaveAttribute(
+      "href",
+      "/admin/accounts?pool=outside-pool",
+    );
+  });
+
+  it("renders refused unknown and unreadable picked pools with plain reasons, never Default Pool, and plain /admin/accounts link", async () => {
+    const unknownReason =
+      'Account pool "ghost-pool" could not be found, so chat paused instead of falling back to another payer\'s accounts.';
+    const unreadableReason =
+      "Could not read the account pools, so chats can't use your connected accounts until it's readable again.";
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            fallbacks: [],
+            source: "none",
+            poolId: "ghost-pool",
+            poolSource: "session_explicit",
+            poolExists: false,
+            poolRefused: true,
+          },
+          activePool: {
+            id: "ghost-pool",
+            name: "ghost-pool",
+            source: "session_explicit",
+            exists: false,
+          },
+          reason: unknownReason,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            fallbacks: [],
+            source: "none",
+            poolId: "550e8400-e29b-41d4-a716-446655440000",
+            poolSource: "session_explicit",
+            poolExists: false,
+            poolRefused: true,
+          },
+          activePool: {
+            id: "550e8400-e29b-41d4-a716-446655440000",
+            name: "550e8400-e29b-41d4-a716-446655440000",
+            source: "session_explicit",
+            exists: false,
+          },
+          reason: unreadableReason,
+        },
+      });
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox
+            agents={[{ id: "main", name: "Main Agent" }]}
+            pools={POOLS}
+            connectedModels={MODELS}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    const runBtn = screen.getByRole("button", { name: /run simulation/i });
+
+    // 1. Unknown pool refusal
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-refused-pool]")).not.toBeNull(),
+    );
+    expect(container.querySelector("[data-what-decides-refused-pool]")?.textContent).toContain(unknownReason);
+    expect(container.querySelector("[data-what-decides-summary]")?.textContent).toContain(unknownReason);
+    expect(container.querySelector("[data-simulate-result-model]")?.textContent).toContain(unknownReason);
+    expect(container.querySelector("[data-what-decides-pool]")?.textContent).not.toContain("Default Pool");
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).not.toContain("Default Pool");
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Unavailable");
+    expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
+    expect(screen.getByRole("link", { name: "Unavailable pool" })).toHaveAttribute("href", "/admin/accounts");
+
+    // 2. Unreadable pool store refusal on a known pool
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-refused-pool]")?.textContent).toContain(unreadableReason),
+    );
+    expect(container.querySelector("[data-what-decides-summary]")?.textContent).toContain(unreadableReason);
+    expect(container.querySelector("[data-simulate-result-model]")?.textContent).toContain(unreadableReason);
+    expect(container.querySelector("[data-what-decides-pool]")?.textContent).not.toContain("Default Pool");
+    expect(container.querySelector("[data-simulate-result-pool]")?.textContent).not.toContain("Default Pool");
+    expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
+    expect(screen.getByRole("link", { name: "Studio Pool" })).toHaveAttribute("href", "/admin/accounts");
+  });
+
+  it("shows the existing error notice with Retry on INVALID_REQUEST for a malformed pool id", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: "INVALID_REQUEST", message: "invalid poolId" },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          route: {
+            primary: { provider: "openai", model: "gpt-5.3" },
+            fallbacks: [],
+            source: "default",
+            poolId: "550e8400-e29b-41d4-a716-446655440000",
+            poolName: "Studio Pool",
+            poolSource: "session_explicit",
+            poolExists: true,
+          },
+          activePool: {
+            id: "550e8400-e29b-41d4-a716-446655440000",
+            name: "Studio Pool",
+            source: "session_explicit",
+            exists: true,
+          },
+        },
+      });
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox
+            agents={[]}
+            pools={POOLS}
+            connectedModels={MODELS}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /run simulation/i }));
+
+    await waitFor(() => expect(container.querySelector("[data-simulate-error]")).not.toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent("invalid poolId");
+    expect(container.querySelector("[data-simulate-result]")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^retry$/i }));
+
+    await waitFor(() => expect(container.querySelector("[data-simulate-error]")).toBeNull());
+    expect(container.querySelector("[data-what-decides-pool]")?.textContent).toContain("Studio Pool");
+    expect(container.querySelector('[data-what-decides-pool-source="session_explicit"]')?.textContent).toBe(
+      "Your pick",
+    );
   });
 });

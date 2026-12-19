@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, Layers, SkipForward, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Circle, Info, Layers, SkipForward, TriangleAlert } from "lucide-react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { MODEL_LIST_CONTAINER, MODEL_ROW_DIVIDER } from "@/components/model-row-surface";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -34,7 +34,8 @@ export function WhatDecidesTrace({
     Boolean(trace.winningModelLabel) &&
     !trace.poolChatDisabled &&
     trace.activePoolExists &&
-    !trace.poolStoreUnavailableFenced;
+    !trace.poolStoreUnavailableFenced &&
+    !trace.poolRefused;
   const resolvedPoolHref =
     trace.activePoolExists && !trace.poolStoreUnavailableFenced ? poolHref : "/admin/accounts";
 
@@ -69,7 +70,7 @@ export function WhatDecidesTrace({
                   <span className="truncate">{trace.activePoolName}</span>
                 )}
               </span>
-              {trace.poolStoreUnavailableFenced ? (
+              {trace.poolStoreUnavailableFenced || (trace.poolRefused && !trace.activePoolExists) ? (
                 <span
                   data-what-decides-pool-source="unavailable"
                   className={cn(
@@ -116,6 +117,15 @@ export function WhatDecidesTrace({
               {trace.activePoolReason}
             </p>
           ) : null}
+          {!failed && trace.poolConfirmationNote ? (
+            <p
+              className="flex items-start gap-1.5 text-xs text-foreground"
+              data-what-decides-pool-confirmation
+            >
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+              <span>{trace.poolConfirmationNote}</span>
+            </p>
+          ) : null}
           {stale && !loading && !failed ? (
             <p className="text-xs text-muted-foreground" data-what-decides-stale>
               Inputs changed — run simulation to refresh this trace.
@@ -149,6 +159,15 @@ export function WhatDecidesTrace({
             {trace.activePoolExists
               ? "Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers."
               : "Pool settings could not be read, so chat paused until the store recovers."}
+          </NoticeText>
+        </Notice>
+      ) : trace.poolRefused && !trace.activePoolExists ? (
+        <Notice tone="warning" accent role="status" data-what-decides-refused-pool>
+          <TriangleAlert aria-hidden="true" />
+          <NoticeTitle>Pool unavailable</NoticeTitle>
+          <NoticeText>
+            {trace.poolRefusalReason ??
+              "This account pool is unavailable, so nothing runs until another pool is chosen."}
           </NoticeText>
         </Notice>
       ) : !trace.activePoolExists ? (
