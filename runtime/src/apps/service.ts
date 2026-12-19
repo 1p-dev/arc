@@ -24,26 +24,80 @@ import {
 } from "./folders.js";
 import { APP_ENTRY_FILE, APP_MANIFEST_FILE } from "./manifest.js";
 import {
+  DASHBOARD_PAGE_ID,
+  defaultDashboardPage,
   fillMissingPageTitles,
+  isArcPageId,
+  isBuiltInPageId,
+  isPageIcon,
+  isPageId,
+  isPageItemScope,
+  isPageTitle,
+  readAppRef,
+  slugFromPageTitle,
+  uniquePageId,
+} from "./pages.js";
+import {
   placeApp,
   placementsEqual,
   placesOf,
+  readAppPages,
   readAppPlacements,
-  REF_APP_PLACES,
-  singleAppPageRef,
   unplaceApp,
+  updateAppPages,
   updateAppPlacements,
   type AppPlacements,
   type PlaceResult,
 } from "./placements.js";
 import { getApp, listApps } from "./registry.js";
-import { appRefKey, emptyPlaceLists, type AppEntry, type AppPlace, type AppRef } from "./types.js";
+import {
+  APP_PAGE_ITEMS_MAX,
+  APP_PAGE_TITLE_MAX_CHARS,
+  APP_PAGES_MAX,
+  APP_PLACES,
+  ARC_PAGE_IDS,
+  PAGE_ITEM_SCOPES,
+  appRefKey,
+  emptyPlaceLists,
+  type AppEntry,
+  type AppPage,
+  type AppPlace,
+  type AppRef,
+  type PageItem,
+  type PageItemWhat,
+} from "./types.js";
 import { addApp, copyApp, removeAppFolder, type RemovePlan } from "./write.js";
 
 export type PlacedApp = { ref: AppRef; key: string; title: string; missing: boolean; problems?: string[] };
 export type PlacementsView = Record<AppPlace, PlacedApp[]>;
 
 export type AppsRefusal = { ok: false; code: string; message: string };
+
+export type CreatePageParams = {
+  id?: unknown;
+  title: unknown;
+  icon?: unknown;
+  onMenu?: unknown;
+  items?: unknown;
+};
+
+export type UpdatePageParams = {
+  id: unknown;
+  title?: unknown;
+  icon?: unknown;
+  onMenu?: unknown;
+  items?: unknown;
+};
+
+export type DeletePageParams = {
+  id: unknown;
+};
+
+export type ResetPageParams = {
+  id?: unknown;
+};
+
+export type PagesMutationResult = { ok: true; pages: AppPage[] } | AppsRefusal;
 
 /** Function-typed members, not methods: a caller or a test holds one apart from the object (`unbound-method`). */
 export type AppsService = {
@@ -71,6 +125,11 @@ export type AppsService = {
   }) => Promise<{ ok: true; placements: PlacementsView } | AppsRefusal>;
   unplace: (params: { ref: AppRef; place?: AppPlace }) => Promise<{ ok: true; placements: PlacementsView }>;
   placements: () => Promise<PlacementsView>;
+  listPages: () => Promise<AppPage[]>;
+  createPage: (params: CreatePageParams) => Promise<PagesMutationResult>;
+  updatePage: (params: UpdatePageParams) => Promise<PagesMutationResult>;
+  deletePage: (params: DeletePageParams) => Promise<PagesMutationResult>;
+  resetPage: (params?: ResetPageParams) => Promise<PagesMutationResult>;
 };
 
 export function createAppsService(
@@ -81,15 +140,14 @@ export function createAppsService(
   const db = deps.db ?? (() => getPlayerOneDb());
   const log = deps.log ?? appsLog();
 
-  /** Resolves manifest titles for any app refs that may need title filling when writing v2 placements. */
+  /** Resolves manifest titles for any app refs whose page title is still empty before writing `apps.pages`. */
   async function resolvePageTitles(
-    stored: AppPlacements,
     extraRefs: readonly AppRef[] = [],
     knownTitles?: ReadonlyMap<string, string>,
   ): Promise<Map<string, string>> {
     const titles = new Map<string, string>(knownTitles);
     const needed = new Map<string, AppRef>();
-    for (const page of stored.page) {
+    for (const page of readAppPages(db())) {
       if (page.title.trim().length > 0 && page.items.every((item) => item.title.trim().length > 0)) {
         continue;
       }
@@ -124,19 +182,13 @@ export function createAppsService(
     change: (current: AppPlacements) => R,
     opts?: { extraRefs?: readonly AppRef[]; knownTitles?: ReadonlyMap<string, string> },
   ): Promise<R> {
-    const titles = await resolvePageTitles(readAppPlacements(db()), opts?.extraRefs, opts?.knownTitles);
+    const titles = await resolvePageTitles(opts?.extraRefs, opts?.knownTitles);
     const resolveTitle = (ref: AppRef) => titles.get(appRefKey(ref));
     let changed = false;
     const result = updateAppPlacements(
       (current) => {
         const next = change(current);
-        changed =
-          next.ok &&
-          next.placements !== undefined &&
-          !placementsEqual(
-            fillMissingPageTitles(current, resolveTitle),
-            fillMissingPageTitles(next.placements, resolveTitle),
-          );
+        changed = next.ok && next.placements !== undefined && !placementsEqual(current, next.placements);
         return next;
       },
       db(),
@@ -233,30 +285,16 @@ export function createAppsService(
     // places, then read all placed apps in parallel with stat caching.
     const uniqueRefs = new Map<string, AppRef>();
     const rootReps = new Map<string, AppRef>();
-    const addRef = (ref: AppRef) => {
-      const key = appRefKey(ref);
-      if (!uniqueRefs.has(key)) {
-        uniqueRefs.set(key, ref);
-      }
-      const rk = rootKeyOf(ref);
-      if (!rootReps.has(rk)) {
-        rootReps.set(rk, ref);
-      }
-    };
-    const pageRefs: AppRef[] = [];
-    for (const page of stored.page) {
-      if (!page.onMenu) {
-        continue;
-      }
-      const ref = singleAppPageRef(page);
-      if (ref) {
-        pageRefs.push(ref);
-        addRef(ref);
-      }
-    }
-    for (const place of REF_APP_PLACES) {
+    for (const place of APP_PLACES) {
       for (const ref of stored[place]) {
-        addRef(ref);
+        const key = appRefKey(ref);
+        if (!uniqueRefs.has(key)) {
+          uniqueRefs.set(key, ref);
+        }
+        const rk = rootKeyOf(ref);
+        if (!rootReps.has(rk)) {
+          rootReps.set(rk, ref);
+        }
       }
     }
 
@@ -299,23 +337,17 @@ export function createAppsService(
     );
 
     const out: PlacementsView = emptyPlaceLists<PlacedApp>();
-    const toPlaced = (ref: AppRef): PlacedApp => {
-      const key = appRefKey(ref);
-      const entry = entriesByKey.get(key) ?? null;
-      return {
-        ref,
-        key,
-        title: entry?.ok ? entry.manifest.title : ref.name,
-        missing: entry === null,
-        ...(entry && !entry.ok ? { problems: entry.problems } : {}),
-      };
-    };
-    for (const ref of pageRefs) {
-      out.page.push(toPlaced(ref));
-    }
-    for (const place of REF_APP_PLACES) {
+    for (const place of APP_PLACES) {
       for (const ref of stored[place]) {
-        out[place].push(toPlaced(ref));
+        const key = appRefKey(ref);
+        const entry = entriesByKey.get(key) ?? null;
+        out[place].push({
+          ref,
+          key,
+          title: entry?.ok ? entry.manifest.title : ref.name,
+          missing: entry === null,
+          ...(entry && !entry.ok ? { problems: entry.problems } : {}),
+        });
       }
     }
     return out;
@@ -353,7 +385,7 @@ export function createAppsService(
         invalidateAppCache(params.ref);
         // An open copy of the app ends with its folder: its credential goes, and that closes its sockets.
         sessions().revokeForApp(params.ref);
-        const titles = await resolvePageTitles(readAppPlacements(db()));
+        const titles = await resolvePageTitles();
         updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db(), {
           resolveTitle: (ref) => titles.get(appRefKey(ref)),
         });
@@ -388,7 +420,342 @@ export function createAppsService(
       return { ok: true, placements: await view(result.placements) };
     },
     placements: async () => view(readAppPlacements(db())),
+    async listPages() {
+      const pages = readAppPages(db());
+      const needsFill = pages.some(
+        (page) => page.title.trim().length === 0 || page.items.some((item) => item.title.trim().length === 0),
+      );
+      if (!needsFill) {
+        return pages;
+      }
+      const titles = await resolvePageTitles();
+      return fillMissingPageTitles(pages, (ref) => titles.get(appRefKey(ref)));
+    },
+    async createPage(params) {
+      if (!isPageTitle(params.title)) {
+        return {
+          ok: false,
+          code: "invalid_title",
+          message: `Page title must be 1 to ${APP_PAGE_TITLE_MAX_CHARS} characters on one line.`,
+        };
+      }
+      const title = params.title.trim();
+      if (params.id !== undefined && !isPageId(params.id)) {
+        return {
+          ok: false,
+          code: "invalid_id",
+          message: "Page id must be a lowercase slug of at most 40 characters.",
+        };
+      }
+      if (params.icon !== undefined && !isPageIcon(params.icon)) {
+        return { ok: false, code: "invalid_icon", message: "Page icon must be one of the known icon names." };
+      }
+      if (params.onMenu !== undefined && typeof params.onMenu !== "boolean") {
+        return { ok: false, code: "invalid_page", message: "onMenu must be true or false." };
+      }
+      let items: PageItem[] = [];
+      let knownTitles: Map<string, string> | undefined;
+      if (params.items !== undefined) {
+        const checked = await validatePageItems(params.items);
+        if (!checked.ok) {
+          return checked;
+        }
+        items = checked.items;
+        knownTitles = checked.knownTitles;
+      }
+      const titles = await resolvePageTitles([], knownTitles);
+      const explicitId = params.id;
+      const icon = params.icon;
+      const onMenu = params.onMenu ?? true;
+      return updateAppPages<PagesMutationResult>(
+        (current) => {
+          if (current.length >= APP_PAGES_MAX) {
+            return {
+              ok: false,
+              code: "pages_full",
+              message: `At most ${APP_PAGES_MAX} pages fit; delete one first.`,
+            };
+          }
+          const seen = new Set(current.map((page) => page.id));
+          if (explicitId !== undefined && seen.has(explicitId)) {
+            return { ok: false, code: "already_exists", message: `There is already a page "${explicitId}".` };
+          }
+          const id = explicitId ?? uniquePageId(slugFromPageTitle(title), seen);
+          const created: AppPage = {
+            id,
+            title,
+            ...(icon !== undefined ? { icon } : {}),
+            onMenu,
+            items,
+          };
+          return { ok: true, pages: [...current, created] };
+        },
+        db(),
+        { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
+      );
+    },
+    async updatePage(params) {
+      if (!isPageId(params.id)) {
+        return {
+          ok: false,
+          code: "invalid_id",
+          message: "Page id must be a lowercase slug of at most 40 characters.",
+        };
+      }
+      const id = params.id;
+      let nextTitle: string | undefined;
+      if (params.title !== undefined) {
+        if (!isPageTitle(params.title)) {
+          return {
+            ok: false,
+            code: "invalid_title",
+            message: `Page title must be 1 to ${APP_PAGE_TITLE_MAX_CHARS} characters on one line.`,
+          };
+        }
+        nextTitle = params.title.trim();
+      }
+      if (params.icon !== undefined && params.icon !== null && !isPageIcon(params.icon)) {
+        return { ok: false, code: "invalid_icon", message: "Page icon must be one of the known icon names." };
+      }
+      if (params.onMenu !== undefined) {
+        if (typeof params.onMenu !== "boolean") {
+          return { ok: false, code: "invalid_page", message: "onMenu must be true or false." };
+        }
+        if (isBuiltInPageId(id) && !params.onMenu) {
+          return { ok: false, code: "built_in_page", message: "The Dashboard page stays on the menu." };
+        }
+      }
+      let nextItems: PageItem[] | undefined;
+      let knownTitles: Map<string, string> | undefined;
+      if (params.items !== undefined) {
+        const checked = await validatePageItems(params.items);
+        if (!checked.ok) {
+          return checked;
+        }
+        nextItems = checked.items;
+        knownTitles = checked.knownTitles;
+      }
+      const titles = await resolvePageTitles([], knownTitles);
+      const nextIcon = params.icon;
+      const nextOnMenu = params.onMenu;
+      return updateAppPages<PagesMutationResult>(
+        (current) => {
+          const index = current.findIndex((page) => page.id === id);
+          if (index < 0) {
+            return { ok: false, code: "not_found", message: `There is no page "${id}".` };
+          }
+          const existing = current[index];
+          const icon = nextIcon === null ? undefined : nextIcon !== undefined ? nextIcon : existing.icon;
+          const updated: AppPage = {
+            id: existing.id,
+            title: nextTitle ?? existing.title,
+            ...(icon !== undefined ? { icon } : {}),
+            onMenu: nextOnMenu ?? existing.onMenu,
+            items: nextItems ?? existing.items,
+          };
+          return { ok: true, pages: current.map((page, i) => (i === index ? updated : page)) };
+        },
+        db(),
+        { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
+      );
+    },
+    async deletePage(params) {
+      if (!isPageId(params.id)) {
+        return {
+          ok: false,
+          code: "invalid_id",
+          message: "Page id must be a lowercase slug of at most 40 characters.",
+        };
+      }
+      const id = params.id;
+      if (isBuiltInPageId(id)) {
+        return {
+          ok: false,
+          code: "built_in_page",
+          message: "The Dashboard page cannot be deleted. Use reset to restore its default tabs.",
+        };
+      }
+      const titles = await resolvePageTitles();
+      return updateAppPages<PagesMutationResult>(
+        (current) => {
+          if (!current.some((page) => page.id === id)) {
+            return { ok: false, code: "not_found", message: `There is no page "${id}".` };
+          }
+          return { ok: true, pages: current.filter((page) => page.id !== id) };
+        },
+        db(),
+        { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
+      );
+    },
+    async resetPage(params = {}) {
+      const targetId = params.id === undefined ? DASHBOARD_PAGE_ID : params.id;
+      if (!isPageId(targetId)) {
+        return {
+          ok: false,
+          code: "invalid_id",
+          message: "Page id must be a lowercase slug of at most 40 characters.",
+        };
+      }
+      if (targetId !== DASHBOARD_PAGE_ID) {
+        return { ok: false, code: "cannot_reset", message: "Only the Dashboard page can be reset." };
+      }
+      const titles = await resolvePageTitles();
+      return updateAppPages<PagesMutationResult>(
+        (current) => {
+          const fresh = defaultDashboardPage();
+          const index = current.findIndex((page) => page.id === DASHBOARD_PAGE_ID);
+          const pages = index >= 0 ? current.map((page, i) => (i === index ? fresh : page)) : [fresh, ...current];
+          return { ok: true, pages };
+        },
+        db(),
+        { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
+      );
+    },
   };
+
+  async function validatePageItems(
+    rawItems: unknown,
+  ): Promise<{ ok: true; items: PageItem[]; knownTitles: Map<string, string> } | AppsRefusal> {
+    if (!Array.isArray(rawItems)) {
+      return { ok: false, code: "invalid_item", message: "items must be a list of tabs." };
+    }
+    if (rawItems.length > APP_PAGE_ITEMS_MAX) {
+      return {
+        ok: false,
+        code: "too_many_items",
+        message: `At most ${APP_PAGE_ITEMS_MAX} tabs fit on one page.`,
+      };
+    }
+    const items: PageItem[] = [];
+    const seenIds = new Set<string>();
+    const appRefs = new Map<string, AppRef>();
+
+    for (const rawItem of rawItems) {
+      if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+        return {
+          ok: false,
+          code: "invalid_item",
+          message: "Each tab must be an object with id, title, scope and what.",
+        };
+      }
+      const record = rawItem as Record<string, unknown>;
+      if (!isPageId(record.id)) {
+        return {
+          ok: false,
+          code: "invalid_id",
+          message: "Each tab id must be a lowercase slug of at most 40 characters.",
+        };
+      }
+      if (seenIds.has(record.id)) {
+        return {
+          ok: false,
+          code: "duplicate_item_id",
+          message: `Tab id "${record.id}" is already used on this page.`,
+        };
+      }
+      if (!isPageTitle(record.title)) {
+        return {
+          ok: false,
+          code: "invalid_title",
+          message: `Each tab title must be 1 to ${APP_PAGE_TITLE_MAX_CHARS} characters on one line.`,
+        };
+      }
+      if (!isPageItemScope(record.scope)) {
+        return {
+          ok: false,
+          code: "invalid_scope",
+          message: `Each tab scope must be one of: ${PAGE_ITEM_SCOPES.join(", ")}.`,
+        };
+      }
+      const rawWhat = record.what;
+      if (!rawWhat || typeof rawWhat !== "object" || Array.isArray(rawWhat)) {
+        return { ok: false, code: "invalid_item", message: 'Each tab what must have kind "arc" or "app".' };
+      }
+      const whatRec = rawWhat as Record<string, unknown>;
+      let what: PageItemWhat;
+      if (whatRec.kind === "arc") {
+        if (!isArcPageId(whatRec.page)) {
+          return {
+            ok: false,
+            code: "invalid_item",
+            message: `Arc page must be one of: ${ARC_PAGE_IDS.join(", ")}.`,
+          };
+        }
+        what = { kind: "arc", page: whatRec.page };
+      } else if (whatRec.kind === "app") {
+        const ref = readAppRef(whatRec.ref);
+        if (!ref) {
+          return {
+            ok: false,
+            code: "invalid_item",
+            message: "App tab what.ref must name an arc or project app.",
+          };
+        }
+        if (whatRec.view !== undefined && !isPageId(whatRec.view)) {
+          return {
+            ok: false,
+            code: "view_not_declared",
+            message: "App view must be a declared view slug.",
+          };
+        }
+        what = whatRec.view !== undefined ? { kind: "app", ref, view: whatRec.view } : { kind: "app", ref };
+        const key = appRefKey(ref);
+        if (!appRefs.has(key)) {
+          appRefs.set(key, ref);
+        }
+      } else {
+        return { ok: false, code: "invalid_item", message: 'Each tab what must have kind "arc" or "app".' };
+      }
+      seenIds.add(record.id);
+      items.push({ id: record.id, title: record.title.trim(), scope: record.scope, what });
+    }
+
+    const entries = new Map<string, AppEntry | null>();
+    await Promise.all(
+      [...appRefs.entries()].map(async ([key, ref]) => {
+        entries.set(key, await getApp(ref, roots));
+      }),
+    );
+
+    const knownTitles = new Map<string, string>();
+    for (const item of items) {
+      if (item.what.kind !== "app") {
+        continue;
+      }
+      const key = appRefKey(item.what.ref);
+      const entry = entries.get(key) ?? null;
+      if (!entry) {
+        return { ok: false, code: "not_found", message: `There is no app ${key}.` };
+      }
+      if (!entry.ok) {
+        return { ok: false, code: "invalid_app", message: `The app does not read: ${entry.problems.join("; ")}` };
+      }
+      if (!entry.manifest.places.includes("page")) {
+        return {
+          ok: false,
+          code: "place_not_listed",
+          message: `This app lists only ${entry.manifest.places.join(", ")} in its manifest's places.`,
+        };
+      }
+      knownTitles.set(key, entry.manifest.title);
+      if (item.what.view !== undefined) {
+        const declared = entry.manifest.views ?? [];
+        if (!declared.some((v) => v.id === item.what.view)) {
+          return {
+            ok: false,
+            code: "view_not_declared",
+            message:
+              declared.length > 0
+                ? `App ${key} declares only views: ${declared.map((v) => v.id).join(", ")}.`
+                : `App ${key} declares no views.`,
+          };
+        }
+      }
+    }
+
+    return { ok: true, items, knownTitles };
+  }
+
   return service;
 }
 

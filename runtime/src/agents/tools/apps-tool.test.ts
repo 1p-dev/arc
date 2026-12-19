@@ -5,7 +5,9 @@ import { APP_PLACES } from "../../apps/types.js";
 import type { AgentProfileId } from "../agent-profiles/table.js";
 import {
   APPS_TOOL_ACTIONS,
+  APPS_TOOL_DESCRIPTION,
   APPS_TOOL_NAME,
+  CODING_APPS_ACTIONS,
   createAppsTool,
   type AppsToolContext,
   type AppsToolDeps,
@@ -49,6 +51,11 @@ beforeEach(() => {
     place: vi.fn(async () => ({ ok: true as const, placements: view })),
     unplace: vi.fn(async () => ({ ok: true as const, placements: view })),
     placements: vi.fn(async () => view),
+    listPages: vi.fn(async () => []),
+    createPage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    updatePage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    deletePage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    resetPage: vi.fn(async () => ({ ok: true as const, pages: [] })),
   };
 });
 
@@ -68,10 +75,13 @@ function tool(ctx: AppsToolContext = { sessionKey: SESSION }, extra: Partial<App
 }
 
 describe("the apps tool", () => {
-  it("offers exactly its nine actions, and no grant action", () => {
+  it("offers exactly its fourteen actions, no grant action, and drops 'where the operator asked' from its description", () => {
     expect(APPS_TOOL_NAME).toBe("apps");
     expect([...AppsInput.properties.action.enum]).toEqual([...APPS_TOOL_ACTIONS]);
+    expect(APPS_TOOL_ACTIONS).toHaveLength(14);
     expect(APPS_TOOL_ACTIONS).not.toContain("grant" as never);
+    expect(APPS_TOOL_DESCRIPTION).not.toContain("where the operator asked");
+    expect(APPS_TOOL_DESCRIPTION).toContain("when it helps the person");
   });
 
   it("offers every place an app can be put, Window included, in its schema", () => {
@@ -79,13 +89,17 @@ describe("the apps tool", () => {
     expect(AppsInput.properties.place.description).toContain("window");
   });
 
-  it("lets a coding agent list, get, add and copy apps, and nothing else", async () => {
+  it("lets a coding agent list, get, add, copy and manage pages, while still refusing remove and placements", async () => {
     profile = "coding";
+    for (const action of ["pages", "page_create", "page_update", "page_delete", "page_reset"]) {
+      expect(CODING_APPS_ACTIONS).toContain(action);
+    }
     for (const params of [
       { action: "remove", name: "x", confirm: true },
       { action: "place", source: "arc", name: "pulse", place: "page" },
       { action: "unplace", source: "arc", name: "pulse" },
       { action: "placements" },
+      { action: "prefer", source: "arc", name: "arc-live", panel: "whole" },
     ]) {
       expect(
         payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)),
@@ -103,6 +117,11 @@ describe("the apps tool", () => {
       { action: "get", source: "arc", name: "pulse" },
       { action: "add", name: "x", files: [] },
       { action: "copy", source: "arc", name: "pulse" },
+      { action: "pages" },
+      { action: "page_create", title: "Ops" },
+      { action: "page_update", id: "ops", title: "Ops 2" },
+      { action: "page_delete", id: "ops" },
+      { action: "page_reset" },
     ]) {
       expect(
         payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)),
@@ -111,6 +130,11 @@ describe("the apps tool", () => {
     }
     expect(service.add).toHaveBeenCalled();
     expect(service.copy).toHaveBeenCalled();
+    expect(service.listPages).toHaveBeenCalled();
+    expect(service.createPage).toHaveBeenCalled();
+    expect(service.updatePage).toHaveBeenCalled();
+    expect(service.deletePage).toHaveBeenCalled();
+    expect(service.resetPage).toHaveBeenCalled();
   });
 
   it("takes the project from the chat and ignores a projectId argument naming another", async () => {
@@ -275,5 +299,83 @@ describe("the apps tool", () => {
     turn.refusal = "outside";
     expect(payload(await prefer({ fullMap: "panel" }))).toMatchObject({ error: "owner_only" });
     expect(setFullMapOpens).toHaveBeenCalledTimes(3);
+  });
+
+  it("runs page actions on owner turns, binds project item refs to the chat's project, and defaults item scope", async () => {
+    expect(payload(await tool().execute("c", { action: "pages" }))).toEqual({ pages: [] });
+    expect(service.listPages).toHaveBeenCalledTimes(1);
+
+    await tool().execute("c", {
+      action: "page_create",
+      id: "ops",
+      title: "Ops",
+      onMenu: true,
+      items: [
+        {
+          id: "sales",
+          title: "Sales",
+          what: { kind: "app", ref: { source: "project", projectId: OTHER_PROJECT, name: "sales" } },
+        },
+        {
+          id: "tasks",
+          title: "Tasks",
+          scope: "site",
+          what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
+        },
+      ],
+    });
+    expect(service.createPage).toHaveBeenCalledWith({
+      id: "ops",
+      title: "Ops",
+      onMenu: true,
+      items: [
+        {
+          id: "sales",
+          title: "Sales",
+          scope: "project",
+          what: { kind: "app", ref: { source: "project", projectId: CHAT_PROJECT, name: "sales" } },
+        },
+        {
+          id: "tasks",
+          title: "Tasks",
+          scope: "site",
+          what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
+        },
+      ],
+    });
+
+    await tool().execute("c", { action: "page_update", id: "ops", title: "Ops 2", icon: "" });
+    expect(service.updatePage).toHaveBeenCalledWith({ id: "ops", title: "Ops 2", icon: null });
+
+    await tool().execute("c", { action: "page_delete", id: "ops" });
+    expect(service.deletePage).toHaveBeenCalledWith({ id: "ops" });
+
+    await tool().execute("c", { action: "page_reset" });
+    expect(service.resetPage).toHaveBeenCalledWith({});
+
+    expect(payload(await tool({}).execute("c", { action: "pages" }))).toMatchObject({ error: "no_chat" });
+  });
+
+  it.each([
+    ["a turn from outside", "outside" as const, "outside this installation"],
+    ["a sandboxed session", "reach" as const, "sandboxed session"],
+  ])("refuses every page action on %s with the existing sentences", async (_name, refusal, words) => {
+    turn.refusal = refusal;
+    for (const params of [
+      { action: "pages" },
+      { action: "page_create", title: "Ops" },
+      { action: "page_update", id: "dashboard", title: "Home" },
+      { action: "page_delete", id: "ops" },
+      { action: "page_reset" },
+    ]) {
+      const refused = payload(await tool().execute("c", params));
+      expect(refused, params.action).toMatchObject({ error: "owner_only" });
+      expect(refused.message, params.action).toContain(words);
+    }
+    expect(service.listPages).not.toHaveBeenCalled();
+    expect(service.createPage).not.toHaveBeenCalled();
+    expect(service.updatePage).not.toHaveBeenCalled();
+    expect(service.deletePage).not.toHaveBeenCalled();
+    expect(service.resetPage).not.toHaveBeenCalled();
   });
 });

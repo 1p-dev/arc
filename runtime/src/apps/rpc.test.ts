@@ -14,6 +14,11 @@ function fakeService(): AppsService {
     place: vi.fn(async () => ({ ok: true as const, placements: { page: [], panel: [], tile: [], window: [] } })),
     unplace: vi.fn(async () => ({ ok: true as const, placements: { page: [], panel: [], tile: [], window: [] } })),
     placements: vi.fn(async () => ({ page: [], panel: [], tile: [], window: [] })),
+    listPages: vi.fn(async () => []),
+    createPage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    updatePage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    deletePage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    resetPage: vi.fn(async () => ({ ok: true as const, pages: [] })),
   };
 }
 
@@ -29,13 +34,10 @@ async function call(service: AppsService, method: string, params: Record<string,
 }
 
 describe("the apps.* gateway methods", () => {
-  it("register the eight methods", () => {
+  it("register all thirteen methods, including apps.pages.*", () => {
     expect(Object.keys(createAppsHandlers({ service: fakeService })).toSorted()).toEqual(
       [...APPS_WRITE_SCOPE_METHODS].toSorted(),
     );
-  });
-
-  it("export the five apps.pages.* method names without registering handlers yet", () => {
     expect([...APPS_PAGES_METHODS]).toEqual([
       "apps.pages.list",
       "apps.pages.create",
@@ -43,9 +45,8 @@ describe("the apps.* gateway methods", () => {
       "apps.pages.delete",
       "apps.pages.reset",
     ]);
-    const handlers = createAppsHandlers({ service: fakeService });
     for (const method of APPS_PAGES_METHODS) {
-      expect(handlers[method], method).toBeUndefined();
+      expect(APPS_WRITE_SCOPE_METHODS).toContain(method);
     }
   });
 
@@ -55,9 +56,9 @@ describe("the apps.* gateway methods", () => {
     }
   });
 
-  it("keep a read-only connection out of every project's apps, placements included, as workspace.files.list does", () => {
-    // A placement answers its app's title and problems from the workspace's app.json, so it reads the workspace too.
-    for (const method of ["apps.list", "apps.get", "apps.placements"]) {
+  it("keep a read-only connection out of every project's apps, placements and pages included, as workspace.files.list does", () => {
+    // Placements and pages carry app/page titles from workspace content, so they require WRITE scope too.
+    for (const method of ["apps.list", "apps.get", "apps.placements", "apps.pages.list"]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }
     expect(resolveRequiredOperatorScopeForMethod("workspace.files.list")).toBe(WRITE_SCOPE);
@@ -86,6 +87,21 @@ describe("the apps.* gateway methods", () => {
       ["apps.place", { ref: { source: "arc", name: "x" }, place: "page", position: -1 }],
       ["apps.unplace", { ref: { source: "arc", name: "x" }, place: "nowhere" }],
       ["apps.copy", { from: { source: "project", name: "x" }, projectId: PROJECT_A }],
+      ["apps.pages.create", {}],
+      ["apps.pages.create", { title: 42 }],
+      ["apps.pages.create", { title: "Ops", id: 1 }],
+      ["apps.pages.create", { title: "Ops", icon: null }],
+      ["apps.pages.create", { title: "Ops", onMenu: "yes" }],
+      ["apps.pages.create", { title: "Ops", items: "bad" }],
+      ["apps.pages.update", {}],
+      ["apps.pages.update", { id: 123 }],
+      ["apps.pages.update", { id: "ops", title: false }],
+      ["apps.pages.update", { id: "ops", icon: 7 }],
+      ["apps.pages.update", { id: "ops", onMenu: 1 }],
+      ["apps.pages.update", { id: "ops", items: {} }],
+      ["apps.pages.delete", {}],
+      ["apps.pages.delete", { id: 5 }],
+      ["apps.pages.reset", { id: 5 }],
     ] as const) {
       const result = await call(service, method, params);
       expect(result.ok, `${method} ${JSON.stringify(params)}`).toBe(false);
@@ -94,6 +110,10 @@ describe("the apps.* gateway methods", () => {
     expect(service.add).not.toHaveBeenCalled();
     expect(service.place).not.toHaveBeenCalled();
     expect(service.copy).not.toHaveBeenCalled();
+    expect(service.createPage).not.toHaveBeenCalled();
+    expect(service.updatePage).not.toHaveBeenCalled();
+    expect(service.deletePage).not.toHaveBeenCalled();
+    expect(service.resetPage).not.toHaveBeenCalled();
   });
 
   it("dry-run remove unless confirm is exactly true", async () => {
@@ -118,5 +138,51 @@ describe("the apps.* gateway methods", () => {
       position: 2,
       replaces: { source: "project", projectId: PROJECT_A, name: "pulse" },
     });
+  });
+
+  it("pass apps.pages.* calls through to the service and return refusals as results", async () => {
+    const service = fakeService();
+    vi.mocked(service.deletePage).mockResolvedValueOnce({
+      ok: false,
+      code: "built_in_page",
+      message: "The Dashboard page cannot be deleted.",
+    });
+
+    expect(await call(service, "apps.pages.list", {})).toEqual({ ok: true, payload: { pages: [] } });
+    expect(service.listPages).toHaveBeenCalledTimes(1);
+
+    await call(service, "apps.pages.create", {
+      id: "ops",
+      title: "Ops",
+      icon: "activity",
+      onMenu: false,
+      items: [],
+    });
+    expect(service.createPage).toHaveBeenCalledWith({
+      id: "ops",
+      title: "Ops",
+      icon: "activity",
+      onMenu: false,
+      items: [],
+    });
+
+    await call(service, "apps.pages.update", { id: "ops", title: "Ops 2", icon: null, onMenu: true, items: [] });
+    expect(service.updatePage).toHaveBeenCalledWith({
+      id: "ops",
+      title: "Ops 2",
+      icon: null,
+      onMenu: true,
+      items: [],
+    });
+
+    expect(await call(service, "apps.pages.delete", { id: "dashboard" })).toMatchObject({
+      ok: true,
+      payload: { ok: false, code: "built_in_page" },
+    });
+
+    await call(service, "apps.pages.reset", {});
+    expect(service.resetPage).toHaveBeenCalledWith({});
+    await call(service, "apps.pages.reset", { id: "dashboard" });
+    expect(service.resetPage).toHaveBeenCalledWith({ id: "dashboard" });
   });
 });
