@@ -7,7 +7,7 @@ import {
   type SessionCompactionOutcome,
 } from "../../agents/compaction-request.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
-import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput } from "../../agents/routing/active-pool.js";
 import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appSenderFields } from "../../apps/permissions/index.js";
 import { normalizeThinkLevel } from "../../auto-reply/thinking.shared.js";
@@ -101,8 +101,7 @@ async function compactWithSeparateCompactor(params: {
   const model = resolveSessionModelRef(cfg, entry, agentId);
   const agentDir = resolveAgentDir(cfg, agentId);
   const activePoolId = resolveActivePoolForContext({
-    sessionPoolId: entry.poolId,
-    sessionPoolAssignedBy: entry.poolAssignedBy,
+    ...sessionRowPoolInput(entry),
     agentId,
     projectId: readSessionProjectId(params.sessionKey),
   }).poolId;

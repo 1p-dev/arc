@@ -24,6 +24,7 @@
  */
 
 import { AGENT_USE_SWITCH_LABEL } from "../../canon/agent-use.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
@@ -52,6 +53,14 @@ export function isPersonsOwnChatTurn(origin: TurnOrigin, entry: HarnessTurnEntry
   );
 }
 
+/** Session/project scope passed to `readFacts` so pooled harnesses check the session's own pool. */
+export type HarnessAgentUseFactsContext = {
+  sessionKey?: string;
+  projectId?: string;
+  sessionPoolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+};
+
 /** What the rule reads of a harness agent's account, given so a test can state it. */
 export type HarnessAgentUseFacts =
   /** No harness agent, or a harness whose sign-in declares no switch. */
@@ -61,13 +70,19 @@ export type HarnessAgentUseFacts =
    * one; `allowed` false when not found.
    */
   | { kind: "fixed"; accountWords: string; computer: string; home?: string; allowed: boolean }
-  /** Its harness's pool on Arc's endpoint: whether any account in it may be used by agents. */
-  | { kind: "pooled"; harness: string; anyAllowed: boolean };
+  /**
+   * The session's own pool on Arc's endpoint: whether any account in it may be used by agents.
+   * When `unreadable` is true, the pool or project pool setting could not be read and the check fails closed.
+   */
+  | { kind: "pooled"; harness: string; anyAllowed: boolean; unreadable?: true };
 
-export type HarnessAgentUseDeps = { readFacts: (agentId: string) => Promise<HarnessAgentUseFacts> };
+export type HarnessAgentUseDeps = {
+  readFacts: (agentId: string, context?: HarnessAgentUseFactsContext) => Promise<HarnessAgentUseFacts>;
+};
 
 const defaultDeps: HarnessAgentUseDeps = {
-  readFacts: async (agentId) => (await import("./agent-use-facts.runtime.js")).readHarnessAgentUseFacts(agentId),
+  readFacts: async (agentId, context) =>
+    (await import("./agent-use-facts.runtime.js")).readHarnessAgentUseFacts(agentId, context),
 };
 
 /** The refusal for a harness agent on one account whose switch is off. */
@@ -91,13 +106,26 @@ export function pooledAccountsAgentUseRefusal(params: { agent: string; harness: 
   return `${agent} runs on ${harness} accounts whose "${AGENT_USE_SWITCH_LABEL}" switches are all off, so only a person's own chat with ${agent} can give it work. Ask the operator: they can switch one on in Accounts, on that account's row.`;
 }
 
+/** The refusal for a pooled harness agent whose session pool or project pool setting could not be read. */
+export function pooledAccountsUnreadableAgentUseRefusal(params: { agent: string; harness: string }): string {
+  const { agent, harness } = params;
+  return `Could not read the account pool or project pool setting for ${agent} (${harness}), so only a person's own chat with ${agent} can give it work until it is readable again.`;
+}
+
 /**
  * The refusal for work given to the harness agent `agentId` (or the agent of `sessionKey`) in a turn of this origin,
  * or undefined when it may: always for a person's own chat, else when its account lets agents use it. Logged once
  * here, where it is refused.
  */
 export async function harnessAgentUseRefusal(
-  params: { agentId?: string; sessionKey?: string; origin: TurnOrigin } & HarnessTurnEntry,
+  params: {
+    agentId?: string;
+    sessionKey?: string;
+    projectId?: string;
+    sessionPoolId?: string;
+    sessionPoolAssignedBy?: SessionPoolAssignedBy;
+    origin: TurnOrigin;
+  } & HarnessTurnEntry,
   deps: HarnessAgentUseDeps = defaultDeps,
 ): Promise<string | undefined> {
   if (isPersonsOwnChatTurn(params.origin, params)) {
@@ -107,9 +135,18 @@ export async function harnessAgentUseRefusal(
   if (!agentId) {
     return undefined;
   }
+  const factsContext: HarnessAgentUseFactsContext | undefined =
+    params.sessionKey || params.projectId || params.sessionPoolId
+      ? {
+          ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+          ...(params.projectId ? { projectId: params.projectId } : {}),
+          ...(params.sessionPoolId ? { sessionPoolId: params.sessionPoolId } : {}),
+          ...(params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
+        }
+      : undefined;
   let facts: HarnessAgentUseFacts;
   try {
-    facts = await deps.readFacts(agentId);
+    facts = factsContext ? await deps.readFacts(agentId, factsContext) : await deps.readFacts(agentId);
   } catch (error) {
     // Its row unread, nothing shows it is a harness agent: a fault never makes every agent one (`agent-reading.ts`).
     // A fault reading its account once the row is read is the facts' own to answer: off, for a fixed account.
@@ -122,13 +159,18 @@ export async function harnessAgentUseRefusal(
   if (facts.kind === "fixed" ? facts.allowed : facts.anyAllowed) {
     return undefined;
   }
-  log.info(`evt=harness-turn-refused reason=agent-use-off kind=${facts.kind} agent=${agentId}`);
-  return facts.kind === "fixed"
-    ? fixedAccountAgentUseRefusal({
-        agent: agentId,
-        accountWords: facts.accountWords,
-        computer: facts.computer,
-        ...(facts.home ? { home: facts.home } : {}),
-      })
+  log.info(
+    `evt=harness-turn-refused reason=${facts.kind === "pooled" && facts.unreadable ? "agent-use-pool-unreadable" : "agent-use-off"} kind=${facts.kind} agent=${agentId}`,
+  );
+  if (facts.kind === "fixed") {
+    return fixedAccountAgentUseRefusal({
+      agent: agentId,
+      accountWords: facts.accountWords,
+      computer: facts.computer,
+      ...(facts.home ? { home: facts.home } : {}),
+    });
+  }
+  return facts.unreadable
+    ? pooledAccountsUnreadableAgentUseRefusal({ agent: agentId, harness: facts.harness })
     : pooledAccountsAgentUseRefusal({ agent: agentId, harness: facts.harness });
 }

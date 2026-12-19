@@ -9,12 +9,17 @@
 
 import {
   type ActivePoolSource,
+  checkCrossPayerPoolAccess,
   describePoolPayer,
   effectiveAllowedPoolsForProject,
   type ResolvedActivePool,
   resolveActivePoolForContext,
 } from "../../agents/routing/active-pool.js";
-import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME } from "../../agents/routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  normalizeAccountPoolId,
+} from "../../agents/routing/pools-store.js";
 import type { RoutingContext } from "../../agents/routing/providers.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import type { SessionEntry, SessionPoolAssignedBy } from "../../config/sessions/types.js";
@@ -22,6 +27,8 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/pool-read.js";
 import { getProject, listProjectsForEntity } from "../../projects/store.js";
 import type { Project } from "../../projects/types.js";
+import { isDirectOperatorChatConnection } from "../operator-chat-connection.js";
+import type { GatewayClient } from "./types.js";
 
 const log = createSubsystemLogger("gateway/routing");
 
@@ -36,6 +43,13 @@ export type ActivePoolReport = PoolRef & {
   storeUnavailableFenced?: true;
   /** What the chat would be on with no pool of its own; present only when the chat has one. */
   inheritedFallback?: PoolRef;
+  /**
+   * Present on an operator-simulated pool outside the project's allowed pools: picking it for a chat in that project
+   * asks the operator to confirm before switching payers. Absent when inside the project's allowed pools.
+   */
+  needsConfirmation?: true;
+  /** Plain-word sentence paired with `needsConfirmation`, naming the project and its allowed pools. */
+  confirmationNote?: string;
 };
 
 export type SessionPoolReport = {
@@ -137,6 +151,40 @@ function readProjectPolicy(
   };
 }
 
+function simulatedPoolConfirmation(params: {
+  poolId: string;
+  poolName: string;
+  exists: boolean;
+  storeUnavailableFenced?: true;
+  projectPoolPolicy: ProjectPoolPolicyReport | null;
+}): { needsConfirmation: true; confirmationNote: string } | undefined {
+  if (!params.exists || params.storeUnavailableFenced || !params.projectPoolPolicy) {
+    return undefined;
+  }
+  const access = checkCrossPayerPoolAccess({
+    requestedPool: {
+      id: params.poolId,
+      name: params.poolName,
+      isDefault: params.poolId === DEFAULT_ACCOUNT_POOL_ID,
+    },
+    project: {
+      id: params.projectPoolPolicy.projectId,
+      name: params.projectPoolPolicy.projectName,
+      allowedPools: params.projectPoolPolicy.allowedPools,
+      defaultPoolId: params.projectPoolPolicy.defaultPoolId,
+    },
+  });
+  if (access.allowed) {
+    return undefined;
+  }
+  const projectLabel = access.projectName?.trim() || access.projectId || "this project";
+  const allowedList = access.allowedPools.join(", ");
+  return {
+    needsConfirmation: true,
+    confirmationNote: `Account pool "${access.requestedPoolName}" is outside ${projectLabel}'s allowed pools (${allowedList}); picking it for a chat in ${projectLabel} asks the operator to confirm first.`,
+  };
+}
+
 /**
  * The pool report for one `routing.test` answer. `route` is the route the same call resolved, so the report cannot
  * disagree with it; `chatEntry` is the chat's stored row when the caller asked about a chat.
@@ -146,6 +194,8 @@ export function describeRoutingTestPools(
     route: RoutePoolFacts;
     context: Pick<RoutingContext, "agentId" | "projectId">;
     chatEntry?: ChatPoolFields;
+    /** True when `routing.test` applied an operator-simulated pool on a sessionless simulation. */
+    simulatedPoolApplied?: boolean;
   },
   deps: RoutingTestPoolDeps = {},
 ): RoutingTestPools {
@@ -154,9 +204,19 @@ export function describeRoutingTestPools(
   const id = route.poolId ?? DEFAULT_ACCOUNT_POOL_ID;
   const name = route.poolName ?? (id === DEFAULT_ACCOUNT_POOL_ID ? DEFAULT_ACCOUNT_POOL_NAME : id);
   const sessionPool = readSessionPool(params.chatEntry);
+  const projectPoolPolicy = readProjectPolicy(context.projectId, deps.readProject ?? getProject);
 
   const inheritedFallback = sessionPool
     ? readInheritedFallback(context, deps.resolveFallbackPool ?? ((query) => resolveActivePoolForContext(query)))
+    : undefined;
+  const confirmation = params.simulatedPoolApplied
+    ? simulatedPoolConfirmation({
+        poolId: id,
+        poolName: name,
+        exists: route.poolExists ?? true,
+        storeUnavailableFenced: route.poolStoreUnavailableFenced,
+        projectPoolPolicy,
+      })
     : undefined;
 
   return {
@@ -168,9 +228,54 @@ export function describeRoutingTestPools(
       payerSummary: describePoolPayer({ id, name, isDefault: id === DEFAULT_ACCOUNT_POOL_ID }),
       ...(route.poolStoreUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
       ...(inheritedFallback ? { inheritedFallback } : {}),
+      ...(confirmation ? confirmation : {}),
     },
     sessionPool,
-    projectPoolPolicy: readProjectPolicy(context.projectId, deps.readProject ?? getProject),
+    projectPoolPolicy,
+  };
+}
+
+export type OperatorSimulatedPoolResult =
+  | { ok: true; context: RoutingContext; applied: boolean }
+  | { ok: false; error: string };
+
+/**
+ * Apply an operator-picked `poolId` to a pure `routing.test` simulation context after `sanitizeContext`.
+ *
+ * Only the operator's direct chat UI (`isDirectOperatorChatConnection`) on a sessionless simulation (neither
+ * `chatSessionKey` nor `context.sessionId` present) may simulate a chosen pool. Sets only `poolId` and
+ * `sessionPoolAssignedBy: "operator"` so resolution follows Rule 1 exactly like an operator pick on a chat without
+ * widening `sanitizeContext` or accepting `resolvedPool`.
+ */
+export function withOperatorSimulatedPool(params: {
+  context: RoutingContext;
+  rawPoolId: unknown;
+  hasChatSession: boolean;
+  client: GatewayClient | null | undefined;
+}): OperatorSimulatedPoolResult {
+  if (params.hasChatSession || !isDirectOperatorChatConnection(params.client)) {
+    return { ok: true, context: params.context, applied: false };
+  }
+  if (params.rawPoolId === undefined || params.rawPoolId === null) {
+    return { ok: true, context: params.context, applied: false };
+  }
+  if (typeof params.rawPoolId === "string" && params.rawPoolId.trim() === "") {
+    return { ok: true, context: params.context, applied: false };
+  }
+  let poolId: string;
+  try {
+    poolId = normalizeAccountPoolId(params.rawPoolId);
+  } catch {
+    return { ok: false, error: "invalid poolId" };
+  }
+  return {
+    ok: true,
+    context: {
+      ...params.context,
+      poolId,
+      sessionPoolAssignedBy: "operator",
+    },
+    applied: true,
   };
 }
 
