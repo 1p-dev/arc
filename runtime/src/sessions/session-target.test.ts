@@ -162,7 +162,7 @@ describe("session-target contract (pure)", () => {
     });
   });
 
-  it("compares semantic equality ignoring recordedAt", () => {
+  it("compares semantic equality ignoring recordedAt and sidekick display name", () => {
     const first = createSessionTarget({
       sessionKey: NATIVE_KEY,
       kind: "native",
@@ -174,6 +174,34 @@ describe("session-target contract (pure)", () => {
       recordedAt: 200,
     });
     expect(first.ok && second.ok && isSameSessionTarget(first.target, second.target)).toBe(true);
+
+    const sidekickFirst = createSessionTarget({
+      sessionKey: ACP_KEY,
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "sidekick", name: "workstation-1", nodeId: "node-abc" },
+      recordedAt: 100,
+    });
+    const sidekickRenamed = createSessionTarget({
+      sessionKey: ACP_KEY,
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "sidekick", name: "workstation-renamed", nodeId: "node-abc" },
+      recordedAt: 200,
+    });
+    const sidekickOtherNode = createSessionTarget({
+      sessionKey: ACP_KEY,
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "sidekick", name: "workstation-1", nodeId: "node-other" },
+      recordedAt: 200,
+    });
+    expect(
+      sidekickFirst.ok && sidekickRenamed.ok && isSameSessionTarget(sidekickFirst.target, sidekickRenamed.target),
+    ).toBe(true);
+    expect(
+      sidekickFirst.ok && sidekickOtherNode.ok && isSameSessionTarget(sidekickFirst.target, sidekickOtherNode.target),
+    ).toBe(false);
   });
 
   it("rejects credential fields and unknown keys on targets, places, and signIn refs", () => {
@@ -685,6 +713,59 @@ describe("session-target scoped persistence and concurrency", () => {
       const storedAfterRetry = SessionStore.get(storePath, ACP_KEY)!;
       expect(storedAfterRetry.sessionTarget?.recordedAt).toBe(1_700_000_003_000);
       expect(storedAfterRetry.updatedAt).toBe(1_700_000_003_000);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("treats retrying a sidekick target with the same nodeId and a renamed display name as idempotent without changing the stored target", async () => {
+    await SessionStore.upsert(storePath, ACP_KEY, {
+      sessionId: "sess-sidekick-1",
+      updatedAt: 10,
+    } as SessionEntry);
+
+    const first = createSessionTarget({
+      sessionKey: ACP_KEY,
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "sidekick", name: "workstation-old", nodeId: "node-abc" },
+      recordedAt: 1_700_000_004_000,
+    });
+    const renamed = createSessionTarget({
+      sessionKey: ACP_KEY,
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "sidekick", name: "workstation-new", nodeId: "node-abc" },
+      recordedAt: 1_700_000_099_000,
+    });
+    expect(first.ok && renamed.ok).toBe(true);
+    if (!first.ok || !renamed.ok) {
+      return;
+    }
+
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      nowSpy.mockReturnValue(1_700_000_004_000);
+      const firstWrite = await writeSessionTarget({
+        sessionKey: ACP_KEY,
+        expectedSessionId: "sess-sidekick-1",
+        target: first.target,
+        storePath,
+      });
+      expect(firstWrite).toEqual({ ok: true, target: first.target, created: true });
+
+      nowSpy.mockReturnValue(1_700_000_099_000);
+      const retryWrite = await writeSessionTarget({
+        sessionKey: ACP_KEY,
+        expectedSessionId: "sess-sidekick-1",
+        target: renamed.target,
+        storePath,
+      });
+      expect(retryWrite).toEqual({ ok: true, target: first.target, created: false });
+
+      const stored = SessionStore.get(storePath, ACP_KEY)!;
+      expect(stored.sessionTarget).toEqual(first.target);
+      expect(stored.updatedAt).toBe(1_700_000_004_000);
     } finally {
       nowSpy.mockRestore();
     }
