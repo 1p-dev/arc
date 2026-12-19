@@ -615,6 +615,10 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           return;
         case "workspace.updated":
         case "workspace.files.updated":
+          // A Fold attach or detach changes no file: no keyword re-crawl for it.
+          if (event.payload?.action === "fold_binding") {
+            return;
+          }
           scheduleWorkspaceReindex(event.entityId, watcherChangedPaths(event));
           return;
         case "workspace.deleted":

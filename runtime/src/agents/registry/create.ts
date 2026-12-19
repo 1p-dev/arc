@@ -756,6 +756,7 @@ export function createAgentCreateTool(
                 name,
                 description: description ?? `Workspace for the ${name} agent`,
                 subdir: "fold",
+                initialIndex: true,
               });
             }
           } catch (err) {

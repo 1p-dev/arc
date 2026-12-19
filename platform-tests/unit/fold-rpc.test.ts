@@ -191,7 +191,15 @@ describe("fold.* core handlers", () => {
       description: "d",
       include: ["a"],
       exclude: ["b"],
+      initialIndex: false,
     });
+
+    // Only a real `true` asks for the first index; a truthy string does not.
+    holders.manager.foldAttach.mockClear();
+    await drive("fold.attach", { workspaceId: "ws", initialIndex: true });
+    expect(holders.manager.foldAttach).toHaveBeenLastCalledWith(expect.objectContaining({ initialIndex: true }));
+    await drive("fold.attach", { workspaceId: "ws", initialIndex: "true" });
+    expect(holders.manager.foldAttach).toHaveBeenLastCalledWith(expect.objectContaining({ initialIndex: false }));
 
     holders.manager.foldAttach.mockRejectedValue(new Error("no such workspace"));
     const failed = await drive("fold.attach", { workspaceId: "missing" });
