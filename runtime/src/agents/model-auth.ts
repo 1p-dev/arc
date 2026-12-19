@@ -51,7 +51,7 @@ import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
-import { describeNotInPool } from "./providers/provider-access-message.js";
+import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
@@ -59,7 +59,6 @@ import {
   DEFAULT_ACCOUNT_POOL_ID,
   isHardPoolFenceId,
   isPoolListFenced,
-  readAccountPool,
   UNREADABLE_ACCOUNT_POOL_ID,
 } from "./routing/pools-store.js";
 import {
@@ -73,29 +72,6 @@ export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles
 export { AccountKeptOutError } from "./auth-profiles/routability.js";
 
 const log = createSubsystemLogger("model-auth");
-
-function describePoolKeyRefusal(params: {
-  provider: string;
-  poolId: string | undefined;
-  routableFor?: RoutableKind;
-  outside: boolean;
-}): string {
-  const effectivePoolId = params.poolId?.trim() || DEFAULT_ACCOUNT_POOL_ID;
-  let pool: ReturnType<typeof readAccountPool>;
-  try {
-    pool = readAccountPool(effectivePoolId);
-  } catch {
-    pool = undefined;
-  }
-  const poolName = pool?.name?.trim() || undefined;
-  const lacksKind = Boolean(params.routableFor && pool?.disabledKinds?.[params.routableFor] === true);
-  return describeNotInPool({
-    provider: params.provider,
-    ...(poolName ? { poolName } : {}),
-    outside: params.outside,
-    lacksKind,
-  });
-}
 
 function resolveProviderConfig(cfg: PlayerOneConfig | undefined, provider: string): ModelProviderConfig | undefined {
   const providers = cfg?.models?.providers ?? {};
@@ -652,7 +628,7 @@ export async function resolveApiKeyForProvider(params: {
       poolId === UNREADABLE_ACCOUNT_POOL_ID
         ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
         : hasHardPoolFence || poolFenced
-          ? describePoolKeyRefusal({
+          ? describeProviderNotInPool({
               provider,
               poolId,
               routableFor: params.routableFor,

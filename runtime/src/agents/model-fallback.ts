@@ -98,18 +98,13 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
-import { describeNotInPool } from "./providers/provider-access-message.js";
+import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
-import {
-  DEFAULT_ACCOUNT_POOL_ID,
-  isHardPoolFenceId,
-  readAccountPool,
-  UNREADABLE_ACCOUNT_POOL_ID,
-} from "./routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -120,28 +115,6 @@ import {
 import { effectiveTurnUseContext } from "./turn-use-scope.js";
 
 const log = createSubsystemLogger("model-fallback");
-
-function describeFallbackPoolRefusal(params: {
-  provider: string;
-  poolId: string | undefined;
-  outside: boolean;
-}): string {
-  const effectivePoolId = params.poolId?.trim() || DEFAULT_ACCOUNT_POOL_ID;
-  let pool: ReturnType<typeof readAccountPool>;
-  try {
-    pool = readAccountPool(effectivePoolId);
-  } catch {
-    pool = undefined;
-  }
-  const poolName = pool?.name?.trim() || undefined;
-  const lacksKind = pool?.disabledKinds?.chat === true;
-  return describeNotInPool({
-    provider: params.provider,
-    ...(poolName ? { poolName } : {}),
-    outside: params.outside,
-    lacksKind,
-  });
-}
 
 // --- Sticky fallback promotion + dev rate-limit toggle ----------------------
 
@@ -1874,9 +1847,10 @@ export async function runWithModelFallback<T>(params: {
           : activePoolId === UNREADABLE_ACCOUNT_POOL_ID
             ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
             : hasHardPoolFence || poolFenced
-              ? describeFallbackPoolRefusal({
+              ? describeProviderNotInPool({
                   provider: candidate.provider,
                   poolId: activePoolId,
+                  routableFor: "chat",
                   outside: effectiveTurnUseContext(params.turnContext).outside,
                 })
               : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;

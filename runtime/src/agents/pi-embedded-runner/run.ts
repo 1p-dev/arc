@@ -150,7 +150,7 @@ import {
   readPlayerOnePlanRefusal,
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
-import { describeNotInPool } from "../providers/provider-access-message.js";
+import { describeProviderNotInPool } from "../providers/provider-access-message.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../routing/pool-fence-seen.js";
 import {
@@ -482,24 +482,6 @@ function buildCompactionImpossibleFitRunResult(params: {
       error: { kind: params.reason, message: errorText },
     },
   };
-}
-
-function describeRunnerPoolRefusal(params: { provider: string; poolId: string | undefined; outside: boolean }): string {
-  const effectivePoolId = params.poolId?.trim() || DEFAULT_ACCOUNT_POOL_ID;
-  let pool: ReturnType<typeof readAccountPool>;
-  try {
-    pool = readAccountPool(effectivePoolId);
-  } catch {
-    pool = undefined;
-  }
-  const poolName = pool?.name?.trim() || undefined;
-  const lacksKind = pool?.disabledKinds?.chat === true;
-  return describeNotInPool({
-    provider: params.provider,
-    ...(poolName ? { poolName } : {}),
-    outside: params.outside,
-    lacksKind,
-  });
 }
 
 export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promise<EmbeddedPiRunResult> {
@@ -1659,9 +1641,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       activePoolId === UNREADABLE_ACCOUNT_POOL_ID
                         ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
                         : hasHardPoolFence || poolFenced
-                          ? describeRunnerPoolRefusal({
+                          ? describeProviderNotInPool({
                               provider,
                               poolId: activePoolId,
+                              routableFor: "chat",
                               outside: effectiveTurnUseContext(turnContext).outside,
                             })
                           : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
