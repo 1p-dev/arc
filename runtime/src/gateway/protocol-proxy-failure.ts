@@ -549,13 +549,7 @@ function extractDestination(error: unknown): string | undefined {
   return undefined;
 }
 
-export function redactAndCapProxyFailureBody(
-  raw: string | undefined,
-  secrets?: readonly (string | undefined)[],
-): string | undefined {
-  if (!raw) {
-    return undefined;
-  }
+function redactProxyFailureText(raw: string, secrets?: readonly (string | undefined)[]): string {
   let text = raw.slice(0, REDACT_REGEX_CHUNK_THRESHOLD);
   if (secrets) {
     for (const secret of secrets) {
@@ -566,7 +560,31 @@ export function redactAndCapProxyFailureBody(
     }
   }
   text = redactSensitiveText(text, { mode: "tools" });
-  text = text.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{6,}/giu, "Bearer [redacted]");
+  return text.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{6,}/giu, "Bearer [redacted]");
+}
+
+function redactProxyFailureCode(
+  rawCode: string | undefined,
+  secrets?: readonly (string | undefined)[],
+): string | undefined {
+  if (!rawCode) {
+    return undefined;
+  }
+  const redacted = redactProxyFailureText(rawCode, secrets).trim();
+  if (!redacted || redacted !== rawCode) {
+    return "[redacted]";
+  }
+  return redacted;
+}
+
+export function redactAndCapProxyFailureBody(
+  raw: string | undefined,
+  secrets?: readonly (string | undefined)[],
+): string | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  const text = redactProxyFailureText(raw, secrets);
   const singleLine = text.replace(/\s+/gu, " ").trim();
   if (!singleLine) {
     return undefined;
@@ -595,13 +613,14 @@ export function classifyProxyFailureForLog(params: {
 }): ProxyFailureLogDetails {
   const rawBody = extractRawBodyText(params.error, params.body);
   const upstreamStatus = params.status ?? extractUpstreamStatus(params.error, rawBody);
-  const code = params.refusedLocally ? undefined : extractUpstreamErrorCode(rawBody);
+  const rawCode = params.refusedLocally ? undefined : extractUpstreamErrorCode(rawBody);
+  const code = redactProxyFailureCode(rawCode, params.secrets);
   const destination =
     params.destination ?? (params.refusedLocally ? "refused locally" : (extractDestination(params.error) ?? "-"));
 
   let reason: string;
   if (upstreamStatus !== undefined) {
-    const quotaSignal = QUOTA_BODY_RE.test(`${code ?? ""} ${rawBody ?? ""}`);
+    const quotaSignal = QUOTA_BODY_RE.test(`${rawCode ?? ""} ${rawBody ?? ""}`);
     if (upstreamStatus === 429) {
       reason = quotaSignal ? "quota" : "rate_limit";
     } else if (upstreamStatus === 402) {

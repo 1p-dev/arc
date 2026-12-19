@@ -428,4 +428,112 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
     expect(line).toContain("reason=rate_limit");
     expect(line).not.toContain("secretvalue1234567890abcdef");
   });
+
+  it("redacts API keys placed in error.code as well as body", () => {
+    const fiftyOneCharKey = "sk-kimi-1234567890abcdef1234567890abcdef12345678901"; // secret-scan-ok: test fixture, not a credential
+    expect(fiftyOneCharKey.length).toBe(51);
+
+    recordProxyCall({
+      apiKey: API_KEY,
+      resolved: resolvedKimi() as unknown as Parameters<typeof recordProxyCall>[0]["resolved"],
+      outcome: "error",
+      streaming: false,
+      startedAt: Date.now(),
+      failure: {
+        status: 401,
+        destination: "https://api.kimi.com",
+        profileId: "kimi:default",
+        body: JSON.stringify({ error: { code: UPSTREAM_SECRET, message: "invalid key" } }),
+      },
+    });
+    recordProxyCall({
+      apiKey: API_KEY,
+      resolved: resolvedKimi() as unknown as Parameters<typeof recordProxyCall>[0]["resolved"],
+      outcome: "error",
+      streaming: false,
+      startedAt: Date.now(),
+      failure: {
+        status: 401,
+        destination: "https://api.kimi.com",
+        profileId: "kimi:default",
+        body: JSON.stringify({ error: { code: fiftyOneCharKey, message: "invalid key" } }),
+      },
+    });
+
+    const lines = failedCallLines();
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line).toContain("upstreamStatus=401");
+      expect(line).toContain("reason=auth");
+      expect(line).toContain("code=[redacted]");
+      expect(line).not.toContain(UPSTREAM_SECRET);
+      expect(line).not.toContain(fiftyOneCharKey);
+      expect(line).not.toContain("1234567890abcdef");
+    }
+  });
+
+  it("writes an SSE rate_limit_error frame when a 429 occurs after the first event", async () => {
+    const failedMessage = errorAssistant(
+      `429 {"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}`,
+    );
+    inference.run.mockReturnValue(
+      fakeEventStream({
+        events: [
+          { type: "text_delta", contentIndex: 0, delta: "hello", partial: errorAssistant("") },
+          { type: "error", reason: "error", error: failedMessage },
+        ],
+      }),
+    );
+
+    const res = await runChat({
+      model: "kimi/k3.1-pro",
+      stream: true,
+      messages: [{ role: "user", content: "hello" }],
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.bodyText()).toContain('"content":"hello"');
+    expect(res.bodyText()).toContain('"type":"rate_limit_error"');
+    expect(res.bodyText()).toContain("data: [DONE]");
+
+    const [line] = failedCallLines();
+    expect(line).toContain("upstreamStatus=429");
+    expect(line).toContain("reason=rate_limit");
+  });
+
+  it("aborts cleanly and logs outcome=aborted when the client disconnects while SSE headers are deferred", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    inference.run.mockImplementation(({ options }: { options?: { signal?: AbortSignal } }) => {
+      capturedSignal = options?.signal;
+      return {
+        [Symbol.asyncIterator]: () => ({
+          next: async () => {
+            await new Promise<void>((resolve) => {
+              capturedSignal?.addEventListener("abort", () => resolve(), { once: true });
+            });
+            throw Object.assign(new Error("Request was aborted"), { name: "AbortError" });
+          },
+        }),
+      } as unknown as AssistantMessageEventStream;
+    });
+
+    const req = makeReq({
+      model: "kimi/k3.1-pro",
+      stream: true,
+      messages: [{ role: "user", content: "disconnect" }],
+    });
+    const res = makeRes();
+    const pending = handleProtocolProxyChatRequest(req, res, { apiKey: API_KEY });
+    await vi.waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(res.headersSent).toBe(false);
+
+    req.emit("aborted");
+    await pending;
+
+    expect(capturedSignal?.aborted).toBe(true);
+    const infoLines = logger.info.mock.calls.map((c) => String(c[0]));
+    expect(infoLines.some((line) => line.includes("raw proxy call failed") && line.includes("outcome=aborted"))).toBe(
+      true,
+    );
+  });
 });
