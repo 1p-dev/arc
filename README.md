@@ -12,7 +12,7 @@
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](https://docs.1p.dev/)
 
-> Arc, made by Player One, is a UI-first, self-hosted, memory-first agent harness. Its runtime turns language models and coding harnesses into a working team of agents built on proto-holographic memory (Fold Community and Engram), with tools, skills, channels, a unified inbox, companion apps and scheduled work. It also runs flows: processes you write in plain English that compile into hybrid programmes, where deterministic code runs as one with a language model and has access to your agents and LLMs.
+> Arc, by Player One, is a UI-first, self-hosted, memory-first agent harness. Its runtime turns language models and coding harnesses into a working team of agents built on proto-holographic memory (Fold Community and Engram), with tools, skills, channels, a unified inbox, companion apps and scheduled work. It also runs flows: processes you write in plain English that compile into hybrid programmes, where deterministic code runs as one with a language model and has access to your agents and LLMs.
 
 ## Install
 
