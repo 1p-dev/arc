@@ -165,7 +165,7 @@ function agentCheck(harness: HarnessDefinition, agent: HarnessReadinessFacts["ag
     fix: {
       by: "agent",
       step: isMachineSignedInHarness(harness.id)
-        ? `Make one: agent_create with harness: { name: "${harness.id}", machine: "<a paired computer's name>" } (the operator confirms the computer) and an id of its own, such as "${harness.id}-code": the harness's own id, "${harness.id}", is reserved.`
+        ? `Ask the operator which paired computer it runs on, then make one: agent_create with harness: { name: "${harness.id}", machine: "<that computer's name>" } and an id of its own, such as "${harness.id}-code": the harness's own id, "${harness.id}", is reserved.`
         : `Make one: agent_create with harness: { name: "${harness.id}" } and an id of its own, such as "${harness.id}-code": the harness's own id, "${harness.id}", is reserved.`,
     },
   };
