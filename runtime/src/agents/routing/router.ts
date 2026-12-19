@@ -2028,14 +2028,9 @@ function resolveEffectivePoolWithMeta(
       },
     );
   } catch {
-    const resolvedSource: ActivePoolSource | undefined = ctx.resolvedPool
-      ? ctx.resolvedPool.source === "harness"
-        ? "default"
-        : ctx.resolvedPool.source
-      : undefined;
     const sessionSource: ActivePoolSource =
       ctx.sessionPoolAssignedBy === "inherited" ? "session_inherited" : "session_explicit";
-    const poolSource: ActivePoolSource = resolvedSource ?? (explicitPoolId ? sessionSource : "default");
+    const poolSource: ActivePoolSource = ctx.resolvedPool?.source ?? (explicitPoolId ? sessionSource : "default");
     if (explicitPoolId && explicitPoolId !== DEFAULT_ACCOUNT_POOL_ID) {
       return {
         poolId: UNREADABLE_ACTIVE_POOL_ID,

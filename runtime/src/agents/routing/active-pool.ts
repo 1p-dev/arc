@@ -60,7 +60,6 @@ import {
   resolvedPoolOfRoute,
   sessionRowPoolInput,
   sessionRowRoutingPoolInput,
-  toActivePoolSource,
 } from "./session-pool-rule.js";
 
 export const UNREADABLE_ACTIVE_POOL_ID = UNREADABLE_ACCOUNT_POOL_ID;
@@ -242,7 +241,7 @@ export function resolveActivePoolForContext(
 
   const resolvedInputPoolId = normalizePoolRef(params.resolvedPool?.poolId);
   if (resolvedInputPoolId && params.resolvedPool) {
-    return lookupPool(resolvedInputPoolId, toActivePoolSource(params.resolvedPool.source));
+    return lookupPool(resolvedInputPoolId, params.resolvedPool.source);
   }
 
   const choice = resolveSessionPoolChoice(

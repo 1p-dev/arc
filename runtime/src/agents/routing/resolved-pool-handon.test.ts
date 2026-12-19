@@ -500,60 +500,48 @@ describe("resolved-pool hand-on and provenance", () => {
         expect(harnessResolved.poolId, `harness poolId: ${row.label}`).toBe(row.expectedHarnessPoolId);
         expect(harnessResolved.source, `harness source: ${row.label}`).toBe(row.expectedHarnessSource);
 
-        const harnessSourceRef =
-          harnessResolved.source === "session"
-            ? row.input.sessionPoolAssignedBy === "inherited"
-              ? "session_inherited"
-              : "session_explicit"
-            : harnessResolved.source;
-        const harnessRef = { poolId: harnessResolved.poolId, source: harnessSourceRef } as const;
-        const expectedHarnessProvider = POOLS[row.expectedHarnessPoolId]!.provider;
+        // When Rules 1-4 select a pool for a harness session, passing it through
+        // resolveRoute / Auto / jobAccount with its ActivePoolSource stays idempotent.
+        if (harnessResolved.source !== "harness") {
+          const harnessSourceRef: ActivePoolSource =
+            harnessResolved.source === "session"
+              ? row.input.sessionPoolAssignedBy === "inherited"
+                ? "session_inherited"
+                : "session_explicit"
+              : harnessResolved.source;
+          const harnessRef = { poolId: harnessResolved.poolId, source: harnessSourceRef };
+          const expectedHarnessProvider = POOLS[row.expectedHarnessPoolId]!.provider;
 
-        // Re-pass into resolveEffectiveHarnessPool.
-        const reHarness = resolveEffectiveHarnessPool({
-          harness: "codex",
-          scope: {
+          const harnessRoute = resolveRoute({
+            cfg,
+            context: {
+              resolvedPool: harnessRef,
+              agentId: row.input.agentId,
+              projectId: row.input.projectId,
+            },
+          });
+          expect(harnessRoute.poolId, `harness route poolId: ${row.label}`).toBe(row.expectedHarnessPoolId);
+          expect(harnessRoute.poolSource, `harness route poolSource: ${row.label}`).toBe(
+            row.expectedHarnessActiveSource,
+          );
+          expect(harnessRoute.primary?.provider, `harness route provider: ${row.label}`).toBe(expectedHarnessProvider);
+
+          const harnessAuto = autoProvidersInRoutingOrder(cfg, {
             resolvedPool: harnessRef,
             agentId: row.input.agentId,
             projectId: row.input.projectId,
-          } as Parameters<typeof resolveEffectiveHarnessPool>[0]["scope"],
-          store,
-          cfg,
-        });
-        expect(reHarness.unreadable, `re-harness readable: ${row.label}`).toBe(false);
-        if (!reHarness.unreadable && reHarness.source !== "legacy") {
-          expect(reHarness.poolId, `re-harness poolId: ${row.label}`).toBe(row.expectedHarnessPoolId);
-          expect(reHarness.source, `re-harness source: ${row.label}`).toBe(row.expectedHarnessSource);
+          });
+          expect(harnessAuto.pool?.id, `harness auto pool: ${row.label}`).toBe(row.expectedHarnessPoolId);
+          expect(harnessAuto.providers, `harness auto providers: ${row.label}`).toEqual([expectedHarnessProvider]);
+
+          const harnessJobAccount = jobAccount({
+            cfg,
+            agentId: row.input.agentId,
+            projectId: row.input.projectId,
+            resolvedPool: harnessRef,
+          });
+          expect(harnessJobAccount?.account.provider, `harness jobAccount: ${row.label}`).toBe(expectedHarnessProvider);
         }
-
-        // Re-pass harness resolvedPool into resolveRoute + Auto + jobAccount + needPick + helper!
-        const harnessRoute = resolveRoute({
-          cfg,
-          context: {
-            resolvedPool: harnessRef,
-            agentId: row.input.agentId,
-            projectId: row.input.projectId,
-          } as Parameters<typeof resolveRoute>[0]["context"],
-        });
-        expect(harnessRoute.poolId, `harness route poolId: ${row.label}`).toBe(row.expectedHarnessPoolId);
-        expect(harnessRoute.poolSource, `harness route poolSource: ${row.label}`).toBe(row.expectedHarnessActiveSource);
-        expect(harnessRoute.primary?.provider, `harness route provider: ${row.label}`).toBe(expectedHarnessProvider);
-
-        const harnessAuto = autoProvidersInRoutingOrder(cfg, {
-          resolvedPool: harnessRef,
-          agentId: row.input.agentId,
-          projectId: row.input.projectId,
-        } as Parameters<typeof autoProvidersInRoutingOrder>[1]);
-        expect(harnessAuto.pool?.id, `harness auto pool: ${row.label}`).toBe(row.expectedHarnessPoolId);
-        expect(harnessAuto.providers, `harness auto providers: ${row.label}`).toEqual([expectedHarnessProvider]);
-
-        const harnessJobAccount = jobAccount({
-          cfg,
-          agentId: row.input.agentId,
-          projectId: row.input.projectId,
-          resolvedPool: harnessRef,
-        } as Parameters<typeof jobAccount>[0]);
-        expect(harnessJobAccount?.account.provider, `harness jobAccount: ${row.label}`).toBe(expectedHarnessProvider);
       }
     }
   });
@@ -641,6 +629,26 @@ describe("resolved-pool hand-on and provenance", () => {
       projectId: projListAndDefault,
     });
     expect(bareAuto.pool?.id).toBe("pool-allowed");
+
+    // Harness resolver always judges against the project's allowed pools regardless of extra scope fields.
+    const store = ensureAuthProfileStore(process.env.PLAYER_ONE_AGENT_DIR, { allowKeychainPrompt: false });
+    const harnessJudged = resolveEffectiveHarnessPool({
+      harness: "codex",
+      scope: {
+        sessionPoolId: "pool-outside",
+        sessionPoolAssignedBy: "inherited",
+        resolvedPool: { poolId: "pool-outside", source: "session_explicit" },
+        agentId: "main",
+        projectId: projListAndDefault,
+      } as Parameters<typeof resolveEffectiveHarnessPool>[0]["scope"],
+      store,
+      cfg,
+    });
+    expect(harnessJudged.unreadable).toBe(false);
+    if (!harnessJudged.unreadable && harnessJudged.source !== "legacy") {
+      expect(harnessJudged.poolId).toBe("pool-allowed");
+      expect(harnessJudged.source).toBe("project");
+    }
   });
 
   it("drops poolId, resolvedPool, and session pool provenance in sanitizeContext", () => {

@@ -31,11 +31,7 @@ import {
   readAccountPool,
   readAgentPoolStrict,
 } from "../../agents/routing/pools-store.js";
-import {
-  type ResolvedPoolRef,
-  normalizePoolRuleRef,
-  resolveSessionPoolChoice,
-} from "../../agents/routing/session-pool-rule.js";
+import { resolveSessionPoolChoice } from "../../agents/routing/session-pool-rule.js";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf, isEndpointRoutedHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -59,8 +55,6 @@ import { isLegacyHarnessListCustomized, resolveHarnessBoundPool } from "./pool-b
 const log = createSubsystemLogger("gateway/harness-pool");
 
 export type HarnessPoolScope = {
-  /** Internal-only already-resolved pool for this turn/run; looked up directly without re-judging. */
-  resolvedPool?: ResolvedPoolRef;
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   sessionPoolInheritedFromOperator?: true;
@@ -150,7 +144,7 @@ function bestEffortHarnessRecord(harness: string, deps: EffectiveHarnessPoolDeps
 function resolveExplicitPoolById(params: {
   harness: string;
   poolId: string;
-  source: "session" | "project" | "agent" | "harness";
+  source: "session" | "project" | "agent";
   store?: AuthProfileStore;
   cfg?: PlayerOneConfig;
   deps: EffectiveHarnessPoolDeps;
@@ -222,18 +216,6 @@ export function resolveEffectiveHarnessPool(
   deps: EffectiveHarnessPoolDeps = {},
 ): EffectiveHarnessPoolResult {
   const { harness, scope, store, cfg } = params;
-
-  const resolvedInputPoolId = normalizePoolRuleRef(scope?.resolvedPool?.poolId);
-  if (resolvedInputPoolId && scope?.resolvedPool) {
-    const src = scope.resolvedPool.source;
-    const harnessSource: "session" | "project" | "agent" | "harness" =
-      src === "session_explicit" || src === "session_inherited"
-        ? "session"
-        : src === "project" || src === "agent"
-          ? src
-          : "harness";
-    return resolveExplicitPoolById({ harness, poolId: resolvedInputPoolId, source: harnessSource, store, cfg, deps });
-  }
 
   const hasScope = Boolean(scope && (scope.sessionPoolId?.trim() || scope.projectId?.trim() || scope.agentId?.trim()));
   const projectId = scope?.projectId?.trim() || (hasScope ? DEFAULT_PROJECT_ID : undefined);

@@ -28,7 +28,7 @@ import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { ProjectPoolPolicyReadResult } from "../../projects/pool-read.js";
 import { type AgentPoolReadResult, DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId } from "./pools-store.js";
 
-export type ResolvedPoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default" | "harness";
+export type ResolvedPoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
 
 /**
  * Internal-only carrier for a pool already settled by the shared rule for the
@@ -40,12 +40,6 @@ export type ResolvedPoolRef = {
   poolId: string;
   source: ResolvedPoolSource;
 };
-
-export function toActivePoolSource(
-  source: ResolvedPoolSource,
-): "session_explicit" | "session_inherited" | "agent" | "project" | "default" {
-  return source === "harness" ? "default" : source;
-}
 
 /** Build a `ResolvedPoolRef` from an already-resolved route (falling back to Default Pool when unseeded). */
 export function resolvedPoolOfRoute(route: { poolId?: string; poolSource?: ResolvedPoolSource }): ResolvedPoolRef {
