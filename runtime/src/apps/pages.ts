@@ -31,9 +31,78 @@ import {
 
 export const APP_PAGES_PREFS_KEY = "apps.pages";
 
+export const DASHBOARD_PAGE_ID: ArcPageId = "dashboard";
+
+export const LIVE_ARC_APP_REF: AppRef = { source: "arc", name: "arc-live" };
+
 export type AppPagesState = { v: 1; pages: AppPage[] };
 
 export const EMPTY_APP_PAGES: AppPagesState = { v: 1, pages: [] };
+
+export function isBuiltInPageId(id: string): boolean {
+  return id === DASHBOARD_PAGE_ID;
+}
+
+/**
+ * The built-in Dashboard page's default set: the real Dashboard page first, then Live arc's four views, all scoped to
+ * the selected project. Returns a fresh copy so callers cannot mutate a shared template.
+ */
+export function defaultDashboardPage(): AppPage {
+  return {
+    id: DASHBOARD_PAGE_ID,
+    title: "Dashboard",
+    onMenu: true,
+    items: [
+      {
+        id: "dashboard",
+        title: "Dashboard",
+        scope: "project",
+        what: { kind: "arc", page: "dashboard" },
+      },
+      {
+        id: "activity",
+        title: "Activity",
+        scope: "project",
+        what: { kind: "app", ref: { ...LIVE_ARC_APP_REF }, view: "activity" },
+      },
+      {
+        id: "organization",
+        title: "Organization",
+        scope: "project",
+        what: { kind: "app", ref: { ...LIVE_ARC_APP_REF }, view: "organization" },
+      },
+      {
+        id: "tasks",
+        title: "Tasks",
+        scope: "project",
+        what: { kind: "app", ref: { ...LIVE_ARC_APP_REF }, view: "tasks" },
+      },
+      {
+        id: "decisions",
+        title: "Decisions",
+        scope: "project",
+        what: { kind: "app", ref: { ...LIVE_ARC_APP_REF }, view: "decisions" },
+      },
+    ],
+  };
+}
+
+/**
+ * Ensures the built-in Dashboard page is always present with `onMenu: true` (drawn by the existing Dashboard sidebar
+ * row, never mirrored into `apps.placements`). If missing, prepends the default Dashboard page while keeping total
+ * pages within `APP_PAGES_MAX`.
+ */
+export function ensureDashboardPage(pages: readonly AppPage[]): AppPage[] {
+  const index = pages.findIndex((page) => page.id === DASHBOARD_PAGE_ID);
+  if (index >= 0) {
+    const existing = pages[index];
+    if (existing.onMenu) {
+      return [...pages];
+    }
+    return pages.map((page, i) => (i === index ? { ...page, onMenu: true } : page));
+  }
+  return [defaultDashboardPage(), ...pages].slice(0, APP_PAGES_MAX);
+}
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -120,9 +189,13 @@ export function singleAppPage(ref: AppRef, options: { id?: string; title?: strin
   };
 }
 
-/** If `page` is a whole-app one-item page (no specific view), returns its `AppRef`; otherwise null. */
+/**
+ * If `page` is a whole-app one-item page (no specific view) that mirrors into v1 `apps.placements.page`, returns its
+ * `AppRef`; otherwise null. The built-in Dashboard page is never mirrored into `apps.placements` even if edited down
+ * to one app item.
+ */
 export function singleAppPageRef(page: AppPage): AppRef | null {
-  if (page.items.length !== 1) {
+  if (isBuiltInPageId(page.id) || page.items.length !== 1) {
     return null;
   }
   const only = page.items[0];
@@ -132,8 +205,18 @@ export function singleAppPageRef(page: AppPage): AppRef | null {
   return only.what.ref;
 }
 
+/** Derives a valid slug from a page title (used when `apps.pages.create` omits `id`). */
+export function slugFromPageTitle(title: string): string {
+  const cleaned = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const prefixed = /^[a-z]/.test(cleaned) ? cleaned : cleaned.length > 0 ? `page-${cleaned}` : "page";
+  return prefixed.slice(0, 40).replace(/-+$/, "") || "page";
+}
+
 /** Derives a unique valid page slug from `base` (appending `-2`, `-3`, ... only on collision). */
-function uniquePageId(base: string, seen: ReadonlySet<string>): string {
+export function uniquePageId(base: string, seen: ReadonlySet<string>): string {
   if (!seen.has(base)) {
     return base;
   }
@@ -239,7 +322,7 @@ export function parseAppPages(value: unknown): AppPagesState {
 export function pagesFromRefs(refs: readonly AppRef[]): AppPage[] {
   const pages: AppPage[] = [];
   const seenRefs = new Set<string>();
-  const seenIds = new Set<string>();
+  const seenIds = new Set<string>([DASHBOARD_PAGE_ID]);
   for (const ref of refs) {
     const key = appRefKey(ref);
     if (seenRefs.has(key) || pages.length >= APP_PAGES_MAX) {
