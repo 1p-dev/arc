@@ -455,13 +455,50 @@ describe("WhatDecidesTrace UI dev-skills & states", () => {
     // Pool UUID sanitized in rule detail; pool links to /admin/accounts?pool=<id>; strictly no harness line
     expect(container.textContent).toContain("Rule: Pool Studio Pool coding");
     expect(container.textContent).not.toContain("550e8400-e29b-41d4-a716-446655440000");
+
+    // Phone 390 layout: header stacks below sm so Runs chip never squeezes title, and pool pill stays on one line
+    const header = container.querySelector("[data-what-decides-header]") as HTMLElement | null;
+    expect(header).not.toBeNull();
+    expect(header?.className).toContain("flex-col");
+    expect(header?.className).toContain("sm:flex-row");
+
+    const poolPill = container.querySelector("[data-what-decides-pool]") as HTMLElement;
+    expect(poolPill.className).toContain("whitespace-nowrap");
+    expect(poolPill.className).not.toContain("flex-wrap");
+
     const poolLink = screen.getByRole("link", { name: "Studio Pool" });
     expect(poolLink).toHaveAttribute(
       "href",
       "/admin/accounts?pool=550e8400-e29b-41d4-a716-446655440000",
     );
-    expect(poolLink.className).toContain("[@media(pointer:coarse)]:after:");
+    expect(poolLink.className).toContain("[@media(pointer:coarse)]:after:h-11");
+    expect(poolLink.className).toContain("[@media(pointer:coarse)]:after:w-[max(100%,44px)]");
     expect(poolLink.className).toContain("decoration-muted-foreground/60");
+
+    // Winning step uses soft tint + soft inset ring (no 4px solid bar, no filled black circle or pill)
+    const wonRow = container.querySelector('[data-trace-state="won"]') as HTMLElement;
+    expect(wonRow.className).not.toContain("border-l-4");
+    expect(wonRow.className).toContain("shadow-[inset_0_0_0_1.5px_hsl(var(--ring)/0.35)]");
+
+    const wonBadge = wonRow.querySelector("[data-trace-step-badge]") as HTMLElement | null;
+    expect(wonBadge).not.toBeNull();
+    expect(wonBadge?.className).not.toMatch(/\bbg-primary\b/);
+    expect(wonBadge?.className).toContain("color-mix");
+
+    const wonPill = wonRow.querySelector("[data-trace-won-badge]") as HTMLElement | null;
+    expect(wonPill).not.toBeNull();
+    expect(wonPill?.className).not.toMatch(/\bbg-primary\b/);
+    expect(wonPill?.className).toContain("color-mix");
+
+    // Non-winning step number circles do not use bg-muted (which vanishes on dark bg-card)
+    const inactiveBadges = [
+      ...container.querySelectorAll('[data-trace-state="passed"] [data-trace-step-badge], [data-trace-state="not_reached"] [data-trace-step-badge]'),
+    ];
+    expect(inactiveBadges.length).toBeGreaterThan(0);
+    for (const badge of inactiveBadges) {
+      expect(badge.className).not.toMatch(/\bbg-muted\b/);
+      expect(badge.className).toContain("bg-[hsl(var(--button-hover))]");
+    }
 
     // Source tag inside bg-muted pill uses bg-background for dark-mode separation
     const sourceTag = container.querySelector('[data-what-decides-pool-source="project"]') as HTMLElement;
@@ -885,12 +922,21 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
       </GatewayContext.Provider>,
     );
 
-    // Check 44px phone/coarse touch targets on selects and action buttons
+    // Check 44px phone/coarse touch targets on selects, Quick preview chips, and action buttons
     const select = container.querySelector("[data-simulate-agent-select]") as HTMLElement;
     expect(select.className).toContain("h-11");
     expect(select.className).toContain("[@media(pointer:coarse)]:h-11");
     const runBtn = screen.getByRole("button", { name: /run simulation/i });
-    expect(runBtn.className).toContain("[@media(pointer:coarse)]:before:");
+    expect(runBtn.className).toContain("[@media(pointer:coarse)]:before:h-11");
+    expect(runBtn.className).toContain("[@media(pointer:coarse)]:before:w-[max(100%,44px)]");
+    const previewBtns = [...container.querySelectorAll("[data-routing-simulate] button")].filter(
+      (btn) => btn !== runBtn,
+    );
+    expect(previewBtns.length).toBeGreaterThan(0);
+    for (const btn of previewBtns) {
+      expect(btn.className).toContain("[@media(pointer:coarse)]:before:h-11");
+      expect(btn.className).toContain("[@media(pointer:coarse)]:before:w-[max(100%,44px)]");
+    }
 
     // 1. Deleted pool simulation: never claims "no provider is connected" and never leaks raw UUID
     fireEvent.click(runBtn);
