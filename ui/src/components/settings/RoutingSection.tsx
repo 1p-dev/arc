@@ -449,14 +449,14 @@ function RuleEditModal(props: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150">
         <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 border-b border-border bg-card/95 backdrop-blur">
@@ -624,8 +624,8 @@ function RuleEditModal(props: {
                   <div className="text-base font-semibold text-foreground mb-0.5">Choose a model</div>
                   <p className="text-xs text-muted-foreground">
                     {isAutoPick(draft.use)
-                      ? "Auto pick chooses a model on a chat's first message; the list below sets the order it picks from and falls back to."
-                      : "Tried in order: the first model that can serve answers, the next when it cannot."}
+                      ? "Auto pick chooses a model on a chat's first message."
+                      : "Set the model order below, or turn on Auto pick when a decision model is connected."}
                   </p>
                 </div>
                 <AutoPickToggle

@@ -42,12 +42,12 @@ export function RunOnButton({ modelName, harness, onChange, disabled = false }: 
     setOpen(false);
   };
 
-  const handleGroupKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
+  const handleOptionKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const count = RUN_ON_OPTIONS.length;
     let nextIndex: number | null = null;
-    if (event.key === "ArrowDown") {
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
       nextIndex = (index + 1) % count;
-    } else if (event.key === "ArrowUp") {
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
       nextIndex = (index - 1 + count) % count;
     } else if (event.key === "Home") {
       nextIndex = 0;
@@ -86,16 +86,32 @@ export function RunOnButton({ modelName, harness, onChange, disabled = false }: 
       trigger={trigger}
       title={`Choose where to run ${modelName}`}
       description="Optional harness preference for this model."
-      popover={{ arrow: true, align: "end", className: "w-72 p-1.5" }}
+      popover={{
+        arrow: true,
+        align: "end",
+        collisionPadding: 12,
+        className:
+          "flex max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))] w-72 flex-col p-1.5",
+      }}
       sheetClassName="px-4 pb-4"
     >
       {(surface) => (
-        <div className={cn("flex min-h-0 flex-col", surface === "sheet" && "overflow-y-auto")}>
-          <div className="px-2.5 pb-1.5 pt-1">
-            <p className="text-xs font-semibold text-foreground">Choose where to run</p>
-            <p className="text-xs text-muted-foreground">Optional harness preference for this model.</p>
-          </div>
-          <div role="radiogroup" aria-label={`Choose where to run ${modelName}`} className="space-y-0.5 py-0.5">
+        <div className="flex min-h-0 flex-1 flex-col">
+          {surface === "popover" ? (
+            <div className="shrink-0 px-2.5 pb-1.5 pt-1">
+              <p className="text-xs font-semibold text-foreground">Choose where to run</p>
+              <p className="text-xs text-muted-foreground">Optional harness preference for this model.</p>
+            </div>
+          ) : (
+            <p className="shrink-0 px-2.5 pb-1.5 text-xs text-muted-foreground">
+              Optional harness preference for this model.
+            </p>
+          )}
+          <div
+            role="radiogroup"
+            aria-label={`Choose where to run ${modelName}`}
+            className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain py-0.5"
+          >
             {RUN_ON_OPTIONS.map((option, index) => {
               const selected = option.id === currentId;
               return (
@@ -110,7 +126,7 @@ export function RunOnButton({ modelName, harness, onChange, disabled = false }: 
                   tabIndex={selected ? 0 : -1}
                   data-run-on-option={option.id}
                   onClick={() => pick(option)}
-                  onKeyDown={(event) => handleGroupKeyDown(event, index)}
+                  onKeyDown={(event) => handleOptionKeyDown(event, index)}
                   className={cn(
                     "flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
                     selected ? ROW_CURRENT : ROW_HOVER,

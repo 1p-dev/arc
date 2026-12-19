@@ -282,4 +282,45 @@ describe("RoutingSection Run on rule editor and collapsed list", () => {
     fireEvent.click(screen.getByTitle("Edit rule"));
     expect(screen.getByRole("button", { name: "Run on Codex for Claude Fable" })).toBeInTheDocument();
   });
+
+  it("pressing Escape while the Run on popover is open closes only the popover and keeps RuleEditModal open", async () => {
+    const { gw } = makeGateway({
+      default: { models: ["anthropic/claude-fable-5"] },
+      rules: [
+        {
+          id: "escape-rule",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: ["anthropic/claude-fable-5[high]"] },
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/routing"]}>
+        <GatewayContext.Provider value={gw as never}>
+          <RoutingSection viewMode="chat-and-rules" />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTitle("Edit rule")).toBeInTheDocument());
+    fireEvent.click(screen.getByTitle("Edit rule"));
+
+    // Open Run on popover inside RuleEditModal.
+    const runOnTrigger = screen.getByRole("button", { name: "Run on Auto for Claude Fable" });
+    fireEvent.click(runOnTrigger);
+    expect(screen.getByRole("radiogroup", { name: "Choose where to run Claude Fable" })).toBeInTheDocument();
+
+    // Pressing Escape dismisses the popover (preventing default) while RuleEditModal stays open.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("radiogroup", { name: "Choose where to run Claude Fable" })).toBeNull(),
+    );
+    expect(screen.getByText("Edit Rule")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+
+    // A second Escape (now with no popover open) closes RuleEditModal.
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByText("Edit Rule")).toBeNull());
+  });
 });

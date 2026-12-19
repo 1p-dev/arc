@@ -2,6 +2,12 @@
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mobileState = { mobile: false };
+vi.mock("@/hooks/use-mobile", () => ({
+  useIsMobile: () => mobileState.mobile,
+}));
+
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { CHAIN_ENTRY_HARNESSES, formatChainEntry, splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import { RUN_ON_OPTIONS } from "@/lib/chainEntryHarness";
@@ -65,6 +71,7 @@ class TestPointerEvent extends MouseEvent {
 
 describe("ModelRoutingEditor harness preservation and Run on control", () => {
   beforeEach(() => {
+    mobileState.mobile = false;
     window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
@@ -173,9 +180,13 @@ describe("ModelRoutingEditor harness preservation and Run on control", () => {
     expect(radios[0]).toHaveAttribute("aria-checked", "true");
     expect(radios[0].textContent).toBe("Auto");
 
-    // Keyboard arrow navigation moves focus inside the radiogroup.
+    // Keyboard arrow navigation (vertical + horizontal + Home/End) moves focus inside the radiogroup.
     radios[0].focus();
     fireEvent.keyDown(radios[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(radios[1]);
+    fireEvent.keyDown(radios[1], { key: "ArrowRight" });
+    expect(document.activeElement).toBe(radios[2]);
+    fireEvent.keyDown(radios[2], { key: "ArrowLeft" });
     expect(document.activeElement).toBe(radios[1]);
     fireEvent.keyDown(radios[1], { key: "End" });
     expect(document.activeElement).toBe(radios[radios.length - 1]);
@@ -310,5 +321,30 @@ describe("ModelRoutingEditor harness preservation and Run on control", () => {
       harness: "antigravity",
     });
     expect(formatChainEntry(parsed.ref, parsed.thinking, parsed.harness)).toBe(raw);
+  });
+
+  it("opens as a bottom sheet on phones with a single heading and picks a harness cleanly", () => {
+    mobileState.mobile = true;
+    const onChange = vi.fn();
+    render(
+      <ModelRoutingEditor
+        showRunOn
+        modelList={["anthropic/claude-fable-5[high]"]}
+        onChange={onChange}
+        connectedModels={MODELS}
+        connectedProviders={PROVIDERS}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Run on Auto for Claude Fable" }));
+    const sheet = document.querySelector("[data-responsive-sheet]") as HTMLElement;
+    expect(sheet).not.toBeNull();
+    // Only the DrawerTitle heading ("Choose where to run Claude Fable"), never a duplicate "Choose where to run" title.
+    expect(within(sheet).getByText("Choose where to run Claude Fable")).toBeInTheDocument();
+    expect(within(sheet).queryByText("Choose where to run")).toBeNull();
+
+    const group = within(sheet).getByRole("radiogroup", { name: "Choose where to run Claude Fable" });
+    fireEvent.click(within(group).getByRole("radio", { name: /Claude Code/ }));
+    expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5[high,harness=claude]"]);
   });
 });
