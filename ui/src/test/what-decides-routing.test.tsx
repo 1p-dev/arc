@@ -471,14 +471,12 @@ describe("WhatDecidesTrace UI dev-skills & states", () => {
       "href",
       "/admin/accounts?pool=550e8400-e29b-41d4-a716-446655440000",
     );
-    expect(poolLink.className).toContain("[@media(pointer:coarse)]:px-4");
-    expect(poolLink.className).toContain("[@media(pointer:coarse)]:-mx-4");
-    expect(poolLink.className).toContain("[@media(pointer:coarse)]:py-3.5");
-    expect(poolLink.className).toContain("[@media(pointer:coarse)]:-my-3.5");
     expect(poolLink.className).toContain("[@media(pointer:coarse)]:after:content-['']");
     expect(poolLink.className).toContain("[@media(pointer:coarse)]:after:h-11");
     expect(poolLink.className).toContain("[@media(pointer:coarse)]:after:w-[max(100%,44px)]");
     expect(poolLink.className).toContain("[@media(pointer:coarse)]:after:min-w-11");
+    expect(poolLink.className).not.toContain("[@media(pointer:coarse)]:px-");
+    expect(poolLink.className).not.toContain("[@media(pointer:coarse)]:-mx-");
     expect(poolLink.className).toContain("decoration-muted-foreground/60");
 
     // Winning step uses soft tint + soft inset ring (no 4px solid bar, no filled black circle or pill)

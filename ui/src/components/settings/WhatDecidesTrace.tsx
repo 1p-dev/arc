@@ -61,7 +61,7 @@ export function WhatDecidesTrace({
                 {inRouter ? (
                   <Link
                     to={resolvedPoolHref}
-                    className="relative inline-flex min-w-0 items-center underline decoration-muted-foreground/60 underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:z-10 [@media(pointer:coarse)]:-mx-4 [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:px-4 [@media(pointer:coarse)]:py-3.5 [@media(pointer:coarse)]:after:content-[''] [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:w-[max(100%,44px)] [@media(pointer:coarse)]:after:min-w-11 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 motion-reduce:transition-none"
+                    className="relative inline-flex min-w-0 items-center underline decoration-muted-foreground/60 underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:content-[''] [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:w-[max(100%,44px)] [@media(pointer:coarse)]:after:min-w-11 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 motion-reduce:transition-none"
                   >
                     <span className="truncate">{trace.activePoolName}</span>
                   </Link>
