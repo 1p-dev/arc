@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { manifestFor, PROJECT_A, PROJECT_B, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
-import { EMPTY_APP_PLACEMENTS, singleAppPage, updateAppPlacements } from "./placements.js";
+import { EMPTY_APP_PLACEMENTS, updateAppPlacements } from "./placements.js";
 import { createAppsService } from "./service.js";
 import type { AppRef } from "./types.js";
 
@@ -71,10 +71,7 @@ describe("apps.placements deduplicates roots, avoids readdir, and caches unchang
     }
     updateAppPlacements(() => ({
       ok: true,
-      placements: {
-        ...EMPTY_APP_PLACEMENTS,
-        page: placed.map((ref) => singleAppPage(ref, { id: ref.name, title: ref.name })),
-      },
+      placements: { ...EMPTY_APP_PLACEMENTS, page: placed },
     }));
 
     const service = createAppsService({ roots });

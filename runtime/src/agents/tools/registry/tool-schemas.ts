@@ -1,6 +1,6 @@
 // Plain JSON Schema objects -- no external dependencies needed for workspace plugins.
 
-import { APP_PLACES } from "../../../apps/types.js";
+import { APP_PAGE_ITEMS_MAX, APP_PLACES, ARC_PAGE_IDS, PAGE_ITEM_SCOPES } from "../../../apps/types.js";
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
@@ -1243,9 +1243,24 @@ export const AppsInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list", "get", "add", "copy", "remove", "place", "unplace", "placements", "prefer"],
+      enum: [
+        "list",
+        "get",
+        "add",
+        "copy",
+        "remove",
+        "place",
+        "unplace",
+        "placements",
+        "prefer",
+        "pages",
+        "page_create",
+        "page_update",
+        "page_delete",
+        "page_reset",
+      ],
       description:
-        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's own turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns.",
+        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns. pages: list all sidebar pages and their tabs (including the built-in Dashboard page). page_create: create a sidebar page with 0 or more tabs. page_update: rename a page, set its icon, toggle onMenu, or replace its ordered tabs. page_delete: delete a page (not Dashboard). page_reset: restore the Dashboard page to its default tabs.",
     },
     source: {
       type: "string",
@@ -1317,6 +1332,61 @@ export const AppsInput = {
     confirm: {
       type: "boolean",
       description: "remove only: true deletes the app. Without it, the answer says what would go.",
+    },
+    id: {
+      type: "string",
+      description:
+        "page_create (optional, derived from title when omitted), page_update (required), page_delete (required), page_reset (optional, defaults to dashboard): page slug (a-z, 0-9 and dashes, at most 40).",
+    },
+    title: {
+      type: "string",
+      description: "page_create (required) and page_update (optional): page title, 1 to 24 characters on one line.",
+    },
+    icon: {
+      anyOf: [{ type: "null" }, { type: "string" }],
+      description:
+        "page_create (optional) and page_update (optional; pass null or empty string to clear): sidebar icon name.",
+    },
+    onMenu: {
+      type: "boolean",
+      description:
+        "page_create (optional, default true) and page_update (optional; Dashboard stays true): whether the page appears on the sidebar.",
+    },
+    items: {
+      type: "array",
+      maxItems: APP_PAGE_ITEMS_MAX,
+      description:
+        "page_create (optional, default empty) and page_update (optional): ordered list of up to 12 tabs on the page. Each tab has id, title (at most 24 chars), optional scope (project, the default, or site), and what ({ kind: 'arc', page: 'dashboard' } or { kind: 'app', ref: { source: 'arc' | 'project', name }, view? }).",
+      items: {
+        type: "object",
+        required: ["id", "title", "what"],
+        properties: {
+          id: { type: "string", description: "Tab slug (a-z, 0-9 and dashes, at most 40), unique on the page." },
+          title: { type: "string", description: "Tab title, 1 to 24 characters on one line." },
+          scope: {
+            type: "string",
+            enum: PAGE_ITEM_SCOPES,
+            description: "Whether the tab follows the selected project (project, default) or whole site (site).",
+          },
+          what: {
+            type: "object",
+            required: ["kind"],
+            description: "Main-app page ({ kind: 'arc', page: 'dashboard' }) or app ({ kind: 'app', ref, view? }).",
+            properties: {
+              kind: { type: "string", enum: ["arc", "app"] },
+              page: { type: "string", enum: ARC_PAGE_IDS },
+              ref: {
+                type: "object",
+                properties: {
+                  source: { type: "string", enum: ["arc", "project"] },
+                  name: { type: "string" },
+                },
+              },
+              view: { type: "string", description: "Optional view id declared in the app's manifest." },
+            },
+          },
+        },
+      },
     },
   },
 } as const;
