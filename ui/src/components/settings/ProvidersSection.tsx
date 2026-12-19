@@ -1342,6 +1342,7 @@ export function ProvidersSection({
         setActivePoolId(created.id);
         setAccountFilter("all");
         setCreatePoolOpen(false);
+        void reloadPools();
         toast.success(`Created ${created.name}.`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Could not create pool.");
@@ -1349,11 +1350,12 @@ export function ProvidersSection({
         setSavingPool(false);
       }
     },
-    [gw, setPools],
+    [gw, reloadPools, setPools],
   );
 
   // Lazy one-shot load of endpoint-routed harnesses' pool bindings for Used by when multi-pool is visible.
-  const usedByHarnessesVisible = !embedded && poolsSupported && displayPools.length > 1;
+  const usedByHarnessesVisible =
+    !embedded && hasManagedProviders && poolsSupported && displayPools.length > 1;
   const gatewayConnected = status === "connected";
   useEffect(() => {
     if (!gatewayConnected) {
@@ -1363,6 +1365,7 @@ export function ProvidersSection({
     if (!usedByHarnessesVisible || harnessPoolUsagesLoadedRef.current) return;
     harnessPoolUsagesLoadedRef.current = true;
     let cancelled = false;
+    let settled = false;
     void Promise.all(
       ALWAYS_HARNESSES.map(async (harness): Promise<PoolUsedByHarnessRef | null> => {
         try {
@@ -1382,11 +1385,15 @@ export function ProvidersSection({
         }
       }),
     ).then((rows) => {
+      settled = true;
       if (cancelled) return;
       setHarnessPoolUsages(rows.filter((row): row is PoolUsedByHarnessRef => row !== null));
     });
     return () => {
       cancelled = true;
+      if (!settled) {
+        harnessPoolUsagesLoadedRef.current = false;
+      }
     };
   }, [gatewayConnected, gw, usedByHarnessesVisible]);
 
@@ -2987,7 +2994,7 @@ export function ProvidersSection({
           ? activePool.accountOrder
           : [...activePool.accountOrder, accountId];
         const updated = await updateAccountPool(gw, { id: activePool.id, accountOrder: nextOrder });
-        setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        setPools((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
         await Promise.all([reloadPools(), loadProviders()]);
         const row = providerById.get(accountId);
         const label = row ? (disambiguatedAccountNames[row.id] ?? accountName(row)) : accountId;

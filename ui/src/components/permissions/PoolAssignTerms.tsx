@@ -178,10 +178,15 @@ function HarnessSignInsTerms({ change }: { change: PoolAssignChange }) {
 }
 
 function AllowedHarnessesTerms({ change }: { change: PoolAssignChange }) {
-  const previousWords = formatPoolAssignAllowedHarnesses(
-    change.previousAllowedHarnesses,
-    change.previousAllowedHarnessesInvalid,
-  );
+  const showPrevious =
+    change.previousAllowedHarnessesInvalid === true ||
+    change.previousAllowedHarnesses !== undefined;
+  const previousWords = showPrevious
+    ? formatPoolAssignAllowedHarnesses(
+        change.previousAllowedHarnesses,
+        change.previousAllowedHarnessesInvalid,
+      )
+    : undefined;
   const nextWords = formatPoolAssignAllowedHarnesses(change.allowedHarnesses);
 
   return (
@@ -193,9 +198,11 @@ function AllowedHarnessesTerms({ change }: { change: PoolAssignChange }) {
         <TermsRow term="Paid by" testId="payer">
           {change.payerSummary}
         </TermsRow>
-        <TermsRow term="Before" testId="previous-allowed-harnesses">
-          {previousWords}
-        </TermsRow>
+        {showPrevious && previousWords ? (
+          <TermsRow term="Before" testId="previous-allowed-harnesses">
+            {previousWords}
+          </TermsRow>
+        ) : null}
         <TermsRow term="After" testId="new-allowed-harnesses">
           {nextWords}
         </TermsRow>

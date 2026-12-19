@@ -4,10 +4,16 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HarnessSignInsSection } from "@/components/settings/machine-sign-in/HarnessSignInsSection";
+import { canReauthMachineSignIn } from "@/components/settings/machine-sign-in/sign-in-helpers";
 import { PoolAllowedHarnessesRow } from "@/components/settings/pools/PoolAllowedHarnessesRow";
 import { PoolHarnessSignInsSection } from "@/components/settings/pools/PoolHarnessSignInsSection";
 import { PoolUsedBySection } from "@/components/settings/pools/PoolUsedBySection";
-import { parseAccountPool, updateAccountPool, type AccountPool } from "@/gateway/accountPools";
+import {
+  parseAccountPool,
+  parsePoolAllowedHarnessesPolicy,
+  updateAccountPool,
+  type AccountPool,
+} from "@/gateway/accountPools";
 import type { MachineSignInRecord } from "@/gateway/harnessManager";
 
 const state = vi.hoisted(() => {
@@ -196,6 +202,12 @@ describe("accountPools gateway parsing and write contract", () => {
       mode: "invalid",
       reason: "Stored JSON is malformed.",
     });
+
+    // Malformed non-undefined policy or non-string/blank restricted entry fails closed to invalid.
+    expect(parsePoolAllowedHarnessesPolicy("bad-shape")?.mode).toBe("invalid");
+    expect(parsePoolAllowedHarnessesPolicy({})?.mode).toBe("invalid");
+    expect(parsePoolAllowedHarnessesPolicy({ mode: "restricted", harnesses: ["claude", 123] })?.mode).toBe("invalid");
+    expect(parsePoolAllowedHarnessesPolicy({ mode: "restricted", harnesses: ["claude", "  "] })?.mode).toBe("invalid");
   });
 
   it("omits harnessSignInRefs and allowedHarnesses when undefined and passes null when cleared", async () => {
@@ -433,6 +445,14 @@ describe("Default-Pool-only HarnessSignInsSection reauth", () => {
     fireEvent.click(reauthButtons[0]);
     expect(onSignInAgain).toHaveBeenCalledWith(SIGN_IN_ONLINE);
   });
+
+  it("rejects reauthAllowed: false, desktop-shared, and home:* stores on Windows or with no agents", () => {
+    expect(canReauthMachineSignIn(SIGN_IN_ONLINE)).toBe(true);
+    expect(canReauthMachineSignIn({ ...SIGN_IN_ONLINE, reauthAllowed: false })).toBe(false);
+    expect(canReauthMachineSignIn({ ...SIGN_IN_ONLINE, storeKind: "desktop-shared" })).toBe(false);
+    expect(canReauthMachineSignIn({ ...SIGN_IN_ONLINE, agentIds: [] })).toBe(false);
+    expect(canReauthMachineSignIn({ ...SIGN_IN_ONLINE, storeKind: "isolated-file" })).toBe(false);
+  });
 });
 
 describe("ProvidersSection step 2 integration", () => {
@@ -571,5 +591,88 @@ describe("ProvidersSection step 2 integration", () => {
       id: "g1",
       harnessSignInRefs: [SIGN_IN_ONLINE.profileId],
     });
+
+    // Remove from pool -> sends pools.update with harnessSignInRefs: null (never accountOrder, never onboard.auth.remove) and reloads pools.list.
+    const row = document.querySelector(`[data-pool-signin-row="${SIGN_IN_ONLINE.profileId}"]`) as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: /Remove from pool/i }));
+
+    await waitFor(() =>
+      expect(document.querySelector(`[data-pool-signin-row="${SIGN_IN_ONLINE.profileId}"]`)).toBeNull(),
+    );
+    expect(state.request).toHaveBeenCalledWith("pools.update", {
+      id: "g1",
+      harnessSignInRefs: null,
+    });
+    expect(state.request.mock.calls.some(([method]) => method === "onboard.auth.remove")).toBe(false);
+  });
+
+  it("in Default-Pool-only mode skips harnesses.pool.get, hides Allowed harnesses (all-compatible) and Used by, and keeps HarnessSignInsSection with Sign in again", async () => {
+    let harnessPoolCalls = 0;
+
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: "anthropic:work", provider: "anthropic", source: "profile", account: { email: "a@example.com" } },
+            ],
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            agentPools: {},
+            unpooledProfileIds: [],
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: ["anthropic:work"],
+                accountCount: 1,
+                strategy: { kind: "inherit" },
+                allowedHarnessesPolicy: { mode: "all-compatible" },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "harnesses.signIns.list") {
+        return {
+          ok: true,
+          payload: { now: Date.now(), harness: "antigravity", signIns: [SIGN_IN_ONLINE, SIGN_IN_OFFLINE] },
+        };
+      }
+      if (method === "harnesses.quota.get") {
+        return {
+          ok: true,
+          payload: { harness: "antigravity", now: Date.now(), hold: { thresholdPercent: 3 }, machines: [] },
+        };
+      }
+      if (method === "harnesses.pool.get") {
+        harnessPoolCalls += 1;
+        return { ok: true, payload: { harness: "claude", transportMode: "endpoint-routed", poolId: "default" } };
+      }
+      if (method === "apiKeys.list") {
+        return { ok: true, payload: { keys: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(document.querySelector("[data-harness-sign-ins-section]")).not.toBeNull());
+    expect(harnessPoolCalls).toBe(0);
+    expect(document.querySelector("[data-pool-allowed-harnesses]")).toBeNull();
+    expect(document.querySelector("[data-pool-used-by]")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Sign in again/i })).toHaveLength(1);
   });
 });

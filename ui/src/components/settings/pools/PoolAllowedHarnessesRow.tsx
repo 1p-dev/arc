@@ -107,7 +107,7 @@ export function PoolAllowedHarnessesRow({
               disabled={busy}
               onClick={() => void onChangeAllowed(null)}
               data-allowed-harnesses-repair-reset
-              className="h-8 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+              className="h-8 rounded-full px-3 text-xs [corner-shape:round] [@media(pointer:coarse)]:min-h-11"
             >
               Reset to all compatible
             </Button>
@@ -116,43 +116,43 @@ export function PoolAllowedHarnessesRow({
       ) : null}
 
       <Collapsible open={open} onOpenChange={setOpen}>
-        <CollapsibleTrigger asChild>
-          <button
-            type="button"
-            aria-expanded={open}
-            data-allowed-harnesses-trigger
-            className="flex w-full items-center justify-between gap-3 rounded-lg py-1 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
-          >
-            <h3 id="pool-allowed-harnesses-heading" className="shrink-0 text-sm font-semibold text-foreground">
-              Allowed harnesses
-            </h3>
-            <span className="flex min-w-0 items-center gap-2">
-              {isInvalid ? (
-                <span
-                  data-allowed-harnesses-invalid-badge
-                  className={cn(
-                    "inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-xs font-medium",
-                    availabilityToneClasses("intent"),
-                  )}
-                >
-                  Invalid
+        <h3 id="pool-allowed-harnesses-heading" className="m-0">
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              aria-expanded={open}
+              data-allowed-harnesses-trigger
+              className="flex w-full items-center justify-between gap-3 rounded-lg py-1 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+            >
+              <span className="shrink-0 text-sm font-semibold text-foreground">Allowed harnesses</span>
+              <span className="flex min-w-0 items-center gap-2">
+                {isInvalid ? (
+                  <span
+                    data-allowed-harnesses-invalid-badge
+                    className={cn(
+                      "inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-xs font-medium",
+                      availabilityToneClasses("automatic"),
+                    )}
+                  >
+                    Invalid
+                  </span>
+                ) : isRestricted ? (
+                  <Badge variant="secondary">Restricted</Badge>
+                ) : null}
+                <span className="truncate text-xs text-muted-foreground" data-allowed-harnesses-summary>
+                  {summary}
                 </span>
-              ) : isRestricted ? (
-                <Badge variant="secondary">Restricted</Badge>
-              ) : null}
-              <span className="truncate text-xs text-muted-foreground" data-allowed-harnesses-summary>
-                {summary}
+                <ChevronDown
+                  className={cn(
+                    "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+                    open && "rotate-180",
+                  )}
+                  aria-hidden="true"
+                />
               </span>
-              <ChevronDown
-                className={cn(
-                  "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
-                  open && "rotate-180",
-                )}
-                aria-hidden="true"
-              />
-            </span>
-          </button>
-        </CollapsibleTrigger>
+            </button>
+          </CollapsibleTrigger>
+        </h3>
 
         <CollapsibleContent className="pt-2">
           <div className="space-y-2">
@@ -169,7 +169,7 @@ export function PoolAllowedHarnessesRow({
                   disabled={busy}
                   onClick={() => void onChangeAllowed(null)}
                   data-allowed-harnesses-reset
-                  className="h-8 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+                  className="h-8 rounded-full px-2.5 text-xs text-muted-foreground [corner-shape:round] hover:text-foreground [@media(pointer:coarse)]:min-h-11"
                 >
                   Reset to all compatible
                 </Button>

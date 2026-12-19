@@ -164,7 +164,7 @@ export function PoolHarnessSignInsSection({
                 disabled={busy}
                 aria-expanded={addOpen}
                 data-pool-add-signin-trigger
-                className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+                className="h-8 gap-1.5 rounded-full px-3 text-xs [corner-shape:round] [@media(pointer:coarse)]:min-h-11"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 Add sign-in
@@ -202,7 +202,7 @@ export function PoolHarnessSignInsSection({
                             setAddOpen(false);
                             void onAddSignIn(signIn.profileId);
                           }}
-                          className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground [@media(pointer:coarse)]:min-h-11"
                         >
                           <ProviderLogo
                             providerId={logoId}
@@ -375,7 +375,7 @@ export function PoolHarnessSignInsSection({
                         >
                           <span className="whitespace-nowrap text-xs text-muted-foreground">Gemini · week</span>
                           <span
-                            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted dark:bg-input"
+                            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted [corner-shape:round] dark:bg-input"
                             role="meter"
                             aria-label={`Gemini week usage: ${geminiUsed}% used`}
                             aria-valuenow={geminiUsed}
@@ -383,7 +383,7 @@ export function PoolHarnessSignInsSection({
                             aria-valuemax={100}
                           >
                             <span
-                              className={`block h-full rounded-full ${usageBarColor(geminiUsed)}`}
+                              className={`block h-full rounded-full [corner-shape:round] ${usageBarColor(geminiUsed)}`}
                               style={{ width: `${geminiUsed}%` }}
                             />
                           </span>
@@ -403,7 +403,7 @@ export function PoolHarnessSignInsSection({
                         onClick={() => void onSignInAgain?.(record)}
                         data-pool-signin-reauth={ref.profileId}
                         className={cn(
-                          "h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium [@media(pointer:coarse)]:min-h-11",
+                          "h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium [corner-shape:round] [@media(pointer:coarse)]:min-h-11",
                           record.signedIn && "text-muted-foreground hover:text-foreground",
                         )}
                       >
@@ -420,7 +420,7 @@ export function PoolHarnessSignInsSection({
                       onClick={() => void onRemoveSignIn(ref.profileId)}
                       aria-label={`Remove from pool: ${displayName}`}
                       data-pool-signin-remove={ref.profileId}
-                      className="h-8 shrink-0 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+                      className="h-8 shrink-0 rounded-full px-2.5 text-xs font-medium text-muted-foreground [corner-shape:round] hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:min-h-11"
                     >
                       Remove from pool
                     </Button>

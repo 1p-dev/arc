@@ -83,63 +83,101 @@ function readNames(value: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function readStringList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
+type ParseResult<T> = { ok: true; value: T } | { ok: false };
+
+function parseStrictStringList(
+  value: unknown,
+  opts: { allowEmpty?: boolean; lowercase?: boolean } = {},
+): ParseResult<string[]> {
+  if (!Array.isArray(value)) return { ok: false };
   const seen = new Set<string>();
   const out: string[] = [];
   for (const item of value) {
-    const trimmed = line(item);
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
+    if (typeof item !== "string") return { ok: false };
+    const trimmed = opts.lowercase ? item.trim().toLowerCase() : item.trim();
+    if (!trimmed) return { ok: false };
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
   }
-  return out.length > 0 ? out : undefined;
+  if (!opts.allowEmpty && out.length === 0) return { ok: false };
+  return { ok: true, value: out };
 }
 
-function readHarnessIdList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of value) {
-    const normalized = line(item).toLowerCase();
-    if (!normalized || seen.has(normalized)) continue;
-    seen.add(normalized);
-    out.push(normalized);
-  }
-  return out.length > 0 ? out : undefined;
+function parseStrictOptionalStringList(value: unknown): ParseResult<string[] | undefined> {
+  if (value === undefined) return { ok: true, value: undefined };
+  const parsed = parseStrictStringList(value, { allowEmpty: true });
+  if (!parsed.ok) return { ok: false };
+  return { ok: true, value: parsed.value.length > 0 ? parsed.value : undefined };
 }
 
-function readAddedHarnessSignIns(value: unknown): PoolAssignAddedSignInSummary[] | undefined {
-  if (!Array.isArray(value)) return undefined;
+function parseStrictRemovedSignInLabels(
+  value: unknown,
+): ParseResult<Record<string, string> | undefined> {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false };
+  const out: Record<string, string> = {};
+  for (const [id, label] of Object.entries(value as Record<string, unknown>)) {
+    const trimmedId = id.trim();
+    if (!trimmedId || typeof label !== "string" || !label.trim()) return { ok: false };
+    out[trimmedId] = label.trim();
+  }
+  return { ok: true, value: Object.keys(out).length > 0 ? out : undefined };
+}
+
+function parseStrictOptionalLine(value: unknown): ParseResult<string | undefined> {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (typeof value !== "string" || !value.trim()) return { ok: false };
+  return { ok: true, value: value.trim() };
+}
+
+function parseStrictAddedHarnessSignIns(
+  value: unknown,
+): ParseResult<PoolAssignAddedSignInSummary[] | undefined> {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (!Array.isArray(value)) return { ok: false };
   const out: PoolAssignAddedSignInSummary[] = [];
   const seen = new Set<string>();
   for (const entry of value) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return { ok: false };
     const rec = entry as Record<string, unknown>;
     const profileId = line(rec.profileId);
     const harnessName = line(rec.harnessName);
     const computerName = line(rec.computerName);
-    if (!profileId || !harnessName || !computerName || seen.has(profileId)) continue;
-    seen.add(profileId);
-    const displayName = line(rec.displayName) || undefined;
-    const home = line(rec.home) || undefined;
-    const account = line(rec.account) || undefined;
-    const otherPools = readStringList(rec.otherPools);
-    const usedByProjects = readStringList(rec.usedByProjects);
-    const otherProjectsWarning = readStringList(rec.otherProjectsWarning);
-    out.push({
-      profileId,
-      ...(displayName ? { displayName } : {}),
-      harnessName,
-      computerName,
-      ...(home ? { home } : {}),
-      ...(account ? { account } : {}),
-      ...(otherPools ? { otherPools } : {}),
-      ...(usedByProjects ? { usedByProjects } : {}),
-      ...(otherProjectsWarning ? { otherProjectsWarning } : {}),
-    });
+    if (!profileId || !harnessName || !computerName) return { ok: false };
+    const displayName = parseStrictOptionalLine(rec.displayName);
+    const home = parseStrictOptionalLine(rec.home);
+    const account = parseStrictOptionalLine(rec.account);
+    const otherPools = parseStrictOptionalStringList(rec.otherPools);
+    const usedByProjects = parseStrictOptionalStringList(rec.usedByProjects);
+    const otherProjectsWarning = parseStrictOptionalStringList(rec.otherProjectsWarning);
+    if (
+      !displayName.ok ||
+      !home.ok ||
+      !account.ok ||
+      !otherPools.ok ||
+      !usedByProjects.ok ||
+      !otherProjectsWarning.ok
+    ) {
+      return { ok: false };
+    }
+    if (!seen.has(profileId)) {
+      seen.add(profileId);
+      out.push({
+        profileId,
+        ...(displayName.value ? { displayName: displayName.value } : {}),
+        harnessName,
+        computerName,
+        ...(home.value ? { home: home.value } : {}),
+        ...(account.value ? { account: account.value } : {}),
+        ...(otherPools.value ? { otherPools: otherPools.value } : {}),
+        ...(usedByProjects.value ? { usedByProjects: usedByProjects.value } : {}),
+        ...(otherProjectsWarning.value ? { otherProjectsWarning: otherProjectsWarning.value } : {}),
+      });
+    }
   }
-  return out.length > 0 ? out : undefined;
+  return { ok: true, value: out.length > 0 ? out : undefined };
 }
 
 /** A `pool-assign` change off the wire, or undefined when it is not one this build can draw. */
@@ -196,27 +234,42 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
   let removedHarnessSignInLabels: Record<string, string> | undefined;
   let poolServesNoProject: true | undefined;
   if (targetKind === "harness-sign-ins") {
+    if (targetId.toLowerCase() !== poolId.toLowerCase()) return undefined;
     if (raw.harnessSignInRefs === null) {
       harnessSignInRefs = null;
-    } else if (Array.isArray(raw.harnessSignInRefs)) {
-      harnessSignInRefs = readStringList(raw.harnessSignInRefs) ?? null;
     } else {
-      return undefined;
+      const parsed = parseStrictStringList(raw.harnessSignInRefs, { allowEmpty: true });
+      if (!parsed.ok) return undefined;
+      harnessSignInRefs = parsed.value.length > 0 ? parsed.value : null;
     }
     if ("previousHarnessSignInRefs" in raw && raw.previousHarnessSignInRefs !== undefined) {
       if (raw.previousHarnessSignInRefs === null) {
         previousHarnessSignInRefs = null;
-      } else if (Array.isArray(raw.previousHarnessSignInRefs)) {
-        previousHarnessSignInRefs = readStringList(raw.previousHarnessSignInRefs) ?? null;
+      } else {
+        const parsed = parseStrictStringList(raw.previousHarnessSignInRefs, { allowEmpty: true });
+        if (!parsed.ok) return undefined;
+        previousHarnessSignInRefs = parsed.value.length > 0 ? parsed.value : null;
       }
     }
-    if (raw.previousHarnessSignInRefsInvalid === true) {
-      previousHarnessSignInRefsInvalid = true;
+    if ("previousHarnessSignInRefsInvalid" in raw && raw.previousHarnessSignInRefsInvalid !== undefined) {
+      if (typeof raw.previousHarnessSignInRefsInvalid !== "boolean") return undefined;
+      if (raw.previousHarnessSignInRefsInvalid) {
+        previousHarnessSignInRefsInvalid = true;
+      }
     }
-    addedHarnessSignIns = readAddedHarnessSignIns(raw.addedHarnessSignIns);
-    removedHarnessSignInLabels = readNames(raw.removedHarnessSignInLabels);
-    if (raw.poolServesNoProject === true) {
-      poolServesNoProject = true;
+    const parsedAdded = parseStrictAddedHarnessSignIns(raw.addedHarnessSignIns);
+    if (!parsedAdded.ok) return undefined;
+    addedHarnessSignIns = parsedAdded.value;
+
+    const parsedRemoved = parseStrictRemovedSignInLabels(raw.removedHarnessSignInLabels);
+    if (!parsedRemoved.ok) return undefined;
+    removedHarnessSignInLabels = parsedRemoved.value;
+
+    if ("poolServesNoProject" in raw && raw.poolServesNoProject !== undefined) {
+      if (typeof raw.poolServesNoProject !== "boolean") return undefined;
+      if (raw.poolServesNoProject) {
+        poolServesNoProject = true;
+      }
     }
   }
 
@@ -224,23 +277,28 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
   let previousAllowedHarnesses: string[] | null | undefined;
   let previousAllowedHarnessesInvalid: true | undefined;
   if (targetKind === "allowed-harnesses") {
+    if (targetId.toLowerCase() !== poolId.toLowerCase()) return undefined;
     if (raw.allowedHarnesses === null) {
       allowedHarnesses = null;
     } else {
-      const parsed = readHarnessIdList(raw.allowedHarnesses);
-      if (!parsed) return undefined;
-      allowedHarnesses = parsed;
+      const parsed = parseStrictStringList(raw.allowedHarnesses, { allowEmpty: false, lowercase: true });
+      if (!parsed.ok) return undefined;
+      allowedHarnesses = parsed.value;
     }
     if ("previousAllowedHarnesses" in raw && raw.previousAllowedHarnesses !== undefined) {
       if (raw.previousAllowedHarnesses === null) {
         previousAllowedHarnesses = null;
       } else {
-        const parsed = readHarnessIdList(raw.previousAllowedHarnesses);
-        if (parsed) previousAllowedHarnesses = parsed;
+        const parsed = parseStrictStringList(raw.previousAllowedHarnesses, { allowEmpty: false, lowercase: true });
+        if (!parsed.ok) return undefined;
+        previousAllowedHarnesses = parsed.value;
       }
     }
-    if (raw.previousAllowedHarnessesInvalid === true) {
-      previousAllowedHarnessesInvalid = true;
+    if ("previousAllowedHarnessesInvalid" in raw && raw.previousAllowedHarnessesInvalid !== undefined) {
+      if (typeof raw.previousAllowedHarnessesInvalid !== "boolean") return undefined;
+      if (raw.previousAllowedHarnessesInvalid) {
+        previousAllowedHarnessesInvalid = true;
+      }
     }
   }
 
@@ -274,15 +332,15 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
   };
 }
 
-/** Format an allowed-harnesses list (or null for all compatible, or invalid stored value) in human words. */
+/** Format an allowed-harnesses list (`null` for all compatible, empty/invalid fails closed, `undefined` is not reported). */
 export function formatPoolAssignAllowedHarnesses(
   harnesses: readonly string[] | null | undefined,
   invalid?: true,
 ): string {
   if (invalid) return "Invalid (stored value could not be read)";
-  if (harnesses === null || harnesses === undefined || harnesses.length === 0) {
-    return "All compatible";
-  }
+  if (harnesses === null) return "All compatible";
+  if (harnesses === undefined) return "Not reported";
+  if (harnesses.length === 0) return "Invalid (stored value could not be read)";
   return harnesses.map((id) => poolHarnessLabel(id)).join(", ");
 }
 
