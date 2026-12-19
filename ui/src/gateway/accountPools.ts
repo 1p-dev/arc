@@ -201,25 +201,28 @@ const POOL_SIGN_IN_STATUSES: ReadonlySet<PoolHarnessSignInStatus> = new Set([
 ]);
 
 export function parsePoolAllowedHarnessesPolicy(raw: unknown): PoolAllowedHarnessesPolicy | undefined {
-  if (!isRecord(raw) || typeof raw.mode !== "string") return undefined;
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw) || typeof raw.mode !== "string") {
+    return { mode: "invalid", reason: "Stored allowed harnesses policy is malformed." };
+  }
   if (raw.mode === "all-compatible") {
     return { mode: "all-compatible" };
   }
   if (raw.mode === "restricted") {
-    if (!Array.isArray(raw.harnesses)) {
+    if (!Array.isArray(raw.harnesses) || raw.harnesses.length === 0) {
       return { mode: "invalid", reason: "Stored allowed harnesses list is invalid." };
     }
     const seen = new Set<string>();
     const harnesses: string[] = [];
     for (const entry of raw.harnesses) {
-      if (typeof entry !== "string") continue;
+      if (typeof entry !== "string" || !entry.trim()) {
+        return { mode: "invalid", reason: "Stored allowed harnesses list contains an invalid entry." };
+      }
       const normalized = entry.trim().toLowerCase();
-      if (!normalized || seen.has(normalized)) continue;
-      seen.add(normalized);
-      harnesses.push(normalized);
-    }
-    if (harnesses.length === 0) {
-      return { mode: "invalid", reason: "Stored allowed harnesses list is empty." };
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        harnesses.push(normalized);
+      }
     }
     return { mode: "restricted", harnesses };
   }

@@ -190,7 +190,7 @@ describe("Accounts & Pools excludes computers' own sign-ins", () => {
     expect(rowOf("google-antigravity:node-1")).toBeNull();
 
     // Title count and Default Pool tab count both exclude the machine sign-in row.
-    expect(document.querySelector("[data-accounts-title]")).toHaveTextContent("Accounts (2)");
+    await waitFor(() => expect(document.querySelector("[data-accounts-title]")).toHaveTextContent("Accounts (2)"));
     const defaultTab = document.querySelector('[data-pool-tab="default"]') as HTMLElement;
     expect(defaultTab).toHaveTextContent("Default Pool");
     expect(defaultTab).toHaveTextContent("2");

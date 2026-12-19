@@ -26,13 +26,20 @@ export function signInPlaceLabel(signIn: Pick<MachineSignInRecord, "machine" | "
 
 /**
  * Same eligibility rules `MachinesTab` + `startHarnessMachineSignInReauth` enforce:
- * an existing store on an online paired computer with the harness installed, never the shared desktop store.
+ * an existing store on an online paired computer with the harness installed, never the shared desktop store,
+ * never when `reauthAllowed === false`, and never a `home:*` store on Windows (`isolated-file`) or with no agents.
  */
 export function canReauthMachineSignIn(signIn: MachineSignInRecord | undefined): signIn is MachineSignInRecord {
   if (!signIn) return false;
   if (!signIn.harness?.trim() || !signIn.machine?.trim() || !signIn.storeId?.trim()) return false;
-  if (signIn.storeId.trim().toLowerCase() === "desktop") return false;
+  if (signIn.reauthAllowed === false) return false;
+  const storeId = signIn.storeId.trim().toLowerCase();
+  if (storeId === "desktop" || signIn.storeKind === "desktop-shared") return false;
   if (signIn.probeStatus === "offline" || signIn.probeStatus === "not_installed") return false;
+  if (storeId.startsWith("home:") || Boolean(signInHomeOf(signIn))) {
+    if (signIn.storeKind === "isolated-file") return false;
+    if (!Array.isArray(signIn.agentIds) || signIn.agentIds.length === 0) return false;
+  }
   return true;
 }
 

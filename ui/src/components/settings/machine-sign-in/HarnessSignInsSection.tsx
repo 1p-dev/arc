@@ -10,6 +10,7 @@ import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { usageBarColor } from "@/components/UsageBar";
 import type { MachineQuotaSnapshot, MachineSignInRecord } from "@/gateway/harnessManager";
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { cn } from "@/lib/utils";
 import {
   canReauthMachineSignIn,
@@ -104,7 +105,7 @@ export function HarnessSignInsSection({
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
                   <ProviderLogo
                     providerId={providerLogoId}
-                    name="Antigravity"
+                    name={acpHarnessDisplayName(signIn.harness)}
                     className="size-9 shrink-0 rounded-lg border border-border"
                   />
 
@@ -154,7 +155,7 @@ export function HarnessSignInsSection({
                         >
                           <span className="whitespace-nowrap text-xs text-muted-foreground">Gemini · week</span>
                           <span
-                            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted dark:bg-input"
+                            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted [corner-shape:round] dark:bg-input"
                             role="meter"
                             aria-label={`Gemini week usage: ${geminiUsed}% used`}
                             aria-valuenow={geminiUsed}
@@ -162,7 +163,7 @@ export function HarnessSignInsSection({
                             aria-valuemax={100}
                           >
                             <span
-                              className={`block h-full rounded-full ${usageBarColor(geminiUsed)}`}
+                              className={`block h-full rounded-full [corner-shape:round] ${usageBarColor(geminiUsed)}`}
                               style={{ width: `${geminiUsed}%` }}
                             />
                           </span>
@@ -182,7 +183,7 @@ export function HarnessSignInsSection({
                         onClick={() => void onSignInAgain?.(signIn)}
                         data-harness-sign-in-reauth={signIn.id}
                         className={cn(
-                          "h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium [@media(pointer:coarse)]:min-h-11",
+                          "h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium [corner-shape:round] [@media(pointer:coarse)]:min-h-11",
                           signIn.signedIn && "text-muted-foreground hover:text-foreground",
                         )}
                       >

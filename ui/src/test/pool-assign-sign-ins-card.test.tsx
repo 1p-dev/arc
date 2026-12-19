@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readPoolAssignChange } from "@/components/permissions/pool-assign-change";
+import { formatPoolAssignAllowedHarnesses, readPoolAssignChange } from "@/components/permissions/pool-assign-change";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -21,19 +22,21 @@ const WINDOW_MS = 60_000;
 
 function card(data: Record<string, unknown>) {
   return (
-    <PermissionRequestNoticeCard
-      system={{
-        data: {
-          requestId: "req-pool-2",
-          event: "requested",
-          expiresAtMs: Date.now() + WINDOW_MS,
-          question: "Nova asks to update G1",
-          asked: "update G1",
-          targetId: "g1",
-          ...data,
-        },
-      }}
-    />
+    <MemoryRouter>
+      <PermissionRequestNoticeCard
+        system={{
+          data: {
+            requestId: "req-pool-2",
+            event: "requested",
+            expiresAtMs: Date.now() + WINDOW_MS,
+            question: "Nova asks to update G1",
+            asked: "update G1",
+            targetId: "g1",
+            ...data,
+          },
+        }}
+      />
+    </MemoryRouter>
   );
 }
 
@@ -104,6 +107,66 @@ describe("readPoolAssignChange for harness-sign-ins and allowed-harnesses", () =
         allowedHarnesses: [],
       }),
     ).toBeUndefined();
+
+    // Formatting [] or undefined must never claim "All compatible".
+    expect(formatPoolAssignAllowedHarnesses([])).toBe("Invalid (stored value could not be read)");
+    expect(formatPoolAssignAllowedHarnesses(undefined)).toBe("Not reported");
+    expect(formatPoolAssignAllowedHarnesses(null)).toBe("All compatible");
+  });
+
+  it("fails closed (returns undefined and omits PoolAssignTerms) on malformed payloads for both new kinds", () => {
+    const baseAllowed = {
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 accounts",
+      targetKind: "allowed-harnesses",
+      targetId: "g1",
+      coversChildren: false,
+      allowedHarnesses: ["claude"],
+    };
+    const baseSignIns = {
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 accounts",
+      targetKind: "harness-sign-ins",
+      targetId: "g1",
+      coversChildren: false,
+      harnessSignInRefs: ["google-antigravity:node-1~agy-d2"],
+    };
+
+    const malformedPayloads: Array<Record<string, unknown>> = [
+      { ...baseAllowed, previousAllowedHarnesses: [] },
+      { ...baseAllowed, previousAllowedHarnesses: "bad" },
+      { ...baseAllowed, allowedHarnesses: ["claude", 123] },
+      { ...baseAllowed, targetId: "other-pool" },
+      { ...baseAllowed, previousAllowedHarnessesInvalid: "yes" },
+      { ...baseSignIns, harnessSignInRefs: [123] },
+      { ...baseSignIns, previousHarnessSignInRefs: "bad" },
+      { ...baseSignIns, previousHarnessSignInRefs: [123] },
+      { ...baseSignIns, targetId: "other-pool" },
+      { ...baseSignIns, poolServesNoProject: "yes" },
+      {
+        ...baseSignIns,
+        addedHarnessSignIns: [
+          {
+            profileId: "google-antigravity:node-1~agy-d2",
+            harnessName: "Antigravity CLI",
+            computerName: "workstation-1",
+            otherProjectsWarning: "Beta",
+          },
+        ],
+      },
+      { ...baseSignIns, removedHarnessSignInLabels: { "google-antigravity:node-1": 42 } },
+    ];
+
+    for (const payload of malformedPayloads) {
+      expect(readPoolAssignChange(payload)).toBeUndefined();
+      const { container, unmount } = render(card({ change: payload }));
+      expect(container.querySelector("[data-pool-assign-terms]")).toBeNull();
+      unmount();
+    }
   });
 });
 
@@ -221,6 +284,25 @@ describe("PermissionRequestNoticeCard PoolAssignTerms (harness-sign-ins and allo
 
     expect(container.querySelector('[data-pool-fact="previous-allowed-harnesses"]')?.textContent).toContain("Invalid");
     expect(container.querySelector('[data-pool-fact="new-allowed-harnesses"]')?.textContent).toBe("All compatible");
+
+    // When previousAllowedHarnesses is omitted (undefined), omit Before rather than claiming "All compatible".
+    rerender(
+      card({
+        question: "Nova asks to set allowed harnesses for account pool G1",
+        change: {
+          kind: "pool-assign",
+          poolId: "g1",
+          poolName: "G1",
+          payerSummary: "G1 accounts",
+          targetKind: "allowed-harnesses",
+          targetId: "g1",
+          coversChildren: false,
+          allowedHarnesses: ["claude"],
+        },
+      }),
+    );
+    expect(container.querySelector('[data-pool-fact="previous-allowed-harnesses"]')).toBeNull();
+    expect(container.querySelector('[data-pool-fact="new-allowed-harnesses"]')?.textContent).toBe("Claude Code");
   });
 
   it("renders a plain stale refusal for terms_changed / pool-changed and drops Approve while keeping No", async () => {

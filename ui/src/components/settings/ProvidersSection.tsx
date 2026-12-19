@@ -1446,7 +1446,8 @@ export function ProvidersSection({
   );
 
   // Lazy one-shot load of endpoint-routed harnesses' pool bindings for Used by when multi-pool is visible.
-  const usedByHarnessesVisible = !embedded && poolsSupported && displayPools.length > 1;
+  const usedByHarnessesVisible =
+    !embedded && hasManagedProviders && poolsSupported && displayPools.length > 1;
   const gatewayConnected = status === "connected";
   useEffect(() => {
     if (!gatewayConnected) {
@@ -1456,6 +1457,7 @@ export function ProvidersSection({
     if (!usedByHarnessesVisible || harnessPoolUsagesLoadedRef.current) return;
     harnessPoolUsagesLoadedRef.current = true;
     let cancelled = false;
+    let settled = false;
     void Promise.all(
       ALWAYS_HARNESSES.map(async (harness): Promise<PoolUsedByHarnessRef | null> => {
         try {
@@ -1475,11 +1477,15 @@ export function ProvidersSection({
         }
       }),
     ).then((rows) => {
+      settled = true;
       if (cancelled) return;
       setHarnessPoolUsages(rows.filter((row): row is PoolUsedByHarnessRef => row !== null));
     });
     return () => {
       cancelled = true;
+      if (!settled) {
+        harnessPoolUsagesLoadedRef.current = false;
+      }
     };
   }, [gatewayConnected, gw, usedByHarnessesVisible]);
 
