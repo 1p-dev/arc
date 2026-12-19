@@ -101,6 +101,7 @@ function SessionRowWithWhy({
     target: meta?.sessionTarget,
     availableMachines,
   });
+  const targetBlocked = targetDisplay.mismatched || targetDisplay.unreadable;
   const TargetIcon =
     targetDisplay.icon === "warning"
       ? AlertTriangle
@@ -249,15 +250,19 @@ function SessionRowWithWhy({
               data-coder-session-pays={session.sessionKey}
             >
               <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span
-                className={cn(
-                  payer.unreadable
-                    ? "font-medium text-[hsl(var(--tone-warning-fg))]"
-                    : "text-foreground",
-                )}
-              >
-                {payer.label}
-              </span>
+              {targetBlocked ? (
+                <span className="text-muted-foreground">Won&apos;t run here</span>
+              ) : (
+                <span
+                  className={cn(
+                    payer.unreadable
+                      ? "font-medium text-[hsl(var(--tone-warning-fg))]"
+                      : "text-foreground",
+                  )}
+                >
+                  {payer.label}
+                </span>
+              )}
             </span>
 
             <span
@@ -403,16 +408,6 @@ function SessionRowWithWhy({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {targetDisplay.mismatched || targetDisplay.unreadable ? (
-                    <Link
-                      to={newChatHref}
-                      data-why-link="new-chat"
-                      className={cn(WHY_LINK_CLASS, "[@media(pointer:coarse)]:min-w-11")}
-                    >
-                      Open a new chat
-                      <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-                    </Link>
-                  ) : null}
                   <Link to={MACHINES_TAB_PATH} data-why-link="machines" className={WHY_LINK_CLASS}>
                     Machines
                     <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
@@ -429,9 +424,24 @@ function SessionRowWithWhy({
               </div>
 
               {/* Fact 2: Who pays (pool in force from routing.test + stored session row + account) */}
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2">
+              <div
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2"
+                data-why-pays={session.sessionKey}
+              >
                 <div className="min-w-0 space-y-0.5">
-                  {isMachine ? (
+                  {targetBlocked ? (
+                    <>
+                      <div>
+                        <span className="text-muted-foreground">Who pays: </span>
+                        <span className="font-medium text-muted-foreground">
+                          Nothing — this chat won&apos;t run here
+                        </span>
+                      </div>
+                      <p className="text-muted-foreground">
+                        A new chat uses {coder.name}&apos;s current settings.
+                      </p>
+                    </>
+                  ) : isMachine ? (
                     <>
                       <div>
                         <span className="text-muted-foreground">Who pays: </span>
@@ -518,7 +528,14 @@ function SessionRowWithWhy({
                       <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                     </Link>
                   ) : null}
-                  {!isMachine || poolLinkId ? (
+                  {targetBlocked ? (
+                    !isMachine ? (
+                      <Link to="/admin/accounts" data-why-link="pool" className={WHY_LINK_CLASS}>
+                        Open Accounts &amp; Pools
+                        <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                      </Link>
+                    ) : null
+                  ) : !isMachine || poolLinkId ? (
                     <Link to={poolHref} data-why-link="pool" className={WHY_LINK_CLASS}>
                       {poolLinkName ? `Open ${poolLinkName}` : "Open Accounts & Pools"}
                       <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />

@@ -1765,6 +1765,10 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     expect(
       container.querySelector('[data-coder-session-target-notice="agent:local-claude:acp:gw-match"]'),
     ).toBeNull();
+    // Matching row keeps its normal payer.
+    expect(
+      container.querySelector('[data-coder-session-pays="agent:local-claude:acp:gw-match"]')?.textContent,
+    ).toBe("Default Pool");
 
     // 2. Unreadable target: plainly unreadable, never shows Arc or agent's current harness/computer.
     const unreadableRunsOn = container.querySelector(
@@ -1774,6 +1778,12 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     expect(unreadableRunsOn.textContent).not.toContain("Arc");
     expect(unreadableRunsOn.textContent).not.toContain("Claude");
     expect(unreadableRunsOn.textContent).not.toContain("local");
+    // Unreadable row never names the agent's current pool as this chat's payer.
+    const unreadablePaysCollapsed = container.querySelector(
+      '[data-coder-session-pays="agent:local-claude:acp:unreadable-target"]',
+    ) as HTMLElement;
+    expect(unreadablePaysCollapsed.textContent).toBe("Won't run here");
+    expect(unreadablePaysCollapsed.textContent).not.toContain("Default Pool");
     const unreadableNotice = container.querySelector(
       '[data-coder-session-target-notice="agent:local-claude:acp:unreadable-target"]',
     ) as HTMLElement;
@@ -1793,16 +1803,32 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
       unreadableNotice.querySelector('[data-coder-session-new-chat="agent:local-claude:acp:unreadable-target"]'),
     ).toHaveAttribute("href", "/chat/local-claude");
 
-    // Expand Why on unreadable: Fact 1 still never mentions Arc or Claude Code.
+    // Expand Why on unreadable: Fact 1 still never mentions Arc or Claude Code; Who pays says chat won't run here; Open a new chat appears only once.
     fireEvent.click(
       container.querySelector('[data-coder-session-toggle="agent:local-claude:acp:unreadable-target"]') as HTMLElement,
     );
+    const unreadableRow = container.querySelector(
+      '[data-coder-session-row="agent:local-claude:acp:unreadable-target"]',
+    ) as HTMLElement;
     const unreadableWhere = container.querySelector(
       '[data-why-where="agent:local-claude:acp:unreadable-target"]',
     ) as HTMLElement;
     expect(unreadableWhere.textContent).toContain("Recorded place can't be read");
     expect(unreadableWhere.textContent).not.toContain("Arc");
     expect(unreadableWhere.textContent).not.toContain("Claude");
+    const unreadableWhyPays = container.querySelector(
+      '[data-why-pays="agent:local-claude:acp:unreadable-target"]',
+    ) as HTMLElement;
+    expect(unreadableWhyPays).not.toBeNull();
+    expect(unreadableWhyPays.textContent).toContain("this chat won't run here");
+    expect(unreadableWhyPays.textContent).toContain("A new chat uses Local Wren's current settings.");
+    expect(unreadableWhyPays.textContent).not.toContain("Default Pool");
+    expect(within(unreadableRow).getAllByRole("link", { name: /Open a new chat/i })).toHaveLength(1);
+    expect(
+      container.querySelector(
+        '[data-coder-session-why="agent:local-claude:acp:unreadable-target"] [data-why-link="new-chat"]',
+      ),
+    ).toBeNull();
     await waitFor(() =>
       expect(
         state.gateway.request.mock.calls.filter(([m]) => m === "routing.test").length,
@@ -1815,6 +1841,11 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     ) as HTMLElement;
     expect(compRunsOn.textContent).toContain("Claude Code");
     expect(compRunsOn.textContent).toContain("old-box");
+    const compPaysCollapsed = container.querySelector(
+      '[data-coder-session-pays="agent:sidekick-claude:acp:computer-mismatch"]',
+    ) as HTMLElement;
+    expect(compPaysCollapsed.textContent).toBe("Won't run here");
+    expect(compPaysCollapsed.textContent).not.toContain("Default Pool");
     const compNotice = container.querySelector(
       '[data-coder-session-target-notice="agent:sidekick-claude:acp:computer-mismatch"]',
     ) as HTMLElement;
@@ -1836,6 +1867,26 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     ) as HTMLElement;
     expect(compNewChat).toHaveAttribute("href", "/chat/sidekick-claude");
     expect(compNewChat.className).toContain("[@media(pointer:coarse)]:min-h-11");
+
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:sidekick-claude:acp:computer-mismatch"]') as HTMLElement,
+    );
+    const compRow = container.querySelector(
+      '[data-coder-session-row="agent:sidekick-claude:acp:computer-mismatch"]',
+    ) as HTMLElement;
+    const compWhyPays = container.querySelector(
+      '[data-why-pays="agent:sidekick-claude:acp:computer-mismatch"]',
+    ) as HTMLElement;
+    expect(compWhyPays).not.toBeNull();
+    expect(compWhyPays.textContent).toContain("this chat won't run here");
+    expect(compWhyPays.textContent).toContain("A new chat uses Box Wren's current settings.");
+    expect(compWhyPays.textContent).not.toContain("Default Pool");
+    expect(within(compRow).getAllByRole("link", { name: /Open a new chat/i })).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        state.gateway.request.mock.calls.filter(([m]) => m === "routing.test").length,
+      ).toBeGreaterThanOrEqual(2),
+    );
 
     // 4. Harness mismatch: shows recorded Codex, marks mismatch.
     const harnessRunsOn = container.querySelector(
@@ -1868,11 +1919,35 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     expect(
       container.querySelector('[data-coder-session-target-notice="agent:agy-home:acp:home-match"]'),
     ).toBeNull();
+    // Matching machine-signed-in row keeps its current sign-in as payer in both collapsed row and Why.
+    expect(
+      container.querySelector('[data-coder-session-pays="agent:agy-home:acp:home-match"]')?.textContent,
+    ).toBe("d2@example.com");
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:agy-home:acp:home-match"]') as HTMLElement,
+    );
+    const homeMatchWhyPays = container.querySelector(
+      '[data-why-pays="agent:agy-home:acp:home-match"]',
+    ) as HTMLElement;
+    expect(homeMatchWhyPays.textContent).toContain("d2@example.com");
+    expect(homeMatchWhyPays.textContent).toContain("workstation-linux");
+    expect(homeMatchWhyPays.textContent).toContain("~/agy-d2");
+    await waitFor(() =>
+      expect(
+        state.gateway.request.mock.calls.filter(([m]) => m === "routing.test").length,
+      ).toBeGreaterThanOrEqual(3),
+    );
 
     const homeDriftRunsOn = container.querySelector(
       '[data-coder-session-runs-on="agent:agy-home:acp:home-mismatch"]',
     ) as HTMLElement;
     expect(homeDriftRunsOn.textContent).toContain("workstation-linux (~/agy-old)");
+    // Mismatched machine-signed-in row must NOT name the agent's current sign-in as this chat's payer.
+    const homeDriftPaysCollapsed = container.querySelector(
+      '[data-coder-session-pays="agent:agy-home:acp:home-mismatch"]',
+    ) as HTMLElement;
+    expect(homeDriftPaysCollapsed.textContent).toBe("Won't run here");
+    expect(homeDriftPaysCollapsed.textContent).not.toContain("d2@example.com");
     const homeDriftNotice = container.querySelector(
       '[data-coder-session-target-notice="agent:agy-home:acp:home-mismatch"]',
     ) as HTMLElement;
@@ -1883,6 +1958,27 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     expect(
       homeDriftNotice.querySelector('[data-coder-session-new-chat="agent:agy-home:acp:home-mismatch"]'),
     ).toHaveAttribute("href", "/chat/agy-home");
+
+    fireEvent.click(
+      container.querySelector('[data-coder-session-toggle="agent:agy-home:acp:home-mismatch"]') as HTMLElement,
+    );
+    const homeDriftRow = container.querySelector(
+      '[data-coder-session-row="agent:agy-home:acp:home-mismatch"]',
+    ) as HTMLElement;
+    const homeDriftWhyPays = container.querySelector(
+      '[data-why-pays="agent:agy-home:acp:home-mismatch"]',
+    ) as HTMLElement;
+    expect(homeDriftWhyPays).not.toBeNull();
+    expect(homeDriftWhyPays.textContent).toContain("this chat won't run here");
+    expect(homeDriftWhyPays.textContent).toContain("A new chat uses Antigravity D2's current settings.");
+    expect(homeDriftWhyPays.textContent).not.toContain("d2@example.com");
+    expect(homeDriftWhyPays.textContent).not.toContain("~/agy-d2");
+    expect(within(homeDriftRow).getAllByRole("link", { name: /Open a new chat/i })).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        state.gateway.request.mock.calls.filter(([m]) => m === "routing.test").length,
+      ).toBeGreaterThanOrEqual(4),
+    );
 
     // 7. Windows own home (`storeId: "file"`) with absent `signInHome` -> NOT a mismatch.
     expect(
@@ -1908,7 +2004,7 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     await waitFor(() =>
       expect(
         state.gateway.request.mock.calls.filter(([m]) => m === "routing.test").length,
-      ).toBeGreaterThanOrEqual(2),
+      ).toBeGreaterThanOrEqual(5),
     );
 
     // 9. machineSignIn: null (unknown current home) never raises a false home mismatch for recorded or absent signInHome.
