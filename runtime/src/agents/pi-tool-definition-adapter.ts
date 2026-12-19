@@ -1,6 +1,7 @@
 import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
-import { logDebug, logWarn } from "../logger.js";
+import { logDebug } from "../logger.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { isPlainObject } from "../utils.js";
 import type { ClientToolDefinition } from "./pi-embedded-runner/run/params.js";
 import type { HookContext } from "./pi-tools.before-tool-call.js";
@@ -106,6 +107,8 @@ function markReturnedRefusal(result: AgentToolResult<unknown>): AgentToolResult<
   };
 }
 
+const toolRefusalLog = createSubsystemLogger("agents/tools");
+
 export type ToolResultLogContext = {
   runId?: string;
   sessionKey?: string;
@@ -113,9 +116,8 @@ export type ToolResultLogContext = {
 };
 
 const MAX_REFUSAL_LOG_TEXT_CHARS = 16_384;
-const MAX_REFUSAL_LOG_REASON_CHARS = 300;
 const CONFIRM_RETRY_TAIL_RE = /\s+If you mean to [^.]*?, send the same [\s\S]*$/i;
-const CONFIRM_TOKEN_RE = /\bconfirm-[A-Za-z0-9._-]+\b/g;
+const CONFIRM_TOKEN_RE = /confirm-[A-Za-z0-9_-]+/g;
 
 const NON_DENIAL_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_found",
@@ -132,8 +134,8 @@ function normalizeRefusalCodeForLog(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
-  const normalized = value.trim().toLowerCase().replace(/-/g, "_");
-  return normalized.length > 0 ? normalized : undefined;
+  const normalized = value.trim().toLowerCase().replace(/-/g, "_").replace(CONFIRM_TOKEN_RE, "confirm_redacted");
+  return normalized.length > 0 && !/\s/.test(normalized) ? normalized : undefined;
 }
 
 function isConfirmRequiredCode(code: string | undefined, status: string | undefined): boolean {
@@ -153,16 +155,20 @@ function isDenialCode(code: string | undefined): boolean {
   return /(?:^|_)(?:denied|forbidden|unauthori[sz]ed|not_allowed|blocked|refused)(?:$|_)/.test(code);
 }
 
+/**
+ * Only read the tool's own structured envelope (`details`), and parse JSON text
+ * blocks in `content` ONLY when `result.isError === true` (which keeps the
+ * Vault's hand-built `errorResult` shape). Never parse `content` of a normal
+ * tool result: a `read` of a JSON file or `exec` stdout shaped like a refusal
+ * must never be treated as a tool refusal or logged.
+ */
 function extractResultPayloadRecords(result: AgentToolResult<unknown>): Array<Record<string, unknown>> {
   const records: Array<Record<string, unknown>> = [];
   const root = result as unknown as Record<string, unknown>;
   if (isPlainObject(root.details)) {
     records.push(root.details);
   }
-  if (isPlainObject(root)) {
-    records.push(root);
-  }
-  if (Array.isArray(result.content)) {
+  if (root.isError === true && Array.isArray(result.content)) {
     for (const block of result.content) {
       if (!isPlainObject(block) || typeof block.text !== "string") {
         continue;
@@ -184,16 +190,21 @@ function extractResultPayloadRecords(result: AgentToolResult<unknown>): Array<Re
   return records;
 }
 
-function sanitizeRefusalReasonForLog(raw: string): string {
-  const stripped = raw.replace(CONFIRM_RETRY_TAIL_RE, "").replace(CONFIRM_TOKEN_RE, "confirm-[redacted]");
-  const flat = stripped.replace(/\s+/gu, " ").trim();
-  return flat.length > MAX_REFUSAL_LOG_REASON_CHARS ? `${flat.slice(0, MAX_REFUSAL_LOG_REASON_CHARS - 3)}...` : flat;
+function measureRefusalReasonLength(raw: string | undefined): number {
+  if (!raw) {
+    return 0;
+  }
+  const stripped = raw.replace(CONFIRM_RETRY_TAIL_RE, "").replace(CONFIRM_TOKEN_RE, "");
+  return stripped.replace(/\s+/gu, " ").trim().length;
 }
 
 function classifyReturnedRefusalForLog(
   result: AgentToolResult<unknown>,
-): { outcome: "confirm_required" | "denied"; code: string; reason: string } | undefined {
+): { outcome: "confirm_required" | "denied"; code: string; reasonLen: number } | undefined {
   const records = extractResultPayloadRecords(result);
+  if (records.length === 0) {
+    return undefined;
+  }
   let status: string | undefined;
   let errorCode: string | undefined;
   let reasonCode: string | undefined;
@@ -244,25 +255,29 @@ function classifyReturnedRefusalForLog(
     }
   }
 
-  const refusalCode = normalizeRefusalCodeForLog(readToolResultRefusalCode(result));
+  const rootIsError = (result as { isError?: unknown }).isError === true;
+  const refusalCode =
+    isMarkedToolRefusal(result.details) || rootIsError
+      ? normalizeRefusalCodeForLog(readToolResultRefusalCode(result))
+      : undefined;
   const specificCode =
     errorCode === "access_denied" && reasonCode ? reasonCode : (errorCode ?? refusalCode ?? reasonCode);
   if (!indicatesFailure && !isConfirmRequiredCode(specificCode, status)) {
     return undefined;
   }
 
+  const reasonLen = measureRefusalReasonLength(message);
+
   if (isConfirmRequiredCode(specificCode, status)) {
     const code = specificCode ?? "confirm_required";
-    const reason = sanitizeRefusalReasonForLog(message ?? code);
-    return { outcome: "confirm_required", code, reason };
+    return { outcome: "confirm_required", code, reasonLen };
   }
 
   const markedDenied =
     isMarkedToolRefusal(result.details) && (!specificCode || !NON_DENIAL_REFUSAL_CODES.has(specificCode));
   if (status === "denied" || status === "forbidden" || markedDenied || isDenialCode(specificCode)) {
     const code = specificCode ?? status ?? "denied";
-    const reason = sanitizeRefusalReasonForLog(message ?? code);
-    return { outcome: "denied", code, reason };
+    return { outcome: "denied", code, reasonLen };
   }
 
   return undefined;
@@ -277,17 +292,23 @@ function logReturnedToolRefusalIfNeeded(
   if (!classified) {
     return;
   }
-  const metaParts: string[] = [`code=${classified.code}`];
+  const fields: string[] = [
+    "evt=tool-refused",
+    `tool=${toolName}`,
+    `outcome=${classified.outcome}`,
+    `code=${classified.code}`,
+    `reasonLen=${classified.reasonLen}`,
+  ];
   if (logContext?.runId?.trim()) {
-    metaParts.push(`runId=${logContext.runId.trim()}`);
+    fields.push(`runId=${logContext.runId.trim()}`);
   }
   if (logContext?.sessionKey?.trim()) {
-    metaParts.push(`sessionKey=${logContext.sessionKey.trim()}`);
+    fields.push(`sessionKey=${logContext.sessionKey.trim()}`);
   }
   if (logContext?.agentId?.trim()) {
-    metaParts.push(`agentId=${logContext.agentId.trim()}`);
+    fields.push(`agentId=${logContext.agentId.trim()}`);
   }
-  logWarn(`tools: ${toolName} ${classified.outcome} ${metaParts.join(" ")}: ${classified.reason}`);
+  toolRefusalLog.warn(fields.join(" "));
 }
 
 /**

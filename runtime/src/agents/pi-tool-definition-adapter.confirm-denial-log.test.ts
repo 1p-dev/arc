@@ -1,7 +1,8 @@
 /**
  * A confirm-required or denied tool call returned through the tool boundary writes
- * one gateway log line at warn level with its tool, code, run/session/agent ids,
- * and reason, without logging tool arguments or one-time confirm tokens.
+ * one subsystem log line (`evt=tool-refused`) at warn level with its tool, outcome,
+ * code, reasonLen, and run/session/agent ids — never logging the reason sentence,
+ * confirm tokens, tool arguments, or normal tool content blocks.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmRequiredMessage } from "./confirm/call.js";
@@ -9,16 +10,26 @@ import { errorResult } from "./tools/oc-vault-tool.results.js";
 import { toolRefusalResult } from "./tools/registry/tool-result.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 
-const { logErrorMock, logWarnMock } = vi.hoisted(() => ({
-  logErrorMock: vi.fn(),
-  logWarnMock: vi.fn(),
-}));
+const warnLines = vi.hoisted(() => [] as string[]);
+const errorLines = vi.hoisted(() => [] as string[]);
 
-vi.mock("../logger.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../logger.js")>()),
-  logError: (message: string) => logErrorMock(message),
-  logWarn: (message: string) => logWarnMock(message),
-}));
+vi.mock("../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../logging/subsystem.js")>();
+  return {
+    ...actual,
+    createSubsystemLogger: (subsystem: string) => {
+      const real = actual.createSubsystemLogger(subsystem);
+      if (subsystem !== "agents/tools") {
+        return real;
+      }
+      return {
+        ...real,
+        warn: (line: string) => warnLines.push(line),
+        error: (line: string) => errorLines.push(line),
+      };
+    },
+  };
+});
 
 const { normalizeToolExecutionResult, toToolDefinitions } = await import("./pi-tool-definition-adapter.js");
 
@@ -51,8 +62,8 @@ async function runTool(
 }
 
 beforeEach(() => {
-  logErrorMock.mockReset();
-  logWarnMock.mockReset();
+  warnLines.length = 0;
+  errorLines.length = 0;
   resetRunTurnOriginsForTest();
   holdRunTurnOrigin("run-1", { origin: "operator", passedOn: false }, "agent:main:main");
 });
@@ -62,10 +73,11 @@ afterEach(() => {
 });
 
 describe("gateway logging for confirm-required and denied tool calls", () => {
-  it("logs a confirm_required tool result with its reason, without leaking confirm tokens or call arguments", async () => {
+  it("logs evt=tool-refused with code and reasonLen only, never the reason text, tokens, or arguments", async () => {
     const token = "confirm-secret-one-time-token-abc123"; // secret-scan-ok: inert confirm token fixture
+    const facts = "'Second pass' belongs to project Harness Testing; this chat is in project Testing";
     const fullMessage = confirmRequiredMessage({
-      facts: "'Second pass' belongs to project Harness Testing; this chat is in project Testing",
+      facts,
       tool: "workspace_write_file",
       token,
       intent: "reach it",
@@ -78,18 +90,20 @@ describe("gateway logging for confirm-required and denied tool calls", () => {
       content: "TOP-SECRET-FILE-BODY",
     });
 
-    expect(logErrorMock).not.toHaveBeenCalled();
-    expect(logWarnMock).toHaveBeenCalledTimes(1);
-    const line = logWarnMock.mock.calls[0]?.[0] as string;
+    expect(errorLines).toEqual([]);
+    expect(warnLines).toHaveLength(1);
+    const line = warnLines[0]!;
     expect(line).toBe(
-      "tools: workspace_write_file confirm_required code=confirm_required runId=run-1 sessionKey=agent:main:main agentId=main: " +
-        "'Second pass' belongs to project Harness Testing; this chat is in project Testing.",
+      `evt=tool-refused tool=workspace_write_file outcome=confirm_required code=confirm_required reasonLen=${`${facts}.`.length} ` +
+        "runId=run-1 sessionKey=agent:main:main agentId=main",
     );
+    expect(line).not.toContain("Second pass");
+    expect(line).not.toContain("Harness Testing");
     expect(line).not.toContain(token);
     expect(line).not.toContain("TOP-SECRET-FILE-BODY");
   });
 
-  it("logs a stale-token confirm_required retry with why the token was refused", async () => {
+  it("logs a stale-token confirm_required retry with code and reasonLen only", async () => {
     const token = "confirm-fresh-token-xyz789"; // secret-scan-ok: inert confirm token fixture
     const fullMessage = confirmRequiredMessage({
       facts: "'Second pass' belongs to project Harness Testing; this chat is in project Testing",
@@ -105,15 +119,17 @@ describe("gateway logging for confirm-required and denied tool calls", () => {
       reason: "retry",
     });
 
-    expect(logWarnMock).toHaveBeenCalledTimes(1);
-    const line = logWarnMock.mock.calls[0]?.[0] as string;
-    expect(line).toContain("workspace_write_file confirm_required code=confirm_required");
-    expect(line).toContain("The token sent was not taken: that token was issued to another chat or another run.");
+    expect(warnLines).toHaveLength(1);
+    const line = warnLines[0]!;
+    expect(line).toMatch(
+      /^evt=tool-refused tool=workspace_write_file outcome=confirm_required code=confirm_required reasonLen=\d+ runId=run-1 sessionKey=agent:main:main agentId=main$/,
+    );
     expect(line).not.toContain(token);
     expect(line).not.toContain("confirm-old-stale-token");
+    expect(line).not.toContain("Second pass");
   });
 
-  it("logs confirm_required from non-standard shapes (forbidden status, ok:false, updated:false)", async () => {
+  it("logs confirm_required from plain-object tool results (forbidden status, updated:false)", async () => {
     await runTool("teammate_send", {
       status: "forbidden",
       error: "confirm_required",
@@ -125,26 +141,36 @@ describe("gateway logging for confirm-required and denied tool calls", () => {
       message: "Widening machine reach needs confirmation.",
     });
 
-    expect(logWarnMock).toHaveBeenCalledTimes(2);
-    expect(logWarnMock.mock.calls[0]?.[0]).toContain("teammate_send confirm_required code=confirm_required");
-    expect(logWarnMock.mock.calls[0]?.[0]).not.toContain("confirm-tok-1");
-    expect(logWarnMock.mock.calls[1]?.[0]).toContain("harness_agent_update confirm_required code=confirm_required");
+    expect(warnLines).toHaveLength(2);
+    expect(warnLines[0]).toMatch(
+      /^evt=tool-refused tool=teammate_send outcome=confirm_required code=confirm_required reasonLen=\d+ runId=run-1 sessionKey=agent:main:main agentId=main$/,
+    );
+    expect(warnLines[0]).not.toContain("confirm-tok-1");
+    expect(warnLines[0]).not.toContain("another project");
+    expect(warnLines[1]).toMatch(
+      /^evt=tool-refused tool=harness_agent_update outcome=confirm_required code=confirm_required reasonLen=\d+ runId=run-1 sessionKey=agent:main:main agentId=main$/,
+    );
   });
 
-  it("logs denied workspace and Vault tool refusals with their code and reason", async () => {
+  it("logs denied workspace refusals and Vault isError=true refusals with code and reasonLen only", async () => {
     await runTool(
       "workspace_write_file",
       toolRefusalResult("workspace_owned_by_another_agent", "Workspace belongs to another agent."),
     );
     await runTool("oc_vault", errorResult("access_denied", { reason: "kind_use_only", detail: "Secret is use-only." }));
 
-    expect(logErrorMock).not.toHaveBeenCalled();
-    expect(logWarnMock).toHaveBeenCalledTimes(2);
-    expect(logWarnMock.mock.calls[0]?.[0]).toBe(
-      "tools: workspace_write_file denied code=workspace_owned_by_another_agent runId=run-1 sessionKey=agent:main:main agentId=main: Workspace belongs to another agent.",
+    expect(errorLines).toEqual([]);
+    expect(warnLines).toHaveLength(2);
+    expect(warnLines[0]).toBe(
+      `evt=tool-refused tool=workspace_write_file outcome=denied code=workspace_owned_by_another_agent reasonLen=${"Workspace belongs to another agent.".length} ` +
+        "runId=run-1 sessionKey=agent:main:main agentId=main",
     );
-    expect(logWarnMock.mock.calls[1]?.[0]).toContain("vault denied code=kind_use_only");
-    expect(logWarnMock.mock.calls[1]?.[0]).toContain("Secret is use-only.");
+    expect(warnLines[0]).not.toContain("belongs to another agent");
+    expect(warnLines[1]).toBe(
+      `evt=tool-refused tool=vault outcome=denied code=kind_use_only reasonLen=${"Secret is use-only.".length} ` +
+        "runId=run-1 sessionKey=agent:main:main agentId=main",
+    );
+    expect(warnLines[1]).not.toContain("Secret is use-only");
   });
 
   it("also logs through normalizeToolExecutionResult (MCP path) without requiring hookContext", () => {
@@ -153,20 +179,36 @@ describe("gateway logging for confirm-required and denied tool calls", () => {
       result: toolRefusalResult("confirm_required", "'Other' belongs to project A; this chat is in project B."),
     });
 
-    expect(logWarnMock).toHaveBeenCalledTimes(1);
-    expect(logWarnMock.mock.calls[0]?.[0]).toBe(
-      "tools: workspace_write_file confirm_required code=confirm_required: 'Other' belongs to project A; this chat is in project B.",
-    );
+    expect(warnLines).toEqual([
+      `evt=tool-refused tool=workspace_write_file outcome=confirm_required code=confirm_required reasonLen=${"'Other' belongs to project A; this chat is in project B.".length}`,
+    ]);
   });
 
-  it("writes nothing for successful tool results or plain not_found probes", async () => {
+  it("prints nothing for successful read/exec tool output whose content JSON looks like a refusal or carries secrets", async () => {
+    const fakeSecret = ["AWS_SECRET_ACCESS_KEY=", "wJalrXUtnFEMI/", "K7MDENG/", "bPxRfiCYEXAMPLEKEY"].join("");
+    // Successful file read of JSON shaped like a refusal (contains PII):
+    await runTool("read", {
+      content: [{ type: "text", text: JSON.stringify({ status: "denied", message: "Patient Jane Doe diagnosis" }) }],
+      details: { path: "records/patient.json" },
+    });
+    // Successful exec whose stdout is JSON shaped like a refusal carrying a secret:
+    await runTool("exec", {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ ok: false, code: "permission_denied", message: `${fakeSecret} rejected` }),
+        },
+      ],
+      details: { exitCode: 0 },
+    });
+    // Plain successful write and plain not_found probe:
     await runTool("workspace_write_file", {
       content: [{ type: "text", text: JSON.stringify({ path: "ok.txt", size: 12 }) }],
       details: { path: "ok.txt", size: 12 },
     });
     await runTool("workspace_read_file", toolRefusalResult("not_found", "File does not exist."));
 
-    expect(logWarnMock).not.toHaveBeenCalled();
-    expect(logErrorMock).not.toHaveBeenCalled();
+    expect(warnLines).toEqual([]);
+    expect(errorLines).toEqual([]);
   });
 });
