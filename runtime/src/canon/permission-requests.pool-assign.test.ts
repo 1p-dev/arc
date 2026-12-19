@@ -448,4 +448,123 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
     ).rejects.toBeInstanceOf(PermissionRequestStaleError);
     expect(grantPoolSpawn).not.toHaveBeenCalled();
   });
+
+  it("normalizes, describes, and applies harness-sign-ins and allowed-harnesses pool-assign requests", async () => {
+    const signInRaw = {
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "harness-sign-ins",
+      targetId: "g1",
+      coversChildren: true,
+      harnessSignInRefs: ["google-antigravity:node-wsl-01~agy2-home", "google-antigravity:node-wsl-01~agy2-home"],
+    };
+    const signInNorm = normalizePermissionRequestChange(signInRaw);
+    expect(signInNorm).toMatchObject({
+      ok: true,
+      change: {
+        targetKind: "harness-sign-ins",
+        harnessSignInRefs: ["google-antigravity:node-wsl-01~agy2-home"],
+      },
+    });
+    if (signInNorm.ok) {
+      const askedText = describePermissionChangeAsked(signInNorm.change);
+      expect(askedText).toContain("set harness sign-in references");
+      expect(askedText).toContain("who can spend on that sign-in");
+      expect(
+        describePermissionRequestOutcome(
+          { requester: "Main", target: "Main", self: true },
+          signInNorm.change,
+          "denied",
+        ),
+      ).toContain("Nothing changed");
+    }
+
+    // Clear sign-ins normalizes empty array to null and mentions spending + machines stay signed in.
+    const clearSignIns = normalizePermissionRequestChange({ ...signInRaw, harnessSignInRefs: [] });
+    expect(clearSignIns).toMatchObject({ ok: true, change: { harnessSignInRefs: null } });
+    if (clearSignIns.ok) {
+      const clearText = describePermissionChangeAsked(clearSignIns.change);
+      expect(clearText).toContain("who can spend");
+      expect(clearText).toContain("machines stay signed in");
+    }
+
+    // Invalid sign-in refs or mismatched targetId are refused.
+    expect(normalizePermissionRequestChange({ ...signInRaw, targetId: "other" }).ok).toBe(false);
+    expect(normalizePermissionRequestChange({ ...signInRaw, harnessSignInRefs: ["anthropic:work"] }).ok).toBe(false);
+    expect(
+      normalizePermissionRequestChange({
+        ...signInRaw,
+        harnessSignInRefs: [{ provider: "google-antigravity", nodeId: "node-1", token: "secret" }],
+      }).ok,
+    ).toBe(false);
+
+    const allowedRaw = {
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "allowed-harnesses",
+      targetId: "g1",
+      coversChildren: true,
+      allowedHarnesses: ["arc", "claude", "claude"],
+    };
+    const allowedNorm = normalizePermissionRequestChange(allowedRaw);
+    expect(allowedNorm).toMatchObject({
+      ok: true,
+      change: {
+        targetKind: "allowed-harnesses",
+        allowedHarnesses: ["arc", "claude"],
+      },
+    });
+    if (allowedNorm.ok) {
+      expect(describePermissionChangeAsked(allowedNorm.change)).toContain("restrict which harnesses");
+    }
+    const resetAllowed = normalizePermissionRequestChange({ ...allowedRaw, allowedHarnesses: null });
+    expect(resetAllowed).toMatchObject({ ok: true, change: { allowedHarnesses: null } });
+    if (resetAllowed.ok) {
+      expect(describePermissionChangeAsked(resetAllowed.change)).toContain("all compatible harnesses");
+    }
+
+    // Empty array, unknown harness id, or mismatched targetId are refused.
+    expect(normalizePermissionRequestChange({ ...allowedRaw, allowedHarnesses: [] }).ok).toBe(false);
+    expect(normalizePermissionRequestChange({ ...allowedRaw, allowedHarnesses: ["bogus"] }).ok).toBe(false);
+    expect(normalizePermissionRequestChange({ ...allowedRaw, targetId: "other" }).ok).toBe(false);
+
+    // Apply writes through writePool, and stale/renamed pool refuses with PermissionRequestStaleError.
+    const livePool = {
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" as const },
+    };
+    const writePool = vi.fn((pool) => pool);
+    if (signInNorm.ok && signInNorm.change.kind === "pool-assign") {
+      await applyPoolAssignRequest(signInNorm.change, {
+        readPool: (id) => (id === "g1" ? livePool : undefined),
+        writePool,
+      });
+      expect(writePool).toHaveBeenLastCalledWith(
+        expect.objectContaining({ harnessSignInRefs: ["google-antigravity:node-wsl-01~agy2-home"] }),
+      );
+    }
+    if (allowedNorm.ok && allowedNorm.change.kind === "pool-assign") {
+      await applyPoolAssignRequest(allowedNorm.change, {
+        readPool: (id) => (id === "g1" ? livePool : undefined),
+        writePool,
+      });
+      expect(writePool).toHaveBeenLastCalledWith(expect.objectContaining({ allowedHarnesses: ["arc", "claude"] }));
+
+      writePool.mockClear();
+      await expect(
+        applyPoolAssignRequest(allowedNorm.change, {
+          readPool: () => ({ ...livePool, name: "Renamed" }),
+          writePool,
+        }),
+      ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+      expect(writePool).not.toHaveBeenCalled();
+    }
+  });
 });

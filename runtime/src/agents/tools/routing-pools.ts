@@ -47,8 +47,12 @@ import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
+  normalizeAccountPoolAllowedHarnesses,
+  normalizeAccountPoolHarnessSignInRefs,
   normalizeAccountPoolId,
   normalizeAccountPoolPlacement,
+  POOL_HARNESS_IDS,
+  type PoolHarnessId,
   readAccountPool,
 } from "../routing/pools-store.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
@@ -64,6 +68,8 @@ export const ROUTING_POOL_ACTIONS = [
   "check_pool_capability",
   "set_pool_placement",
   "set_placement_stop",
+  "set_pool_harness_sign_ins",
+  "set_pool_allowed_harnesses",
 ] as const;
 export type RoutingPoolAction = (typeof ROUTING_POOL_ACTIONS)[number];
 
@@ -447,6 +453,172 @@ export async function runRoutingPoolAction(
 
   if (action === "set_placement_stop") {
     return await setPlacementStop(params, deps, { sessionKey, requesterAgentId });
+  }
+
+  if (action === "set_pool_harness_sign_ins") {
+    const turn: OperatorDeviceTurn = {
+      ...deps.operatorDeviceTurn,
+      ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
+      ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
+      turnAct: true,
+    };
+    const denial = resolveOperatorDeviceDenial(turn);
+    if (denial) {
+      return err(
+        "operator_only",
+        `Refused: pool harness sign-in references can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+      );
+    }
+    let poolId: string;
+    try {
+      poolId = normalizeAccountPoolId(params.poolId);
+    } catch {
+      return err("invalid_params", "set_pool_harness_sign_ins requires a valid poolId (e.g. 'default', 'g1').");
+    }
+    if (!("harnessSignInRefs" in params) || params.harnessSignInRefs === undefined) {
+      return err(
+        "invalid_params",
+        "set_pool_harness_sign_ins requires harnessSignInRefs: an array of machine sign-in account ids (<provider>:<nodeId>[~<home>]), or null to clear.",
+      );
+    }
+    let nextRefs: string[] | null;
+    try {
+      nextRefs = normalizeAccountPoolHarnessSignInRefs(params.harnessSignInRefs) ?? null;
+    } catch (error) {
+      return err("invalid_params", error instanceof Error ? error.message : String(error));
+    }
+    const targetPool = resolvePoolSummary(poolId, readPool);
+    if (!targetPool) {
+      return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
+    }
+    const payerSummary = describePoolPayer(targetPool);
+    const reason =
+      typeof params.reason === "string" && params.reason.trim()
+        ? params.reason.trim()
+        : nextRefs
+          ? `Set harness sign-in references for ${targetPool.name} (${payerSummary}) to ${nextRefs.join(", ")}.`
+          : `Clear harness sign-in references for ${targetPool.name} (${payerSummary}) without disconnecting any computer.`;
+    const ask = deps.askAccess ?? askForAccess;
+    const asked: AskForAccessResult = await ask({
+      requesterId: requesterAgentId,
+      change: {
+        kind: "pool-assign",
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        targetKind: "harness-sign-ins",
+        targetId: targetPool.id,
+        coversChildren: true,
+        harnessSignInRefs: nextRefs,
+      },
+      reason,
+      sessionKey: sessionKey || undefined,
+      operatorDeviceTurn: turn,
+    });
+    if (!asked.ok) {
+      return err("confirmation_refused", asked.message, {
+        requiresConfirmation: true,
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        harnessSignInRefs: nextRefs,
+      });
+    }
+    return {
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: asked.requestId,
+      question: asked.question,
+      poolId: targetPool.id,
+      poolName: targetPool.name,
+      payerSummary,
+      harnessSignInRefs: nextRefs,
+      message: asked.message,
+      ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+    };
+  }
+
+  if (action === "set_pool_allowed_harnesses") {
+    const turn: OperatorDeviceTurn = {
+      ...deps.operatorDeviceTurn,
+      ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
+      ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
+      turnAct: true,
+    };
+    const denial = resolveOperatorDeviceDenial(turn);
+    if (denial) {
+      return err(
+        "operator_only",
+        `Refused: pool allowed harnesses can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+      );
+    }
+    let poolId: string;
+    try {
+      poolId = normalizeAccountPoolId(params.poolId);
+    } catch {
+      return err("invalid_params", "set_pool_allowed_harnesses requires a valid poolId (e.g. 'default', 'g1').");
+    }
+    if (!("allowedHarnesses" in params) || params.allowedHarnesses === undefined) {
+      return err(
+        "invalid_params",
+        `set_pool_allowed_harnesses requires allowedHarnesses: a non-empty array from ${POOL_HARNESS_IDS.join(", ")}, or null for all compatible.`,
+      );
+    }
+    let nextAllowed: PoolHarnessId[] | null;
+    try {
+      nextAllowed = normalizeAccountPoolAllowedHarnesses(params.allowedHarnesses) ?? null;
+    } catch (error) {
+      return err("invalid_params", error instanceof Error ? error.message : String(error));
+    }
+    const targetPool = resolvePoolSummary(poolId, readPool);
+    if (!targetPool) {
+      return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
+    }
+    const payerSummary = describePoolPayer(targetPool);
+    const reason =
+      typeof params.reason === "string" && params.reason.trim()
+        ? params.reason.trim()
+        : nextAllowed
+          ? `Restrict allowed harnesses for ${targetPool.name} (${payerSummary}) to ${nextAllowed.join(", ")}.`
+          : `Reset allowed harnesses for ${targetPool.name} (${payerSummary}) to all compatible harnesses.`;
+    const ask = deps.askAccess ?? askForAccess;
+    const asked: AskForAccessResult = await ask({
+      requesterId: requesterAgentId,
+      change: {
+        kind: "pool-assign",
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        targetKind: "allowed-harnesses",
+        targetId: targetPool.id,
+        coversChildren: true,
+        allowedHarnesses: nextAllowed,
+      },
+      reason,
+      sessionKey: sessionKey || undefined,
+      operatorDeviceTurn: turn,
+    });
+    if (!asked.ok) {
+      return err("confirmation_refused", asked.message, {
+        requiresConfirmation: true,
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        allowedHarnesses: nextAllowed,
+      });
+    }
+    return {
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: asked.requestId,
+      question: asked.question,
+      poolId: targetPool.id,
+      poolName: targetPool.name,
+      payerSummary,
+      allowedHarnesses: nextAllowed,
+      message: asked.message,
+      ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+    };
   }
 
   const project = sessionProject;
