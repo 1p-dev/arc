@@ -1,9 +1,8 @@
 import type { Request } from "./org-snapshot";
 
 /**
- * Answering a question the person is asked: one call, `operator.respondToRequest`, the same the bell makes
- * (`useOperatorRequests.respond`), so the asker gets the answer on the channel it waits on. This is the UI's own
- * connection, so the answer is the person's plainly (`via: "in-app"`).
+ * Answering a question the person is asked: one call, `operator.respondToRequest`, so the asker gets the answer on the
+ * channel it waits on. This is the UI's own connection, so the answer is the person's plainly (`via: "in-app"`).
  *
  * The answer is the request's, never the asking chat's: it goes to the id of the card it was given, and a card that
  * is no longer waiting is refused by the runtime, which this maps to words.
