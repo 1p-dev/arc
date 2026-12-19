@@ -48,7 +48,15 @@ import {
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
-import { isPoolListFenced } from "./routing/pools-store.js";
+import { describeNotInPool } from "./providers/provider-access-message.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isPoolListFenced,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "./routing/pools-store.js";
+import { effectiveTurnUseContext } from "./turn-use-scope.js";
 
 // Injected rather than imported directly at each call site, matching
 // auth-profiles/usage.ts: the store read and the credential resolution both
@@ -193,6 +201,24 @@ export function isAuthProfileRotationWorthy(error: unknown): {
     reason: verdict.profileFailureReason ?? verdict.failoverReason ?? "unclassified",
     message: verdict.message,
   };
+}
+
+function describePoolRotationRefusal(params: { provider: string; poolId: string | undefined }): string {
+  const effectivePoolId = params.poolId?.trim() || DEFAULT_ACCOUNT_POOL_ID;
+  let pool: ReturnType<typeof readAccountPool>;
+  try {
+    pool = readAccountPool(effectivePoolId);
+  } catch {
+    pool = undefined;
+  }
+  const poolName = pool?.name?.trim() || undefined;
+  const lacksKind = pool?.disabledKinds?.chat === true;
+  return describeNotInPool({
+    provider: params.provider,
+    ...(poolName ? { poolName } : {}),
+    outside: effectiveTurnUseContext(undefined).outside,
+    lacksKind,
+  });
 }
 
 function loadStore(agentDir?: string): AuthProfileStore | null {
@@ -525,7 +551,9 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       }).includes(fallbackProfileId!);
     if (!fallbackAllowed) {
       throw new FailoverError(
-        `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`,
+        params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+          ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+          : describePoolRotationRefusal({ provider, poolId: params.poolId }),
         {
           reason: "auth",
           provider,
