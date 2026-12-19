@@ -123,7 +123,7 @@ export function WhatDecidesTrace({
               data-what-decides-pool-confirmation
             >
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
-              <span>{trace.poolConfirmationNote}</span>
+              <span className="min-w-0 break-words">{trace.poolConfirmationNote}</span>
             </p>
           ) : null}
           {stale && !loading && !failed ? (
@@ -156,9 +156,10 @@ export function WhatDecidesTrace({
           <TriangleAlert aria-hidden="true" />
           <NoticeTitle>Pool settings unavailable</NoticeTitle>
           <NoticeText>
-            {trace.activePoolExists
-              ? "Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers."
-              : "Pool settings could not be read, so chat paused until the store recovers."}
+            {trace.poolRefusalReason ??
+              (trace.activePoolExists
+                ? "Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers."
+                : "Pool settings could not be read, so chat paused until the store recovers.")}
           </NoticeText>
         </Notice>
       ) : trace.poolRefused && !trace.activePoolExists ? (

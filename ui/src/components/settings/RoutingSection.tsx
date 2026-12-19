@@ -880,13 +880,15 @@ export function SimulateBox(props: {
       ? `None: ${trace.poolRefusalReason}`
       : trace.poolStoreUnavailableFenced
         ? "None: pool settings could not be read"
-        : !trace.activePoolExists
-          ? "None: assigned pool was deleted"
-          : trace.poolChatDisabled
-            ? `None: chat is switched off for ${trace.activePoolName}`
-            : result?.reason
-              ? sanitizeTraceText(result.reason, props.pools)
-              : "None: no provider is connected (Admin → Accounts)";
+        : trace.poolRefused && !trace.activePoolExists
+          ? "None: this account pool is unavailable"
+          : !trace.activePoolExists
+            ? "None: assigned pool was deleted"
+            : trace.poolChatDisabled
+              ? `None: chat is switched off for ${trace.activePoolName}`
+              : result?.reason
+                ? sanitizeTraceText(result.reason, props.pools)
+                : "None: no provider is connected (Admin → Accounts)";
 
   return (
     <div className="space-y-5" data-routing-simulate>

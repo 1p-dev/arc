@@ -135,8 +135,7 @@ function resolvePoolDisplayName(id: string, pools: readonly AccountPool[]): stri
     const defaultPool = pools.find((pool) => pool.isDefault || pool.id === DEFAULT_POOL_ID);
     return defaultPool?.name ?? DEFAULT_POOL_NAME;
   }
-  if (UUID_PATTERN.test(trimmed)) return null;
-  return sanitizeTraceText(trimmed, pools);
+  return null;
 }
 
 function buildPoolConfirmationNote(params: {
@@ -159,22 +158,26 @@ function buildPoolConfirmationNote(params: {
       ? (policy?.effectiveAllowedPools ?? [])
       : (policy?.allowedPools ?? []);
   const allowedNames: string[] = [];
+  let unknownCount = 0;
   for (const id of allowedIds) {
     const label = resolvePoolDisplayName(id, pools);
-    if (label && !allowedNames.includes(label)) {
+    if (!label) {
+      unknownCount += 1;
+    } else if (!allowedNames.includes(label)) {
       allowedNames.push(label);
     }
   }
-  if (projectLabel && allowedNames.length > 0) {
+  const allResolved = allowedIds.length > 0 && unknownCount === 0 && allowedNames.length > 0;
+  if (projectLabel && allResolved) {
     return `A real chat in ${projectLabel} would ask you to confirm ${activePoolName} (allowed here: ${allowedNames.join(", ")}).`;
   }
   if (projectLabel) {
-    return `A real chat in ${projectLabel} would ask you to confirm ${activePoolName}.`;
+    return `${activePoolName} is outside ${projectLabel}'s allowed pools — a real chat in ${projectLabel} would ask you to confirm it.`;
   }
-  if (allowedNames.length > 0) {
+  if (allResolved) {
     return `A real chat would ask you to confirm ${activePoolName} (allowed here: ${allowedNames.join(", ")}).`;
   }
-  return `A real chat would ask you to confirm ${activePoolName}.`;
+  return `${activePoolName} is outside this project's allowed pools — a real chat would ask you to confirm it.`;
 }
 
 function safePoolResolution(
@@ -329,14 +332,17 @@ function buildActivePoolReason(params: {
   pools: readonly AccountPool[];
 }): string | null {
   const { id, name, source, exists, storeUnavailableFenced, poolRefused, poolRefusalReason, route, pools } = params;
+  if (poolRefused && poolRefusalReason) {
+    // The refusal reason is shown directly in the summary and notice; avoid repeating it.
+    return null;
+  }
   if (storeUnavailableFenced) {
     return id === UNREADABLE_ACTIVE_POOL_ID
       ? "Pool settings could not be read, so chat paused until the store recovers."
       : "Pool settings could not be read; fenced to an empty Default Pool.";
   }
   if (poolRefused && !exists) {
-    // The refusal reason is shown directly in the summary and notice; avoid repeating it twice.
-    return poolRefusalReason ? null : "This account pool is unavailable, so nothing runs on it.";
+    return "This account pool is unavailable, so nothing runs on it.";
   }
   if (!exists) {
     return "The assigned account pool was deleted, so nothing runs on it.";
@@ -699,13 +705,13 @@ export function buildWhatDecidesTrace(params: {
   }
 
   let decidingSummary: string;
-  if (poolStoreUnavailableFenced) {
+  if (poolRefused && poolRefusalReason) {
+    decidingSummary = poolRefusalReason;
+  } else if (poolStoreUnavailableFenced) {
     decidingSummary =
       activePoolId === UNREADABLE_ACTIVE_POOL_ID
         ? "Pool settings could not be read, so chat paused until the store recovers."
         : "Pool settings could not be read; fenced to an empty Default Pool.";
-  } else if (poolRefused && poolRefusalReason) {
-    decidingSummary = poolRefusalReason;
   } else if (poolRefused && !activePoolExists) {
     decidingSummary = "This account pool is unavailable, so nothing runs on it.";
   } else if (!activePoolExists) {
