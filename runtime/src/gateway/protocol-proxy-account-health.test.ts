@@ -1,7 +1,11 @@
 /**
  * Fixture tests for translated protocol-proxy account health and cooldown reporting:
- * 429 with Retry-After, 429 burst threshold, 401 auth failure, 400 format no-op,
- * client abort no-op, and 5xx below threshold no-op.
+ * - B1: outside client keys never rest on bursts or Retry-After unless provider reader states a window;
+ *       harness callers rest from a real HTTP Retry-After header (never message text) or 3-in-2m burst;
+ * - B2: statusless rate_limit_error never trips bursts/probe-floor for outside keys;
+ * - 401 auth failure benches and calls accountRefused;
+ * - 400 format, client abort, 5xx below threshold, bare throttle, and cancelled lane change nothing;
+ * - Mutation pins: exact bench-reason set, !forwarded guard, :via:/router per-model cooldown branch.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { IncomingMessage, type ServerResponse } from "node:http";
@@ -22,10 +26,12 @@ import { resetRateLimitLogForTests } from "../agents/cooldown/rate-limit-log.js"
 import { setAccountUsageProviderForTests } from "../agents/cooldown/usage-provider.js";
 import { CommandLaneClearedError } from "../process/command-queue.js";
 import type { HarnessPool } from "./harness-pool/pool.js";
+import { TRANSLATED_PROXY_BENCH_REASONS } from "./protocol-proxy-account-health.js";
 
 const testState = vi.hoisted(() => ({
   agentDir: "",
   servingPool: undefined as HarnessPool | undefined,
+  forwardThrow: undefined as Error | undefined,
 }));
 
 const logger = vi.hoisted(() => ({
@@ -43,7 +49,7 @@ const inference = vi.hoisted(() => ({
 
 const providerRuntime = vi.hoisted(() => ({
   readAccountLimit: vi.fn((_params?: unknown): unknown => undefined),
-  resolveResponsesForward: vi.fn(() => undefined),
+  resolveResponsesForward: vi.fn((_params?: unknown): unknown => undefined),
 }));
 
 vi.mock("../agents/agent-paths.js", () => ({
@@ -71,6 +77,18 @@ vi.mock("./harness-pool/translated.js", () => ({
     return resolved;
   },
 }));
+vi.mock("./protocol-proxy-responses-forward.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./protocol-proxy-responses-forward.js")>();
+  return {
+    ...actual,
+    forwardResponsesToOpenAi: async (...args: Parameters<typeof actual.forwardResponsesToOpenAi>) => {
+      if (testState.forwardThrow) {
+        throw testState.forwardThrow;
+      }
+      return await actual.forwardResponsesToOpenAi(...args);
+    },
+  };
+});
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./protocol-proxy-inference.js")>();
   return {
@@ -102,12 +120,12 @@ const kimiModel: Model<"anthropic-messages"> = {
   maxTokens: 8_192,
 };
 
-function resolvedKimi(streamImpl?: ReturnType<typeof vi.fn>) {
+function resolvedKimi(streamImpl?: ReturnType<typeof vi.fn>, profileId = "kimi:default") {
   return {
     id: "kimi/k3.1-pro",
     model: kimiModel,
     apiKey: UPSTREAM_SECRET,
-    profileId: "kimi:default",
+    profileId,
     stream: streamImpl ?? vi.fn(),
   };
 }
@@ -154,6 +172,31 @@ function fakeEventStream(params: {
       }
     },
   } as unknown as AssistantMessageEventStream;
+}
+
+function fetchBackedErrorStream(status: number, body: string, headers: Record<string, string>) {
+  globalThis.fetch = vi.fn(
+    async () =>
+      new Response(body, {
+        status,
+        headers: { "content-type": "application/json", ...headers },
+      }),
+  ) as unknown as typeof fetch;
+
+  return vi.fn(() => {
+    const resultPromise = (async () => {
+      const response = await globalThis.fetch("https://api.kimi.com/coding/v1/messages", { method: "POST" });
+      const text = await response.text();
+      return errorAssistant(`${response.status} ${text}`);
+    })();
+    return {
+      result: () => resultPromise,
+      async *[Symbol.asyncIterator]() {
+        const msg = await resultPromise;
+        yield { type: "error", reason: "error", error: msg } as AssistantMessageEvent;
+      },
+    } as unknown as AssistantMessageEventStream;
+  });
 }
 
 function makeReq(body: unknown): IncomingMessage {
@@ -258,9 +301,9 @@ async function runAnthropic(body: unknown) {
   return res;
 }
 
-function readKimiStats() {
+function readStats(profileId = "kimi:default") {
   const fresh = ensureAuthProfileStore(testState.agentDir, { allowKeychainPrompt: false });
-  return fresh.usageStats?.["kimi:default"];
+  return fresh.usageStats?.[profileId];
 }
 
 const originalFetch = globalThis.fetch;
@@ -271,6 +314,7 @@ beforeEach(() => {
   resetCooldownCoordinatorForTests();
   setAccountUsageProviderForTests(() => null);
   testState.agentDir = mkdtempSync(join(tmpdir(), "arc-proxy-health-"));
+  testState.forwardThrow = undefined;
   writeFileSync(
     join(testState.agentDir, "auth-profiles.json"),
     JSON.stringify(
@@ -280,6 +324,11 @@ beforeEach(() => {
           "kimi:default": {
             type: "api_key",
             provider: "kimi",
+            key: UPSTREAM_SECRET,
+          },
+          "cliproxy:default": {
+            type: "api_key",
+            provider: "cliproxy",
             key: UPSTREAM_SECRET,
           },
         },
@@ -293,6 +342,8 @@ beforeEach(() => {
   inference.resolve.mockResolvedValue(resolvedKimi());
   providerRuntime.readAccountLimit.mockReset();
   providerRuntime.readAccountLimit.mockReturnValue(undefined);
+  providerRuntime.resolveResponsesForward.mockReset();
+  providerRuntime.resolveResponsesForward.mockReturnValue(undefined);
   testState.servingPool = undefined;
 });
 
@@ -308,7 +359,17 @@ afterEach(() => {
 });
 
 describe("translated protocol proxy account health and cooldown reporting", () => {
-  it("rests kimi:default until Retry-After and notifies servingPool.limitMet on upstream 429", async () => {
+  it("pins TRANSLATED_PROXY_BENCH_REASONS to the exact non-limit allowlist", () => {
+    expect([...TRANSLATED_PROXY_BENCH_REASONS].toSorted()).toEqual([
+      "auth",
+      "auth_permanent",
+      "billing",
+      "session_expired",
+      "suspended",
+    ]);
+  });
+
+  it("rests kimi:default until a real HTTP Retry-After header for a harness caller and notifies servingPool.limitMet", async () => {
     const { pool, limitMet } = makeHarnessPool();
     testState.servingPool = pool;
 
@@ -316,29 +377,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
       type: "error",
       error: { type: "rate_limit_error", message: "5-hour usage quota exceeded" },
     });
-    globalThis.fetch = vi.fn(
-      async () =>
-        new Response(body, {
-          status: 429,
-          headers: { "content-type": "application/json", "retry-after": "120" },
-        }),
-    ) as unknown as typeof fetch;
-
-    const realStyleStream = vi.fn(() => {
-      const resultPromise = (async () => {
-        const response = await globalThis.fetch("https://api.kimi.com/coding/v1/messages", { method: "POST" });
-        const text = await response.text();
-        return errorAssistant(`${response.status} ${text}`);
-      })();
-      return {
-        result: () => resultPromise,
-        async *[Symbol.asyncIterator]() {
-          const msg = await resultPromise;
-          yield { type: "error", reason: "error", error: msg } as AssistantMessageEvent;
-        },
-      } as unknown as AssistantMessageEventStream;
-    });
-    inference.resolve.mockResolvedValue(resolvedKimi(realStyleStream));
+    inference.resolve.mockResolvedValue(resolvedKimi(fetchBackedErrorStream(429, body, { "retry-after": "120" })));
 
     const before = Date.now();
     const res = await runChat({
@@ -351,7 +390,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     expect(res.statusCode).toBe(429);
     expect(res.getHeader("retry-after")).toBe("120");
 
-    const stats = readKimiStats();
+    const stats = readStats();
     expect(stats?.usageCooldownUntil).toBeGreaterThanOrEqual(before + 120_000);
     expect(stats?.usageCooldownUntil).toBeLessThanOrEqual(after + 120_000);
     expect(stats?.usageCooldownReason).toBe("retry-after");
@@ -361,7 +400,102 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     );
   });
 
-  it("matches the generic burst threshold on 429 without Retry-After (1 hit does not cool; 3rd hit cools)", async () => {
+  it("does not promote Retry-After parsed only from message text to an account rest, even for a harness caller", async () => {
+    const { pool, limitMet } = makeHarnessPool();
+    testState.servingPool = pool;
+
+    const failedMessage = errorAssistant(
+      `429 {"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded: too many tokens per minute. Retry-After: 3600"}}`,
+    );
+    inference.run.mockReturnValue(fakeEventStream({ result: failedMessage }));
+
+    const res = await runChat({
+      model: "kimi/k3.1-pro",
+      stream: false,
+      messages: [{ role: "user", content: "hello" }],
+    });
+
+    expect(res.statusCode).toBe(429);
+    // Still a burst (1 < 3), never promoted to an account rest from message text alone.
+    expect(readStats()?.usageCooldownUntil).toBeUndefined();
+    expect(limitMet).toHaveBeenCalledWith("kimi:default", undefined);
+  });
+
+  it("never rests an account on 429 bursts or Retry-After for an outside client key unless the provider reader states a window", async () => {
+    // Outside client key: no harness servingPool.
+    testState.servingPool = undefined;
+
+    const body = JSON.stringify({
+      type: "error",
+      error: {
+        type: "rate_limit_error",
+        message: "Rate limit exceeded: too many tokens per minute. Retry-After: 3600",
+      },
+    });
+    inference.resolve.mockResolvedValue(resolvedKimi(fetchBackedErrorStream(429, body, { "retry-after": "3600" })));
+
+    // Even 3 hits with both a real Retry-After header and Retry-After text must not rest kimi:default for an outside key.
+    for (let i = 0; i < 3; i += 1) {
+      const res = await runChat({
+        model: "kimi/k3.1-pro",
+        stream: true,
+        messages: [{ role: "user", content: `outside-${i}` }],
+      });
+      expect(res.statusCode).toBe(429);
+    }
+    expect(readStats()).toBeUndefined();
+
+    // When the provider's own readAccountLimit reader states an account window, an outside key DOES rest it.
+    const statedUntil = Date.now() + 3_600_000;
+    providerRuntime.readAccountLimit.mockReturnValue({
+      kind: "account",
+      until: statedUntil,
+      reason: "5h-limit",
+    });
+    await runChat({
+      model: "kimi/k3.1-pro",
+      stream: true,
+      messages: [{ role: "user", content: "outside-stated" }],
+    });
+    expect(readStats()?.usageCooldownUntil).toBe(statedUntil);
+    expect(readStats()?.usageCooldownReason).toBe("5h-limit");
+  });
+
+  it("never trips bursts or writes probe floors on statusless rate_limit_error for outside client keys", async () => {
+    testState.servingPool = undefined;
+
+    const statuslessRateLimit = errorAssistant(
+      JSON.stringify({
+        type: "error",
+        error: {
+          type: "rate_limit_error",
+          message: "Rate limit exceeded: too many tokens per minute. Retry-After: 300",
+        },
+      }),
+    );
+    inference.run.mockImplementation(() => fakeEventStream({ result: statuslessRateLimit }));
+
+    for (let i = 0; i < 3; i += 1) {
+      await runChat({
+        model: "kimi/k3.1-pro",
+        stream: false,
+        messages: [{ role: "user", content: `statusless-outside-${i}` }],
+      });
+    }
+    expect(readStats()).toBeUndefined();
+
+    // Harness callers still count statusless rate limits through the 3-in-2m burst rule.
+    const { pool, limitMet } = makeHarnessPool();
+    testState.servingPool = pool;
+    await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "h1" }] });
+    await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "h2" }] });
+    expect(readStats()?.usageCooldownUntil).toBeUndefined();
+    await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "h3" }] });
+    expect(readStats()?.usageCooldownUntil).toBeGreaterThan(Date.now());
+    expect(limitMet).toHaveBeenCalledTimes(3);
+  });
+
+  it("matches the generic burst threshold on 429 without Retry-After for a harness caller (1 hit does not cool; 3rd hit cools)", async () => {
     const { pool, limitMet } = makeHarnessPool();
     testState.servingPool = pool;
 
@@ -371,14 +505,14 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     inference.run.mockImplementation(() => fakeEventStream({ result: failedMessage }));
 
     await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "1" }] });
-    expect(readKimiStats()?.usageCooldownUntil).toBeUndefined();
+    expect(readStats()?.usageCooldownUntil).toBeUndefined();
     expect(limitMet).toHaveBeenCalledWith("kimi:default", undefined);
 
     await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "2" }] });
-    expect(readKimiStats()?.usageCooldownUntil).toBeUndefined();
+    expect(readStats()?.usageCooldownUntil).toBeUndefined();
 
     await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "3" }] });
-    const stats = readKimiStats();
+    const stats = readStats();
     expect(stats?.usageCooldownUntil).toBeGreaterThan(Date.now());
   });
 
@@ -398,7 +532,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     });
 
     expect(res.statusCode).toBe(502);
-    const stats = readKimiStats();
+    const stats = readStats();
     expect(stats?.failureCounts?.auth).toBe(1);
     expect(stats?.cooldownUntil).toBeGreaterThan(Date.now());
     expect(accountRefused).toHaveBeenCalledWith("kimi:default");
@@ -420,7 +554,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
       messages: [{ role: "user", content: "hello" }],
     });
     expect(formatRes.statusCode).toBe(502);
-    expect(readKimiStats()).toBeUndefined();
+    expect(readStats()).toBeUndefined();
     expect(accountRefused).not.toHaveBeenCalled();
     expect(limitMet).not.toHaveBeenCalled();
 
@@ -434,7 +568,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     const res = makeRes();
     req.emit("aborted");
     await handleProtocolProxyChatRequest(req, res, { apiKey: API_KEY });
-    expect(readKimiStats()).toBeUndefined();
+    expect(readStats()).toBeUndefined();
     expect(accountRefused).not.toHaveBeenCalled();
     expect(limitMet).not.toHaveBeenCalled();
   });
@@ -453,7 +587,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "1" }] });
     await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "2" }] });
 
-    expect(readKimiStats()).toBeUndefined();
+    expect(readStats()).toBeUndefined();
     expect(accountRefused).not.toHaveBeenCalled();
     expect(limitMet).not.toHaveBeenCalled();
   });
@@ -467,47 +601,77 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     );
     inference.run.mockReturnValueOnce(fakeEventStream({ result: throttle }));
     await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "throttle" }] });
-    expect(readKimiStats()).toBeUndefined();
+    expect(readStats()).toBeUndefined();
     expect(limitMet).toHaveBeenCalledWith("kimi:default", undefined);
     expect(accountRefused).not.toHaveBeenCalled();
 
     limitMet.mockClear();
     inference.run.mockReturnValueOnce(fakeEventStream({ error: new CommandLaneClearedError("session") }));
     await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "cancelled" }] });
-    expect(readKimiStats()).toBeUndefined();
+    expect(readStats()).toBeUndefined();
     expect(limitMet).not.toHaveBeenCalled();
     expect(accountRefused).not.toHaveBeenCalled();
   });
 
-  it("rests kimi:default on sibling translated routes (OpenAI Responses and Anthropic Messages)", async () => {
+  it("does not double-report when forwardResponsesToOpenAi throws before recording", async () => {
+    providerRuntime.resolveResponsesForward.mockReturnValue({
+      forwards: () => true,
+    });
+    testState.forwardThrow = Object.assign(
+      new Error(`401 {"type":"error","error":{"type":"authentication_error","message":"Invalid API key"}}`),
+      { status: 401 },
+    );
+
+    const res = await runResponses({ model: "kimi/k3.1-pro", stream: false, input: "forwarded" });
+    expect(res.statusCode).toBe(502);
+    expect(readStats()).toBeUndefined();
+  });
+
+  it("cools only the model (not the whole profile) on a client-key router 429 model_cooldown", async () => {
+    const { pool, limitMet } = makeHarnessPool();
+    testState.servingPool = pool;
+    inference.resolve.mockResolvedValue(resolvedKimi(undefined, "cliproxy:default"));
+
+    const routerCooldown = errorAssistant(
+      `429 {"error":{"code":"model_cooldown","message":"Model in cooldown","reset_seconds":90}}`,
+    );
+    inference.run.mockReturnValue(fakeEventStream({ result: routerCooldown }));
+
+    const before = Date.now();
+    const res = await runChat({
+      model: "kimi/k3.1-pro",
+      stream: false,
+      messages: [{ role: "user", content: "router" }],
+    });
+
+    expect(res.statusCode).toBe(429);
+    const stats = readStats("cliproxy:default");
+    expect(stats?.modelCooldowns?.["k3.1-pro"]?.until).toBeGreaterThanOrEqual(before + 90_000);
+    expect(stats?.usageCooldownUntil).toBeUndefined();
+    expect(stats?.cooldownUntil).toBeUndefined();
+    expect(limitMet).toHaveBeenCalledWith(
+      "cliproxy:default",
+      expect.objectContaining({ until: stats?.modelCooldowns?.["k3.1-pro"]?.until }),
+    );
+  });
+
+  it("rests kimi:default on sibling translated routes (OpenAI Responses and Anthropic Messages) from real Retry-After headers", async () => {
     const { pool, limitMet } = makeHarnessPool();
     testState.servingPool = pool;
 
-    const failed429 = errorAssistant(
-      `429 {"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded. Retry-After: 90"}}`,
-    );
-    inference.run.mockImplementation(() =>
-      fakeEventStream({
-        events: [{ type: "error", reason: "error", error: failed429 }],
-        result: failed429,
-      }),
-    );
+    const body = JSON.stringify({
+      type: "error",
+      error: { type: "rate_limit_error", message: "Rate limit exceeded" },
+    });
+    inference.resolve.mockResolvedValue(resolvedKimi(fetchBackedErrorStream(429, body, { "retry-after": "90" })));
 
     const before = Date.now();
     const responsesRes = await runResponses({ model: "kimi/k3.1-pro", stream: false, input: "hi" });
     expect(responsesRes.statusCode).toBe(429);
-    expect(readKimiStats()?.usageCooldownUntil).toBeGreaterThanOrEqual(before + 90_000);
+    expect(readStats()?.usageCooldownUntil).toBeGreaterThanOrEqual(before + 90_000);
     expect(limitMet).toHaveBeenCalledTimes(1);
 
-    const failed429Longer = errorAssistant(
-      `429 {"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded. Retry-After: 180"}}`,
-    );
-    inference.run.mockImplementation(() =>
-      fakeEventStream({
-        events: [{ type: "error", reason: "error", error: failed429Longer }],
-        result: failed429Longer,
-      }),
-    );
+    inference.resolve.mockResolvedValue(resolvedKimi(fetchBackedErrorStream(429, body, { "retry-after": "180" })));
     const anthropicRes = await runAnthropic({
       model: "kimi/k3.1-pro",
       max_tokens: 64,
@@ -515,7 +679,7 @@ describe("translated protocol proxy account health and cooldown reporting", () =
       messages: [{ role: "user", content: "hi" }],
     });
     expect(anthropicRes.statusCode).toBe(429);
-    expect(readKimiStats()?.usageCooldownUntil).toBeGreaterThanOrEqual(before + 180_000);
+    expect(readStats()?.usageCooldownUntil).toBeGreaterThanOrEqual(before + 180_000);
     expect(limitMet).toHaveBeenCalledTimes(2);
   });
 });

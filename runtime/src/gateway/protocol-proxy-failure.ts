@@ -431,7 +431,11 @@ export function proxyErrorFromAssistantMessage(
   });
 }
 
-export function extractFailureHeaders(error: unknown, retryAfterHeader?: string): Headers {
+/**
+ * Extract only real HTTP response headers attached to an error/cause chain.
+ * Never synthesizes a `retry-after` header from message or body text.
+ */
+export function extractFailureHeaders(error: unknown): Headers {
   const headers = new Headers();
   const seen = new Set<object>();
   let current: unknown = error;
@@ -460,10 +464,27 @@ export function extractFailureHeaders(error: unknown, retryAfterHeader?: string)
     }
     current = (current as { cause?: unknown }).cause;
   }
-  if (retryAfterHeader && !headers.has("retry-after")) {
-    headers.set("retry-after", retryAfterHeader);
-  }
   return headers;
+}
+
+/**
+ * Parse a Retry-After delay strictly from real HTTP response headers (`retry-after` or `retry-after-ms`),
+ * never from error message or body text.
+ */
+export function parseRealRetryAfterMsFromHeaders(headers: Headers, now = Date.now()): number | undefined {
+  const rawRetryAfter = headers.get("retry-after");
+  const fromSecondsOrDate = parseRetryAfterHeaderMs(rawRetryAfter, now);
+  if (fromSecondsOrDate !== undefined) {
+    return fromSecondsOrDate;
+  }
+  const rawMs = headers.get("retry-after-ms")?.trim();
+  if (rawMs && /^\d+$/.test(rawMs)) {
+    const ms = Number(rawMs);
+    if (Number.isFinite(ms) && ms >= 0) {
+      return ms;
+    }
+  }
+  return undefined;
 }
 
 export function extractFailureBody(error: unknown): string {

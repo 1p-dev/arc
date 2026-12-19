@@ -9,6 +9,7 @@ import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore, type AuthProfileFailureReason } from "../agents/auth-profiles.js";
 import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
 import {
+  classifyProviderAccountFailure,
   createProviderAccountFailureReporter,
   DIRECT_CALLER_BENCH_REASONS,
   isAbortLikeError,
@@ -24,9 +25,8 @@ import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import {
   extractFailureBody,
   extractFailureHeaders,
-  extractRetryAfterHeader,
   extractUpstreamStatus,
-  parseRetryAfterHeaderMs,
+  parseRealRetryAfterMsFromHeaders,
 } from "./protocol-proxy-failure.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 
@@ -122,26 +122,37 @@ export async function reportTranslatedProxyFailure(params: {
       return;
     }
 
+    const isHarnessCaller = params.servingPool?.caller !== undefined;
     const status = extractUpstreamStatus(params.error);
     const body = extractFailureBody(params.error);
-    const retryAfterHeader = extractRetryAfterHeader(params.error, body);
-    const retryAfterMs = parseRetryAfterHeaderMs(retryAfterHeader, now);
-    const headers = extractFailureHeaders(params.error, retryAfterHeader);
+    const headers = extractFailureHeaders(params.error);
+    const realRetryAfterMs = parseRealRetryAfterMsFromHeaders(headers, now);
 
-    if (status !== undefined) {
-      const refusal: Refusal = { status, headers, body, profileId };
+    // Statusless rate-limit errors (mid-stream SSE `rate_limit_error`, Codex WS) must follow the
+    // exact same `readAccountLimit` + caller gate instead of falling through to the reporter,
+    // which counts bursts and writes probe floors unconditionally regardless of `allowedBenchReasons`.
+    const preclassified = status === undefined ? classifyProviderAccountFailure(params.error) : undefined;
+    const isStatuslessRateLimit =
+      preclassified !== undefined && (preclassified.failoverReason === "rate_limit" || preclassified.genuineRateLimit);
+    const limitStatus = status ?? (isStatuslessRateLimit ? 429 : undefined);
+
+    if (limitStatus !== undefined) {
+      const refusal: Refusal = { status: limitStatus, headers, body, profileId };
       const stated = readAccountLimit({ provider, refusal, cfg: params.cfg, now });
       if (stated.kind !== "none") {
+        // Match `protocol-proxy-account-attempts.ts`:
+        // - Outside client keys rest ONLY on a window the provider's own reader states (`stated.kind === "account"`).
+        // - Harness callers may rest from a real HTTP `Retry-After` header (never guessed from message text),
+        //   or count toward the runtime's burst rule.
+        const rests = isHarnessCaller || stated.kind === "account";
         const limit: AccountLimit =
+          isHarnessCaller &&
           stated.kind === "burst" &&
-          retryAfterMs !== undefined &&
-          retryAfterMs > 0 &&
-          retryAfterMs <= MAX_STATED_RESET_AHEAD_MS
-            ? { kind: "account", until: now + retryAfterMs, reason: "retry-after" }
+          realRetryAfterMs !== undefined &&
+          realRetryAfterMs > 0 &&
+          realRetryAfterMs <= MAX_STATED_RESET_AHEAD_MS
+            ? { kind: "account", until: now + realRetryAfterMs, reason: "retry-after" }
             : stated;
-        // Match `protocol-proxy-account-attempts.ts`: harness callers count toward burst limits;
-        // outside API keys rest an account only on an account-scoped stated reset/Retry-After.
-        const rests = params.servingPool?.caller !== undefined || limit.kind === "account";
         const rest = rests
           ? await restAccountAtLimit({
               limit,
@@ -156,6 +167,10 @@ export async function reportTranslatedProxyFailure(params: {
         params.servingPool?.limitMet(profileId, rest);
         return;
       }
+    }
+
+    if (isStatuslessRateLimit) {
+      return;
     }
 
     const reporter = createProviderAccountFailureReporter({
