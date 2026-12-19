@@ -189,6 +189,7 @@ export function WhatDecidesTrace({
       >
         {trace.steps.map((step, index) => {
           const isWon = step.state === "won";
+          const isStopped = step.state === "stopped";
           const isNotReached = step.state === "not_reached";
           return (
             <li
@@ -200,9 +201,11 @@ export function WhatDecidesTrace({
                 MODEL_ROW_DIVIDER,
                 isWon
                   ? "bg-[color-mix(in_srgb,hsl(var(--primary))_6%,hsl(var(--card)))] shadow-[inset_0_0_0_1.5px_hsl(var(--ring)/0.35)]"
-                  : isNotReached
-                    ? "bg-[color-mix(in_srgb,hsl(var(--muted))_45%,hsl(var(--card)))]"
-                    : "bg-card",
+                  : isStopped
+                    ? "bg-[color-mix(in_srgb,hsl(var(--status-warn))_8%,hsl(var(--card)))] shadow-[inset_0_0_0_1.5px_hsl(var(--status-warn)/0.35)]"
+                    : isNotReached
+                      ? "bg-[color-mix(in_srgb,hsl(var(--muted))_45%,hsl(var(--card)))]"
+                      : "bg-card",
               )}
             >
               <div className="min-w-0 flex-1 space-y-0.5">
@@ -218,7 +221,9 @@ export function WhatDecidesTrace({
                       "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-[10px] font-semibold tabular-nums",
                       isWon
                         ? "bg-[color-mix(in_srgb,hsl(var(--primary))_14%,hsl(var(--card)))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--ring)/0.3)]"
-                        : "bg-[hsl(var(--button-hover))] text-[hsl(var(--admin-row-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--button-border)/0.5)]",
+                        : isStopped
+                          ? "bg-[color-mix(in_srgb,hsl(var(--status-warn))_16%,hsl(var(--card)))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--status-warn)/0.35)]"
+                          : "bg-[hsl(var(--button-hover))] text-[hsl(var(--admin-row-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--button-border)/0.5)]",
                     )}
                   >
                     {index + 1}
@@ -237,6 +242,17 @@ export function WhatDecidesTrace({
                   >
                     <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                     Won
+                  </span>
+                ) : isStopped ? (
+                  <span
+                    data-trace-stopped-badge
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full [corner-shape:round] px-2 py-0.5 text-[10px] font-semibold",
+                      availabilityToneClasses("automatic"),
+                    )}
+                  >
+                    <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                    Stopped
                   </span>
                 ) : isNotReached ? (
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">

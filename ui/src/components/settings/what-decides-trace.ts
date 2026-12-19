@@ -35,7 +35,7 @@ export type TraceStepId =
   | "default_strategy"
   | "pool_account_order";
 
-export type TraceStepState = "won" | "passed" | "not_reached";
+export type TraceStepState = "won" | "stopped" | "passed" | "not_reached";
 
 export interface TraceStep {
   id: TraceStepId;
@@ -419,6 +419,8 @@ function resolveWinningStepId(
 function stepDetail(params: {
   id: TraceStepId;
   state: TraceStepState;
+  stoppedAtPool: boolean;
+  poolRefusalReason: string | null;
   route: ResolvedRoute | null;
   table: RoutingTable;
   pools: readonly AccountPool[];
@@ -428,8 +430,28 @@ function stepDetail(params: {
   models: readonly ModelChoice[];
   winningModelLabel: string | null;
 }): string {
-  const { id, state, route, table, pools, pool, poolName, sessionPinModel, models, winningModelLabel } = params;
-  if (state === "not_reached") return "Not needed — an earlier step decided";
+  const {
+    id,
+    state,
+    stoppedAtPool,
+    poolRefusalReason,
+    route,
+    table,
+    pools,
+    pool,
+    poolName,
+    sessionPinModel,
+    models,
+    winningModelLabel,
+  } = params;
+  if (state === "stopped") {
+    return poolRefusalReason ?? "This account pool is unavailable — routing stopped here.";
+  }
+  if (state === "not_reached") {
+    return stoppedAtPool
+      ? "Not reached — routing stopped at the pool step"
+      : "Not needed — an earlier step decided";
+  }
 
   switch (id) {
     case "session_pin":
@@ -592,6 +614,8 @@ export function buildWhatDecidesTrace(params: {
 
   const winningStepId = resolveWinningStepId(route, sessionPinModel, pool, poolCanRun);
   const winningIndex = winningStepId ? STEP_ORDER.findIndex((step) => step.id === winningStepId) : -1;
+  const stoppedStepId: TraceStepId | null = winningIndex === -1 && poolRefused ? "pool_strategy" : null;
+  const stoppedIndex = stoppedStepId ? STEP_ORDER.findIndex((step) => step.id === stoppedStepId) : -1;
 
   const winningModelLabel = !poolCanRun
     ? null
@@ -610,13 +634,19 @@ export function buildWhatDecidesTrace(params: {
 
   const steps: TraceStep[] = STEP_ORDER.map((step, index) => {
     const state: TraceStepState =
-      winningIndex === -1
-        ? "passed"
-        : index === winningIndex
+      winningIndex !== -1
+        ? index === winningIndex
           ? "won"
           : index < winningIndex
             ? "passed"
-            : "not_reached";
+            : "not_reached"
+        : stoppedIndex !== -1
+          ? index === stoppedIndex
+            ? "stopped"
+            : index < stoppedIndex
+              ? "passed"
+              : "not_reached"
+          : "passed";
     return {
       id: step.id,
       label: step.label,
@@ -624,6 +654,8 @@ export function buildWhatDecidesTrace(params: {
       detail: stepDetail({
         id: step.id,
         state,
+        stoppedAtPool: stoppedIndex !== -1,
+        poolRefusalReason,
         route,
         table,
         pools,

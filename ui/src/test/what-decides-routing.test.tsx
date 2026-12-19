@@ -635,6 +635,12 @@ describe("buildWhatDecidesTrace pool facts and safety", () => {
     expect(unknownTrace.poolRefusalReason).toBe(unknownReason);
     expect(unknownTrace.winningStepId).toBeNull();
     expect(unknownTrace.winningModelLabel).toBeNull();
+    expect(unknownTrace.steps.find((s) => s.id === "pool_strategy")?.state).toBe("stopped");
+    expect(unknownTrace.steps.find((s) => s.id === "pool_strategy")?.detail).toBe(unknownReason);
+    expect(unknownTrace.steps.find((s) => s.id === "default_strategy")?.state).toBe("not_reached");
+    expect(unknownTrace.steps.find((s) => s.id === "default_strategy")?.detail).toMatch(/stopped at the pool step/i);
+    expect(unknownTrace.steps.find((s) => s.id === "pool_account_order")?.state).toBe("not_reached");
+    expect(unknownTrace.steps.find((s) => s.id === "pool_account_order")?.detail).toMatch(/stopped at the pool step/i);
     expect(
       resolveWhatDecidesPoolHref({
         route: {
@@ -1448,6 +1454,23 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
     expect(container.querySelector("[data-simulate-result-pool]")?.textContent).not.toContain("Default Pool");
     expect(container.querySelector("[data-simulate-result-pool]")?.textContent).toContain("Unavailable");
     expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
+    expect(container.querySelector('[data-trace-step="pool_strategy"]')?.getAttribute("data-trace-state")).toBe(
+      "stopped",
+    );
+    expect(container.querySelector('[data-trace-step="pool_strategy"] [data-trace-stopped-badge]')?.textContent).toContain(
+      "Stopped",
+    );
+    expect(container.querySelector('[data-trace-step="default_strategy"]')?.getAttribute("data-trace-state")).toBe(
+      "not_reached",
+    );
+    expect(container.querySelector('[data-trace-step="pool_account_order"]')?.getAttribute("data-trace-state")).toBe(
+      "not_reached",
+    );
+    const stoppedRow = container.querySelector('[data-trace-step="pool_strategy"]') as HTMLElement;
+    expect(stoppedRow.className).not.toContain("border-l-4");
+    const laterNotReached = container.querySelector('[data-trace-step="pool_account_order"]') as HTMLElement;
+    expect(laterNotReached.className).not.toMatch(/\bopacity-\d+/);
+    expect(laterNotReached.textContent).toContain("Not reached");
     expect(screen.getByRole("link", { name: "Unavailable pool" })).toHaveAttribute("href", "/admin/accounts");
 
     // 2. Unreadable pool store refusal on a known pool
@@ -1517,6 +1540,15 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
     expect(container.querySelector("[data-what-decides-pool]")?.textContent).not.toContain("Default Pool");
     expect(container.querySelector("[data-simulate-result-pool]")?.textContent).not.toContain("Default Pool");
     expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
+    expect(container.querySelector('[data-trace-step="pool_strategy"]')?.getAttribute("data-trace-state")).toBe(
+      "stopped",
+    );
+    expect(container.querySelector('[data-trace-step="default_strategy"]')?.getAttribute("data-trace-state")).toBe(
+      "not_reached",
+    );
+    expect(container.querySelector('[data-trace-step="pool_account_order"]')?.getAttribute("data-trace-state")).toBe(
+      "not_reached",
+    );
     expect(screen.getByRole("link", { name: "Account pools" })).toHaveAttribute("href", "/admin/accounts");
   });
 
