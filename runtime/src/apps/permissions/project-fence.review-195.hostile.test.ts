@@ -89,14 +89,15 @@ describe("#195 review: reads that cover every project when they name none", () =
       siteWideItemId: "live",
     };
     const siteInA = { internal: { app: siteMark } };
-    expect(appProjectScope("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true }, siteInA, lookup)).toEqual(
-      {
-        ok: true,
-        project: PROJECT_A,
-        siteWide: true,
-      },
-    );
-    expect(appProjectScope("session_index.search", { query: "salary" }, siteInA, lookup)).toEqual({
+    const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (app) => app.siteWide === true };
+    expect(
+      appProjectScope("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true }, siteInA, activeLookup),
+    ).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+    expect(appProjectScope("session_index.search", { query: "salary" }, siteInA, activeLookup)).toEqual({
       ok: true,
       project: PROJECT_A,
       siteWide: true,

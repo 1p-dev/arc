@@ -60,11 +60,17 @@ describe("#206 review v3: a chat event names only its own project's sessions", (
       siteWidePageId: "dashboard",
       siteWideItemId: "live",
     };
+    const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (app) => app.siteWide === true };
     expect(
-      appHearsPayload(siteMark, { sessionKey: PARENT_IN_B, reason: "patched", ts: 1 }, lookup, "sessions.changed"),
+      appHearsPayload(
+        siteMark,
+        { sessionKey: PARENT_IN_B, reason: "patched", ts: 1 },
+        activeLookup,
+        "sessions.changed",
+      ),
     ).toBe(true);
     expect(
-      appHearsPayload(mark, { sessionKey: PARENT_IN_B, reason: "patched", ts: 1 }, lookup, "sessions.changed"),
+      appHearsPayload(mark, { sessionKey: PARENT_IN_B, reason: "patched", ts: 1 }, activeLookup, "sessions.changed"),
     ).toBe(false);
   });
 });

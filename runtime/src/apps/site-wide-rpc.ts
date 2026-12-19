@@ -9,7 +9,7 @@
  */
 
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
 import { appConnectionOf } from "./permissions/index.js";
@@ -33,13 +33,13 @@ export function createAppSiteWideHandlers(deps: AppSiteWideRpcDeps): GatewayRequ
   return {
     [APPS_SITE_WIDE_CONFIRM_METHOD]: async ({ params, respond, client }) => {
       const deviceId = client?.connect?.device?.id;
-      if (!isOperatorCaller(client) || !deviceId || appConnectionOf(client)) {
+      if (!isOwnerOperatorCaller(client) || !deviceId || appConnectionOf(client)) {
         respond(
           false,
           undefined,
           errorShape(
             ErrorCodes.INVALID_REQUEST,
-            `only the operator's own connection confirms whole-site apps (${APPS_SITE_WIDE_CONFIRM_METHOD})`,
+            `only the owner's own paired connection confirms whole-site apps (${APPS_SITE_WIDE_CONFIRM_METHOD})`,
             {
               details: { reason: "operator_only" },
             },

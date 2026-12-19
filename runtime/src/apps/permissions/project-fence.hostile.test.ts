@@ -250,7 +250,11 @@ describe("events an app hears", () => {
 });
 
 describe("site-wide mark: project apps and cross-project reach", () => {
-  const held: AppProjectLookup = { ...lookup, isProject: (id) => id === PROJECT_A || id === PROJECT_B };
+  const held: AppProjectLookup = {
+    ...lookup,
+    isProject: (id) => id === PROJECT_A || id === PROJECT_B,
+    isSiteWideActive: (app) => app.siteWide === true,
+  };
   const projectAppHeld: AppConnectionMark = {
     source: "project",
     projectId: PROJECT_A,
@@ -265,21 +269,23 @@ describe("site-wide mark: project apps and cross-project reach", () => {
     siteWideItemId: "tracker",
   };
 
-  it("appCallProject follows the named project or host project for a site-wide project app, while pinning project-held ones", () => {
+  it("appCallProject follows the named project or host project only when live-verified siteWide is passed, failing closed otherwise", () => {
     expect(appCallProject(projectAppHeld, { project: PROJECT_B })).toBe(PROJECT_A);
-    expect(appCallProject(projectAppSiteWide, { project: PROJECT_B })).toBe(PROJECT_B);
+    // Without live-verified `siteWide: true`, `appCallProject` fails closed to `scopeProjectId`.
+    expect(appCallProject(projectAppSiteWide, { project: PROJECT_B })).toBe(PROJECT_A);
+    expect(appCallProject(projectAppSiteWide, { project: PROJECT_B }, { siteWide: true })).toBe(PROJECT_B);
     expect(
       appCallProject(
         projectAppSiteWide,
         { project: PROJECT_A },
-        { params: { projectId: PROJECT_B }, isProject: held.isProject },
+        { siteWide: true, params: { projectId: PROJECT_B }, isProject: held.isProject },
       ),
     ).toBe(PROJECT_B);
     expect(
       appCallProject(
         projectAppSiteWide,
         { project: PROJECT_A },
-        { params: { projectId: "unknown" }, isProject: held.isProject },
+        { siteWide: true, params: { projectId: "unknown" }, isProject: held.isProject },
       ),
     ).toBe(PROJECT_A);
   });

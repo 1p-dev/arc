@@ -84,13 +84,16 @@ describe("#206 v4, P2 3 holds: a run is placed by the chat it belongs to", () =>
     const siteClient = {
       internal: { app: { ...mark, siteWide: true as const, siteWidePageId: "dashboard", siteWideItemId: "live" } },
     };
-    expect(appProjectScope("sessions.abort", { key: B_ROOT, runId: "run-b" }, siteClient, lookup)).toEqual({
+    const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (app) => app.siteWide === true };
+    expect(appProjectScope("sessions.abort", { key: B_ROOT, runId: "run-b" }, siteClient, activeLookup)).toEqual({
       ok: true,
       project: PROJECT_A,
       siteWide: true,
     });
-    expect(appProjectScope("sessions.abort", { key: A_KEY, runId: "run-b" }, siteClient, lookup).ok).toBe(false);
-    expect(appProjectScope("sessions.abort", { key: A_KEY, runId: "run-a-other" }, siteClient, lookup).ok).toBe(false);
+    expect(appProjectScope("sessions.abort", { key: A_KEY, runId: "run-b" }, siteClient, activeLookup).ok).toBe(false);
+    expect(appProjectScope("sessions.abort", { key: A_KEY, runId: "run-a-other" }, siteClient, activeLookup).ok).toBe(
+      false,
+    );
   });
 });
 

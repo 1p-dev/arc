@@ -95,6 +95,7 @@ describe("#206 v3: a bare alias read by value is placed by another rule than its
     const withRuns: AppProjectLookup = {
       ...lookup,
       sessionOfRun: (runId) => (runId === "run-in-project-b-0001" ? MAIN_KEY : undefined),
+      isSiteWideActive: (app) => app.siteWide === true,
     };
     // Mismatched chat is still refused even when site-wide.
     expect(

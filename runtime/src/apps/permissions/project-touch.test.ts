@@ -235,39 +235,46 @@ describe("site-wide mark vs project-held mark", () => {
     siteWideItemId: "live",
   };
   const siteClient = { internal: { app: siteMark } };
+  const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (app) => app.siteWide === true };
 
   it("still refuses a project-held app that sends allProjects and a siteWide marker in its params", () => {
     refused("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true, siteWide: true, scope: "site" });
     refused("chat.send", send({ target: B_KEY, allProjects: true, siteWide: true }));
   });
 
+  it("fails closed when lookup omits isSiteWideActive even on a static siteWide: true mark", () => {
+    expect(
+      appProjectScope("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true }, siteClient, lookup).ok,
+    ).toBe(false);
+  });
+
   it("allows widening flags and cross-project sessions, entities, and unpinned reads for a site-wide mark", () => {
     expect(
-      appProjectScope("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true }, siteClient, lookup),
+      appProjectScope("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true }, siteClient, activeLookup),
     ).toEqual({ ok: true, project: PROJECT_A, siteWide: true });
     expect(
       appProjectScope(
         "sidebar.chats.list",
         { projectId: PROJECT_A, filter: { includeAllChats: 1 } },
         siteClient,
-        lookup,
+        activeLookup,
       ),
     ).toEqual({ ok: true, project: PROJECT_A, siteWide: true });
     expect(
-      appProjectScope("chat.send", send({ target: B_KEY, who: "job-b", scope: PROJECT_B }), siteClient, lookup),
+      appProjectScope("chat.send", send({ target: B_KEY, who: "job-b", scope: PROJECT_B }), siteClient, activeLookup),
     ).toEqual({ ok: true, project: PROJECT_A, siteWide: true });
-    expect(appProjectScope("chat.send", send({ target: "bsession" }), siteClient, lookup)).toEqual({
+    expect(appProjectScope("chat.send", send({ target: "bsession" }), siteClient, activeLookup)).toEqual({
       ok: true,
       project: PROJECT_A,
       siteWide: true,
     });
     // Unpinned reads stay unpinned for site-wide marks.
-    expect(appProjectScope("session_index.search", { query: "salary" }, siteClient, lookup)).toEqual({
+    expect(appProjectScope("session_index.search", { query: "salary" }, siteClient, activeLookup)).toEqual({
       ok: true,
       project: PROJECT_A,
       siteWide: true,
     });
-    expect(appProjectScope("journal.query", { project: "all" }, siteClient, lookup)).toEqual({
+    expect(appProjectScope("journal.query", { project: "all" }, siteClient, activeLookup)).toEqual({
       ok: true,
       project: PROJECT_A,
       siteWide: true,
@@ -279,12 +286,12 @@ describe("site-wide mark vs project-held mark", () => {
       "chat.send",
       send({ rows: Array.from({ length: 600 }, () => 1) }),
       siteClient,
-      lookup,
+      activeLookup,
     );
     expect(tooWide.ok).toBe(false);
-    const withSessionId = appProjectScope("chat.send", send({ sessionId: "sid-1" }), siteClient, lookup);
+    const withSessionId = appProjectScope("chat.send", send({ sessionId: "sid-1" }), siteClient, activeLookup);
     expect(withSessionId.ok).toBe(false);
-    const missingChat = appProjectScope("chat.send", { message: "hi" }, siteClient, lookup);
+    const missingChat = appProjectScope("chat.send", { message: "hi" }, siteClient, activeLookup);
     expect(missingChat.ok).toBe(false);
   });
 });

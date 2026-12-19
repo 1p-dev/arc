@@ -42,9 +42,11 @@ describe("the reach of a cascade an app's call sets off (chat.abort's subagent s
     expect(appCascadeFilter(undefined, lookup)).toBeUndefined();
   });
 
-  it("does not restrict an active site-wide mark, and fails closed if the live site-wide check throws", () => {
+  it("does not restrict an active site-wide mark, and fails closed when isSiteWideActive is omitted, false, or throws", () => {
     const siteApp = { ...app, siteWide: true as const, siteWidePageId: "dashboard", siteWideItemId: "live" };
-    expect(appCascadeFilter({ internal: { app: siteApp } }, lookup)).toBeUndefined();
+    const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (mark) => mark.siteWide === true };
+    expect(appCascadeFilter({ internal: { app: siteApp } }, activeLookup)).toBeUndefined();
+    expect(appCascadeFilter({ internal: { app: siteApp } }, lookup)?.("agent:main:subagent:in-b")).toBe(false);
     expect(
       appCascadeFilter(
         { internal: { app: siteApp } },
