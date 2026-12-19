@@ -28,7 +28,7 @@ export const ANSWER_FAILURE_WORDS: Record<AnswerFailure, string> = {
   unavailable: "The answer could not be sent. Try again.",
 };
 
-/** The runtime's `error` codes for a request that cannot be answered (`respondToOperatorRequest`). */
+/** The runtime's `error` codes for a request that cannot be answered (`operator.respondToRequest`). */
 const REASON_OF_ERROR: ReadonlyMap<string, AnswerFailure> = new Map<string, AnswerFailure>([
   ["not_found", "not-waiting"],
   ["already_cancelled", "not-waiting"],
