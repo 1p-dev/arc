@@ -681,4 +681,218 @@ describe("usage.status: unified accountLabel and status across providers", () =>
       status: "blocked",
     });
   });
+
+  it("redacts direct API-key and OAuth emails from accountLabel for non-operator callers while keeping them for operators", async () => {
+    const READ_ONLY_CLIENT = {
+      connect: {
+        role: "operator",
+        scopes: [READ_SCOPE],
+        client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+      },
+    } as unknown as GatewayClient;
+
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue({
+      version: 1,
+      profiles: {
+        "kimi:default": {
+          type: "api_key",
+          provider: "kimi",
+          key: "kimi-fixture-key-3", // secret-scan-ok: inert fixture
+          email: "kimi-profile@example.test", // pii-ok: fake fixture address
+        },
+        "kimi:named": {
+          type: "api_key",
+          provider: "kimi",
+          key: "kimi-fixture-key-4", // secret-scan-ok: inert fixture
+          metadata: { displayName: "Kimi Team" },
+        },
+        "anthropic:default": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "tok",
+          refresh: "ref",
+          expires: Date.now() + 60_000,
+          email: "oauth-profile@example.test", // pii-ok: fake fixture address
+        },
+      },
+    });
+    const future = Date.now() + 60 * 60_000;
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue({
+      updatedAt: 1_700_000_000_000,
+      providers: [
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:default",
+          accountLabel: "kimi-stored@example.test", // pii-ok: fake fixture address
+          windows: [{ label: "5h", usedPercent: 10, resetAt: future }],
+        },
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:named",
+          accountLabel: "kimi-named@example.test", // pii-ok: fake fixture address
+          windows: [{ label: "5h", usedPercent: 10, resetAt: future }],
+        },
+        {
+          provider: "anthropic",
+          displayName: "Claude",
+          profileId: "anthropic:default",
+          accountLabel: "oauth-stored@example.test", // pii-ok: fake fixture address
+          windows: [{ label: "5h", usedPercent: 10, resetAt: future }],
+        },
+      ],
+    });
+
+    for (const nonOperator of [AGENT_CLIENT, READ_ONLY_CLIENT, undefined]) {
+      const { respond } = await invokeUsageStatus({}, nonOperator);
+      const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+      const byId = new Map(payload.providers.map((row) => [row.profileId, row]));
+
+      expect(byId.get("kimi:default")?.accountLabel).toBe("Kimi Code");
+      expect(byId.get("kimi:named")?.accountLabel).toBe("Kimi Team");
+      expect(byId.get("anthropic:default")?.accountLabel).toBe("Claude");
+      expect(JSON.stringify(payload)).not.toContain("@example.test"); // pii-ok: fake fixture address
+    }
+
+    const { respond: opRespond } = await invokeUsageStatus({}, OPERATOR_CLIENT);
+    const opPayload = opRespond.mock.calls[0]?.[1] as UsageSummary;
+    const opById = new Map(opPayload.providers.map((row) => [row.profileId, row]));
+    expect(opById.get("kimi:default")?.accountLabel).toBe("kimi-stored@example.test"); // pii-ok: fake fixture address
+    expect(opById.get("anthropic:default")?.accountLabel).toBe("oauth-stored@example.test"); // pii-ok: fake fixture address
+  });
+
+  it("keeps stale readings, refreshIssue rows, expired windows, and supplemental limitsReached active", async () => {
+    const now = Date.now();
+    const past = now - 60_000;
+    const future = now + 60 * 60_000;
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue({
+      updatedAt: now,
+      providers: [
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:stale",
+          stale: true,
+          windows: [{ label: "5h", usedPercent: 100, resetAt: future }],
+        },
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:refresh-issue",
+          refreshIssue: { message: "Timeout", observedAt: now },
+          windows: [{ label: "5h", usedPercent: 100, resetAt: future }],
+        },
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:expired-reset",
+          windows: [{ label: "5h", usedPercent: 100, resetAt: past }],
+        },
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:expired-retry",
+          windows: [{ label: "5h", usedPercent: 80, blocked: true, retryAt: past }],
+        },
+        {
+          provider: "openai-codex",
+          displayName: "ChatGPT",
+          profileId: "openai-codex:code-review",
+          windows: [
+            { label: "5h", usedPercent: 20, resetAt: future },
+            { label: "Code review · Week", usedPercent: 100, resetAt: future, accountWide: false },
+          ],
+          limitsReached: [{ label: "Code review", resetAt: future }],
+        },
+        {
+          provider: "openai-codex",
+          displayName: "ChatGPT",
+          profileId: "openai-codex:expired-limit",
+          windows: [{ label: "5h", usedPercent: 99, resetAt: past }],
+          limitsReached: [{ label: "ChatGPT", resetAt: past }],
+        },
+        {
+          provider: "openai-codex",
+          displayName: "ChatGPT",
+          profileId: "openai-codex:active-limit",
+          windows: [{ label: "5h", usedPercent: 99, resetAt: future }],
+          limitsReached: [{ label: "ChatGPT", resetAt: future }],
+        },
+      ],
+    });
+
+    const { respond } = await invokeUsageStatus({}, OPERATOR_CLIENT);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const byId = new Map(payload.providers.map((row) => [row.profileId, row]));
+
+    expect(byId.get("kimi:stale")?.status).toBe("active");
+    expect(byId.get("kimi:refresh-issue")?.status).toBe("active");
+    expect(byId.get("kimi:expired-reset")?.status).toBe("active");
+    expect(byId.get("kimi:expired-retry")?.status).toBe("active");
+    expect(byId.get("openai-codex:code-review")?.status).toBe("active");
+    expect(byId.get("openai-codex:expired-limit")?.status).toBe("active");
+    expect(byId.get("openai-codex:active-limit")?.status).toBe("blocked");
+  });
+
+  it("keeps a lone supplemental accountWide: false window at 100% active instead of blocked", async () => {
+    const future = Date.now() + 60 * 60_000;
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue({
+      updatedAt: Date.now(),
+      providers: [
+        {
+          provider: "anthropic",
+          displayName: "Claude",
+          profileId: "anthropic:supplemental-only",
+          windows: [{ label: "Fable 5", usedPercent: 100, resetAt: future, accountWide: false }],
+        },
+      ],
+    });
+    mocks.antigravityUsageEntries.mockReturnValue([
+      {
+        provider: "antigravity",
+        profileId: "google-antigravity:node-pc~single-group",
+        displayName: "Google · pc (~/single-group)",
+        windows: [
+          { label: "Gemini Models · Week", usedPercent: 100, resetAt: future, accountWide: false, blocked: true },
+        ],
+        signIn: {
+          harness: "antigravity",
+          nodeId: "node-pc",
+          home: "single-group",
+          computerName: "pc",
+          agentIds: ["agy-single"],
+          status: "signed-in",
+        },
+      },
+    ]);
+
+    const { respond } = await invokeUsageStatus({}, OPERATOR_CLIENT);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const byId = new Map(payload.providers.map((row) => [row.profileId, row]));
+
+    expect(byId.get("anthropic:supplemental-only")?.status).toBe("active");
+    expect(byId.get("google-antigravity:node-pc~single-group")?.status).toBe("active");
+  });
+
+  it("leaves status unset on unread placeholders with no windows and no observation timestamps", async () => {
+    mocks.loadProviderUsageSummaryCached.mockResolvedValue({
+      updatedAt: Date.now(),
+      providers: [
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          profileId: "kimi:unread",
+          windows: [],
+        },
+      ],
+    });
+
+    const { respond } = await invokeUsageStatus({}, OPERATOR_CLIENT);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const unread = payload.providers.find((row) => row.profileId === "kimi:unread");
+
+    expect(unread?.accountLabel).toBe("Kimi Code");
+    expect(unread?.status).toBeUndefined();
+  });
 });

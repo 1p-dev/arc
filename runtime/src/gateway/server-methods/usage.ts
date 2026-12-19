@@ -1,9 +1,8 @@
 import fs from "node:fs";
-import { readStoredAccounts } from "../../agents/auth-profiles/accounts.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
+import { isUsageSnapshotBlockedByWindows } from "../../agents/cooldown/strategies/usage-meter.js";
 import { harnessSignIns } from "../../agents/harnesses/sign-in.js";
 import type { OwnSignInUsageEntry } from "../../agents/harnesses/types.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
@@ -63,92 +62,88 @@ const USAGE_STATUS_STORE_READ_OPTIONS = {
   mode: "canonical-no-external-sync",
 } as const;
 
+const EMAIL_LABEL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+
 type UsageStatusRow = ProviderUsageSnapshot | OwnSignInUsageEntry;
 
-function nonEmptyLabel(value: string | undefined): string | undefined {
-  if (typeof value !== "string") {
+function allowedUsageLabel(value: string | undefined, allowEmail: boolean): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) {
     return undefined;
   }
-  const trimmed = value.trim();
-  return trimmed || undefined;
-}
-
-function isBlockedByUsageWindows(
-  row: Pick<ProviderUsageSnapshot, "windows" | "extraUsage" | "limitsReached">,
-): boolean {
-  if (row.extraUsage?.canServe === true) {
-    return false;
-  }
-  if (row.limitsReached && row.limitsReached.length > 0) {
-    return true;
-  }
-  let accountWideBlocked = false;
-  let hasAccountWideWindow = false;
-  const groupBlocked = new Map<string, boolean>();
-  for (const window of row.windows) {
-    const atLimit = window.usedPercent >= 100 || window.blocked === true;
-    if (window.accountWide === false) {
-      const group = window.label.split(" · ")[0] ?? window.label;
-      groupBlocked.set(group, (groupBlocked.get(group) ?? false) || atLimit);
-      continue;
-    }
-    hasAccountWideWindow = true;
-    if (atLimit) {
-      accountWideBlocked = true;
-    }
-  }
-  const allGroupsBlocked =
-    !hasAccountWideWindow && groupBlocked.size > 0 && [...groupBlocked.values()].every((isBlocked) => isBlocked);
-  return accountWideBlocked || allGroupsBlocked;
+  return allowEmail || !EMAIL_LABEL_RE.test(trimmed) ? trimmed : undefined;
 }
 
 function resolveUsageStatusAccountLabel(
   row: UsageStatusRow,
   store: AuthProfileStore | undefined,
-  storedAccounts: ReturnType<typeof readStoredAccounts>,
+  allowEmail: boolean,
 ): string | undefined {
-  const existing = nonEmptyLabel(row.accountLabel);
+  const existing = allowedUsageLabel(row.accountLabel, allowEmail);
   if (existing) {
     return existing;
   }
   const signIn = "signIn" in row ? row.signIn : undefined;
   const profile = row.profileId ? store?.profiles?.[row.profileId] : undefined;
-  const profileDisplayName = nonEmptyLabel(signIn?.customName) ?? authProfileDisplayName(profile);
-  if (profileDisplayName) {
-    return profileDisplayName;
+  const displayName = allowedUsageLabel(signIn?.customName ?? authProfileDisplayName(profile), allowEmail);
+  if (displayName) {
+    return displayName;
   }
   if (signIn) {
-    // `withSignInEmailsFor` has already gated `signIn.email` for this caller; never read `profile.email` from disk here.
-    const signInEmail = nonEmptyLabel(signIn.email);
+    // `withSignInEmailsFor` has already gated `signIn.email` for this caller.
+    const signInEmail = allowedUsageLabel(signIn.email, allowEmail);
     if (signInEmail) {
       return signInEmail;
     }
-    const computerName = nonEmptyLabel(signIn.computerName);
+    const computerName = signIn.computerName?.trim();
     if (computerName) {
       return signIn.home ? `${computerName} (~/${signIn.home})` : computerName;
     }
-    return nonEmptyLabel(row.displayName);
   }
-  if (profile && !isVirtualAccountCredential(profile)) {
-    const storedAccount = row.profileId ? storedAccounts[row.profileId] : undefined;
-    const storedEmailOrName =
-      nonEmptyLabel(storedAccount?.email) ??
-      nonEmptyLabel(storedAccount?.name) ??
-      (profile.type === "oauth" || profile.type === "token" || profile.type === "api_key"
-        ? nonEmptyLabel(profile.email)
-        : undefined);
-    if (storedEmailOrName) {
-      return storedEmailOrName;
+  return row.displayName?.trim() || undefined;
+}
+
+function statusFromAuthStore(
+  row: UsageStatusRow,
+  store: AuthProfileStore | undefined,
+  now: number,
+): ProviderUsageAccountStatus | undefined {
+  if (!row.profileId || !store) {
+    return undefined;
+  }
+  const stats = store.usageStats?.[row.profileId];
+  const operatorDisable = store.operatorDisabled?.[row.profileId];
+  const agentDisable = store.agentDisabled?.[row.profileId];
+  if (!stats && !operatorDisable && !agentDisable) {
+    return undefined;
+  }
+  const profile = store.profiles?.[row.profileId];
+  const availability = resolveAccountAvailability({
+    stats,
+    provider: profile?.provider ?? row.provider,
+    profileId: row.profileId,
+    operatorDisable,
+    agentDisable,
+    credentialExpiresAt: profile?.type === "oauth" || profile?.type === "token" ? profile.expires : undefined,
+    now,
+  });
+  if (isAccountUsable(availability)) {
+    return undefined;
+  }
+  if (availability.state === "disabled") {
+    if (availability.source === "operator" || availability.source === "agent") {
+      return "disabled";
     }
+    return availability.reason === "auth_permanent" ? "needs-sign-in" : "blocked";
   }
-  return nonEmptyLabel(row.displayName);
+  return "blocked";
 }
 
 function resolveUsageStatusAccountStatus(
   row: UsageStatusRow,
   store: AuthProfileStore | undefined,
   now: number,
-): ProviderUsageAccountStatus {
+): ProviderUsageAccountStatus | undefined {
   if (row.status) {
     return row.status;
   }
@@ -160,55 +155,38 @@ function resolveUsageStatusAccountStatus(
     return "blocked";
   }
   if (!row.refreshIssue && row.error?.trim()) {
-    if (
-      row.error === "Signed out" ||
-      row.issue?.reason === "auth_permanent" ||
-      row.issue?.reason === "session_expired"
-    ) {
-      return "needs-sign-in";
-    }
-    return "error";
+    const authDead =
+      row.error === "Signed out" || row.issue?.reason === "auth_permanent" || row.issue?.reason === "session_expired";
+    return authDead ? "needs-sign-in" : "error";
   }
-  if (row.resting && row.resting.until > now) {
+  if ((row.resting && row.resting.until > now) || (row.externalCooldown && row.externalCooldown.until > now)) {
     return "blocked";
   }
-  if (row.externalCooldown && row.externalCooldown.until > now) {
+  const storeStatus = statusFromAuthStore(row, store, now);
+  if (storeStatus) {
+    return storeStatus;
+  }
+  if (isUsageSnapshotBlockedByWindows(row, now)) {
     return "blocked";
   }
-  if (row.profileId && store) {
-    const stats = store.usageStats?.[row.profileId];
-    const operatorDisable = store.operatorDisabled?.[row.profileId];
-    const agentDisable = store.agentDisabled?.[row.profileId];
-    if (stats || operatorDisable || agentDisable) {
-      const profile = store.profiles?.[row.profileId];
-      const credentialExpiresAt = profile?.type === "oauth" || profile?.type === "token" ? profile.expires : undefined;
-      const availability = resolveAccountAvailability({
-        stats,
-        provider: profile?.provider ?? row.provider,
-        profileId: row.profileId,
-        operatorDisable,
-        agentDisable,
-        credentialExpiresAt,
-        now,
-      });
-      if (availability.state === "disabled") {
-        if (availability.source === "operator" || availability.source === "agent") {
-          return "disabled";
-        }
-        if (availability.reason === "auth_permanent") {
-          return "needs-sign-in";
-        }
-        return "blocked";
-      }
-      if (!isAccountUsable(availability)) {
-        return "blocked";
-      }
-    }
+  // Leave status unset on unread non-signIn placeholders so the UI shows "Not read yet" instead of "Idle".
+  if (
+    !signIn &&
+    row.windows.length === 0 &&
+    row.lastSuccessAt === undefined &&
+    row.observedAt === undefined &&
+    !row.balance
+  ) {
+    return undefined;
   }
-  return isBlockedByUsageWindows(row) ? "blocked" : "active";
+  return "active";
 }
 
-function enrichUsageStatusProviders(rows: readonly UsageStatusRow[], now: number): UsageStatusRow[] {
+function enrichUsageStatusProviders(
+  rows: readonly UsageStatusRow[],
+  now: number,
+  allowEmail: boolean,
+): UsageStatusRow[] {
   if (rows.length === 0) {
     return [];
   }
@@ -218,17 +196,17 @@ function enrichUsageStatusProviders(rows: readonly UsageStatusRow[], now: number
   } catch {
     store = undefined;
   }
-  const storedAccounts = store ? readStoredAccounts(store) : {};
   return rows.map((row) => {
-    const accountLabel = resolveUsageStatusAccountLabel(row, store, storedAccounts);
+    const accountLabel = resolveUsageStatusAccountLabel(row, store, allowEmail);
     const status = resolveUsageStatusAccountStatus(row, store, now);
     if (row.accountLabel === accountLabel && row.status === status) {
       return row;
     }
+    const { accountLabel: _prevLabel, ...rest } = row;
     return {
-      ...row,
+      ...rest,
       ...(accountLabel !== undefined ? { accountLabel } : {}),
-      status,
+      ...(status !== undefined ? { status } : {}),
     };
   });
 }
@@ -788,7 +766,11 @@ export const usageHandlers: GatewayRequestHandlers = {
       attachOwnSignInProjectIds(signIns, (msg) => context.logGateway.warn(msg)),
       client,
     );
-    const providers = enrichUsageStatusProviders([...summary.providers, ...ownSignIns], Date.now());
+    const providers = enrichUsageStatusProviders(
+      [...summary.providers, ...ownSignIns],
+      Date.now(),
+      isAuthoritativeRouterOperator(client),
+    );
     respond(true, { ...summary, providers }, undefined);
   },
   "usage.clients": async ({ respond }) => {
