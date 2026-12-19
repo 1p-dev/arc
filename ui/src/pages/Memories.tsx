@@ -57,6 +57,7 @@ import {
   foldBindingPresentation,
   foldHealthIsPaused,
   foldTabNotAnsweringHintShows,
+  foldTabServerNotAnswering,
   formatFoldDate,
   formatFoldTokens,
   memoryRuntimeHealth,
@@ -1406,15 +1407,17 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
   const pausing =
     runtimeHealth?.status === "indexing_pausing" ||
     runtimeHealth?.pause?.phase === "pausing";
-  const binding = foldBindingPresentation(status);
+  const foldDown = foldTabServerNotAnswering(status, server);
+  const binding = foldBindingPresentation(status, server);
   const unbound =
     status?.health === "unbound" ||
     (!detail.fold_project && !detail.fold_project_id && status?.configured !== true);
   const needsRepair =
-    status?.health === "half_binding" ||
-    status?.health === "stale_root" ||
-    status?.health === "dead_binding" ||
-    status?.health === "endpoint_mismatch";
+    !foldDown &&
+    (status?.health === "half_binding" ||
+      status?.health === "stale_root" ||
+      status?.health === "dead_binding" ||
+      status?.health === "endpoint_mismatch");
   const memoryCount = runtimeHealth?.memory_count ?? status?.memory_count;
   const sourceFiles = runtimeHealth?.source_files ?? status?.source_files;
   const filesSkipped = runtimeHealth?.files_skipped ?? status?.files_skipped ?? null;
@@ -1545,12 +1548,17 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-semibold">Status and controls</h3>
-              <FoldStatusBadge status={runtimeHealth?.status ?? (needsRepair ? "indexing_error" : "ready")} />
+              <FoldStatusBadge
+                status={runtimeHealth?.status ?? (needsRepair ? "indexing_error" : "ready")}
+                presentation={foldDown ? binding : undefined}
+              />
               {status?.shared_with_workspace ? (
                 <Badge variant="outline">Shared index</Badge>
               ) : null}
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">{binding.description}</p>
+            {binding.description ? (
+              <p className="mt-1 text-sm text-muted-foreground">{binding.description}</p>
+            ) : null}
             {foldTabNotAnsweringHintShows(status, server) ? <FoldNotAnsweringHint className="mt-1" /> : null}
             {projectId ? (
               <Link
@@ -1562,7 +1570,7 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {needsRepair ? (
+            {foldDown ? null : needsRepair ? (
               <Button
                 type="button"
                 variant="outline"
@@ -1595,7 +1603,7 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
               type="button"
               variant="outline"
               className="min-h-11"
-              disabled={action !== null || needsRepair}
+              disabled={action !== null || needsRepair || foldDown}
               onClick={() => void reindex(false)}
             >
               {action === "index" ? (
@@ -1609,7 +1617,7 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
               type="button"
               variant="outline"
               className="min-h-11"
-              disabled={action !== null || needsRepair}
+              disabled={action !== null || needsRepair || foldDown}
               onClick={() => setFullReindexOpen(true)}
             >
               Full re-index
@@ -1677,7 +1685,7 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
         ) : null}
       </Card>
 
-      {!needsRepair ? <MemorySemanticSearch detail={detail} /> : null}
+      {!needsRepair && !foldDown ? <MemorySemanticSearch detail={detail} /> : null}
 
       <Card className="space-y-4 rounded-xl p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -1793,19 +1801,41 @@ function SystemLocationPill({ detail }: { detail: MemorySystemDetail }) {
   );
 }
 
-function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
+export function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
   const api = useFoldApi();
+  const [renderedSlug, setRenderedSlug] = useState(detail.slug);
   const [status, setStatus] = useState<MemorySystemFoldStatus | null>(null);
+  const [server, setServer] = useState<FoldStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [repairing, setRepairing] = useState(false);
+
+  if (renderedSlug !== detail.slug) {
+    setRenderedSlug(detail.slug);
+    setStatus(null);
+    setServer(null);
+    setLoading(true);
+  }
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setServer(null);
     api.getMemoryStatus(detail.slug)
-      .then((s) => { if (!cancelled) setStatus(s); })
-      .catch(() => { if (!cancelled) setStatus(null); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .then(async (s) => {
+        if (cancelled) return;
+        setStatus(s);
+        const nextServer = s.health === "dead_binding" ? await api.getStatus().catch(() => null) : null;
+        if (!cancelled) setServer(nextServer);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStatus(null);
+          setServer(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => { cancelled = true; };
   }, [api, detail.slug, detail.updated_at]);
 
@@ -1828,7 +1858,10 @@ function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
                 : undefined,
         });
       }
-      if (res.status) setStatus(res.status);
+      if (res.status) {
+        setStatus(res.status);
+        setServer(null);
+      }
     } catch (e) {
       toast.error((e as Error)?.message ?? "The search connection could not be repaired.");
     } finally {
@@ -1854,15 +1887,17 @@ function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
     );
   }
 
-  const presentation = foldBindingPresentation(status);
+  const foldDown = foldTabServerNotAnswering(status, server);
+  const presentation = foldBindingPresentation(status, server);
   const runtime = memoryRuntimeHealth(status);
   const count = runtime?.memory_count ?? status.memory_count;
   const projectId = status.fold_project_id ?? runtime?.project_id ?? null;
   const repairable =
-    status.health === "half_binding" ||
-    status.health === "stale_root" ||
-    status.health === "dead_binding" ||
-    status.health === "endpoint_mismatch";
+    !foldDown &&
+    (status.health === "half_binding" ||
+      status.health === "stale_root" ||
+      status.health === "dead_binding" ||
+      status.health === "endpoint_mismatch");
   const unbound = status.health === "unbound" || (!detail.fold_project && !detail.fold_project_id);
 
   return (
