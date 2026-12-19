@@ -5,7 +5,8 @@ import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-har
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { machineSignInAccountOf } from "../../agents/harnesses/machine-sign-in-account.js";
+import { machineSignInAccountOf, recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import {
   harnessDefinitionOf,
   ownSignInProviderOf,
@@ -14,7 +15,11 @@ import {
   type HarnessMachineSignInStoreKind,
   type HarnessMachineSignInStoreSpec,
 } from "../../canon/harnesses/index.js";
-import { GOOGLE_ANTIGRAVITY_PROVIDER, MACHINE_SIGN_IN_METADATA } from "../../canon/machine-sign-in.js";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  MACHINE_SIGN_IN_METADATA,
+  machineSignInProfileId,
+} from "../../canon/machine-sign-in.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { platformOf } from "../../machines/platform.js";
 import { listMachines } from "../../machines/store.js";
@@ -50,6 +55,10 @@ export type HarnessMachineSignInEntry = {
   isolated: boolean;
   reauthAllowed: boolean;
   label: string;
+  /** Auth profile id for this sign-in (`<provider>:<nodeId>` or `<provider>:<nodeId>~<home>`) on Arc-managed stores. */
+  profileId?: string;
+  /** Operator-defined name (`metadata.displayName` on the machine sign-in account). */
+  customName?: string;
   signedIn: boolean;
   email: string | null;
   plan?: string;
@@ -241,6 +250,8 @@ export type MachineSignInProbeDeps = {
     nodeId: string;
   }) => Pick<HarnessPlace, "findCli" | "run" | "facts"> & Partial<Pick<HarnessPlace, "home" | "paths">>;
   isReauthInProgress?: (harness: string, nodeId: string, storeId: string) => boolean;
+  /** Where a home's probe that answered signed in records its account, if missing; tests give their own. */
+  recordProbedHome?: typeof recordMachineSignIn;
 };
 
 async function runStoreProbe(params: {
@@ -326,7 +337,8 @@ async function runStoreProbe(params: {
       return entry;
     }
 
-    let env: Readonly<Record<string, string>> = store.env;
+    // The harness's flags for every start (`spawnEnv`, agy's auto-update off) first, then the store's own.
+    let env: Readonly<Record<string, string>> = { ...definition.spawnEnv, ...store.env };
     if (home) {
       // Never in the account's own store by mistake: without that account's home, nothing runs.
       if (place.facts.os === "windows" || !place.home || !place.paths) {
@@ -343,7 +355,7 @@ async function runStoreProbe(params: {
         return entry;
       }
       try {
-        env = { ...store.env, ...signInHomeEnv({ accountHome: await place.home(), home }, place.paths) };
+        env = { ...env, ...signInHomeEnv({ accountHome: await place.home(), home }, place.paths) };
       } catch (err) {
         log.warn(
           `evt=sign-in-probe-home-unread harness=${harness} machine=${machineName} store=${store.storeId} err=${String(err)}`,
@@ -379,6 +391,19 @@ async function runStoreProbe(params: {
         connectionId,
       };
       probeCache.set(key, entry);
+      const provider = ownSignInProviderOf(harness);
+      if (home && provider && parsed.probeStatus === "ok" && parsed.signedIn) {
+        // A home seen signed in gets its account if it has none (the writer's `probed` change only ever creates
+        // one), so it is not refused as "agent use off" for want of it. Never throws.
+        await (deps.recordProbedHome ?? recordMachineSignIn)({
+          provider,
+          nodeId,
+          home,
+          computerName: machineName,
+          now,
+          change: { kind: "probed", ...(parsed.email ? { email: parsed.email } : {}) },
+        });
+      }
       return entry;
     } catch (err) {
       log.warn(
@@ -545,6 +570,8 @@ function buildEntry(params: {
     store.reauthAllowed && authStore
       ? machineSignInAccountOf(authStore, { nodeId, ...(home ? { home } : {}) }, provider)
       : undefined;
+  const profileId = store.reauthAllowed ? machineSignInProfileId(nodeId, provider, home) : undefined;
+  const customName = authProfileDisplayName(storedAccount);
   const storedPlan = storedAccount?.metadata?.[MACHINE_SIGN_IN_METADATA.plan]?.trim() || undefined;
   const limitHits = getMachineLimitHits(provider, nodeId, store.storeId, now, home);
 
@@ -560,6 +587,8 @@ function buildEntry(params: {
       isolated: store.isolated,
       reauthAllowed: store.reauthAllowed,
       label: store.label,
+      ...(profileId ? { profileId } : {}),
+      ...(customName ? { customName } : {}),
       signedIn: storedAccount?.status === "signed-in",
       email: storedAccount?.email?.trim() || null,
       ...(storedPlan ? { plan: storedPlan } : {}),
@@ -591,6 +620,8 @@ function buildEntry(params: {
     isolated: store.isolated,
     reauthAllowed: store.reauthAllowed,
     label: store.label,
+    ...(profileId ? { profileId } : {}),
+    ...(customName ? { customName } : {}),
     signedIn,
     email,
     ...(plan ? { plan } : {}),
@@ -710,4 +741,58 @@ export async function refreshHarnessMachineSignIns(
   );
 
   return { now, harness, signIns };
+}
+
+/** The live node registry `harness_setup`'s probe of a home runs through, bound at gateway start; none in tests. */
+let boundNodeRegistry: Pick<NodeRegistry, "invoke" | "get"> | undefined;
+
+/** Binds the gateway's live node registry for `probeSignInHome`, and answers its unbinding. */
+export function bindSignInProbeNodeRegistry(registry: Pick<NodeRegistry, "invoke" | "get">): () => void {
+  boundNodeRegistry = registry;
+  return () => {
+    if (boundNodeRegistry === registry) {
+      boundNodeRegistry = undefined;
+    }
+  };
+}
+
+/** What `probeSignInHome` saw: signed in there, with the email the status showed. */
+export type SignInHomeProbe = { signedIn: boolean; email: string | null };
+
+/**
+ * `harness_setup`'s `login --status` probe of one sign-in home on a paired computer, with that home's environment (the
+ * same store the Machines tab reads, `home:<name>`), through its cache and 60 s floor. Undefined when it could not be
+ * answered: no registry bound, the computer not connected, no CLI, or the probe failed. Never throws.
+ */
+export async function probeSignInHome(
+  params: { harness: string; machineName: string; nodeId: string; home: string },
+  deps: MachineSignInProbeDeps = {},
+): Promise<SignInHomeProbe | undefined> {
+  try {
+    const harness = params.harness.trim().toLowerCase();
+    const definition = harnessDefinitionOf(harness);
+    const registry = deps.nodeRegistry ?? boundNodeRegistry;
+    if (!definition?.signInProbe || (!deps.placeFor && !registry?.get(params.nodeId))) {
+      return undefined;
+    }
+    const now = (deps.now ?? Date.now)();
+    const store = signInHomeStore(params.home);
+    const cached = probeCache.get(cacheKey(harness, params.nodeId, store.storeId));
+    const probe =
+      cached && cached.probeStatus === "ok" && now < cached.nextRefreshAt
+        ? cached
+        : await runStoreProbe({
+            harness,
+            definition,
+            machineName: params.machineName,
+            nodeId: params.nodeId,
+            home: params.home,
+            store,
+            now,
+            deps: { ...deps, ...(registry ? { nodeRegistry: registry } : {}) },
+          });
+    return probe.probeStatus === "ok" ? { signedIn: probe.signedIn, email: probe.email } : undefined;
+  } catch {
+    return undefined;
+  }
 }

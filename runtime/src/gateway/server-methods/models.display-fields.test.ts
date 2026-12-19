@@ -141,6 +141,13 @@ describe("models.list and models.get display fields", () => {
         costUnknown: true,
       },
       {
+        id: "claude-router-only-preview",
+        name: "claude-router-only-preview",
+        provider: "cliproxy",
+        reasoning: false,
+        costUnknown: true,
+      },
+      {
         id: "claude-opus-5-5",
         name: "Claude Opus 5.5",
         provider: "cliproxy",
@@ -180,10 +187,17 @@ describe("models.list and models.get display fields", () => {
     ];
     expect(ok).toBe(true);
     const haiku = payload.models.find((m) => m.provider === "cliproxy" && m.id === "claude-haiku-5-5");
-    const retired = payload.models.find((m) => m.provider === "cliproxy" && m.id === "claude-3-5-haiku-20241022");
+    const unmapped = payload.models.find((m) => m.provider === "cliproxy" && m.id === "claude-router-only-preview");
     expect(haiku?.testModel).toBe(true);
     expect(haiku?.costUnknown).toBe(true);
     expect(haiku?.cost).toBeUndefined();
+    // An unmapped row stays listed but is never the test model.
+    expect(unmapped).toBeDefined();
+    expect(unmapped?.testModel).toBeUndefined();
+    // A dated snapshot of a superseded id (Claude 3.5 Haiku -> Haiku 5.5 since catalogue revision 236) is listed as
+    // the router gave it, never as the test model.
+    const retired = payload.models.find((m) => m.provider === "cliproxy" && m.id === "claude-3-5-haiku-20241022");
+    expect(retired).toBeDefined();
     expect(retired?.testModel).toBeUndefined();
   });
 });

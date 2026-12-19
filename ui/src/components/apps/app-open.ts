@@ -1,7 +1,8 @@
 import { isAllowedLinkHref, isWorkspaceHref, MAX_HREF_CHARS } from "@/lib/link-allow-list";
 import { chatPathForSessionKey, parseChatRoute } from "@/lib/chat-routes";
 import { parseWorkspaceHref } from "@/lib/workspace-link";
-import { APP_PORT_KINDS } from "./app-frame-protocol";
+import { INBOX_TAB_SEGMENTS, inboxPathFor } from "@/components/inbox-unified/inbox-entry-seam";
+import { APP_PORT_KINDS, isValidEntryId } from "./app-frame-protocol";
 import type { UiRequest } from "./app-session";
 
 /**
@@ -18,6 +19,10 @@ import type { UiRequest } from "./app-session";
  * - A link's `ref` is an outside address (`readLink`): `https:` only, on the cards' allow-list, with no user name or
  *   password. It opens in a new tab with no opener (`openLink`, `app-open-actions.ts`); the frame's sandbox has no
  *   popups and no top navigation, so this is the one way an app's link leaves it.
+ * - An `inbox` ask opens the operator's own Inbox over the page (`openInbox`), on the entry whose id is `ref` (the strict
+ *   entry-id shape, `isValidEntryId`) or on its list for "". It asks nothing of the app's project: the Inbox reads with
+ *   the page's own connection and shows only what the person may see, so an id they cannot see opens on nothing, and
+ *   the app is told nothing either way.
  * - `draft` is plain text of at most `APP_OPEN_DRAFT_MAX_CHARS`, for a chat only: it prefills the composer and is never
  *   sent by itself. The person reads it and presses send (hard-to-undo answers, the plan's "Answer buttons").
  * - The page's OWN connection is asked, never the app's: the chat catalogue (`session_index.get`, out of the Trash
@@ -32,7 +37,7 @@ import type { UiRequest } from "./app-session";
 
 export const APP_OPEN_KEY_MAX_CHARS = 512;
 export const APP_OPEN_DRAFT_MAX_CHARS = 500;
-export const APP_OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace"] as const;
+export const APP_OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace", "inbox"] as const;
 export type AppOpenKind = (typeof APP_OPEN_KINDS)[number];
 /** The kinds that open a place in Arc. `link` and `workspace` open their own targets (`openLink`, `openWorkspace`). */
 export type AppPlaceKind = Exclude<AppOpenKind, "link" | "workspace">;
@@ -47,6 +52,8 @@ const JOB_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 /** Ids that are another route's name: `/agents/all` is the site-wide instructions, `/jobs/view` the jobs views. */
 const RESERVED_AGENT_IDS: ReadonlySet<string> = new Set(["all"]);
 const RESERVED_JOB_IDS: ReadonlySet<string> = new Set(["view"]);
+/** The Inbox's tab names, which share its route with entry ids (`/inbox/history`): never taken as an entry. */
+const RESERVED_ENTRY_IDS: ReadonlySet<string> = new Set(Object.values(INBOX_TAB_SEGMENTS));
 // C0 controls but tab and line feed, DEL and the bidirectional overrides: a draft is text the person reads before sending.
 // eslint-disable-next-line no-control-regex
 const DRAFT_REFUSED = /[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/;
@@ -95,6 +102,7 @@ function readRef(kind: AppOpenKind, ref: string): string | null {
   if (kind === "agent") return AGENT_ID.test(ref) && !RESERVED_AGENT_IDS.has(ref.toLowerCase()) ? ref : null;
   if (kind === "link") return readLink(ref);
   if (kind === "workspace") return readWorkspace(ref);
+  if (kind === "inbox") return ref === "" || (isValidEntryId(ref) && !RESERVED_ENTRY_IDS.has(ref.toLowerCase())) ? ref : null;
   return JOB_ID.test(ref) && !RESERVED_JOB_IDS.has(ref.toLowerCase()) ? ref : null;
 }
 
@@ -122,6 +130,7 @@ export function readAppOpen(data: unknown): AppOpenAsk | null {
 export function appOpenPath(ask: { kind: AppPlaceKind; ref: string }): string {
   if (ask.kind === "chat" || ask.kind === "session") return chatPathForSessionKey(ask.ref);
   if (ask.kind === "agent") return `/agents/${encodeURIComponent(ask.ref)}`;
+  if (ask.kind === "inbox") return inboxPathFor({ entryId: ask.ref || null });
   return `/jobs/${encodeURIComponent(ask.ref)}`;
 }
 
@@ -143,7 +152,8 @@ export type PageOpenCheckOptions = {
  * the agents list; a job must be there for `job.get` and linked to `projectId`. When `options.allowAllProjects?.()` is
  * true (Arc's own unpinned app while the shell is on All projects, never pretend), non-trashed chats/sessions with a
  * project and existing jobs may open across projects. A row for any other key than the one asked is no answer.
- * A link asks nothing: `readAppOpen` has already held it to `https:`, and it is in no project.
+ * A link asks nothing: `readAppOpen` has already held it to `https:`, and it is in no project. Nor does the Inbox: it is
+ * the person's own, read with the page's connection (see the `inbox` line above).
  */
 export function pageOpenCheck(
   uiRequest: UiRequest,
@@ -151,7 +161,7 @@ export function pageOpenCheck(
   options?: PageOpenCheckOptions,
 ): AppOpenCheck {
   return async (ask) => {
-    if (ask.kind === "link") return true;
+    if (ask.kind === "link" || ask.kind === "inbox") return true;
     // The project the host holds when the ask is checked: after a switch it is the new one, not the one the app opened in.
     const projectId = typeof project === "function" ? project() : project;
     const crossProject = options?.allowAllProjects?.() === true;

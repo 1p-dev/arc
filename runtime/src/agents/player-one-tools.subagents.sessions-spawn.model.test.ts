@@ -167,15 +167,23 @@ describe("player-one-tools: subagents (sessions_spawn model + thinking)", () => 
     });
 
     const patchIndex = calls.findIndex((call) => call.method === "sessions.patch");
+    const modelPatchIndex = calls.findIndex(
+      (call) => call.method === "sessions.patch" && (call.params as { model?: string })?.model,
+    );
     const agentIndex = calls.findIndex((call) => call.method === "agent");
     expect(patchIndex).toBeGreaterThan(-1);
+    expect(modelPatchIndex).toBeGreaterThan(-1);
     expect(agentIndex).toBeGreaterThan(-1);
     expect(patchIndex).toBeLessThan(agentIndex);
+    expect(modelPatchIndex).toBeLessThan(agentIndex);
     const patchCalls = calls.filter((call) => call.method === "sessions.patch");
     expect(patchCalls[0]?.params).toMatchObject({
       key: expect.stringContaining("subagent:"),
-      model: "claude-haiku-4-5",
       spawnDepth: 1,
+    });
+    expect(calls[modelPatchIndex]?.params).toMatchObject({
+      key: expect.stringContaining("subagent:"),
+      model: "claude-haiku-4-5",
     });
   });
 

@@ -1,0 +1,385 @@
+/**
+ * One Inbox entry, in the area under the Inbox's top bar (panel, page or phone sheet). The entry is one card
+ * (InboxEntryCard): who asks, the title once, the description and body in full, each choice with its own effect, an
+ * edit shown as an edit. Before any reply there is no conversation, and the real composer sits right under the card.
+ * Once there is one, a "Conversation" line follows the card and the real Thread holds the replies, with the composer
+ * under them. A reply never changes the card. Settled, the card shows the outcome and the conversation folds.
+ *
+ * Every send from here answers this entry: the runtime's entry mode (AgentRuntimeProvider `inboxEntry`) routes the
+ * composer, dictation, attachments, voice notes and card presses to `operator.replyToRequest` and nowhere else. An
+ * entry the operator can't reply to gets no sender, so nothing it shows can send.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
+import Thread from "@/components/assistant-ui/thread";
+import { ChatModelProvider } from "@/contexts/ChatModelContext";
+import { Button } from "@/components/ui/button";
+import { useGateway } from "@/gateway/hooks";
+import { useInboxApi } from "@/gateway/inboxApi";
+import { explainRequest } from "@/lib/operator-explain";
+import { senderOf, type InboxRequest } from "@/lib/inbox/inbox-model";
+import { entryCardOf, entryOfferOf, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "@/lib/inbox/inbox-entry-thread";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { useAgentList } from "@/monitors/hooks";
+import { useInboxEntry } from "@/lib/inbox/useInboxEntry";
+import { runnableAction, useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
+import type { OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
+import { InboxEntryCard, InboxEntryLeading } from "./InboxEntryCard";
+import { HiddenCardActionsContext, collectHiddenCardActions } from "@/components/ui-cards/chat/lifted-actions";
+import { PictureFrameContext } from "@/components/assistant-ui/thread/contexts";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { ENTRY_REPLY_PICTURES } from "./inbox-pictures";
+import type { InboxEntryViewProps } from "./inbox-entry-seam";
+
+/** An action prompt's button: its own label, else what it does. */
+function actionLabel(action: OperatorRequestAction): string {
+  if (action.label?.trim()) return action.label.trim();
+  if (action.kind === "open_chat") return "Open the chat";
+  if (action.kind === "site_assist") return "Open Help";
+  if (action.kind === "open_path") return "Open the page";
+  return "Restore my settings";
+}
+
+/**
+ * What he was writing when the entry was closed elsewhere: kept on screen under the read-only notice, with Copy, since
+ * a closed entry takes no reply and nothing he typed may vanish (Frank, 17 Dec 2026).
+ */
+function UnsentWords({ notice, words }: { notice: string; words: string }) {
+  const copy = () => {
+    const done = navigator.clipboard?.writeText(words);
+    if (!done) {
+      toast.error("Could not copy. Select the words and copy them.");
+      return;
+    }
+    void done.then(
+      () => toast("Copied"),
+      () => toast.error("Could not copy. Select the words and copy them."),
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <span>{notice}</span>
+      <div data-testid="inbox-entry-unsent" className="rounded-xl bg-muted px-3 py-2 text-left text-sm text-foreground">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">Your unsent words:</span>
+          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={copy}>
+            Copy
+          </Button>
+        </div>
+        <p className="whitespace-pre-wrap break-words">{words}</p>
+      </div>
+    </div>
+  );
+}
+
+function isoMs(value: unknown): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, onChanged, onTitle, onSettled }: InboxEntryViewProps) {
+  const gateway = useGateway();
+  const api = useInboxApi();
+  const entry = useInboxEntry({ entryId, allProjects });
+  const thread = entry.thread;
+  const request = ((thread?.request ?? row?.raw) ?? null) as InboxRequest | null;
+  const offer = entryOfferOf(thread, request);
+  const { waiting, history } = entryRowOf(thread, row);
+  const [busy, setBusy] = useState(false);
+  const [barError, setBarError] = useState("");
+
+  // Settled while open, by his press or elsewhere (another device, the agent closing it): the Inbox moves on to the
+  // next entry (Frank, 17 Dec 2026). Only an entry this view has read as still waiting counts, so one opened already
+  // settled stays put, and it fires once.
+  // Closed elsewhere while he has words in the composer: stay, so nothing he typed vanishes with a move he didn't make
+  // (Frank, 17 Dec 2026, on text disappearing); he moves on himself. His own presses always move on.
+  const serverSettled = thread ? isEntrySettled(thread.request as InboxRequest | null) : null;
+  const sawWaiting = useRef(false);
+  const settledFired = useRef(false);
+  const ownPress = useRef(false);
+  const [unsent, setUnsent] = useState("");
+  const draft = useRef("");
+  const settledRef = useRef(onSettled);
+  settledRef.current = onSettled;
+  useEffect(() => {
+    if (serverSettled === false) sawWaiting.current = true;
+    if (serverSettled === true && sawWaiting.current && !settledFired.current) {
+      settledFired.current = true;
+      if (!ownPress.current && draft.current.trim()) {
+        // The composer gives way to the read-only notice: his words stay on screen under it, to copy.
+        setUnsent(draft.current);
+        return;
+      }
+      settledRef.current?.();
+    }
+  }, [serverSettled]);
+
+  // The title is drawn once, in the card; the top bar says where you are.
+  useEffect(() => {
+    onTitle("Inbox");
+  }, [onTitle]);
+
+  const sender = request ? senderOf(request) : null;
+  const agentId = thread?.replyTarget?.agentId || sender?.agentId || "";
+  const agentName = thread?.replyTarget?.agentName || sender?.name || "Agent";
+  const roster = useAgentList();
+  const agent = roster.find((candidate) => candidate.id === agentId);
+  // Waiting on others is read-only, and so is an entry with no one to reply to: neither has a sender.
+  const readOnly = from === "others" || !offer.canReply;
+  const [conversationOpen, setConversationOpen] = useState(false);
+  const allMessages = useMemo(() => entryThreadRows(thread), [thread]);
+  // A settled entry's conversation is folded behind its count until opened.
+  const folded = offer.settled && allMessages.length > 0 && !conversationOpen;
+  const messages = useMemo(() => (folded ? [] : allMessages), [allMessages, folded]);
+  const card = useMemo(() => entryCardOf(thread, request), [thread, request]);
+  // A card action the entry lifted into its choices shows there only, never also in the body's card.
+  const optionDetails = request?.optionDetails;
+  const optionFromCard = request?.optionFromCard;
+  const hiddenCardActions = useMemo(
+    () =>
+      collectHiddenCardActions({
+        optionDetails: Array.isArray(optionDetails) ? (optionDetails as Parameters<typeof collectHiddenCardActions>[0]["optionDetails"]) : undefined,
+        optionFromCard:
+          optionFromCard && typeof optionFromCard === "object"
+            ? (optionFromCard as Parameters<typeof collectHiddenCardActions>[0]["optionFromCard"])
+            : undefined,
+      }),
+    [optionDetails, optionFromCard],
+  );
+  const { noteReplyRun, refresh } = entry;
+  // The chat's working sign while the agent works on a reply sent here. A settled or read-only entry shows none: its
+  // conversation is closed to new replies.
+  const working = readOnly || offer.settled ? null : entry.replyWork;
+  const inboxEntry = useMemo(
+    () => ({
+      requestId: readOnly ? "" : entryId,
+      messages,
+      loading: entry.loading,
+      working,
+      onReplied: (result: { runId: string; sessionKey?: string }) => {
+        noteReplyRun(result.runId, result.sessionKey);
+        onChanged();
+      },
+      // Only the live composer's words count: the read-only one a settle puts in its place has none of his.
+      ...(readOnly
+        ? {}
+        : {
+            onDraft: (text: string) => {
+              draft.current = text;
+            },
+          }),
+    }),
+    [entry.loading, entryId, messages, noteReplyRun, onChanged, readOnly, working],
+  );
+
+  const answer = useCallback(
+    async (choice: string) => {
+      if (busy) return;
+      setBusy(true);
+      setBarError("");
+      ownPress.current = true;
+      const res = await api.respond({ requestId: entryId, answer: choice, revision: thread?.revision });
+      setBusy(false);
+      if (!res.ok) {
+        ownPress.current = false;
+        setBarError(
+          res.error === "stale_revision" || res.error === "stale_card"
+            ? "The question changed. Here is the current one."
+            : res.message || "Could not record your decision.",
+        );
+        void refresh();
+        return;
+      }
+      onChanged();
+      void refresh();
+    },
+    [api, busy, entryId, onChanged, refresh, thread?.revision],
+  );
+
+  const dismiss = useCallback(async () => {
+    if (busy) return;
+    setBusy(true);
+    const res = await api.dismiss(entryId);
+    setBusy(false);
+    if (!res.ok) {
+      toast.error(res.message || "Could not dismiss this entry.");
+      return;
+    }
+    onChanged();
+    // Dismissed is settled: on to the next entry, as a press of a choice does (Undo stays in the toast).
+    settledFired.current = true;
+    if (onSettled) onSettled();
+    else onBack();
+    toast(`Dismissed · ${agentName} will be told in 10s`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          void api.undoDismiss(entryId).then((undone) => {
+            if (!undone.ok) toast.error("Dismissal already sent.");
+            onChanged();
+          });
+        },
+      },
+    });
+  }, [agentName, api, busy, entryId, onBack, onChanged, onSettled]);
+
+  const markUnread = useCallback(async () => {
+    const res = await api.markUnread(entryId);
+    if (!res.ok) {
+      toast.error(res.message || "Could not mark this entry unread.");
+      return;
+    }
+    onChanged();
+  }, [api, entryId, onChanged]);
+
+  const explain = useMemo(
+    () =>
+      offer.canExplain
+        ? {
+            askedAt: isoMs(request?.explainRequestedAt),
+            ask: async () => {
+              const result = await explainRequest(entryId, (method, params) => gateway.request(method, params));
+              void refresh();
+              return result;
+            },
+          }
+        : null,
+    [entryId, gateway, offer.canExplain, refresh, request?.explainRequestedAt],
+  );
+
+  // An action prompt (12A) runs from here through the bell's lease, as from the list: one window wins it.
+  const actions = useOperatorActionRunner({ onOpened: onBack });
+  const action = !offer.settled && from !== "others" ? runnableAction(request as Pick<OperatorRequest, "action"> | null) : null;
+  const single = action
+    ? { label: actionLabel(action), onPress: () => void actions.runAction(request as OperatorRequest).then(onChanged) }
+    : null;
+  const decides = (offer.showBar || Boolean(action)) && from !== "others";
+
+  const compact = form === "phone";
+  // The phone (its /inbox/<id> page and the tray's sheet) keeps its own reply box, flat and edge to edge.
+  const phone = useIsMobile();
+  // Before any reply, on a page or the panel, the card and the reply box are one sheet, the box its foot. A read-only
+  // entry has no box to join.
+  const joined = !readOnly && !phone;
+  const now = Date.now();
+  const cardNode = (cardJoined: boolean) => (
+    <InboxEntryCard
+      card={card}
+      who={{ name: agentName, avatarUrl: getAgentAvatarUrl(agent ?? { id: agentId, name: agentName }), project: (waiting ?? history)?.project ?? "" }}
+      marks={{
+        due: waiting?.deadlineMs ? `Due ${entryTimeLabel(waiting.deadlineMs, now)}` : undefined,
+        urgency: waiting?.urgency,
+        priority: waiting?.priority,
+        isInfo: waiting?.isInfo,
+        tags: (waiting ?? history)?.freeTags ?? [],
+        urgentReason: waiting?.urgentReason,
+      }}
+      times={{
+        asked: card.askedMs !== null ? `Asked ${entryTimeLabel(card.askedMs, now)}` : "",
+        updated: card.updated?.ms ? `Updated ${entryTimeLabel(card.updated.ms, now)}` : undefined,
+      }}
+      outcome={history ? { label: history.outcomeLabel, summary: history.outcomeSummary } : null}
+      decide={
+        decides && !offer.settled
+          ? {
+              onAnswer: (choice) => void answer(choice),
+              explain,
+              single,
+              busy: busy || actions.openingRequestId === entryId,
+              error: barError,
+            }
+          : null
+      }
+      canDismiss={!offer.settled}
+      canMarkUnread={!offer.settled && from !== "others"}
+      onDismiss={() => void dismiss()}
+      onMarkUnread={() => void markUnread()}
+      compact={compact}
+      joined={cardJoined}
+    />
+  );
+  // Before anything is said: the card alone, with the composer right under it. After: the card, then the
+  // conversation's line, then the replies (Thread shows one or the other by whether it has rows).
+  const beforeReply = (
+    <InboxEntryLeading
+      conversation={folded ? "folded" : "none"}
+      messages={allMessages.length}
+      onToggle={() => setConversationOpen(true)}
+      compact={compact}
+      joined={joined}
+      phone={phone}
+    >
+      {cardNode(joined)}
+    </InboxEntryLeading>
+  );
+  // Once there is a conversation the sheet splits: the card stays its own area, the reply box a card of the same width
+  // under the conversation (D-1217: the conversation never goes inside the card).
+  const withReplies = (
+    <InboxEntryLeading conversation="open" messages={allMessages.length} compact={compact} phone={phone}>
+      {cardNode(false)}
+    </InboxEntryLeading>
+  );
+
+  if (entry.error && !thread) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+        <p role="alert">{entry.error}</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void entry.refresh()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="inbox-entry-view" className="flex min-h-0 flex-1 flex-col">
+      <ChatModelProvider agentId={agentId || undefined}>
+        <AgentRuntimeProvider agentName={agentId} inboxEntry={inboxEntry} presenceSurface={null}>
+          <HiddenCardActionsContext.Provider value={hiddenCardActions}>
+            {/* Pictures in the conversation are thumbnails; the card's own are capped by the card (Inbox only). */}
+            <PictureFrameContext.Provider value={ENTRY_REPLY_PICTURES}>
+            <Thread
+              compact={compact}
+              agentName={agentId}
+              placeholder={`Ask ${agentName} about this...`}
+              centerOnEmpty
+              // An entry is not a chat session: none of the chat's empty texts ever shows in it. With nothing said yet,
+              // its empty thread is the card, and the composer sits right under it.
+              emptyNotice={beforeReply}
+              leading={withReplies}
+              readOnly={readOnly}
+              readOnlyNotice={
+                offer.settled && unsent.trim() ? (
+                  <UnsentWords notice="This entry was closed while you were writing." words={unsent} />
+                ) : offer.settled ? (
+                  // An information entry is stored settled as it is written: it was never there to answer.
+                  offer.isInfo ? (
+                    "Nothing to answer here."
+                  ) : (
+                    "This entry is settled."
+                  )
+                ) : from === "others" ? (
+                  "Waiting on someone else. Nothing to answer here."
+                ) : decides ? (
+                  "This entry takes a choice, not a reply."
+                ) : (
+                  "This entry takes no reply."
+                )
+              }
+              hideModelControls
+              hideVoiceCall
+              hideSpeakBack
+              hideQuickActions
+              // The card is what is read first: an entry with replies opens on it, not scrolled down to its last reply.
+              openAtTop
+              entrySheet
+            />
+            </PictureFrameContext.Provider>
+          </HiddenCardActionsContext.Provider>
+        </AgentRuntimeProvider>
+      </ChatModelProvider>
+    </div>
+  );
+}

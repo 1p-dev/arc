@@ -353,7 +353,8 @@ function withFailover(params: {
           typeof attempt.result?.message === "string" &&
           (attempt.reason === "not-for-others" ||
             attempt.reason === "not-for-unattended" ||
-            attempt.reason === "only-when-picked")
+            attempt.reason === "only-when-picked" ||
+            attempt.reason === "not-in-pool")
             ? attempt.result.message
             : undefined;
         failed.push({ label: entry.provider.label, reason: attempt.reason, ...(sentence ? { sentence } : {}) });

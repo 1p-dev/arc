@@ -344,6 +344,12 @@ export const VoiceCallConfigSchema = z
 
     /** Timeout for response generation in ms (default 30s) */
     responseTimeoutMs: z.number().int().positive().default(30000),
+
+    /**
+     * Account pool the response model pays from (an `account_pools` id), as the pool of the project this line serves.
+     * Unset: the Default Pool, as before. The pool is a hard fence on the response's accounts.
+     */
+    responsePoolId: z.string().trim().min(1).optional(),
   })
   .strict();
 

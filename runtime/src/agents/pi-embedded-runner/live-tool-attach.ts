@@ -128,6 +128,7 @@ const NOOP_SHAPE_FIELDS = [
   "unknownTools",
   "unavailableTools",
   "ownerOnlyBlocked",
+  "subagentDenied",
   "excludedByDesign",
   "unknownToolsets",
 ] as const;
@@ -390,17 +391,25 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
     }
   };
 
-  /** Returns the names that could NOT attach to this run (empty on success). */
-  const attach = (names: string[]): string[] => {
+  /**
+   * Returns names that could NOT attach to this run, split into:
+   * - `deferredToNextTurn`: genuinely recoverable on the next turn (either the
+   *   agent is not initialized yet, or the run has a definition for the name
+   *   and withheld appending it to preserve the deferred tool plan cache);
+   * - `unavailable`: this run's post-policy tool universe has no definition for
+   *   the name (stripped by policy, model/channel restriction, or an
+   *   unavailable plugin), so promising next-turn availability would be false.
+   */
+  const attach = (names: string[]): { deferredToNextTurn: string[]; unavailable: string[] } => {
     if (names.length === 0) {
-      return [];
+      return { deferredToNextTurn: [], unavailable: [] };
     }
     if (!agent) {
       log.warn(
         `live tool attach skipped (no agent yet): tools=[${names.join(", ")}] ` +
           `runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
       );
-      return names;
+      return { deferredToNextTurn: names, unavailable: [] };
     }
     const present = new Set(agent.state.tools.map((tool) => tool.name));
     // Names the plan already declared: nothing to resolve and nothing to
@@ -413,23 +422,36 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
     const resolved = new Set(defs.map((tool) => tool.name));
     // A declared name that is not in the live array means the plan and the
     // tools the run actually sent have diverged, so its tool_reference names a
-    // schema the provider never saw. Appending it now would re-cache the whole
-    // prefix, so report it as unattached instead: the load is persisted and
-    // the next run declares it properly.
+    // schema the provider never saw. Check whether this run has a definition
+    // for it at all: if it does, withholding the append preserves the cache and
+    // the next run declares it; if it does not, the next turn under the same
+    // session/policy will lack it too, so report it as unavailable rather than
+    // promising next-turn attach.
     const undeclared = declared.filter((name) => !present.has(name));
+    let undeclaredResolvable = new Set<string>();
     if (undeclared.length > 0) {
+      undeclaredResolvable = new Set(params.resolveDefs(undeclared).map((tool) => tool.name));
       log.error(
         `live tool attach: [${undeclared.join(", ")}] are in the run tool plan's deferred ` +
           "block but absent from the live tool array, so they were never declared to the " +
           `provider. Not appending them: that would re-cache the prefix. runId=${params.runId ?? "?"}`,
       );
     }
-    const unresolved = [...missing.filter((name) => !resolved.has(name)), ...undeclared];
-    if (unresolved.length > 0) {
-      // Not fatal: the load is persisted, so the next run serves these tools.
+    const deferredToNextTurn = undeclared.filter((name) => undeclaredResolvable.has(name));
+    const unavailable = [
+      ...missing.filter((name) => !resolved.has(name)),
+      ...undeclared.filter((name) => !undeclaredResolvable.has(name)),
+    ];
+    if (deferredToNextTurn.length > 0) {
       log.warn(
-        `live tool attach could not resolve [${unresolved.join(", ")}]; ` +
-          `they become available on the next run. runId=${params.runId ?? "?"}`,
+        `live tool attach deferred [${deferredToNextTurn.join(", ")}] to the next run ` +
+          `to preserve the deferred tool plan. runId=${params.runId ?? "?"}`,
+      );
+    }
+    if (unavailable.length > 0) {
+      log.warn(
+        `live tool attach found no definition in this run for [${unavailable.join(", ")}]; ` +
+          `not promising next-turn availability. runId=${params.runId ?? "?"}`,
       );
     }
     if (defs.length > 0) {
@@ -447,28 +469,48 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           `running turn. runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
       );
     }
-    return unresolved;
+    return { deferredToNextTurn, unavailable };
   };
 
   // The load result claims same-turn availability; when a name cannot attach
-  // to THIS run (policy/universe divergence), say so in the result itself or
-  // the model retries into "Tool not found" until the circuit breaker trips.
-  const annotateUnresolved = (result: unknown, unresolved: string[]): void => {
-    if (unresolved.length === 0 || !result || typeof result !== "object") {
+  // to THIS run, tell the model honestly whether the next turn will carry it
+  // or whether this session has no definition for it at all.
+  const annotateUnresolved = (
+    result: unknown,
+    outcome: { deferredToNextTurn: string[]; unavailable: string[] },
+  ): void => {
+    if (
+      (outcome.deferredToNextTurn.length === 0 && outcome.unavailable.length === 0) ||
+      !result ||
+      typeof result !== "object"
+    ) {
       return;
     }
     const record = result as { content?: unknown };
     if (!Array.isArray(record.content)) {
       return;
     }
-    const one = unresolved.length === 1;
-    record.content.push({
-      type: "text",
-      text:
-        `NOTE: ${unresolved.join(", ")} could not attach to the current run; ` +
-        `${one ? "it" : "they"} will be available next turn. Do not retry ` +
-        `${one ? "it" : "them"} this turn.`,
-    });
+    if (outcome.deferredToNextTurn.length > 0) {
+      const one = outcome.deferredToNextTurn.length === 1;
+      record.content.push({
+        type: "text",
+        text:
+          `NOTE: ${outcome.deferredToNextTurn.join(", ")} could not attach to the current run; ` +
+          `${one ? "it" : "they"} will be available next turn. Do not retry ` +
+          `${one ? "it" : "them"} this turn.`,
+      });
+    }
+    if (outcome.unavailable.length > 0) {
+      const one = outcome.unavailable.length === 1;
+      record.content.push({
+        type: "text",
+        text:
+          `NOTE: ${outcome.unavailable.join(", ")} could not attach to this run because no tool ` +
+          "definition is available for this session (restricted by policy, model, channel, or an " +
+          `unavailable plugin); ${one ? "it" : "they"} will not become available on the next turn either. ` +
+          `Do not retry ${one ? "it" : "them"}.`,
+      });
+    }
   };
 
   /**
@@ -594,12 +636,13 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
     const addedNames = extractAddedToolNames(result);
     const revealed = extractAlreadyPresentNames(result).filter((name) => !addedNames.includes(name));
     const candidates = [...addedNames, ...revealed];
-    const unresolved = attach(candidates);
-    annotateUnresolved(
-      result,
-      unresolved.filter((name) => addedNames.includes(name) || isDeferredToolName(params.toolPlan, name)),
-    );
-    const unresolvedSet = new Set(unresolved);
+    const outcome = attach(candidates);
+    const shouldAnnotate = (name: string) => addedNames.includes(name) || isDeferredToolName(params.toolPlan, name);
+    annotateUnresolved(result, {
+      deferredToNextTurn: outcome.deferredToNextTurn.filter(shouldAnnotate),
+      unavailable: outcome.unavailable.filter(shouldAnnotate),
+    });
+    const unresolvedSet = new Set([...outcome.deferredToNextTurn, ...outcome.unavailable]);
     const liveNames = candidates.filter((name) => !unresolvedSet.has(name));
     markRevealedDeferredTools(
       result,

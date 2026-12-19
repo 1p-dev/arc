@@ -230,6 +230,7 @@ vi.mock("../knowledge/fold-heal.js", () => ({
 }));
 
 import { fillGuessedAgentProfiles } from "../agents/agent-profiles/fill.js";
+import { ensureCoreAgents } from "../agents/registry/provision.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
   isOnboardingDone,
@@ -654,6 +655,43 @@ describe("the delayed fold-heal block", () => {
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
+
+  it("attaches agent workspaces to Fold only once Fold answers", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    foldAnswers();
+    await bootAndSettle(cfgWithWorkspace());
+    await settleFoldHeal();
+
+    // Compose starts Fold after the gateway is healthy, so an attach during
+    // boot proper always failed on a fresh install; it now follows the wait.
+    const at = (name: string) => stepMocks.order.indexOf(name);
+    expect(at("fold-attach")).toBeGreaterThan(at("wait-for-fold"));
+    expect(at("fold-attach")).toBeLessThan(at("fold-heal-sweep"));
+    expect(stepMocks.order.filter((s) => s === "fold-attach")).toHaveLength(1);
+  });
+
+  it("waits for the agent workspaces to be registered before it attaches them", async () => {
+    // On a restart Fold answers at once, while core-agents:provision may still
+    // be running; the attach must not read the workspace rows before it ends.
+    let finishProvision: () => void = () => undefined;
+    vi.mocked(ensureCoreAgents).mockImplementationOnce((() => {
+      stepMocks.order.push("core-agents");
+      return new Promise<void>((resolve) => {
+        finishProvision = resolve;
+      });
+    }) as never);
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    foldAnswers();
+    await bootAndSettle(cfgWithWorkspace());
+    await settleFoldHeal();
+
+    expect(stepMocks.order).toContain("wait-for-fold");
+    expect(stepMocks.order).not.toContain("fold-attach");
+
+    finishProvision();
+    await settleFoldHeal();
+    expect(stepMocks.order).toContain("fold-attach");
+  });
 
   it("times its steps with the wrapper that still records after wind-down", async () => {
     writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");

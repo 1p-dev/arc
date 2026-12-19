@@ -815,7 +815,7 @@ describe("production config writer boundary", () => {
   });
 
   it("allows only the reviewed missing-only helper at Docker's two canonical publication sites", async () => {
-    const dockerSetup = await readRepoSource("ops/deploy/docker-setup.mjs");
+    const dockerSetup = await readRepoSource("deploy/docker-setup.mjs");
     // The helper moved to the runtime in plugin-migration chunk 11
     // (`runtime/src/migrations/filesystem-migrations.ts`); docker-setup, which
     // is the container pre-flight script and not part of the runtime's own
@@ -845,13 +845,13 @@ describe("production config writer boundary", () => {
 
   it("has no raw canonical filesystem writer outside the central Player One store", async () => {
     // plugin/ retired entirely (PLAN phase 2.3). The container pre-flight it
-    // used to hold now lives beside start.sh in ops/deploy and stays in the
+    // used to hold now lives beside start.sh in deploy and stays in the
     // sweep from there.
     const roots = [
       path.join(RUNTIME_ROOT, "src"),
       path.join(RUNTIME_ROOT, "extensions"),
       path.join(RUNTIME_ROOT, "scripts"),
-      path.join(REPO_ROOT, "ops", "deploy"),
+      path.join(REPO_ROOT, "deploy"),
     ];
     const approvedCentralFiles = new Set([
       path.join(RUNTIME_ROOT, "src", "commands", "doctor-config-preflight.ts"),
@@ -860,7 +860,7 @@ describe("production config writer boundary", () => {
       path.join(RUNTIME_ROOT, "src", "config", "legacy-config-copy.ts"),
     ]);
     const offenders: string[] = [];
-    const scriptRoots = [path.join(RUNTIME_ROOT, "scripts"), path.join(REPO_ROOT, "ops", "deploy")];
+    const scriptRoots = [path.join(RUNTIME_ROOT, "scripts"), path.join(REPO_ROOT, "deploy")];
     for (const root of roots) {
       for (const { filePath, source } of await productionSources(root)) {
         if (approvedCentralFiles.has(filePath) || !mayHoldRawWriter(source)) {
@@ -882,57 +882,26 @@ describe("production config writer boundary", () => {
   });
 
   it("keeps boot and first-create scripts off non-exclusive canonical config writes", async () => {
-    const dockerSetup = await readRepoSource("ops/deploy/docker-setup.mjs");
-    const pinBundled = await readRepoSource("ops/deploy/pin-bundled-plugins.mjs");
+    const dockerSetup = await readRepoSource("deploy/docker-setup.mjs");
+    const pinBundled = await readRepoSource("deploy/pin-bundled-plugins.mjs");
     const sandboxAgent = await readRepoSource("runtime/scripts/sandbox-agent.sh");
-    const podmanSetup = await readRepoSource("runtime/scripts/podman/setup.sh");
-    const podmanRun = await readRepoSource("runtime/scripts/run-player-one-podman.sh");
 
     const offenders: string[] = [];
     for (const [label, source, pattern] of [
-      ["ops/deploy/docker-setup.mjs: raw canonical writer", dockerSetup, /\bwriteConfigFileAtomic\(CONFIG_FILE\b/u],
-      ["ops/deploy/docker-setup.mjs: non-exclusive seed", dockerSetup, /\bcopyFileSync\(SEED_CONFIG,\s*CONFIG_FILE\b/u],
-      ["ops/deploy/pin-bundled-plugins.mjs: raw canonical writer", pinBundled, /\bfs\.writeFileSync\(configFile\b/u],
+      ["deploy/docker-setup.mjs: raw canonical writer", dockerSetup, /\bwriteConfigFileAtomic\(CONFIG_FILE\b/u],
+      ["deploy/docker-setup.mjs: non-exclusive seed", dockerSetup, /\bcopyFileSync\(SEED_CONFIG,\s*CONFIG_FILE\b/u],
+      ["deploy/pin-bundled-plugins.mjs: raw canonical writer", pinBundled, /\bfs\.writeFileSync\(configFile\b/u],
       ["runtime/scripts/sandbox-agent.sh: root create mutation", sandboxAgent, /\bwrite_player_one_entry\s*\(\)/u],
       ["runtime/scripts/sandbox-agent.sh: Python root write", sandboxAgent, /\bp\.write_text\(/u],
       ["runtime/scripts/sandbox-agent.sh: Python root replacement", sandboxAgent, /\bos\.replace\(tmp,\s*p\)/u],
       ["runtime/scripts/sandbox-agent.sh: direct agent-file unlink", sandboxAgent, /\baf\.unlink\(\)/u],
       ["runtime/scripts/sandbox-agent.sh: inline registration rewrite", sandboxAgent, /c\["agents"\]\["list"\]/u],
-      [
-        "runtime/scripts/podman/setup.sh: non-exclusive first create",
-        podmanSetup,
-        /if \[\[ ! -f "\$PLAYER_ONE_CONFIG\/1p\.json" \]\]; then[\s\S]*?cat > '\$PLAYER_ONE_CONFIG\/1p\.json'/u,
-      ],
-      [
-        "runtime/scripts/run-player-one-podman.sh: non-exclusive first create",
-        podmanRun,
-        /if \[\[ ! -f "\$CONFIG_JSON" \]\]; then[\s\S]*?>"\$CONFIG_JSON"/u,
-      ],
     ] as const) {
       if (pattern.test(source)) {
         offenders.push(label);
       }
     }
     expect(offenders).toEqual([]);
-  });
-
-  it("publishes missing-only podman configs with complete durable bytes and hard-link exclusivity", async () => {
-    for (const caller of ["runtime/scripts/podman/setup.sh", "runtime/scripts/run-player-one-podman.sh"]) {
-      const source = await readRepoSource(caller);
-      expect(source, caller).toMatch(/mktemp ["']?\$\{?target\}?\.candidate\./u);
-      expect(source, caller).toMatch(/sync -f ["']?\$candidate["']?/u);
-      expect(source, caller).toMatch(/if ln -- ["']?\$candidate["']? ["']?\$target["']?/u);
-      expect(source, caller).toMatch(/rm -f -- ["']?\$candidate["']?/u);
-      const linkIndex = source.indexOf('if ln -- "$candidate" "$target"');
-      const parentSync = 'sync -f "$(dirname "$target")"';
-      const durablePublishIndex = source.indexOf(parentSync, linkIndex);
-      const cleanupIndex = source.indexOf('rm -f -- "$candidate"', durablePublishIndex);
-      const durableCleanupIndex = source.indexOf(parentSync, cleanupIndex);
-      expect(linkIndex, caller).toBeGreaterThan(-1);
-      expect(durablePublishIndex, caller).toBeGreaterThan(linkIndex);
-      expect(cleanupIndex, caller).toBeGreaterThan(durablePublishIndex);
-      expect(durableCleanupIndex, caller).toBeGreaterThan(cleanupIndex);
-    }
   });
 
   /**

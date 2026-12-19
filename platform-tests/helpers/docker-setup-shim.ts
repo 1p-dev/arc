@@ -7,7 +7,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 /**
  * Every plugin-SDK seam the container pre-flight imports.
  *
- * `ops/deploy/docker-setup.mjs` runs before the runtime and resolves these
+ * `deploy/docker-setup.mjs` runs before the runtime and resolves these
  * the way the image does: the script sits at `/app/deploy`, inside the `player-one`
  * package, so Node answers the bare specifier by SELF-REFERENCE through
  * `/app/package.json`'s `exports` map, which points at the built dist. A source
@@ -50,7 +50,7 @@ export function createDockerSetupShim(root: string): string {
   }
   // The script must sit inside the shim's node_modules scope to resolve it.
   for (const file of ["docker-setup.mjs", "pin-bundled-plugins.mjs"]) {
-    fs.copyFileSync(path.join(repoRoot, "ops", "deploy", file), path.join(scriptDir, file));
+    fs.copyFileSync(path.join(repoRoot, "deploy", file), path.join(scriptDir, file));
   }
   return scriptDir;
 }

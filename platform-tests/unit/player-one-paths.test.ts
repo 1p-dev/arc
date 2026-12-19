@@ -28,7 +28,7 @@ import { resolveCanonicalConfigPath, resolveStateDir } from "../../runtime/src/c
  * The last block is the parity pin: every plugin name answers exactly as the
  * canon and as the runtime's own resolvers (`config/paths.ts`).
  *
- *   bare metal (mai, host.example.com): no PLAYER_ONE_STATE_DIR -- the state dir IS the config
+ *   bare metal: no PLAYER_ONE_STATE_DIR -- the state dir IS the config
  *                           home, `~/.1p`.
  *   k8s tenant:             PLAYER_ONE_STATE_DIR is a separate PVC mount
  *                           (`/data/state`) and the config home stays under

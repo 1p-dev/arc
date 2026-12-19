@@ -9,10 +9,10 @@ You are adding three containers to a runtime that is already serving.
 | Container | Image or build | Listens on | Stores |
 |---|---|---|---|
 | `qdrant` | `qdrant/qdrant` | 6334 on the private network | the vectors |
-| `fold` | `ghcr.io/example/image` | 3030 | `fold.db`, and it reads the workspace files it indexes |
+| `fold` | `ghcr.io/1p-dev/fold-community` | 3030 | `fold.db`, and it reads the workspace files it indexes |
 | `search-indexer` | built from `services/search-indexer/` | 4318 | one SQLite database: the FTS5 index, the cursors and the last fifty runs |
 
-All three are defined in `ops/deploy/docker-compose.yml` beside the runtime, so a single-host deployment can bring the lot up with `docker compose up -d`. The steps below name them one at a time, because the common case is adding search to a runtime that already exists. `services/search-indexer/docker-compose.example.yml` is the indexer on its own.
+All three are defined in `deploy/docker-compose.yml` beside the runtime, and all three start by default (Fold is part of Arc), so a single-host deployment brings the lot up with `docker compose up -d`. The steps below name them one at a time, because the common case is adding search to a runtime that already exists. `services/search-indexer/docker-compose.example.yml` is the indexer on its own.
 
 This layer is not set up by asking the assistant. Once it is running the assistant drives the same runtime methods the Admin pages use, so checking an index or rebuilding one is a question you can ask it, and the pages below are where you confirm the answer.
 
@@ -24,9 +24,9 @@ This layer is not set up by asking the assistant. Once it is running the assista
 
 ## 1. Generate the two shared secrets
 
-Fold takes one admin key and the indexer takes one API key. Both are shared between the service and the runtime, so generate them before anything starts.
+Fold takes one admin key and the indexer takes one API key. Both are shared between the service and the runtime, so generate them before anything starts. In the shipped stack the installer writes `FOLD_TOKEN`; an `.env` without one gets it from the runtime's `start.sh`, which makes it once on the `fold-secret` volume that only the runtime and Fold mount.
 
-`FOLD_TOKEN` has a shape Fold recognises, `fold_{8 hex}_{secret}`, and `ops/deploy/.env.example` carries the generator:
+`FOLD_TOKEN` has a shape Fold recognises, `fold_{8 hex}_{secret}`, and `deploy/.env.example` carries the generator:
 
 ```
 printf "fold_$(openssl rand -hex 4)_$(openssl rand -base64 32 | tr -d '/+=' | head -c 32)\n"
@@ -47,20 +47,21 @@ Start Qdrant first, then Fold, which declares `depends_on: qdrant`.
 | `QDRANT_URL` | `http://qdrant:6334` | the vector store |
 | `ADMIN_BOOTSTRAP_TOKEN` | `FOLD_TOKEN` | provisions the admin key on a first start |
 | `ADMIN_API_KEY` | `FOLD_TOKEN` | the key the runtime then presents |
-| `LLM_PROVIDER_PLAYER_ONE_BASE_URL` | `http://gateway:18789/v1` | the runtime's OpenAI-compatible endpoint |
-| `LLM_PROVIDER_PLAYER_ONE_MODEL` | `agent:passthrough` | routes to the passthrough agent |
-| `LLM_PROVIDER_PLAYER_ONE_API_KEY` | the runtime token | how Fold authenticates to it |
+| `LLM_PROVIDER_ARC_TYPE` | `openai_compat` | required: Fold skips a provider without it |
+| `LLM_PROVIDER_ARC_BASE_URL` | `http://gateway:18789/v1` | the runtime's OpenAI-compatible endpoint |
+| `LLM_PROVIDER_ARC_MODEL` | `agent:passthrough` | routes to the passthrough agent |
+| `LLM_PROVIDER_ARC_API_KEY` | the runtime token | how Fold authenticates to it |
 | `FILE_WATCHER_ENABLED` | `false` | Fold's own watcher, off by design |
 
 Three of those repay a second look.
 
 The two admin variables carry the same value on purpose: the first bootstraps the key, the second is what is checked afterwards. Point them at one token and the runtime uses that token for everything.
 
-The `LLM_PROVIDER_PLAYER_ONE_*` block sends Fold back to the runtime for the summarising and embedding it needs, so indexing runs on the installation's own provider accounts rather than a second set of keys. The endpoint is governed by `gateway.http.endpoints.chatCompletions.enabled`, which the container bootstrap in `runtime/src/config/container-bootstrap.ts` enables when it is absent. `OPENROUTER_API_KEY` is passed through for an installation that would rather Fold used an account of its own; the shipped stack sets `OPENROUTER_LLM_ENABLED` to `false` and routes through the runtime instead.
+The `LLM_PROVIDER_ARC_*` block sends Fold's LLM calls (summaries) back to the runtime, so they run on the installation's own provider accounts rather than a second set of keys. The endpoint is governed by `gateway.http.endpoints.chatCompletions.enabled`, which the container bootstrap in `runtime/src/config/container-bootstrap.ts` enables when it is absent. Embeddings are separate: Fold needs exactly one embedding provider, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL` (see "Memory search" in [deploy/README.md](../../../deploy/README.md)). Without one, the shipped entrypoint holds Fold, up but unhealthy, rather than let it index with placeholder vectors. The shipped stack sets `OPENROUTER_LLM_ENABLED` to `false`, so an OpenRouter key is used for embeddings only, and it does not pass `OPENAI_API_KEY` to Fold, which would also turn it on as a language model.
 
 `FILE_WATCHER_ENABLED` is read by Fold without any prefix. A `FOLD_`-prefixed spelling is inert, so a stack that believes it has turned the watcher off with `FOLD_FILE_WATCHER_ENABLED` has not. It is off here because indexing is driven from the runtime side, which keeps the pipeline the same on a developer's machine as in a hosted deployment.
 
-Mount the workspace root into Fold read only at whatever path you intend to use as its prefix (`/data/workspaces` in the shipped stack). The image runs as the `fold` user, and the compose entrypoint chowns the top level of `/data` before dropping to it.
+Mount the workspace root into Fold read only at whatever path you intend to use as its prefix (`/player-one/workspaces` in the shipped stack, which mounts only the `workspaces` subpath of `player-one-home`, so the vault keys, sign-in stores and settings beside it are not in Fold's container). Fold runs as the runtime's own user (uid 1000), because the runtime writes workspace folders 700 and files 600: the compose entrypoint starts as root, gives every file in `/data` to 1000:1000 (`chown -h`, so links are never followed), then drops to that user with `setpriv`.
 
 Expected result: the container's health check passes. `GET /health` on port 3030 answers with a 2xx.
 
@@ -140,6 +141,8 @@ Fold indexes nothing until something is bound to it. Agent workspaces are attach
 - Admin > Fold (`/admin/fold`) does the same across every item the operator can reach. **Pause all** and **Resume all** there apply to the whole accessible inventory rather than to the rows the search box has filtered, so say which you mean before confirming.
 
 After the first attach, changes are pushed by the runtime's notifier rather than noticed by Fold, which is why the watcher is off in step 2.
+
+A workspace attach that makes a new Fold project first sets that project's `max_file_bytes` to 2 MiB, then queues its first index. A per-project value overrides Fold's server-wide `INDEXING_MAX_FILE_BYTES` default. Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
 
 Expected result: the item reads Ready with a last-indexed timestamp and a non-zero memory count, and its token usage appears under Indexing.
 

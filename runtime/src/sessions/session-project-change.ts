@@ -16,6 +16,20 @@ export type SessionProjectChange = SessionProjectAssignment & {
   notice: AppendSystemEntryResult;
 };
 
+/** Whether the chat has had any turn, token or text: a chat that has not may still be filed without a moved-chat notice. */
+export function isSessionStarted(sessionKey: string): boolean {
+  const existing = sessionIndexGet(sessionKey);
+  return (
+    existing !== null &&
+    (existing.messageCount > 0 ||
+      existing.totalTokens > 0 ||
+      existing.firstText !== null ||
+      existing.lastText !== null ||
+      existing.firstTextAt !== null ||
+      existing.lastTextAt !== null)
+  );
+}
+
 /**
  * Stamp a newly-created chat before its first turn. This deliberately does not
  * clear skills or append a moved-chat notice because no prior Project context
@@ -43,16 +57,7 @@ export async function assignInitialSessionProject(
   if (!targetProjectId) {
     throw new Error("project_id_required");
   }
-  const existing = sessionIndexGet(key);
-  const started =
-    existing !== null &&
-    (existing.messageCount > 0 ||
-      existing.totalTokens > 0 ||
-      existing.firstText !== null ||
-      existing.lastText !== null ||
-      existing.firstTextAt !== null ||
-      existing.lastTextAt !== null);
-  if (started && getSessionProjectId(key) !== targetProjectId) {
+  if (isSessionStarted(key) && getSessionProjectId(key) !== targetProjectId) {
     throw new Error("session_already_started_use_set_project");
   }
   const assignment = (await sessionIndexSetProjectIdsAsync([key], targetProjectId))[0];

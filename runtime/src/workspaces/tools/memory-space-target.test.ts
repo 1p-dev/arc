@@ -150,11 +150,11 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
     const mainContainer = join(directory, "memory-systems");
     const mainWs = await workspaceCreate({ name: "Memory systems", localPath: mainContainer });
     const divMemoryId = insertSpace({
-      slug: "div-arc-memory",
+      slug: "div-example-memory",
       workspacePath: mainContainer,
-      systemRoot: join(mainContainer, "memories", "div-arc-memory"),
+      systemRoot: join(mainContainer, "memories", "div-example-memory"),
     });
-    setProjectMemoryAccess({ projectId: project.id, memoryId: "div-arc-memory", linkPolicy: "manage" });
+    setProjectMemoryAccess({ projectId: project.id, memoryId: "div-example-memory", linkPolicy: "manage" });
 
     const secondaryContainer = join(directory, "secondary-memory-systems");
     const secondaryWs = await workspaceCreate({ name: "Secondary memories", localPath: secondaryContainer });
@@ -190,17 +190,17 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
 
     // save_memory emits { memorySpace, path } with no container UUID.
     const guideRaw = await createSaveMemoryTool(undefined, harnessCtx).execute("guide", {
-      target_slug: "div-arc-memory",
+      target_slug: "div-example-memory",
     });
     expect(typeof guideRaw).toBe("string");
     const guide = guideRaw as string;
-    expect(guide).toContain('"memorySpace": "div-arc-memory"');
+    expect(guide).toContain('"memorySpace": "div-example-memory"');
     expect(guide).not.toContain(mainWs.id);
 
     // Harness writes, reads, and edits via slug with no UUID.
     const writeRes = parseResult(
       await createWorkspaceWriteFileTool(harnessCtx).execute("w1", {
-        memorySpace: "div-arc-memory",
+        memorySpace: "div-example-memory",
         path: "memory/inbox/2026-12-15-harness-note.md",
         content: "# Harness note\n\nOriginal line.\n",
       }),
@@ -209,11 +209,11 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
       workspaceId: mainWs.id,
       path: "memory/inbox/2026-12-15-harness-note.md",
     });
-    expect(String(writeRes.workspaceLink)).toContain(`workspace://${mainWs.id}/memories/div-arc-memory/`);
+    expect(String(writeRes.workspaceLink)).toContain(`workspace://${mainWs.id}/memories/div-example-memory/`);
 
     const readRes = parseResult(
       await createWorkspaceReadFileTool(harnessCtx).execute("r1", {
-        memorySpace: "div-arc-memory",
+        memorySpace: "div-example-memory",
         path: "memory/inbox/2026-12-15-harness-note.md",
       }),
     );
@@ -221,7 +221,7 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
 
     const editRes = parseResult(
       await createWorkspaceEditFileTool(harnessCtx).execute("e1", {
-        memorySpace: "div-arc-memory",
+        memorySpace: "div-example-memory",
         path: "memory/inbox/2026-12-15-harness-note.md",
         old_string: "Original line.",
         new_string: "Corrected line.",
@@ -230,7 +230,7 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
     expect(editRes).toMatchObject({ replacements: 1 });
     expect(
       readFileSync(
-        join(mainContainer, "memories", "div-arc-memory", "memory", "inbox", "2026-12-15-harness-note.md"),
+        join(mainContainer, "memories", "div-example-memory", "memory", "inbox", "2026-12-15-harness-note.md"),
         "utf8",
       ),
     ).toContain("Corrected line.");
@@ -281,14 +281,14 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
     const container = join(directory, "memory-systems");
     await workspaceCreate({ name: "Memory systems", localPath: container });
     insertSpace({
-      slug: "div-arc-memory",
+      slug: "div-example-memory",
       workspacePath: container,
-      systemRoot: join(container, "memories", "div-arc-memory"),
+      systemRoot: join(container, "memories", "div-example-memory"),
     });
-    setProjectMemoryAccess({ projectId: project.id, memoryId: "div-arc-memory", linkPolicy: "manage" });
+    setProjectMemoryAccess({ projectId: project.id, memoryId: "div-example-memory", linkPolicy: "manage" });
 
     // Imported a2a agent refused identically for existing and nonexistent Space.
-    for (const slug of ["div-arc-memory", "does-not-exist"]) {
+    for (const slug of ["div-example-memory", "does-not-exist"]) {
       const res = parseResult(
         await createWorkspaceWriteFileTool({ agentId: "remote-a2a", projectId: project.id }).execute("imp", {
           memorySpace: slug,
@@ -300,7 +300,7 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
     }
 
     // Registered jailed agent refused before lookup on write, edit, and read.
-    for (const slug of ["div-arc-memory", "does-not-exist"]) {
+    for (const slug of ["div-example-memory", "does-not-exist"]) {
       const w = parseResult(
         await createWorkspaceWriteFileTool({ agentId: "jailed-bot", projectId: project.id }).execute("j-w", {
           memorySpace: slug,
@@ -322,7 +322,7 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
     // Context sandboxed: true also refused before lookup.
     const sb = parseResult(
       await createWorkspaceEditFileTool({ agentId: "worker", projectId: project.id, sandboxed: true }).execute("sb-e", {
-        memorySpace: "div-arc-memory",
+        memorySpace: "div-example-memory",
         path: "READ.md",
         old_string: "Read",
         new_string: "Hacked",
@@ -377,18 +377,18 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
     await workspaceCreate({ name: "Memory systems", localPath: container });
 
     insertSpace({
-      slug: "div-arc-memory",
+      slug: "div-example-memory",
       workspacePath: container,
-      systemRoot: join(container, "memories", "div-arc-memory"),
+      systemRoot: join(container, "memories", "div-example-memory"),
     });
-    setProjectMemoryAccess({ projectId: projectA.id, memoryId: "div-arc-memory", linkPolicy: "manage" });
+    setProjectMemoryAccess({ projectId: projectA.id, memoryId: "div-example-memory", linkPolicy: "manage" });
 
     insertSpace({
-      slug: "div-arc-readonly",
+      slug: "div-example-readonly",
       workspacePath: container,
-      systemRoot: join(container, "memories", "div-arc-readonly"),
+      systemRoot: join(container, "memories", "div-example-readonly"),
     });
-    setProjectMemoryAccess({ projectId: projectA.id, memoryId: "div-arc-readonly", linkPolicy: "use" });
+    setProjectMemoryAccess({ projectId: projectA.id, memoryId: "div-example-readonly", linkPolicy: "use" });
 
     // Unauthorised space in another project — must NEVER be revealed or hinted.
     insertSpace({
@@ -436,39 +436,41 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
     // Typo close to a read-only space is NOT hinted on write, but IS hinted on read.
     const roWriteTypo = parseResult(
       await createWorkspaceWriteFileTool(ctx).execute("ro-w-typo", {
-        memorySpace: "div-arc-readonli",
+        memorySpace: "div-example-readonli",
         path: "memory/inbox/2026-12-15-a.md",
         content: "x",
       }),
     );
     expect(roWriteTypo.error).toBe("memory_space_not_found");
-    expect(String(roWriteTypo.message)).not.toContain("div-arc-readonly");
+    expect(String(roWriteTypo.message)).not.toContain("div-example-readonly");
 
     const roReadTypo = parseResult(
       await createWorkspaceReadFileTool(ctx).execute("ro-r-typo", {
-        memorySpace: "div-arc-readonli",
+        memorySpace: "div-example-readonli",
         path: "READ.md",
       }),
     );
     expect(roReadTypo.error).toBe("memory_space_not_found");
-    expect(String(roReadTypo.message)).toContain("Did you mean 'div-arc-readonly'?");
+    expect(String(roReadTypo.message)).toContain("Did you mean 'div-example-readonly'?");
 
     // Typo close to an authorised writable space hints it without writing anything.
     const authTypo = parseResult(
       await createWorkspaceWriteFileTool(ctx).execute("auth-typo", {
-        memorySpace: "div-arc-memry",
+        memorySpace: "div-example-memry",
         path: "memory/inbox/2026-12-15-typo.md",
         content: "must not auto-write",
       }),
     );
     expect(authTypo.error).toBe("memory_space_not_found");
-    expect(String(authTypo.message)).toContain("Did you mean 'div-arc-memory'?");
-    expect(existsSync(join(container, "memories", "div-arc-memory", "memory", "inbox", "2026-12-15-typo.md"))).toBe(
+    expect(String(authTypo.message)).toContain("Did you mean 'div-example-memory'?");
+    expect(existsSync(join(container, "memories", "div-example-memory", "memory", "inbox", "2026-12-15-typo.md"))).toBe(
       false,
     );
 
     // Ambiguous tie between two authorised spaces returns null (no hint).
-    expect(closestAuthorisedMemorySpace("div-arc-ab", [{ slug: "div-arc-aa" }, { slug: "div-arc-ac" }])).toBeNull();
+    expect(
+      closestAuthorisedMemorySpace("div-example-ab", [{ slug: "div-example-aa" }, { slug: "div-example-ac" }]),
+    ).toBeNull();
   });
 
   it("enforces mutual exclusion, path traversal, symlink, structural-path, and refusal-mark guards", async () => {

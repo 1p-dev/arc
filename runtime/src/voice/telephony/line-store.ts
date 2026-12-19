@@ -26,7 +26,7 @@ const log = createSubsystemLogger("phone-lines-store");
 // 3 adds the flush token. 4 adds the caller-chat policy and the number bindings. 5 adds the provider's end reason on a call.
 // 6 adds `held_at`: a line a full restore brought, paused until Go live.
 // 7 adds `pin_attempts`: outcomes of spoken/keypad PIN checks for per-call and hourly lockouts (never digits).
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const readPhoneLinesSchema = readSettingsSchema("phone_lines_settings", "value_json");
 
 export const PHONE_LINE_MODES = ["brain", "consult"] as const;
@@ -80,6 +80,11 @@ export type PhoneLineRecord = {
   callerChats?: PhoneLineCallerChats;
   /** Number-to-chat rules (E.164 numbers), checked before the policy; absent means none. */
   bindings?: PhoneLineBinding[];
+  /**
+   * The project the line was registered in: the chats its calls open are filed there before their first turn, so the
+   * calls pay from that project's pool. Absent on a line registered before this was kept; its chats stay in Default.
+   */
+  projectId?: string;
   /** The api-keys row holding the line key's hash. */
   apiKeyId: string;
   keyPrefix: string;
@@ -171,6 +176,7 @@ function migrate(db: DatabaseSync): void {
       key_vault_item_id     TEXT,
       webhook_secret_vault_item_id TEXT,
       held_at               INTEGER,
+      project_id            TEXT,
       created_at            INTEGER NOT NULL,
       updated_at            INTEGER NOT NULL
     );
@@ -238,6 +244,10 @@ function migrate(db: DatabaseSync): void {
   }
   if (current < 6) {
     addColumnIfMissing(db, "phone_lines", "held_at", "INTEGER");
+  }
+  if (current < 8) {
+    // The project the line was registered in. A line registered before this has none and its chats stay in Default.
+    addColumnIfMissing(db, "phone_lines", "project_id", "TEXT");
   }
   if (current < SCHEMA_VERSION) {
     db.prepare(
@@ -329,6 +339,7 @@ type PhoneLineRow = {
   key_vault_item_id: string | null;
   webhook_secret_vault_item_id: string | null;
   held_at: number | null;
+  project_id: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -396,6 +407,7 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
     // The plaintext column is read for its presence only; its value never leaves the store.
     legacyPlaintextSecret: row.webhook_secret !== null,
     ...(row.held_at !== null && row.held_at !== undefined ? { heldAt: row.held_at } : {}),
+    ...(row.project_id ? { projectId: row.project_id } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -403,7 +415,7 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
 
 const SELECT_COLUMNS = `line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
   flush_token, caller_chats, bindings_json, api_key_id, key_prefix, webhook_secret, key_vault_item_id,
-  webhook_secret_vault_item_id, held_at, created_at, updated_at`;
+  webhook_secret_vault_item_id, held_at, project_id, created_at, updated_at`;
 
 /** Every line, oldest first; a line for one agent when `agentId` is given. Fail-open: empty when the store is unavailable. */
 export function listPhoneLines(filter?: { agentId?: string }): PhoneLineRecord[] {
@@ -464,8 +476,8 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
     `INSERT INTO phone_lines
        (line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json, flush_token,
         caller_chats, bindings_json, api_key_id, key_prefix, webhook_secret, key_vault_item_id,
-        webhook_secret_vault_item_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+        webhook_secret_vault_item_id, project_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
   ).run(
     record.lineId,
     record.agentId,
@@ -482,9 +494,37 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
     record.keyPrefix,
     record.keyVaultItemId ?? null,
     record.webhookSecretVaultItemId ?? null,
+    record.projectId ?? null,
     record.createdAt,
     record.updatedAt,
   );
+}
+
+/** Give a line its project when it has none. False when the line has one already, or there is no such line. */
+export function setPhoneLineProjectIfUnset(lineId: string, projectId: string): boolean {
+  const s = requireStore();
+  const result = stmt(s, `UPDATE phone_lines SET project_id = ? WHERE line_id = ? AND project_id IS NULL`).run(
+    projectId,
+    lineId,
+  );
+  return Number(result.changes ?? 0) > 0;
+}
+
+const PROJECT_BACKFILL_KEY = "project_backfill_done";
+
+/** Whether the one-time fill of the lines registered before they kept a project has finished. */
+export function phoneLineProjectBackfillDone(): boolean {
+  const s = requireStore();
+  return Boolean(stmt(s, `SELECT 1 FROM phone_lines_settings WHERE key = ?`).get(PROJECT_BACKFILL_KEY));
+}
+
+export function markPhoneLineProjectBackfillDone(): void {
+  const s = requireStore();
+  stmt(
+    s,
+    `INSERT INTO phone_lines_settings (key, value_json) VALUES (?, 'true')
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+  ).run(PROJECT_BACKFILL_KEY);
 }
 
 /**

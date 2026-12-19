@@ -5,14 +5,14 @@ import { describe, expect, it } from "vitest";
 /**
  * What the container seed IS, and what its basename is worth.
  *
- * `ops/deploy/docker-setup.mjs` copies `SEED_CONFIG` into `CONFIG_FILE` on
+ * `deploy/docker-setup.mjs` copies `SEED_CONFIG` into `CONFIG_FILE` on
  * a tenant's first boot. The two names are independent facts:
  *
  *   - the DESTINATION's name is the canon's. `resolveContainerConfigFile()`
  *     reads `PLAYER_ONE_CONFIG_FILENAME` through the state-paths seam
  *     (pinned next door in `docker-setup-config-name.test.ts`).
  *   - the SOURCE's name is only the name of a file inside the image, and the
- *     image copies the DIRECTORY (`COPY ops/deploy /app/deploy`), so nothing
+ *     image copies the DIRECTORY (`COPY deploy /app/deploy`), so nothing
  *     between the repository and the running container spells the basename.
  *
  * These pins hold the two halves of it: the constant and the shipped file
@@ -23,7 +23,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const read = (rel: string): string => readFileSync(path.join(repoRoot, rel), "utf8");
 
-const dockerSetup = read("ops/deploy/docker-setup.mjs");
+const dockerSetup = read("deploy/docker-setup.mjs");
 
 /** The literal a `const NAME = "..."` declaration holds. */
 function constantIn(source: string, name: string): string {
@@ -46,27 +46,27 @@ describe("the container seed config", () => {
   it("names a file this repository actually ships", () => {
     const seed = constantIn(dockerSetup, "SEED_CONFIG");
     expect(seed.startsWith("/app/deploy/"), seed).toBe(true);
-    const shipped = path.posix.join("ops/deploy", path.posix.basename(seed));
+    const shipped = path.posix.join("deploy", path.posix.basename(seed));
     expect(existsSync(path.join(repoRoot, shipped)), `${seed} -> ${shipped} is not in the tree`).toBe(
       true,
     );
     expect(() => JSON.parse(read(shipped))).not.toThrow();
     // The control: the check above can fail. A basename the seed does NOT use
     // is absent, so "the file is there" is a fact about this seed rather than
-    // about `ops/deploy` answering yes to everything.
-    expect(existsSync(path.join(repoRoot, "ops/deploy/not-the-seed.json"))).toBe(false);
+    // about `deploy` answering yes to everything.
+    expect(existsSync(path.join(repoRoot, "deploy/not-the-seed.json"))).toBe(false);
   });
 
   it("is copied as a directory, so its basename is nobody's contract", () => {
     // Both the production image and the boot-matrix harness take the whole
-    // `ops/deploy` tree. A COPY naming one file under it would make the seed's
+    // `deploy` tree. A COPY naming one file under it would make the seed's
     // basename load-bearing again, which is exactly the assumption the
     // 2026-09-03 rename retired.
     for (const dockerfile of ["Dockerfile", "scripts/boot-matrix/Dockerfile"]) {
       const copies = contextCopies(dockerfile);
-      expect(copies, dockerfile).toContainEqual({ from: "ops/deploy", to: "/app/deploy" });
-      const named = copies.filter((c) => c.from.startsWith("ops/deploy/"));
-      expect(named, `${dockerfile} names a file under ops/deploy: ${JSON.stringify(named)}`).toEqual(
+      expect(copies, dockerfile).toContainEqual({ from: "deploy", to: "/app/deploy" });
+      const named = copies.filter((c) => c.from.startsWith("deploy/"));
+      expect(named, `${dockerfile} names a file under deploy: ${JSON.stringify(named)}`).toEqual(
         [],
       );
     }

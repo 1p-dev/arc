@@ -11,6 +11,7 @@
  * stays under the router's own provider) is kept, so every model stays reachable.
  */
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { bundledProviderDeclaresRouterDiscovery } from "../providers/router-discovery-bundled.js";
 import { routerPoolReachesAccountOffInArc } from "./account-use-refusal.js";
 import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
@@ -69,4 +70,44 @@ export function routerConnectionsOffInArc(store: AuthProfileStore): Set<string> 
     }
   }
   return off;
+}
+
+/**
+ * Providers whose model rows come from a router: each router account's own service (Claude, ChatGPT, Antigravity...)
+ * and the router connection's provider, including a router connection with no synced virtual accounts (such as a
+ * client-key-only router without a management key or a named router instance in providers.db). Lists leave a retired
+ * catalogue id out of these providers' rows, because a router keeps listing ids Arc has dropped; a direct account's
+ * rows are the catalogue's current rows already.
+ */
+export function routerListedProviders(
+  store: AuthProfileStore | undefined,
+  providers: readonly { id: string; type?: string }[] = [],
+): Set<string> {
+  const listed = new Set<string>();
+  const profiles = store?.profiles ?? {};
+  for (const credential of Object.values(profiles)) {
+    if (isVirtualAccountCredential(credential)) {
+      if (typeof credential.provider === "string" && credential.provider.trim()) {
+        listed.add(normalizeProviderIdForAuth(credential.provider));
+      }
+      const connection = profiles[credential.via.connectionProfileId];
+      if (typeof connection?.provider === "string" && connection.provider.trim()) {
+        listed.add(normalizeProviderIdForAuth(connection.provider));
+      }
+      continue;
+    }
+    if (
+      typeof credential.provider === "string" &&
+      credential.provider.trim() &&
+      bundledProviderDeclaresRouterDiscovery({ id: credential.provider })
+    ) {
+      listed.add(normalizeProviderIdForAuth(credential.provider));
+    }
+  }
+  for (const provider of providers) {
+    if (provider.id.trim() && bundledProviderDeclaresRouterDiscovery(provider)) {
+      listed.add(normalizeProviderIdForAuth(provider.id));
+    }
+  }
+  return listed;
 }

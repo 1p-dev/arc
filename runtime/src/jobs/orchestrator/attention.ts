@@ -16,6 +16,7 @@ import { getJob, jobExists, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
+import { postJobInboxEntrySafely } from "./job-inbox-entry.js";
 import { withJobLock } from "./job-mutex.js";
 import { hasProgressAfter, hasSupersedingWork } from "./reconciliation.js";
 import { AGENT, MAX_RESUME_ATTEMPTS, RESUME_COOLDOWN_MS } from "./timings.js";
@@ -158,7 +159,19 @@ export async function clearSupersededResumeRequest(job: Job, log: TaggedLogger):
   });
 }
 
-export async function alertOperator(job: Job, message: string): Promise<void> {
+export type AlertOperatorOptions = {
+  /** The job is parked until the operator acts: the inbox entry is an ask, not information. */
+  waitsOnOperator?: boolean;
+  /** The alert is about one task: its inbox entry is that task's, not the job's. */
+  taskId?: string;
+};
+
+/**
+ * Post an orchestrator alert to the job's mailbox, and the same alert to the
+ * operator inbox as one entry per job (or per task), from the job, at normal
+ * urgency. The mailbox copy is written first and never depends on the inbox.
+ */
+export async function alertOperator(job: Job, message: string, opts: AlertOperatorOptions = {}): Promise<void> {
   const msgs = await listMessages(job.id);
   msgs.push({
     id: randomUUID(),
@@ -172,6 +185,14 @@ export async function alertOperator(job: Job, message: string): Promise<void> {
     readBy: [],
   });
   await saveMessages(job.id, msgs);
+  await postJobInboxEntrySafely({
+    jobId: job.id,
+    ...(opts.taskId ? { taskId: opts.taskId } : {}),
+    title: `Orchestrator alert: ${job.title}`,
+    context: message,
+    kind: opts.waitsOnOperator ? "ask" : "inform",
+    urgency: "normal",
+  });
 }
 
 /**

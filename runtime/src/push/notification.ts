@@ -45,7 +45,7 @@ export type PushNotification = {
   requestId?: string;
   /** Inbox item id (same value as `requestId` on `question`, `approval`, `notice`, `info`; absent on `reply` and `test`). */
   itemId?: string;
-  /** Web path that opens this inbox entry in Live arc (`/dashboard?entry=<itemId>`). Absent on `reply` and `test`. */
+  /** Web path that opens this inbox entry on the Inbox page (`/inbox/<itemId>`). Absent on `reply` and `test`. */
   webPath?: string;
   /** Priority level (`urgent`, `normal`, `low`). */
   level?: NotificationLevel;

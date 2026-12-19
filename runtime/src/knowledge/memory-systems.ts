@@ -798,6 +798,13 @@ export function getMemorySystem(slug: string): MemorySystemRow | null {
   return row ? rowFromDb(row) : null;
 }
 
+/** One of the instance's own spaces by its registry id, its `memory_id`. */
+export function getMemorySystemByMemoryId(memoryId: string): MemorySystemRow | null {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM memory_systems WHERE memory_id = ?").get(...sqlParams(memoryId));
+  return row ? rowFromDb(row) : null;
+}
+
 /** Look a system up by its on-disk root — the true idempotency key for scan
  *  sweeps, where the same engram may have been registered under any of several
  *  slug conventions ("engram", "<agent>-engram", …). */

@@ -100,6 +100,7 @@ export function StatusTileRows({
   mark,
   value,
   quiet = false,
+  keepWholeName = false,
   bottom,
 }: {
   glyph: ReactNode;
@@ -108,15 +109,23 @@ export function StatusTileRows({
   mark?: ReactNode;
   value: string;
   quiet?: boolean;
+  keepWholeName?: boolean;
   bottom?: ReactNode;
 }) {
   return (
     <>
-      <span className="flex h-4 max-w-full items-center justify-center gap-1">
+      <span
+        className={cn(
+          "flex h-4 items-center justify-center gap-1",
+          keepWholeName ? "shrink-0" : "max-w-full",
+        )}
+      >
         {glyph}
         <span
+          data-tile-name
           className={cn(
-            "min-w-0 truncate text-[11.5px] font-medium leading-4",
+            "text-[11.5px] font-medium leading-4",
+            keepWholeName ? "whitespace-nowrap" : "min-w-0 truncate",
             selected ? "text-foreground" : "text-muted-foreground",
           )}
         >
@@ -211,9 +220,10 @@ export function ProviderStatusTileFace({
           usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
         />
       }
-      name={tab.label}
+      name={tab.faceLabel ?? tab.label}
       // No "via CLIProxyAPI" line on the small tile (Frank, 1 Dec 16:26): the detail says where the account comes from.
       selected={selected}
+      keepWholeName={Boolean(tab.hasCustomName)}
       mark={mark}
       value={tileValueText(state)}
       quiet={tileValueIsQuiet(state)}

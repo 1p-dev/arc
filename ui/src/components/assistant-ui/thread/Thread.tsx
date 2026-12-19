@@ -34,6 +34,8 @@ import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
   CurrentReplyContext,
+  ComposerSheetContext,
+  ENTRY_SHEET_COLUMN_CLASS,
   OutboardAvatarsContext,
   hasOutboardAvatarRoom,
   offeredTranscriptActions,
@@ -330,6 +332,9 @@ interface ThreadProps {
    *  supplies the wording (and any action, e.g. a link back to the parent
    *  chat); absent, the Engram default keeps existing behaviour unchanged. */
   readOnlyNotice?: ReactNode;
+  /** Drawn in place of every empty-thread hint ("No messages yet", the read-only one) when set; `null` draws nothing.
+   *  A view that is not a chat session (an Inbox entry) has no use for a chat's empty state. Absent, nothing changes. */
+  emptyNotice?: ReactNode;
   /** Rendered in-flow directly above the composer (the agent avatar strip, AgentSlider). Its
    *  height changes (0 <-> N as cards appear/disappear) push the chat content
    *  up; the viewport is re-pinned to the bottom across the change when the
@@ -387,6 +392,20 @@ interface ThreadProps {
   hideVoiceMessage?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
+  /** Hide the composer's model picker, account pool chip and context gauge (an Inbox entry, whose reply runs in the
+   *  entry's own reply session, has none to set). */
+  hideModelControls?: boolean;
+  /** No new-chat quick actions (Photo, Dictate) on an empty thread: an Inbox entry is not a new chat. */
+  hideQuickActions?: boolean;
+  /** Drawn at the top of the transcript, above the first message, and scrolled with it (an Inbox entry's header). */
+  leading?: ReactNode;
+  /** Open at the top instead of the newest message (an Inbox entry: its card leads, and is what is read first). The
+   *  newest rows are followed only once the reader is at the end. */
+  openAtTop?: boolean;
+  /** An Inbox entry (its card in `emptyNotice` and `leading`): the reply box takes the card's column and shape, and
+   *  is the card's foot while nothing is said yet (ComposerSheetContext); the avatars stay in their rows, inside the
+   *  card's column. Absent, every chat's composer and avatars are as they were. */
+  entrySheet?: boolean;
 }
 
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms, or at
@@ -691,6 +710,7 @@ const Thread = ({
   scrollToBottomSignal,
   readOnly = false,
   readOnlyNotice,
+  emptyNotice,
   aboveComposer,
   onWorkspaceOpen,
   onPreviewUrlOpen,
@@ -716,6 +736,11 @@ const Thread = ({
   hideSpeakBack,
   hideVoiceMessage,
   hideVoiceCall,
+  hideModelControls,
+  hideQuickActions,
+  leading,
+  openAtTop = false,
+  entrySheet = false,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -790,7 +815,9 @@ const Thread = ({
   // the live transcript) exactly like sending a first message.
   const [threadEmpty, setThreadEmpty] = useState(!!centerOnEmpty);
   const handleEmptyChange = useCallback((empty: boolean) => setThreadEmpty(empty), []);
-  const centered = !!(centerOnEmpty && threadEmpty && !voiceMode);
+  // Rows count too: a thread that opens with rows never mounts its empty branch, so the tracker alone would keep it
+  // centred, with the rows hidden.
+  const centered = !!(centerOnEmpty && threadEmpty && messageCount === 0 && !voiceMode);
 
   // Message window (progressive loading for large threads)
   const {
@@ -838,13 +865,13 @@ const Thread = ({
     (entryNavigation.state === "found" || entryNavigation.state === "summarised") &&
     completedNavigationKey !== entryNavigation.key,
   );
-  const suppressAutoScroll = entryNavigation.state === "loading" || navigationScrollPending;
+  const suppressAutoScroll = openAtTop || entryNavigation.state === "loading" || navigationScrollPending;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   // Whether the viewport is wide enough for the avatars outside the reading
   // column; measured, because the sidebar and the preview panes decide the
   // thread's width, not the window's.
-  const [outboardAvatarRoom, setOutboardAvatarRoom] = useState(true);
+  const [outboardAvatarRoom, setOutboardAvatarRoom] = useState(!entrySheet);
   useLayoutEffect(() => {
     const el = viewportRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -855,14 +882,15 @@ const Thread = ({
     // avatar rows, then every operator row lost or gained its avatar row
     // (about 20 px), a second reflow the reader saw. The value rarely
     // changes, and an unchanged one costs nothing.
+    // An Inbox entry's rows keep their avatars inside the card's column, whatever the width (the panel's 1296).
     const observer = new ResizeObserver(() => {
-      const room = hasOutboardAvatarRoom(el.clientWidth);
+      const room = !entrySheet && hasOutboardAvatarRoom(el.clientWidth);
       flushSync(() => setOutboardAvatarRoom(room));
     });
     observer.observe(el);
-    setOutboardAvatarRoom(hasOutboardAvatarRoom(el.clientWidth));
+    setOutboardAvatarRoom(!entrySheet && hasOutboardAvatarRoom(el.clientWidth));
     return () => observer.disconnect();
-  }, []);
+  }, [entrySheet]);
   // What a tap on Voice call found missing (VoiceOrb's onSetupNeeded): a card above the composer, gone on dismiss,
   // on its button, on the next call and on another chat.
   const [voiceSetupNeed, setVoiceSetupNeed] = useState<VoiceSetupNeed | null>(null);
@@ -981,7 +1009,11 @@ const Thread = ({
   // bottom). Read off scroll position only (a resize fires no scroll event), so
   // on a resize it still reflects the pre-change state -- a growing composer or
   // slider never spuriously releases the lock.
-  const stickToBottomRef = useRef(true);
+  const stickToBottomRef = useRef(!openAtTop);
+  // Opening at the top holds there: nothing sticks to the end (not the mount's first look, taken while the rows are
+  // still short, nor the growth as cards and pictures draw) until the reader scrolls or sends. Once at the end by
+  // their own hand, new rows are followed as anywhere else.
+  const topHoldRef = useRef(openAtTop);
   // A deliberate scroll-UP releases the lock at once, even inside the band:
   // otherwise the next streamed chunk re-pins and drags the operator back down
   // while they're trying to read up. The 300px band keeps a fast reply followed,
@@ -998,7 +1030,12 @@ const Thread = ({
   // after the reveal is followed to the bottom instead of holding the view
   // where its reply starts (thread-landing.ts). Thread remounts per session,
   // so every open lands afresh.
-  const [landing] = useState(() => createThreadLanding(threadIsRunning));
+  // A thread opening at its top has no landing: it follows new rows only once the reader is at the end.
+  const [landing] = useState(() => {
+    const opening = createThreadLanding(threadIsRunning);
+    if (openAtTop) opening.end();
+    return opening;
+  });
   useLayoutEffect(() => {
     landing.observeRun(threadIsRunning, threadRevealed);
   }, [landing, threadIsRunning, threadRevealed]);
@@ -1124,7 +1161,7 @@ const Thread = ({
     let lastHeight = el.scrollHeight;
     const dist = () => el.scrollHeight - el.scrollTop - el.clientHeight;
     const recompute = () => {
-      stickToBottomRef.current = !lockReleasedRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
+      stickToBottomRef.current = !lockReleasedRef.current && !topHoldRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
       if (stickToBottomRef.current) readerAnchorRef.current = null;
     };
     // The release must only fire for scrolls the OPERATOR made. The browser
@@ -1140,7 +1177,7 @@ const Thread = ({
     let lastInputAt = 0;
     let scrollbarDrag = false;
     // Scroll input is the person acting on the transcript: the landing is over.
-    const markInput = () => { lastInputAt = Date.now(); landing.end(); };
+    const markInput = () => { lastInputAt = Date.now(); landing.end(); topHoldRef.current = false; };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
     const releaseFollow = () => {
       lockReleasedRef.current = true;
@@ -1255,6 +1292,10 @@ const Thread = ({
   // re-releases the latch and stops the loop at once, so it never fights a
   // fresh deliberate scroll-up.
   const scrollToBottom = useCallback(() => {
+    // A send follows the end from here: set now, not on the scroll event the jump fires a frame later, so rows that
+    // grow in between are followed too (an open-at-top thread is not stuck until this point).
+    topHoldRef.current = false;
+    stickToBottomRef.current = true;
     lockReleasedRef.current = false;
     readerAnchorRef.current = null;
     let stableFrames = 0;
@@ -1588,7 +1629,10 @@ const Thread = ({
   // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. The agent strip
   // above the composer and the chat's controls beside it stand in it, so they line up with the input.
   const composerFlat = sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);
-  const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto";
+  const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : entrySheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[795px] mx-auto";
+  // An entry's reply box: the card's foot while the thread is empty, a card of its own once there is a conversation.
+  // A read-only entry has no box, so nothing joins its card.
+  const composerSheet = entrySheet && !readOnly ? (messageCount === 0 ? "joined" : "apart") : null;
   // Share and the Chat settings gear (ChatControlsDock): in the strip beside the centred input where the thread is
   // wide enough for it on both sides (CHAT_STRIP_MIN_THREAD_PX), in the top-left ⋮'s menu wherever the input is edge
   // to edge or the thread is narrower. A read-only chat's note stands in the same column as the input would. The
@@ -1607,6 +1651,7 @@ const Thread = ({
     <ChatControlsDockContext.Provider value={chatDock}>
     <CompactLayoutContext.Provider value={!!squeezed}>
     <OutboardAvatarsContext.Provider value={outboardAvatarRoom}>
+    <ComposerSheetContext.Provider value={composerSheet}>
     <HomeQuickActionsSlotContext.Provider value={homeQuickActionsSlot}>
     <HomeNoticesSlotContext.Provider value={noticeRoom >= MIN_HOME_NOTICE_ROOM_PX ? homeNoticesSlot : null}>
     <LatestTodoCallContext.Provider value={latestTodoCallKey}>
@@ -1806,7 +1851,9 @@ const Thread = ({
               stays blank while its history is unconfirmed. Its overlay shows
               the Player One loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
-          {navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
+          {emptyNotice !== undefined ? (
+            emptyNotice
+          ) : navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
             missingSessionHint
           ) : !readOnly && voiceMode ? null : readOnly ? (
             emptyStatePending ? null : readOnlyEmptySessionHint
@@ -1833,6 +1880,8 @@ const Thread = ({
         <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
+        {/* Only above rows: an empty thread draws its empty content instead, so nothing shows twice. */}
+        {messageCount > 0 ? leading : null}
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
         {/* After the list, so the rows' own layout effects have run when the hold measures. */}
@@ -1956,7 +2005,7 @@ const Thread = ({
                 <VoiceSetupCard need={voiceSetupNeed} onDone={() => setVoiceSetupNeed(null)} />
               </div>
             )}
-            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey && !hideQuickActions} keyboardOpen={keyboardOpen} />
           </div>
         )}
         {/* The strip's place beside the input's right edge, laid over the composer's column (or the read-only note's,
@@ -2014,6 +2063,7 @@ const Thread = ({
     </LatestTodoCallContext.Provider>
     </HomeNoticesSlotContext.Provider>
     </HomeQuickActionsSlotContext.Provider>
+    </ComposerSheetContext.Provider>
     </OutboardAvatarsContext.Provider>
     </CompactLayoutContext.Provider>
     </ChatControlsDockContext.Provider>

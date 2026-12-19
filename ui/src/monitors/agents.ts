@@ -93,6 +93,11 @@ export interface AgentEntry {
    * absent for every other agent. Its `executionKind` is then `acp`.
    */
   harness?: AgentHarness;
+  /**
+   * Plain notice for an agent whose stored harness this image no longer runs
+   * (e.g. Gemini CLI, D-1215); absent for every other agent.
+   */
+  unavailableHarnessNotice?: string;
 }
 
 export interface AgentsState {
@@ -116,6 +121,7 @@ interface AgentsListRow {
   contactId?: string;
   executionKind?: string;
   harness?: unknown;
+  unavailableHarnessNotice?: string;
 }
 
 interface AgentsListPayload {
@@ -296,6 +302,9 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       sandbox: sandboxedIds.has(row.id),
       executionKind: isAgentExecutionKind(row.executionKind) ? row.executionKind : undefined,
       ...(harness ? { harness } : {}),
+      ...(typeof row.unavailableHarnessNotice === "string" && row.unavailableHarnessNotice
+        ? { unavailableHarnessNotice: row.unavailableHarnessNotice }
+        : {}),
       };
     });
     rememberHarnessAgents(agents);

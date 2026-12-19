@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
@@ -106,47 +107,53 @@ afterEach(() => {
 });
 
 describe("a harness's pool as the Admin Harnesses page reads it", () => {
-  it("gives the rule as stored, its option at a limit, and the accounts of its models' provider with where each stands", async () => {
-    const view = await readHarnessPoolView("claude", deps());
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "gives the rule as stored, its option at a limit, and the accounts of its models' provider with where each stands",
+    async () => {
+      const view = await readHarnessPoolView("claude", deps());
 
-    expect(view).toMatchObject({ harness: "claude", scope: "harness:claude", rule, onLimit: "wait", now: NOW });
-    expect(view.pools.map((pool) => pool.provider)).toEqual(["anthropic"]);
-    // In the order the pool reads them (the selector's, which may put a resting account last).
-    expect(view.pools[0]?.accounts).toHaveLength(2);
-    expect(view.pools[0]?.accounts).toEqual(
-      expect.arrayContaining([
-        { profileId: "anthropic-a", label: "work", canBill: false, restingUntil: NOW + 3 * HOUR, reason: "5h-limit" },
-        { profileId: "anthropic-b", label: "home", canBill: false },
-      ]),
-    );
-  });
+      expect(view).toMatchObject({ harness: "claude", scope: "harness:claude", rule, onLimit: "wait", now: NOW });
+      expect(view.pools.map((pool) => pool.provider)).toEqual(["anthropic"]);
+      // In the order the pool reads them (the selector's, which may put a resting account last).
+      expect(view.pools[0]?.accounts).toHaveLength(2);
+      expect(view.pools[0]?.accounts).toEqual(
+        expect.arrayContaining([
+          { profileId: "anthropic-a", label: "work", canBill: false, restingUntil: NOW + 3 * HOUR, reason: "5h-limit" },
+          { profileId: "anthropic-b", label: "home", canBill: false },
+        ]),
+      );
+    },
+  );
 
-  it("lists the harness's own sessions, newest first, with the account its key is on and the wait it records", async () => {
-    rememberStickyAccount("ak_older", "anthropic", "anthropic-b");
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "lists the harness's own sessions, newest first, with the account its key is on and the wait it records",
+    async () => {
+      rememberStickyAccount("ak_older", "anthropic", "anthropic-b");
 
-    const view = await readHarnessPoolView("claude", deps());
+      const view = await readHarnessPoolView("claude", deps());
 
-    expect(view.sessions).toEqual([
-      {
-        sessionKey: "agent:claude:acp:newer",
-        state: "idle",
-        mode: "persistent",
-        liveTurn: false,
-        lastActivityAt: NOW - HOUR,
-        accounts: [],
-        waiting: { until: NOW + 3 * HOUR, since: NOW - 60_000, reason: "all-accounts-resting" },
-      },
-      {
-        sessionKey: "agent:claude:acp:older",
-        label: "Build lane",
-        state: "running",
-        mode: "persistent",
-        liveTurn: true,
-        lastActivityAt: NOW - 2 * HOUR,
-        accounts: [{ provider: "anthropic", profileId: "anthropic-b" }],
-      },
-    ]);
-  });
+      expect(view.sessions).toEqual([
+        {
+          sessionKey: "agent:claude:acp:newer",
+          state: "idle",
+          mode: "persistent",
+          liveTurn: false,
+          lastActivityAt: NOW - HOUR,
+          accounts: [],
+          waiting: { until: NOW + 3 * HOUR, since: NOW - 60_000, reason: "all-accounts-resting" },
+        },
+        {
+          sessionKey: "agent:claude:acp:older",
+          label: "Build lane",
+          state: "running",
+          mode: "persistent",
+          liveTurn: true,
+          lastActivityAt: NOW - 2 * HOUR,
+          accounts: [{ provider: "anthropic", profileId: "anthropic-b" }],
+        },
+      ]);
+    },
+  );
 
   it("with no rule, reads the harness's own provider and falls over at a limit", async () => {
     const view = await readHarnessPoolView("claude", deps({ findRule: () => undefined }));
@@ -169,79 +176,88 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     expect(view.pools.map((pool) => pool.provider)).toEqual(["kimi"]);
   });
 
-  it("shows no account a session's key was on once that account left the pool, and still shows the rest", async () => {
-    rememberStickyAccount("ak_older", "anthropic", "anthropic-gone");
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "shows no account a session's key was on once that account left the pool, and still shows the rest",
+    async () => {
+      rememberStickyAccount("ak_older", "anthropic", "anthropic-gone");
 
-    const view = await readHarnessPoolView(
-      "claude",
-      deps({
-        seatKeysOf: () => {
-          throw new Error("seat keys unreadable");
+      const view = await readHarnessPoolView(
+        "claude",
+        deps({
+          seatKeysOf: () => {
+            throw new Error("seat keys unreadable");
+          },
+        }),
+      );
+      expect(view.sessions.every((session) => session.accounts.length === 0)).toBe(true);
+      expect(view.pools[0]?.accounts).toHaveLength(2);
+
+      const gone = await readHarnessPoolView("claude", deps());
+      expect(gone.sessions.find((session) => session.sessionKey === "agent:claude:acp:older")?.accounts).toEqual([]);
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "gives the harness's own list in its order with where each stands, and what could be added with how it bills",
+    async () => {
+      const withKey = (): AuthProfileStore =>
+        ({
+          ...store(),
+          profiles: {
+            ...store().profiles,
+            "openai:key": { type: "api_key", provider: "openai", key: "sk-test" }, // secret-scan-ok: a test fixture
+            "anthropic-key": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok: a test fixture
+          },
+        }) as unknown as AuthProfileStore;
+      record = {
+        accounts: [
+          { profileId: "anthropic-b" },
+          { profileId: "anthropic-a" },
+          // An account that bills with no yes: listed as needing the operator's OK, and never walked.
+          { profileId: "anthropic-key" },
+        ],
+      };
+
+      const view = await readHarnessPoolView("claude", deps({ store: withKey }));
+
+      expect(view.list.map((entry) => [entry.profileId, entry.state, entry.served])).toEqual([
+        ["anthropic-b", "ready", true],
+        ["anthropic-a", "cooling", true],
+        ["anthropic-key", "needs-ok", true],
+      ]);
+      expect(view.list[1]).toMatchObject({
+        family: true,
+        canBill: false,
+        restingUntil: NOW + 3 * HOUR,
+        reason: "5h-limit",
+        label: "work",
+      });
+      expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b", "anthropic-a"]);
+      expect(view.addable).toEqual([
+        {
+          profileId: "openai:key",
+          provider: "openai",
+          phrase: "pay_per_use",
+          canBill: true,
+          served: false,
+          // Which key it holds, as a fingerprint the card carries, so another key under the same id is asked again.
+          fingerprint: expect.stringMatching(/^key:[0-9a-f]{16}$/),
         },
-      }),
-    );
-    expect(view.sessions.every((session) => session.accounts.length === 0)).toBe(true);
-    expect(view.pools[0]?.accounts).toHaveLength(2);
+      ]);
+    },
+  );
 
-    const gone = await readHarnessPoolView("claude", deps());
-    expect(gone.sessions.find((session) => session.sessionKey === "agent:claude:acp:older")?.accounts).toEqual([]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "walks no account someone took out of the list",
+    async () => {
+      record = { accounts: [], out: ["anthropic-a"] };
 
-  it("gives the harness's own list in its order with where each stands, and what could be added with how it bills", async () => {
-    const withKey = (): AuthProfileStore =>
-      ({
-        ...store(),
-        profiles: {
-          ...store().profiles,
-          "openai:key": { type: "api_key", provider: "openai", key: "sk-test" }, // secret-scan-ok: a test fixture
-          "anthropic-key": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok: a test fixture
-        },
-      }) as unknown as AuthProfileStore;
-    record = {
-      accounts: [
-        { profileId: "anthropic-b" },
-        { profileId: "anthropic-a" },
-        // An account that bills with no yes: listed as needing the operator's OK, and never walked.
-        { profileId: "anthropic-key" },
-      ],
-    };
+      const view = await readHarnessPoolView("claude", deps());
 
-    const view = await readHarnessPoolView("claude", deps({ store: withKey }));
-
-    expect(view.list.map((entry) => [entry.profileId, entry.state, entry.served])).toEqual([
-      ["anthropic-b", "ready", true],
-      ["anthropic-a", "cooling", true],
-      ["anthropic-key", "needs-ok", true],
-    ]);
-    expect(view.list[1]).toMatchObject({
-      family: true,
-      canBill: false,
-      restingUntil: NOW + 3 * HOUR,
-      reason: "5h-limit",
-      label: "work",
-    });
-    expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b", "anthropic-a"]);
-    expect(view.addable).toEqual([
-      {
-        profileId: "openai:key",
-        provider: "openai",
-        phrase: "pay_per_use",
-        canBill: true,
-        served: false,
-        // Which key it holds, as a fingerprint the card carries, so another key under the same id is asked again.
-        fingerprint: expect.stringMatching(/^key:[0-9a-f]{16}$/),
-      },
-    ]);
-  });
-
-  it("walks no account someone took out of the list", async () => {
-    record = { accounts: [], out: ["anthropic-a"] };
-
-    const view = await readHarnessPoolView("claude", deps());
-
-    expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b"]);
-    expect(view.addable.map((account) => account.profileId)).toEqual(["anthropic-a"]);
-  });
+      expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b"]);
+      expect(view.addable.map((account) => account.profileId)).toEqual(["anthropic-a"]);
+    },
+  );
 
   it("reports Mode 1 transportMode, bound poolId/poolName, routingProfile, and readyAccounts preview for endpoint-routed harnesses", async () => {
     const view = await readHarnessPoolView(
@@ -325,6 +341,7 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     expect(view.machines).toEqual([
       {
         nodeId: "node-pc",
+        name: "Workstation",
         displayName: "Workstation",
         online: true,
         signedIn: true,
@@ -334,7 +351,8 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
           reason: "not_read_yet",
           groups: [],
         },
-        activeSessions: 1,
+        // Both are idle: the fresh one is no longer stale, but nothing runs it, so it is not active either.
+        activeSessions: 0,
         staleSessions: 1,
       },
     ]);

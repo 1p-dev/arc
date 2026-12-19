@@ -61,7 +61,7 @@ describe("work router surface", () => {
     expect(coding).not.toContain("reached from `work-router`");
   });
 
-  // Live on host.example.com, 22 Nov 2026: asked to "get claude code to write a hello world app", main read
+  // Live reproduction, 22 Nov 2026: asked to "get claude code to write a hello world app", main read
   // claude-code-setup and asked to connect a Claude account, though the harness agent `claude` was there.
   it("starts the harness agent already here before any setup when a request names a harness", () => {
     const coding = readFileSync(join(root, "runtime/assets/skills/coding-router/SKILL.md"), "utf8");

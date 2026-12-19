@@ -21,7 +21,7 @@ import {
 // someone decides whose it is.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SHIPPED_SEED = path.resolve(here, "..", "..", "..", "ops", "deploy", "1p.json");
+const SHIPPED_SEED = path.resolve(here, "..", "..", "..", "deploy", "1p.json");
 
 type Json = Record<string, unknown>;
 

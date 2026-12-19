@@ -12,7 +12,10 @@
  * picture 4 px lower (T-d5f3dab43345, measured against main in Chrome).
  */
 import { createContext, Suspense, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactEventHandler, type ReactNode } from "react";
+import { FocusScope } from "@radix-ui/react-focus-scope";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { cn } from "@/lib/utils";
+import { PictureFrameContext } from "./contexts";
 
 const Lightbox = lazyWithRetry(() => import("@/components/ui-cards/lightbox-chunk"));
 
@@ -36,6 +39,7 @@ const MODAL = '[role="dialog"], [role="alertdialog"]';
  */
 export function ZoomablePicture({ src, alt, title, onError }: { src: string; alt?: string; title?: string; onError?: ReactEventHandler<HTMLImageElement> }) {
   const insideLink = useContext(LinkOwnsClickContext);
+  const frame = useContext(PictureFrameContext);
   const picture = useRef<HTMLImageElement>(null);
   const [opener, setOpener] = useState<HTMLImageElement | null>(null);
   // Read before the first paint, so a picture in a dialog is never drawn as a control. The element stays the same one.
@@ -43,7 +47,7 @@ export function ZoomablePicture({ src, alt, title, onError }: { src: string; alt
   useLayoutEffect(() => {
     setInModal(picture.current?.closest(MODAL) != null);
   }, []);
-  const plain = insideLink || inModal;
+  const plain = insideLink || (inModal && !frame?.opensInModal);
 
   const label = alt ? `Open ${alt}` : "Open image";
   return (
@@ -52,15 +56,15 @@ export function ZoomablePicture({ src, alt, title, onError }: { src: string; alt
         ref={picture}
         src={src}
         alt={alt}
-        title={plain ? title : title || label}
+        title={title}
         onError={onError}
+        className={cn(!plain && "cursor-zoom-in", frame?.capClass) || undefined}
         {...(plain
           ? {}
           : {
               role: "button",
               tabIndex: 0,
               "aria-label": label,
-              className: "cursor-zoom-in",
               onClick: (event: MouseEvent<HTMLImageElement>) => setOpener(event.currentTarget),
               onKeyDown: (event: KeyboardEvent<HTMLImageElement>) => {
                 if (event.key !== "Enter" && event.key !== " ") return;
@@ -70,10 +74,45 @@ export function ZoomablePicture({ src, alt, title, onError }: { src: string; alt
             })}
       />
       {opener && !plain ? (
-        <Suspense fallback={null}>
-          <Lightbox pictures={[{ src, alt: alt ?? "", thumb: opener }]} index={0} opener={opener} onClose={() => setOpener(null)} />
-        </Suspense>
+        inModal ? (
+          <ViewerOverModal>
+            <Lightbox pictures={[{ src, alt: alt ?? "", thumb: opener }]} index={0} opener={opener} onClose={() => setOpener(null)} />
+          </ViewerOverModal>
+        ) : (
+          <Suspense fallback={null}>
+            <Lightbox pictures={[{ src, alt: alt ?? "", thumb: opener }]} index={0} opener={opener} onClose={() => setOpener(null)} />
+          </Suspense>
+        )
       ) : null}
     </>
+  );
+}
+
+/**
+ * The viewer over a modal dialog (a picture `opensInModal`). The viewer is drawn on the page's body, full screen, as
+ * everywhere: inside the dialog's box it would be held to that box (the panel is centred by a transform, the phone's
+ * sheet moves by one). It stays the dialog's own layer all the same, since it is the dialog's child in React: a press
+ * or a focus in it is not "outside" the dialog, which stays open under it, and its Esc is caught before the dialog's
+ * (Lightbox). What the dialog decides by the page's own tree is met here:
+ * - its focus trap is paused while the viewer is open, by a focus scope of the viewer's own on the dialogs' shared
+ *   stack, as a dialog opened over a dialog pauses the one under it; the viewer mounts only once that scope is in
+ *   place, so its first focus is never taken back by the dialog, and on close the dialog's trap resumes;
+ * - the dialog takes the page's pointer events from the body: the viewer takes them back (`.uc-lightbox`).
+ */
+function ViewerOverModal({ children }: { children: ReactNode }) {
+  const [paused, setPaused] = useState(false);
+  return (
+    <FocusScope
+      // An empty, untrapped scope: it only pauses the dialog's. The viewer moves focus itself and hands it back to the
+      // picture on close, so this scope moves none.
+      onMountAutoFocus={(event) => {
+        event.preventDefault();
+        setPaused(true);
+      }}
+      onUnmountAutoFocus={(event) => event.preventDefault()}
+      hidden
+    >
+      {paused ? <Suspense fallback={null}>{children}</Suspense> : null}
+    </FocusScope>
   );
 }

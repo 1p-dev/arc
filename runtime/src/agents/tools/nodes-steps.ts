@@ -232,7 +232,7 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
     if (outcome.kind !== "delivered") {
       break;
     }
-    finder.acted(step, outcome.action.effect);
+    finder.acted(step, outcome.action.effect, outcome.found);
   }
 
   let dialogShot: { snapshot?: SidekickUiSnapshot; unread?: string } = {};

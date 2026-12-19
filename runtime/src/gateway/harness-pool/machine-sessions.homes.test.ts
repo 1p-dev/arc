@@ -103,6 +103,7 @@ describe("machines summary per sign-in home", () => {
       store: { version: 1, profiles: {} },
       nodes: NODES,
       sessions: SESSIONS,
+      hasLiveTurn: () => true,
       now: NOW,
       sessionNodeIdResolver: resolver,
       homesInUse: [{ nodeId: "node-wsl", home: HOME_DIR }],
@@ -129,6 +130,7 @@ describe("machines summary per sign-in home", () => {
       }),
       nodes: NODES,
       sessions: [],
+      hasLiveTurn: () => false,
       now: NOW,
       homesInUse: [{ nodeId: "node-wsl", home: HOME_DIR }],
     });
@@ -180,6 +182,8 @@ describe("machines summary per sign-in home", () => {
       store: storeWith(),
       nodes: NODES,
       sessions: SESSIONS,
+      // The default home's session is mid-turn; the home's two are idle, made before its renewal.
+      hasLiveTurn: (key) => key === "agent:agy-own:acp:s1",
       now: NOW,
       sessionNodeIdResolver: resolver,
       homesInUse: [{ nodeId: "node-wsl", home: HOME_DIR }],

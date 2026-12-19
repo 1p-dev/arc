@@ -85,9 +85,9 @@
       tabs.show("tasks");
       pages.tasks.showTask(key);
     },
-    /** Switch to Now (where pending operator asks sit) from an "is waiting on" line in Activity. */
-    showNeeds: function () {
-      tabs.show("now");
+    /** Open the Inbox (the page's panel) on an ask, from an "is waiting on" line in Activity; with no id, its list. */
+    showNeeds: function (entryId) {
+      if (gw && typeof gw.open === "function") gw.open("inbox", typeof entryId === "string" ? entryId : "");
     },
     /** The operator's own name as the host context knows it, or "" (never hardcoded; used for "You decided"). */
     personName: function () {
@@ -112,13 +112,9 @@
     single: function () {
       return tabs ? tabs.single : opened.get("single") === "1";
     },
-    /** Called by the Inbox page when an entry opens or closes so `saveView()` persists `?entry=<id>`. */
-    onEntryViewChange: function () {
-      saveView();
-    },
   };
   /** The pages beside Now, by tab, and the global each one's file sets. A page whose file is not loaded has no tab. */
-  var PAGES = { inbox: "ArcLiveInbox", organization: "ArcLiveOrg", activity: "ArcLiveActivity", tasks: "ArcLiveTasks", decisions: "ArcLiveDecisions", chats: "ArcLiveChats" };
+  var PAGES = { organization: "ArcLiveOrg", activity: "ArcLiveActivity", tasks: "ArcLiveTasks", decisions: "ArcLiveDecisions" };
   var pages = {};
   Object.keys(PAGES).forEach(function (id) {
     var page = window[PAGES[id]];
@@ -129,7 +125,6 @@
   var tabs = window.ArcLiveTabs.mount(
     byId("panel-now"),
     function (id) {
-      if (id !== "inbox" && pages.inbox && pages.inbox.hidden) pages.inbox.hidden();
       if (id === "now") lanes.measure(Date.now());
       if (pages[id] && pages[id].shown) pages[id].shown();
       checkJump();
@@ -140,17 +135,11 @@
   );
   // The tabs come first; the arc's name, live line and chooser follow them on the same row (pulse.css, `.c-head`).
   document.querySelector(".c-top").before(tabs.el);
-  if (pages.inbox) byId("panel-now").before(pages.inbox.el);
-  var afterNow = tabs.panels.filter(function (panel) {
-    return !pages.inbox || panel !== pages.inbox.el;
-  });
-  byId("panel-now").after.apply(byId("panel-now"), afterNow);
+  byId("panel-now").after.apply(byId("panel-now"), tabs.panels);
   var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
   document.body.appendChild(jump);
   // The page it was opened at shows from the first paint, before the arc is read.
-  var initialEntryId = (opened.get("entry") || "").trim();
-  if (initialEntryId && pages.inbox) tabs.show("inbox");
-  else if (opened.get("tab")) tabs.show(opened.get("tab"));
+  if (opened.get("tab")) tabs.show(opened.get("tab"));
 
   var gw = null;
   var chat = null;
@@ -193,35 +182,23 @@
   }
 
   /**
-   * The numbers on the row, from the last read and the pages as drawn: Inbox counts actionable waiting entries,
-   * Tasks counts the tasks under way, Decisions the questions waiting, Chats the chats (arc or project/all-projects).
+   * The numbers on the row, from the last read and the pages as drawn: Tasks counts the tasks under way. Decisions has
+   * none: it is the record of what was decided, and what waits on the operator is counted in the Inbox.
    */
   function recount() {
-    var inboxCount = pages.inbox && typeof pages.inbox.count === "function" ? pages.inbox.count() : 0;
     var runningCount = last ? model.runningOf(last.tree, last.entries).length : 0;
-    var chatsCount =
-      pages.chats && typeof pages.chats.count === "function"
-        ? pages.chats.count()
-        : last
-          ? last.tree.sessions.length
-          : 0;
     tabs.counts({
-      inbox: inboxCount,
       tasks: hasArc && last ? (pages.tasks && pages.tasks.count ? pages.tasks.count() : runningCount) : 0,
-      decisions: hasArc && last && last.needs ? model.needsOf(last.tree, last.needs.items, Date.now()).length : 0,
-      chats: chatsCount,
     });
   }
 
-  /** The view this app shows, as its address would carry it: the arc's chat, tab and open entry. Its place keeps it. */
+  /** The view this app shows, as its address would carry it: the arc's chat and tab. Its place keeps it. */
   function saveView() {
     if (!gw || typeof gw.setView !== "function") return;
     var query = new URLSearchParams();
     if (chat) query.set("chat", chat);
     if (tabs.current() !== tabs.defaultId) query.set("tab", tabs.current());
     if (tabs.single) query.set("single", "1");
-    var entryId = pages.inbox && typeof pages.inbox.currentEntryId === "function" ? pages.inbox.currentEntryId() : null;
-    if (entryId && tabs.current() === "inbox") query.set("entry", entryId);
     gw.setView(query.toString());
   }
 
@@ -355,7 +332,6 @@
   }
 
   function onChanged(change) {
-    if (pages.inbox && typeof pages.inbox.onChanged === "function") pages.inbox.onChanged(change);
     // Activity is project-scoped (not arc-scoped): any journal, session or division change in the project notifies it.
     if (
       change &&
@@ -364,9 +340,6 @@
       typeof pages.activity.onChanged === "function"
     ) {
       pages.activity.onChanged(change);
-    }
-    if (change && change.what === "session" && (!hasArc || allProjects) && pages.chats && typeof pages.chats.onChanged === "function") {
-      pages.chats.onChanged(change);
     }
     // If an arc starts writing in a project currently in no-arc mode, re-check once debounced so arc tabs appear.
     if (change && change.what === "journal" && !hasArc && !timer) {
@@ -383,7 +356,7 @@
     }, REREAD_DELAY_MS);
   }
 
-  /** Enters no-arc mode cleanly: hides arc-only tabs and Now's arc controls, clears stale arc state, loads project Chats. */
+  /** Enters no-arc mode cleanly: hides arc-only tabs and Now's arc controls, clears stale arc state. */
   function enterNoArc() {
     var now = Date.now();
     last = null;
@@ -403,9 +376,6 @@
     if (tabs.current() === "activity" && pages.activity && typeof pages.activity.shown === "function") {
       pages.activity.shown();
     }
-    if (pages.chats && typeof pages.chats.loadScope === "function") {
-      pages.chats.loadScope({ hasArc: false, allProjects: allProjects });
-    }
     recount();
   }
 
@@ -422,9 +392,6 @@
         return;
       }
       applyHasArc(true);
-      if (allProjects && pages.chats && typeof pages.chats.loadScope === "function") {
-        pages.chats.loadScope({ hasArc: true, allProjects: true });
-      }
       readArc();
     });
   }
@@ -434,13 +401,6 @@
     liveText(Date.now());
     // Every time the connection comes up, the first time included: what changed while it was down was missed.
     if (next !== "connected") return;
-    if (pages.inbox && typeof pages.inbox.refresh === "function") pages.inbox.refresh(true);
-    if (initialEntryId && pages.inbox && typeof pages.inbox.openEntryById === "function") {
-      var targetEntryId = initialEntryId;
-      initialEntryId = "";
-      tabs.show("inbox");
-      pages.inbox.openEntryById(targetEntryId);
-    }
     if (tabs.current() === "activity" && pages.activity && pages.activity.shown) pages.activity.shown();
     load();
   }
@@ -452,7 +412,7 @@
     projectName = context && !allProjects && typeof context.projectName === "string" && context.projectName ? context.projectName : null;
   }
 
-  /** The person switched project or toggled All projects: update Inbox immediately, drop old arc state, and load the new scope. */
+  /** The person switched project or toggled All projects: drop old arc state, and load the new scope. */
   function onContext(context) {
     if (!context) return;
     var nextAll = context.allProjects === true;
@@ -461,7 +421,6 @@
     if (project === null) {
       syncContext(context);
       byId("arc-title").textContent = headerTitle();
-      if (gw && status === "connected" && pages.inbox && typeof pages.inbox.refresh === "function") pages.inbox.refresh(true);
       return;
     }
     if (context.projectId === project && nextAll === allProjects) {
@@ -506,7 +465,6 @@
     expireNeeds(now);
     lanes.step(now, false);
     needs.ages(now);
-    if (pages.inbox && typeof pages.inbox.tick === "function") pages.inbox.tick(now);
     dom.retime(document, now);
     liveText(now);
   }
@@ -550,14 +508,14 @@
       syncContext(context);
       byId("arc-title").textContent = headerTitle();
       if (typeof window.PlayerOne.onContextChange === "function") window.PlayerOne.onContextChange(onContext);
-      if (typeof gw.onNavigate === "function") {
-        gw.onNavigate(function (target) {
-          if (!target || typeof target.entryId !== "string" || !target.entryId) return;
-          if (!pages.inbox || typeof pages.inbox.openEntryById !== "function") return;
-          tabs.show("inbox");
-          pages.inbox.openEntryById(target.entryId);
-        });
-      }
+      // A place that remembers a page this app no longer has (the Inbox tab, or one of its entries, before the Inbox
+      // became its own page) opened on Now: it remembers Now from here on, so it never carries the old page anywhere
+      // (moved to a page, the old address would open the Inbox). A tab only hidden for now (no arc) stays remembered.
+      var openedTab = opened.get("tab");
+      var known = window.ArcLiveTabs.TABS.some(function (tab) {
+        return tab.id === openedTab;
+      });
+      if ((openedTab && !known) || opened.has("entry")) saveView();
       gw.on("arc.changed", onChanged);
       gw.onStatus(onStatus);
       onStatus(gw.status);

@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
@@ -117,6 +121,9 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse("2026-12-15T01:00:00.000Z"));
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(":memory:");
+  resetInboxWritingGateForTests();
+  markInboxWritingSkillConfirmedForTests(CREATOR_CHAT);
+  markInboxWritingSkillConfirmedForTests(REPLY_TARGET_CHAT);
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
   deliveredTurns = [];
@@ -147,6 +154,7 @@ afterEach(() => {
   uninstallBridge = undefined;
   stopOperatorDeadlineTimer();
   vi.useRealTimers();
+  resetInboxWritingGateForTests();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   setOperatorConfigReader(null);
@@ -242,7 +250,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
     expect(afterRead.updated).toBeUndefined();
   });
 
-  it("a card/body-only update sets the updated mark and saves revisions without moving the entry to the top; only an ask change moves it", async () => {
+  it("a body edit is an edit: it saves a revision, bumps updatedAt and moves the entry up; the same body changes nothing", async () => {
     const older = await callQuestions({
       action: "ask",
       question: "Review dashboard card?",
@@ -259,7 +267,21 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
     const newerId = String(newer.requestId);
     expect(listOperatorRequests({ status: "pending" }).map((r) => r.id)).toEqual([newerId, olderId]);
 
-    // Card/body-only update: sets updated mark & revision, keeps updatedAt and list position unchanged
+    // The same body again: no revision, no mark, no move.
+    vi.advanceTimersByTime(10_000);
+    const sameBody = updateOwnQuestion({
+      requestId: olderId,
+      sessionKey: CREATOR_CHAT,
+      body: { markdown: "Dashboard summary step 1" },
+    });
+    expect(sameBody).toEqual({ ok: true, revision: 1 });
+    const afterSame = getOperatorRequest(olderId)!;
+    expect(afterSame.updated).toBeUndefined();
+    expect(afterSame.revisions ?? []).toHaveLength(0);
+    expect(afterSame.updatedAt).toBe(initialUpdatedAt);
+    expect(listOperatorRequests({ status: "pending" }).map((r) => r.id)).toEqual([newerId, olderId]);
+
+    // A body edit: updated mark, a revision, a new updatedAt, and the entry moves to the top.
     vi.advanceTimersByTime(10_000);
     const bodyUpdate = updateOwnQuestion({
       requestId: olderId,
@@ -271,10 +293,11 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
     expect(afterBodyUpdate.updated).toBe(true);
     expect(afterBodyUpdate.revision).toBe(2);
     expect(afterBodyUpdate.revisions).toHaveLength(1);
-    expect(afterBodyUpdate.updatedAt).toBe(initialUpdatedAt);
-    expect(listOperatorRequests({ status: "pending" }).map((r) => r.id)).toEqual([newerId, olderId]);
+    expect(afterBodyUpdate.revisions?.[0]?.body).toEqual({ markdown: "Dashboard summary step 1" });
+    expect(afterBodyUpdate.updatedAt).not.toBe(initialUpdatedAt);
+    expect(listOperatorRequests({ status: "pending" }).map((r) => r.id)).toEqual([olderId, newerId]);
 
-    // Ask change (new wording/options): bumps updatedAt and moves olderId to the top
+    // An ask change (new wording/options) is an edit too.
     vi.advanceTimersByTime(10_000);
     const askUpdate = updateOwnQuestion({
       requestId: olderId,
@@ -283,8 +306,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
       options: ["Approve", "Hold"],
     });
     expect(askUpdate).toEqual({ ok: true, revision: 3 });
-    expect(getOperatorRequest(olderId)!.updatedAt).not.toBe(initialUpdatedAt);
-    expect(listOperatorRequests({ status: "pending" }).map((r) => r.id)).toEqual([olderId, newerId]);
+    expect(getOperatorRequest(olderId)!.updatedAt).not.toBe(afterBodyUpdate.updatedAt);
   });
 
   it("replace keeps the same entry id, snapshots previous ask into revisions, and creates no twin rows in History", async () => {

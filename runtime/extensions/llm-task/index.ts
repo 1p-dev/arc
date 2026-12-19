@@ -6,6 +6,6 @@ export default definePluginEntry({
   name: "LLM Task",
   description: "Optional tool for structured subtask execution",
   register(api: PlayerOnePluginApi) {
-    api.registerTool(createLlmTaskTool(api) as unknown as AnyAgentTool, { optional: true });
+    api.registerTool((ctx) => createLlmTaskTool(api, ctx) as unknown as AnyAgentTool, { optional: true });
   },
 });

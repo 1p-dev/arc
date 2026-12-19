@@ -33,7 +33,9 @@ import {
   type PermissionRequestParties,
   type PermissionRequestStatus,
 } from "../canon/permission-requests.js";
+import { moreOutsideOrigin, type MessageOrigin } from "../sessions/message-origin.js";
 import type { SystemSeverity } from "../sessions/system-entry.js";
+import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 export const PERMISSION_REQUEST_ENTRY_TYPE = "permission-request";
@@ -93,6 +95,9 @@ type EntryInput = {
   severity: SystemSeverity;
   rollupKey: string;
   modelContextLimit: number;
+  origin?: MessageOrigin;
+  scheduledJobs?: string[];
+  scheduledJobMakers?: ScheduledJobMakers;
   data: Record<string, unknown>;
 };
 
@@ -138,7 +143,23 @@ export type PermissionRequestHost = {
   }) => Promise<unknown>;
   /** The bell, for a card still waiting after two minutes, and its withdrawal. */
   ringBell?: (record: PermissionRequestRecord) => Promise<unknown>;
-  clearBell?: (record: PermissionRequestRecord) => Promise<unknown>;
+  clearBell?: (
+    record: PermissionRequestRecord,
+    status: Exclude<PermissionRequestStatus, "pending">,
+  ) => Promise<unknown>;
+  /**
+   * Resolve the origin and scheduled-job lineage for a permission-request
+   * settle turn into `sessionKey`. When `callerOrigin` is set (operator card
+   * answer or foreign-prompted expiry), narrow it by the session ceiling; when
+   * omitted (runtime expiry), narrow by both session ceiling and latest
+   * verified turn stamp (`runtimeNoticeOriginForSession`). Absent or throwing
+   * fails closed.
+   */
+  resolveNoticeOrigin?: (params: { sessionKey: string; callerOrigin?: MessageOrigin }) => {
+    origin?: MessageOrigin;
+    scheduledJobs?: string[];
+    scheduledJobMakers?: ScheduledJobMakers;
+  };
   /** Durable store for pending requests across gateway restarts. */
   store?: PermissionRequestPendingStore;
   log?: { warn: (message: string) => void; error?: (message: string) => void };
@@ -653,7 +674,7 @@ async function settle(
   record: PermissionRequestRecord,
   status: Exclude<PermissionRequestStatus, "pending">,
   outcomeData?: Record<string, unknown>,
-  options?: { alreadyPersisted?: boolean },
+  options?: { alreadyPersisted?: boolean; resolvedAsOperator?: boolean },
 ) {
   const host = state.host;
   clearTimers(record.id);
@@ -664,7 +685,7 @@ async function settle(
   if (!options?.alreadyPersisted) {
     persistPending(host, { failClosedOnError: true });
   }
-  await quietly(host?.clearBell && (() => host.clearBell!(record)));
+  await quietly(host?.clearBell && (() => host.clearBell!(record, status)));
   if (!host || !record.sessionKey) {
     return;
   }
@@ -673,6 +694,31 @@ async function settle(
     interrupted && status === "expired"
       ? `${baseText} (Interrupted while applying during a restart; ask again if still needed.)`
       : baseText;
+  const baseCallerOrigin: MessageOrigin | undefined =
+    status === "expired" ? undefined : options?.resolvedAsOperator === true ? "operator" : "api";
+  const callerOrigin: MessageOrigin | undefined = record.promptedBy
+    ? baseCallerOrigin
+      ? moreOutsideOrigin(baseCallerOrigin, "remote")
+      : "remote"
+    : baseCallerOrigin;
+  let origin: MessageOrigin | undefined;
+  let scheduledJobs: string[] | undefined;
+  let scheduledJobMakers: ScheduledJobMakers | undefined;
+  if (host.resolveNoticeOrigin) {
+    try {
+      const resolved = host.resolveNoticeOrigin({
+        sessionKey: record.sessionKey,
+        ...(callerOrigin !== undefined ? { callerOrigin } : {}),
+      });
+      origin = resolved.origin;
+      scheduledJobs = resolved.scheduledJobs;
+      scheduledJobMakers = resolved.scheduledJobMakers;
+    } catch {
+      // Fail closed: origin stays undefined with originRecorded: true (outside).
+    }
+  } else if (callerOrigin === "api" || callerOrigin === "remote") {
+    origin = callerOrigin;
+  }
   await host
     .deliverTurn({
       sessionKey: record.sessionKey,
@@ -685,8 +731,15 @@ async function settle(
         severity: status === "approved" ? "info" : "warn",
         rollupKey: rollupKey(record.id),
         modelContextLimit: 1,
+        ...(origin ? { origin } : {}),
+        ...(scheduledJobs?.length ? { scheduledJobs } : {}),
+        ...(scheduledJobMakers ? { scheduledJobMakers } : {}),
         // The approved change's own facts ride the entry, never the model's text (a share's copy box, D7).
-        data: { ...entryData(record, status), ...(status === "approved" && outcomeData ? outcomeData : {}) },
+        data: {
+          ...entryData(record, status),
+          ...(status === "approved" && outcomeData ? outcomeData : {}),
+          originRecorded: true,
+        },
       },
     })
     .catch((error: unknown) => host.log?.warn(`permission request answer not delivered: ${String(error)}`));
@@ -743,6 +796,8 @@ export async function resolvePermissionRequest(params: {
   id: string;
   decision: "approve" | "deny";
   resolvedBy: string;
+  /** True only when resolved over the operator's own chat UI or owner-minted Arc app (`isOperatorChatConnection`). */
+  resolvedAsOperator?: boolean;
 }): Promise<ResolvePermissionRequestResult> {
   const record = state.records.get(params.id);
   if (!record) {
@@ -810,7 +865,10 @@ export async function resolvePermissionRequest(params: {
     }
   }
   record.resolvedBy = params.resolvedBy;
-  await settle(record, params.decision === "approve" ? "approved" : "denied", outcomeData, { alreadyPersisted });
+  await settle(record, params.decision === "approve" ? "approved" : "denied", outcomeData, {
+    alreadyPersisted,
+    resolvedAsOperator: params.resolvedAsOperator === true,
+  });
   return { ok: true, record };
 }
 

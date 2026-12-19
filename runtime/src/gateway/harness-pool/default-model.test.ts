@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { recommendedModelForProvider } from "../../catalog/curated-models.js";
 import { harnessArcDefaultModel } from "./default-model.js";
@@ -45,11 +47,14 @@ async function choose(params: {
 }
 
 describe("the model a harness with no model of its own is made with on Arc's account", () => {
-  it("is the flagship of the first account's provider in its list, as Arc's endpoint serves it", async () => {
-    const s = store({ "anthropic:d2": signIn("anthropic"), "openai-codex:c1": signIn("openai-codex") });
-    const record = { accounts: [{ profileId: "anthropic:d2" }, { profileId: "openai-codex:c1" }] };
-    expect(await choose({ s, record })).toEqual({ own: false, model: `anthropic/${FLAGSHIP}` });
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "is the flagship of the first account's provider in its list, as Arc's endpoint serves it",
+    async () => {
+      const s = store({ "anthropic:d2": signIn("anthropic"), "openai-codex:c1": signIn("openai-codex") });
+      const record = { accounts: [{ profileId: "anthropic:d2" }, { profileId: "openai-codex:c1" }] };
+      expect(await choose({ s, record })).toEqual({ own: false, model: `anthropic/${FLAGSHIP}` });
+    },
+  );
 
   it("skips an account out of its pool, as a parked or signed-out one is, for the next one in the list", async () => {
     const s = store({ "anthropic:d3": signIn("anthropic"), "openai-codex:c1": signIn("openai-codex") }, {
@@ -59,15 +64,18 @@ describe("the model a harness with no model of its own is made with on Arc's acc
     expect(await choose({ s, record })).toEqual({ own: false, model: "openai-codex/gpt-5.5" });
   });
 
-  it("is the provider's first served model when its flagship is not served", async () => {
-    const s = store({ "anthropic:d2": signIn("anthropic") });
-    const chosen = await choose({
-      s,
-      record: { accounts: [{ profileId: "anthropic:d2" }] },
-      served: [{ model: { provider: "anthropic", id: "claude-a-older" } }],
-    });
-    expect(chosen).toEqual({ own: false, model: "anthropic/claude-a-older" });
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "is the provider's first served model when its flagship is not served",
+    async () => {
+      const s = store({ "anthropic:d2": signIn("anthropic") });
+      const chosen = await choose({
+        s,
+        record: { accounts: [{ profileId: "anthropic:d2" }] },
+        served: [{ model: { provider: "anthropic", id: "claude-a-older" } }],
+      });
+      expect(chosen).toEqual({ own: false, model: "anthropic/claude-a-older" });
+    },
+  );
 
   it("is the first of the models named for the agent that an account in its list serves", async () => {
     const s = store({ "openai-codex:c1": signIn("openai-codex") });
@@ -92,31 +100,35 @@ describe("the model a harness with no model of its own is made with on Arc's acc
   });
 
   it("skips manualOnly rows in default fallback while still honouring explicit among selections", async () => {
-    const s = store({ "anthropic:d2": signIn("anthropic") });
-    const record = { accounts: [{ profileId: "anthropic:d2" }] };
+    const manual = realCatalogue.where(
+      "a manualOnly row on openai-codex",
+      (row) => row.provider === "openai-codex" && row.manualOnly === true,
+    );
+    const s = store({ "openai-codex:c1": signIn("openai-codex") });
+    const record = { accounts: [{ profileId: "openai-codex:c1" }] };
     const skipped = await choose({
       s,
       record,
       served: [
-        { model: { provider: "anthropic", id: "claude-opus-4-6" } },
-        { model: { provider: "anthropic", id: "claude-a-older" } },
+        { model: { provider: manual.provider, id: manual.id } },
+        { model: { provider: "openai-codex", id: "gpt-5.5" } },
       ],
     });
-    expect(skipped).toEqual({ own: false, model: "anthropic/claude-a-older" });
+    expect(skipped).toEqual({ own: false, model: "openai-codex/gpt-5.5" });
 
     const onlyManual = await choose({
       s,
       record,
-      served: [{ model: { provider: "anthropic", id: "claude-opus-4-6" } }],
+      served: [{ model: { provider: manual.provider, id: manual.id } }],
     });
     expect(onlyManual).toEqual({ own: false });
 
     const explicitAmong = await choose({
       s,
       record,
-      among: ["anthropic/claude-opus-4-6"],
-      served: [{ model: { provider: "anthropic", id: "claude-opus-4-6" } }],
+      among: [manual.ref],
+      served: [{ model: { provider: manual.provider, id: manual.id } }],
     });
-    expect(explicitAmong).toEqual({ own: false, model: "anthropic/claude-opus-4-6" });
+    expect(explicitAmong).toEqual({ own: false, model: manual.ref });
   });
 });

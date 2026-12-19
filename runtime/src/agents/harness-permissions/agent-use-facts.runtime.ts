@@ -25,13 +25,19 @@ export async function readHarnessAgentUseFacts(agentId: string): Promise<Harness
     if (!signIn.agentUseSwitch) {
       return { kind: "untouched" };
     }
-    const fixed = { kind: "fixed" as const, accountWords: signIn.accountWords, computer: row.machine ?? agentId };
+    const home = row.signInHome || undefined;
+    const fixed = {
+      kind: "fixed" as const,
+      accountWords: signIn.accountWords,
+      computer: row.machine ?? agentId,
+      ...(home ? { home } : {}),
+    };
     try {
       const machine = row.machine ? readMachine(row.machine) : undefined;
       const nodeId = machine?.kind === "sidekick" ? machine.nodeId : undefined;
       // Not found reads as off (`agent-use.ts` says why).
       const state = nodeId
-        ? accountAgentUse(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider, row.signInHome))
+        ? accountAgentUse(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider, home))
         : undefined;
       return { ...fixed, computer: machine?.name ?? fixed.computer, allowed: state?.allowed ?? false };
     } catch {
@@ -42,7 +48,8 @@ export async function readHarnessAgentUseFacts(agentId: string): Promise<Harness
   const store = loadAuthProfileStore();
   let listed: string[];
   try {
-    listed = readHarnessPoolList({ harness: row.harness, store, cfg: loadConfig() })
+    // Whatever pool holds them: the session's pool may be its project's, and the pool checks the switch there too.
+    listed = readHarnessPoolList({ harness: row.harness, store, cfg: loadConfig(), anyPool: true })
       .filter((account) => !account.needsOk)
       .map((account) => account.profileId);
   } catch {

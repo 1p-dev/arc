@@ -8,6 +8,47 @@ import {
   type ProviderUsageSnapshot,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
+import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
+import { KIMI_BASE_URL } from "./provider-catalog.js";
+
+const log = createSubsystemLogger("provider-usage/kimi");
+
+// A UI can poll usage.status every few seconds, so the same failure is logged
+// once per host and error text per window, and the record stays small.
+const FAILURE_LOG_WINDOW_MS = 10 * 60 * 1000;
+const FAILURE_LOG_MAX_ENTRIES = 32;
+const failureLoggedAt = new Map<string, number>();
+
+/**
+ * One warn line per distinct failure: the usage host (never the key, path or
+ * query) and the error, which holds the HTTP status or, for a shape miss, the
+ * reply's top-level key names only.
+ */
+function warnKimiUsageFailure(endpoint: string, error: string, now = Date.now()): void {
+  const host = new URL(endpoint).host;
+  const key = `${host}\n${error}`;
+  const last = failureLoggedAt.get(key);
+  if (last !== undefined && now - last < FAILURE_LOG_WINDOW_MS) {
+    return;
+  }
+  if (failureLoggedAt.size >= FAILURE_LOG_MAX_ENTRIES) {
+    for (const [entry, at] of failureLoggedAt) {
+      if (now - at >= FAILURE_LOG_WINDOW_MS) {
+        failureLoggedAt.delete(entry);
+      }
+    }
+    if (failureLoggedAt.size >= FAILURE_LOG_MAX_ENTRIES) {
+      failureLoggedAt.clear();
+    }
+  }
+  failureLoggedAt.set(key, now);
+  log.warn("kimi usage read failed", { evt: "kimi-usage-failed", host, error: error.slice(0, 400) });
+}
+
+/** For tests: forget which failures were already logged. */
+export function resetKimiUsageFailureLogForTest(): void {
+  failureLoggedAt.clear();
+}
 
 // Kimi Code's two services (China, the default for a connection that names no
 // host, and Overseas), each answering usage for its own accounts only.
@@ -22,7 +63,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function resolveKimiCodeUsageEndpoint(configuredBaseUrl?: string): string | undefined {
-  const candidate = configuredBaseUrl?.trim() || "https://api.kimi.com/coding/";
+  // With no configured base URL (config or a stored connection, both in
+  // `models.providers` once loadConfig has merged the providers store), usage
+  // asks the host chat's own provider uses with no connection.
+  const candidate = configuredBaseUrl?.trim() || KIMI_BASE_URL;
   try {
     const url = new URL(candidate);
     const path = url.pathname.replace(/\/+$/, "");
@@ -137,6 +181,63 @@ function extraUsageBalance(value: unknown): ProviderUsageBalance | undefined {
   };
 }
 
+// The current reply: `usages` holds one entry per window, each a used ratio
+// (0 to 1) and an ISO reset time, as Kimi Code's own client reads it
+// (MoonshotAI/kimi-code, packages/account/src/managed-usage.ts).
+// `limit_month_code` is a share of `limit_month_total`, so it is not a window.
+const RATIO_WINDOWS: ReadonlyArray<readonly [key: string, label: string]> = [
+  ["limit_5h", "5h"],
+  ["limit_7d", "Week"],
+  ["limit_month_total", "Month"],
+];
+
+function ratioWindow(value: unknown, label: string): UsageWindow | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const ratio = finiteNumber(value.used_ratio);
+  if (ratio === undefined) {
+    return undefined;
+  }
+  const resetAt = parseResetAt(value.reset_time);
+  return {
+    label,
+    usedPercent: clampPercent(ratio * 100),
+    ...(resetAt !== undefined ? { resetAt } : {}),
+  };
+}
+
+function ratioWindows(value: unknown): UsageWindow[] {
+  if (!isRecord(value)) {
+    return [];
+  }
+  const windows: UsageWindow[] = [];
+  for (const [key, label] of RATIO_WINDOWS) {
+    const window = ratioWindow(value[key], label);
+    if (window) {
+      windows.push(window);
+    }
+  }
+  return windows;
+}
+
+// Names what a reply that gave no window lacked, with its top-level keys (names
+// only, never values), so a new shape can be read from the error alone.
+function unsupportedShapeError(value: unknown): string {
+  const expected = "expected usages.limit_5h/limit_7d with used_ratio, or usage/limits[] with used and limit";
+  if (!isRecord(value)) {
+    const kind = value === null ? "null" : Array.isArray(value) ? "an array" : typeof value;
+    return `Unsupported response shape: the reply is ${kind}, not an object; ${expected}`;
+  }
+  const keys = Object.keys(value);
+  const shown = keys
+    .slice(0, 12)
+    .map((key) => key.slice(0, 40))
+    .join(", ");
+  const more = keys.length > 12 ? `, and ${keys.length - 12} more` : "";
+  return `Unsupported response shape: no usable window; ${expected}; top-level keys: ${shown || "none"}${more}`;
+}
+
 function parseKimiCodeUsage(value: unknown): {
   windows: UsageWindow[];
   balance?: ProviderUsageBalance;
@@ -144,7 +245,13 @@ function parseKimiCodeUsage(value: unknown): {
   if (!isRecord(value)) {
     return { windows: [] };
   }
+  const balance = extraUsageBalance(value.boosterWallet);
+  // A current reply still carries the older `limits[]` beside `usages` (seen
+  // 17 Dec 2026), with the same 5h window at a finer reset time, so `usages`
+  // wins: the older form only fills labels `usages` lacks.
+  const current = ratioWindows(value.usages);
   const windows: UsageWindow[] = [];
+  // The older reply: a weekly `usage` summary plus `limits[]` by duration.
   const summary = usageWindow(value.usage, "Week");
   if (summary) {
     windows.push(summary);
@@ -170,8 +277,9 @@ function parseKimiCodeUsage(value: unknown): {
       entries.findIndex((candidate) => candidate.label === window.label && candidate.resetAt === window.resetAt) ===
       index,
   );
-  const balance = extraUsageBalance(value.boosterWallet);
-  return { windows: deduped, ...(balance ? { balance } : {}) };
+  const currentLabels = new Set(current.map((window) => window.label));
+  const older = deduped.filter((window) => !currentLabels.has(window.label));
+  return { windows: [...current, ...older], ...(balance ? { balance } : {}) };
 }
 
 export async function fetchKimiCodeUsage(
@@ -179,19 +287,6 @@ export async function fetchKimiCodeUsage(
   configuredBaseUrl: string | undefined,
   timeoutMs: number,
   fetchFn: typeof fetch,
-): Promise<ProviderUsageSnapshot> {
-  // The deadline covers reading the reply, not only its headers.
-  return await withTimeout((signal) => readKimiCodeUsage(apiKey, configuredBaseUrl, fetchFn, signal), {
-    timeoutMs,
-    label: "Kimi usage",
-  });
-}
-
-async function readKimiCodeUsage(
-  apiKey: string,
-  configuredBaseUrl: string | undefined,
-  fetchFn: typeof fetch,
-  signal: AbortSignal,
 ): Promise<ProviderUsageSnapshot> {
   const endpoint = resolveKimiCodeUsageEndpoint(configuredBaseUrl);
   if (!endpoint) {
@@ -201,6 +296,31 @@ async function readKimiCodeUsage(
       windows: [],
     };
   }
+  let snapshot: ProviderUsageSnapshot;
+  try {
+    // The deadline covers reading the reply, not only its headers.
+    snapshot = await withTimeout((signal) => readKimiCodeUsage(apiKey, endpoint, fetchFn, signal), {
+      timeoutMs,
+      label: "Kimi usage",
+    });
+  } catch (error) {
+    // Timeouts and network failures still reach the caller as before.
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : "non-error rejection";
+    warnKimiUsageFailure(endpoint, reason);
+    throw error;
+  }
+  if (snapshot.error) {
+    warnKimiUsageFailure(endpoint, snapshot.error);
+  }
+  return snapshot;
+}
+
+async function readKimiCodeUsage(
+  apiKey: string,
+  endpoint: string,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+): Promise<ProviderUsageSnapshot> {
   const res = await fetchFn(endpoint, {
     method: "GET",
     headers: {
@@ -221,7 +341,7 @@ async function readKimiCodeUsage(
   const payload = await res.json().catch(() => null);
   const parsed = parseKimiCodeUsage(payload);
   if (parsed.windows.length === 0 && !parsed.balance) {
-    return buildUsageErrorSnapshot("kimi", "Unsupported response shape");
+    return buildUsageErrorSnapshot("kimi", unsupportedShapeError(payload));
   }
   return {
     provider: "kimi",

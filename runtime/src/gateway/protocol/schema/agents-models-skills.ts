@@ -288,6 +288,8 @@ export const AgentSummarySchema = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    /** Plain notice for an agent whose stored harness this image no longer runs; absent for every other agent. */
+    unavailableHarnessNotice: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

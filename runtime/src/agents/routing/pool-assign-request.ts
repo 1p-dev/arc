@@ -9,6 +9,7 @@
 
 import type { PoolAssignRequestChange } from "../../canon/permission-requests-pool-assign.js";
 import { loadConfig } from "../../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { updateSessionStoreEntry } from "../../config/sessions/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -46,7 +47,35 @@ export type ApplyPoolAssignDeps = {
     defaultPoolId?: string | null;
     allowedPools?: string[] | null;
   }) => { ok: true } | { ok: false; message: string };
+  /** Writes the install's placement stop (`auth.placement.stopPercentLeft`); `null` clears it to the default. */
+  writePlacementStop?: (stopPercentLeft: number | null) => Promise<void>;
 };
+
+/**
+ * Write the install's placement stop through the central config writer (`mutateConfigFile`: locked, atomic, with the
+ * live snapshot refreshed), as the operator's own write: used only by an approved `placement-stop` card (the
+ * `routing` tool's `set_placement_stop` always asks). `null` removes the key, so the default applies.
+ */
+export async function applyPlacementStopChange(stopPercentLeft: number | null): Promise<void> {
+  await mutateConfigFile(
+    (config) => {
+      const auth = config.auth !== null && typeof config.auth === "object" ? config.auth : {};
+      const placement = auth.placement !== null && typeof auth.placement === "object" ? auth.placement : {};
+      if ((placement.stopPercentLeft ?? null) === stopPercentLeft) {
+        return SKIP_WRITE;
+      }
+      const nextPlacement = { ...placement };
+      if (stopPercentLeft === null) {
+        delete nextPlacement.stopPercentLeft;
+      } else {
+        nextPlacement.stopPercentLeft = stopPercentLeft;
+      }
+      config.auth = { ...auth, placement: nextPlacement };
+      return true;
+    },
+    { label: "placement-stop" },
+  );
+}
 
 async function defaultWriteSessionPool(sessionKey: string, poolId: string, coversChildren: boolean): Promise<void> {
   const cfg = loadConfig();
@@ -90,9 +119,8 @@ function assertLivePoolMatches(
 }
 
 /**
- * Persist a pool placement change in-process, used both by approved
- * `pool-assign` confirm cards and by the `routing` tool's direct-operator-turn
- * `set_pool_placement` path (T-1208). Preserves the lost-`routing.db` invariant
+ * Persist a pool placement change in-process, for an approved `pool-assign`
+ * card (`routing set_pool_placement` always asks on one). Preserves the lost-`routing.db` invariant
  * by finishing through `finishOperatorPoolsWrite()` and never seeding legacy
  * accounts into Default while `isRoutingStorePoolsLost()` is active.
  */
@@ -140,6 +168,14 @@ export async function applyPoolAssignRequest(
   change: PoolAssignRequestChange,
   deps: ApplyPoolAssignDeps = {},
 ): Promise<void> {
+  // The install's placement stop names no real pool: nothing to check against the pools store.
+  if (change.targetKind === "placement-stop") {
+    const stopPercentLeft = change.stopPercentLeft ?? null;
+    await (deps.writePlacementStop ?? applyPlacementStopChange)(stopPercentLeft);
+    log.info(`evt=pool-assign-approved targetKind=placement-stop stopPercentLeft=${stopPercentLeft ?? "default"}`);
+    return;
+  }
+
   const readPool = deps.readPool ?? readAccountPool;
   assertLivePoolMatches(change.poolId, change.poolName, readPool);
 

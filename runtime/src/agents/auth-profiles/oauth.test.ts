@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveApiKeyForProfile } from "./oauth.js";
 import type { AuthProfileStore } from "./types.js";
@@ -130,74 +131,83 @@ describe("resolveApiKeyForProfile config compatibility", () => {
     expect(result).toBeNull();
   });
 
-  it("accepts oauth credentials when config mode is token (bidirectional compat)", async () => {
-    const profileId = "anthropic:oauth";
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        [profileId]: {
-          type: "oauth",
-          provider: "anthropic",
-          access: "access-123",
-          refresh: "refresh-123",
-          expires: Date.now() + 60_000,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "accepts oauth credentials when config mode is token (bidirectional compat)",
+    async () => {
+      const profileId = "anthropic:oauth";
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [profileId]: {
+            type: "oauth",
+            provider: "anthropic",
+            access: "access-123",
+            refresh: "refresh-123",
+            expires: Date.now() + 60_000,
+          },
         },
-      },
-    };
+      };
 
-    const result = await resolveApiKeyForProfile({
-      cfg: cfgFor(profileId, "anthropic", "token"),
-      store,
-      profileId,
-    });
-    // token ↔ oauth are bidirectionally compatible bearer-token auth paths.
-    expect(result).toEqual({
-      apiKey: "access-123", // pragma: allowlist secret
-      provider: "anthropic",
-      email: undefined,
-    });
-  });
+      const result = await resolveApiKeyForProfile({
+        cfg: cfgFor(profileId, "anthropic", "token"),
+        store,
+        profileId,
+      });
+      // token ↔ oauth are bidirectionally compatible bearer-token auth paths.
+      expect(result).toEqual({
+        apiKey: "access-123", // pragma: allowlist secret
+        provider: "anthropic",
+        email: undefined,
+      });
+    },
+  );
 });
 
 describe("resolveApiKeyForProfile token expiry handling", () => {
-  it("accepts token credentials when expires is undefined", async () => {
-    const profileId = "anthropic:token-no-expiry";
-    const result = await resolveWithConfig({
-      profileId,
-      provider: "anthropic",
-      mode: "token",
-      store: tokenStore({
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "accepts token credentials when expires is undefined",
+    async () => {
+      const profileId = "anthropic:token-no-expiry";
+      const result = await resolveWithConfig({
         profileId,
         provider: "anthropic",
-        token: "tok-123",
-      }),
-    });
-    expect(result).toEqual({
-      apiKey: "tok-123", // pragma: allowlist secret
-      provider: "anthropic",
-      email: undefined,
-    });
-  });
+        mode: "token",
+        store: tokenStore({
+          profileId,
+          provider: "anthropic",
+          token: "tok-123",
+        }),
+      });
+      expect(result).toEqual({
+        apiKey: "tok-123", // pragma: allowlist secret
+        provider: "anthropic",
+        email: undefined,
+      });
+    },
+  );
 
-  it("accepts token credentials when expires is in the future", async () => {
-    const profileId = "anthropic:token-valid-expiry";
-    const result = await resolveWithConfig({
-      profileId,
-      provider: "anthropic",
-      mode: "token",
-      store: tokenStore({
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "accepts token credentials when expires is in the future",
+    async () => {
+      const profileId = "anthropic:token-valid-expiry";
+      const result = await resolveWithConfig({
         profileId,
         provider: "anthropic",
-        token: "tok-123",
-        expires: Date.now() + 60_000,
-      }),
-    });
-    expect(result).toEqual({
-      apiKey: "tok-123", // pragma: allowlist secret
-      provider: "anthropic",
-      email: undefined,
-    });
-  });
+        mode: "token",
+        store: tokenStore({
+          profileId,
+          provider: "anthropic",
+          token: "tok-123",
+          expires: Date.now() + 60_000,
+        }),
+      });
+      expect(result).toEqual({
+        apiKey: "tok-123", // pragma: allowlist secret
+        provider: "anthropic",
+        email: undefined,
+      });
+    },
+  );
 
   it("returns null for expired token credentials", async () => {
     const profileId = "anthropic:token-expired";

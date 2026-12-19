@@ -1,5 +1,6 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import { resolve } from "node:path";
+import { PLATFORM_ADDON_DEPENDENT_TESTS, addonDependentTestExcludes } from "../runtime/test/helpers/optional-addons.ts";
 
 export default defineConfig({
   test: {
@@ -14,6 +15,8 @@ export default defineConfig({
     exclude: [
       ...configDefaults.exclude,
       "**/.local/worktrees/**",
+      // Tests that need an optional bundled add-on are left out while its folder is absent (the public tree).
+      ...addonDependentTestExcludes(PLATFORM_ADDON_DEPENDENT_TESTS),
     ],
     // Load .env.test for connection config
     env: {},

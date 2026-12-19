@@ -6,7 +6,12 @@ import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
-import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../../agents/model-fallback-failure.js";
+import {
+  formatTerminalModelFailureForUser,
+  isModelFallbackFailureError,
+  resolveCooldownWaitResetAt,
+  serializeTerminalModelFailure,
+} from "../../agents/model-fallback-failure.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
@@ -45,6 +50,7 @@ import { resolveMessageChannelSelection } from "../../infra/outbound/channel-sel
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
+import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
 import { hasSessionProjectAssignment, setSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
@@ -423,7 +429,11 @@ function dispatchAgentRunFromGateway(params: {
         },
       });
       const failureSessionKey = params.ingressOpts.sessionKey || "";
-      const failureMessage = err instanceof Error ? err.message : String(err);
+      const failureMessage = isCommandLaneCancelled(err)
+        ? CANCELLED_TURN_MESSAGE
+        : err instanceof Error
+          ? err.message
+          : String(err);
       // A system turn's text is the runtime's: it is never written as the
       // operator's message (roll 55 on mai drew a restart's resume as the operator's).
       const failedSystemEntry = params.ingressOpts.inputSystemEntry ?? params.ingressOpts.inputSystemEntries?.at(-1);
@@ -462,8 +472,9 @@ function dispatchAgentRunFromGateway(params: {
           stream: "lifecycle",
           data: {
             phase: "error",
-            error: failureMessage,
+            error: isModelFallbackFailureError(err) ? formatTerminalModelFailureForUser(err) : failureMessage,
             endedAt: nowEnded,
+            ...(isModelFallbackFailureError(err) ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
             ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
           },
         });

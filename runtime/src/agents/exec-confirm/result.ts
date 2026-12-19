@@ -106,10 +106,28 @@ export function buildConfirmRequiredPayload(params: {
   };
 }
 
+/**
+ * With no target listed, the lead says why in words, so an empty list never
+ * stands alone (mai, 18 Dec 2026: three plain deletes answered `targets: []`,
+ * the reasons only in the JSON below).
+ */
+function noTargetsListed(payload: ConfirmRequiredPayload): string {
+  if (payload.targets.length > 0) {
+    return "";
+  }
+  const reasons = [
+    ...new Set(payload.unresolved.map((entry) => `${entry.operand.replace(/\s+/gu, " ")}: ${entry.reason}`)),
+  ];
+  return reasons.length > 0
+    ? ` No target is listed, because ${reasons.join("; ")}.`
+    : " No target is listed: the delete names no path the guard could read, so check the command itself.";
+}
+
 export function buildConfirmRequiredResult(payload: ConfirmRequiredPayload): AgentToolResult<ExecToolDetails> {
   const lead =
     `This is a ${payload.classLabel}, so it did not run and nobody was asked. ` +
-    "Check the facts below, then confirm it yourself or change the command.";
+    "Check the facts below, then confirm it yourself or change the command." +
+    noTargetsListed(payload);
   return {
     content: [{ type: "text", text: `${lead}\n${JSON.stringify(payload, null, 2)}` }],
     details: payload,

@@ -26,6 +26,14 @@ import {
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
+import { getJournalDb, runJournalDbWrite } from "../../journal/database.js";
+import {
+  clearOpenWaitEscalatedMarks,
+  clearOpenWaitToldMarks,
+  clearStaleWaitFlags,
+  filterStillLatestOpenWaitEntryIds,
+} from "../../journal/open-waits.js";
+import { inWriteTransaction } from "../../journal/write-entry.js";
 import { lockGrantClaimId } from "../../locks/notice.js";
 import { isLockClaimHeld } from "../../locks/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -51,8 +59,10 @@ import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { onHaltFenceLifted } from "../halt-fence.js";
+import { openWaitNoticeMeta, type OpenWaitNoticeMeta } from "../open-wait-check.js";
 import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
+import type { SessionEndRow } from "../session-end-notice.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
@@ -75,6 +85,7 @@ import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callba
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type ComposerQueuePauseReason,
+  type ComposerRowAuthor,
   type ComposerRowEditor,
   type QueueSnapshot,
   type SessionInputRouting,
@@ -90,7 +101,10 @@ import {
   type SessionInputDeliveryStatusParams,
   type SessionInputRunAuthority,
 } from "./types.js";
+import { onUserMessagePersisted } from "./user-message-persisted.js";
 
+const TRANSCRIPT_IDENTITY_INITIAL_CHUNK_BYTES = 64 * 1024;
+const TRANSCRIPT_IDENTITY_CHUNK_STEPS = [TRANSCRIPT_IDENTITY_INITIAL_CHUNK_BYTES, 256 * 1024, 1024 * 1024] as const;
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 /**
  * How far back the proof that a row is already in its transcript reads, for a row with a queue time. A replay's turn
@@ -101,6 +115,7 @@ const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 const TRANSCRIPT_IDENTITY_MAX_BYTES = 64 * 1024 * 1024;
 /** Clock slack for that floor: a transcript line is stamped when written, a row when queued, by the same host. */
 const TRANSCRIPT_IDENTITY_FLOOR_SLACK_MS = 60_000;
+const TRANSCRIPT_IDENTITY_SCAN_CACHE_MAX = 256;
 /** When this process started: a row queued before it crossed a restart, so its turn may have started already. */
 const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
 const gatewaySessionInputLog = createSubsystemLogger("session-input");
@@ -182,9 +197,62 @@ type TranscriptDeliveryScan = {
   covered: boolean;
 };
 
+type CachedTranscriptDeliveryScan = {
+  found: ReadonlySet<string>;
+  covered: boolean;
+};
+
+const transcriptDeliveryScanCache = new Map<string, CachedTranscriptDeliveryScan>();
+
+function transcriptScanStatIdentity(stat: fs.BigIntStats): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.birthtimeNs}`;
+}
+
+function buildTranscriptScanCacheKey(params: {
+  resolvedPath: string;
+  statIdentity: string;
+  wanted: ReadonlySet<string>;
+  limit: number;
+  floor: number | undefined;
+}): string {
+  return JSON.stringify([
+    params.resolvedPath,
+    params.statIdentity,
+    params.limit,
+    params.floor ?? null,
+    [...params.wanted].toSorted(),
+  ]);
+}
+
+function getCachedTranscriptDeliveryScan(key: string): TranscriptDeliveryScan | undefined {
+  const cached = transcriptDeliveryScanCache.get(key);
+  if (!cached) {
+    return undefined;
+  }
+  transcriptDeliveryScanCache.delete(key);
+  transcriptDeliveryScanCache.set(key, cached);
+  return { found: new Set(cached.found), covered: cached.covered };
+}
+
+function setCachedTranscriptDeliveryScan(key: string, scan: TranscriptDeliveryScan): void {
+  transcriptDeliveryScanCache.delete(key);
+  transcriptDeliveryScanCache.set(key, {
+    found: new Set(scan.found),
+    covered: scan.covered,
+  });
+  while (transcriptDeliveryScanCache.size > TRANSCRIPT_IDENTITY_SCAN_CACHE_MAX) {
+    const oldest = transcriptDeliveryScanCache.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    transcriptDeliveryScanCache.delete(oldest);
+  }
+}
+
 /**
- * Find the requested delivery identities, newest line first. With `since` (the row's queue time), back until a line
- * older than it, up to TRANSCRIPT_IDENTITY_MAX_BYTES; without, the last TRANSCRIPT_IDENTITY_TAIL_BYTES.
+ * Find the requested delivery identities, newest line first, stepping backwards in progressive chunks
+ * (64 KiB -> 256 KiB -> 1 MiB). With `since` (the row's queue time), reads back until a line older than
+ * `since - 60s`, up to TRANSCRIPT_IDENTITY_MAX_BYTES; without, at most the last TRANSCRIPT_IDENTITY_TAIL_BYTES.
  */
 function scanTranscriptSessionInputDeliveries(
   transcriptPath: string,
@@ -198,35 +266,97 @@ function scanTranscriptSessionInputDeliveries(
     return recordLoopHolderAround(
       () => "fs:session-input:transcript-tail",
       () => {
-        const size = fs.statSync(transcriptPath).size;
+        const resolvedPath = path.resolve(transcriptPath);
+        const statBefore = fs.lstatSync(transcriptPath, { bigint: true });
+        if (!statBefore.isFile()) {
+          return { found, covered: false };
+        }
         const limit = since === undefined ? TRANSCRIPT_IDENTITY_TAIL_BYTES : maxBytes;
         const floor = since === undefined ? undefined : since - TRANSCRIPT_IDENTITY_FLOOR_SLACK_MS;
+        const statIdentityBefore = transcriptScanStatIdentity(statBefore);
+        const cacheKey = buildTranscriptScanCacheKey({
+          resolvedPath,
+          statIdentity: statIdentityBefore,
+          wanted,
+          limit,
+          floor,
+        });
+        const cached = getCachedTranscriptDeliveryScan(cacheKey);
+        if (cached) {
+          return cached;
+        }
+
         const fd = openTranscriptSync(transcriptPath);
         try {
-          let end = size;
-          let carry = "";
-          while (end > 0 && size - end < limit) {
-            const start = Math.max(0, end - TRANSCRIPT_IDENTITY_TAIL_BYTES, size - limit);
-            const buffer = Buffer.allocUnsafe(end - start);
-            const bytesRead = fs.readSync(fd, buffer, 0, end - start, start);
-            const text = buffer.toString("utf8", 0, bytesRead) + carry;
-            const lines = text.split(/\r?\n/u);
-            // The first piece may be cut mid-line: kept for the next read, or dropped at the start of the file.
-            carry = start > 0 ? (lines.shift() ?? "") : "";
+          const statOpen = fs.fstatSync(fd, { bigint: true });
+          const scanSize = Number(statOpen.size);
+          let end = scanSize;
+          let carry: Buffer = Buffer.alloc(0);
+          let stepIndex = 0;
+          let result: TranscriptDeliveryScan | undefined;
+
+          while (end > 0 && scanSize - end < limit) {
+            const chunkBytes =
+              TRANSCRIPT_IDENTITY_CHUNK_STEPS[Math.min(stepIndex, TRANSCRIPT_IDENTITY_CHUNK_STEPS.length - 1)];
+            stepIndex += 1;
+            const start = Math.max(0, end - chunkBytes, scanSize - limit);
+            const toRead = end - start;
+            const buffer = Buffer.allocUnsafe(toRead);
+            let bytesRead = 0;
+            while (bytesRead < toRead) {
+              const n = fs.readSync(fd, buffer, bytesRead, toRead - bytesRead, start + bytesRead);
+              if (n <= 0) {
+                break;
+              }
+              bytesRead += n;
+            }
+            const slice = buffer.subarray(0, bytesRead);
+            const combined = carry.length > 0 ? Buffer.concat([slice, carry]) : slice;
+            let completeBytes: Buffer;
+            if (start > 0) {
+              const firstNl = combined.indexOf(0x0a);
+              if (firstNl === -1) {
+                // Single line spans more than the current chunk; hold raw bytes for the next read.
+                carry = Buffer.from(combined);
+                end = start;
+                continue;
+              }
+              carry = Buffer.from(combined.subarray(0, firstNl));
+              completeBytes = combined.subarray(firstNl + 1);
+            } else {
+              carry = Buffer.alloc(0);
+              completeBytes = combined;
+            }
+
+            const lines = completeBytes.toString("utf8").split(/\r?\n/u);
             for (let index = lines.length - 1; index >= 0; index -= 1) {
               const line = lines[index] ?? "";
               matchTranscriptLine(line, wanted, found);
               if (found.size === wanted.size) {
-                return { found, covered: true };
+                result = { found, covered: true };
+                break;
               }
               const at = floor === undefined ? undefined : transcriptLineTime(line);
               if (at !== undefined && floor !== undefined && at < floor) {
-                return { found, covered: true };
+                result = { found, covered: true };
+                break;
               }
+            }
+            if (result) {
+              break;
             }
             end = start;
           }
-          return { found, covered: end === 0 };
+
+          const finalResult = result ?? { found, covered: end === 0 };
+          const statAfter = fs.fstatSync(fd, { bigint: true });
+          if (
+            transcriptScanStatIdentity(statOpen) === statIdentityBefore &&
+            transcriptScanStatIdentity(statAfter) === statIdentityBefore
+          ) {
+            setCachedTranscriptDeliveryScan(cacheKey, finalResult);
+          }
+          return finalResult;
         } finally {
           fs.closeSync(fd);
         }
@@ -692,6 +822,12 @@ export function createGatewaySessionInputDeliveryService(params: {
   onComposerQueueSnapshot?: (snapshot: QueueSnapshot) => void;
   /** Test seam for checking whether a queued `lock` `granted` notice's claim is still held. */
   isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
+  /** Test seam for checking which queued `open-wait` notice entry IDs are still their task's latest open wait. */
+  filterStillOpenWaits?: (entryIds: readonly number[]) => readonly number[];
+  /** Test seam for clearing journal marks after a queued `open-wait` notice is dropped before delivery. */
+  clearDroppedOpenWaitMarks?: (meta: OpenWaitNoticeMeta, stillOpenIds: readonly number[]) => Promise<void> | void;
+  /** Test seam for re-running open-wait checks after a superseded `open-wait` notice is dropped from the queue. */
+  recheckOpenWaits?: (params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number }) => Promise<void>;
 }) {
   const now = params.now ?? Date.now;
   const processStartedAt = params.processStartedAt ?? PROCESS_STARTED_AT;
@@ -752,6 +888,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       ? { applyComposerSessionSettings: params.applyComposerSessionSettings }
       : {}),
     ...(params.onComposerQueueSnapshot ? { onComposerQueueSnapshot: params.onComposerQueueSnapshot } : {}),
+    subscribeUserMessagePersisted: onUserMessagePersisted,
     preprocessComposerAudio: async (item, signal) => {
       if (item.payload.input.kind !== "user") {
         return undefined;
@@ -806,10 +943,78 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     shouldDropBeforeDelivery: (item) => {
       const claimId = lockGrantClaimId(item.payload.input);
-      if (!claimId) {
+      if (claimId) {
+        return (params.isLockClaimHeld ?? isLockClaimHeld)(claimId, now()) ? null : "stale-lock-grant";
+      }
+      const openWait = openWaitNoticeMeta(item.payload.input);
+      if (!openWait) {
         return null;
       }
-      return (params.isLockClaimHeld ?? isLockClaimHeld)(claimId, now()) ? null : "stale-lock-grant";
+      const stillOpen = (
+        params.filterStillOpenWaits ?? ((entryIds) => filterStillLatestOpenWaitEntryIds(getJournalDb(), entryIds))
+      )(openWait.entryIds);
+      const stillSet = new Set(stillOpen);
+      return openWait.entryIds.every((id) => stillSet.has(id)) ? null : "superseded-open-wait";
+    },
+    onDroppedBeforeDelivery: async (item, reason) => {
+      if (reason !== "superseded-open-wait") {
+        return;
+      }
+      const openWait = openWaitNoticeMeta(item.payload.input);
+      if (!openWait) {
+        return;
+      }
+      const stillOpen = (
+        params.filterStillOpenWaits ?? ((entryIds) => filterStillLatestOpenWaitEntryIds(getJournalDb(), entryIds))
+      )(openWait.entryIds);
+      const clearMarks =
+        params.clearDroppedOpenWaitMarks ??
+        (async (meta: OpenWaitNoticeMeta, remaining: readonly number[]) => {
+          await runJournalDbWrite(() =>
+            inWriteTransaction(getJournalDb(), (db) => {
+              if (meta.staleWait) {
+                if (remaining.length > 0) {
+                  clearStaleWaitFlags(db, remaining);
+                }
+                return;
+              }
+              if (meta.to === "self") {
+                clearOpenWaitToldMarks(db, meta.entryIds);
+              } else if (meta.to === "manager") {
+                clearOpenWaitEscalatedMarks(db, meta.entryIds);
+              }
+            }),
+          );
+        });
+      await clearMarks(openWait, stillOpen);
+      if (openWait.staleWait) {
+        return;
+      }
+      const recheck =
+        params.recheckOpenWaits ??
+        (async (recheckParams: { sessionKey: string; row: SessionEndRow; runStartedAt?: number }) => {
+          const { checkOpenWaitsAtRunEnd } = await import("../../gateway/open-wait-check.runtime.js");
+          await checkOpenWaitsAtRunEnd(recheckParams);
+        });
+      // A newer stale wait or still-open sibling may have had its run-end check
+      // silenced while this dropped notice was still queued. Re-check now that
+      // the dropped row is gone from the queue and its undelivered marks are cleared.
+      if (openWait.to === "self") {
+        const loaded = loadSessionEntry(item.sessionKey);
+        if (loaded.entry && typeof loaded.entry.haltedAt !== "number") {
+          // Omit `runStartedAt` so a post-drop re-check tells only and never escalates.
+          await recheck({ sessionKey: loaded.canonicalKey, row: loaded.entry });
+        }
+      } else if (openWait.to === "manager" && stillOpen.length > 0 && openWait.sourceSessionKey) {
+        const loaded = loadSessionEntry(openWait.sourceSessionKey);
+        if (loaded.entry && typeof loaded.entry.haltedAt !== "number") {
+          await recheck({
+            sessionKey: loaded.canonicalKey,
+            row: loaded.entry,
+            ...(typeof loaded.entry.startedAt === "number" ? { runStartedAt: loaded.entry.startedAt } : {}),
+          });
+        }
+      }
     },
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
@@ -1359,6 +1564,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       idempotencyKey: string;
       patch: Record<string, unknown>;
       unsetFields?: readonly string[];
+      author: ComposerRowAuthor;
     }) {
       const canonicalKey = loadSessionEntry(upsertParams.sessionKey).canonicalKey;
       return service.upsertComposerSessionSettings({
@@ -1380,12 +1586,13 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: canonicalKey,
       });
     },
-    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string }) {
+    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }) {
       const canonicalKey = loadSessionEntry(removeParams.sessionKey).canonicalKey;
       const existing = store.findComposerItemByKey(canonicalKey, removeParams.idempotencyKey);
       const result = service.removeComposerItem({
         sessionKey: canonicalKey,
         idempotencyKey: removeParams.idempotencyKey,
+        editor: removeParams.editor,
       });
       if (result.cancelled && existing?.payload.input.kind === "user" && existing.payload.input.attachments?.length) {
         await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
@@ -1398,9 +1605,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
       return result;
     },
-    clearComposerQueue(clearParams: { sessionKey: string }) {
+    clearComposerQueue(clearParams: { sessionKey: string; editor: ComposerRowEditor }) {
       const canonicalKey = loadSessionEntry(clearParams.sessionKey).canonicalKey;
-      return service.clearComposerQueue({ sessionKey: canonicalKey });
+      return service.clearComposerQueue({ sessionKey: canonicalKey, editor: clearParams.editor });
     },
     pauseComposerQueue(pauseParams: {
       sessionKey: string;
@@ -1418,11 +1625,16 @@ export function createGatewaySessionInputDeliveryService(params: {
       const canonicalKey = loadSessionEntry(resumeParams.sessionKey).canonicalKey;
       return service.resumeComposerQueue({ sessionKey: canonicalKey });
     },
-    reorderComposerQueue(reorderParams: { sessionKey: string; orderedIds: readonly string[] }) {
+    reorderComposerQueue(reorderParams: {
+      sessionKey: string;
+      orderedIds: readonly string[];
+      editor: ComposerRowEditor;
+    }) {
       const canonicalKey = loadSessionEntry(reorderParams.sessionKey).canonicalKey;
       return service.reorderComposerQueue({
         sessionKey: canonicalKey,
         orderedIds: reorderParams.orderedIds,
+        editor: reorderParams.editor,
       });
     },
     notifySessionTurnEnded(sessionKey: string) {

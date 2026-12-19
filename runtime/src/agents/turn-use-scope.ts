@@ -11,6 +11,11 @@
  * NO CONTEXT IS NEVER NO CHECK: a call that passes nothing, inside no run, is judged as an unknown turn
  * (`UNKNOWN_TURN_USE_CONTEXT`: outside, as an unstamped turn is; Frank, 24 Nov 2026).
  *
+ * THE POOL RIDES THE TURN (`TurnUseContext.poolId`): the pool the run resolved is carried by the same context, captured
+ * in the caller's context and entered again inside a lane's task as the turn is, and the access seam hands it to the
+ * account selector, so a side call is paid from the chat's own pool. A context with no pool reads Default Pool, as a
+ * call with no turn does; no pool is ever guessed.
+ *
  * NOTHING WIDENS A RUN'S TURN: inside a run, what a caller passes is joined with the run's own context, each flag the
  * stricter of the two, so a context read from a stale row (or `OUTSIDE_ANY_TURN`) never lets an outsider's run use an
  * account its turn may not. Outside a run, what the caller passes is the turn; a flag it leaves out reads as an unknown
@@ -59,7 +64,10 @@ const turnUseScope = resolveGlobalSingleton(
  */
 export function runInTurnUseScope<T>(context: TurnUseContext, fn: () => T): T {
   const outer = turnUseScope.getStore();
-  const scoped = outer ? joinTurnUseContexts(outer, context) : { ...context };
+  const poolId = normalizedPoolId(context.poolId);
+  const scoped = outer
+    ? joinTurnUseContexts(outer, context)
+    : { unattended: context.unattended, outside: context.outside, ...(poolId ? { poolId } : {}) };
   return turnUseScope.run(Object.freeze(scoped), fn);
 }
 
@@ -91,9 +99,22 @@ export function currentTurnUseScope(): TurnUseContext | undefined {
   return scoped ? { ...scoped } : undefined;
 }
 
-/** Pure. Each flag the stricter of the two. */
+/**
+ * Pure. Each flag the stricter of the two. The pool is the first one known, `a`'s (the run's own) before `b`'s: a call
+ * made inside a run never moves to another pool by what it passes, as it never widens the run's turn.
+ */
 function joinTurnUseContexts(a: TurnUseContext, b: TurnUseContext): TurnUseContext {
-  return { unattended: a.unattended || b.unattended, outside: a.outside || b.outside };
+  const poolId = normalizedPoolId(a.poolId) ?? normalizedPoolId(b.poolId);
+  return {
+    unattended: a.unattended || b.unattended,
+    outside: a.outside || b.outside,
+    ...(poolId ? { poolId } : {}),
+  };
+}
+
+/** Pure. A pool id as the pool store keys it, or undefined when there is none. */
+function normalizedPoolId(poolId: string | undefined): string | undefined {
+  return poolId?.trim().toLowerCase() || undefined;
 }
 
 /**
@@ -104,7 +125,8 @@ function passedTurnUseContext(input: TurnContextInput): TurnUseContext {
   if (isOutsideAnyTurn(input)) {
     return NO_TURN_CONTEXT;
   }
-  return { unattended: input.unattended === true, outside: input.outside !== false };
+  const poolId = normalizedPoolId(input.poolId);
+  return { unattended: input.unattended === true, outside: input.outside !== false, ...(poolId ? { poolId } : {}) };
 }
 
 /**

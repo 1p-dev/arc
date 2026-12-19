@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { withTempHome } from "../../test/helpers/temp-home.js";
 import { ensureAuthProfileStore, listProfilesForProvider } from "../agents/auth-profiles.js";
 import { withEnvAsync } from "../test-utils/env.js";
@@ -119,7 +120,7 @@ describe("provider usage formatting", () => {
 });
 
 describe("provider usage loading", () => {
-  it("loads usage snapshots with injected auth", async () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("loads usage snapshots with injected auth", async () => {
     const mockFetch = createProviderUsageFetch(async (url) => {
       if (url.includes("api.anthropic.com")) {
         return makeResponse(200, {
@@ -243,139 +244,148 @@ describe("provider usage loading", () => {
     await expectMinimaxUsage(payload, expected);
   });
 
-  it("discovers Claude usage from token auth profiles", async () => {
-    await withTempHome(
-      async (tempHome) => {
-        const agentDir = path.join(
-          process.env.PLAYER_ONE_STATE_DIR ?? path.join(tempHome, ".1p"),
-          "agents",
-          "main",
-          "agent",
-        );
-        fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-        fs.writeFileSync(
-          path.join(agentDir, "auth-profiles.json"),
-          `${JSON.stringify(
-            {
-              version: 1,
-              order: { anthropic: ["anthropic:default"] },
-              profiles: {
-                "anthropic:default": {
-                  type: "token",
-                  provider: "anthropic",
-                  token: "token-1",
-                  expires: Date.UTC(2100, 0, 1, 0, 0, 0),
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "discovers Claude usage from token auth profiles",
+    async () => {
+      await withTempHome(
+        async (tempHome) => {
+          const agentDir = path.join(
+            process.env.PLAYER_ONE_STATE_DIR ?? path.join(tempHome, ".1p"),
+            "agents",
+            "main",
+            "agent",
+          );
+          fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+          fs.writeFileSync(
+            path.join(agentDir, "auth-profiles.json"),
+            `${JSON.stringify(
+              {
+                version: 1,
+                order: { anthropic: ["anthropic:default"] },
+                profiles: {
+                  "anthropic:default": {
+                    type: "token",
+                    provider: "anthropic",
+                    token: "token-1",
+                    expires: Date.UTC(2100, 0, 1, 0, 0, 0),
+                  },
                 },
               },
-            },
-            null,
-            2,
-          )}\n`,
-          "utf8",
-        );
-        const store = ensureAuthProfileStore(agentDir, {
-          allowKeychainPrompt: false,
-        });
-        expect(listProfilesForProvider(store, "anthropic")).toContain("anthropic:default");
+              null,
+              2,
+            )}\n`,
+            "utf8",
+          );
+          const store = ensureAuthProfileStore(agentDir, {
+            allowKeychainPrompt: false,
+          });
+          expect(listProfilesForProvider(store, "anthropic")).toContain("anthropic:default");
 
-        const mockFetch = createProviderUsageFetch(async (url, init) => {
+          const mockFetch = createProviderUsageFetch(async (url, init) => {
+            if (url.includes("api.anthropic.com/api/oauth/usage")) {
+              const headers = (init?.headers ?? {}) as Record<string, string>;
+              expect(headers.Authorization).toBe("Bearer token-1");
+              return makeResponse(200, {
+                five_hour: {
+                  utilization: 20,
+                  resets_at: "2026-01-07T01:00:00Z",
+                },
+              });
+            }
+            return makeResponse(404, "not found");
+          });
+
+          const summary = await loadProviderUsageSummary({
+            now: usageNow,
+            providers: ["anthropic"],
+            agentDir,
+            fetch: mockFetch as unknown as typeof fetch,
+            config: { plugins: { enabled: false } },
+          });
+
+          const claude = expectSingleAnthropicProvider(summary);
+          expect(claude?.windows[0]?.label).toBe("5h");
+          expect(mockFetch).toHaveBeenCalled();
+        },
+        {
+          env: {
+            PLAYER_ONE_STATE_DIR: (home) => path.join(home, ".1p"),
+          },
+          prefix: "player-one-provider-usage-",
+        },
+      );
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "falls back to claude.ai web usage when OAuth scope is missing",
+    async () => {
+      await withEnvAsync({ CLAUDE_AI_SESSION_KEY: "sk-ant-web-1" }, async () => {
+        const mockFetch = createProviderUsageFetch(async (url) => {
           if (url.includes("api.anthropic.com/api/oauth/usage")) {
-            const headers = (init?.headers ?? {}) as Record<string, string>;
-            expect(headers.Authorization).toBe("Bearer token-1");
-            return makeResponse(200, {
-              five_hour: {
-                utilization: 20,
-                resets_at: "2026-01-07T01:00:00Z",
+            return makeResponse(403, {
+              type: "error",
+              error: {
+                type: "permission_error",
+                message: "OAuth token does not meet scope requirement user:profile",
               },
             });
+          }
+          if (url.includes("claude.ai/api/organizations/org-1/usage")) {
+            return makeResponse(200, {
+              five_hour: { utilization: 20, resets_at: "2026-01-07T01:00:00Z" },
+              seven_day: { utilization: 40, resets_at: "2026-01-08T01:00:00Z" },
+              seven_day_opus: { utilization: 5 },
+            });
+          }
+          if (url.includes("claude.ai/api/organizations")) {
+            return makeResponse(200, [{ uuid: "org-1", name: "Test" }]);
           }
           return makeResponse(404, "not found");
         });
 
-        const summary = await loadProviderUsageSummary({
-          now: usageNow,
-          providers: ["anthropic"],
-          agentDir,
-          fetch: mockFetch as unknown as typeof fetch,
-          config: { plugins: { enabled: false } },
-        });
+        const summary = await loadUsageWithAuth(
+          loadProviderUsageSummary,
+          [{ provider: "anthropic", token: "sk-ant-oauth-1" }], // secret-scan-ok: test fixture
+          mockFetch,
+        );
 
         const claude = expectSingleAnthropicProvider(summary);
-        expect(claude?.windows[0]?.label).toBe("5h");
-        expect(mockFetch).toHaveBeenCalled();
-      },
-      {
-        env: {
-          PLAYER_ONE_STATE_DIR: (home) => path.join(home, ".1p"),
-        },
-        prefix: "player-one-provider-usage-",
-      },
-    );
-  });
+        expect(claude?.windows.some((w) => w.label === "5h")).toBe(true);
+        expect(claude?.windows.some((w) => w.label === "Week")).toBe(true);
+      });
+    },
+  );
 
-  it("falls back to claude.ai web usage when OAuth scope is missing", async () => {
-    await withEnvAsync({ CLAUDE_AI_SESSION_KEY: "sk-ant-web-1" }, async () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "keeps real usage snapshots when an individual bundled provider plugin entry is disabled",
+    async () => {
       const mockFetch = createProviderUsageFetch(async (url) => {
         if (url.includes("api.anthropic.com/api/oauth/usage")) {
-          return makeResponse(403, {
-            type: "error",
-            error: {
-              type: "permission_error",
-              message: "OAuth token does not meet scope requirement user:profile",
-            },
-          });
-        }
-        if (url.includes("claude.ai/api/organizations/org-1/usage")) {
           return makeResponse(200, {
-            five_hour: { utilization: 20, resets_at: "2026-01-07T01:00:00Z" },
-            seven_day: { utilization: 40, resets_at: "2026-01-08T01:00:00Z" },
-            seven_day_opus: { utilization: 5 },
+            five_hour: { utilization: 25, resets_at: "2026-01-07T01:00:00Z" },
           });
-        }
-        if (url.includes("claude.ai/api/organizations")) {
-          return makeResponse(200, [{ uuid: "org-1", name: "Test" }]);
         }
         return makeResponse(404, "not found");
       });
 
-      const summary = await loadUsageWithAuth(
-        loadProviderUsageSummary,
-        [{ provider: "anthropic", token: "sk-ant-oauth-1" }],
-        mockFetch,
-      );
-
-      const claude = expectSingleAnthropicProvider(summary);
-      expect(claude?.windows.some((w) => w.label === "5h")).toBe(true);
-      expect(claude?.windows.some((w) => w.label === "Week")).toBe(true);
-    });
-  });
-
-  it("keeps real usage snapshots when an individual bundled provider plugin entry is disabled", async () => {
-    const mockFetch = createProviderUsageFetch(async (url) => {
-      if (url.includes("api.anthropic.com/api/oauth/usage")) {
-        return makeResponse(200, {
-          five_hour: { utilization: 25, resets_at: "2026-01-07T01:00:00Z" },
-        });
-      }
-      return makeResponse(404, "not found");
-    });
-
-    resetProviderUsageSummaryCacheForTests();
-    const summary = await loadProviderUsageSummary({
-      now: usageNow,
-      auth: [{ provider: "anthropic", token: "token-disabled-entry" }], // secret-scan-ok: inert fixture
-      fetch: mockFetch as unknown as typeof fetch,
-      config: {
-        plugins: {
-          entries: {
-            anthropic: { enabled: false },
+      resetProviderUsageSummaryCacheForTests();
+      const summary = await loadProviderUsageSummary({
+        now: usageNow,
+        auth: [{ provider: "anthropic", token: "token-disabled-entry" }], // secret-scan-ok: inert fixture
+        fetch: mockFetch as unknown as typeof fetch,
+        config: {
+          plugins: {
+            entries: {
+              anthropic: { enabled: false },
+            },
           },
         },
-      },
-    });
+      });
 
-    const claude = expectSingleAnthropicProvider(summary);
-    expect(claude?.windows).toEqual([{ label: "5h", usedPercent: 25, resetAt: Date.UTC(2026, 0, 7, 1, 0, 0) }]);
-    expect(claude?.error).toBeUndefined();
-  });
+      const claude = expectSingleAnthropicProvider(summary);
+      expect(claude?.windows).toEqual([{ label: "5h", usedPercent: 25, resetAt: Date.UTC(2026, 0, 7, 1, 0, 0) }]);
+      expect(claude?.error).toBeUndefined();
+    },
+  );
 });

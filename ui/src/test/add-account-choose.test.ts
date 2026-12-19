@@ -179,6 +179,23 @@ describe("the cards, from the connectable list", () => {
     expect(counts.get("anthropic-api")).toBe(1);
     expect(counts.get("openai-api")).toBe(2);
   });
+
+  // A router-held subscription is stored as the router's key (`type: "api_key"`), but it is a subscription's sign-in.
+  it("count a router-held subscription on its sign-in card, and a router-held key on the key card", () => {
+    const counts = connectedByChoice([
+      { provider: "anthropic", type: "api_key", viaRouter: true, profileSource: "oauth", accountKind: "subscription" },
+      { provider: "anthropic", type: "api_key", viaRouter: true, accountKind: "subscription" },
+      { provider: "anthropic", type: "api_key" },
+      { provider: "xai", type: "api_key", viaRouter: true, profileSource: "oauth", accountKind: "subscription" },
+      // An owner's billing word can call a key a subscription: the router's own word, or none, keeps it a key.
+      { provider: "anthropic", type: "api_key", viaRouter: true, profileSource: "api_key", accountKind: "subscription" },
+      { provider: "anthropic", type: "api_key", accountKind: "subscription" },
+    ]);
+    expect(counts.get("claude-code")).toBe(2);
+    expect(counts.get("anthropic-api")).toBe(3);
+    expect(counts.get("xai")).toBe(1);
+    expect(counts.get("xai-api")).toBeUndefined();
+  });
   // Operator, 2026-11-23: GitHub Copilot's card leads with Sign in with GitHub, so its card says Sign in, though its
   // key (a GitHub token) still connects it and its kinds are read from the key's answer.
   it("say Sign in on GitHub Copilot's card, which leads with its GitHub sign-in", () => {

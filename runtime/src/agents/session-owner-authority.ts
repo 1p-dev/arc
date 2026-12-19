@@ -95,6 +95,11 @@ import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
  * holding the owner's tools; the owner's message that JOINS a turn already
  * running joins it without the authority, as any message does.
  *
+ * A HELPER THE OPERATOR'S OWN TURN STARTS is stamped at its start, in-process
+ * (`helper-owner-authority.ts`): only from a run that is the owner by the
+ * connection or the stamp and whose origin is inside, so the flag is carried to
+ * everything the operator's turn starts and to nothing else's.
+ *
  * Fails closed: no stamp and no owner-bearing connection is `none`, and a run
  * that resolved `none` gets the owner-only tools stripped exactly as before.
  */

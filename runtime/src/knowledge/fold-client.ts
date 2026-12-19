@@ -1017,7 +1017,10 @@ export class FoldClient {
    */
   async updateProject(
     idOrSlug: string,
-    params: Partial<Pick<FoldProject, "name" | "description" | "include" | "exclude">>,
+    params: Partial<Pick<FoldProject, "name" | "description" | "include" | "exclude">> & {
+      /** Largest file to index, in bytes; overrides the server default for this project. 0 clears it. */
+      max_file_bytes?: number;
+    },
   ): Promise<FoldProject> {
     return this.request("PUT", `/projects/${encodeURIComponent(idOrSlug)}`, params);
   }

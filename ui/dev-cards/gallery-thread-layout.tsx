@@ -73,7 +73,7 @@ const baseRequest = base.request.bind(base);
 const gateway = base as GatewayClient;
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-const MODEL = "anthropic/claude-opus-4-6";
+const MODEL = "anthropic/claude-opus-5-5";
 const ACCOUNTING = { version: 1 as const, epoch: 1, sinceCompaction: { input: 9_400, output: 3_120, cacheRead: 402_000, cacheWrite: 6_100 } };
 const t0 = Date.now() - 5 * 60_000;
 let seq = 0;

@@ -141,7 +141,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
     await recordAccountModelList(P1, `${P1}:default`, {
       models: [
         rawModel("claude-haiku-5-5"),
-        rawModel("claude-opus-4-6"),
+        rawModel("gpt-6.3-astra"),
         rawModel("gpt-6.1-terra"),
         rawModel("codex-auto-review"),
         rawModel("claude-opus-4-8"),
@@ -149,7 +149,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       ],
       rawModels: [
         { id: "claude-haiku-5-5", ownedBy: "anthropic" },
-        { id: "claude-opus-4-6", ownedBy: "anthropic" },
+        { id: "gpt-6.3-astra", ownedBy: "openai" },
         { id: "gpt-6.1-terra", ownedBy: "openai" },
         { id: "codex-auto-review", ownedBy: "openai" },
         { id: "claude-opus-4-8", ownedBy: "anthropic" },
@@ -163,8 +163,8 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
       mappingStatus: "catalogue-match",
       costMode: "canonical",
     });
-    setDiscoveredModelMetadata(P1, "claude-opus-4-6", {
-      canonicalRef: "anthropic/claude-opus-4-6",
+    setDiscoveredModelMetadata(P1, "gpt-6.3-astra", {
+      canonicalRef: "openai/gpt-6.3-astra",
       mappingStatus: "catalogue-match",
       costMode: "canonical",
     });
@@ -196,7 +196,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
 
     mockRegistryModels([
       { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: P1, api: "anthropic-messages", reasoning: true },
-      { id: "claude-opus-4-6", name: "Claude Opus 4.6", provider: P1, api: "anthropic-messages", reasoning: true },
+      { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", provider: P1, api: "openai-responses", reasoning: true },
       { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", provider: P1, api: "openai-responses", reasoning: true },
       { id: "codex-auto-review", name: "codex-auto-review", provider: P1, api: "openai-responses", reasoning: false },
       { id: "claude-opus-4-8", name: "claude-opus-4-8", provider: P1, api: "anthropic-messages", reasoning: false },
@@ -219,11 +219,11 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
 
     expect([...byId.keys()].toSorted()).toEqual([
       "claude-haiku-5-5",
-      "claude-opus-4-6",
       "claude-opus-4-8",
       "codex-auto-review",
       "custom-mystery",
       "gpt-6.1-terra",
+      "gpt-6.3-astra",
     ]);
 
     // Overlapping fallback row carries canonicalRef for maker grouping and canonical tagline (not fallback copy).
@@ -234,7 +234,7 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
     expect(haiku.capabilities).toBeDefined();
 
     // Live-only mapped rows (absent from player-one-provider.jsonc) survive suppression and carry canonicalRef.
-    expect(byId.get("claude-opus-4-6")?.canonicalRef).toBe("anthropic/claude-opus-4-6");
+    expect(byId.get("gpt-6.3-astra")?.canonicalRef).toBe("openai/gpt-6.3-astra");
     expect(byId.get("gpt-6.1-terra")?.canonicalRef).toBe("openai/gpt-6.1-terra");
 
     // Unmapped live rows survive with display-only maker (when known), unknown cost (never $0), and no canonicalRef/capabilities.

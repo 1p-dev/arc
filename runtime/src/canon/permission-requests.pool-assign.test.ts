@@ -330,6 +330,49 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
     ).toBe(false);
   });
 
+  it("normalizes, describes and applies a placement-stop request (the install's stop, D-1217)", async () => {
+    const stopRaw = {
+      kind: "pool-assign",
+      poolId: "default",
+      poolName: "Every account pool",
+      payerSummary: "each account's own payer, as now",
+      targetKind: "placement-stop",
+      targetId: "install",
+      coversChildren: true,
+    };
+    const zero = normalizePermissionRequestChange({ ...stopRaw, stopPercentLeft: 0 });
+    expect(zero).toMatchObject({ ok: true, change: { targetKind: "placement-stop", stopPercentLeft: 0 } });
+    if (!zero.ok) {
+      return;
+    }
+    expect(describePermissionChangeAsked(zero.change)).toBe("use accounts until 0% is left (default 3%)");
+    expect(
+      describePermissionRequestOutcome({ requester: "Nova", target: "Nova", self: true }, zero.change, "approved"),
+    ).toBe("The operator approved the request to use accounts until 0% is left (default 3%). Continue the task.");
+    const cleared = normalizePermissionRequestChange({ ...stopRaw, stopPercentLeft: null });
+    expect(cleared).toMatchObject({ ok: true, change: { stopPercentLeft: null } });
+    if (cleared.ok) {
+      expect(describePermissionChangeAsked(cleared.change)).toBe("use accounts until 3% is left (default 3%)");
+    }
+
+    // Out of bounds, not a whole number, missing, or aimed at a pool or target other than the install's: refused.
+    for (const stopPercentLeft of [51, -1, 2.5, "3", undefined]) {
+      expect(normalizePermissionRequestChange({ ...stopRaw, stopPercentLeft }).ok, String(stopPercentLeft)).toBe(false);
+    }
+    expect(normalizePermissionRequestChange({ ...stopRaw, poolId: "g1", stopPercentLeft: 0 }).ok).toBe(false);
+    expect(normalizePermissionRequestChange({ ...stopRaw, targetId: "g1", stopPercentLeft: 0 }).ok).toBe(false);
+
+    // Approve writes the stop through the given writer, and no pool.
+    const writePlacementStop = vi.fn(async (_value: number | null) => {});
+    const writePool = vi.fn();
+    if (zero.change.kind !== "pool-assign") {
+      throw new Error("not a pool-assign change");
+    }
+    await applyPoolAssignRequest(zero.change, { writePlacementStop, writePool });
+    expect(writePlacementStop).toHaveBeenCalledWith(0);
+    expect(writePool).not.toHaveBeenCalled();
+  });
+
   it("validates, describes, and applies targetKind='spawn' as a one-shot spawn grant without writing the parent session", async () => {
     const spawnRaw = {
       kind: "pool-assign",

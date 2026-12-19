@@ -17,6 +17,28 @@ import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
  *  for the very panel they describe. */
 export const HiddenSystemNoticesContext = createContext<readonly string[]>([]);
 
+/**
+ * The composer as an Inbox entry's reply box (Thread's `entrySheet`): the entry card's column and shape instead of the
+ * chat's raised pill. "joined" before any reply, when the card and the box are one sheet and the box is its foot under
+ * a hairline; "apart" once there is a conversation, when the box is a card of its own of the same width. Null (the
+ * default) is every chat's own composer, unchanged.
+ */
+export type ComposerSheet = "joined" | "apart" | null;
+export const ComposerSheetContext = createContext<ComposerSheet>(null);
+
+/**
+ * How the pictures (ZoomablePicture) in one part of the page are drawn, where that part sets it (the Inbox: an entry's
+ * body, its conversation). `capClass` caps the picture's drawn size, keeping its shape; the viewer still opens it at its
+ * own size (D-15d4d470b03e). `opensInModal` lets a picture inside a modal dialog open the viewer all the same, in the
+ * dialog's own layer (the Inbox's panel and phone sheet, where a capped picture would otherwise be stuck small).
+ * Absent, as in every chat, a picture is drawn as it always was, and stays plain in a modal.
+ */
+export type PictureFrame = { capClass: string; opensInModal: boolean };
+export const PictureFrameContext = createContext<PictureFrame | null>(null);
+
+/** The column an entry's reply box stands in: the card's, `min(720, pane - 32)` (the thread's 720 and its 16px inset). */
+export const ENTRY_SHEET_COLUMN_CLASS = "px-4 w-full max-w-[752px] mx-auto";
+
 /** True when the thread renders in a squeezed column (the side-chat next to a
  *  wide preview pane). Message components consume this to drop layout that
  *  assumes a wide centred column with side gutters -- notably the user-avatar

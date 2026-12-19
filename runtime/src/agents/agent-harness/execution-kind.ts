@@ -22,8 +22,13 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayAgentHarness } from "../../shared/session-types.js";
 import { scopeOf } from "./scope.js";
 import { isSeededHarnessRow } from "./seeded.js";
-import { harnessAgentHome } from "./start-target.js";
-import { type AgentHarnessRow, getAgentHarnessOrUnavailable, listAgentHarnesses } from "./store.js";
+import { harnessAgentHome, unavailableHarnessNotice } from "./start-target.js";
+import {
+  type AgentHarnessRow,
+  getAgentHarnessOrUnavailable,
+  listAgentHarnesses,
+  listUnavailableAgentHarnesses,
+} from "./store.js";
 
 const log = createSubsystemLogger("agent-harness");
 
@@ -53,6 +58,18 @@ export function readHarnessAgentRows(): ReadonlyMap<string, AgentHarnessRow> {
     log.warn(
       `the harness agents could not be read, so the roster shows them as ordinary agents: ${formatErrorMessage(error)}`,
     );
+    return new Map();
+  }
+}
+
+/** Plain notices for harness agents whose stored harness this image no longer runs, by agent id. */
+export function readUnavailableHarnessNotices(): ReadonlyMap<string, string> {
+  try {
+    return new Map(
+      listUnavailableAgentHarnesses().map((row) => [row.agentId, unavailableHarnessNotice(row.agentId, row.harness)]),
+    );
+  } catch (error) {
+    log.warn(`unavailable harness agents could not be read: ${formatErrorMessage(error)}`);
     return new Map();
   }
 }

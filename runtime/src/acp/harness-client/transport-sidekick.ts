@@ -7,6 +7,7 @@ import { readSidekickModeFromCaps } from "../../infra/sidekick-mode.js";
 import {
   SIDEKICK_PROCESS_STREAM_RELAY_VERBS,
   SIDEKICK_PROCESS_STREAM_VERBS,
+  sidekickNodeServesProcessStreamOpenKeys,
   sidekickNodeServesProcessStreamRelay,
   sidekickNodeServesProcessStreams,
 } from "../../infra/sidekick-process-stream.js";
@@ -43,7 +44,13 @@ export type SidekickTransportDeps = NodeProcessStreamDeps & {
 /** Why a harness was not started on that computer. Its code is stable; its message is for a person. */
 export class SidekickTransportRefusal extends Error {
   constructor(
-    readonly code: "NOT_CONNECTED" | "NO_PROCESS_STREAMS" | "NO_RELAY" | "NOT_FULL_ACCESS" | "NOT_ALLOWED",
+    readonly code:
+      | "NOT_CONNECTED"
+      | "NO_PROCESS_STREAMS"
+      | "NO_RELAY"
+      | "NO_OPEN_KEYS"
+      | "NOT_FULL_ACCESS"
+      | "NOT_ALLOWED",
     message: string,
   ) {
     super(message);
@@ -63,62 +70,77 @@ export class SidekickTransport implements AcpTransport {
    * refuses again if its access drops in between.
    */
   async open(launch: AcpLaunch): Promise<AcpChannel & { stream: NodeProcessStream }> {
-    const node = this.deps.node(this.nodeId);
-    const name = node?.displayName?.trim() || "the computer";
-    if (!node || !this.deps.connected(this.nodeId)) {
-      throw new SidekickTransportRefusal(
-        "NOT_CONNECTED",
-        `${name} is not connected, so the harness cannot start there.`,
-      );
-    }
-    if (!sidekickNodeServesProcessStreams(node)) {
-      throw new SidekickTransportRefusal(
-        "NO_PROCESS_STREAMS",
-        `Sidekick on ${name} is too old to run a harness: it does not carry process streams. Update Sidekick there.`,
-      );
-    }
-    if (launch.relay && !sidekickNodeServesProcessStreamRelay(node)) {
-      throw new SidekickTransportRefusal(
-        "NO_RELAY",
-        `Sidekick on ${name} is too old to carry Arc's MCP for a harness: it makes no relay socket. Update Sidekick there.`,
-      );
-    }
-    const mode = readSidekickModeFromCaps(node.caps);
-    if (mode !== "full-access") {
-      throw new SidekickTransportRefusal(
-        "NOT_FULL_ACCESS",
-        `Sidekick on ${name} is not in Full access, which a harness needs. Its owner chooses Full access there.`,
-      );
-    }
-    // The operator's node command policy (`gateway.nodes.denyCommands`)
-    // applies to a stream as it does to any node command.
-    for (const verb of [
-      ...SIDEKICK_PROCESS_STREAM_VERBS,
-      ...(launch.relay ? SIDEKICK_PROCESS_STREAM_RELAY_VERBS : []),
-    ]) {
-      const verdict = this.deps.allowed?.(this.nodeId, verb);
-      if (verdict && !verdict.ok) {
+    try {
+      const node = this.deps.node(this.nodeId);
+      const name = node?.displayName?.trim() || "the computer";
+      if (!node || !this.deps.connected(this.nodeId)) {
         throw new SidekickTransportRefusal(
-          "NOT_ALLOWED",
-          `This gateway's node command policy does not let ${verb} reach ${name} (${verdict.reason}).`,
+          "NOT_CONNECTED",
+          `${name} is not connected, so the harness cannot start there.`,
         );
       }
+      if (!sidekickNodeServesProcessStreams(node)) {
+        throw new SidekickTransportRefusal(
+          "NO_PROCESS_STREAMS",
+          `Sidekick on ${name} is too old to run a harness: it does not carry process streams. Update Sidekick there.`,
+        );
+      }
+      if (launch.relay && !sidekickNodeServesProcessStreamRelay(node)) {
+        throw new SidekickTransportRefusal(
+          "NO_RELAY",
+          `Sidekick on ${name} is too old to carry Arc's MCP for a harness: it makes no relay socket. Update Sidekick there.`,
+        );
+      }
+      if (launch.keys && launch.keys.length > 0 && !sidekickNodeServesProcessStreamOpenKeys(node)) {
+        throw new SidekickTransportRefusal(
+          "NO_OPEN_KEYS",
+          `Sidekick on ${name} is too old to receive key files at stream open. Update Sidekick there.`,
+        );
+      }
+      const mode = readSidekickModeFromCaps(node.caps);
+      if (mode !== "full-access") {
+        throw new SidekickTransportRefusal(
+          "NOT_FULL_ACCESS",
+          `Sidekick on ${name} is not in Full access, which a harness needs. Its owner chooses Full access there.`,
+        );
+      }
+      // The operator's node command policy (`gateway.nodes.denyCommands`)
+      // applies to a stream as it does to any node command.
+      for (const verb of [
+        ...SIDEKICK_PROCESS_STREAM_VERBS,
+        ...(launch.relay ? SIDEKICK_PROCESS_STREAM_RELAY_VERBS : []),
+      ]) {
+        const verdict = this.deps.allowed?.(this.nodeId, verb);
+        if (verdict && !verdict.ok) {
+          throw new SidekickTransportRefusal(
+            "NOT_ALLOWED",
+            `This gateway's node command policy does not let ${verb} reach ${name} (${verdict.reason}).`,
+          );
+        }
+      }
+      const relayKind = platformOf(node.platform) === "windows" ? "pipe" : "unix";
+      const stream = await openNodeProcessStream(
+        this.deps,
+        this.nodeId,
+        launch.relay ? { ...launch, relay: { ...launch.relay, kind: relayKind } } : launch,
+      );
+      return {
+        stdin: stream.stdin,
+        stdout: stream.stdout,
+        stop: stream.stop,
+        exited: stream.exited,
+        stderrTail: stream.stderrTail,
+        keyFiles: { putKey: stream.putKey, removeKey: stream.removeKey },
+        ...(stream.relayPath ? { relayPath: stream.relayPath } : {}),
+        ...(stream.openKeyPaths ? { openKeyPaths: stream.openKeyPaths } : {}),
+        stream,
+      };
+    } finally {
+      if (launch.keys) {
+        for (const entry of launch.keys) {
+          entry.data.fill(0);
+        }
+      }
     }
-    const relayKind = platformOf(node.platform) === "windows" ? "pipe" : "unix";
-    const stream = await openNodeProcessStream(
-      this.deps,
-      this.nodeId,
-      launch.relay ? { ...launch, relay: { ...launch.relay, kind: relayKind } } : launch,
-    );
-    return {
-      stdin: stream.stdin,
-      stdout: stream.stdout,
-      stop: stream.stop,
-      exited: stream.exited,
-      stderrTail: stream.stderrTail,
-      keyFiles: { putKey: stream.putKey, removeKey: stream.removeKey },
-      ...(stream.relayPath ? { relayPath: stream.relayPath } : {}),
-      stream,
-    };
   }
 }

@@ -14,7 +14,7 @@ Paths are quoted exactly as they appear in the tree. The runtime lives in `runti
 | `services/` | Five small deployables, each with its own build and none of them part of the runtime's compile. | the table below |
 | `platform-tests/` | The platform's own test package: the `unit/` battery, the `smoke/` harness that drives a running runtime, the shared fixtures and helpers, and the RPC test framework in `platform-tests/player-one-test/`. | `platform-tests/README.md` |
 | `evals/` | Model-facing evaluation suites and the hand-run scenario drivers behind them. Every one talks to a live runtime with a real model, so none of them belongs in a battery. | `evals/README.md` |
-| `ops/` | `ops/deploy/` holds the compose files, `start.sh`, the systemd units, the seeded configuration and the bootstrap templates. | `ops/deploy/start.sh` |
+| `deploy/` | Self-host Docker Compose stack, `README.md`, `smoke-check.sh`, `start.sh`, `docker-setup.mjs`, the systemd unit, the seeded `1p.json` and the bootstrap template. | `deploy/start.sh` |
 | `scripts/` | Repository tooling: test and landing checks, CI helpers, boot-matrix rehearsal, install scripts, git hooks, secret and identity scanners, and documentation generators. | `scripts/README.md` |
 | `.github/workflows/` | Automated checks, image builds and release publishing workflows. | `.github/workflows/checks.yml` |
 | `Dockerfile`, `Dockerfile.ui` | The two images, both built with the repository root as their context. | `Dockerfile` |
@@ -31,7 +31,7 @@ The runtime image copies in:
 - `runtime/assets/` as `/app/assets`
 - `plugin/` as `/app/team-orchestration`
 - `runtime/assets/flowdown/` inside `/app/assets/flowdown/` (and staged into `/app/dist/assets/flowdown/`)
-- `ops/deploy/` as `/app/deploy`
+- `deploy/` as `/app/deploy`
 - `services/player-one-docs/` as `/opt/player-one-docs`
 - one shell wrapper into `/usr/local/bin/`: `runtime/scripts/sandbox-agent.sh`
 

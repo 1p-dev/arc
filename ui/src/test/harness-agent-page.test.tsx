@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,8 +80,13 @@ vi.mock("@/pages/agents/InfoTab", () => ({ InfoTab: () => createElement("div", {
 vi.mock("@/pages/agents/AvatarEditable", () => ({ AvatarEditable: () => null }));
 vi.mock("@/pages/agents/AgentTagsEditor", () => ({ AgentTagsEditor: () => null }));
 vi.mock("@/pages/agents/AgentStrengthsEditor", () => ({ AgentStrengthsEditor: () => null }));
-vi.mock("@/pages/agents/AgentDeleteDialog", () => ({ AgentDeleteDialog: () => null }));
-vi.mock("@/components/AgentChatButton", () => ({ AgentChatButton: () => null }));
+vi.mock("@/pages/agents/AgentDeleteDialog", () => ({
+  AgentDeleteDialog: ({ step }: { step: number }) =>
+    step > 0 ? createElement("div", { "data-testid": "agent-delete-dialog", "data-step": String(step) }) : null,
+}));
+vi.mock("@/components/AgentChatButton", () => ({
+  AgentChatButton: () => createElement("button", { "data-testid": "agent-chat-button" }, "Chat"),
+}));
 vi.mock("@/monitors/instances", () => ({ agentsMonitor: { refresh: vi.fn() } }));
 
 import { GatewayContext } from "@/gateway/store";
@@ -283,5 +288,32 @@ describe("a harness agent's Advanced", () => {
     renderPage("/agents/ada/advanced");
     await waitFor(() => expect(state.toolsTab).toHaveBeenCalled());
     expect(tabNames("Advanced sections")).toEqual(["Tools", "Prompt", "Dangerous"]);
+  });
+});
+
+describe("an agent whose harness is no longer supported", () => {
+  it("shows one plain warning notice with a Delete this agent button and hides the chat button", () => {
+    const noticeText = "Gemini CLI has been replaced by Antigravity. This agent no longer runs.";
+    state.agents = [
+      {
+        id: "gemini-code",
+        name: "Gemini Code",
+        isDefault: false,
+        executionKind: "acp",
+        unavailableHarnessNotice: noticeText,
+        sessions: { count: 0 },
+      },
+    ];
+    const { container } = renderPage("/agents/gemini-code");
+    const notice = container.querySelector("[data-unavailable-harness-notice]") as HTMLElement;
+    expect(notice).not.toBeNull();
+    expect(notice).toHaveTextContent(noticeText);
+    expect(container.querySelector("[data-harness-runs-on]")).toBeNull();
+    expect(screen.queryByTestId("agent-chat-button")).toBeNull();
+
+    const deleteBtn = within(notice).getByRole("button", { name: "Delete this agent" });
+    expect(screen.queryByTestId("agent-delete-dialog")).toBeNull();
+    fireEvent.click(deleteBtn);
+    expect(screen.getByTestId("agent-delete-dialog")).toHaveAttribute("data-step", "1");
   });
 });

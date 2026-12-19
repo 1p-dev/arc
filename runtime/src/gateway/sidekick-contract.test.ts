@@ -69,7 +69,13 @@ import {
   readSidekickToolsFromCaps,
   sidekickCapsAdmitShell,
 } from "../infra/sidekick-mode.js";
-import { SIDEKICK_PROCESS_STREAM_CAP, SIDEKICK_PROCESS_STREAM_RELAY_CAP } from "../infra/sidekick-process-stream.js";
+import {
+  SIDEKICK_PROCESS_OPEN_KEYS_CAP,
+  SIDEKICK_PROCESS_STREAM_CAP,
+  SIDEKICK_PROCESS_STREAM_RELAY_CAP,
+  SIDEKICK_PROCESS_STREAM_VERBS,
+  sidekickNodeServesProcessStreamOpenKeys,
+} from "../infra/sidekick-process-stream.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
   DEVICE_HARDWARE_MAX_CHARS,
@@ -275,6 +281,33 @@ describe("the Sidekick contract", () => {
     // The companion's `CAP_PROCESS_RELAY` (`core/crates/mode/src/lib.rs`): a build fact, sent in every mode.
     expect(SIDEKICK_PROCESS_STREAM_RELAY_CAP).toBe("sidekick.process:relay");
     expect(SIDEKICK_PROCESS_STREAM_RELAY_CAP.startsWith(SIDEKICK_MODE_CAP_PREFIX)).toBe(false);
+    // The companion's `CAP_PROCESS_OPEN_KEYS` (`core/crates/mode/src/lib.rs`): pre-spawn keys on `process.stream.open`.
+    expect(SIDEKICK_PROCESS_OPEN_KEYS_CAP).toBe("sidekick.process:open-keys");
+    expect(SIDEKICK_PROCESS_OPEN_KEYS_CAP.startsWith(SIDEKICK_MODE_CAP_PREFIX)).toBe(false);
+    expect(
+      sidekickNodeServesProcessStreamOpenKeys({
+        caps: [SIDEKICK_PROCESS_STREAM_CAP, SIDEKICK_PROCESS_OPEN_KEYS_CAP],
+        commands: [...SIDEKICK_PROCESS_STREAM_VERBS],
+      }),
+    ).toBe(true);
+    expect(
+      sidekickNodeServesProcessStreamOpenKeys({
+        caps: [SIDEKICK_PROCESS_STREAM_CAP],
+        commands: [...SIDEKICK_PROCESS_STREAM_VERBS],
+      }),
+    ).toBe(false);
+    expect(
+      sidekickNodeServesProcessStreamOpenKeys({
+        caps: [SIDEKICK_PROCESS_OPEN_KEYS_CAP],
+        commands: [...SIDEKICK_PROCESS_STREAM_VERBS],
+      }),
+    ).toBe(false);
+    expect(
+      sidekickNodeServesProcessStreamOpenKeys({
+        caps: [SIDEKICK_PROCESS_STREAM_CAP, SIDEKICK_PROCESS_OPEN_KEYS_CAP],
+        commands: ["process.stream.open"],
+      }),
+    ).toBe(false);
   });
 
   it("needs Change things or Full access for a shell, and the tick decides", () => {

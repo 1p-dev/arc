@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { isProfileModelInCooldown } from "../auth-profiles/model-cooldowns.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
@@ -82,52 +83,55 @@ afterEach(() => {
 });
 
 describe("cache-safe same-model failover (D-1203)", () => {
-  it("walks same-model accounts in exact active pool flat order and keeps sticky account while healthy", () => {
-    registerVirtualAccountAdapter({
-      id: "cliproxy",
-      listAccounts: async () => [],
-      nameAccounts: async () => ({ ok: true, results: [] }),
-      prepareRequest: () => null,
-      fetchAccountUsage: async () => {
-        throw new Error("unused");
-      },
-      classifyError: () => ({
-        kind: "upstream_error",
-        retryable: false,
-        reason: "test",
-        trace: { connectionProfileId: "cliproxy:default", status: 500 },
-      }),
-      connectionHealth: () => ({ healthy: true }),
-    });
-    const store = makeStore();
-    writeAccountPool({
-      id: DEFAULT_ACCOUNT_POOL_ID,
-      name: DEFAULT_ACCOUNT_POOL_NAME,
-      isDefault: true,
-      accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:direct", "anthropic:via:cliproxy:a1"],
-      strategy: { kind: "inherit" },
-    });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "walks same-model accounts in exact active pool flat order and keeps sticky account while healthy",
+    () => {
+      registerVirtualAccountAdapter({
+        id: "cliproxy",
+        listAccounts: async () => [],
+        nameAccounts: async () => ({ ok: true, results: [] }),
+        prepareRequest: () => null,
+        fetchAccountUsage: async () => {
+          throw new Error("unused");
+        },
+        classifyError: () => ({
+          kind: "upstream_error",
+          retryable: false,
+          reason: "test",
+          trace: { connectionProfileId: "cliproxy:default", status: 500 },
+        }),
+        connectionHealth: () => ({ healthy: true }),
+      });
+      const store = makeStore();
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:direct", "anthropic:via:cliproxy:a1"],
+        strategy: { kind: "inherit" },
+      });
 
-    const ordered = resolveAuthProfileOrder({
-      store,
-      provider: "anthropic",
-      modelId: "claude-opus-5-5",
-      poolId: DEFAULT_ACCOUNT_POOL_ID,
-    });
-    expect(ordered).toEqual(["anthropic:via:cliproxy:a2", "anthropic:direct", "anthropic:via:cliproxy:a1"]);
+      const ordered = resolveAuthProfileOrder({
+        store,
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+      });
+      expect(ordered).toEqual(["anthropic:via:cliproxy:a2", "anthropic:direct", "anthropic:via:cliproxy:a1"]);
 
-    // Sticky account stays first while healthy.
-    const sticky = selectAuthProfile({
-      store,
-      provider: "anthropic",
-      modelId: "claude-opus-5-5",
-      poolId: DEFAULT_ACCOUNT_POOL_ID,
-      preferredProfile: "anthropic:direct",
-      preferredSource: "auto",
-    });
-    expect(sticky.profileId).toBe("anthropic:direct");
-    expect(sticky.allInCooldown).toBe(false);
-  });
+      // Sticky account stays first while healthy.
+      const sticky = selectAuthProfile({
+        store,
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        preferredProfile: "anthropic:direct",
+        preferredSource: "auto",
+      });
+      expect(sticky.profileId).toBe("anthropic:direct");
+      expect(sticky.allInCooldown).toBe(false);
+    },
+  );
 
   it("records per-model Retry-After cooldown via adapter.classifyError and rotates immediately to next sibling account", async () => {
     const store = makeStore();
@@ -210,85 +214,88 @@ describe("cache-safe same-model failover (D-1203)", () => {
     expect(nextSonnet.profileId).toBe("anthropic:via:cliproxy:a1");
   });
 
-  it("skips sibling accounts on an unreachable router without cooling them and fails over to direct account of same model", async () => {
-    const store = makeStore();
-    const now = 1_700_000_000_000;
-    let holdUntil = 0;
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "skips sibling accounts on an unreachable router without cooling them and fails over to direct account of same model",
+    async () => {
+      const store = makeStore();
+      const now = 1_700_000_000_000;
+      let holdUntil = 0;
 
-    writeAccountPool({
-      id: DEFAULT_ACCOUNT_POOL_ID,
-      name: DEFAULT_ACCOUNT_POOL_NAME,
-      isDefault: true,
-      accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2", "anthropic:direct"],
-      strategy: { kind: "inherit" },
-    });
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2", "anthropic:direct"],
+        strategy: { kind: "inherit" },
+      });
 
-    const fakeAdapter: VirtualAccountAdapter = {
-      id: "cliproxy",
-      listAccounts: async () => [],
-      nameAccounts: async () => ({ ok: true, results: [] }),
-      prepareRequest: () => null,
-      fetchAccountUsage: async () => {
-        throw new Error("unused");
-      },
-      classifyError: (_conn, via, err) => {
-        holdUntil = now + 20_000;
-        return {
-          kind: "connection_unreachable",
-          holdUntil,
-          reason: "ECONNREFUSED",
-          trace: {
-            connectionProfileId: via?.connectionProfileId ?? "cliproxy:default",
-            profileId: err.profileId,
-            viaRef: via?.ref,
-            modelId: err.modelId,
-          },
-        };
-      },
-      connectionHealth: (_connId, ts = Date.now()) =>
-        holdUntil > ts ? { healthy: false, reason: "connection_unreachable", until: holdUntil } : { healthy: true },
-    };
-    registerVirtualAccountAdapter(fakeAdapter);
+      const fakeAdapter: VirtualAccountAdapter = {
+        id: "cliproxy",
+        listAccounts: async () => [],
+        nameAccounts: async () => ({ ok: true, results: [] }),
+        prepareRequest: () => null,
+        fetchAccountUsage: async () => {
+          throw new Error("unused");
+        },
+        classifyError: (_conn, via, err) => {
+          holdUntil = now + 20_000;
+          return {
+            kind: "connection_unreachable",
+            holdUntil,
+            reason: "ECONNREFUSED",
+            trace: {
+              connectionProfileId: via?.connectionProfileId ?? "cliproxy:default",
+              profileId: err.profileId,
+              viaRef: via?.ref,
+              modelId: err.modelId,
+            },
+          };
+        },
+        connectionHealth: (_connId, ts = Date.now()) =>
+          holdUntil > ts ? { healthy: false, reason: "connection_unreachable", until: holdUntil } : { healthy: true },
+      };
+      registerVirtualAccountAdapter(fakeAdapter);
 
-    const reporter = createProviderAccountFailureReporter({
-      provider: "anthropic",
-      profileId: "anthropic:via:cliproxy:a1",
-      modelId: "claude-opus-5-5",
-      store,
-      agentDir: tempDir,
-      now: () => now,
-    });
-    const verdict = await reporter.report(new Error("fetch failed: ECONNREFUSED"));
+      const reporter = createProviderAccountFailureReporter({
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+        modelId: "claude-opus-5-5",
+        store,
+        agentDir: tempDir,
+        now: () => now,
+      });
+      const verdict = await reporter.report(new Error("fetch failed: ECONNREFUSED"));
 
-    expect(verdict.shouldRotate).toBe(true);
-    expect(verdict.connectionUnreachable).toEqual({
-      connectionProfileId: "cliproxy:default",
-      holdUntil: now + 20_000,
-    });
-    // Neither a1 nor a2 was cooled!
-    expect(store.usageStats?.["anthropic:via:cliproxy:a1"]?.cooldownUntil).toBeUndefined();
-    expect(store.usageStats?.["anthropic:via:cliproxy:a2"]?.cooldownUntil).toBeUndefined();
+      expect(verdict.shouldRotate).toBe(true);
+      expect(verdict.connectionUnreachable).toEqual({
+        connectionProfileId: "cliproxy:default",
+        holdUntil: now + 20_000,
+      });
+      // Neither a1 nor a2 was cooled!
+      expect(store.usageStats?.["anthropic:via:cliproxy:a1"]?.cooldownUntil).toBeUndefined();
+      expect(store.usageStats?.["anthropic:via:cliproxy:a2"]?.cooldownUntil).toBeUndefined();
 
-    // Next selection immediately skips BOTH a1 and a2 on the down router and lands on anthropic:direct.
-    const next = selectAuthProfile({
-      store,
-      provider: "anthropic",
-      modelId: "claude-opus-5-5",
-      poolId: DEFAULT_ACCOUNT_POOL_ID,
-      now: now + 1_000,
-    });
-    expect(next.profileId).toBe("anthropic:direct");
+      // Next selection immediately skips BOTH a1 and a2 on the down router and lands on anthropic:direct.
+      const next = selectAuthProfile({
+        store,
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        now: now + 1_000,
+      });
+      expect(next.profileId).toBe("anthropic:direct");
 
-    // After 20 s hold expires, a1 is healthy again automatically.
-    const recovered = selectAuthProfile({
-      store,
-      provider: "anthropic",
-      modelId: "claude-opus-5-5",
-      poolId: DEFAULT_ACCOUNT_POOL_ID,
-      now: now + 21_000,
-    });
-    expect(recovered.profileId).toBe("anthropic:via:cliproxy:a1");
-  });
+      // After 20 s hold expires, a1 is healthy again automatically.
+      const recovered = selectAuthProfile({
+        store,
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        now: now + 21_000,
+      });
+      expect(recovered.profileId).toBe("anthropic:via:cliproxy:a1");
+    },
+  );
 
   it("marks transient 5xx without cooldown as transientRetryable for 1 bounded in-place retry", async () => {
     const store = makeStore();

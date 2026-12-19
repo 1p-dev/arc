@@ -13,7 +13,12 @@
  *   operator was asked, answered, cancelled or expired
  *   (`channels/operator/question.ts`);
  * - `division`: a session was placed in a division or moved between them
- *   (`sessions/arc-team-store.ts`, `sessions/arc-move-store.ts`).
+ *   (`sessions/arc-team-store.ts`, `sessions/arc-move-store.ts`);
+ * - `inbox`: an operator inbox entry that is not a chat's question (a notice,
+ *   a nudge, or anything from no chat) was created, updated, closed, expired
+ *   or released (`channels/operator/question.ts`), so an open Inbox list
+ *   reads again. It names the chat it came from, when there is one, and says
+ *   nothing about that chat's arc.
  *
  * The shape of `teams/events.ts`: a set of listeners, and a listener that
  * throws never stops the others or the writer.
@@ -46,7 +51,8 @@ export type ArcChange =
       entry: ArcChangedEntry;
     }
   | { what: "session"; sessionKey: string; reason: "status-line" | "run" | "question" }
-  | { what: "division"; sessionKey: string; divisionIds: string[]; reason: "placed" | "moved" | "renamed" };
+  | { what: "division"; sessionKey: string; divisionIds: string[]; reason: "placed" | "moved" | "renamed" }
+  | { what: "inbox"; reason: "question"; sessionKey?: string };
 
 /** What the browser receives: the change and when it was announced. */
 export type ArcChangedPayload = ArcChange & { ts: number };

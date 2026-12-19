@@ -28,10 +28,18 @@ import type { VaultAuthorizationContext } from "./types.js";
 
 const log = createSubsystemLogger("vault");
 
-/** The stream's two key verbs, as lane E's `NodeProcessStream` has them. */
+/** The stream's key verbs, as lane E's `NodeProcessStream` has them, plus optional pre-spawn batch open. */
 export type HarnessKeyFileSink = {
   putKey: (name: string, data: Uint8Array) => Promise<string>;
   removeKey: (name: string) => Promise<boolean>;
+  /**
+   * Opens the session's stream with all initial keys staged before spawn (when the computer advertises
+   * `sidekick.process:open-keys` and the session uses its own process). Returns `{ [env]: path }` when staged at
+   * open, or `null` to fall back to per-key `putKey` on an older Sidekick, a shared adapter, or an already-open stream.
+   */
+  openWithKeys?: (keys: readonly { env: string; data: Uint8Array }[]) => Promise<Record<string, string> | null>;
+  /** Whether the sink's paired computer currently advertises `sidekick.process:open-keys`. */
+  supportsOpenKeys?: () => boolean;
 };
 
 type RemoteFile = { itemId: string; env: string; path: string };
@@ -67,6 +75,10 @@ export function hasHarnessKeyFileSink(sessionKey: string): boolean {
   return sessions.has(slotOf(sessionKey));
 }
 
+export function remoteHarnessKeyFileSinkSupportsOpenKeys(sessionKey: string): boolean {
+  return sessions.get(slotOf(sessionKey))?.sink.supportsOpenKeys?.() === true;
+}
+
 export function anyRemoteHarnessKeyFile(): boolean {
   return [...sessions.values()].some((session) => session.files.size > 0);
 }
@@ -92,6 +104,7 @@ export async function ensureRemoteHarnessKeyFiles(params: {
     throw new Error("this session has no stream to write its key files to");
   }
   const withoutFile: HarnessKeyRef[] = [];
+  const missing: HarnessKeyRef[] = [];
   for (const key of params.keys) {
     const live = session.files.get(key.env);
     if (!(await params.service.harnessHoldsUse(params.context, key.itemId))) {
@@ -101,25 +114,74 @@ export async function ensureRemoteHarnessKeyFiles(params: {
       withoutFile.push(key);
       continue;
     }
-    if (live) {
-      continue;
+    if (!live) {
+      missing.push(key);
     }
-    let material: Buffer;
+  }
+  if (missing.length > 0 && session.files.size === 0 && session.sink.openWithKeys) {
+    const entries: Array<{ key: HarnessKeyRef; data: Buffer }> = [];
     try {
-      material = await params.service.resolveForRemoteHarnessKeyFile(params.context, key.itemId);
-    } catch (error) {
-      if (error instanceof VaultAccessDeniedError) {
-        withoutFile.push(key);
-        continue;
+      for (const key of missing) {
+        try {
+          const data = await params.service.resolveForRemoteHarnessKeyFile(params.context, key.itemId);
+          entries.push({ key, data });
+        } catch (error) {
+          if (error instanceof VaultAccessDeniedError) {
+            withoutFile.push(key);
+            continue;
+          }
+          throw error;
+        }
       }
-      throw error;
-    }
-    try {
-      const path = await session.sink.putKey(key.env, material);
-      session.files.set(key.env, { itemId: key.itemId, env: key.env, path });
-      log.info(`evt=harness_key_file_remote_written session=${params.sessionKey} item=${key.itemId}`);
+      if (entries.length > 0) {
+        const paths = await session.sink.openWithKeys(entries.map(({ key, data }) => ({ env: key.env, data })));
+        if (paths !== null) {
+          for (const entry of entries) {
+            const filePath = paths[entry.key.env];
+            if (typeof filePath !== "string" || filePath.length === 0) {
+              throw new Error(`the computer answered no path for ${entry.key.env}`);
+            }
+          }
+          for (const entry of entries) {
+            session.files.set(entry.key.env, {
+              itemId: entry.key.itemId,
+              env: entry.key.env,
+              path: paths[entry.key.env],
+            });
+            log.info(`evt=harness_key_file_remote_written session=${params.sessionKey} item=${entry.key.itemId}`);
+          }
+        } else {
+          for (const entry of entries) {
+            const path = await session.sink.putKey(entry.key.env, entry.data);
+            session.files.set(entry.key.env, { itemId: entry.key.itemId, env: entry.key.env, path });
+            log.info(`evt=harness_key_file_remote_written session=${params.sessionKey} item=${entry.key.itemId}`);
+          }
+        }
+      }
     } finally {
-      material.fill(0);
+      for (const entry of entries) {
+        entry.data.fill(0);
+      }
+    }
+  } else {
+    for (const key of missing) {
+      let material: Buffer;
+      try {
+        material = await params.service.resolveForRemoteHarnessKeyFile(params.context, key.itemId);
+      } catch (error) {
+        if (error instanceof VaultAccessDeniedError) {
+          withoutFile.push(key);
+          continue;
+        }
+        throw error;
+      }
+      try {
+        const path = await session.sink.putKey(key.env, material);
+        session.files.set(key.env, { itemId: key.itemId, env: key.env, path });
+        log.info(`evt=harness_key_file_remote_written session=${params.sessionKey} item=${key.itemId}`);
+      } finally {
+        material.fill(0);
+      }
     }
   }
   const environment = Object.fromEntries([...session.files.values()].map((file) => [file.env, file.path]));

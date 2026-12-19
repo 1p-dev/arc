@@ -9,7 +9,6 @@ import { ANTIGRAVITY_HARNESS } from "./antigravity.js";
 import { CLAUDE_HARNESS } from "./claude.js";
 import { CODEX_HARNESS } from "./codex.js";
 import { COPILOT_HARNESS } from "./copilot.js";
-import { GEMINI_HARNESS } from "./gemini.js";
 import { KIMI_HARNESS } from "./kimi.js";
 import { OPENCODE_HARNESS } from "./opencode.js";
 import { HARNESS_IDS, type HarnessDefinition, type HarnessId } from "./types.js";
@@ -18,7 +17,6 @@ export { ANTIGRAVITY_HARNESS } from "./antigravity.js";
 export { CLAUDE_HARNESS } from "./claude.js";
 export { CODEX_ACP_EFFORT_CONFIG_ID, CODEX_ACP_VERSION, CODEX_HARNESS } from "./codex.js";
 export { COPILOT_HARNESS } from "./copilot.js";
-export { GEMINI_HARNESS } from "./gemini.js";
 export { KIMI_HARNESS } from "./kimi.js";
 export { OPENCODE_HARNESS } from "./opencode.js";
 export {
@@ -65,7 +63,6 @@ const DEFINITIONS = {
   codex: CODEX_HARNESS,
   kimi: KIMI_HARNESS,
   opencode: OPENCODE_HARNESS,
-  gemini: GEMINI_HARNESS,
   copilot: COPILOT_HARNESS,
   antigravity: ANTIGRAVITY_HARNESS,
 } as const satisfies Record<HarnessId, HarnessDefinition>;
@@ -196,11 +193,12 @@ export function harnessUsesOwnProcess(definition: Pick<HarnessDefinition, "acp">
 
 /**
  * How a harness session receives its Vault key files' paths:
- * - `"env"`: in `P1_KEY_FILE_<NAME>` environment variables (every harness on this installation, and a shared-adapter
- *   harness such as Claude Code on a paired computer, which takes per-session env in `session/new`).
- * - `"prompt"`: in the prompt header (`Arc: your key files on this computer: ...`) because an own-process harness on a
- *   paired computer starts its Sidekick stream before `process.stream.key.put` writes its key files, so its process
- *   environment never holds `P1_KEY_FILE_<NAME>`.
+ * - `"env"`: in `P1_KEY_FILE_<NAME>` environment variables (every harness on this installation, a shared-adapter
+ *   harness such as Claude Code on a paired computer, which takes per-session env in `session/new`, and an own-process
+ *   harness on a paired computer whose Sidekick advertises `sidekick.process:open-keys`).
+ * - `"prompt"`: in the prompt header (`Arc: your key files on this computer: ...`) because an own-process harness on an
+ *   older Sidekick without `sidekick.process:open-keys` starts its stream before `process.stream.key.put` writes its
+ *   key files, so its process environment never holds `P1_KEY_FILE_<NAME>`.
  */
 export type HarnessKeyFileDelivery = "env" | "prompt";
 
@@ -208,6 +206,8 @@ export type HarnessKeyFileDelivery = "env" | "prompt";
 export function harnessKeyFileDelivery(params: {
   harness: string | Pick<HarnessDefinition, "acp"> | undefined;
   onComputer: boolean;
+  /** Whether the paired computer's Sidekick advertises `sidekick.process:open-keys`. */
+  openKeys?: boolean;
 }): HarnessKeyFileDelivery {
   if (!params.onComputer) {
     return "env";
@@ -216,5 +216,8 @@ export function harnessKeyFileDelivery(params: {
   if (!definition) {
     return "env";
   }
-  return harnessUsesOwnProcess(definition) ? "prompt" : "env";
+  if (!harnessUsesOwnProcess(definition)) {
+    return "env";
+  }
+  return params.openKeys ? "env" : "prompt";
 }

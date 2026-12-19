@@ -1,0 +1,590 @@
+/** @vitest-environment jsdom */
+
+/**
+ * The Inbox entry view around the real Thread: the entry as one card (the title once, the description and body in
+ * full, each choice with its own effect, an edit shown as an edit, the outcome once settled), the conversation only
+ * once there is one, what it hands the runtime (a sender only when the operator can reply), Explain more, Dismiss with
+ * Undo, Mark unread, an action prompt through the shared runner, and the read-only forms. Thread and the runtime are
+ * stubbed to what they receive; their own sends are covered by inbox-entry-sends-only-replies.test.tsx.
+ */
+
+import type { ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  calls: [] as Array<{ method: string; params: Record<string, unknown> }>,
+  thread: null as null | Record<string, unknown>,
+  inboxEntry: undefined as undefined | { requestId: string; working?: string | null; onDraft?: (text: string) => void; messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }> },
+  threadProps: null as null | Record<string, unknown>,
+  hiddenCardActions: null as null | Record<string, readonly string[]>,
+  runAction: vi.fn(async () => undefined),
+  respond: { ok: true, payload: { ok: true } } as Record<string, unknown>,
+  active: { ts: 0, runs: [] as unknown[], queue: {}, resources: null } as Record<string, unknown>,
+}));
+
+const gateway = vi.hoisted(() => ({
+  request: vi.fn(async (method: string, params: Record<string, unknown>) => {
+    state.calls.push({ method, params });
+    if (method === "operator.inboxThread" || method === "operator.inboxThreadAll") return { ok: true, payload: state.thread };
+    if (method === "operator.respondToRequest") return state.respond;
+    if (method === "operator.explainRequest") return { ok: true, payload: { ok: true, explained: true } };
+    if (method === "sessions.active") return { ok: true, payload: state.active };
+    return { ok: true, payload: {} };
+  }),
+  on: vi.fn(() => () => {}),
+}));
+
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+vi.mock("@/contexts/ChatModelContext", () => ({ ChatModelProvider: ({ children }: { children: ReactNode }) => children }));
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
+  AgentRuntimeProvider: ({ inboxEntry, children }: { inboxEntry: { requestId: string }; children: ReactNode }) => {
+    state.inboxEntry = inboxEntry;
+    return children;
+  },
+}));
+vi.mock("@/components/assistant-ui/thread", async () => {
+  const { useContext } = await import("react");
+  const { HiddenCardActionsContext } = await import("@/components/ui-cards/chat/lifted-actions");
+  function StubThread(props: Record<string, unknown>) {
+    state.threadProps = props;
+    state.hiddenCardActions = useContext(HiddenCardActionsContext);
+    // As the real Thread: its empty content while it has no rows, else `leading` above the rows.
+    const empty = (state.inboxEntry?.messages ?? []).length === 0;
+    return (
+      <div data-testid="thread" data-read-only={String(Boolean(props.readOnly))}>
+        {empty ? (props.emptyNotice as ReactNode) : (props.leading as ReactNode)}
+        {!empty ? <div data-testid="thread-rows">{(state.inboxEntry?.messages ?? []).length} rows</div> : null}
+        {props.readOnly ? <div role="note">{props.readOnlyNotice as ReactNode}</div> : <div data-testid="composer" />}
+      </div>
+    );
+  }
+  return { default: StubThread };
+});
+vi.mock("@/hooks/useOperatorActionRunner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useOperatorActionRunner")>()),
+  useOperatorActionRunner: () => ({ runAction: state.runAction, openingRequestId: null, canRun: () => true }),
+}));
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "planner", name: "Lumi", identity: { avatarUrl: "https://example.test/lumi.png" } }] }));
+vi.mock("@/components/ui-cards/chat/UiCardEntry", () => ({ UiCardEntry: ({ args }: { args: { uiId: string } }) => <div data-testid={`body-card-${args.uiId}`} /> }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
+
+import { toast } from "sonner";
+import { InboxEntryView } from "@/components/inbox-unified/InboxEntryView";
+
+const REPLY_TARGET = { agentId: "planner", agentName: "Lumi", live: true };
+
+function threadOf(request: Record<string, unknown>, over: Record<string, unknown> = {}) {
+  return {
+    id: "req-1",
+    revision: 3,
+    unread: false,
+    body: { markdown: "I recommend Merge." },
+    messages: [],
+    replyTarget: REPLY_TARGET,
+    request: { id: "req-1", ...request },
+    ...over,
+  };
+}
+
+const OPEN = {
+  status: "pending",
+  question: "Merge the composer queue fix into main?",
+  options: ["Merge", "Hold"],
+  recommendation: "Merge",
+  optionDetails: [{ label: "Merge", effect: "Merge lands it in the next roll" }, { label: "Hold", effect: "Hold keeps it on its branch until you say" }],
+  inboxKind: "question",
+  source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
+  createdAt: "2026-12-16T12:00:00.000Z",
+};
+
+function mount(from: "waiting" | "others" | "history" = "waiting") {
+  const props = {
+    entryId: "req-1",
+    allProjects: false,
+    from,
+    row: null,
+    form: "panel" as const,
+    onBack: vi.fn(),
+    onChanged: vi.fn(),
+    onTitle: vi.fn(),
+  };
+  render(<InboxEntryView {...props} />);
+  return props;
+}
+
+const sent = (method: string) => state.calls.filter((c) => c.method === method);
+
+beforeEach(() => {
+  state.calls = [];
+  state.inboxEntry = undefined;
+  state.threadProps = null;
+  state.runAction.mockClear();
+  state.respond = { ok: true, payload: { ok: true } };
+  state.active = { ts: 0, runs: [], queue: {}, resources: null };
+  vi.mocked(toast).mockClear();
+  vi.mocked(toast.error).mockClear();
+});
+
+afterEach(() => cleanup());
+
+const card = () => screen.getByTestId("inbox-entry-card");
+
+describe("the Inbox entry view", () => {
+  it("draws the entry as one card: who asks, the title once, the one-liner, the description and the body in full", async () => {
+    state.thread = threadOf({
+      ...OPEN,
+      tagline: "Merge lands it in the next roll.",
+      context: "It stops a queued message being sent twice after a reconnect. Hawk found nothing blocking.",
+    });
+    const props = mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(card().querySelector("img")?.getAttribute("src")).toBe("https://example.test/lumi.png");
+    expect(card().textContent).toContain("Lumi");
+    expect(screen.getAllByText("Merge the composer queue fix into main?")).toHaveLength(1);
+    expect(screen.getByText("Merge lands it in the next roll.")).toBeTruthy();
+    expect(screen.getByTestId("inbox-entry-description").textContent).toContain("It stops a queued message being sent twice");
+    expect(screen.getByTestId("inbox-entry-body").textContent).toContain("I recommend Merge.");
+    // The top bar says where you are; the title is the card's alone.
+    expect(props.onTitle).toHaveBeenCalledWith("Inbox");
+    expect(props.onTitle).not.toHaveBeenCalledWith("Merge the composer queue fix into main?");
+  });
+
+  it("gives each choice its own effect beside its button, the recommended one first", async () => {
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+    const rows = [...screen.getByTestId("inbox-entry-choices").querySelectorAll("li")].map((li) => li.textContent);
+    expect(rows).toEqual(["MergeMerge lands it in the next roll", "HoldHold keeps it on its branch until you say"]);
+    expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy();
+  });
+
+  it("before any reply: no conversation, the card as the empty thread, the composer right under it", async () => {
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(state.inboxEntry?.messages).toEqual([]);
+    expect(state.threadProps).toMatchObject({ centerOnEmpty: true, readOnly: false, hideModelControls: true, hideSpeakBack: true, hideQuickActions: true, placeholder: "Ask Lumi about this..." });
+    expect(screen.queryByTestId("inbox-entry-conversation")).toBeNull();
+    expect(screen.getByTestId("composer")).toBeTruthy();
+  });
+
+  it("opens on the card, not scrolled down to the last reply, and lets the card's top line wrap", async () => {
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(state.threadProps?.openAtTop).toBe(true);
+    // On a phone the project and due date go to a second line, never behind an ellipsis.
+    expect(screen.getByTestId("inbox-entry-who").className).not.toMatch(/\btruncate\b/);
+    expect(screen.getByTestId("inbox-entry-card").querySelector("header")?.className).toMatch(/\bflex-wrap\b/);
+  });
+
+  it("after a reply: the card, then the Conversation line, then only the replies; the body is never a bubble", async () => {
+    state.thread = threadOf(OPEN, {
+      messages: [
+        { id: "m1", role: "operator", at: "2026-12-16T12:05:00.000Z", parts: [{ type: "text", text: "Does it change typing?" }] },
+        { id: "m2", role: "agent", at: "2026-12-16T12:06:00.000Z", parts: [{ type: "text", text: "No." }] },
+      ],
+    });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation")).toBeTruthy());
+    expect(state.inboxEntry?.messages?.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(screen.getByTestId("inbox-entry-card")).toBeTruthy();
+    expect(screen.getByTestId("inbox-entry-body").textContent).toContain("I recommend Merge.");
+  });
+
+  it("shows an agent's edit as an edit, with the earlier version on a press", async () => {
+    state.thread = threadOf({
+      ...OPEN,
+      updatedAt: new Date(new Date().setHours(10, 46, 0, 0)).toISOString(),
+      revisions: [{ revision: 2, updatedAt: "2026-12-16T21:56:00.000Z", question: OPEN.question, body: { markdown: "The brief is ready. (No link.)" } }],
+    });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-updated").textContent).toBe("Updated 10:46"));
+    expect(screen.queryByTestId("inbox-entry-earlier")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "See the earlier version" }));
+    });
+    expect(screen.getByTestId("inbox-entry-earlier").textContent).toContain("The brief is ready. (No link.)");
+    expect(screen.getByRole("button", { name: "Hide the earlier version" })).toBeTruthy();
+  });
+
+  it("gives the runtime this entry as its sender", async () => {
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.requestId).toBe("req-1"));
+  });
+
+  it("hands the runtime the working sign while a reply here is being answered, and none once settled or read-only", async () => {
+    // As operator.inboxThread answers after the operator's reply was accepted (registry.ts replyToRequest).
+    const answering = { conversationState: "answering", replyTurnRunId: "run-7", replyTurnAt: new Date().toISOString() };
+    state.thread = threadOf({ ...OPEN, ...answering }, { conversationState: "answering" });
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.working).toBe("running"));
+
+    cleanup();
+    state.inboxEntry = undefined;
+    state.thread = threadOf(
+      { ...OPEN, ...answering, status: "answered", answer: "Merge", answeredAt: new Date().toISOString() },
+      { conversationState: "answering" },
+    );
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(state.inboxEntry?.working ?? null).toBeNull();
+
+    cleanup();
+    state.inboxEntry = undefined;
+    state.thread = threadOf({ ...OPEN, ...answering, tags: ["recipient:other"] }, { conversationState: "answering" });
+    mount("others");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(state.inboxEntry?.working ?? null).toBeNull();
+  });
+
+  it("says a reply waits its turn only when the agent's session is busy with another run, from the accept's session", async () => {
+    const replySession = "agent:planner:main";
+    // As sessions.active answers (listActiveSessionRuns): Lumi is mid-answer on the reply's own session.
+    state.active = {
+      ts: Date.now(),
+      runs: [{ sessionKey: replySession, sessionId: "s-1", runId: "run-busy", agentId: "planner", projectId: "default", startedAt: Date.now() - 20_000, origin: "chat" }],
+      queue: { budget: 4, reservedInteractive: 1, executing: 1, backgroundHeld: 0, holds: [], waiting: [] },
+      resources: null,
+    };
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(state.inboxEntry?.requestId).toBe("req-1"));
+    const entry = state.inboxEntry as unknown as { onReplied: (result: Record<string, unknown>) => void };
+    // As operator.replyToRequest answers (server-methods/operator.ts).
+    act(() =>
+      entry.onReplied({ requestId: "req-1", runId: "run-8", userMessageId: "m-8", sessionKey: replySession, replyTurnAt: new Date().toISOString(), request: { id: "req-1" } }),
+    );
+    expect(state.inboxEntry?.working).toBe("starting");
+    await waitFor(() => expect(sent("sessions.active")).toHaveLength(1));
+    await waitFor(() => expect(state.inboxEntry?.working).toBe("waiting"), { timeout: 3000 });
+  });
+
+  it("answers by button with the entry's revision, then the list reads again", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Recommended: Merge" }));
+    });
+    await waitFor(() => expect(sent("operator.respondToRequest")).toHaveLength(1));
+    expect(sent("operator.respondToRequest")[0].params).toEqual({ requestId: "req-1", answer: "Merge", revision: 3 });
+    expect(props.onChanged).toHaveBeenCalled();
+  });
+
+  it("says when the question changed under the press, and reads the entry again", async () => {
+    state.thread = threadOf(OPEN);
+    state.respond = { ok: true, payload: { ok: false, error: "stale_revision" } };
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: /Hold/ })).toBeTruthy());
+    const reads = () => sent("operator.inboxThread").length;
+    const before = reads();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Hold/ }));
+    });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The question changed. Here is the current one."));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  it("asks the agent to explain more", async () => {
+    state.thread = threadOf(OPEN);
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: /Explain more/ })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(sent("operator.explainRequest")).toEqual([{ method: "operator.explainRequest", params: { requestId: "req-1" } }]));
+  });
+
+  it("dismisses with Undo, back to the list", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    });
+    await waitFor(() => expect(sent("operator.dismissRequest")).toHaveLength(1));
+    expect(props.onChanged).toHaveBeenCalled();
+    expect(props.onBack).toHaveBeenCalled();
+    const [, options] = vi.mocked(toast).mock.calls[0] as unknown as [string, { action: { onClick: () => void } }];
+    await act(async () => {
+      options.action.onClick();
+    });
+    await waitFor(() => expect(sent("operator.undoDismiss")).toEqual([{ method: "operator.undoDismiss", params: { requestId: "req-1" } }]));
+  });
+
+  it("is read-only when waiting on others: no sender, no choices, no composer, Dismiss kept", async () => {
+    state.thread = threadOf({ ...OPEN, tags: ["recipient:other"] });
+    mount("others");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(state.inboxEntry?.requestId).toBe("");
+    expect(state.threadProps?.readOnly).toBe(true);
+    expect(screen.queryByTestId("inbox-entry-choices")).toBeNull();
+    expect(screen.queryByTestId("composer")).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "More for this entry" })).toBeNull();
+  });
+
+  it("shows a settled entry's outcome in the card, read-only, with nothing to press", async () => {
+    state.thread = threadOf({ ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z" });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(card().contains(screen.getByTestId("inbox-entry-outcome"))).toBe(true);
+    expect(state.inboxEntry?.requestId).toBe("");
+    expect(screen.queryByTestId("inbox-entry-choices")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("folds a settled entry's conversation behind its count, and opens it on a press", async () => {
+    state.thread = threadOf(
+      { ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z" },
+      {
+        messages: [
+          { id: "m1", role: "operator", at: "2026-12-16T12:05:00.000Z", parts: [{ type: "text", text: "Which tests?" }] },
+          { id: "m2", role: "agent", at: "2026-12-16T12:06:00.000Z", parts: [{ type: "text", text: "All 41." }] },
+        ],
+      },
+    );
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation-folded").textContent).toContain("Conversation · 2 messages"));
+    expect(state.inboxEntry?.messages).toEqual([]);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("inbox-entry-conversation-folded"));
+    });
+    await waitFor(() => expect(state.inboxEntry?.messages).toHaveLength(2));
+    expect(screen.getByTestId("inbox-entry-conversation")).toBeTruthy();
+  });
+
+  it("offers choices but no composer when the entry has no one to reply to", async () => {
+    state.thread = threadOf(OPEN, { replyTarget: undefined });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+    expect(screen.queryByTestId("composer")).toBeNull();
+    expect(state.inboxEntry?.requestId).toBe("");
+    expect(state.threadProps?.readOnly).toBe(true);
+  });
+
+  it("runs an action prompt from the card through the shared runner", async () => {
+    state.thread = threadOf({ ...OPEN, options: [], action: { kind: "open_path", path: "/settings", label: "Open settings" } });
+    const props = mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open settings" })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    });
+    expect(state.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "req-1", action: { kind: "open_path", path: "/settings", label: "Open settings" } }));
+    await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
+  });
+
+  it("hides in the body's cards only the actions the entry lifted into its choices", async () => {
+    state.thread = threadOf({
+      ...OPEN,
+      optionDetails: [
+        { label: "Merge", fromCard: { uiId: "ui_review", action: "merge" } },
+        { label: "Hold", effect: "Hold keeps it on its branch" },
+      ],
+      optionFromCard: { Later: { uiId: "ui_plan", action: "later" } },
+    });
+    mount();
+    await waitFor(() => expect(state.hiddenCardActions).toEqual({ ui_review: ["merge"], ui_plan: ["later"] }));
+  });
+});
+
+describe("an Inbox entry with no body", () => {
+  // The body is optional for the agent ("when the description is enough, write no body"): the card still says what
+  // the entry is, from its title and one-liner, and no chat empty text shows.
+  const INFO = {
+    status: "pending",
+    question: "Nightly memory upkeep finished",
+    tagline: "212 notes merged, 9 removed as duplicates.",
+    inboxKind: "info",
+    expectReply: false,
+    source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
+    createdAt: "2026-12-16T12:00:00.000Z",
+  };
+
+  it("an information entry with no body is its card: title, one-liner and what it is", async () => {
+    // The server's shape for an information entry (`informOwnEntry` writes it `cancelled` with `info_only` and unread,
+    // and `toRequest` sends it so): it is information, never "Withdrawn", and the code never shows. Opening it reads it,
+    // which is what the plan's single Done would do, so it offers no button.
+    const SERVED = {
+      ...INFO,
+      status: "cancelled",
+      cancelReason: "info_only",
+      cancelledAt: "2026-12-16T12:00:00.000Z",
+      unread: true,
+      tags: ["source:agent", "kind:notice", "recipient:operator"],
+    };
+    delete (SERVED as Record<string, unknown>).inboxKind;
+    state.thread = threadOf(SERVED, { body: null, messages: [], replyTarget: undefined, unread: true });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(screen.getByTestId("inbox-entry-title").textContent).toBe("Nightly memory upkeep finished");
+    expect(screen.getByText("212 notes merged, 9 removed as duplicates.")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-entry-body")).toBeNull();
+    const outcome = await screen.findByTestId("inbox-entry-outcome");
+    expect(outcome.textContent).toContain("Information");
+    expect(outcome.textContent).toContain("Nothing to answer");
+    expect(outcome.textContent).not.toMatch(/Withdrawn|info_only/);
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(state.inboxEntry?.messages).toEqual([]);
+    expect(state.threadProps?.readOnly).toBe(true);
+    // Under the card it says so too: never "settled", which reads as something that was answered.
+    expect(state.threadProps?.readOnlyNotice).toBe("Nothing to answer here.");
+    expect(screen.queryByText("This entry is settled.")).toBeNull();
+  });
+
+  it("a settled entry with no body shows its card and outcome", async () => {
+    state.thread = threadOf({ ...INFO, status: "answered", answeredAt: "2026-12-16T12:20:00.000Z" }, { body: null, messages: [] });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(screen.getByTestId("inbox-entry-title").textContent).toBe("Nightly memory upkeep finished");
+  });
+
+  it("an answered question still says it is settled", async () => {
+    const QUESTION = { ...INFO, inboxKind: undefined, expectReply: true, tags: ["source:agent", "kind:question", "recipient:operator"] };
+    state.thread = threadOf({ ...QUESTION, status: "answered", answer: "Yes", answeredAt: "2026-12-16T12:20:00.000Z" }, { body: null, messages: [] });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(state.threadProps?.readOnlyNotice).toBe("This entry is settled.");
+  });
+});
+
+describe("settling an entry while it is open moves the Inbox on (Frank, 17 Dec 2026)", () => {
+  // Answered as the runtime sends it after `operator.respondToRequest`: status answered, with the answer and when.
+  const ANSWERED = { ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:05:00.000Z" };
+
+  function mountSettling(from: "waiting" | "history" = "waiting") {
+    const props = {
+      entryId: "req-1",
+      allProjects: false,
+      from,
+      row: null,
+      form: "page" as const,
+      onBack: vi.fn(),
+      onChanged: vi.fn(),
+      onTitle: vi.fn(),
+      onSettled: vi.fn(),
+    };
+    render(<InboxEntryView {...props} />);
+    return props;
+  }
+
+  it("a choice that settles it calls onSettled once, after the entry reads back settled", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    expect(props.onSettled).not.toHaveBeenCalled();
+    state.thread = threadOf(ANSWERED);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Recommended: Merge" }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+    expect(props.onBack).not.toHaveBeenCalled();
+  });
+
+  it("settled elsewhere while open (another device, the agent closing it) moves on too", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+  });
+
+  it("Dismiss moves on rather than back to the list, Undo still offered", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(vi.mocked(toast).mock.calls[0]?.[0]).toMatch(/^Dismissed/);
+  });
+
+  it("closed elsewhere while he has words in the composer: it stays, so nothing he typed vanishes", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    // As the composer tells it: he is typing a reply.
+    act(() => state.inboxEntry?.onDraft?.("Hold on, one more thing about the"));
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(props.onSettled).not.toHaveBeenCalled();
+    expect(props.onBack).not.toHaveBeenCalled();
+  });
+
+  it("keeps his unsent words on screen under the read-only notice, with Copy", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    state.thread = threadOf(OPEN);
+    mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    act(() => state.inboxEntry?.onDraft?.("Hold on, one more thing about\nthe roll"));
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    const unsent = await screen.findByTestId("inbox-entry-unsent");
+    expect(unsent.textContent).toContain("Your unsent words:");
+    expect(unsent.querySelector("p")?.textContent).toBe("Hold on, one more thing about\nthe roll");
+    expect(screen.getByText("This entry was closed while you were writing.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("Hold on, one more thing about\nthe roll");
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Copied"));
+  });
+
+  it("shows no unsent words when there were none: a plain settled line", async () => {
+    state.thread = threadOf(OPEN);
+    mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(screen.queryByTestId("inbox-entry-unsent")).toBeNull();
+  });
+
+  it("his own press still moves on with words in the composer", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    act(() => state.inboxEntry?.onDraft?.("A note I didn't send"));
+    state.thread = threadOf(ANSWERED);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Recommended: Merge" }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+  });
+
+  it("a draft he cleared does not hold him: closed elsewhere then moves on", async () => {
+    state.thread = threadOf(OPEN);
+    const props = mountSettling();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy());
+    act(() => state.inboxEntry?.onDraft?.("Typed"));
+    act(() => state.inboxEntry?.onDraft?.(""));
+    state.thread = threadOf({ ...OPEN, status: "closed", closedAt: "2026-12-16T12:06:00.000Z" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Explain more/ }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+  });
+
+  it("an entry opened already settled stays put", async () => {
+    state.thread = threadOf(ANSWERED);
+    const props = mountSettling("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(props.onSettled).not.toHaveBeenCalled();
+  });
+});

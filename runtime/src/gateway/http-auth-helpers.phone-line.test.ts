@@ -84,6 +84,6 @@ describe("phone-line keys on gateway routes", () => {
     expect(bogus.res.statusCode).toBe(401);
 
     const gateway = await authorize("gateway-secret", true);
-    expect(gateway.result).toEqual({ kind: "gateway" });
+    expect(gateway.result).toEqual({ kind: "gateway", method: "token" });
   });
 });

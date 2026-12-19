@@ -9,7 +9,7 @@
  * report" against a server that had one. A fixture retyped per test file is how
  * that happens again.
  *
- * The capture: a sample project on host.example.com, Fold 0.5.57, verdict
+ * The capture: sample Fold project on a live Fold host, Fold 0.5.57, verdict
  * degraded, 1,045 files seen, 1,023 indexed, 22 tiny-file skips. The file rows
  * and the job rows below are its own, abbreviated only in how many of the 22
  * identical tiny-file entries are kept.

@@ -432,7 +432,7 @@ describe("a destructive call is guarded on the entry it touches, not on the stri
     ["docs//../AGENTS.md", "AGENTS.md"],
     ["AGENTS.md/.", "AGENTS.md"],
     ["x/../engram", "engram"],
-    ["x/../engram/inbox/note.md", "engram/inbox/note.md"],
+    ["x/../engram/inbox/note.md", "engram/inbox/note.md"], // identity-scan-ok: synthetic protected workspace path test
     ["x/../Engram/", "Engram"],
   ])("delete refuses %s as the protected entry it names", async (spelling, resolved) => {
     const ws = await seeded();
@@ -980,10 +980,10 @@ describe("a destructive call is guarded on the folder a link leads to inside the
   };
 
   it.each([
-    ["alias/inbox/note.md", "engram/inbox/note.md"],
+    ["alias/inbox/note.md", "engram/inbox/note.md"], // identity-scan-ok: synthetic protected workspace path test
     ["alias/inbox", "engram/inbox"],
     ["self/AGENTS.md", "AGENTS.md"],
-    ["self/engram/inbox/note.md", "engram/inbox/note.md"],
+    ["self/engram/inbox/note.md", "engram/inbox/note.md"], // identity-scan-ok: synthetic protected workspace path test
   ])("delete through %s is refused as %s", async (spelling, resolved) => {
     const ws = await linked();
     const [success, payload, error] = await call("workspace.files.delete", { workspaceId: ws.id, path: spelling });

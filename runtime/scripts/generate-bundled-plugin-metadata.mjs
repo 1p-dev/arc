@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { formatGeneratedModule } from "./lib/format-generated-module.mjs";
+import { absentOptionalMetadataEntries } from "./lib/optional-addons.mjs";
 import { resolvePluginManifestPathIn } from "./lib/plugin-manifest-filenames.mjs";
 import { writeTextFileIfChanged } from "./runtime-postbuild-shared.mjs";
 
@@ -255,6 +256,9 @@ export function collectBundledPluginMetadata(params = {}) {
       manifest,
     });
   }
+
+  // An optional add-on whose folder this tree lacks (the public tree) keeps its committed entry.
+  entries.push(...absentOptionalMetadataEntries(repoRoot));
 
   return entries.toSorted((left, right) => left.dirName.localeCompare(right.dirName));
 }

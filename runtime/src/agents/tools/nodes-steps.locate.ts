@@ -30,6 +30,35 @@ const NOT_OPTIONS = new Set(["window", "titlebar"]);
 /** Roles that take typing, in either platform's spelling. A static text (`Text`, `AXStaticText`) does not. */
 const TAKES_TYPING = /edit|textfield|textarea|combo|document|spin|search/;
 
+/** A field that only holds text, in either platform's spelling: no list to choose from, no value to step. */
+const PLAIN_TEXT_FIELD = /^(edit|textfield|securetextfield|textarea|document)$/;
+
+/**
+ * Roles that offer a choice, which a value written into them, or into a field anywhere inside them, may make: a
+ * combo box, a list, a spinner or a Mac incrementor, a pop-up or menu, and a date or calendar picker.
+ */
+const OFFERS_CHOICE = /combo|list|spin|incrementor|popup|menu|date|calendar|picker/;
+
+/**
+ * Whether a value written into this element (a replace) leaves the rest of the window as the last read saw it:
+ * a plain text field, not one inside a combo box or a list, whose value write may choose an option.
+ */
+export function plainTextField(snapshot: SidekickUiSnapshot, element: SidekickElement): boolean {
+  if (!PLAIN_TEXT_FIELD.test(plainRole(element.role))) {
+    return false;
+  }
+  // Any ancestor counts: a toolkit may hang the field off a group or pane inside the combo box.
+  const byIndex = indexed(snapshot);
+  const seen = new Set<SidekickElement>();
+  for (let up = parentOf(element, byIndex); up && !seen.has(up); up = parentOf(up, byIndex)) {
+    seen.add(up);
+    if (OFFERS_CHOICE.test(plainRole(up.role))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Whether an element can take the step: only a field takes typing; anything can be clicked. */
 export function desktopFits(candidate: LocateCandidate, kind: LocateKind): boolean {
   return kind !== "type" || TAKES_TYPING.test(plainRole(candidate.role));

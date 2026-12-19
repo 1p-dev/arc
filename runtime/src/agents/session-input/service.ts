@@ -21,6 +21,7 @@ import {
 } from "./outage-retry.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
+  composerRowTouchableBy,
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
@@ -36,6 +37,7 @@ import type {
   ComposerQueueItemKind,
   ComposerQueueLiveState,
   ComposerQueuePauseReason,
+  ComposerRowAuthor,
   ComposerRowEditor,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
@@ -50,6 +52,7 @@ import type {
   SessionInputSteerRetry,
   StoredSessionInputPayload,
 } from "./types.js";
+import type { PersistedUserMessage } from "./user-message-persisted.js";
 
 const DEFAULT_LEASE_MS = 30_000;
 const DEFAULT_POLL_MS = 1_000;
@@ -186,6 +189,12 @@ export type SessionInputDeliveryDeps = {
   ) => Promise<"applied" | "busy" | { failed: string }>;
   /** Optional listener override for composer queue snapshot broadcasts (defaults to `emitComposerQueueChanged`). */
   onComposerQueueSnapshot?: (snapshot: QueueSnapshot) => void;
+  /**
+   * Transcript writes of user messages that carry a client message id (`onUserMessagePersisted`). A composer row run
+   * as its own turn leaves the queue when its own message is written, not when the turn ends (D-3a7025f60c59).
+   * Absent, such a row stays listed as delivering for its whole turn.
+   */
+  subscribeUserMessagePersisted?: (listener: (message: PersistedUserMessage) => void) => () => void;
   /** Best-effort visible warning before a terminal item is discarded. */
   appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
   /**
@@ -206,6 +215,13 @@ export type SessionInputDeliveryDeps = {
    * steers an active turn nor starts a new one.
    */
   shouldDropBeforeDelivery?: (item: QueuedSessionInput) => string | null;
+  /**
+   * Optional best-effort follow-up invoked after `shouldDropBeforeDelivery`
+   * finishes dropping a row (for example, clearing undelivered journal wait
+   * marks and re-checking current open waits once the dropped row is no longer
+   * pending in the queue). Errors are logged and never undo the drop.
+   */
+  onDroppedBeforeDelivery?: (item: QueuedSessionInput, reason: string) => Promise<void> | void;
   /**
    * Whether the gateway is draining for a stop or a restart. From then on the
    * service claims nothing, and a turn that fails before its input reaches the
@@ -685,6 +701,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const armedDeliveries = new Map<string, QueuedSessionInput>();
   const inFlightSessions = new Set<string>();
   const liveComposerStates = new Map<string, ComposerQueueLiveState>();
+  /** Composer rows running as their own turn whose message is not in the transcript yet, by client message id. */
+  const composerTurnsAwaitingEntry = new Map<string, QueuedSessionInput>();
+  let unsubscribeUserMessages: (() => void) | undefined;
 
   const publishComposerSnapshot = (sessionKey: string): QueueSnapshot => {
     const snapshot = deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
@@ -719,6 +738,28 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (options.publish !== false) {
       publishComposerSnapshot(item.sessionKey);
     }
+  };
+
+  /**
+   * The message of a composer row running as its own turn was written to the transcript: the row has done its job,
+   * so it leaves the queue now rather than when the turn ends. Matched on the row's own client message id (and its
+   * session, when the write names one), never on a turn starting. The durable row keeps its lease, receipt and
+   * retry path until the turn ends; only the listing changes.
+   */
+  const retireComposerRowOnEntry = (message: PersistedUserMessage): void => {
+    const item = composerTurnsAwaitingEntry.get(message.clientMessageId);
+    if (!item || (message.sessionKey !== undefined && message.sessionKey !== item.sessionKey)) {
+      return;
+    }
+    composerTurnsAwaitingEntry.delete(message.clientMessageId);
+    // The write broadcasts its `session.message` synchronously: retire after it, so the message shows in the thread
+    // before its row leaves the queue.
+    queueMicrotask(() => {
+      if (stopped || liveComposerStates.get(item.deliveryId)?.state !== "delivering") {
+        return;
+      }
+      setLiveComposerState(item, { state: "entered", agentRead: true });
+    });
   };
 
   const itemNeedsAudioPreprocessing = (item: QueuedSessionInput): boolean =>
@@ -1242,7 +1283,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    * claim is no longer held). Drops with a receipt on a non-empty reason and
    * fails closed on an unexpected check error.
    */
-  const checkDropBeforeDelivery = (item: QueuedSessionInput): "keep" | "dropped" | { error: unknown } => {
+  const checkDropBeforeDelivery = async (
+    item: QueuedSessionInput,
+  ): Promise<"keep" | "dropped" | { error: unknown }> => {
     const check = deps.shouldDropBeforeDelivery;
     if (!check || item.consumedOnClaim) {
       return "keep";
@@ -1263,6 +1306,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     deps.logger.info?.(
       `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${reason}`,
     );
+    if (deps.onDroppedBeforeDelivery) {
+      try {
+        await deps.onDroppedBeforeDelivery(item, reason);
+      } catch (error) {
+        deps.logger.warn(
+          `session input post-drop follow-up failed: deliveryId=${item.deliveryId} reason=${reason} ${errorText(error)}`,
+        );
+      }
+    }
     return "dropped";
   };
 
@@ -1412,7 +1464,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         );
       }
 
-      const beforeSteer = checkDropBeforeDelivery(item);
+      const beforeSteer = await checkDropBeforeDelivery(item);
       if (beforeSteer === "dropped") {
         return;
       }
@@ -1581,7 +1633,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         liveComposerStates.delete(item.deliveryId);
         return;
       }
-      const beforeDispatch = checkDropBeforeDelivery(item);
+      const beforeDispatch = await checkDropBeforeDelivery(item);
       if (beforeDispatch === "dropped") {
         liveComposerStates.delete(item.deliveryId);
         return;
@@ -1593,6 +1645,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
       if (item.composerItem) {
         setLiveComposerState(item, { state: "delivering" });
+        composerTurnsAwaitingEntry.set(item.idempotencyKey, item);
       }
       trace("dispatch", item, "fifo");
       try {
@@ -1650,6 +1703,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       armedDeliveries.delete(item.deliveryId);
       dispatchedDeliveries.delete(item.deliveryId);
       liveComposerStates.delete(item.deliveryId);
+      if (composerTurnsAwaitingEntry.get(item.idempotencyKey) === item) {
+        composerTurnsAwaitingEntry.delete(item.idempotencyKey);
+      }
     }
   };
 
@@ -1888,7 +1944,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           );
         }
 
-        const beforeSteer = checkDropBeforeDelivery(item);
+        const beforeSteer = await checkDropBeforeDelivery(item);
         if (beforeSteer === "dropped") {
           return;
         }
@@ -2370,6 +2426,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // windows are (once a minute, and per system.queues.status).
       unregisterDepthProvider?.();
       unregisterDepthProvider = registerQueueDepthProvider(SESSION_INPUT_QUEUE_SERIES, () => deps.store.countQueued());
+      unsubscribeUserMessages?.();
+      unsubscribeUserMessages = deps.subscribeUserMessagePersisted?.(retireComposerRowOnEntry);
       // Defence in depth if start() is ever invoked from a request or turn scope; gateway boot runs outside one.
       pollTimer = withoutCallerScopes(() => setInterval(() => void drainNow(), pollMs));
       pollTimer.unref?.();
@@ -2401,6 +2459,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       stopped = true;
       unregisterDepthProvider?.();
       unregisterDepthProvider = undefined;
+      unsubscribeUserMessages?.();
+      unsubscribeUserMessages = undefined;
+      composerTurnsAwaitingEntry.clear();
       if (pollTimer) {
         clearInterval(pollTimer);
       }
@@ -2495,6 +2556,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       idempotencyKey: string;
       patch: Record<string, unknown>;
       unsetFields?: readonly string[];
+      author: ComposerRowAuthor;
     }): {
       status: "queued" | "merged" | "removed" | "noop" | "duplicate" | "processed" | "dropped";
       deliveryId?: string;
@@ -2514,6 +2576,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         idempotencyKey,
         patch: params.patch,
         unsetFields: params.unsetFields,
+        author: params.author,
         nonMergeableDeliveryIds: applyingIds,
         now: now(),
       });
@@ -2595,7 +2658,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return { ok: true, item, queue };
     },
 
-    removeComposerItem(params: { sessionKey: string; idempotencyKey: string }):
+    removeComposerItem(params: { sessionKey: string; idempotencyKey: string; editor: ComposerRowEditor }):
       | {
           cancelled: true;
           deliveryId: string;
@@ -2606,12 +2669,24 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       | {
           cancelled: false;
           deliveryId?: string;
-          reason: "read" | "stopping" | "started" | "processed" | "dropped" | "missing";
+          reason: "read" | "stopping" | "started" | "processed" | "dropped" | "missing" | "not_author";
           queue: QueueSnapshot;
         } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
       const existing = deps.store.findComposerItemByKey(sessionKey, idempotencyKey);
+      // Before any withdrawal or abort below: someone else's row is left exactly as it is, steer and run included.
+      if (
+        existing &&
+        !composerRowTouchableBy({ itemKind: existing.itemKind ?? "message", payload: existing.payload }, params.editor)
+      ) {
+        return {
+          cancelled: false,
+          deliveryId: existing.deliveryId,
+          reason: "not_author",
+          queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+        };
+      }
       if (existing) {
         const live = liveComposerStates.get(existing.deliveryId);
         if (existing.itemKind === "session-settings" && live?.state === "applying") {
@@ -2651,7 +2726,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         liveComposerStates.delete(existing.deliveryId);
         deliveryControllers.get(existing.deliveryId)?.abort(new Error("composer queue item removed"));
       }
-      const removed = deps.store.removeComposerItem({ sessionKey, idempotencyKey, now: now() });
+      const removed = deps.store.removeComposerItem({ sessionKey, idempotencyKey, editor: params.editor, now: now() });
       if (!removed.cancelled) {
         return {
           cancelled: false,
@@ -2671,7 +2746,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       };
     },
 
-    clearComposerQueue(params: { sessionKey: string }): { removedCount: number; queue: QueueSnapshot } {
+    clearComposerQueue(params: { sessionKey: string; editor: ComposerRowEditor }): {
+      removedCount: number;
+      keptNotAuthorCount: number;
+      queue: QueueSnapshot;
+    } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const excludeDeliveryIds = new Set<string>([
         ...liveComposerStates.keys(),
@@ -2681,6 +2760,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       ]);
       const result = deps.store.clearComposerQueue({
         sessionKey,
+        editor: params.editor,
         excludeDeliveryIds,
         now: now(),
       });
@@ -2688,7 +2768,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         result.removedCount > 0
           ? publishComposerSnapshot(sessionKey)
           : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
-      return { removedCount: result.removedCount, queue };
+      return { removedCount: result.removedCount, keptNotAuthorCount: result.keptNotAuthorCount, queue };
     },
 
     pauseComposerQueue(params: {
@@ -2775,7 +2855,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return { ok: true, queue };
     },
 
-    reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[] }): {
+    reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[]; editor: ComposerRowEditor }): {
       ok: true;
       queue: QueueSnapshot;
     } {
@@ -2789,6 +2869,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       deps.store.reorderComposerQueue({
         sessionKey,
         orderedIds: params.orderedIds,
+        editor: params.editor,
         nonEditableDeliveryIds,
         now: now(),
       });

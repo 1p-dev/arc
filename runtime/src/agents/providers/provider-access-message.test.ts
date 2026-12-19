@@ -38,3 +38,22 @@ describe("describeConnectionUnavailable words a turn refusal for its reader", ()
     ).toBe("Seam words.");
   });
 });
+
+describe("the not-in-pool sentence", () => {
+  it("names the account and the pool for the turn's own person, and never another pool", async () => {
+    const { describeNotInPool } = await import("./provider-access-message.js");
+    const sentence = describeNotInPool({ provider: "brave", poolName: "G1", account: "Brave (work)" });
+    expect(sentence).toBe("Brave (work) isn't in this chat's account pool, G1.");
+    expect(sentence).not.toMatch(/not connected/i);
+  });
+
+  it("is the reason only for an outsider, and a plain sentence when only the reason is known", async () => {
+    const { describeConnectionUnavailable, describeNotInPool } = await import("./provider-access-message.js");
+    expect(describeNotInPool({ provider: "brave", poolName: "G1", account: "Brave (work)", outside: true })).toBe(
+      "This isn't in this chat's account pool.",
+    );
+    expect(describeConnectionUnavailable("brave", "not-in-pool", { outside: false })).toContain(
+      "isn't in this chat's account pool",
+    );
+  });
+});

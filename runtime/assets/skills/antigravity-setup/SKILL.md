@@ -17,7 +17,7 @@ Antigravity CLI is the one harness that runs on the person's own sign-in: their 
 
 Google's staff answer of 2 Nov 2026 (https://discuss.ai.google.dev/t/conflicting-guidance-on-using-t3-code-with-personal-google-ai-subscriptions/197131/3) says that running Google's official, unmodified antigravity-acp binary inside an ACP client, signed in through its native `oauth-personal` sign-in, for single-user interactive development, is supported and permitted under Google's terms. Arc works that way: it starts agy's own ACP mode (`agy acp`) on the person's computer and sends it the person's instructions; the sign-in stays with agy.
 
-- Arc never reads or copies agy's sign-in, never runs agy's headless mode (`agy -p`) and signs in one account per computer, by hand.
+- Arc never reads or copies agy's sign-in, never runs agy's headless mode (`agy -p`) and signs in each account by hand.
 - In ACP clients other than Google's first-party integrations, Google scopes the models to the Gemini models in the person's plan.
 
 ## 1. Install agy, pinned
@@ -67,6 +67,12 @@ When a turn later fails because the sign-in expired or was revoked, sign it in a
 Create the agent with `agent_create`, giving it an id of its own such as `agy-<computer>` (for example `agy-pc`), since the harness name `antigravity` is reserved and cannot be an agent id: `agentId: "agy-<computer>"` and `harness: { name: "antigravity" }` (no model: its models come from its own sign-in). Then the operator sets its computer on the agent's page to the one where agy is signed in; until then its sessions are refused. The computer is the operator's to give. An Antigravity agent runs only when the operator has set it, on the agent's page, to change anything on that computer; until then its chats are refused with that reason, since agy has no sandbox Arc can hold to a folder.
 
 Its models and thinking levels are the ones its sign-in serves, listed by its session, not by Arc. Google scopes ACP clients such as Arc to the Gemini models in the person's plan.
+
+### Where sign-ins live
+
+- **Windows holds one sign-in** for the account Sidekick runs as, shared with the Antigravity app and IDE there (Google's one sign-in across them), so signing in or switching account in the app can change the coder's account too. Sign-in homes are refused there, so a second account goes on Linux (that PC's WSL, say) or macOS.
+- **Linux and macOS take a sign-in home per coder.** Sign each extra account in by hand in its own folder with `HOME=~/<home> agy login --no-browser` (a lower-case folder name), then set the coder's `signInHome` to `<home>`. A home keeps its own account where agy stores its token in files (WSL and servers with no keyring); where it uses the system keyring (macOS Keychain, a Linux desktop), check each with `HOME=~/<home> agy login --status` before relying on it. Setup or a Refresh on Harnesses › Machines records its account, and it shows as `<computer> (~/<home>)`. Its 'Let my agents use it' starts the same as that computer's own sign-in.
+- **Two accounts are two coders,** each on its own sign-in, used side by side. When one runs out, its next job goes to the other. A session already running stays on its own account.
 
 ## 4. Check
 

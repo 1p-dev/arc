@@ -127,7 +127,7 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
     expect(phoneDeliveries).toHaveLength(1);
     expect(phoneDeliveries[0].text).toBe("API quota at 85% for the current billing cycle");
     const mapped = buildPhoneOperatorPushRequest(phoneDeliveries[0], () => "Ready");
-    expect(mapped.webPath).toBe(`/dashboard?entry=${encodeURIComponent(normalInfo.requestId)}`);
+    expect(mapped.webPath).toBe(`/inbox/${encodeURIComponent(normalInfo.requestId)}`);
   });
 
   it("uses tagline as notification text on both initial delivery and one-after-another escalation, with Urgent reason prefix", async () => {
@@ -209,7 +209,7 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
     expect(phoneRequests[0]).toMatchObject({
       requestId: asked.requestId,
       itemId: asked.requestId,
-      webPath: `/dashboard?entry=${encodeURIComponent(asked.requestId)}`,
+      webPath: `/inbox/${encodeURIComponent(asked.requestId)}`,
       level: "urgent",
       reason: "Primary database read latency crossed 2s",
       previewSource: "Failover cutover ready for staging-checked replica",
@@ -220,7 +220,7 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
       { preview: true, refKey: REF_KEY },
       { instanceOrigin: "https://arc.example.com", allowPreviews: true, nowMs: Date.now() },
     );
-    expect(apns.payload.webPath).toBe(`/dashboard?entry=${encodeURIComponent(asked.requestId)}`);
+    expect(apns.payload.webPath).toBe(`/inbox/${encodeURIComponent(asked.requestId)}`);
     expect(apns.payload.reason).toBe("Primary database read latency crossed 2s");
     expect((apns.payload.aps as { alert: { body: string } }).alert.body).toBe(
       "Failover cutover ready for staging-checked replica",
@@ -231,9 +231,7 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
       { preview: true, token: "tok", refKey: REF_KEY },
       { instanceOrigin: "https://arc.example.com", allowPreviews: true, nowMs: Date.now() },
     );
-    expect((fcm.message.data as Record<string, string>).webPath).toBe(
-      `/dashboard?entry=${encodeURIComponent(asked.requestId)}`,
-    );
+    expect((fcm.message.data as Record<string, string>).webPath).toBe(`/inbox/${encodeURIComponent(asked.requestId)}`);
 
     // Step 3: advance another 6 min -> escalates to full-payload channel with tagline and Urgent prefix.
     vi.setSystemTime(START + 12 * 60_000);

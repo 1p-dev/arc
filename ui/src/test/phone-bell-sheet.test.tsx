@@ -7,46 +7,79 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * The phone's status corner is the bell alone (private-repo/1p/plans/mobile-shell/, section 04; Frank, 2026-11-15):
  * the bell opens the one sheet, holding the notifications and then the corner's readouts as rows, one press away. A
  * readout with a panel opens it in the sheet's place with a way back, one with a page closes the sheet and goes there,
- * and a readout's alert turns the bell red when nothing is unread. The desktop's bell is unchanged.
+ * and a readout's alert turns the bell red when nothing is unread. Since the unified Inbox the bell is the
+ * Inbox's tray icon and the sheet holds the Inbox above the readouts; on the desktop the icon opens the Inbox panel.
  */
 const mocks = vi.hoisted(() => ({ phone: true }));
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.phone }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ id: "gateway" }) }));
-vi.mock("@/gateway/execApprovals", () => ({
+vi.mock("@/gateway/execApprovals", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/execApprovals")>()),
   useExecApprovals: () => ({ approvals: [], overdue: [], expired: [], resolvingId: null, resolve: vi.fn(async () => true) }),
 }));
-vi.mock("@/gateway/jobsApi", () => ({
-  useJobsApi: () => ({ getJob: vi.fn(), startRun: vi.fn() }),
-  useOperatorInbox: () => ({ messages: [], markRead: vi.fn(async () => true), markAllRead: vi.fn(async () => true) }),
-  useOperatorRequests: () => ({
-    requests: [],
-    notices: [],
-    respond: vi.fn(async () => true),
-    cancel: vi.fn(async () => true),
-    markNoticesRead: vi.fn(async () => true),
-    claimAction: vi.fn(),
-    finaliseAction: vi.fn(),
-    releaseAction: vi.fn(),
-  }),
+vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/jobsApi")>()),
+  useJobsApi: () => ({ getJob: vi.fn() }),
+  useOperatorInbox: () => ({ messages: [], markRead: vi.fn(async () => true) }),
 }));
-vi.mock("@/site-assist/SiteAssistContext", () => ({ useSiteAssist: () => ({ openWithPrompt: vi.fn() }) }));
+vi.mock("@/monitors/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/monitors/hooks")>()),
+  useAgentsMonitor: () => ({ data: { agents: [] }, loading: false, error: null }),
+}));
+vi.mock("@/gateway/notificationsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/notificationsApi")>()),
+  useActiveContactMode: () => ({ active: null, modes: [], refresh: vi.fn(async () => undefined) }),
+}));
+vi.mock("@/components/sharing/useChatShares", () => ({
+  useShareJoinRequests: () => ({ loaded: true, requests: [] }),
+  useRefreshShares: () => vi.fn(),
+}));
+vi.mock("@/hooks/useOperatorActionRunner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useOperatorActionRunner")>()),
+  useOperatorActionRunner: () => ({ runAction: vi.fn(), openingRequestId: null }),
+}));
 vi.mock("@/hooks/useProjectAwareNavigate", () => ({
   useProjectAwareNavigate: () => vi.fn(),
   useSelectProjectForNavigation: () => vi.fn(),
 }));
-vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => ({ projects: [], selectedProjectId: undefined }) }));
-vi.mock("@/components/ui/switch", () => ({
-  Switch: () => <input type="checkbox" aria-label="Toggle alert sound" />,
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({ enabled: false, ready: true, allProjects: false, scopeProjectId: undefined, lastProjectId: undefined }),
+}));
+vi.mock("@/lib/inbox/useInboxList", async () => ({
+  useInboxList: (await import("./helpers/inbox-fake-list")).useFakeInboxList,
 }));
 
 import OperatorInbox from "@/components/OperatorInbox";
+import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
+import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
+import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
+import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
 import type { BellStatus } from "@/mobile/BellSheet";
 
 let path = "";
 function LocationProbe() {
   path = useLocation().pathname;
   return null;
+}
+
+// As `operator.inboxList` sends a waiting ask (`toRequest` plus the list's fields).
+function waitingAsk(id: string, question: string) {
+  const at = new Date(Date.now() - 30 * 60_000).toISOString();
+  return {
+    id,
+    token: `req-${id}`, // secret-scan-ok: synthetic test fixture token
+    question,
+    source: { kind: "agent", agentId: "main", displayName: "Mai" },
+    urgency: "normal",
+    channels: ["in-app"],
+    status: "pending",
+    expectReply: true,
+    tags: ["source:agent", "kind:question", "recipient:operator"],
+    createdAt: at,
+    updatedAt: at,
+    revision: 1,
+  };
 }
 
 const providerPanel = vi.fn();
@@ -71,13 +104,21 @@ function status(overrides: Partial<BellStatus> = {}): BellStatus {
   };
 }
 
-function renderBell(bellStatus: BellStatus = status()) {
-  return render(
+// As the layout mounts it: inside the Inbox's provider, with the desktop panel only off a phone.
+function tree(bellStatus: BellStatus) {
+  return (
     <MemoryRouter initialEntries={["/"]}>
-      <OperatorInbox status={bellStatus} />
-      <LocationProbe />
-    </MemoryRouter>,
+      <InboxSourcesProvider>
+        <OperatorInbox status={bellStatus} />
+        {mocks.phone ? null : <InboxPanelHost />}
+        <LocationProbe />
+      </InboxSourcesProvider>
+    </MemoryRouter>
   );
+}
+
+function renderBell(bellStatus: BellStatus = status()) {
+  return render(tree(bellStatus));
 }
 
 const bell = () => document.querySelector<HTMLButtonElement>("[data-shell-bell]")!;
@@ -86,6 +127,8 @@ const row = (key: string) => document.querySelector<HTMLButtonElement>(`[data-be
 
 beforeEach(() => {
   mocks.phone = true;
+  resetInboxPanelForTests();
+  resetFakeInboxList();
   providerPanel.mockClear();
 });
 
@@ -102,8 +145,8 @@ describe("the bell on a phone", () => {
     const rows = [...sheet()!.querySelectorAll<HTMLElement>("[data-bell-readout]")].map((el) => el.dataset.bellReadout);
     expect(rows).toEqual(["providers", "resources", "jobs"]);
     const statusSection = sheet()!.querySelector("[data-bell-sheet-status]")!;
-    // Under the notifications, with the figure beside each name.
-    const list = screen.getByLabelText("Toggle alert sound");
+    // Under the Inbox, with the figure beside each name.
+    const list = screen.getByRole("switch", { name: "Sound" });
     expect(list.compareDocumentPosition(statusSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(row("providers")).toHaveTextContent("Provider status3 ok");
     expect(row("jobs")).toHaveTextContent("Jobs2 active");
@@ -145,12 +188,7 @@ describe("the bell on a phone", () => {
     fireEvent.click(row("providers"));
     const without = status();
     without.readouts = without.readouts.filter((readout) => readout.key !== "providers");
-    view.rerender(
-      <MemoryRouter initialEntries={["/"]}>
-        <OperatorInbox status={without} />
-        <LocationProbe />
-      </MemoryRouter>,
-    );
+    view.rerender(tree(without));
     await waitFor(() => expect(providerPanel).toHaveBeenLastCalledWith(false));
     expect(screen.queryByTestId("provider-panel")).toBeNull();
     expect(row("jobs")).toBeInTheDocument();
@@ -165,15 +203,16 @@ describe("the bell on a phone", () => {
     await waitFor(() => expect(bell()).toHaveAttribute("aria-expanded", "false"));
   });
 
-  it("is red with nothing unread while a readout has an alert, its count on the badge and the row red", async () => {
+  it("shows a readout's alert as a red dot with no number, with nothing waiting, and its row red", async () => {
     const alarmed = status();
     alarmed.readouts = alarmed.readouts.map((readout) =>
       readout.key === "providers" ? { ...readout, value: "2 alerts", alarm: true } : readout,
     );
     renderBell({ ...alarmed, alarms: 2, animate: true, attentionKey: "anthropic:auth" });
-    expect(bell()).toHaveAccessibleName("Needs attention (2 alerts)");
-    const badge = bell().querySelector("span.bg-destructive");
-    expect(badge).toHaveTextContent("2");
+    // The number counts Needs you only: the alerts are the dot, never a count.
+    expect(bell()).toHaveAccessibleName("Inbox, status alert");
+    expect(bell().querySelector("[data-inbox-badge]")).toBeNull();
+    expect(bell().querySelector("[data-inbox-status-alert]")).not.toBeNull();
     // A new alert shakes and rings the bell, as the readout's own control did.
     expect(bell().querySelector(".alert-bell-icon-flash")).not.toBeNull();
     expect(bell().querySelector("[data-alert-ripple]")).not.toBeNull();
@@ -184,13 +223,35 @@ describe("the bell on a phone", () => {
     expect(row("providers")).toHaveTextContent("2 alerts, needs a look");
   });
 
-  it("keeps the desktop's bell as it was: a popover, with no readouts counted", () => {
+  it("counts Needs you only, as the desktop does, with the alerts as a dot beside the number (Roll 159: 7 against 2)", async () => {
+    setInboxEntries([waitingAsk("a1", "Keep the old build?"), waitingAsk("a2", "Send the partner a word?")]);
+    renderBell(status({ alarms: 5 }));
+    await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 2 need you, status alert"));
+    expect(bell().querySelector("[data-inbox-badge]")).toHaveTextContent(/^2$/);
+    expect(bell().querySelector("[data-inbox-status-alert]")).not.toBeNull();
+  });
+
+  it("shows the dot and no number with nothing waiting and one alert", () => {
+    renderBell(status({ alarms: 1 }));
+    expect(bell()).toHaveAccessibleName("Inbox, status alert");
+    expect(bell().querySelector("[data-inbox-badge]")).toBeNull();
+    expect(bell().querySelector("[data-inbox-status-alert]")).not.toBeNull();
+  });
+
+  it("shows no dot with no alert", async () => {
+    setInboxEntries([waitingAsk("a1", "Keep the old build?")]);
+    renderBell(status({ alarms: 0 }));
+    await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 1 needs you"));
+    expect(bell().querySelector("[data-inbox-badge]")).toHaveTextContent(/^1$/);
+    expect(bell().querySelector("[data-inbox-status-alert]")).toBeNull();
+  });
+
+  it("on the desktop opens the Inbox panel, with no readouts counted", () => {
     mocks.phone = false;
     renderBell(status({ alarms: 2 }));
-    expect(bell()).toHaveAccessibleName("Operator alerts");
+    expect(bell()).toHaveAccessibleName("Inbox");
     fireEvent.click(bell());
-    expect(screen.getByText("Operator Alerts")).toBeVisible();
-    expect(bell()).toHaveAttribute("aria-expanded", "true");
+    expect(document.querySelector("[data-inbox-panel]")).not.toBeNull();
     expect(sheet()).toBeNull();
     expect(document.querySelector("[data-bell-readout]")).toBeNull();
   });

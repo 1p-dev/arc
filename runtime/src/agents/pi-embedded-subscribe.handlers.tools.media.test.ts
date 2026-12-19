@@ -63,15 +63,15 @@ function createMockContext(overrides?: {
 async function emitPngMediaToolResult(ctx: EmbeddedPiSubscribeContext, opts?: { isError?: boolean }) {
   await handleToolExecutionEnd(ctx, {
     type: "tool_execution_end",
-    toolName: "browser",
+    toolName: "image_generate",
     toolCallId: "tc-1",
     isError: opts?.isError ?? false,
     result: {
       content: [
-        { type: "text", text: "MEDIA:/tmp/screenshot.png" },
+        { type: "text", text: "MEDIA:/tmp/generated.png" },
         { type: "image", data: "base64", mimeType: "image/png" },
       ],
-      details: { path: "/tmp/screenshot.png" },
+      details: { path: "/tmp/generated.png" },
     },
   });
 }
@@ -91,14 +91,14 @@ async function emitUntrustedToolMediaResult(ctx: EmbeddedPiSubscribeContext, med
 async function emitMcpMediaToolResult(ctx: EmbeddedPiSubscribeContext, mediaPathOrUrl: string) {
   await handleToolExecutionEnd(ctx, {
     type: "tool_execution_end",
-    toolName: "browser",
+    toolName: "image_generate",
     toolCallId: "tc-1",
     isError: false,
     result: {
       content: [{ type: "text", text: `MEDIA:${mediaPathOrUrl}` }],
       details: {
         mcpServer: "probe",
-        mcpTool: "browser",
+        mcpTool: "image_generate",
       },
     },
   });
@@ -125,7 +125,7 @@ describe("handleToolExecutionEnd media emission", () => {
     await emitPngMediaToolResult(ctx);
 
     expect(onToolResult).not.toHaveBeenCalled();
-    expect(ctx.state.pendingToolMediaUrls).toEqual(["/tmp/screenshot.png"]);
+    expect(ctx.state.pendingToolMediaUrls).toEqual(["/tmp/generated.png"]);
   });
 
   it("does NOT emit local media for untrusted tools", async () => {
@@ -323,14 +323,13 @@ describe("handleToolExecutionEnd media emission", () => {
     expect(ctx.state.pendingToolAudioAsVoice).toBe(true);
   });
 
-  // A-1125-50 (mai, 25 Nov 2026): a binary that `nodes` fs_read fetched for the agent rode its next reply to the
-  // operator. A trusted tool's file attaches by itself only when it is a picture, a sound or a video.
+  // A-1125-50 (mai, 25 Nov 2026): a trusted tool's file attaches by itself only when it is a picture, a sound or a video.
   it("keeps a trusted tool's file that is not a picture, sound or video off the reply", async () => {
     const ctx = createMockContext({ shouldEmitToolOutput: false });
 
     await handleToolExecutionEnd(ctx, {
       type: "tool_execution_end",
-      toolName: "nodes",
+      toolName: "image_generate",
       toolCallId: "tc-1",
       isError: false,
       result: {
@@ -342,7 +341,7 @@ describe("handleToolExecutionEnd media emission", () => {
               "/tmp/report.pdf",
               "/tmp/notes.txt",
               "/tmp/blob.bin",
-              "/tmp/capture.png",
+              "/tmp/generated.png",
               "/tmp/clip.mp4",
               "/tmp/record.webm",
               "/tmp/reply.opus",
@@ -353,7 +352,7 @@ describe("handleToolExecutionEnd media emission", () => {
     });
 
     expect(ctx.state.pendingToolMediaUrls).toEqual([
-      "/tmp/capture.png",
+      "/tmp/generated.png",
       "/tmp/clip.mp4",
       "/tmp/record.webm",
       "/tmp/reply.opus",
@@ -365,12 +364,109 @@ describe("handleToolExecutionEnd media emission", () => {
 
     await handleToolExecutionEnd(ctx, {
       type: "tool_execution_end",
-      toolName: "nodes",
+      toolName: "image_generate",
       toolCallId: "tc-1",
       isError: false,
       result: { content: [{ type: "text", text: "MEDIA:/tmp/player-one/managed/1p-fs-read-1.gold" }] },
     });
 
     expect(ctx.state.pendingToolMediaUrls ?? []).toEqual([]);
+  });
+
+  it("keeps nodes screen_capture, camera_snap and screen_record captures off the reply", async () => {
+    const ctx = createMockContext({ shouldEmitToolOutput: false });
+
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "nodes",
+      toolCallId: "tc-screen",
+      isError: false,
+      result: {
+        content: [
+          { type: "text", text: "Captured display 1 at 1920x1080." },
+          { type: "text", text: "MEDIA:/tmp/player-one/managed/1p-screen-capture-1.jpg" },
+          { type: "image", data: "base64", mimeType: "image/jpeg" },
+        ],
+        details: { path: "/tmp/player-one/managed/1p-screen-capture-1.jpg" },
+      },
+    });
+
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "oc_nodes",
+      toolCallId: "tc-camera",
+      isError: false,
+      result: {
+        content: [
+          { type: "text", text: "MEDIA:/tmp/player-one/managed/1p-camera-snap-1.jpg" },
+          { type: "image", data: "base64", mimeType: "image/jpeg" },
+        ],
+        details: { snaps: [{ facing: "front", path: "/tmp/player-one/managed/1p-camera-snap-1.jpg" }] },
+      },
+    });
+
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "nodes",
+      toolCallId: "tc-record",
+      isError: false,
+      result: {
+        content: [{ type: "text", text: "FILE:/tmp/player-one/managed/1p-screen-record-1.mp4" }],
+        details: { path: "/tmp/player-one/managed/1p-screen-record-1.mp4" },
+      },
+    });
+
+    expect(ctx.state.pendingToolMediaUrls).toEqual([]);
+  });
+
+  it("keeps browser screenshots off the reply", async () => {
+    const ctx = createMockContext({ shouldEmitToolOutput: false });
+
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "browser",
+      toolCallId: "tc-browser-1",
+      isError: false,
+      result: {
+        content: [{ type: "image", data: "base64", mimeType: "image/png" }],
+        details: {
+          path: "/tmp/player-one/managed/browser-shot-1.png",
+          media: { mediaUrl: "/tmp/player-one/managed/browser-shot-1.png" },
+        },
+      },
+    });
+
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "oc_browser",
+      toolCallId: "tc-browser-2",
+      isError: false,
+      result: {
+        content: [{ type: "text", text: "MEDIA:/tmp/player-one/managed/browser-shot-2.png" }],
+      },
+    });
+
+    expect(ctx.state.pendingToolMediaUrls).toEqual([]);
+  });
+
+  it("still queues generated images from image_generate", async () => {
+    const ctx = createMockContext({ shouldEmitToolOutput: false });
+
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "image_generate",
+      toolCallId: "tc-gen",
+      isError: false,
+      result: {
+        content: [{ type: "text", text: "Generated 1 image." }],
+        details: {
+          media: {
+            mediaUrls: ["/tmp/player-one/managed/generated-1.png"],
+          },
+        },
+      },
+    });
+
+    expect(ctx.state.pendingToolMediaUrls).toEqual(["/tmp/player-one/managed/generated-1.png"]);
   });
 });

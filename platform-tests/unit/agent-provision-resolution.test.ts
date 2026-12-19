@@ -24,7 +24,7 @@ import { loadToolConfigCache, setAgentToolConfig } from "../../runtime/src/agent
  * losing them was an incident:
  *
  *  - sandbox pins the `support` group no matter what role, stored override or
- *    profile the entry carries (the host.example.com 2026-04-18 class: a vestigial
+ *    profile the entry carries (the 2026-04-18 class: a vestigial
  *    `sandbox: {mode:"off"}` and a worker inference between them rewrote main
  *    onto the support surface on every boot; and its mirror, a sandboxed agent
  *    broadened to `workspace_delete` / `oc_sessions_spawn` by the same sweep).

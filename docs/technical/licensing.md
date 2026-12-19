@@ -88,7 +88,7 @@ The audit predates the current tree, so read the files first where the two diffe
 
 ## Raising a licensing question
 
-Open an issue on the repository. For security vulnerabilities, see the root [SECURITY.md](../../SECURITY.md).
+Open an issue on the repository. For security vulnerabilities, see the repository root's `SECURITY.md`.
 
 ## Related
 

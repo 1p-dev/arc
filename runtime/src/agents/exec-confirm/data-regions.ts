@@ -18,6 +18,8 @@ import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces, wordsWithoutRedirects 
  */
 
 const MAX_DEPTH = 6;
+/** A word that runs text in this shell: `eval`, `source` or `.`. */
+const RUNS_TEXT_AS_SHELL = /(?:^|[\s;&|(){}`"'])(?:eval|source|\.)(?=[\s;&|)]|$)/u;
 const MAX_NEST_DEPTH = 32;
 /** Programs whose quoted arguments may be code, deletions or variable definitions. */
 const KEEP_QUOTED_ARGS = new Set([
@@ -25,11 +27,14 @@ const KEEP_QUOTED_ARGS = new Set([
   "declare",
   "eval",
   "export",
+  "flock",
   "local",
   "read",
   "readonly",
   "rm",
+  "runuser",
   "ssh",
+  "su",
   "typeset",
 ]);
 
@@ -272,6 +277,19 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
   let wordQuotes: QuotedSpan[] = [];
   let pending: Array<{ heredoc: Omit<Heredoc, "body" | "closed">; owner: Piece }> = [];
   let expectDelimiter: { strip: boolean } | null = null;
+  const subshellStarts: number[] = [];
+  const blockStarts: number[] = [];
+  let lastClosedSubshell: [number, number] | null = null;
+  const blockOpeners = new Set(["{", "for", "while", "until", "if"]);
+  const blockClosers = new Set(["}", "done", "fi"]);
+  const markRangePiped = (from: number, to: number) => {
+    for (let at = from; at <= to; at += 1) {
+      const item = pieces[at];
+      if (item) {
+        item.pipedTo = true;
+      }
+    }
+  };
 
   const endWord = () => {
     if (wordStart >= 0) {
@@ -299,9 +317,46 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
     endWord();
     expectDelimiter = null;
     if (piece.words.length > 0 || piece.heredocs.length > 0 || piece.substitutions.length > 0) {
+      const pieceIndex = pieces.length;
       piece.pipedTo = pipe;
       pieces.push(piece);
+      const texts = piece.words.map((entry) => entry.text);
+      const kept = wordsWithoutRedirects(texts).map((at) => texts[at] ?? "");
+      if (lastClosedSubshell && kept.length === 0 && piece.heredocs.length === 0 && piece.substitutions.length === 0) {
+        // Trailing redirections on a closed subshell, e.g. `(echo '...') 2>&1 | sh`.
+        if (pipe) {
+          markRangePiped(lastClosedSubshell[0], lastClosedSubshell[1]);
+        }
+        lastClosedSubshell = null;
+      } else {
+        lastClosedSubshell = null;
+        for (const token of kept) {
+          if (blockOpeners.has(token)) {
+            blockStarts.push(pieceIndex);
+          } else {
+            break;
+          }
+        }
+        if (kept.length === 1 && blockClosers.has(kept[0] ?? "")) {
+          const start = blockStarts.pop();
+          if (start !== undefined && pipe) {
+            markRangePiped(start, pieceIndex);
+          }
+        }
+      }
       piece = { words: [], heredocs: [], pipedTo: false, substitutions: [] };
+    } else if (pipe) {
+      if (lastClosedSubshell) {
+        markRangePiped(lastClosedSubshell[0], lastClosedSubshell[1]);
+        lastClosedSubshell = null;
+      } else if (pieces.length > 0) {
+        const last = pieces[pieces.length - 1];
+        if (last) {
+          last.pipedTo = true;
+        }
+      }
+    } else {
+      lastClosedSubshell = null;
     }
   };
 
@@ -531,6 +586,21 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
     }
 
     if (";&|()".includes(ch)) {
+      if (ch === "(") {
+        endPiece(false);
+        subshellStarts.push(pieces.length);
+        index += 1;
+        continue;
+      }
+      if (ch === ")") {
+        endPiece(false);
+        const start = subshellStarts.pop();
+        if (start !== undefined && pieces.length > start) {
+          lastClosedSubshell = [start, pieces.length - 1];
+        }
+        index += 1;
+        continue;
+      }
       endPiece(ch === "|" && next !== "|");
       index += ch === next && (ch === "|" || ch === "&" || ch === ";") ? 2 : 1;
       continue;
@@ -557,7 +627,15 @@ function pieceRunsShell(piece: Piece): boolean {
   if (
     pieceProgramWords(piece).words.some((word) => {
       const name = programNameOf(bare(word));
-      return isShellProgram(name) || name === "eval" || name === "ssh";
+      return (
+        isShellProgram(name) ||
+        name === "eval" ||
+        name === "source" ||
+        name === "." ||
+        name === "ssh" ||
+        name === "su" ||
+        name === "runuser"
+      );
     })
   ) {
     return true;
@@ -696,6 +774,40 @@ function blankRange(text: string, units: string[], start: number, end: number, d
         }
       }
     }
+  }
+}
+
+/**
+ * The line with only its top-level quoted-delimiter here-document bodies
+ * (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) that feed no shell blanked, newlines kept.
+ * Such a body is literal bytes on a program's input: no expansion in it runs,
+ * so a name written in it (Python's `\S`, a `%S` format) is no assignment the
+ * shell makes. Unquoted bodies are kept: `${S:=-r}` or `${IFS:=x}` in one
+ * assigns when a builtin reads it. A line that runs `eval`, `source` or `.`
+ * anywhere outside the bodies is returned whole, since any body may reach the
+ * shell through them (`eval "$(cat <<'EOF' ...)"`, `. <(cat <<'EOF' ...)`).
+ */
+export function blankQuotedHeredocBodies(command: string): string {
+  if (!command.includes("<<")) {
+    return command;
+  }
+  try {
+    const units = command.split("");
+    const pieces = lexPieces(command, 0, command.length);
+    for (const [index, piece] of pieces.entries()) {
+      if (pipedToShell(pieces, index) || pieceRunsShell(piece)) {
+        continue;
+      }
+      for (const heredoc of piece.heredocs) {
+        if (heredoc.quoted && heredoc.closed && !heredoc.unreadable) {
+          blankLiteralRange(units, heredoc.body[0], heredoc.body[1]);
+        }
+      }
+    }
+    const blanked = units.join("");
+    return RUNS_TEXT_AS_SHELL.test(blanked) ? command : blanked;
+  } catch {
+    return command;
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLAUDE_HARNESS, GEMINI_HARNESS, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import { CLAUDE_HARNESS, OPENCODE_HARNESS, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import { ARC_SUBAGENT_STEP_META, HARNESS_STEP_OUTPUT_MAX_CHARS, harnessUpdateEvent } from "./events.js";
 
 describe("harnessUpdateEvent", () => {
@@ -73,7 +73,7 @@ describe("harnessUpdateEvent", () => {
     expect(
       harnessUpdateEvent({ ...agent, _meta: { claudeCode: { toolName: "Think" } } }, CLAUDE_HARNESS.acp),
     ).not.toHaveProperty("subagent");
-    expect(harnessUpdateEvent(agent, (GEMINI_HARNESS as HarnessDefinition).acp)).not.toHaveProperty("subagent");
+    expect(harnessUpdateEvent(agent, (OPENCODE_HARNESS as HarnessDefinition).acp)).not.toHaveProperty("subagent");
     expect(harnessUpdateEvent(agent)).not.toHaveProperty("subagent");
   });
 

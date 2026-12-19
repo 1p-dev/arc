@@ -562,6 +562,8 @@ export async function takeScreenshotViaPlaywright(opts: {
   targetId?: string;
   ref?: string;
   element?: string;
+  /** The iframe (CSS selector) to look for `element` in; a ref already carries its frame. */
+  frame?: string;
   fullPage?: boolean;
   type?: "png" | "jpeg";
 }): Promise<{ buffer: Buffer }> {
@@ -590,7 +592,8 @@ export async function takeScreenshotViaPlaywright(opts: {
     if (opts.fullPage) {
       throw new Error("fullPage is not supported for element screenshots");
     }
-    const locator = page.locator(opts.element).first();
+    const scope = opts.frame ? page.frameLocator(opts.frame) : page;
+    const locator = scope.locator(opts.element).first();
     const buffer = await withRendererDiagnosis({
       page,
       step: "screenshot",
@@ -746,6 +749,8 @@ export async function setInputFilesViaPlaywright(opts: {
   targetId?: string;
   inputRef?: string;
   element?: string;
+  /** The iframe (CSS selector) to find `element` in; an inputRef already carries its frame. */
+  frame?: string;
   paths: string[];
 }): Promise<void> {
   const page = await getPageForTargetId(opts);
@@ -763,7 +768,8 @@ export async function setInputFilesViaPlaywright(opts: {
     throw new Error("inputRef or element is required");
   }
 
-  const locator = inputRef ? refLocator(page, inputRef) : page.locator(element).first();
+  const scope = opts.frame ? page.frameLocator(opts.frame) : page;
+  const locator = inputRef ? refLocator(page, inputRef) : scope.locator(element).first();
   const uploadPathsResult = await resolveStrictExistingPathsWithinRoot({
     rootDir: DEFAULT_UPLOAD_DIR,
     requestedPaths: opts.paths,

@@ -41,7 +41,7 @@ async function handlersWith(sources: RecordsSources) {
 beforeEach(() => {
   listTesting.clearCache();
   workspace = tempDir("arc-records-ws-");
-  checkout = makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"));
+  checkout = makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"));
 });
 
 afterEach(() => {
@@ -56,7 +56,7 @@ describe("arc.records.list, from the RPC to the items", () => {
     expect(answer.payload).toEqual({
       ok: true,
       total: 2,
-      totals: { "example-org/private-repo": 2 },
+      totals: { "example-org/arc-records": 2 },
       truncated: false,
       // Where each task's filed status puts it, and each division's count (A-1126-23).
       sections: { open: 1, waiting: 0, blocked: 0, done: 1 },
@@ -67,14 +67,14 @@ describe("arc.records.list, from the RPC to the items", () => {
           kind: "task",
           title: "Read an arc's filed tasks",
           status: "open",
-          owner: "arc-000000000000 manager",
+          owner: "arc-runtime-000000000000 manager",
           division: DIVISION,
           date: "2026-11-23",
           summary: "The org view's Tasks tab lists an arc's filed tasks.",
           file: `${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
-          url: `https://github.com/example-org/private-repo/blob/main/${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
+          url: `https://github.com/example-org/arc-records/blob/main/${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
           partOf: "T-6a4f7e1c4a04",
-          source: { repo: "example-org/private-repo", name: "arc-arc" },
+          source: { repo: "example-org/arc-records", name: "arc-records" },
           section: "open",
         },
         expect.objectContaining({ id: "T-0123456789ab", status: "done", date: "2026-10-01", section: "done" }),
@@ -102,7 +102,7 @@ describe("arc.records.list, from the RPC to the items", () => {
   });
 
   it("builds each url from the memory space's facts, never the checkout's origin", async () => {
-    makeCheckout(checkout, { url: "https://github.com/example-org/private-repo.git" });
+    makeCheckout(checkout, { url: "https://github.com/EXAMPLE-ORG/Arc-Records.git" });
     const handlers = await handlersWith(
       fakeSources({
         workspaces: { [PROJECT]: [workspace] },
@@ -111,7 +111,7 @@ describe("arc.records.list, from the RPC to the items", () => {
     );
     const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "decision" });
     expect((answer.payload.items as Array<{ url: string }>)[0]?.url).toBe(
-      `https://github.com/example-org/private-repo/blob/HEAD/${DIVISION}/decisions/D-004d51d6b7c2-records-are-local.md`,
+      `https://github.com/example-org/arc-records/blob/HEAD/${DIVISION}/decisions/D-004d51d6b7c2-records-are-local.md`,
     );
   });
 
@@ -167,7 +167,7 @@ describe("arc.records.list: trust's conditions", () => {
   it("(b) matches an origin that carries a token by owner and repo, and never answers the URL or the token", async () => {
     const planted = fakeCredential("origin");
     const userinfo = ["x-access-token", planted].join(":");
-    makeCheckout(checkout, { url: `https://${userinfo}@github.com/example-org/private-repo.git` });
+    makeCheckout(checkout, { url: `https://${userinfo}@github.com/example-org/arc-records.git` });
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
     const answer = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task" });
     expect(answer.payload).toMatchObject({ ok: true });
@@ -331,9 +331,9 @@ describe("arc.records.list: trust's conditions", () => {
   it("(e) refuses a checkout root symlinked outside the workspace", async () => {
     const outside = tempDir("arc-records-outside-");
     try {
-      makeCheckout(path.join(outside, "arc-arc"));
+      makeCheckout(path.join(outside, "example-plan-repo"));
       fs.rmSync(checkout, { recursive: true, force: true });
-      fs.symlinkSync(path.join(outside, "arc-arc"), checkout);
+      fs.symlinkSync(path.join(outside, "example-plan-repo"), checkout);
       const answer = await call(await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } })), RECORDS, {
         sessionKey: KEYS.main,
         kind: "task",
@@ -403,9 +403,9 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
 
   // A-1125-60: one repo's records alone, by `owner/name`; nothing that could step out of either.
   it.each([
-    ["a repo with no owner", "arc-arc"],
+    ["a repo with no owner", "example-plan-repo"],
     ["a repo of dots", "1p-dev/.."],
-    ["a path", "example-org/private-repo/decisions"],
+    ["a path", "example-org/arc-records/decisions"],
     ["a repo that is not text", 7],
   ])("refuses %s as the repo", async (_what, repo) => {
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
@@ -486,9 +486,17 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
 
   it("answers the one repo asked for, and nothing for another", async () => {
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
-    const own = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", repo: "example-org/private-repo" });
-    expect(own.payload).toMatchObject({ ok: true, totals: { "example-org/private-repo": 2 } });
-    const other = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", repo: "example-org/private-repo" });
+    const own = await call(handlers, RECORDS, {
+      sessionKey: KEYS.w1,
+      kind: "decision",
+      repo: "example-org/arc-records",
+    });
+    expect(own.payload).toMatchObject({ ok: true, totals: { "example-org/arc-records": 2 } });
+    const other = await call(handlers, RECORDS, {
+      sessionKey: KEYS.w1,
+      kind: "decision",
+      repo: "example-org/other-records",
+    });
     expect(other.payload).toMatchObject({ ok: true, items: [], total: 0 });
   });
 });

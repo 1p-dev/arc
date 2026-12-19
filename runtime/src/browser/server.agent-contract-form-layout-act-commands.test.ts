@@ -335,6 +335,23 @@ describe("browser control server", () => {
     });
     expect(uploadWithElement).toEqual({ ok: true });
 
+    const uploadInFrame = await postJson(`${base}/hooks/file-chooser`, {
+      paths: ["d.txt"],
+      element: "#myfile",
+      frame: "#iframeResult",
+    });
+    expect(uploadInFrame).toEqual({ ok: true });
+    expect(pwMocks.setInputFilesViaPlaywright).toHaveBeenLastCalledWith(
+      expect.objectContaining({ element: "#myfile", frame: "#iframeResult" }),
+    );
+    pwMocks.setInputFilesViaPlaywright.mockClear();
+    const frameAlone = await postJson<{ error?: string }>(`${base}/hooks/file-chooser`, {
+      paths: ["d.txt"],
+      frame: "#iframeResult",
+    });
+    expect(frameAlone.error).toBe("frame needs element: the file input to find inside that frame");
+    expect(pwMocks.setInputFilesViaPlaywright).not.toHaveBeenCalled();
+
     const dialog = await postJson(`${base}/hooks/dialog`, {
       accept: true,
       timeoutMs: 5678,
@@ -377,6 +394,21 @@ describe("browser control server", () => {
     });
     expect(shot.ok).toBe(true);
     expect(typeof shot.path).toBe("string");
+  });
+
+  it("shoots an element inside its frame, and refuses a frame with no element", async () => {
+    const base = await startServerAndBase();
+
+    const shot = await postJson<{ ok: boolean }>(`${base}/screenshot`, { element: "#total", frame: "iframe#pay" });
+    expect(shot.ok).toBe(true);
+    expect(pwMocks.takeScreenshotViaPlaywright).toHaveBeenLastCalledWith(
+      expect.objectContaining({ element: "#total", frame: "iframe#pay" }),
+    );
+
+    pwMocks.takeScreenshotViaPlaywright.mockClear();
+    const bare = await postJson<{ error?: string }>(`${base}/screenshot`, { frame: "iframe#pay" });
+    expect(bare.error).toBe("frame needs element: the element to shoot inside that frame");
+    expect(pwMocks.takeScreenshotViaPlaywright).not.toHaveBeenCalled();
   });
 
   it("blocks file chooser traversal / absolute paths outside uploads dir", async () => {

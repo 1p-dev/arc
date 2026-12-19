@@ -225,8 +225,22 @@ check "/chat/main?presentation=full" "$GENERATED_LOCKED" "DENY" 200
 # moment the `include` goes missing from a location block -- silently, with a
 # 200 and no header. They are the reason this smoke exists.
 check "/manifest.json" "$GENERATED_LOCKED" "DENY"
+check "/manifest.webmanifest" "$GENERATED_LOCKED" "DENY" 200
 check "/assets/deliberately-missing.js" "$GENERATED_LOCKED" "DENY" 404
 check "/favicon.svg" "$GENERATED_LOCKED" "DENY"
+
+echo "== /manifest.webmanifest carries the manifest MIME type"
+manifest_hdrs="$(curl -sS -D - -o /dev/null --path-as-is "${BASE}/manifest.webmanifest")"
+manifest_ctype="$(header_of "$manifest_hdrs" "Content-Type")"
+case "$manifest_ctype" in
+  application/manifest+json|application/manifest+json\;*)
+    echo "ok   /manifest.webmanifest  [Content-Type: ${manifest_ctype}]"
+    ;;
+  *)
+    echo "FAIL /manifest.webmanifest: Content-Type '${manifest_ctype:-<absent>}', expected application/manifest+json" >&2
+    fails=$((fails + 1))
+    ;;
+esac
 
 echo "== the Sidekick presentations, and only those, are framed by the extension"
 check "/sidekick?presentation=sidebar" "$GENERATED_SIDEKICK" "ABSENT" 200

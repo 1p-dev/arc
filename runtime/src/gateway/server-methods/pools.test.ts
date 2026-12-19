@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { describePoolPayer } from "../../agents/routing/active-pool.js";
 import { setRouteEventSink } from "../../agents/routing/events.js";
 import {
@@ -16,6 +17,7 @@ import { closeRoutingStore } from "../../agents/routing/store.js";
 import { setProviderExtensionInstalledResolver } from "../../canon/provider-extension-installed.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, getProject } from "../../projects/store.js";
+import { createApiKey, resolveLiveApiKeyById, revokeApiKey } from "../api-keys-store.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { poolsHandlers } from "./pools.js";
@@ -116,28 +118,31 @@ describe("pools.* RPC handlers", () => {
     rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("lists Default Pool with accountCount and readyCount excluding machine & disabled accounts", async () => {
-    const res = await invoke("pools.list");
-    expect(res.ok).toBe(true);
-    expect(res.payload?.defaultPoolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
-    const pools = res.payload?.pools as Array<{
-      id: string;
-      name: string;
-      isDefault: boolean;
-      accountCount: number;
-      readyCount: number;
-      accountOrder: string[];
-    }>;
-    expect(pools).toHaveLength(1);
-    expect(pools[0]).toMatchObject({
-      id: "default",
-      name: "Default Pool",
-      isDefault: true,
-      accountCount: 2,
-      readyCount: 1,
-    });
-    expect(pools[0]?.accountOrder).not.toContain("google-antigravity:pc-1");
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "lists Default Pool with accountCount and readyCount excluding machine & disabled accounts",
+    async () => {
+      const res = await invoke("pools.list");
+      expect(res.ok).toBe(true);
+      expect(res.payload?.defaultPoolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      const pools = res.payload?.pools as Array<{
+        id: string;
+        name: string;
+        isDefault: boolean;
+        accountCount: number;
+        readyCount: number;
+        accountOrder: string[];
+      }>;
+      expect(pools).toHaveLength(1);
+      expect(pools[0]).toMatchObject({
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountCount: 2,
+        readyCount: 1,
+      });
+      expect(pools[0]?.accountOrder).not.toContain("google-antigravity:pc-1");
+    },
+  );
 
   it("leaves an account whose extension is not installed out of readyCount but keeps it in accountCount", async () => {
     // The Claude subscription attachment is unmounted: its API-key mode stays, its sign-in mode is gone.
@@ -402,6 +407,29 @@ describe("pools.* RPC handlers", () => {
 
       expect([unknownPool.ok, unknownProject.ok, noProject.ok]).toEqual([false, false, false]);
       expect(events).toEqual([]);
+    });
+  });
+
+  describe("API key pool bindings in pools.list and pools.delete", () => {
+    it("reports live bound apiKeyCount per pool in pools.list and leaves api_keys.pool_id intact on pools.delete", async () => {
+      seedClientX();
+      const liveA = createApiKey({ name: "client-x key A", poolId: "client-x" });
+      createApiKey({ name: "client-x key B", poolId: "client-x" });
+      const revoked = createApiKey({ name: "client-x revoked", poolId: "client-x" });
+      revokeApiKey(revoked.record.id);
+      createApiKey({ name: "default key", poolId: "default" });
+      createApiKey({ name: "unbound key" });
+
+      const listed = await invoke("pools.list");
+      expect(listed.ok).toBe(true);
+      const pools = listed.payload?.pools as Array<{ id: string; apiKeyCount: number }>;
+      expect(pools.find((pool) => pool.id === "client-x")?.apiKeyCount).toBe(2);
+      expect(pools.find((pool) => pool.id === "default")?.apiKeyCount).toBe(1);
+
+      // Deleting the pool must NOT clear `api_keys.pool_id` (keys stay bound so they fail closed).
+      const deleted = await invoke("pools.delete", { id: "client-x", moveOrphansTo: "default" });
+      expect(deleted.ok).toBe(true);
+      expect(resolveLiveApiKeyById(liveA.record.id)?.poolId).toBe("client-x");
     });
   });
 });

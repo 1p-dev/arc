@@ -37,6 +37,10 @@ const { resolveCallerTurnUseContext, resolveDictationTurnUseContext } =
 
 const INSIDE = { unattended: false, outside: false };
 const OUTSIDE = { unattended: false, outside: true };
+// A turn read from a session row also carries the pool that session's chat pays from. These stores set no pool,
+// so it is Default; a held turn is returned as it was held.
+const INSIDE_ROW = { ...INSIDE, poolId: "default" };
+const OUTSIDE_ROW = { ...OUTSIDE, poolId: "default" };
 const OPERATORS = "agent:claude:acp:operator-session";
 const CONTACTS = "agent:claude:acp:contact-session";
 const UNKNOWN = "agent:claude:acp:no-row";
@@ -70,12 +74,12 @@ describe("sessionTurnUseContext: the MCP door's own session", () => {
   it("is the turn the session holds now, else inside only for the operator's session", () => {
     held.set(CONTACTS, { useContext: { unattended: true, outside: false } });
     expect(sessionTurnUseContext(CONTACTS)).toEqual({ unattended: true, outside: false });
-    expect(sessionTurnUseContext(OPERATORS)).toEqual(INSIDE);
+    expect(sessionTurnUseContext(OPERATORS)).toEqual(INSIDE_ROW);
   });
 
   it("is outside for a contact's session and for one whose row does not read", () => {
-    expect(sessionTurnUseContext(CONTACTS)).toEqual(OUTSIDE);
-    expect(sessionTurnUseContext(UNKNOWN)).toEqual(OUTSIDE);
+    expect(sessionTurnUseContext(CONTACTS)).toEqual(OUTSIDE_ROW);
+    expect(sessionTurnUseContext(UNKNOWN)).toEqual(OUTSIDE_ROW);
   });
 });
 
@@ -84,9 +88,9 @@ describe("a voice RPC from a harness key reads the turn as the endpoint does", (
     seats.set("ak_operator_seat", OPERATORS);
     seats.set("ak_contact_seat", CONTACTS);
     seats.set("ak_unknown_seat", UNKNOWN);
-    expect(resolveDictationTurnUseContext({ client: keyClient("ak_operator_seat") })).toEqual(INSIDE);
-    expect(resolveDictationTurnUseContext({ client: keyClient("ak_contact_seat") })).toEqual(OUTSIDE);
-    expect(resolveDictationTurnUseContext({ client: keyClient("ak_unknown_seat") })).toEqual(OUTSIDE);
+    expect(resolveDictationTurnUseContext({ client: keyClient("ak_operator_seat") })).toEqual(INSIDE_ROW);
+    expect(resolveDictationTurnUseContext({ client: keyClient("ak_contact_seat") })).toEqual(OUTSIDE_ROW);
+    expect(resolveDictationTurnUseContext({ client: keyClient("ak_unknown_seat") })).toEqual(OUTSIDE_ROW);
   });
 
   it("a key that is no seat key is outside unless it carries an owner switch (mcp.owner or completions.owner)", () => {
@@ -113,7 +117,7 @@ describe("an in-process call names its calling session (resolveCallerTurnUseCont
 
   it("the operator's own session, named by an owner connection, is inside, with its held turn first", () => {
     expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: OPERATORS, agentId: "main" })).toEqual(
-      INSIDE,
+      INSIDE_ROW,
     );
     held.set(OPERATORS, { useContext: { unattended: true, outside: false } });
     expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: ` ${OPERATORS} ` })).toEqual({
@@ -123,8 +127,8 @@ describe("an in-process call names its calling session (resolveCallerTurnUseCont
   });
 
   it("a contact's session, or one with no row, is outside even from an owner connection", () => {
-    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: CONTACTS })).toEqual(OUTSIDE);
-    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: UNKNOWN })).toEqual(OUTSIDE);
+    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: CONTACTS })).toEqual(OUTSIDE_ROW);
+    expect(resolveCallerTurnUseContext({ client: OWNER, callerSessionKey: UNKNOWN })).toEqual(OUTSIDE_ROW);
   });
 
   it("a connection without owner authority cannot name a session: it is judged as itself", () => {
@@ -172,7 +176,7 @@ describe("an in-process call names its calling session (resolveCallerTurnUseCont
         callerRunId: "run-dashboard-op",
         agentId: "main",
       }),
-    ).toEqual(OUTSIDE);
+    ).toEqual(OUTSIDE_ROW);
   });
 
   it("a contact chat's run stays outside, and an outside run inside an operator session stays outside", () => {
@@ -221,14 +225,14 @@ describe("an in-process call names its calling session (resolveCallerTurnUseCont
         callerSessionKey: CONTACT_CHAT,
         callerRunId: "run-op-other",
       }),
-    ).toEqual(OUTSIDE);
+    ).toEqual(OUTSIDE_ROW);
     expect(
       resolveCallerTurnUseContext({
         client: OWNER,
         callerSessionKey: UNKNOWN,
         callerRunId: "run-op-other",
       }),
-    ).toEqual(OUTSIDE);
+    ).toEqual(OUTSIDE_ROW);
   });
 
   it("a non-owner connection naming a held operator run stays outside", () => {

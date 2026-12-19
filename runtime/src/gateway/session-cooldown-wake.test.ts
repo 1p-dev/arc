@@ -42,7 +42,7 @@ import {
 
 const T0 = Date.parse("2026-12-10T16:51:00Z");
 const RESET_AT = Date.parse("2026-12-10T18:20:00Z");
-const WORKER_KEY = "agent:local-ops:subagent:a2a-runner-host-worker";
+const WORKER_KEY = "agent:local-ops:subagent:a2a-worker1-worker";
 const LEAD_KEY = "agent:local-platform:subagent:a2a-lead";
 
 describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subagents, and durable wake", () => {
@@ -96,11 +96,11 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
 
     // Label stays held (not in STOPPED_STATUSES).
     const waitingEntry: SessionEntry = {
-      sessionId: "sess-runner-host",
+      sessionId: "sess-worker1",
       updatedAt: T0,
       status: patch.status,
       waiting: patch.waiting,
-      label: "runner-host-sealed-stack",
+      label: "worker1-sealed-stack",
       reportsTo: LEAD_KEY,
     };
     expect(holderHasEnded(waitingEntry, false)).toBe(false);
@@ -194,7 +194,7 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
     const delivered: Array<{ sessionKey: string; idempotencyKey: string; wake: DurableWakeInput }> = [];
     const resumedNotices: Array<{ sessionKey: string; until: number }> = [];
     const row: SessionEntry = {
-      sessionId: "sess-runner-host",
+      sessionId: "sess-worker1",
       updatedAt: T0,
       status: "waiting",
       waiting: { until: RESET_AT, since: T0, reason: "all-accounts-resting" },
@@ -239,7 +239,7 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
   it("durable wake survives simulated gateway restart (delivers when overdue at boot) and drops if halted or already resumed", async () => {
     const delivered: Array<{ sessionKey: string; idempotencyKey: string; wake: DurableWakeInput }> = [];
     let currentRow: SessionEntry = {
-      sessionId: "sess-runner-host",
+      sessionId: "sess-worker1",
       updatedAt: T0,
       status: "waiting",
       waiting: { until: RESET_AT, since: T0, reason: "all-accounts-resting" },
@@ -292,7 +292,7 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
     vi.setSystemTime(T0);
     const delivered: string[] = [];
     let workerRow: SessionEntry = {
-      sessionId: "sess-runner-host",
+      sessionId: "sess-worker1",
       updatedAt: T0,
       status: "waiting",
       waiting: { until: RESET_AT, since: T0, reason: "all-accounts-resting" },
@@ -393,7 +393,7 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
     const resumedNotices: Array<{ sessionKey: string; until: number }> = [];
     const longResetAt = T0 + 24 * 60 * 60_000 + 15 * 60_000;
     const row: SessionEntry = {
-      sessionId: "sess-runner-host",
+      sessionId: "sess-worker1",
       updatedAt: T0,
       status: "waiting",
       waiting: { until: longResetAt, since: T0, reason: "all-accounts-resting" },

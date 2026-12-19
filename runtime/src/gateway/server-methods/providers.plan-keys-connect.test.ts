@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { getProvider, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
@@ -150,24 +151,27 @@ describe("providers.connect and Player One AI plan accounts", () => {
     expect(item.metadata.aliases).toEqual([]);
   });
 
-  it("refuses any connect naming Player One Trial, plan- label or not, as a managed provider", async () => {
-    const credentialRef = await operatorKey();
-    for (const profileLabel of ["plan-trial", "Plan-Trial", "default", undefined]) {
-      const [ok, , error] = await call("providers.connect", {
-        provider: { id: "player-one-trial", type: "player-one-trial" },
-        credentialRef,
-        ...(profileLabel === undefined ? {} : { profileLabel }),
-        projectId: "project-a",
-      });
-      expect(ok).toBe(false);
-      expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
-      expect(error?.message).toBe(MANAGED);
-    }
-    expect(mocks.upserts).toEqual([]);
-    expect(getProvider("player-one-trial")).toBeUndefined();
-    const item = await mocks.vaultService!.getManagedItem(operator, credentialRef.id);
-    expect(item.metadata.aliases).toEqual([]);
-  });
+  it.skipIf(!isOptionalAddonPresent("player-one-trial"))(
+    "refuses any connect naming Player One Trial, plan- label or not, as a managed provider",
+    async () => {
+      const credentialRef = await operatorKey();
+      for (const profileLabel of ["plan-trial", "Plan-Trial", "default", undefined]) {
+        const [ok, , error] = await call("providers.connect", {
+          provider: { id: "player-one-trial", type: "player-one-trial" },
+          credentialRef,
+          ...(profileLabel === undefined ? {} : { profileLabel }),
+          projectId: "project-a",
+        });
+        expect(ok).toBe(false);
+        expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(error?.message).toBe(MANAGED);
+      }
+      expect(mocks.upserts).toEqual([]);
+      expect(getProvider("player-one-trial")).toBeUndefined();
+      const item = await mocks.vaultService!.getManagedItem(operator, credentialRef.id);
+      expect(item.metadata.aliases).toEqual([]);
+    },
+  );
 
   it("keeps plan- labels open on other providers", async () => {
     const credentialRef = await operatorKey();

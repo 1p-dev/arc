@@ -1982,6 +1982,47 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.isCompacting).toBe(true));
   });
 
+  it("queues a message sent while the chat compacts on the server, with no bubble first", async () => {
+    // A compaction alone (a `/compact`) is not a running reply, so a send took the idle path: a bubble and an `agent`
+    // call, which the server answered "queued", and the bubble moved into the queue strip half a second later.
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:compaction-send";
+    gateway.historyPayload = {
+      messages: [],
+      status: null,
+      activeRunId: null,
+      sessionActivity: {
+        sessionKey,
+        state: "idle",
+        active: false,
+        compacting: true,
+        awaitingUser: false,
+        source: "idle",
+        updatedAt: Date.now(),
+      },
+    };
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+    await waitFor(() => expect(result.current.isCompacting).toBe(true));
+    expect(result.current.isRunning).toBe(false);
+
+    await act(async () => {
+      await result.current.sendMessage("after the tidy-up");
+    });
+
+    expect(gateway.request).toHaveBeenCalledWith(
+      "chat.queue.enqueue",
+      expect.objectContaining({ text: "after the tidy-up" }),
+    );
+    expect(gateway.request.mock.calls.some(([method]) => method === "agent")).toBe(false);
+    expect(
+      result.current.messages.some(
+        (message) => message.role === "user" && JSON.stringify(message.content).includes("after the tidy-up"),
+      ),
+    ).toBe(false);
+  });
+
   it("does not clear a live compaction when a stale activity snapshot says otherwise", async () => {
     // Adoption is SET-ONLY. An activity snapshot can predate a start frame the
     // client already processed; clearing on that stale false would blank the

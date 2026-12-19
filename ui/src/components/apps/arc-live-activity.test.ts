@@ -208,7 +208,7 @@ type Page = {
 };
 
 const PAGE_SCRIPTS = ["dom.js", "model.js", "reads.js", "records-model.js", "records-read.js", "activity-model.js", "activity-rows.js", "activity.js"];
-const MORE_GLOBALS = ["ArcLiveActivity", "ArcLiveActivityModel", "ArcLiveActivityRows", "ArcLiveRecordsModel", "ArcLiveRecordsRead", "ArcLiveRecordsRows", "ArcLiveTabs", "ArcLiveOrg", "ArcLiveTasks", "ArcLiveDecisions", "ArcLiveChats", "PlayerOneUI"];
+const MORE_GLOBALS = ["ArcLiveActivity", "ArcLiveActivityModel", "ArcLiveActivityRows", "ArcLiveRecordsModel", "ArcLiveRecordsRead", "ArcLiveRecordsRows", "ArcLiveTabs", "ArcLiveOrg", "ArcLiveTasks", "ArcLiveDecisions", "PlayerOneUI"];
 
 function mount(sdk: Sdk = fakeSdk(), opts: { chat?: string | null; personName?: string; needs?: unknown[] } = {}) {
   runArcLiveScripts(PAGE_SCRIPTS);
@@ -391,6 +391,8 @@ describe("the live arc's Activity feed (T-1215)", () => {
     expect(feedRows()[0].querySelector(".act-f-detail")?.textContent).toBe("Waiting on you");
     (feedRows()[0].querySelector(".act-f-title") as HTMLButtonElement).click();
     expect(showNeeds).toHaveBeenCalledTimes(1);
+    // The line opens that ask in the Inbox, by its id.
+    expect(showNeeds).toHaveBeenCalledWith("req-1");
 
     // When req-2 is answered and req-3 dismissed via the settled inbox seam:
     // - "You answered" and "You dismissed" appear with channel/agent detail

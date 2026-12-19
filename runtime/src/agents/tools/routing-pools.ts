@@ -11,15 +11,29 @@
  *     via `askForAccess` / `operatorDeviceTurn`), applying through the shared store writers on approval.
  * - `check_pool_capability`: check whether the active pool can serve a `(kind, modelRef)` via `evaluateAvailability`,
  *   returning the exact verdict reason and a concrete alternative pool (with payer) when unavailable.
+ * - `set_pool_placement`: a pool's account placement. Every turn, the operator's own chat included, raises a
+ *   `pool-assign` card (`targetKind: "placement"`), and only the operator's yes writes it.
+ * - `set_placement_stop`: the install's placement stop (`auth.placement.stopPercentLeft`, D-1217), the operator's to
+ *   set: every turn, the operator's own chat included, raises a `pool-assign` card (`targetKind: "placement-stop"`),
+ *   as `harness_pools` does for the quota hold, and only the operator's yes writes it.
  */
 
+import {
+  PLACEMENT_STOP_POOL_ID,
+  PLACEMENT_STOP_TARGET_ID,
+  describePlacementStopChange,
+} from "../../canon/permission-requests-pool-assign.js";
+import {
+  DEFAULT_PLACEMENT_STOP_PERCENT_LEFT,
+  MAX_PLACEMENT_STOP_PERCENT_LEFT,
+  normalizePlacementStopPercentLeft,
+} from "../../canon/placement-stop.js";
 import { isRoutingKind, ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { turnIsInside } from "../../sessions/message-origin.js";
 import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
 import {
   type ActivePoolResolutionDeps,
@@ -29,7 +43,6 @@ import {
   evaluatePoolCapabilityWithAlternative,
   resolveActivePoolForContext,
 } from "../routing/active-pool.js";
-import { applyPoolPlacementChange } from "../routing/pool-assign-request.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -38,7 +51,6 @@ import {
   normalizeAccountPoolPlacement,
   readAccountPool,
 } from "../routing/pools-store.js";
-import { readRunTurnOrigin } from "../turn-origin.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
 import {
   describeOperatorDeviceDenial,
@@ -46,7 +58,13 @@ import {
   resolveOperatorDeviceDenial,
 } from "./policy/operator-devices.js";
 
-export const ROUTING_POOL_ACTIONS = ["pools", "assign_pool", "check_pool_capability", "set_pool_placement"] as const;
+export const ROUTING_POOL_ACTIONS = [
+  "pools",
+  "assign_pool",
+  "check_pool_capability",
+  "set_pool_placement",
+  "set_placement_stop",
+] as const;
 export type RoutingPoolAction = (typeof ROUTING_POOL_ACTIONS)[number];
 
 export function isRoutingPoolAction(value: unknown): value is RoutingPoolAction {
@@ -173,6 +191,90 @@ function formatProjectPoolFields(project: RoutingPoolProjectSummary | null): Rec
   };
 }
 
+/** Pool and payer words on a `placement-stop` card: it is about every pool, each account paid as it already is. */
+const PLACEMENT_STOP_POOL_NAME = "Every account pool";
+const PLACEMENT_STOP_PAYER = "each account's own payer, as now";
+
+/**
+ * `set_placement_stop`: how much is left on an account when it takes no new session, for the whole install. Every
+ * turn raises a card, the operator's own chat included: an agent steered inside that chat could otherwise set it with
+ * no yes, where `site_admin` and the config RPCs refuse it (`auth-profiles/placement-stop-guard.ts`). Only the
+ * operator's Approve writes it (`applyPoolAssignRequest`).
+ */
+async function setPlacementStop(
+  params: Record<string, unknown>,
+  deps: RoutingPoolToolDeps,
+  caller: { sessionKey: string; requesterAgentId: string },
+): Promise<Record<string, unknown>> {
+  const { sessionKey, requesterAgentId } = caller;
+  const turn: OperatorDeviceTurn = {
+    ...deps.operatorDeviceTurn,
+    ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
+    ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
+    turnAct: true,
+  };
+  const denial = resolveOperatorDeviceDenial(turn);
+  if (denial) {
+    return err(
+      "operator_only",
+      `Refused: the placement stop can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+    );
+  }
+  if (!("stopPercentLeft" in params) || params.stopPercentLeft === undefined) {
+    return err(
+      "invalid_params",
+      `set_placement_stop requires stopPercentLeft: a whole number from 0 to ${MAX_PLACEMENT_STOP_PERCENT_LEFT}, or null for the default (${DEFAULT_PLACEMENT_STOP_PERCENT_LEFT}).`,
+    );
+  }
+  let stopPercentLeft: number | null;
+  if (params.stopPercentLeft === null) {
+    stopPercentLeft = null;
+  } else {
+    const parsed = normalizePlacementStopPercentLeft(params.stopPercentLeft);
+    if (parsed === undefined) {
+      return err(
+        "invalid_params",
+        `Invalid stopPercentLeft: use a whole number from 0 to ${MAX_PLACEMENT_STOP_PERCENT_LEFT}, or null for the default (${DEFAULT_PLACEMENT_STOP_PERCENT_LEFT}).`,
+      );
+    }
+    stopPercentLeft = parsed;
+  }
+  const change = {
+    kind: "pool-assign" as const,
+    poolId: PLACEMENT_STOP_POOL_ID,
+    poolName: PLACEMENT_STOP_POOL_NAME,
+    payerSummary: PLACEMENT_STOP_PAYER,
+    targetKind: "placement-stop" as const,
+    targetId: PLACEMENT_STOP_TARGET_ID,
+    coversChildren: true,
+    stopPercentLeft,
+  };
+
+  const words = describePlacementStopChange(change);
+  const reason =
+    typeof params.reason === "string" && params.reason.trim()
+      ? params.reason.trim()
+      : `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+  const ask = deps.askAccess ?? askForAccess;
+  const asked: AskForAccessResult = await ask({
+    requesterId: requesterAgentId,
+    change,
+    reason,
+    sessionKey: sessionKey || undefined,
+    operatorDeviceTurn: turn,
+  });
+  if (!asked.ok) {
+    return err("confirmation_refused", asked.message, { requiresConfirmation: true, stopPercentLeft });
+  }
+  return {
+    status: "pending",
+    requiresConfirmation: true,
+    requestId: asked.requestId,
+    question: asked.question,
+    stopPercentLeft,
+  };
+}
+
 export async function runRoutingPoolAction(
   action: RoutingPoolAction,
   params: Record<string, unknown>,
@@ -291,33 +393,9 @@ export async function runRoutingPoolAction(
       }
     }
 
-    const origin = turn.origin ?? (turn.runId?.trim() ? readRunTurnOrigin(turn.runId.trim()) : { passedOn: true });
-    const isDirectOperatorTurn =
-      turnIsInside(origin) && !origin.passedOn && !(origin.scheduledJobs && origin.scheduledJobs.length > 0);
-    if (isDirectOperatorTurn) {
-      try {
-        // Direct operator turns write placement in-process through the same
-        // `applyPoolPlacementChange` + `finishOperatorPoolsWrite()` path that
-        // approved `pool-assign` confirm cards use, so `pools.update` stays
-        // strictly owner-connection-only (T-1208).
-        const applied = applyPoolPlacementChange(
-          { poolId, placement: nextPlacement },
-          deps.readPool ? { readPool: deps.readPool } : {},
-        );
-        if (!applied.ok) {
-          return err("not_found", applied.message);
-        }
-        return ok({
-          poolId: applied.pool.id,
-          placement: applied.pool.placement ?? null,
-          pool: applied.pool,
-        });
-      } catch (error) {
-        return err("update_failed", error instanceof Error ? error.message : String(error));
-      }
-    }
-
-    // Agent, teammate, or scheduled-job turns raise a `pool-assign` confirm card instead of mutating pools silently.
+    // Every turn raises a `pool-assign` card, the operator's own chat included: an agent steered inside that chat
+    // must not change how a pool's accounts are used with no yes. Only the operator's Approve writes it
+    // (`applyPoolAssignRequest`).
     const targetPool = resolvePoolSummary(poolId, readPool);
     if (!targetPool) {
       return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
@@ -365,6 +443,10 @@ export async function runRoutingPoolAction(
       payerSummary,
       placement: nextPlacement,
     };
+  }
+
+  if (action === "set_placement_stop") {
+    return await setPlacementStop(params, deps, { sessionKey, requesterAgentId });
   }
 
   const project = sessionProject;

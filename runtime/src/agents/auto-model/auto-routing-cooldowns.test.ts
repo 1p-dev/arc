@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { JudgementResult } from "../../canon/judgement-contract.js";
 import { curatedAutoModelRows } from "../../catalog/curated-models.js";
 import type { judge as judgeFn } from "../../judge/service.js";
@@ -450,40 +451,43 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
     expect(offered).not.toContain("google-antigravity/claude-opus-5-5");
   });
 
-  it("excludes model_not_found quarantined models from Auto without labeling them operator-ignored", () => {
-    const rows = curatedAutoModelRows("anthropic");
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-    const quarantined = rows[0];
-    const healthy = rows[1];
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "excludes model_not_found quarantined models from Auto without labeling them operator-ignored",
+    () => {
+      const rows = curatedAutoModelRows("anthropic");
+      expect(rows.length).toBeGreaterThanOrEqual(2);
+      const quarantined = rows[0];
+      const healthy = rows[1];
 
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:default": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "tok",
-          refresh: "ref",
-          expires: FUTURE_5D(),
-        }, // secret-scan-ok
-      },
-      accountPlace: { "anthropic:default": "routable" },
-    };
-    saveAuthProfileStore(store);
-    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
-    flagModelUnavailable({
-      modelKey: `anthropic/${quarantined.id}`,
-      reason: "model_not_found",
-      catalogSignature: "sig-1",
-    });
-    flushRouterCaches();
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:default": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "tok",
+            refresh: "ref",
+            expires: FUTURE_5D(),
+          }, // secret-scan-ok
+        },
+        accountPlace: { "anthropic:default": "routable" },
+      };
+      saveAuthProfileStore(store);
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+      flagModelUnavailable({
+        modelKey: `anthropic/${quarantined.id}`,
+        reason: "model_not_found",
+        catalogSignature: "sig-1",
+      });
+      flushRouterCaches();
 
-    const inputs = autoModelInputs({ cfg: {} });
-    const offered = inputs.choices.flatMap((c) => c.rows.map((r) => `${r.provider}/${r.id}`));
-    expect(offered).not.toContain(`anthropic/${quarantined.id}`);
-    expect(offered).toContain(`anthropic/${healthy.id}`);
-    expect(inputs.routing).not.toContain("Ignored by the operator:");
-  });
+      const inputs = autoModelInputs({ cfg: {} });
+      const offered = inputs.choices.flatMap((c) => c.rows.map((r) => `${r.provider}/${r.id}`));
+      expect(offered).not.toContain(`anthropic/${quarantined.id}`);
+      expect(offered).toContain(`anthropic/${healthy.id}`);
+      expect(inputs.routing).not.toContain("Ignored by the operator:");
+    },
+  );
 
   it("keeps available.ts structurally true during a transient cooldown while live Auto excludes the cooling model", () => {
     const until = FUTURE_5D();

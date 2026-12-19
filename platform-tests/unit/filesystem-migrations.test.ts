@@ -79,7 +79,7 @@ describe("auth profile store migration", () => {
     const stateDir = path.join(root, "state");
     fs.mkdirSync(stateDir, { recursive: true });
     fs.writeFileSync(path.join(stateDir, "agents"), "not-a-directory", "utf8");
-    const { centraliseAuth } = await import("../../ops/deploy/docker-setup.mjs");
+    const { centraliseAuth } = await import("../../deploy/docker-setup.mjs");
 
     const result = centraliseAuth({ home, stateDir });
 
@@ -597,7 +597,7 @@ describe("auth profile store migration", () => {
         ),
         "utf8",
       );
-      const { centraliseAuth } = await import("../../ops/deploy/docker-setup.mjs");
+      const { centraliseAuth } = await import("../../deploy/docker-setup.mjs");
 
       expect(centraliseAuth({ home, stateDir }).failed).toBe(0);
       const repairedBytes = fs.readFileSync(canonicalPath, "utf8");
@@ -813,7 +813,7 @@ describe("state config reconciliation", () => {
       fs.writeFileSync(homeConfigFile, homeRaw, "utf8");
       const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
-      const { mergeStateTreesOnce } = await import("../../ops/deploy/docker-setup.mjs");
+      const { mergeStateTreesOnce } = await import("../../deploy/docker-setup.mjs");
       mergeStateTreesOnce({ stateDir, configFile, homeConfigFile, backupDir });
 
       expect(fs.readFileSync(configFile, "utf8")).toBe(stateRaw);
@@ -848,7 +848,7 @@ describe("state config reconciliation", () => {
     fs.writeFileSync(configFile, JSON.stringify({ state: true }), "utf8");
     fs.writeFileSync(homeConfigFile, "{invalid", "utf8");
 
-    const { mergeStateTreesOnce } = await import("../../ops/deploy/docker-setup.mjs");
+    const { mergeStateTreesOnce } = await import("../../deploy/docker-setup.mjs");
     mergeStateTreesOnce({ stateDir, configFile, homeConfigFile });
 
     expect(JSON.parse(fs.readFileSync(configFile, "utf8"))).toEqual({ state: true });
@@ -867,7 +867,7 @@ describe("state config reconciliation", () => {
       fs.mkdirSync(path.dirname(configFile), { recursive: true });
       fs.writeFileSync(configFile, JSON.stringify({ state: true }), "utf8");
 
-      const { mergeStateTreesOnce } = await import("../../ops/deploy/docker-setup.mjs");
+      const { mergeStateTreesOnce } = await import("../../deploy/docker-setup.mjs");
       mergeStateTreesOnce({ stateDir, configFile, homeConfigFile });
 
       expect(fs.lstatSync(homeConfigFile).isSymbolicLink()).toBe(true);
@@ -882,7 +882,7 @@ describe("state config reconciliation", () => {
     const configFile = path.join(stateDir, "1p.json");
     const homeConfigFile = path.join(root, "home", ".1p", "1p.json");
 
-    const { mergeStateTreesOnce } = await import("../../ops/deploy/docker-setup.mjs");
+    const { mergeStateTreesOnce } = await import("../../deploy/docker-setup.mjs");
     mergeStateTreesOnce({ stateDir, configFile, homeConfigFile });
 
     expect(fs.existsSync(homeConfigFile)).toBe(false);
@@ -903,7 +903,7 @@ describe("state config reconciliation", () => {
       fs.writeFileSync(configFile, JSON.stringify({ state: 1 }), "utf8");
       fs.writeFileSync(homeConfigFile, JSON.stringify({ home: 1 }), "utf8");
 
-      const { mergeStateTreesOnce } = await import("../../ops/deploy/docker-setup.mjs");
+      const { mergeStateTreesOnce } = await import("../../deploy/docker-setup.mjs");
       mergeStateTreesOnce({ stateDir, configFile, homeConfigFile, backupDir, markerPath });
       fs.rmSync(markerPath);
       fs.unlinkSync(homeConfigFile);
@@ -1320,7 +1320,7 @@ describe("orchestration database path recovery", () => {
       );
       expect(fs.existsSync(`${source}-wal`)).toBe(true);
 
-      const { migrateOrchestrationDbOnce } = await import("../../ops/deploy/docker-setup.mjs");
+      const { migrateOrchestrationDbOnce } = await import("../../deploy/docker-setup.mjs");
       const result = await migrateOrchestrationDbOnce({ home, stateDir });
 
       expect(result).toMatchObject({
@@ -1359,7 +1359,7 @@ describe("orchestration database path recovery", () => {
     targetDb.exec("CREATE TABLE records (value TEXT); INSERT INTO records VALUES ('target');");
     targetDb.close();
 
-    const { migrateOrchestrationDbOnce } = await import("../../ops/deploy/docker-setup.mjs");
+    const { migrateOrchestrationDbOnce } = await import("../../deploy/docker-setup.mjs");
     const result = await migrateOrchestrationDbOnce({ home, stateDir });
 
     expect(result).toMatchObject({ outcome: "target-retained", failed: 0 });
@@ -1388,7 +1388,7 @@ describe("orchestration database path recovery", () => {
     sourceDb.close();
     fs.writeFileSync(target, "not a database", "utf8");
 
-    const { migrateOrchestrationDbOnce } = await import("../../ops/deploy/docker-setup.mjs");
+    const { migrateOrchestrationDbOnce } = await import("../../deploy/docker-setup.mjs");
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     await expect(migrateOrchestrationDbOnce({ home, stateDir })).rejects.toMatchObject({
@@ -1421,7 +1421,7 @@ describe("orchestration database path recovery", () => {
     fs.mkdirSync(path.dirname(source), { recursive: true });
     fs.writeFileSync(source, "not a database", "utf8");
 
-    const { migrateOrchestrationDbOnce } = await import("../../ops/deploy/docker-setup.mjs");
+    const { migrateOrchestrationDbOnce } = await import("../../deploy/docker-setup.mjs");
     const result = await migrateOrchestrationDbOnce({ home, stateDir });
 
     expect(result).toMatchObject({
@@ -1467,7 +1467,7 @@ describe("orchestration database path recovery", () => {
     sourceDb.close();
     fs.writeFileSync(path.join(stateDir, ".orchestration-db-migrate-v1.done"), "{}", "utf8");
 
-    const { migrateOrchestrationDbOnce } = await import("../../ops/deploy/docker-setup.mjs");
+    const { migrateOrchestrationDbOnce } = await import("../../deploy/docker-setup.mjs");
     const result = await migrateOrchestrationDbOnce({ home, stateDir });
 
     expect(result).toMatchObject({ outcome: "recovered", failed: 0 });

@@ -44,6 +44,8 @@ export function describeConnectionUnavailable(
       return accountUseRefusalSentence("not_for_others", name, turnAudience(turn));
     case "not-for-unattended":
       return accountUseRefusalSentence("not_for_unattended", name, turnAudience(turn));
+    case "not-in-pool":
+      return describeNotInPool({ provider, outside: turnAudience(turn).outside });
     case "only-when-picked":
       // An outsider is told the reason only: the picker and the Used for panel are the operator's (T-1207).
       if (turnAudience(turn).outside) {
@@ -51,6 +53,34 @@ export function describeConnectionUnavailable(
       }
       return `${name}'s account for this can't serve, and its other accounts are used only when you pick them, so Arc won't fall back to them. Pick one of them, or switch the use on in its Used for panel on the Accounts page (Admin → Accounts).`;
   }
+}
+
+/**
+ * The sentence for a provider the turn's account pool does not hold (`not-in-pool`): the account and the pool for the
+ * turn's own person ("Brave (work) isn't in this chat's account pool, G1."), the reason only for an outsider, who is told
+ * nothing of the operator's accounts or pools. With no pool name (a caller that read the reason alone, or a pool with
+ * no row) it says "this chat's account pool". It never points at another pool, nor asks for an account to be added.
+ */
+export function describeNotInPool(params: {
+  provider: string;
+  /** The pool's name, as the Accounts page shows it. */
+  poolName?: string;
+  /** The account as a refusal names it (`accountUseSubject`); absent: the provider's name. */
+  account?: string;
+  /** The turn is an outsider's: the reason only. */
+  outside?: boolean;
+  /** The pool holds the provider's account but has this kind switched off. */
+  lacksKind?: boolean;
+}): string {
+  if (params.outside === true) {
+    return "This isn't in this chat's account pool.";
+  }
+  const pool = params.poolName ? `this chat's account pool, ${params.poolName}` : "this chat's account pool";
+  const account = params.account?.trim() || connectionProviderName(params.provider);
+  if (params.lacksKind) {
+    return `${account} isn't used for this in ${pool}.`;
+  }
+  return `${account} isn't in ${pool}.`;
 }
 
 /** Who reads a refusal: the turn it answers, `turn` joined with the run's scope, as the doors judge it. */

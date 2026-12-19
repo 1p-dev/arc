@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
- * Live arc without an arc, shell project and All-projects scope propagation,
- * project-scoped and All-projects Chats with 200-row paging and per-row project pills.
+ * Live arc without an arc, and shell project and All-projects scope propagation. Live arc has no Chats page: it reads
+ * no chat lists in any scope.
  */
 
 const projectMock = vi.hoisted(() => ({
@@ -127,30 +127,9 @@ describe("Live arc without an arc and shell project scope", () => {
     vi.restoreAllMocks();
   });
 
-  it("hides Organization, Tasks, Decisions and Now's arc-only controls when a project has no arc, and lists project Chats via session_index.list with paging", async () => {
-    const page1 = Array.from({ length: 200 }, (_, i) => ({
-      sessionKey: `agent:mai:chat-${i}`,
-      agentId: "mai",
-      title: `Home chat ${i}`,
-      updatedAt: 1_700_000_000_000 - i * 1000,
-      lastText: `Preview ${i}`,
-    }));
-    const page2 = [
-      {
-        sessionKey: "agent:ada:chat-200",
-        agentId: "ada",
-        title: "Boiler check",
-        updatedAt: 1_699_000_000_000,
-        lastText: "Updated slot",
-      },
-    ];
-
-    const { calls } = mountLiveArc(BASE_CTX, async (method, params) => {
+  it("hides Organization, Tasks, Decisions and Now's arc-only controls when a project has no arc, and reads no chat list", async () => {
+    const { calls } = mountLiveArc(BASE_CTX, async (method) => {
       if (method === "journal.query") return { ok: true, payload: { entries: [] } };
-      if (method === "session_index.list") {
-        const offset = Number(params.offset ?? 0);
-        return { ok: true, payload: { sessions: offset === 0 ? page1 : page2 } };
-      }
       return { ok: true, payload: {} };
     });
 
@@ -161,11 +140,11 @@ describe("Live arc without an arc and shell project scope", () => {
     expect(document.getElementById("notice")?.textContent).toBe("");
     expect((document.getElementById("choose") as HTMLElement).hidden).toBe(true);
 
-    // Inbox, Now, Activity and Chats are visible; Organization, Tasks and Decisions are hidden.
-    expect((document.getElementById("tab-inbox") as HTMLElement).hidden).toBe(false);
+    // Now and Activity are visible; Organization, Tasks and Decisions are hidden; there is no Chats or Inbox tab.
+    expect(document.getElementById("tab-inbox")).toBeNull();
     expect((document.getElementById("tab-now") as HTMLElement).hidden).toBe(false);
     expect((document.getElementById("tab-activity") as HTMLElement).hidden).toBe(false);
-    expect((document.getElementById("tab-chats") as HTMLElement).hidden).toBe(false);
+    expect(document.getElementById("tab-chats")).toBeNull();
     expect((document.getElementById("tab-organization") as HTMLElement).hidden).toBe(true);
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
     expect((document.getElementById("tab-decisions") as HTMLElement).hidden).toBe(true);
@@ -180,21 +159,7 @@ describe("Live arc without an arc and shell project scope", () => {
     tabNow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     expect(document.getElementById("tab-activity")?.getAttribute("aria-selected")).toBe("true");
 
-    // Chats tab badge shows 200 and loads from session_index.list with 200-row offset paging.
-    expect(document.querySelector("#tab-chats .count")?.textContent).toBe("200");
-    (document.getElementById("tab-chats") as HTMLButtonElement).click();
-    expect((document.querySelector(".ch-select") as HTMLElement).hidden).toBe(true);
-    expect(document.querySelector(".ch-h")?.textContent).toBe("Chats");
-    expect(document.querySelectorAll(".ch-row")).toHaveLength(200);
-
-    const loadMore = document.querySelector(".ch-more-page") as HTMLButtonElement;
-    expect(loadMore.hidden).toBe(false);
-    loadMore.click();
-    await flush();
-
-    expect(calls.filter((c) => c.method === "session_index.list").map((c) => c.params.offset)).toEqual([0, 200]);
-    expect(document.querySelectorAll(".ch-row")).toHaveLength(201);
-    expect(loadMore.hidden).toBe(true);
+    expect(calls.map((c) => c.method).filter((m) => m === "session_index.list" || m === "sessions.list")).toEqual([]);
   });
 
   it("shows arc tabs when switching to a project with an arc, and falls back from Tasks to tab 0 when switching back to a no-arc project", async () => {
@@ -220,12 +185,6 @@ describe("Live arc without an arc and shell project scope", () => {
         }
         if (method === "arc.waiting") return { ok: true, payload: { items: [] } };
         if (method === "arc.needs") return { ok: true, payload: { items: [] } };
-        if (method === "session_index.list") {
-          return {
-            ok: true,
-            payload: { sessions: [{ sessionKey: "agent:mai:home-1", agentId: "mai", title: "Broadband", updatedAt: Date.now() }] },
-          };
-        }
         return { ok: true, payload: {} };
       },
     );
@@ -242,11 +201,10 @@ describe("Live arc without an arc and shell project scope", () => {
     emitContext({ ...BASE_CTX, projectId: "proj-home", projectName: "Home" });
     await flush();
 
-    // Arc tabs hide and active tab falls back to tab 0 (Inbox).
+    // Arc tabs hide and active tab falls back to tab 0 (Now).
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
-    expect(document.getElementById("tab-inbox")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.getElementById("tab-now")?.getAttribute("aria-selected")).toBe("true");
     expect(document.getElementById("arc-title")?.textContent).toBe("Home");
-    expect(document.querySelector("#tab-chats .count")?.textContent).toBe("1");
 
     // Switch back to Player One: arc tabs return.
     activeProject = "proj-p1";
@@ -257,68 +215,16 @@ describe("Live arc without an arc and shell project scope", () => {
     expect((document.querySelector(".a-message") as HTMLElement).hidden).toBe(false);
   });
 
-  it("in All projects mode, shows 'All projects' header, loads Chats via sessions.list with cursor paging and per-row project pills", async () => {
-    const { calls } = mountLiveArc(
-      { ...BASE_CTX, allProjects: true, projectName: null },
-      async (method, params) => {
-        if (method === "journal.query") return { ok: true, payload: { entries: [] } };
-        if (method === "sessions.list") {
-          if (!params.cursor) {
-            return {
-              ok: true,
-              payload: {
-                total: 2,
-                nextCursor: "cursor-2",
-                sessions: [
-                  {
-                    key: "agent:ada:aa:1",
-                    title: "Footer fix",
-                    projectId: "proj-p1",
-                    projectName: "Player One",
-                    updatedAt: 2000,
-                    lastMessagePreview: "All 42 checks passed",
-                  },
-                ],
-              },
-            };
-          }
-          return {
-            ok: true,
-            payload: {
-              total: 2,
-              sessions: [
-                {
-                  key: "agent:mai:aa:2",
-                  title: "Broadband renewal",
-                  projectId: "proj-home",
-                  projectName: "Home",
-                  updatedAt: 1000,
-                  lastMessagePreview: "Same monthly price",
-                },
-              ],
-            },
-          };
-        }
-        return { ok: true, payload: {} };
-      },
-    );
+  it("in All projects mode, shows the 'All projects' header and reads no chat list", async () => {
+    const { calls } = mountLiveArc({ ...BASE_CTX, allProjects: true, projectName: null }, async (method) => {
+      if (method === "journal.query") return { ok: true, payload: { entries: [] } };
+      return { ok: true, payload: {} };
+    });
 
     await flush();
     expect(document.getElementById("arc-title")?.textContent).toBe("All projects");
-    expect(document.querySelector("#tab-chats .count")?.textContent).toBe("2");
-
-    (document.getElementById("tab-chats") as HTMLButtonElement).click();
-    expect(document.querySelector(".ch-h")?.textContent).toBe("Chats across all projects");
-    expect([...document.querySelectorAll(".ch-proj")].map((el) => el.textContent)).toEqual(["Player One"]);
-
-    const loadMore = document.querySelector(".ch-more-page") as HTMLButtonElement;
-    expect(loadMore.hidden).toBe(false);
-    loadMore.click();
-    await flush();
-
-    expect(calls.filter((c) => c.method === "sessions.list").map((c) => c.params.cursor ?? null)).toEqual([null, "cursor-2"]);
-    expect([...document.querySelectorAll(".ch-proj")].map((el) => el.textContent)).toEqual(["Player One", "Home"]);
-    expect(loadMore.hidden).toBe(true);
+    expect(document.getElementById("tab-chats")).toBeNull();
+    expect(calls.map((c) => c.method).filter((m) => m === "session_index.list" || m === "sessions.list")).toEqual([]);
   });
 });
 

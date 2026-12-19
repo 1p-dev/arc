@@ -1,7 +1,7 @@
 /**
  * What runs for a message before its run (its media, Auto's ask, its commands) is judged by the turn the run will
  * read (T-1207): the REAL origin reader over a stated session store, never a mocked reader (review P2-1 of #1045; the
- * div-arc-trust checklist: a mocked origin reader hid #205's P1). The run's own facts are built here as
+ * div-example-trust checklist: a mocked origin reader hid #205's P1). The run's own facts are built here as
  * `get-reply-run.ts` builds them: `buildCommandContext` for the sender's owner authority, `messageOriginFacts` for the
  * channel and provenance.
  */
@@ -97,11 +97,14 @@ afterEach(() => {
 describe("the turn an inbound message starts, read before its run (T-1207)", () => {
   it("a contact's direct message whose session has no row yet is outside", () => {
     // The media step runs before `initSessionState`, so the session the key names has no row.
-    expect(inboundTurnUseContext({ ctx: dm(CONTACT_ID), cfg: CFG })).toEqual({ unattended: false, outside: true });
+    expect(inboundTurnUseContext({ ctx: dm(CONTACT_ID), cfg: CFG })).toMatchObject({
+      unattended: false,
+      outside: true,
+    });
   });
 
   it("the owner's direct message is inside", () => {
-    expect(inboundTurnUseContext({ ctx: dm(OWNER_ID), cfg: CFG })).toEqual({ unattended: false, outside: false });
+    expect(inboundTurnUseContext({ ctx: dm(OWNER_ID), cfg: CFG })).toMatchObject({ unattended: false, outside: false });
   });
 
   const cases: Array<[string, MsgContext, string, string]> = [

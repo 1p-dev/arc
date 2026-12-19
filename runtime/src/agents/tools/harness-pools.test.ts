@@ -70,6 +70,26 @@ describe("the harness_pools tool", () => {
     );
   });
 
+  it("says an account joined by itself only when it did, not for a stored plan account of the family (D-1214)", async () => {
+    mocks.request.mockImplementation(async (method: string) =>
+      method === "harnesses.pool.get"
+        ? {
+            ...VIEW,
+            list: [
+              { ...VIEW.list[0], profileId: "anthropic:stored" },
+              { ...VIEW.list[0], profileId: "anthropic:joined", joined: true },
+            ],
+          }
+        : {},
+    );
+    expect(await run({ action: "list", harness: "claude" })).toMatchObject({
+      list: [
+        { profileId: "anthropic:stored", joined: "added" },
+        { profileId: "anthropic:joined", joined: "by itself (its family's plan account)" },
+      ],
+    });
+  });
+
   it("adds an account that cannot bill at once, through the page's own method", async () => {
     await run({ action: "add", harness: "claude", profileId: "anthropic:home", position: 0 });
 

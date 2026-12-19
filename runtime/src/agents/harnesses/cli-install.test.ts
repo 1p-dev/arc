@@ -22,6 +22,7 @@ import {
   HARNESS_CLI_RETRY_AFTER_MS,
   type HarnessCliDeps,
   harnessSessionsRunCli,
+  readHarnessCliVersion,
 } from "./cli-install.js";
 
 const TOKEN = "gw-token-value-that-must-not-leak"; // secret-scan-ok: a fixture, no real token
@@ -44,6 +45,7 @@ function fake(overrides: Partial<HarnessCliDeps> & { found?: Array<string | null
       }),
     prefix: overrides.prefix ?? (() => "/state/tools/npm"),
     now: () => clock.now,
+    ...(overrides.version ? { version: overrides.version } : {}),
   };
 }
 
@@ -242,14 +244,27 @@ describe("the installer", () => {
     expect(d.calls).toEqual([]);
   });
 
-  it("leaves a CLI that is already there alone", async () => {
-    const d = fake({ found: ["/usr/local/bin/kimi"] });
+  it("leaves a CLI that is already there alone, and reads its version where the definition names a minimum", async () => {
+    const d = fake({ found: ["/usr/local/bin/kimi"], version: () => "0.36.1" });
     expect(await createHarnessCliInstaller(d).ensure(HARNESSES.kimi)).toEqual({
       needed: true,
       path: "/usr/local/bin/kimi",
       installed: "already",
+      version: "0.36.1",
     });
     expect(d.calls).toEqual([]);
+  });
+
+  it("reads no version for a harness that names no minimum", async () => {
+    const { minVersion: _min, ...install } = HARNESSES.kimi.install;
+    const read: string[] = [];
+    const d = fake({ found: ["/usr/local/bin/kimi"], version: (cliPath) => (read.push(cliPath), "1.0.0") });
+    expect(await createHarnessCliInstaller(d).ensure({ ...HARNESSES.kimi, install })).toEqual({
+      needed: true,
+      path: "/usr/local/bin/kimi",
+      installed: "already",
+    });
+    expect(read).toEqual([]);
   });
 
   it("installs the definition's own package at its pinned version into the persistent prefix", async () => {
@@ -347,5 +362,63 @@ describe("the installer", () => {
     d.clock.now += HARNESS_CLI_RETRY_AFTER_MS + 1;
     await installer.ensure(HARNESSES.kimi);
     expect(d.calls).toHaveLength(2);
+  });
+});
+
+// The found CLI's version comes from its own package's manifest, never from running it.
+describe("reading a found CLI's version", () => {
+  const PKG = "@moonshot-ai/kimi-code";
+
+  function withDir(run: (dir: string) => void): void {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-cli-read-"));
+    try {
+      run(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  function pkg(root: string, manifest: Record<string, unknown>): string {
+    fs.mkdirSync(path.join(root, "dist"), { recursive: true });
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify(manifest));
+    fs.writeFileSync(path.join(root, "dist", "main.mjs"), "");
+    return path.join(root, "dist", "main.mjs");
+  }
+
+  it("follows npm's global link from bin/ to the package and reads its version", () => {
+    withDir((dir) => {
+      const main = pkg(path.join(dir, "lib", "node_modules", PKG), { name: PKG, version: "2.7.2" });
+      fs.mkdirSync(path.join(dir, "bin"));
+      fs.symlinkSync(path.relative(path.join(dir, "bin"), main), path.join(dir, "bin", "kimi"));
+      expect(readHarnessCliVersion(path.join(dir, "bin", "kimi"), PKG)).toBe("2.7.2");
+    });
+  });
+
+  it("follows a local install's node_modules/.bin link", () => {
+    withDir((dir) => {
+      const main = pkg(path.join(dir, "node_modules", PKG), { name: PKG, version: "0.36.1" });
+      fs.mkdirSync(path.join(dir, "node_modules", ".bin"));
+      fs.symlinkSync(main, path.join(dir, "node_modules", ".bin", "kimi"));
+      expect(readHarnessCliVersion(path.join(dir, "node_modules", ".bin", "kimi"), PKG)).toBe("0.36.1");
+    });
+  });
+
+  it("reads nothing from another package's manifest, a missing binary or a version that is not one", () => {
+    withDir((dir) => {
+      const other = pkg(path.join(dir, "other"), { name: "something-else", version: "9.9.9" });
+      expect(readHarnessCliVersion(other, PKG)).toBeNull();
+      const bad = pkg(path.join(dir, "bad"), { name: PKG, version: "latest" });
+      expect(readHarnessCliVersion(bad, PKG)).toBeNull();
+      expect(readHarnessCliVersion(path.join(dir, "missing", "kimi"), PKG)).toBeNull();
+      const plain = pkg(path.join(dir, "plain"), { name: PKG, version: "2.7.2" });
+      expect(readHarnessCliVersion(plain, undefined)).toBeNull();
+    });
+  });
+
+  it("reads nothing from a binary with no manifest above it", () => {
+    withDir((dir) => {
+      fs.writeFileSync(path.join(dir, "kimi"), "");
+      expect(readHarnessCliVersion(path.join(dir, "kimi"), PKG)).toBeNull();
+    });
   });
 });

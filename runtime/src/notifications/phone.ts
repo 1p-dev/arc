@@ -10,7 +10,7 @@
  * - `answering`: answered by opening the item (`operator.respondToRequest`),
  *   with inline banner buttons for up to 3 options when previews are allowed
  * - `canUpdate`: false
- * - `navigation`: tap opens the item (`/dashboard?entry=<itemId>` via `webPath`) or chat; does not open a fresh chat
+ * - `navigation`: tap opens the item (`/inbox/<itemId>` via `webPath`) or chat; does not open a fresh chat
  * - `testable`: true
  * - `canDeliverNow()`: true iff at least one phone is registered right now
  *

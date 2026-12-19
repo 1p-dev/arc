@@ -137,12 +137,7 @@ export const TOKEN_SHAPE_SPECS: readonly TokenShapeSpec[] = [
   {
     source: String.raw`\b(gsk_[A-Za-z0-9_-]{10,})\b`,
     caseSensitive: true,
-    uiBodyCheck: {
-      prefixPattern: "gsk_",
-      minBodyLength: 20,
-      bodyPattern: "^[A-Za-z0-9]+$",
-      requireLettersAndDigits: true,
-    },
+    uiBodyCheck: { prefixPattern: "gsk_", minBodyLength: 20, requireLettersAndDigits: true },
   },
   {
     source: String.raw`\b(AIza[0-9A-Za-z\-_]{20,})\b`,
@@ -158,12 +153,7 @@ export const TOKEN_SHAPE_SPECS: readonly TokenShapeSpec[] = [
   {
     source: String.raw`\b(pplx-[A-Za-z0-9_-]{10,})\b`,
     caseSensitive: true,
-    uiBodyCheck: {
-      prefixPattern: "pplx-",
-      minBodyLength: 20,
-      bodyPattern: "^[A-Za-z0-9]+$",
-      requireLettersAndDigits: true,
-    },
+    uiBodyCheck: { prefixPattern: "pplx-", minBodyLength: 20, requireLettersAndDigits: true },
   },
   {
     source: String.raw`\b(npm_[A-Za-z0-9]{10,})\b`,
@@ -214,12 +204,12 @@ export const TOKEN_SHAPE_SPECS: readonly TokenShapeSpec[] = [
     caseSensitive: true,
     uiBodyCheck: { prefixPattern: "crk_", minBodyLength: 16, requireLettersAndDigits: true },
   },
+  // Real Fold API tokens are `fold_<nanoid(8)>_<nanoid(32)>` (`_` and `-` appear in the body).
   {
     source: String.raw`\b(fold_[A-Za-z0-9_-]{8,})\b`,
     uiBodyCheck: {
       prefixPattern: "fold_",
       minBodyLength: 16,
-      bodyPattern: "^[A-Za-z0-9-]+$",
       requireLettersAndDigits: true,
       prefixCaseSensitive: true,
     },

@@ -632,8 +632,8 @@ describe("routing tool set_pool_placement", () => {
     }
   });
 
-  it("writes directly in-process on an operator turn (no card, no pools.update RPC), clears on inherit/null, rejects invalid inputs, and blocks sandboxed turns", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-direct-"));
+  it("raises the card on the operator's own turn too (no direct write), applies only on Approve, clears on inherit/null, rejects invalid inputs, and blocks sandboxed turns", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-operator-"));
     const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
     const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
     process.env.PLAYER_ONE_STATE_DIR = tempDir;
@@ -655,19 +655,48 @@ describe("routing tool set_pool_placement", () => {
         strategy: { kind: "inherit" },
       });
       const rpc = vi.fn(async () => ({ ok: true }));
-      const askAccess = vi.fn();
+      const asked: unknown[] = [];
+      const askAccess = vi.fn(async (params: { change: unknown }) => {
+        asked.push(params.change);
+        return {
+          ok: true as const,
+          message: "Waiting for operator confirmation.",
+          requestId: `req-${asked.length}`,
+          question: "Main asks to set account placement for account pool G1.",
+          alreadyAsked: false,
+        };
+      });
       const deps = {
         sessionKey: operatorTurn.sessionKey,
         operatorDeviceTurn: operatorTurn,
         rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
-        askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+        askAccess: askAccess as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
       };
+      const approveLast = async () =>
+        await applyPoolAssignRequest(asked.at(-1) as Parameters<typeof applyPoolAssignRequest>[0]);
 
+      // An agent steered inside the operator's own chat must not change placement with no yes.
       const setFill = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "fill" }, deps);
-      expect(setFill).toMatchObject({ status: "ok", poolId: "g1", placement: "fill" });
-      expect(readAccountPool("g1")?.placement).toBe("fill");
+      expect(setFill).toMatchObject({
+        status: "pending",
+        requiresConfirmation: true,
+        requestId: "req-1",
+        poolId: "g1",
+        placement: "fill",
+      });
+      expect(asked[0]).toMatchObject({
+        kind: "pool-assign",
+        targetKind: "placement",
+        poolId: "g1",
+        poolName: "G1",
+        targetId: "g1",
+        coversChildren: true,
+        placement: "fill",
+      });
+      expect(readAccountPool("g1")?.placement).toBeUndefined();
       expect(rpc).not.toHaveBeenCalled();
-      expect(askAccess).not.toHaveBeenCalled();
+      await approveLast();
+      expect(readAccountPool("g1")?.placement).toBe("fill");
 
       // Sandboxed agent turn cannot reach set_pool_placement even with an operator origin.
       const sandboxedTurn = await runRoutingPoolAction(
@@ -682,37 +711,39 @@ describe("routing tool set_pool_placement", () => {
             origin: { origin: "operator", passedOn: false },
           },
           rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
-          askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+          askAccess: askAccess as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
         },
       );
       expect(sandboxedTurn).toMatchObject({ status: "error", error: "operator_only" });
+      expect(askAccess).toHaveBeenCalledTimes(1);
       expect(readAccountPool("g1")?.placement).toBe("fill");
-      expect(askAccess).not.toHaveBeenCalled();
 
       const clearInherit = await runRoutingPoolAction(
         "set_pool_placement",
         { poolId: "g1", placement: "inherit" },
         deps,
       );
-      expect(clearInherit).toMatchObject({ status: "ok", poolId: "g1", placement: null });
+      expect(clearInherit).toMatchObject({ status: "pending", poolId: "g1", placement: null });
+      expect(readAccountPool("g1")?.placement).toBe("fill");
+      await approveLast();
       expect(readAccountPool("g1")?.placement).toBeUndefined();
 
       const clearNull = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: null }, deps);
-      expect(clearNull).toMatchObject({ status: "ok", poolId: "g1", placement: null });
+      expect(clearNull).toMatchObject({ status: "pending", poolId: "g1", placement: null });
+      expect(asked.at(-1)).toMatchObject({ targetKind: "placement", placement: null });
+      expect(askAccess).toHaveBeenCalledTimes(3);
 
       const badPlacement = await runRoutingPoolAction(
         "set_pool_placement",
         { poolId: "g1", placement: "invalid" },
-        { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
+        deps,
       );
       expect(badPlacement).toMatchObject({ status: "error", error: "invalid_params" });
 
-      const missingPool = await runRoutingPoolAction(
-        "set_pool_placement",
-        { placement: "fill" },
-        { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
-      );
+      const missingPool = await runRoutingPoolAction("set_pool_placement", { placement: "fill" }, deps);
       expect(missingPool).toMatchObject({ status: "error", error: "invalid_params" });
+      expect(askAccess).toHaveBeenCalledTimes(3);
+      expect(rpc).not.toHaveBeenCalled();
     } finally {
       closeRoutingStore();
       if (prevStateDir === undefined) {
@@ -730,7 +761,7 @@ describe("routing tool set_pool_placement", () => {
     }
   });
 
-  it("raises a confirm card instead of writing directly on a scheduled-job operator turn (M7)", async () => {
+  it("raises a confirm card on a scheduled-job operator turn (M7)", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-scheduled-"));
     const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
     process.env.PLAYER_ONE_STATE_DIR = tempDir;
@@ -785,7 +816,7 @@ describe("routing tool set_pool_placement", () => {
     }
   });
 
-  it("holds pre-loss named-pool accounts out of Default when set_pool_placement runs during routing.db loss (#1119)", async () => {
+  it("holds pre-loss named-pool accounts out of Default when an approved set_pool_placement card applies during routing.db loss (#1119)", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-loss-"));
     const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
     const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
@@ -846,15 +877,29 @@ describe("routing tool set_pool_placement", () => {
       expect(isRoutingStoreAvailable()).toBe(false);
       expect(isRoutingStorePoolsLost()).toBe(true);
 
+      let askedChange: unknown;
       const res = await runRoutingPoolAction(
         "set_pool_placement",
         { poolId: DEFAULT_ACCOUNT_POOL_ID, placement: "fill" },
         {
           sessionKey: operatorTurn.sessionKey,
           operatorDeviceTurn: operatorTurn,
+          askAccess: vi.fn(async (params: { change: unknown }) => {
+            askedChange = params.change;
+            return {
+              ok: true as const,
+              message: "Waiting for operator confirmation.",
+              requestId: "req-default-fill",
+              question: "Main asks to set account placement for Default Pool to fill.",
+              alreadyAsked: false,
+            };
+          }) as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
         },
       );
-      expect(res).toMatchObject({ status: "ok", poolId: DEFAULT_ACCOUNT_POOL_ID, placement: "fill" });
+      expect(res).toMatchObject({ status: "pending", poolId: DEFAULT_ACCOUNT_POOL_ID, placement: "fill" });
+      // The operator approves the card while routing.db is still lost.
+      expect(isRoutingStorePoolsLost()).toBe(true);
+      await applyPoolAssignRequest(askedChange as Parameters<typeof applyPoolAssignRequest>[0]);
       expect(isRoutingStoreAvailable()).toBe(true);
       expect(readPoolMembershipMarker()).toBeDefined();
       expect(

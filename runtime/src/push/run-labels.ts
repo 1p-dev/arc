@@ -37,6 +37,8 @@ const RUN_TOOL_LABELS: Record<string, string> = {
   browser: "Browsing",
   oc_browser: "Browsing",
   preview_url: "Opening preview",
+  ui_show: "Showing a card",
+  ui_update: "Updating the card",
   image: "Looking at image",
   oc_image: "Looking at image",
   image_generate: "Generating image",

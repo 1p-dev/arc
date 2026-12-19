@@ -303,6 +303,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       now: this.now,
       acquireSeat: (sessionKey, signal) => this.seatHooks.acquire(sessionKey, signal),
       releaseSeat: (sessionKey, why, expectedGeneration) => this.seatHooks.release(sessionKey, why, expectedGeneration),
+      ensureKeyFiles: this.ensureKeyFiles,
     };
   }
 
@@ -684,12 +685,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
     return CAPABILITIES;
   }
 
-  async getStatus(input: { handle: AcpRuntimeHandle }): Promise<AcpRuntimeStatus> {
-    const session = this.sessions.get(input.handle.sessionKey);
-    if (!session) {
-      // The manager reads this as a handle to start again, which resumes the stored session.
-      return { summary: "status=no-session", details: { status: "no-session" } };
-    }
+  private reportedModelsOf(session: HarnessLiveSession): {
+    availableModels: string[];
+    currentModel?: string;
+    modelNames?: Record<string, string>;
+  } {
     const { definition, sessionKey } = session.plan;
     const access = readHarnessSessionEndpointAccess(sessionKey);
     const arcName = (id: string) => harnessEndpointArcModelName(definition.id, access, id);
@@ -698,6 +698,46 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const modelNames = models.names
       ? Object.fromEntries(Object.entries(models.names).map(([id, name]) => [arcName(id), name]))
       : undefined;
+    return {
+      availableModels,
+      ...(models.current ? { currentModel: arcName(models.current) } : {}),
+      ...(modelNames ? { modelNames } : {}),
+    };
+  }
+
+  async readLiveModels(input: {
+    handle: AcpRuntimeHandle;
+    refresh?: boolean;
+  }): Promise<{ availableModels: string[]; currentModel?: string; modelNames?: Record<string, string> }> {
+    const session = await this.sessionFor(input.handle);
+    const endUse = session.beginUse();
+    try {
+      const signInWatch = this.signInWatch(session.plan);
+      try {
+        if (input.refresh && session.started && !session.wasPrompted) {
+          this.mcp.relays.get(session.plan.sessionKey)?.closeAll();
+          await session.reopenFresh("own-model-list-refresh");
+        } else {
+          await session.ensureCurrent();
+        }
+      } catch (error) {
+        signInWatch?.openFailed(error);
+        throw error;
+      }
+      return this.reportedModelsOf(session);
+    } finally {
+      endUse();
+    }
+  }
+
+  async getStatus(input: { handle: AcpRuntimeHandle }): Promise<AcpRuntimeStatus> {
+    const session = this.sessions.get(input.handle.sessionKey);
+    if (!session) {
+      // The manager reads this as a handle to start again, which resumes the stored session.
+      return { summary: "status=no-session", details: { status: "no-session" } };
+    }
+    const { sessionKey } = session.plan;
+    const { availableModels, currentModel, modelNames } = this.reportedModelsOf(session);
     const efforts = sessionEfforts(session.sessionState);
     const status = session.alive ? "alive" : "idle";
     // A session that has not opened yet (it opens at its first turn) has no id to report.
@@ -708,7 +748,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       summary: `status=${status}${session.acpSessionId ? ` sessionId=${session.acpSessionId}` : ""}`,
       ...ids,
       ...(availableModels.length > 0 ? { availableModels } : {}),
-      ...(models.current ? { currentModel: arcName(models.current) } : {}),
+      ...(currentModel ? { currentModel } : {}),
       ...(modelNames ? { modelNames } : {}),
       ...(efforts ? { availableEfforts: efforts.available } : {}),
       ...(efforts?.current ? { currentEffort: efforts.current } : {}),
@@ -834,6 +874,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
       throw new Error(`${input.computer.name} is not connected`);
     }
     return await sidekickPlace(input.computer, computer).removeAgentHomes(input.agentId);
+  }
+
+  computerSupportsOpenKeys(nodeId: string): boolean {
+    return this.deps.computer?.facts(nodeId).openKeys === true;
   }
 
   deliversSystemPrompt(input: { agent: string }): boolean {

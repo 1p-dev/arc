@@ -163,6 +163,15 @@ export async function reloadVaultKeyProviderFromEnvironment(): Promise<VaultStor
   return await state.store.getStatus();
 }
 
+/**
+ * The project a vault item belongs to, read from its row without unlocking the vault (the project is not secret), or
+ * undefined when the item is in none or is unknown. Throws when the store cannot be read: a caller that must not
+ * guess a project treats that as "not known".
+ */
+export function readVaultItemProjectId(itemId: string): string | undefined {
+  return getRuntime().store.itemProjectId(itemId);
+}
+
 export async function getVaultService(): Promise<VaultService> {
   const state = getRuntime();
   if (state.service) {

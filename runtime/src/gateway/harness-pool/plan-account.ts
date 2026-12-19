@@ -60,7 +60,7 @@ export function harnessListServes(params: {
   const listed = usableListedAccounts(params.list, provider, params.store);
   // The harness's own provider is its family whatever its plugin answers: a plugin that cannot be read names no family,
   // and that must not let a key that bills start Claude Code or Codex on their own family's model. A harness with no
-  // sign-in of its own in Arc (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so an account that bills and
+  // sign-in of its own in Arc (GitHub Copilot CLI) has no free login to keep, so an account that bills and
   // is in its list with the operator's yes routes it on its own family's model too (lane O, 22 Nov 2026).
   const keepsOwnLogin = harnessDefinitionOf(harness)?.login.kind !== "none";
   const ownFamily =

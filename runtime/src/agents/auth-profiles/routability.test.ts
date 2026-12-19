@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { clearAccountPlace, setAccountPlace, writePlaceInStore } from "./account-place.js";
 import { dropYesInStore, writeYesInStore } from "./account-yes.js";
 import { resolveAuthProfileOrder } from "./order.js";
@@ -61,26 +62,35 @@ describe("a key placed not routable: the account order", () => {
     expect(resolveAuthProfileOrder({ store, provider: "anthropic" })).toEqual([SUB, KEY]);
   });
 
-  it("keeps the key out even when the operator's account order puts it first", () => {
-    const store = claudeStore({ order: { anthropic: [KEY, SUB] } });
-    expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "keeps the key out even when the operator's account order puts it first",
+    () => {
+      const store = claudeStore({ order: { anthropic: [KEY, SUB] } });
+      expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB]);
+    },
+  );
 
-  it("serves a key the user named", () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("serves a key the user named", () => {
     expect(
       resolveAuthProfileOrder({ store: claudeStore(), provider: "anthropic", routableFor: "chat", named: [KEY] }),
     ).toEqual([SUB, KEY]);
   });
 
-  it("serves the key once the operator places it routable", () => {
-    const store = claudeStore({ accountPlace: { [KEY]: "routable" } });
-    expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB, KEY]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "serves the key once the operator places it routable",
+    () => {
+      const store = claudeStore({ accountPlace: { [KEY]: "routable" } });
+      expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB, KEY]);
+    },
+  );
 
-  it("keeps the whole order when every account is placed out, for a pin on one of the provider's models", () => {
-    const store = claudeStore({ accountPlace: { [SUB]: "not_routable", [KEY]: "not_routable" } });
-    expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB, KEY]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "keeps the whole order when every account is placed out, for a pin on one of the provider's models",
+    () => {
+      const store = claudeStore({ accountPlace: { [SUB]: "not_routable", [KEY]: "not_routable" } });
+      expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB, KEY]);
+    },
+  );
 
   it("partitions an order into what routes and what is kept out, with the reason", () => {
     const parts = partitionRoutableProfiles({
@@ -234,15 +244,18 @@ describe("where a newly added key goes", () => {
 });
 
 describe("a subscription at its limit", () => {
-  it("ends on the subscription and never selects the key", () => {
-    const store = cooled(claudeStore(), SUB);
-    const sel = selectAuthProfile({ store, provider: "anthropic", routableFor: "chat" });
-    expect(sel.profileId).toBe(SUB);
-    expect(sel.allInCooldown).toBe(true);
-    expect(sel.order).toEqual([SUB]);
-    // Without the rule (every other kind), the key serves, as it always did.
-    expect(selectAuthProfile({ store, provider: "anthropic" }).profileId).toBe(KEY);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "ends on the subscription and never selects the key",
+    () => {
+      const store = cooled(claudeStore(), SUB);
+      const sel = selectAuthProfile({ store, provider: "anthropic", routableFor: "chat" });
+      expect(sel.profileId).toBe(SUB);
+      expect(sel.allInCooldown).toBe(true);
+      expect(sel.order).toEqual([SUB]);
+      // Without the rule (every other kind), the key serves, as it always did.
+      expect(selectAuthProfile({ store, provider: "anthropic" }).profileId).toBe(KEY);
+    },
+  );
 
   it("is served by the key once the operator places it routable", () => {
     const store = { ...cooled(claudeStore(), SUB), accountPlace: { [KEY]: "routable" as const } };
@@ -251,25 +264,28 @@ describe("a subscription at its limit", () => {
     expect(sel.allInCooldown).toBe(false);
   });
 
-  it("serves a key the user named for this chat, and not one the rotation chose", () => {
-    const store = cooled(claudeStore(), SUB);
-    const named = selectAuthProfile({
-      store,
-      provider: "anthropic",
-      routableFor: "chat",
-      preferredProfile: KEY,
-      preferredSource: "user",
-    });
-    expect(named.profileId).toBe(KEY);
-    const sticky = selectAuthProfile({
-      store,
-      provider: "anthropic",
-      routableFor: "chat",
-      preferredProfile: KEY,
-      preferredSource: "auto",
-    });
-    expect(sticky.profileId).toBe(SUB);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "serves a key the user named for this chat, and not one the rotation chose",
+    () => {
+      const store = cooled(claudeStore(), SUB);
+      const named = selectAuthProfile({
+        store,
+        provider: "anthropic",
+        routableFor: "chat",
+        preferredProfile: KEY,
+        preferredSource: "user",
+      });
+      expect(named.profileId).toBe(KEY);
+      const sticky = selectAuthProfile({
+        store,
+        provider: "anthropic",
+        routableFor: "chat",
+        preferredProfile: KEY,
+        preferredSource: "auto",
+      });
+      expect(sticky.profileId).toBe(SUB);
+    },
+  );
 });
 
 describe("an account's place, kept with its credentials and decided once at the add", () => {

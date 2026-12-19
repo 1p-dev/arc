@@ -22,6 +22,7 @@ import {
 import type { SearchIndexerConfig } from "./config.js";
 import { handleVectorRoute, readVectorRequest } from "./vector-routes.js";
 import { searchVectors } from "./vectors.js";
+import { SearchBusyError, SearchTimeoutError, type SearchRunner } from "./search-runner.js";
 import { classifyFailure, failureCode } from "./failure-policy.js";
 import {
   createGatewayHistoryReader,
@@ -117,6 +118,9 @@ const SESSION_ERROR_SAMPLES_RESERVED = Math.min(3, MAX_ERROR_SAMPLES);
 // FTS5 search helpers
 // ---------------------------------------------------------------------------
 
+/** The most terms the any-word recall fallback ORs together. */
+const OR_MAX_TERMS = 8;
+
 /**
  * Convert user input to FTS5 MATCH syntax. Splits on non-alphanumeric (so punctuation like
  * "#" can't smuggle in a bare-number token), quotes each token, and prefix-wildcards the last
@@ -125,8 +129,16 @@ const SESSION_ERROR_SAMPLES_RESERVED = Math.min(3, MAX_ERROR_SAMPLES);
  * floods results (this was the "mission #1" garbage). `orMode` ORs the terms (recall fallback).
  */
 export function toFtsQuery(raw: string, orMode = false): string {
-  const tokens = raw.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  if (tokens.length === 0) return "";
+  const all = raw.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  // The any-word form is capped: each OR term adds its whole posting list to the set that
+  // is ranked, so short tokens and bare numbers ("9", "99" from "9.9.99") are dropped,
+  // repeats are dropped, and at most OR_MAX_TERMS terms are kept. With nothing left, or when
+  // the query had only one distinct word (the strict form already), there is no fallback;
+  // one word left from several ("9.9.99 wedged" -> "wedged"*) is a real, cheap fallback.
+  const tokens = orMode
+    ? [...new Set(all.filter((tok) => tok.length >= 3 && !/^\p{N}+$/u.test(tok)))].slice(0, OR_MAX_TERMS)
+    : all;
+  if (tokens.length === 0 || (orMode && new Set(all).size < 2)) return "";
 
   const parts = tokens.map((tok, i) => {
     const last = i === tokens.length - 1;
@@ -395,6 +407,191 @@ export function deduplicateChunkHits(hits: Record<string, unknown>[]): Record<st
   return out;
 }
 
+/** One search's parameters, already read from the request: what crosses into the search process. */
+export type SearchRequest = {
+  query: string;
+  type?: string;
+  filterParam?: string;
+  sort?: string[];
+  limit: number;
+  offset: number;
+  membership?: SearchMembership;
+  workspaceIds?: string[];
+  vector?: unknown;
+};
+
+/**
+ * Run one search against `db` and return the JSON response body. Synchronous and
+ * CPU-bound: the server runs it in a search process it can kill (search-runner.ts),
+ * so a slow statement cannot hold the server's own thread.
+ */
+export function runSearchQuery(db: Database, request: SearchRequest): string {
+  const { query, type, filterParam, sort, limit, offset, membership, workspaceIds } = request;
+  const profile = {
+    buildMs: 0,
+    sqlMs: 0,
+    formatMs: 0,
+    dedupMs: 0,
+    jsonMs: 0,
+  };
+  const start = performance.now();
+  const hasQuery = query.trim().length > 0;
+
+  // Extract type filters and fold them into the FTS5 MATCH expression
+  // so SQLite can use the FTS5 index for type filtering (avoids slow post-filter JOIN)
+  const { typeValues, remainingFilters } = extractTypeFilters(type, filterParam);
+  const ftsTypeClause = typeValues.length > 0
+    ? typeValues.map((t) => `tags:${t}`).join(" OR ")
+    : "";
+  // Build the FTS MATCH expression. orMode flips the user terms from AND to OR (recall
+  // fallback). The type clause is always ANDed so type filtering still constrains.
+  const buildMatch = (orMode: boolean): string => {
+    const userExpr = hasQuery ? toFtsQuery(query, orMode) : "";
+    // No any-word form (see toFtsQuery's cap) means no fallback, never a type-only match.
+    if (orMode && !userExpr) {
+      return "";
+    }
+    if (userExpr && ftsTypeClause) return `(${userExpr}) AND (${ftsTypeClause})`;
+    return userExpr || ftsTypeClause || "";
+  };
+  const combinedFts = buildMatch(false);
+  const tokenCount = query.trim().split(/\s+/).filter(Boolean).length;
+  const userFilter = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
+  const membershipFilter = buildMembershipFilter(membership);
+  const workspaceScopeFilter = membership ? { sql: "", params: [] } : buildWorkspaceScopeFilter(workspaceIds);
+  // ANDed with the caller's own filter, so ranking and limiting both run inside
+  // the authorised set instead of over a global page trimmed afterwards.
+  const combinedFilters = [userFilter, membershipFilter, workspaceScopeFilter].filter((f) => f.sql.length > 0);
+  const parsed: ParsedFilter =
+    combinedFilters.length === 0
+      ? { sql: "", params: [] }
+      : {
+          sql: combinedFilters.map((f) => `(${f.sql})`).join(" AND "),
+          params: combinedFilters.flatMap((f) => f.params),
+        };
+  profile.buildMs = performance.now() - start;
+
+  const SELECT_COLS = SEARCH_HIT_COLUMNS;
+
+  const hasFts = combinedFts.length > 0;
+  // Over-fetch to absorb chunk dedup; the JS recency tiebreak runs over this set.
+  const fetchLimit = limit + Math.ceil(limit * 0.5);
+
+  // Recency tiebreak in JS over the fetched rows. The SQL orders by weighted bm25
+  // (search_fts.rank) only -- adding a secondary updated_at_ts to the SQL ORDER BY would
+  // force a temp-b-tree sort of EVERY match (~100ms on broad queries), so we tiebreak the
+  // small fetched set here instead.
+  const orderByRecency = (rows: Array<Record<string, unknown>>): void => {
+    if (sort?.length) return;
+    rows.sort((a, b) => {
+      const ra = Number(a.score ?? 0);
+      const rb = Number(b.score ?? 0);
+      if (ra !== rb) return ra - rb; // bm25: lower (more negative) is better
+      return Number(b.updated_at_ts ?? 0) - Number(a.updated_at_ts ?? 0);
+    });
+  };
+
+  // CROSS JOIN pins the join order: the MATCH runs once over the index and each match
+  // is checked against the filter by rowid, and the rank, snippet and highlights are
+  // computed only for rows that pass. Left to choose, SQLite drives a session_key
+  // filter from its index and re-runs the whole MATCH (prefix expansion included) once
+  // per row of the session: on a 75k-message chat that held the indexer for minutes.
+  const runFts = (matchExpr: string): Array<Record<string, unknown>> => {
+    const p: unknown[] = [matchExpr];
+    let sql = `SELECT ${SELECT_COLS},
+      search_fts.rank AS score,
+      highlight(search_fts, 0, '<mark>', '</mark>') AS hl_title,
+      snippet(search_fts, 1, '<mark>', '</mark>', '...', 48) AS hl_body,
+      highlight(search_fts, 2, '<mark>', '</mark>') AS hl_session_title
+    FROM search_fts
+    CROSS JOIN search_documents d ON d.rowid = search_fts.rowid
+    WHERE search_fts MATCH ?`;
+    if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
+    sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY search_fts.rank";
+    sql += " LIMIT ? OFFSET ?";
+    p.push(fetchLimit, offset);
+    const rows = db.prepare(sql).all(...p) as Array<Record<string, unknown>>;
+    orderByRecency(rows);
+    return rows;
+  };
+
+  const sqlStart = performance.now();
+  let rows: Array<Record<string, unknown>>;
+  let usedOr = false;
+  if (hasFts) {
+    rows = runFts(combinedFts);
+    // Recall fallback: strict AND on a multi-word query can be too narrow. If it
+    // under-fills the page, retry with OR (any term) and use it when it finds more.
+    if (hasQuery && tokenCount > 1 && deduplicateChunkHits(rows.map(formatHit)).length < limit) {
+      const orMatch = buildMatch(true);
+      if (orMatch && orMatch !== combinedFts) {
+        const orRows = runFts(orMatch);
+        if (orRows.length > rows.length) { rows = orRows; usedOr = true; }
+      }
+    }
+  } else {
+    const p: unknown[] = [];
+    let sql = `SELECT ${SELECT_COLS}, NULL AS score, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1`;
+    if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
+    sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY d.updated_at_ts DESC";
+    sql += " LIMIT ? OFFSET ?";
+    p.push(fetchLimit, offset);
+    rows = db.prepare(sql).all(...p) as Array<Record<string, unknown>>;
+  }
+  profile.sqlMs = performance.now() - sqlStart;
+  const formatStart = performance.now();
+  const allHits = rows.map(formatHit);
+  profile.formatMs = performance.now() - formatStart;
+  const dedupStart = performance.now();
+  const deduped = deduplicateChunkHits(allHits).slice(0, limit);
+  profile.dedupMs = performance.now() - dedupStart;
+  const processingTimeMs = Math.round(performance.now() - start);
+
+  // Meaning search: the units nearest the query's vector, inside the same filter.
+  // The gateway sends the vector only when the operator switched it on.
+  let vectorHits: Array<Record<string, unknown>> | undefined;
+  const vectorRequest = readVectorRequest(request.vector);
+  if (vectorRequest) {
+    try {
+      vectorHits = searchVectors(db, {
+        ...vectorRequest,
+        columns: SELECT_COLS,
+        filter: parsed,
+        typeValues,
+      }).map(formatHit);
+    } catch (error) {
+      console.error(`[search] meaning search failed: ${error instanceof Error ? error.message : String(error)}`);
+      vectorHits = [];
+    }
+  }
+
+  const jsonStart = performance.now();
+  const result = {
+    // The keyword rank goes out only beside meaning hits, for the gateway's merge: no other reader asks for it.
+    hits: vectorRequest ? deduped : deduped.map(({ score: _score, ...hit }) => hit),
+    ...(vectorHits ? { vectorHits } : {}),
+    query,
+    processingTimeMs,
+    estimatedTotalHits: deduped.length,
+    offset,
+    limit,
+  };
+  const responseBody = JSON.stringify(result);
+  profile.jsonMs = performance.now() - jsonStart;
+
+  if (PROFILE_SEARCH || processingTimeMs >= SLOW_SEARCH_MS) {
+    console.log(
+      `[search-profile] total=${processingTimeMs}ms build=${Math.round(profile.buildMs)}ms `
+        + `sql=${Math.round(profile.sqlMs)}ms format=${Math.round(profile.formatMs)}ms `
+        + `dedup=${Math.round(profile.dedupMs)}ms json=${Math.round(profile.jsonMs)}ms `
+        + `rows=${rows.length} hits=${deduped.length} fetchLimit=${fetchLimit} `
+        + `fts=${hasFts ? "yes" : "no"} or=${usedOr} q=${JSON.stringify(query).slice(0, 120)}`,
+    );
+  }
+
+  return responseBody;
+}
+
 // ---------------------------------------------------------------------------
 // HTTP server
 // ---------------------------------------------------------------------------
@@ -420,6 +617,9 @@ export function createServer(params: {
   /** Called once per reindex run from the active-run slot, with the run's
    *  effective mode and outcome. Feeds the full-sweep retry scheduler (#424). */
   onReindexRunFinished?: (outcome: { runId: string; mode: "full" | "delta"; ok: boolean }) => void;
+  /** Runs searches in a process it can kill at a deadline. Without one, searches run
+   *  inline on this thread, unbounded (tests and tools only). */
+  searchRunner?: Pick<SearchRunner, "run">;
 }): http.Server & {
   runFullReindex: () => Promise<ReindexResultPublic>;
   runDeltaReindex: () => Promise<ReindexResultPublic>;
@@ -941,7 +1141,7 @@ export function createServer(params: {
     return task;
   }
 
-  const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
+  const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
 
     if (url.pathname !== "/admin/status") {
@@ -1293,13 +1493,6 @@ export function createServer(params: {
     }
 
     if ((req.method === "GET" || req.method === "POST") && url.pathname === "/search") {
-      const profile = {
-        buildMs: 0,
-        sqlMs: 0,
-        formatMs: 0,
-        dedupMs: 0,
-        jsonMs: 0,
-      };
       // POST takes the same parameters as GET in a JSON body, and is the only way to
       // send a project's membership: a real project (549 sessions on the developer's
       // own runtime) serialises to ~41KB of ids, far past the header budget a GET
@@ -1341,150 +1534,31 @@ export function createServer(params: {
         ? workspaceIdsRaw.filter((id): id is string => typeof id === "string")
         : undefined;
 
-      const start = performance.now();
-      const hasQuery = query.trim().length > 0;
-
-      // Extract type filters and fold them into the FTS5 MATCH expression
-      // so SQLite can use the FTS5 index for type filtering (avoids slow post-filter JOIN)
-      const { typeValues, remainingFilters } = extractTypeFilters(type, filterParam);
-      const ftsTypeClause = typeValues.length > 0
-        ? typeValues.map((t) => `tags:${t}`).join(" OR ")
-        : "";
-      // Build the FTS MATCH expression. orMode flips the user terms from AND to OR (recall
-      // fallback). The type clause is always ANDed so type filtering still constrains.
-      const buildMatch = (orMode: boolean): string => {
-        const userExpr = hasQuery ? toFtsQuery(query, orMode) : "";
-        if (userExpr && ftsTypeClause) return `(${userExpr}) AND (${ftsTypeClause})`;
-        return userExpr || ftsTypeClause || "";
-      };
-      const combinedFts = buildMatch(false);
-      const tokenCount = query.trim().split(/\s+/).filter(Boolean).length;
-      const userFilter = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
-      const membershipFilter = buildMembershipFilter(membership);
-      const workspaceScopeFilter = membership ? { sql: "", params: [] } : buildWorkspaceScopeFilter(workspaceIds);
-      // ANDed with the caller's own filter, so ranking and limiting both run inside
-      // the authorised set instead of over a global page trimmed afterwards.
-      const combinedFilters = [userFilter, membershipFilter, workspaceScopeFilter].filter((f) => f.sql.length > 0);
-      const parsed: ParsedFilter =
-        combinedFilters.length === 0
-          ? { sql: "", params: [] }
-          : {
-              sql: combinedFilters.map((f) => `(${f.sql})`).join(" AND "),
-              params: combinedFilters.flatMap((f) => f.params),
-            };
-      profile.buildMs = performance.now() - start;
-
-      const SELECT_COLS = SEARCH_HIT_COLUMNS;
-
-      const hasFts = combinedFts.length > 0;
-      // Over-fetch to absorb chunk dedup; the JS recency tiebreak runs over this set.
-      const fetchLimit = limit + Math.ceil(limit * 0.5);
-
-      // Recency tiebreak in JS over the fetched rows. The SQL orders by weighted bm25
-      // (search_fts.rank) only -- adding a secondary updated_at_ts to the SQL ORDER BY would
-      // force a temp-b-tree sort of EVERY match (~100ms on broad queries), so we tiebreak the
-      // small fetched set here instead.
-      const orderByRecency = (rows: Array<Record<string, unknown>>): void => {
-        if (sort?.length) return;
-        rows.sort((a, b) => {
-          const ra = Number(a.score ?? 0);
-          const rb = Number(b.score ?? 0);
-          if (ra !== rb) return ra - rb; // bm25: lower (more negative) is better
-          return Number(b.updated_at_ts ?? 0) - Number(a.updated_at_ts ?? 0);
-        });
-      };
-
-      const runFts = (matchExpr: string): Array<Record<string, unknown>> => {
-        const p: unknown[] = [matchExpr];
-        let sql = `SELECT ${SELECT_COLS},
-          search_fts.rank AS score,
-          highlight(search_fts, 0, '<mark>', '</mark>') AS hl_title,
-          snippet(search_fts, 1, '<mark>', '</mark>', '...', 48) AS hl_body,
-          highlight(search_fts, 2, '<mark>', '</mark>') AS hl_session_title
-        FROM search_fts
-        JOIN search_documents d ON d.rowid = search_fts.rowid
-        WHERE search_fts MATCH ?`;
-        if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
-        sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY search_fts.rank";
-        sql += " LIMIT ? OFFSET ?";
-        p.push(fetchLimit, offset);
-        const rows = params.db.prepare(sql).all(...p) as Array<Record<string, unknown>>;
-        orderByRecency(rows);
-        return rows;
-      };
-
-      const sqlStart = performance.now();
-      let rows: Array<Record<string, unknown>>;
-      let usedOr = false;
-      if (hasFts) {
-        rows = runFts(combinedFts);
-        // Recall fallback: strict AND on a multi-word query can be too narrow. If it
-        // under-fills the page, retry with OR (any term) and use it when it finds more.
-        if (hasQuery && tokenCount > 1 && deduplicateChunkHits(rows.map(formatHit)).length < limit) {
-          const orMatch = buildMatch(true);
-          if (orMatch && orMatch !== combinedFts) {
-            const orRows = runFts(orMatch);
-            if (orRows.length > rows.length) { rows = orRows; usedOr = true; }
-          }
-        }
-      } else {
-        const p: unknown[] = [];
-        let sql = `SELECT ${SELECT_COLS}, NULL AS score, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1`;
-        if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
-        sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY d.updated_at_ts DESC";
-        sql += " LIMIT ? OFFSET ?";
-        p.push(fetchLimit, offset);
-        rows = params.db.prepare(sql).all(...p) as Array<Record<string, unknown>>;
-      }
-      profile.sqlMs = performance.now() - sqlStart;
-      const formatStart = performance.now();
-      const allHits = rows.map(formatHit);
-      profile.formatMs = performance.now() - formatStart;
-      const dedupStart = performance.now();
-      const deduped = deduplicateChunkHits(allHits).slice(0, limit);
-      profile.dedupMs = performance.now() - dedupStart;
-      const processingTimeMs = Math.round(performance.now() - start);
-
-      // Meaning search: the units nearest the query's vector, inside the same filter.
-      // The gateway sends the vector only when the operator switched it on.
-      let vectorHits: Array<Record<string, unknown>> | undefined;
-      const vectorRequest = readVectorRequest(req.method === "POST" ? body.vector : undefined);
-      if (vectorRequest) {
-        try {
-          vectorHits = searchVectors(params.db, {
-            ...vectorRequest,
-            columns: SELECT_COLS,
-            filter: parsed,
-            typeValues,
-          }).map(formatHit);
-        } catch (error) {
-          console.error(`[search] meaning search failed: ${error instanceof Error ? error.message : String(error)}`);
-          vectorHits = [];
-        }
-      }
-
-      const jsonStart = performance.now();
-      const result = {
-        // The keyword rank goes out only beside meaning hits, for the gateway's merge: no other reader asks for it.
-        hits: vectorRequest ? deduped : deduped.map(({ score: _score, ...hit }) => hit),
-        ...(vectorHits ? { vectorHits } : {}),
+      const request: SearchRequest = {
         query,
-        processingTimeMs,
-        estimatedTotalHits: deduped.length,
-        offset,
+        type,
+        filterParam,
+        sort,
         limit,
+        offset,
+        membership,
+        workspaceIds,
+        vector: req.method === "POST" ? body.vector : undefined,
       };
-      const responseBody = JSON.stringify(result);
-      profile.jsonMs = performance.now() - jsonStart;
-
-      if (PROFILE_SEARCH || processingTimeMs >= SLOW_SEARCH_MS) {
-        console.log(
-          `[search-profile] total=${processingTimeMs}ms build=${Math.round(profile.buildMs)}ms `
-            + `sql=${Math.round(profile.sqlMs)}ms format=${Math.round(profile.formatMs)}ms `
-            + `dedup=${Math.round(profile.dedupMs)}ms json=${Math.round(profile.jsonMs)}ms `
-            + `rows=${rows.length} hits=${deduped.length} fetchLimit=${fetchLimit} `
-            + `fts=${hasFts ? "yes" : "no"} or=${usedOr} q=${JSON.stringify(query).slice(0, 120)}`,
-        );
+      let responseBody: string;
+      try {
+        responseBody = params.searchRunner
+          ? await params.searchRunner.run(request)
+          : runSearchQuery(params.db, request);
+      } catch (error) {
+        // A search that ran out of time, or failed, answers an error; it never takes
+        // the server down or holds the next request.
+        const timedOut = error instanceof SearchTimeoutError;
+        const busy = error instanceof SearchBusyError;
+        console.error(`[search] ${timedOut ? "timed out" : busy ? "refused, busy" : "failed"}: ${error instanceof Error ? error.message : String(error)}`);
+        res.writeHead(timedOut ? 504 : busy ? 503 : 500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: timedOut ? "search_timeout" : busy ? "search_busy" : "search_failed" }));
+        return;
       }
 
       res.writeHead(200, { "content-type": "application/json" });
@@ -1504,6 +1578,23 @@ export function createServer(params: {
 
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ ok: false, error: "not_found" }));
+  };
+
+  const server = http.createServer((req, res) => {
+    // One bad request (an unparseable body, a failing statement) answers 500; it never
+    // becomes an unhandled rejection that takes the process and every other caller down.
+    handleRequest(req, res).catch((error: unknown) => {
+      console.error(`[http] ${req.method} ${req.url?.split("?")[0]} failed: ${error instanceof Error ? error.message : String(error)}`);
+      if (res.writableEnded) {
+        return;
+      }
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "internal_error" }));
+    });
   });
 
   return Object.assign(server, {

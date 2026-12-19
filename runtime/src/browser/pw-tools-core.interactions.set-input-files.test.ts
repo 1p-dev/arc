@@ -84,6 +84,26 @@ describe("setInputFilesViaPlaywright", () => {
     expect(setInputFiles).toHaveBeenCalledWith(["/private/tmp/player-one/uploads/ok.txt"]);
   });
 
+  it("finds an element selector inside the frame it names", async () => {
+    const setInputFiles = vi.fn(async () => {});
+    const inFrame = vi.fn(() => ({ first: () => ({ setInputFiles, elementHandle: vi.fn(async () => null) }) }));
+    const frameLocator = vi.fn(() => ({ locator: inFrame }));
+    page = { locator: vi.fn(), frameLocator };
+
+    await setInputFilesViaPlaywright({
+      cdpUrl: "http://127.0.0.1:18792",
+      targetId: "T1",
+      element: "#myfile",
+      frame: "#iframeResult",
+      paths: ["/tmp/player-one/uploads/ok.txt"],
+    });
+
+    expect(frameLocator).toHaveBeenCalledWith("#iframeResult");
+    expect(inFrame).toHaveBeenCalledWith("#myfile");
+    expect(page.locator).not.toHaveBeenCalled();
+    expect(setInputFiles).toHaveBeenCalledWith(["/private/tmp/player-one/uploads/ok.txt"]);
+  });
+
   it("throws and skips setInputFiles when use-time validation fails", async () => {
     resolveStrictExistingPathsWithinRoot.mockResolvedValueOnce({
       ok: false,

@@ -9,6 +9,7 @@ import {
   unitTimingManifestPath,
 } from "./scripts/test-runner-manifest.mjs";
 import { PLAYER_ONE_PACKAGE_NAME } from "./src/canon/package-name.ts";
+import { ADDON_DEPENDENT_TESTS, addonDependentTestExcludes } from "./test/helpers/optional-addons.ts";
 import { scaleTestTimeout } from "./test/helpers/timeout-scale.ts";
 import { loadVitestExperimentalConfig, resolveVitestCompileCacheDir } from "./vitest.performance-config.ts";
 
@@ -112,6 +113,8 @@ export default defineConfig({
       "dist/PlayerOne.app/**",
       "**/*.live.test.ts",
       "**/*.e2e.test.ts",
+      // Tests that need an optional bundled add-on are left out while its folder is absent (the public tree).
+      ...addonDependentTestExcludes(ADDON_DEPENDENT_TESTS),
     ],
     coverage: {
       provider: "v8",

@@ -560,7 +560,9 @@ async function screenCaptureResult(params: {
   if (payload.tookMs !== undefined) {
     recordCaptureTransfer(nodeId, { roundTripMs, tookMs: payload.tookMs, wireBytes: payload.base64.length });
   }
-  // The file keeps what the computer sent, for the person; the model sees it held to its own limits.
+  // The file keeps what the computer sent (so the agent can share it on purpose);
+  // the model sees it held to its own limits. No `details.media` is attached so
+  // working screenshots never self-attach to the person's chat.
   const filePath = screenCaptureTempPath({ ext: jpeg ? "jpg" : "png" });
   await writeScreenCapturePayloadToFile(filePath, payload.base64);
   let shown = { width: payload.width, height: payload.height };
@@ -626,7 +628,6 @@ async function screenCaptureResult(params: {
       ...(payload.targetSize ? { targetSize: payload.targetSize } : {}),
       ...(payload.pixelScale ? { pixelScale: payload.pixelScale } : {}),
       ...(payload.tookMs === undefined ? {} : { tookMs: payload.tookMs }),
-      media: { mediaUrls: [filePath] },
     },
   };
   return await sanitizeToolResultImages(result, "nodes:screen_capture", params.imageSanitization);
@@ -1452,7 +1453,7 @@ export function createNodesTool(options?: {
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/rename/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On the user's phone (Sidekick iOS or Android, platform ios or android): photos_latest (the newest photos, limit), photos_pick (one photo the person picks), documents_pick (one file the person picks), location_get, calendar_events (startISO, endISO, limit), camera_take (a new photo the person takes), contacts_pick (query: the person picks which matching contacts go, name, phones and emails only), reminders_list and reminders_add (title, dueISO, notes; iPhone only, the person confirms every new one), clipboard_read (the clipboard's text, which the person sees first; it may hold a password or a code, so use it and do not repeat it back whole) and place_watch (placeName, lat and lon or neither for where they are now, radiusMeters, on; iPhone only, the person confirms and may change it), place_list and place_unwatch (placeId) are all it answers; give reason, which the person reads on the phone. A watched place's arrivals and departures come into this chat as a place event. Each kind is off until the person allows it on the phone, and may ask them first: a refusal that starts \"not allowed on this phone\" or a decline is the person's answer, so tell them and do not retry. " +
       "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
-      "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
+      "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected), plus snapshotAfter: true when you will act in that window again, and the computer runs them in one call; after the last action there, such as a form's final Save, give the check alone. " +
       'input_type with replace: true sets a field\'s value instead of typing into it, so it clears ("") or overwrites a field without selecting its text first. ' +
       "input_click and input_type also take find ({label?, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
       "input_steps runs a list of clicks, typing, keys, scrolls and drags on one window in one call (steps), each named in words or by token, and stops where it must, saying why. " +
@@ -1629,10 +1630,11 @@ export function createNodesTool(options?: {
                 expectedHost: resolvedNode.remoteIp,
                 invalidPayloadMessage: "invalid camera.snap payload",
               });
-              // Always report the capture as text: without it a no-vision model
-              // gets an empty tool result and has no idea where the photo went.
-              // MEDIA:<path> is the platform's parseable media-marker convention
-              // (media/parse.ts), so the path also survives into delivery.
+              // Always report the capture path as text: without it a no-vision model
+              // gets an empty tool result and has no idea where the photo went. The
+              // capture stays for the agent (`details.media` is omitted and `nodes`
+              // does not self-attach); the agent includes `MEDIA:<path>` in its own
+              // reply or calls `message` when the person should see it.
               content.push({ type: "text", text: `MEDIA:${filePath}` });
               if (options?.modelHasVision && payload.base64) {
                 content.push({
@@ -1653,11 +1655,6 @@ export function createNodesTool(options?: {
               content,
               details: {
                 snaps: details,
-                media: {
-                  mediaUrls: details
-                    .map((entry) => entry.path)
-                    .filter((path): path is string => typeof path === "string"),
-                },
               },
             };
             return await sanitizeToolResultImages(result, "nodes:camera_snap", imageSanitization);

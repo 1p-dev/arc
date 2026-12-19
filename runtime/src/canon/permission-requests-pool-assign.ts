@@ -2,7 +2,9 @@
  * The `pool-assign` permission request: an agent asks to use or assign an
  * account pool outside its project's `allowedPools` (D-1203; plan
  * 03-pools-and-harnesses.md §2), bind an agent's default pool, or set a
- * project's default/allowed pools.
+ * project's default/allowed pools, a pool's placement strategy, or the
+ * install's placement stop (`targetKind: "placement-stop"`, D-1217: how much is
+ * left on an account when it takes no new session).
  *
  * Crossing a company/payer boundary is never silent and never flat-refuses a
  * trusted agent: the operator sees one clear confirmation card naming each
@@ -11,7 +13,12 @@
  * changes nothing.
  */
 
+import { DEFAULT_PLACEMENT_STOP_PERCENT_LEFT, normalizePlacementStopPercentLeft } from "./placement-stop.js";
+
 const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
+/** A `placement-stop` card is about the whole install: its target, and the pool it names, are fixed. */
+export const PLACEMENT_STOP_TARGET_ID = "install";
+export const PLACEMENT_STOP_POOL_ID = "default";
 const POOL_ASSIGN_PLACEMENTS = ["spread", "fill", "reserve"] as const;
 export type PoolAssignPlacement = (typeof POOL_ASSIGN_PLACEMENTS)[number];
 
@@ -23,14 +30,22 @@ export type PoolAssignRequestChange = {
   poolName: string;
   /** Plain-word summary of who pays for this pool. */
   payerSummary: string;
-  /** Whether the assignment targets a session/task, a newly spawned teammate, an agent default, a project, or a pool's placement strategy. */
-  targetKind: "session" | "spawn" | "agent" | "project" | "placement";
-  /** Session key (`session`), requesting parent session key (`spawn`), agent ID (`agent`), project ID (`project`), or pool ID (`placement`). */
+  /**
+   * Whether the assignment targets a session/task, a newly spawned teammate, an agent default, a project, a pool's
+   * placement strategy, or the install's placement stop (`auth.placement.stopPercentLeft`, every pool).
+   */
+  targetKind: "session" | "spawn" | "agent" | "project" | "placement" | "placement-stop";
+  /**
+   * Session key (`session`), requesting parent session key (`spawn`), agent ID (`agent`), project ID (`project`), pool
+   * ID (`placement`), or `install` (`placement-stop`).
+   */
   targetId: string;
   /** Whether approval covers this task and its delegated children. */
   coversChildren: boolean;
   /** Placement scope only: explicit per-pool placement override (`null` clears to inherit the install setting). */
   placement?: PoolAssignPlacement | null;
+  /** Placement-stop scope only: percent left (0-50) at which an account takes no new session; `null` clears to the default. */
+  stopPercentLeft?: number | null;
   /** Project ID where the cross-payer ask originated (or target project ID for `targetKind === "project"`). */
   projectId?: string;
   /** Project display name (optional). */
@@ -104,11 +119,15 @@ export function normalizePoolAssignRequestChange(
     raw.targetKind === "spawn" ||
     raw.targetKind === "agent" ||
     raw.targetKind === "project" ||
-    raw.targetKind === "placement"
+    raw.targetKind === "placement" ||
+    raw.targetKind === "placement-stop"
       ? raw.targetKind
       : undefined;
   if (!targetKind) {
-    return { ok: false, reason: 'targetKind must be "session", "spawn", "agent", "project", or "placement"' };
+    return {
+      ok: false,
+      reason: 'targetKind must be "session", "spawn", "agent", "project", "placement", or "placement-stop"',
+    };
   }
   const targetId = typeof raw.targetId === "string" ? raw.targetId.trim() : "";
   if (!targetId || !TARGET_ID_PATTERN.test(targetId)) {
@@ -132,6 +151,25 @@ export function normalizePoolAssignRequestChange(
   let allowedPoolPayers: Record<string, string> | undefined;
   let previousAllowedPools: string[] | undefined;
   let placement: PoolAssignPlacement | null | undefined;
+  let stopPercentLeft: number | null | undefined;
+
+  if (targetKind === "placement-stop") {
+    if (targetId !== PLACEMENT_STOP_TARGET_ID || poolId !== PLACEMENT_STOP_POOL_ID) {
+      return {
+        ok: false,
+        reason: `targetId must be "${PLACEMENT_STOP_TARGET_ID}" and poolId "${PLACEMENT_STOP_POOL_ID}" on a placement-stop pool-assign request`,
+      };
+    }
+    if (raw.stopPercentLeft === null) {
+      stopPercentLeft = null;
+    } else {
+      const parsed = normalizePlacementStopPercentLeft(raw.stopPercentLeft);
+      if (parsed === undefined) {
+        return { ok: false, reason: "stopPercentLeft must be a whole number from 0 to 50, or null for the default" };
+      }
+      stopPercentLeft = parsed;
+    }
+  }
 
   if (targetKind === "placement") {
     if (targetId.toLowerCase() !== poolId) {
@@ -242,6 +280,7 @@ export function normalizePoolAssignRequestChange(
       ...(allowedPoolPayers ? { allowedPoolPayers } : {}),
       ...(previousAllowedPools ? { previousAllowedPools } : {}),
       ...(placement !== undefined ? { placement } : {}),
+      ...(stopPercentLeft !== undefined ? { stopPercentLeft } : {}),
     },
   };
 }
@@ -324,8 +363,18 @@ function describePoolPlacementChange(change: PoolAssignRequestChange): string {
   return `set account placement for ${target} to ${change.placement}`;
 }
 
+/** The card's plain words for a placement-stop change: "use accounts until 0% is left (default 3%)". */
+export function describePlacementStopChange(change: PoolAssignRequestChange): string {
+  const left =
+    typeof change.stopPercentLeft === "number" ? change.stopPercentLeft : DEFAULT_PLACEMENT_STOP_PERCENT_LEFT;
+  return `use accounts until ${left}% is left (default ${DEFAULT_PLACEMENT_STOP_PERCENT_LEFT}%)`;
+}
+
 /** What the change asks for, as the end of "Nova asks to <this>". */
 export function describePoolAssignChangeAsked(change: PoolAssignRequestChange): string {
+  if (change.targetKind === "placement-stop") {
+    return describePlacementStopChange(change);
+  }
   if (change.targetKind === "placement") {
     return describePoolPlacementChange(change);
   }
@@ -352,9 +401,13 @@ export function describePoolAssignRequestOutcome(
   change: PoolAssignRequestChange,
   status: "approved" | "denied" | "expired",
 ): string {
-  if (change.targetKind === "placement" || change.targetKind === "project") {
+  if (change.targetKind === "placement" || change.targetKind === "project" || change.targetKind === "placement-stop") {
     const action =
-      change.targetKind === "placement" ? describePoolPlacementChange(change) : describeProjectPoolChange(change);
+      change.targetKind === "placement"
+        ? describePoolPlacementChange(change)
+        : change.targetKind === "placement-stop"
+          ? describePlacementStopChange(change)
+          : describeProjectPoolChange(change);
     switch (status) {
       case "approved":
         return `The operator approved the request to ${action}. Continue the task.`;

@@ -6,7 +6,7 @@
  * false negative silently un-jails an agent. The 2026-04-18 incident is the
  * shape to keep pinned: `sandbox: {mode: "off"}` is Player One's explicit "not
  * sandboxed" marker, and treating any truthy sandbox block as active
- * classified main on host.example.com as sandboxed and stripped exec from it on every
+ * classified main on a live host as sandboxed and stripped exec from it on every
  * provisioning sweep.
  *
  * The cache is part of the contract too: it is keyed on the config file's

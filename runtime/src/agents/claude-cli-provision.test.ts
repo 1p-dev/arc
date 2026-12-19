@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import {
   hasCanonicalCliCredentialFile,
@@ -90,113 +91,125 @@ describe("provisionClaudeCliFromCanonical", () => {
     };
   }
 
-  it("projects the active anthropic OAuth profile into the CLI credential store", async () => {
-    const h = home();
-    const result = await provisionClaudeCliFromCanonical({
-      store: storeWithAnthropicOauth(),
-      homeDir: h,
-    });
-    expect(result.provisioned).toBe(true);
-    if (!result.provisioned) {
-      return;
-    }
-    expect(result.profileId).toBe("anthropic:default");
-    const creds = readCreds(path.join(h, ".claude", ".credentials.json"));
-    expect(creds.claudeAiOauth.accessToken).toBe("canon-access");
-    expect(creds.claudeAiOauth.refreshToken).toBe("canon-refresh");
-  });
-
-  it("prefers the current successful Anthropic account over the first configured account", async () => {
-    const h = home();
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:first": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "first-access",
-          refresh: "first-refresh",
-          expires: Date.now() + 3_600_000,
-        },
-        "anthropic:current": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "current-access",
-          refresh: "current-refresh",
-          expires: Date.now() + 3_600_000,
-        },
-      },
-      order: {
-        anthropic: ["anthropic:first", "anthropic:current"],
-      },
-      lastGood: {
-        anthropic: "anthropic:current",
-      },
-    };
-
-    const result = await provisionClaudeCliFromCanonical({ store, homeDir: h });
-
-    expect(result.provisioned).toBe(true);
-    if (!result.provisioned) {
-      return;
-    }
-    expect(result.profileId).toBe("anthropic:current");
-    const creds = readCreds(path.join(h, ".claude", ".credentials.json"));
-    expect(creds.claudeAiOauth.accessToken).toBe("current-access");
-    expect(creds.claudeAiOauth.refreshToken).toBe("current-refresh");
-  });
-
-  it("projects a new CLI home onto durable state before writing", async () => {
-    const h = home();
-    const stateDir = path.join(tmp, "state");
-    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
-    process.env.PLAYER_ONE_STATE_DIR = stateDir;
-    try {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "projects the active anthropic OAuth profile into the CLI credential store",
+    async () => {
+      const h = home();
       const result = await provisionClaudeCliFromCanonical({
         store: storeWithAnthropicOauth(),
         homeDir: h,
       });
+      expect(result.provisioned).toBe(true);
+      if (!result.provisioned) {
+        return;
+      }
+      expect(result.profileId).toBe("anthropic:default");
+      const creds = readCreds(path.join(h, ".claude", ".credentials.json"));
+      expect(creds.claudeAiOauth.accessToken).toBe("canon-access");
+      expect(creds.claudeAiOauth.refreshToken).toBe("canon-refresh");
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "prefers the current successful Anthropic account over the first configured account",
+    async () => {
+      const h = home();
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:first": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "first-access",
+            refresh: "first-refresh",
+            expires: Date.now() + 3_600_000,
+          },
+          "anthropic:current": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "current-access",
+            refresh: "current-refresh",
+            expires: Date.now() + 3_600_000,
+          },
+        },
+        order: {
+          anthropic: ["anthropic:first", "anthropic:current"],
+        },
+        lastGood: {
+          anthropic: "anthropic:current",
+        },
+      };
+
+      const result = await provisionClaudeCliFromCanonical({ store, homeDir: h });
 
       expect(result.provisioned).toBe(true);
-      expect(fs.lstatSync(path.join(h, ".claude")).isSymbolicLink()).toBe(true);
-      expect(fs.existsSync(path.join(stateDir, "claude", ".credentials.json"))).toBe(true);
-    } finally {
-      if (previousStateDir === undefined) {
-        delete process.env.PLAYER_ONE_STATE_DIR;
-      } else {
-        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+      if (!result.provisioned) {
+        return;
       }
-    }
-  });
+      expect(result.profileId).toBe("anthropic:current");
+      const creds = readCreds(path.join(h, ".claude", ".credentials.json"));
+      expect(creds.claudeAiOauth.accessToken).toBe("current-access");
+      expect(creds.claudeAiOauth.refreshToken).toBe("current-refresh");
+    },
+  );
 
-  it("preserves a pre-existing real CLI home until boot reconciles it", async () => {
-    const h = home();
-    const stateDir = path.join(tmp, "state");
-    const claudeHome = path.join(h, ".claude");
-    const legacyFile = path.join(claudeHome, "legacy-login.json");
-    fs.mkdirSync(claudeHome, { recursive: true });
-    fs.writeFileSync(legacyFile, "keep");
-    const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
-    process.env.PLAYER_ONE_STATE_DIR = stateDir;
-    try {
-      const result = await provisionClaudeCliFromCanonical({
-        store: storeWithAnthropicOauth(),
-        homeDir: h,
-      });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "projects a new CLI home onto durable state before writing",
+    async () => {
+      const h = home();
+      const stateDir = path.join(tmp, "state");
+      const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+      process.env.PLAYER_ONE_STATE_DIR = stateDir;
+      try {
+        const result = await provisionClaudeCliFromCanonical({
+          store: storeWithAnthropicOauth(),
+          homeDir: h,
+        });
 
-      expect(result.provisioned).toBe(true);
-      expect(fs.lstatSync(claudeHome).isSymbolicLink()).toBe(false);
-      expect(fs.readFileSync(legacyFile, "utf8")).toBe("keep");
-      expect(fs.existsSync(path.join(claudeHome, ".credentials.json"))).toBe(true);
-      expect(fs.existsSync(path.join(stateDir, "claude", ".credentials.json"))).toBe(false);
-    } finally {
-      if (previousStateDir === undefined) {
-        delete process.env.PLAYER_ONE_STATE_DIR;
-      } else {
-        process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+        expect(result.provisioned).toBe(true);
+        expect(fs.lstatSync(path.join(h, ".claude")).isSymbolicLink()).toBe(true);
+        expect(fs.existsSync(path.join(stateDir, "claude", ".credentials.json"))).toBe(true);
+      } finally {
+        if (previousStateDir === undefined) {
+          delete process.env.PLAYER_ONE_STATE_DIR;
+        } else {
+          process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+        }
       }
-    }
-  });
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "preserves a pre-existing real CLI home until boot reconciles it",
+    async () => {
+      const h = home();
+      const stateDir = path.join(tmp, "state");
+      const claudeHome = path.join(h, ".claude");
+      const legacyFile = path.join(claudeHome, "legacy-login.json");
+      fs.mkdirSync(claudeHome, { recursive: true });
+      fs.writeFileSync(legacyFile, "keep");
+      const previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
+      process.env.PLAYER_ONE_STATE_DIR = stateDir;
+      try {
+        const result = await provisionClaudeCliFromCanonical({
+          store: storeWithAnthropicOauth(),
+          homeDir: h,
+        });
+
+        expect(result.provisioned).toBe(true);
+        expect(fs.lstatSync(claudeHome).isSymbolicLink()).toBe(false);
+        expect(fs.readFileSync(legacyFile, "utf8")).toBe("keep");
+        expect(fs.existsSync(path.join(claudeHome, ".credentials.json"))).toBe(true);
+        expect(fs.existsSync(path.join(stateDir, "claude", ".credentials.json"))).toBe(false);
+      } finally {
+        if (previousStateDir === undefined) {
+          delete process.env.PLAYER_ONE_STATE_DIR;
+        } else {
+          process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
+        }
+      }
+    },
+  );
 
   it("returns no_oauth_profile when there is no anthropic OAuth credential", async () => {
     const h = home();
@@ -385,33 +398,36 @@ describe("provisionCliFromCanonical (codex)", () => {
 });
 
 describe("hasCanonicalCliCredentialFile", () => {
-  it("accepts structurally valid Claude and Codex native credential files", async () => {
-    const h = home();
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:default": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "claude-access",
-          refresh: "claude-refresh",
-          expires: Date.now() + 3_600_000,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "accepts structurally valid Claude and Codex native credential files",
+    async () => {
+      const h = home();
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:default": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "claude-access",
+            refresh: "claude-refresh",
+            expires: Date.now() + 3_600_000,
+          },
+          "openai-codex:default": {
+            type: "oauth",
+            provider: "openai-codex",
+            access: "codex-access",
+            refresh: "codex-refresh",
+            expires: Date.now() + 3_600_000,
+          },
         },
-        "openai-codex:default": {
-          type: "oauth",
-          provider: "openai-codex",
-          access: "codex-access",
-          refresh: "codex-refresh",
-          expires: Date.now() + 3_600_000,
-        },
-      },
-    };
-    expect((await provisionClaudeCliFromCanonical({ store, homeDir: h })).provisioned).toBe(true);
-    expect((await provisionCliFromCanonical("codex", { store, homeDir: h })).provisioned).toBe(true);
+      };
+      expect((await provisionClaudeCliFromCanonical({ store, homeDir: h })).provisioned).toBe(true);
+      expect((await provisionCliFromCanonical("codex", { store, homeDir: h })).provisioned).toBe(true);
 
-    expect(hasCanonicalCliCredentialFile("claude", { homeDir: h })).toBe(true);
-    expect(hasCanonicalCliCredentialFile("codex", { homeDir: h })).toBe(true);
-  });
+      expect(hasCanonicalCliCredentialFile("claude", { homeDir: h })).toBe(true);
+      expect(hasCanonicalCliCredentialFile("codex", { homeDir: h })).toBe(true);
+    },
+  );
 
   it("rejects missing or malformed native credential files", () => {
     const h = home();

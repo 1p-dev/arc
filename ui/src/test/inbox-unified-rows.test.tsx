@@ -1,0 +1,416 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Where a row goes when pressed (the bell's handlers, moved into the Inbox): a routed reply alert opens its chat and
+ * is cleared; job mail is marked read and opens its chat (or the job's team); an action prompt (open chat, Help,
+ * restore settings) runs through the action runner; any other entry opens where entries open today.
+ */
+const mocks = vi.hoisted(() => ({
+  listeners: new Map<string, Set<(payload: unknown) => void>>(),
+  navigateInProject: vi.fn(),
+  runAction: vi.fn(async () => undefined),
+  markRead: vi.fn(async () => true),
+  getJob: vi.fn(async () => null as unknown),
+  play: vi.fn(async (_tone?: string) => undefined),
+  messages: [] as Array<Record<string, unknown>>,
+  catalogue: new Map<string, Record<string, unknown>>(),
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => ({
+    id: "gateway",
+    status: "connected",
+    request: vi.fn(async (method: string, params?: { sessionKey?: string }) =>
+      method === "session_index.get" ? { ok: true, payload: { session: mocks.catalogue.get(params?.sessionKey ?? "") ?? null } } : { ok: true },
+    ),
+    on: (event: string, handler: (payload: unknown) => void) => {
+      let set = mocks.listeners.get(event);
+      if (!set) {
+        set = new Set();
+        mocks.listeners.set(event, set);
+      }
+      set.add(handler);
+      return () => {
+        set?.delete(handler);
+      };
+    },
+  }),
+}));
+
+vi.mock("@/gateway/execApprovals", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/execApprovals")>()),
+  useExecApprovals: () => ({ approvals: [], overdue: [], expired: [], resolvingId: null, resolve: vi.fn() }),
+}));
+
+vi.mock("@/monitors/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/monitors/hooks")>()),
+  useAgentsMonitor: () => ({ data: { agents: [{ id: "ready", name: "Ready" }] }, loading: false, error: null }),
+}));
+
+vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/jobsApi")>()),
+  useJobsApi: () => ({ getJob: mocks.getJob }),
+  useOperatorInbox: () => ({ messages: mocks.messages, markRead: mocks.markRead }),
+}));
+
+vi.mock("@/gateway/notificationsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/notificationsApi")>()),
+  useActiveContactMode: () => ({ active: null, modes: [], refresh: vi.fn(async () => undefined) }),
+}));
+
+vi.mock("@/components/sharing/useChatShares", () => ({
+  useShareJoinRequests: () => ({ loaded: true, requests: [] }),
+  useRefreshShares: () => vi.fn(),
+}));
+
+vi.mock("@/hooks/useOperatorActionRunner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useOperatorActionRunner")>()),
+  useOperatorActionRunner: () => ({ runAction: mocks.runAction, openingRequestId: null }),
+}));
+
+vi.mock("@/hooks/useProjectAwareNavigate", () => ({
+  useProjectAwareNavigate: () => mocks.navigateInProject,
+  useSelectProjectForNavigation: () => vi.fn(),
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({ enabled: false, ready: true, allProjects: false, scopeProjectId: undefined, lastProjectId: undefined }),
+}));
+
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+
+// The entry view (the real Thread and composer) has its own tests; here it only needs to show which entry opened.
+vi.mock("@/components/inbox-unified/InboxEntryView", () => ({
+  InboxEntryView: ({ entryId }: { entryId: string }) => <div data-testid="inbox-entry-view" data-entry-id={entryId} />,
+}));
+
+vi.mock("@/components/inbox-unified/inbox-sound", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/inbox-unified/inbox-sound")>()),
+  playAlertSound: mocks.play,
+}));
+
+vi.mock("@/lib/inbox/useInboxList", async () => ({
+  useInboxList: (await import("./helpers/inbox-fake-list")).useFakeInboxList,
+}));
+
+import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { whenLabel } from "@/components/inbox-unified/inbox-items";
+import { INBOX_PANEL_WIDTH } from "@/components/inbox-unified/InboxSurfaces";
+
+function emitWebAlert(payload: unknown) {
+  for (const handler of mocks.listeners.get("notification.web.alert") ?? []) handler(payload);
+}
+
+const panelOpen = () => document.querySelector("[data-inbox-panel]") !== null;
+
+function entry(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    token: `token-${id}`,
+    question: `Entry ${id}`,
+    source: { kind: "agent", agentId: "passthrough" },
+    urgency: "normal",
+    channels: ["in-app"],
+    status: "pending",
+    expectReply: true,
+    createdAt: new Date(Date.now() - 60_000).toISOString(),
+    ...extra,
+  };
+}
+
+const message = {
+  id: "message-1",
+  jobId: "job-1",
+  fromAgentId: "orchestrator",
+  toAgentId: "operator",
+  subject: "Existing session update",
+  bodyPreview: "Review the existing session.",
+  sessionKeyHint: "agent:writer:aa:session-1",
+  sentAt: new Date(Date.now() - 120_000).toISOString(),
+  readBy: [] as string[],
+  projectId: "project-b",
+};
+
+beforeEach(() => {
+  resetFakeInboxList();
+  mocks.listeners.clear();
+  mocks.navigateInProject.mockClear();
+  mocks.runAction.mockClear();
+  mocks.markRead.mockReset().mockResolvedValue(true);
+  mocks.getJob.mockReset().mockResolvedValue(null);
+  mocks.play.mockClear();
+  mocks.messages = [];
+  mocks.catalogue.clear();
+});
+
+describe("Routed reply alerts (N-10)", () => {
+  const reply = {
+    type: "deliver",
+    kind: "reply",
+    level: "normal",
+    tags: ["source:agent", "kind:reply", "recipient:operator", "channel:in-app", "project:proj-1"],
+    chatId: "agent:ready:webchat:6f0c2d5e",
+    senderAgentId: "ready",
+    expectReply: false,
+    ts: Date.now(),
+  };
+
+  it("shows as an Updates row that rings, opens its chat on click and is cleared", () => {
+    renderInboxApp();
+    act(() => emitWebAlert(reply));
+
+    expect(mocks.play).toHaveBeenCalledWith("positive");
+    // An update: counted nowhere.
+    expect(tray()).toHaveAccessibleName("Inbox");
+    openPanel();
+    const listed = within(section("Updates")).getByText("Ready replied");
+    expect(listed.closest("[data-inbox-row]")?.getAttribute("data-inbox-row")).toBe("reply:agent:ready:webchat:6f0c2d5e");
+
+    openRow("reply:agent:ready:webchat:6f0c2d5e");
+    expect(mocks.navigateInProject).toHaveBeenCalledWith("/chat/agent/ready/webchat/6f0c2d5e", "proj-1");
+    expect(panelOpen()).toBe(false);
+    openPanel();
+    expect(row("reply:agent:ready:webchat:6f0c2d5e")).toBeNull();
+  });
+
+  it("names its chat and shows the reply's first line, from the chat's catalogue row", async () => {
+    mocks.catalogue.set(reply.chatId, {
+      sessionKey: reply.chatId,
+      title: "ARC Local",
+      pinLabel: null,
+      lastText: "That's open now: a new planning session on Fable 5.2, [Courier standing planning](/chat/x)\n\nMore below.",
+    });
+    renderInboxApp();
+    act(() => emitWebAlert(reply));
+    openPanel();
+
+    const listed = await within(section("Updates")).findByText("Ready replied in ARC Local");
+    const replyRow = listed.closest("[data-inbox-row]") as HTMLElement;
+    expect(within(replyRow).getByText("That's open now: a new planning session on Fable 5.2, Courier standing planning")).toBeInTheDocument();
+    expect(within(replyRow).queryByText(/More below/)).toBeNull();
+  });
+
+  it("keeps one row per chat, the newest", () => {
+    renderInboxApp();
+    act(() => {
+      emitWebAlert(reply);
+      emitWebAlert({ ...reply, ts: Date.now() + 1 });
+    });
+    openPanel();
+    expect(document.querySelectorAll('[data-inbox-row^="reply:"]')).toHaveLength(1);
+  });
+
+  it("ignores web alerts that are not replies", () => {
+    renderInboxApp();
+    act(() => {
+      emitWebAlert({ type: "deliver", kind: "question", itemId: "op_1", level: "normal", expectReply: true, ts: Date.now() });
+      emitWebAlert({ type: "update", itemId: "op_1", outcome: "answered", ts: Date.now() });
+    });
+    openPanel();
+    expect(document.querySelector('[data-inbox-row^="reply:"]')).toBeNull();
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+});
+
+describe("Job mail", () => {
+  it("lists unread mail and opens its chat, marking it read", async () => {
+    mocks.messages = [message];
+    renderInboxApp();
+    openPanel();
+    expect(within(section("Updates")).getByText("Existing session update")).toBeInTheDocument();
+
+    openRow("mail:message-1");
+    await waitFor(() => expect(mocks.navigateInProject).toHaveBeenCalledWith("/chat/agent/writer/aa/session-1", "project-b"));
+    expect(mocks.markRead).toHaveBeenCalledWith(["message-1"]);
+    expect(panelOpen()).toBe(false);
+    // Opened mail leaves the list at once: the list never only grows.
+    openPanel();
+    expect(row("mail:message-1")).toBeNull();
+  });
+
+  it("opens the job's team when no chat can be found for it", async () => {
+    mocks.messages = [{ ...message, sessionKeyHint: undefined }];
+    renderInboxApp();
+    openPanel();
+    openRow("mail:message-1");
+    await waitFor(() => expect(mocks.navigateInProject).toHaveBeenCalledWith("/jobs/job-1/team", "project-b"));
+    expect(mocks.getJob).toHaveBeenCalledWith("job-1");
+  });
+
+  it("puts a failure under Needs you and counts it", () => {
+    mocks.messages = [{ ...message, alertKind: "task_failure", subject: "Task failed: build" }];
+    renderInboxApp();
+    expect(tray()).toHaveAccessibleName("Inbox, 1 needs you");
+    openPanel();
+    expect(within(section("Needs you")).getByText("Task failed: build")).toBeInTheDocument();
+  });
+
+  it("does not list mail already read", () => {
+    mocks.messages = [{ ...message, readBy: ["operator"] }];
+    renderInboxApp();
+    openPanel();
+    expect(row("mail:message-1")).toBeNull();
+  });
+});
+
+describe("Action prompts run through the action runner", () => {
+  const actions: Array<[string, Record<string, unknown>]> = [
+    [
+      "open chat",
+      {
+        kind: "open_chat",
+        agentId: "main",
+        prompt: "Load the organize-projects skill.",
+        label: "Review Projects",
+        projectId: "00000000-0000-0000-0000-000000000000",
+        hidden: true,
+      },
+    ],
+    ["Help (site assist)", { kind: "site_assist", prompt: "Fix passthrough model routing now.", label: "Fix with Arc" }],
+    ["restore settings", { kind: "restore_settings", label: "Restore my settings" }],
+  ];
+
+  for (const [name, action] of actions) {
+    it(`a ${name} entry runs its action on a press, not before`, async () => {
+      setInboxEntries([entry("request-1", { action })]);
+      renderInboxApp();
+      openPanel();
+      expect(mocks.runAction).not.toHaveBeenCalled();
+
+      openRow("entry:request-1");
+      await waitFor(() => expect(mocks.runAction).toHaveBeenCalledTimes(1));
+      expect(mocks.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "request-1", action }));
+      // It never falls through to the entry's own view.
+      expect(location()).toBe("/");
+    });
+  }
+
+  it("an entry with no runnable action opens in the panel's entry view, and the page stays", async () => {
+    setInboxEntries([entry("request-2", { action: { kind: "open_path", path: "//evil.example" } })]);
+    renderInboxApp();
+    openPanel();
+    const before = location();
+    openRow("entry:request-2");
+    const view = await screen.findByTestId("inbox-entry-view");
+    expect(view.getAttribute("data-entry-id")).toBe("request-2");
+    expect(mocks.runAction).not.toHaveBeenCalled();
+    expect(panelOpen()).toBe(true);
+    expect(location()).toBe(before);
+  });
+});
+
+describe("The Inbox panel's place", () => {
+  it("covers the whole viewport, the sidebar included, and is not placed by the sidebar's width", () => {
+    renderInboxApp();
+    openPanel();
+    const dim = document.querySelector("[data-inbox-panel-dim]") as HTMLElement;
+    const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
+    expect(dim).toHaveClass("fixed", "inset-0");
+    expect(dim.style.left).toBe("");
+    expect(panel).toHaveClass("fixed", "left-1/2", "top-1/2");
+    expect(panel.style.left).toBe("");
+    // Above the page's own layers (a chat's tabs sit at z-40 at most): the modal layer is z-50.
+    expect(panel.closest("[data-player-one-modal-layer]")).toHaveClass("z-50");
+  });
+
+  it("is 90% of the window wide and 88% tall, still clear of its edges (Frank, 18 Dec 2026: a bit bigger)", () => {
+    renderInboxApp();
+    openPanel();
+    const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
+    expect(panel.style.height).toBe("88vh");
+    // jsdom's style parser drops `min()`, so the width is read from what the panel is given.
+    expect(INBOX_PANEL_WIDTH).toBe("min(90vw, calc(100vw - 64px))");
+  });
+});
+
+describe("Waiting entries: their age, and leaving when settled elsewhere", () => {
+  const HOUR = 3_600_000;
+
+  it("shows how long ago an entry was asked, never its deadline", () => {
+    setInboxEntries([
+      entry("asked-14h", {
+        question: "Ship the release notes?",
+        createdAt: new Date(Date.now() - 14 * HOUR).toISOString(),
+        updatedAt: new Date(Date.now() - 14 * HOUR).toISOString(),
+        // A deadline still ahead, as most waiting entries have.
+        deadline: new Date(Date.now() + 2 * HOUR).toISOString(),
+      }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:asked-14h") as HTMLElement;
+    expect(within(listed).getByText("14h")).toBeInTheDocument();
+    expect(within(listed).queryByText("0m")).toBeNull();
+  });
+
+  it("drops an entry closed elsewhere from Needs you at once, even with the pointer and focus on the list", () => {
+    setInboxEntries([entry("stays", { question: "Still waiting?" }), entry("closed-elsewhere", { question: "Done already?" })]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:stays") as HTMLElement;
+    const button = listed.querySelector("button") as HTMLButtonElement;
+    // The person is reading the list: the pointer over it and focus inside, so new rows are held.
+    act(() => {
+      fireEvent.pointerOver(button);
+      button.focus();
+    });
+    expect(row("entry:closed-elsewhere")).not.toBeNull();
+
+    // An agent closes one; the list reads again.
+    act(() => setInboxEntries([entry("stays", { question: "Still waiting?" })]));
+    expect(row("entry:closed-elsewhere")).toBeNull();
+    expect(row("entry:stays")).not.toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+});
+
+describe("A row reads on its own", () => {
+  it("puts the title on its own line, the one-liner under it, and who, project, tag and due under that", () => {
+    const due = new Date(Date.now() + 90 * 60_000);
+    // The row's own label (unit-tested across midnight in inbox-items.test.ts), so this reads the same at any hour.
+    const dueLabel = `Due ${whenLabel(due.getTime(), Date.now())}`;
+    setInboxEntries([
+      entry("own-lines", {
+        question: "Ship the release notes?",
+        tagline: "The notes for this week's release are ready for a look",
+        source: { kind: "agent", agentId: "ready" },
+        projectName: "Website",
+        tags: ["release"],
+        deadline: due.toISOString(),
+      }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:own-lines") as HTMLElement;
+
+    expect(listed.querySelector("[data-inbox-title]")?.textContent).toBe("Ship the release notes?");
+    expect(listed.querySelector("[data-inbox-line]")?.textContent).toBe("The notes for this week's release are ready for a look");
+    expect(within(listed).getByText("Ready").parentElement?.textContent).toBe(`Ready · Website · #release · ${dueLabel}`);
+    // The agent's own face, not an initial.
+    expect(listed.querySelector("img")?.getAttribute("src")).toBe(getAgentAvatarUrl({ id: "ready", name: "Ready", identity: null }));
+  });
+
+  it("says in one word that it needs his answer, with a red dot, and never Question", () => {
+    setInboxEntries([entry("asks", { question: "Keep the old build?" })]);
+    renderInboxApp();
+    openPanel();
+    const listed = row("entry:asks") as HTMLElement;
+    const word = within(listed).getByText("Needs your answer");
+    expect(word.getAttribute("data-inbox-state")).toBe("ask");
+    expect(within(listed).queryByText("Question")).toBeNull();
+  });
+
+  it("says when he has replied and the agent is working, and when the agent has replied", () => {
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    setInboxEntries([
+      entry("working", { question: "Move the backup window?", replyTurnAt: at(2) }),
+      entry("answered-back", { question: "Pick the new name?", replyTurnAt: at(30), agentRepliedAt: at(5) }),
+    ]);
+    renderInboxApp();
+    openPanel();
+    expect(within(row("entry:working") as HTMLElement).getByText("You replied · working").getAttribute("data-inbox-state")).toBe("working");
+    expect(within(row("entry:answered-back") as HTMLElement).getByText("New reply").getAttribute("data-inbox-state")).toBe("new");
+  });
+});

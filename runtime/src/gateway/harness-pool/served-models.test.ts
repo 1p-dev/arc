@@ -151,21 +151,26 @@ describe("the models a routed harness may name", () => {
   });
 
   it("never fall for a harness that bills per token: it runs no model nobody chose", async () => {
-    const google = curatedRowsForProvider("google")[0]?.id ?? "";
-    const gemini = {
-      harness: "gemini",
-      listServed: async () => [{ model: { provider: "google", id: google, api: "google-generative-ai" } }],
-      readCandidates: () => ({ profile: "gemini-cli", builtIn: true as const, models: [], providers: ["google"] }),
+    const copilot = curatedRowsForProvider("github-copilot")[0]?.id ?? "";
+    const target = {
+      harness: "copilot",
+      listServed: async () => [{ model: { provider: "github-copilot", id: copilot, api: "openai-completions" } }],
+      readCandidates: () => ({
+        profile: "copilot-cli",
+        builtIn: true as const,
+        models: [],
+        providers: ["github-copilot"],
+      }),
       ready: () => true,
     };
     rules.onPlan = false;
     try {
-      expect((await readHarnessEndpointModels(gemini)).main).toBeUndefined();
+      expect((await readHarnessEndpointModels(target)).main).toBeUndefined();
     } finally {
       rules.onPlan = true;
     }
     // On a plan, the same profile falls to that model: the plan alone decides.
-    expect((await readHarnessEndpointModels(gemini)).main).toBe(google);
+    expect((await readHarnessEndpointModels(target)).main).toBe(copilot);
   });
 
   it("carry each model's context and output sizes as the endpoint serves it, for a harness that must be told them", async () => {
@@ -281,18 +286,6 @@ describe("the models a routed harness may name, from its routing profile", () =>
     expect(models.main).toBe("gpt-6.2-sol");
   });
 
-  it("route Gemini CLI on no model its wire cannot reach, saying which", async () => {
-    const models = await readHarnessEndpointModels({
-      harness: "gemini",
-      listServed: served,
-      readCandidates: candidates("gpt-coding", "openai-codex/gpt-6.2-sol"),
-      ready: () => true,
-    });
-
-    expect(models.main).toBeUndefined();
-    expect(models.offWire).toBe("openai-codex/gpt-6.2-sol");
-  });
-
   it("never start on a profile model the endpoint does not serve", async () => {
     const models = await readHarnessEndpointModels({
       harness: "codex",
@@ -305,34 +298,35 @@ describe("the models a routed harness may name, from its routing profile", () =>
   });
 
   it("never falls back onto a manualOnly row on a built-in plan profile while keeping pins working", async () => {
-    const opus46Only = async () => [
-      { model: { provider: "anthropic", id: "claude-opus-4-6", api: "anthropic-messages" } },
-    ];
+    const manual = curatedRowsForProvider("openai-codex").find((row) => row.manualOnly === true);
+    const other = curatedRowsForProvider("openai-codex").find((row) => row.manualOnly !== true);
+    expect(manual, "openai-codex ships a manualOnly row").toBeDefined();
+    const manualOnlyServed = async () => [{ model: { provider: "openai-codex", id: manual!.id, api: manual!.api } }];
     const builtInFallback = await readHarnessEndpointModels({
-      harness: "claude",
-      listServed: opus46Only,
+      harness: "codex",
+      listServed: manualOnlyServed,
       readCandidates: () => ({
-        profile: "claude-code",
+        profile: "codex",
         builtIn: true as const,
-        providers: ["anthropic"],
-        models: [{ provider: "anthropic", id: "claude-opus-5-5" }],
+        providers: ["openai-codex"],
+        models: [{ provider: "openai-codex", id: other!.id }],
       }),
       ready: () => true,
     });
     expect(builtInFallback.main).toBeUndefined();
 
     const explicitPin = await readHarnessEndpointModels({
-      harness: "claude",
-      pinned: "anthropic/claude-opus-4-6",
-      listServed: opus46Only,
+      harness: "codex",
+      pinned: `openai-codex/${manual!.id}`,
+      listServed: manualOnlyServed,
       readCandidates: () => ({
-        pinned: { provider: "anthropic", id: "claude-opus-4-6" },
-        providers: ["anthropic"],
-        models: [{ provider: "anthropic", id: "claude-opus-4-6" }],
+        pinned: { provider: "openai-codex", id: manual!.id },
+        providers: ["openai-codex"],
+        models: [{ provider: "openai-codex", id: manual!.id }],
       }),
       ready: () => true,
     });
-    expect(explicitPin.main).toBe("claude-opus-4-6");
+    expect(explicitPin.main).toBe(manual!.id);
   });
 
   it("carries the winning fallback entry's thinking level onto HarnessEndpointModels and resolves effort for configured anthropic-messages providers", async () => {

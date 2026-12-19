@@ -229,3 +229,16 @@ describe("updating a line's settings", () => {
     expect(updatePhoneLineSettings({ ...next, lineId: "line_missing" })).toBe(false);
   });
 });
+
+describe("a line's project", () => {
+  it("is kept with the line and read back", () => {
+    insertPhoneLine(line({ projectId: "project-local" }));
+    expect(getPhoneLine("line_aaaaaaaaaaaa")?.projectId).toBe("project-local");
+    expect(listPhoneLines()[0]?.projectId).toBe("project-local");
+  });
+
+  it("is absent on a line registered without one", () => {
+    insertPhoneLine(line());
+    expect(getPhoneLine("line_aaaaaaaaaaaa")).not.toHaveProperty("projectId");
+  });
+});

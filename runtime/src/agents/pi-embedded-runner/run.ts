@@ -38,7 +38,7 @@ import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { mergeScheduledJobsCarriers } from "../../sessions/turn-scheduled-jobs.js";
 import { turnStartIdForRun } from "../../sessions/turn-start-transcript.js";
-import { turnUseContext } from "../../sessions/turn-use-context.js";
+import { type TurnUseContext, turnUseContext } from "../../sessions/turn-use-context.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -193,7 +193,7 @@ import {
   persistSessionLastTurn,
   persistSessionTurnStart,
 } from "./run/session-last-turn-store.js";
-import { recordSessionLastTurn } from "./run/session-last-turn.js";
+import { isSessionTurnRun, recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
 import { classifySelectionFailure } from "./selection-failure.js";
@@ -498,10 +498,21 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   const turnOrigin = withSessionPassOnMark(readTurnOrigin(input), input.sessionKey);
   // And what it is for the accounts it may use: unattended, from outside (Use in Arc, T-1206). Read once, from the same
   // origin, held with it for the fallbacks, compactions and harness walks of this run.
-  const turnContext = turnUseContext(turnOrigin, turnEntryFactsOfRun(input));
+  // And the pool the run pays from, the one its chat dispatch uses (`poolId`, none meaning Default Pool): it rides this
+  // context into every lane task, hold and hand-back, so a side call the run makes (web search, a decision, embeddings,
+  // an image, speech) is paid from the chat's own pool.
+  const turnContext: TurnUseContext = {
+    ...turnUseContext(turnOrigin, turnEntryFactsOfRun(input)),
+    poolId: input.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID,
+  };
   // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
-  // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
-  const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };
+  // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`). Runs that are not turns of
+  // the session (such as hidden `pre-compaction-check`, dry-run, compact-only, or auth probes) never record
+  // `lastTurnStart` and therefore get no turn-start id; heartbeats keep theirs so outside wakes fail closed.
+  const minted: RunEmbeddedPiAgentParams = {
+    ...input,
+    turnStartId: isSessionTurnRun(input) ? turnStartIdForRun(input) : undefined,
+  };
   const params: RunEmbeddedPiAgentParams = minted.inputProvenance
     ? {
         ...minted,
@@ -515,12 +526,6 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     : turnOrigin.messageOrigin && !input.messageOrigin
       ? { ...minted, messageOrigin: turnOrigin.messageOrigin }
       : minted;
-  // What shaped this turn's request, for a run that only compacts to repeat
-  // (run/session-last-turn.ts).
-  recordSessionLastTurn(params);
-  // And on its row, before the run, so a system entry after a restart continues this turn and not the one before it
-  // (run/session-last-turn-store.ts, `persistSessionTurnStart`).
-  await persistSessionTurnStart(params);
   // A turn queued cancels the session's idle check; its end arms it again
   // from the row (agents/compaction-idle-turns.ts).
   noteIdleTurnQueued(params);
@@ -571,17 +576,30 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
   let releaseTurnOrigin: (() => void) | undefined;
   let releaseInboundReadGrant: (() => void) | undefined;
-  // Hold the run's turn origin under the session lane so a queued turn
-  // cannot overwrite `latestRunOfSession` while an active turn is running.
+  // A run becomes its session's latest turn only once it really starts: past the session lane, the global lane and
+  // its turn slot, and past every exit that touches no transcript (withdrawn, a stale lock grant, the disk
+  // safeguard). A run still waiting, or one that leaves without starting, must not replace the running or previous
+  // turn's record, or what continues that turn (a lock grant, a runtime notice, a restart's resume) is judged by the
+  // waiting run's origin: an outside turn would pass as inside when an inside message waits behind it.
+  // The in-memory record and the held origin are taken together, synchronously, here (`becomeSessionLatestTurn`).
+  // The row's record (`persistSessionTurnStart`) is written later still, just before the first attempt: after a
+  // restart it must name a turn the transcript can show, or the resume reads as outside.
+  const becomeSessionLatestTurn = () => {
+    // What shaped this turn's request, for a run that only compacts to repeat (run/session-last-turn.ts).
+    recordSessionLastTurn(params);
+    // And the turn origin its tools are judged by (`latestRunOfSession` included).
+    releaseTurnOrigin?.();
+    releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
+      senderIsOwner: params.senderIsOwner === true,
+    });
+  };
   const enqueueSessionWithTurnOrigin: typeof enqueueSession = (task, opts) =>
     enqueueSession(async () => {
-      releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
-        senderIsOwner: params.senderIsOwner === true,
-      });
       try {
         return await task();
       } finally {
-        releaseTurnOrigin();
+        releaseTurnOrigin?.();
+        releaseTurnOrigin = undefined;
       }
     }, opts);
   // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered as the global lane calls
@@ -714,6 +732,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 startedAtMs: started,
               });
             }
+            // Past every exit that leaves the session untouched: from here this run is its session's latest turn.
+            becomeSessionLatestTurn();
             ensureRuntimePluginsLoadedForAgent({
               agentId: workspaceResolution.agentId,
               load: () =>
@@ -2079,6 +2099,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     effectiveModel.id,
                   ),
                 });
+              // On its row, just before the first attempt and after every refusal that writes no transcript, so a
+              // system entry after a restart continues this turn and not the one before it, and never names a run that
+              // stopped short (run/session-last-turn-store.ts, `persistSessionTurnStart`).
+              await persistSessionTurnStart(params);
               while (true) {
                 if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
                   const message = `Exceeded retry limit after ${runLoopIterations} attempts (max=${MAX_RUN_LOOP_ITERATIONS}).`;

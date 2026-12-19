@@ -133,6 +133,7 @@ const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
   "not-for-unattended": "the provider's accounts are not used for unattended work",
   "only-when-picked":
     "the provider's account for this use can't serve, and its other accounts are used only when picked",
+  "not-in-pool": "the provider has no account in this chat's account pool for this use",
 };
 
 /** A `models.list` row, as far as the image-generation list reads it. */

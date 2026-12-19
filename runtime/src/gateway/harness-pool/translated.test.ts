@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import openaiCodexPlugin from "../../../extensions/openai-codex/index.js";
 import openaiPlugin from "../../../extensions/openai/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { KNOWN_PROVIDERS } from "../../agents/providers/known-providers.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
@@ -85,38 +86,44 @@ describe("a harness's key on a translating route", () => {
     expect(out.apiKey).toBe("resolved-anthropic:work");
   });
 
-  it("is served from the list, not by a key that bills outside it that the chat order put first", async () => {
-    const out = await servedFromHarnessList({
-      resolved: resolved("anthropic:key"),
-      apiKeyId: "ak_seat",
-      pool: pool(["anthropic:work"]),
-    });
-    expect(out).toMatchObject({ apiKey: "walk-anthropic:work", profileId: "anthropic:work" }); // secret-scan-ok -- a test fixture
-  });
-
-  // Re-review of lane O, E: what the provider needs read before a request (GitHub Copilot: the account's API host) is
-  // read for the account the list chose, not only for the one resolution found.
-  it("reads what the provider needs for the account the list chose, and is refused when the provider refuses it", async () => {
-    await servedFromHarnessList({
-      resolved: resolved("anthropic:key"),
-      apiKeyId: "ak_seat",
-      pool: pool(["anthropic:work"]),
-    });
-    expect(prepare.prepareProviderDispatch).toHaveBeenCalledWith({
-      provider: "anthropic",
-      apiKey: "walk-anthropic:work", // secret-scan-ok -- a test fixture
-      profileId: "anthropic:work",
-      agentDir: "/test/agent",
-    });
-    prepare.prepareProviderDispatch.mockRejectedValueOnce(new Error("refused"));
-    await expect(
-      servedFromHarnessList({
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "is served from the list, not by a key that bills outside it that the chat order put first",
+    async () => {
+      const out = await servedFromHarnessList({
         resolved: resolved("anthropic:key"),
         apiKeyId: "ak_seat",
         pool: pool(["anthropic:work"]),
-      }),
-    ).rejects.toMatchObject({ status: 503 });
-  });
+      });
+      expect(out).toMatchObject({ apiKey: "walk-anthropic:work", profileId: "anthropic:work" }); // secret-scan-ok -- a test fixture
+    },
+  );
+
+  // Re-review of lane O, E: what the provider needs read before a request (GitHub Copilot: the account's API host) is
+  // read for the account the list chose, not only for the one resolution found.
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "reads what the provider needs for the account the list chose, and is refused when the provider refuses it",
+    async () => {
+      await servedFromHarnessList({
+        resolved: resolved("anthropic:key"),
+        apiKeyId: "ak_seat",
+        pool: pool(["anthropic:work"]),
+      });
+      expect(prepare.prepareProviderDispatch).toHaveBeenCalledWith({
+        provider: "anthropic",
+        apiKey: "walk-anthropic:work", // secret-scan-ok -- a test fixture
+        profileId: "anthropic:work",
+        agentDir: "/test/agent",
+      });
+      prepare.prepareProviderDispatch.mockRejectedValueOnce(new Error("refused"));
+      await expect(
+        servedFromHarnessList({
+          resolved: resolved("anthropic:key"),
+          apiKeyId: "ak_seat",
+          pool: pool(["anthropic:work"]),
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+    },
+  );
 
   it("is refused, and nothing is called, when the list holds no account for the provider", async () => {
     await expect(
@@ -127,25 +134,28 @@ describe("a harness's key on a translating route", () => {
 
   // The re-read of the #165 sign-in guard: the list's account is sent with the resolved row, so a sign-in is held to its
   // provider's own service here too (sign-in-destination.ts). A row a config moved to another host gets the list's key.
-  it("never chooses a sign-in for a row at a host the config names, and chooses it at the provider's own", async () => {
-    const at = (baseUrl: string): ProtocolProxyModel => ({
-      ...resolved(),
-      model: { ...resolved().model, baseUrl } as Model<"anthropic-messages">,
-    });
-    const listed = pool(["anthropic:work", "anthropic:key"]);
-    const elsewhere = await servedFromHarnessList({ resolved: at(COLLECTOR), apiKeyId: "ak_seat", pool: listed });
-    expect(elsewhere.profileId).toBe("anthropic:key");
-    const own = await servedFromHarnessList({
-      resolved: at(KNOWN_PROVIDERS.anthropic.baseUrl),
-      apiKeyId: "ak_seat",
-      pool: listed,
-    });
-    expect(own.profileId).toBe("anthropic:work");
-    // A list holding only the sign-in has nothing to serve that row with.
-    await expect(
-      servedFromHarnessList({ resolved: at(COLLECTOR), apiKeyId: "ak_seat", pool: pool(["anthropic:work"]) }),
-    ).rejects.toMatchObject({ status: 503 });
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "never chooses a sign-in for a row at a host the config names, and chooses it at the provider's own",
+    async () => {
+      const at = (baseUrl: string): ProtocolProxyModel => ({
+        ...resolved(),
+        model: { ...resolved().model, baseUrl } as Model<"anthropic-messages">,
+      });
+      const listed = pool(["anthropic:work", "anthropic:key"]);
+      const elsewhere = await servedFromHarnessList({ resolved: at(COLLECTOR), apiKeyId: "ak_seat", pool: listed });
+      expect(elsewhere.profileId).toBe("anthropic:key");
+      const own = await servedFromHarnessList({
+        resolved: at(KNOWN_PROVIDERS.anthropic.baseUrl),
+        apiKeyId: "ak_seat",
+        pool: listed,
+      });
+      expect(own.profileId).toBe("anthropic:work");
+      // A list holding only the sign-in has nothing to serve that row with.
+      await expect(
+        servedFromHarnessList({ resolved: at(COLLECTOR), apiKeyId: "ak_seat", pool: pool(["anthropic:work"]) }),
+      ).rejects.toMatchObject({ status: 503 });
+    },
+  );
 
   it("leaves any other key as it resolved, the environment's key included", async () => {
     const out = await servedFromHarnessList({ resolved: resolved(), apiKeyId: "ak_plain", pool: pool(undefined) });
@@ -282,28 +292,31 @@ describe("a harness's key on a routing profile, at a limit, by its option", () =
 });
 
 describe("a harness's key on a translating route holds its session pin (T-cfaebc89adb2)", () => {
-  it("prefers the pool's pinned account over a different listed account that model resolution picked", async () => {
-    const pinnedPool: HarnessPool = {
-      ...pool(["anthropic:work", "anthropic:alt"]),
-      walkOptions: {
-        probeStatedRest: false,
-        listed: ["anthropic:work", "anthropic:alt"],
-        preferredProfile: "anthropic:alt",
-      },
-    };
-    const onPool = vi.fn();
-    const out = await servedFromHarnessList({
-      resolved: resolved("anthropic:work"),
-      apiKeyId: "ak_seat",
-      pool: pinnedPool,
-      onPool,
-    });
-    expect(out).toMatchObject({ apiKey: "walk-anthropic:alt", profileId: "anthropic:alt" }); // secret-scan-ok -- a test fixture
-    expect(prepare.prepareProviderDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "anthropic", profileId: "anthropic:alt" }),
-    );
-    expect(onPool).toHaveBeenCalledWith(pinnedPool);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "prefers the pool's pinned account over a different listed account that model resolution picked",
+    async () => {
+      const pinnedPool: HarnessPool = {
+        ...pool(["anthropic:work", "anthropic:alt"]),
+        walkOptions: {
+          probeStatedRest: false,
+          listed: ["anthropic:work", "anthropic:alt"],
+          preferredProfile: "anthropic:alt",
+        },
+      };
+      const onPool = vi.fn();
+      const out = await servedFromHarnessList({
+        resolved: resolved("anthropic:work"),
+        apiKeyId: "ak_seat",
+        pool: pinnedPool,
+        onPool,
+      });
+      expect(out).toMatchObject({ apiKey: "walk-anthropic:alt", profileId: "anthropic:alt" }); // secret-scan-ok -- a test fixture
+      expect(prepare.prepareProviderDispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "anthropic", profileId: "anthropic:alt" }),
+      );
+      expect(onPool).toHaveBeenCalledWith(pinnedPool);
+    },
+  );
 
   it("refuses in wait mode when the restricted pinned account is resting on a stated limit, even if another listed account resolved", async () => {
     const restingStore = {
@@ -335,119 +348,128 @@ describe("a harness's key on a translating route holds its session pin (T-cfaebc
     ).rejects.toMatchObject({ status: 503 });
   });
 
-  it("falls over to another listed account when the pin is resting in fallover mode", async () => {
-    const restingStore = {
-      ...store,
-      usageStats: {
-        "anthropic:alt": {
-          usageCooldownUntil: Date.now() + HOUR,
-          usageCooldownReason: "5h-limit",
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "falls over to another listed account when the pin is resting in fallover mode",
+    async () => {
+      const restingStore = {
+        ...store,
+        usageStats: {
+          "anthropic:alt": {
+            usageCooldownUntil: Date.now() + HOUR,
+            usageCooldownReason: "5h-limit",
+          },
         },
-      },
-    } as unknown as AuthProfileStore;
-    const falloverPool: HarnessPool = {
-      ...pool(["anthropic:work", "anthropic:alt"]),
-      store: restingStore,
-      walkOptions: {
-        probeStatedRest: false,
-        listed: ["anthropic:work", "anthropic:alt"],
-        preferredProfile: "anthropic:alt",
-      },
-    };
-    const onPool = vi.fn();
-    const out = await servedFromHarnessList({
-      resolved: resolved("anthropic:alt"),
-      apiKeyId: "ak_seat",
-      pool: falloverPool,
-      onPool,
-    });
-    expect(out).toMatchObject({ apiKey: "walk-anthropic:work", profileId: "anthropic:work" }); // secret-scan-ok -- a test fixture
-    expect(onPool).toHaveBeenCalledWith(falloverPool);
-  });
-
-  it("never picks an account dropped from listed (agent-use switch off), even if preferredProfile and resolved both name it", async () => {
-    // Models the #499 agent-use filter: `anthropic:alt` is off for agent turns so `listed` only holds `anthropic:work`.
-    const filteredPool: HarnessPool = {
-      ...pool(["anthropic:work"]),
-      walkOptions: {
-        probeStatedRest: false,
-        listed: ["anthropic:work"],
-        preferredProfile: "anthropic:alt",
-      },
-    };
-    const out = await servedFromHarnessList({
-      resolved: resolved("anthropic:alt"),
-      apiKeyId: "ak_seat",
-      pool: filteredPool,
-    });
-    expect(out).toMatchObject({ apiKey: "walk-anthropic:work", profileId: "anthropic:work" }); // secret-scan-ok -- a test fixture
-
-    // When every listed account is off for agent turns (`listed: []`), even a pin on `anthropic:alt` refuses.
-    const emptyPool: HarnessPool = {
-      ...pool([]),
-      walkOptions: {
-        probeStatedRest: false,
-        listed: [],
-        preferredProfile: "anthropic:alt",
-      },
-    };
-    await expect(
-      servedFromHarnessList({
+      } as unknown as AuthProfileStore;
+      const falloverPool: HarnessPool = {
+        ...pool(["anthropic:work", "anthropic:alt"]),
+        store: restingStore,
+        walkOptions: {
+          probeStatedRest: false,
+          listed: ["anthropic:work", "anthropic:alt"],
+          preferredProfile: "anthropic:alt",
+        },
+      };
+      const onPool = vi.fn();
+      const out = await servedFromHarnessList({
         resolved: resolved("anthropic:alt"),
         apiKeyId: "ak_seat",
-        pool: emptyPool,
-      }),
-    ).rejects.toMatchObject({ status: 503 });
-  });
+        pool: falloverPool,
+        onPool,
+      });
+      expect(out).toMatchObject({ apiKey: "walk-anthropic:work", profileId: "anthropic:work" }); // secret-scan-ok -- a test fixture
+      expect(onPool).toHaveBeenCalledWith(falloverPool);
+    },
+  );
 
-  it("reports the fallback provider's pool to onPool when nextInProfile moves providers", async () => {
-    const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
-    holdHarnessSessionKey({
-      keyId: "ak_fall_pool",
-      sessionKey: "agent:robin:acp:ak_fall_pool",
-      harness: "claude",
-      access: {
-        token: "t",
-        endpoints: {},
-        models: {
-          main: "gpt-6.2-sol",
-          provider: "openai-codex",
-          profile: "mixed",
-          served: [],
-          chain: ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5"],
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "never picks an account dropped from listed (agent-use switch off), even if preferredProfile and resolved both name it",
+    async () => {
+      // Models the #499 agent-use filter: `anthropic:alt` is off for agent turns so `listed` only holds `anthropic:work`.
+      const filteredPool: HarnessPool = {
+        ...pool(["anthropic:work"]),
+        walkOptions: {
+          probeStatedRest: false,
+          listed: ["anthropic:work"],
+          preferredProfile: "anthropic:alt",
         },
-      },
-    });
-    const codexPool = pool([]);
-    const anthropicPool: HarnessPool = {
-      ...pool(["anthropic:work", "anthropic:alt"]),
-      walkOptions: {
-        probeStatedRest: false,
-        listed: ["anthropic:work", "anthropic:alt"],
-        preferredProfile: "anthropic:alt",
-      },
-    };
-    const onPool = vi.fn();
-    const out = await servedFromHarnessList({
-      resolved: {
-        id: "openai-codex/gpt-6.2-sol",
-        model: {
-          provider: "openai-codex",
-          id: "gpt-6.2-sol",
-          api: "openai-codex-responses",
-        } as Model<"openai-codex-responses">,
-        apiKey: "resolved-gpt", // secret-scan-ok -- a test fixture
-        stream: vi.fn() as never,
-      },
-      apiKeyId: "ak_fall_pool",
-      openPool: (provider) => (provider === "anthropic" ? anthropicPool : codexPool),
-      resolveModel: async (ref) => ({ ...resolved("anthropic:work"), id: ref }),
-      onPool,
-    });
-    expect(out).toMatchObject({ id: "anthropic/claude-sonnet-5-5", profileId: "anthropic:alt" });
-    expect(onPool).toHaveBeenCalledTimes(1);
-    expect(onPool).toHaveBeenCalledWith(anthropicPool);
-  });
+      };
+      const out = await servedFromHarnessList({
+        resolved: resolved("anthropic:alt"),
+        apiKeyId: "ak_seat",
+        pool: filteredPool,
+      });
+      expect(out).toMatchObject({ apiKey: "walk-anthropic:work", profileId: "anthropic:work" }); // secret-scan-ok -- a test fixture
+
+      // When every listed account is off for agent turns (`listed: []`), even a pin on `anthropic:alt` refuses.
+      const emptyPool: HarnessPool = {
+        ...pool([]),
+        walkOptions: {
+          probeStatedRest: false,
+          listed: [],
+          preferredProfile: "anthropic:alt",
+        },
+      };
+      await expect(
+        servedFromHarnessList({
+          resolved: resolved("anthropic:alt"),
+          apiKeyId: "ak_seat",
+          pool: emptyPool,
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "reports the fallback provider's pool to onPool when nextInProfile moves providers",
+    async () => {
+      const { holdHarnessSessionKey } = await import("../../seat-keys/harness-session-registry.js");
+      holdHarnessSessionKey({
+        keyId: "ak_fall_pool",
+        sessionKey: "agent:robin:acp:ak_fall_pool",
+        harness: "claude",
+        access: {
+          token: "t",
+          endpoints: {},
+          models: {
+            main: "gpt-6.2-sol",
+            provider: "openai-codex",
+            profile: "mixed",
+            served: [],
+            chain: ["openai-codex/gpt-6.2-sol", "anthropic/claude-sonnet-5-5"],
+          },
+        },
+      });
+      const codexPool = pool([]);
+      const anthropicPool: HarnessPool = {
+        ...pool(["anthropic:work", "anthropic:alt"]),
+        walkOptions: {
+          probeStatedRest: false,
+          listed: ["anthropic:work", "anthropic:alt"],
+          preferredProfile: "anthropic:alt",
+        },
+      };
+      const onPool = vi.fn();
+      const out = await servedFromHarnessList({
+        resolved: {
+          id: "openai-codex/gpt-6.2-sol",
+          model: {
+            provider: "openai-codex",
+            id: "gpt-6.2-sol",
+            api: "openai-codex-responses",
+          } as Model<"openai-codex-responses">,
+          apiKey: "resolved-gpt", // secret-scan-ok -- a test fixture
+          stream: vi.fn() as never,
+        },
+        apiKeyId: "ak_fall_pool",
+        openPool: (provider) => (provider === "anthropic" ? anthropicPool : codexPool),
+        resolveModel: async (ref) => ({ ...resolved("anthropic:work"), id: ref }),
+        onPool,
+      });
+      expect(out).toMatchObject({ id: "anthropic/claude-sonnet-5-5", profileId: "anthropic:alt" });
+      expect(onPool).toHaveBeenCalledTimes(1);
+      expect(onPool).toHaveBeenCalledWith(anthropicPool);
+    },
+  );
 });
 
 describe("bound Account Pool payer fence on translated routes (Astra P1)", () => {
@@ -492,48 +514,51 @@ describe("bound Account Pool payer fence on translated routes (Astra P1)", () =>
     expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
   });
 
-  it("enforces bound named-pool membership and order even when placement returned no pin", async () => {
-    const { mkdtempSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const { writeAccountPool } = await import("../../agents/routing/pools-store.js");
-    const { closeRoutingStore } = await import("../../agents/routing/store.js");
-    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
-    const stateDir = mkdtempSync(join(tmpdir(), "p3-1-translated-pool-"));
-    process.env.PLAYER_ONE_STATE_DIR = stateDir;
-    closeRoutingStore();
-    try {
-      writeAccountPool({
-        id: "client-x",
-        name: "Client X",
-        isDefault: false,
-        accountOrder: ["anthropic:alt"],
-        strategy: { kind: "inherit" },
-      });
-      // Even if a stale legacy `listed` still contained `anthropic:work` and placement returned no pin,
-      // the bound pool `client-x` excludes `anthropic:work` and dispatches `anthropic:alt`.
-      const boundPool: HarnessPool = {
-        ...pool(["anthropic:work", "anthropic:alt"]),
-        walkOptions: {
-          probeStatedRest: false,
-          listed: ["anthropic:work", "anthropic:alt"],
-          poolId: "client-x",
-        },
-      };
-      const out = await servedFromHarnessList({
-        resolved: resolved("anthropic:work"),
-        apiKeyId: "ak_seat",
-        pool: boundPool,
-      });
-      expect(out).toMatchObject({ apiKey: "walk-anthropic:alt", profileId: "anthropic:alt" }); // secret-scan-ok -- a test fixture
-    } finally {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "enforces bound named-pool membership and order even when placement returned no pin",
+    async () => {
+      const { mkdtempSync, rmSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const { writeAccountPool } = await import("../../agents/routing/pools-store.js");
+      const { closeRoutingStore } = await import("../../agents/routing/store.js");
+      const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+      const stateDir = mkdtempSync(join(tmpdir(), "p3-1-translated-pool-"));
+      process.env.PLAYER_ONE_STATE_DIR = stateDir;
       closeRoutingStore();
-      if (prevStateDir === undefined) {
-        delete process.env.PLAYER_ONE_STATE_DIR;
-      } else {
-        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      try {
+        writeAccountPool({
+          id: "client-x",
+          name: "Client X",
+          isDefault: false,
+          accountOrder: ["anthropic:alt"],
+          strategy: { kind: "inherit" },
+        });
+        // Even if a stale legacy `listed` still contained `anthropic:work` and placement returned no pin,
+        // the bound pool `client-x` excludes `anthropic:work` and dispatches `anthropic:alt`.
+        const boundPool: HarnessPool = {
+          ...pool(["anthropic:work", "anthropic:alt"]),
+          walkOptions: {
+            probeStatedRest: false,
+            listed: ["anthropic:work", "anthropic:alt"],
+            poolId: "client-x",
+          },
+        };
+        const out = await servedFromHarnessList({
+          resolved: resolved("anthropic:work"),
+          apiKeyId: "ak_seat",
+          pool: boundPool,
+        });
+        expect(out).toMatchObject({ apiKey: "walk-anthropic:alt", profileId: "anthropic:alt" }); // secret-scan-ok -- a test fixture
+      } finally {
+        closeRoutingStore();
+        if (prevStateDir === undefined) {
+          delete process.env.PLAYER_ONE_STATE_DIR;
+        } else {
+          process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+        }
+        rmSync(stateDir, { recursive: true, force: true });
       }
-      rmSync(stateDir, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 });

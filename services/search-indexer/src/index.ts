@@ -4,6 +4,7 @@ import { loadConfig } from "./config.js";
 import { openDatabase, ensureSchema, readIndexVersion, CURRENT_INDEX_VERSION } from "./db.js";
 import { createFullSweepRetryScheduler, type FullSweepRetryScheduler } from "./full-sweep-retry.js";
 import { createServer } from "./server.js";
+import { SearchRunner } from "./search-runner.js";
 import { hasPendingFullSessionReindex } from "./session-sync.js";
 import { markInterruptedRuns, readMetaCursorValue } from "./tracking.js";
 import { WORKSPACE_CONTENT_VERSION, WORKSPACE_CONTENT_VERSION_CURSOR } from "./sources/workspace-content.js";
@@ -38,9 +39,20 @@ async function main(): Promise<void> {
   // The scheduler needs the server (active-run and resume) and the server needs the
   // run-finished hook, so the hook forwards through this late-bound reference.
   let fullSweepRetry: FullSweepRetryScheduler | undefined;
+  // Searches run in killable processes with a deadline below the gateway's own 10 s
+  // wait, so a slow one answers an error instead of holding indexing and every caller.
+  const searchRunner = new SearchRunner({
+    dbPath: config.dbPath,
+    timeoutMs: readPositiveInt("SEARCH_INDEXER_SEARCH_TIMEOUT_MS", 8_000),
+    processes: readPositiveInt("SEARCH_INDEXER_SEARCH_PROCESSES", 2),
+    maxQueued: readPositiveInt("SEARCH_INDEXER_SEARCH_MAX_QUEUED", 32),
+  });
+  // A search process stuck in a native call never sees the server leave; kill it on exit.
+  process.on("exit", () => searchRunner.close());
   const server = createServer({
     config,
     db,
+    searchRunner,
     onReindexRunFinished: (outcome) => fullSweepRetry?.onRunFinished(outcome),
   });
   fullSweepRetry = createFullSweepRetryScheduler({
@@ -221,3 +233,8 @@ main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
+
+function readPositiveInt(envName: string, fallback: number): number {
+  const parsed = Number.parseInt(process.env[envName] ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}

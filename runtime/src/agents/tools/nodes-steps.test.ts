@@ -762,6 +762,456 @@ describe("input_steps", () => {
     });
   });
 
+  describe("a read kept across a replace", () => {
+    const replaceWords = [
+      { kind: "type", find: "the first name field", text: "Ada", replace: true },
+      { kind: "type", find: "the email field", text: "ada@example.com", replace: true },
+      { kind: "click", find: "the Save button" },
+    ];
+
+    /** A locator that picks by label, whatever snapshot the tokens are from. */
+    const byLabel = async (wanted: LocateStep[], candidates: LocateCandidate[]): Promise<LocateOutcome> => ({
+      decisions: wanted.map((step) => {
+        const label = step.find.includes("first") ? "First name" : step.find.includes("email") ? "Email" : "Save";
+        const candidate = candidates.find((entry) => entry.label === label);
+        return candidate
+          ? { kind: "act" as const, candidate, p: 0.9, via: "judgement" as const }
+          : { kind: "unsure" as const, options: [] };
+      }),
+      route: "judgement",
+      candidateCount: candidates.length,
+      calls: 1,
+    });
+
+    /** Reads of the form: the first as `s1`, each later one under newer tokens. */
+    const rereads: Respond = (command, params, served) =>
+      command === "ui.snapshot"
+        ? served === 0
+          ? FORM_SNAPSHOT
+          : relooked(`s${served + 1}`)
+        : quietForm(command, params, served);
+
+    it("serves each field after an unverifiable replace written to a text field, re-reads for the click", async () => {
+      const { deps, calls, locate } = computer(rereads);
+      locate.mockImplementation(byLabel);
+      const result = await runInputSteps(deps, { window: "100", steps: steps(replaceWords) });
+
+      expect(result.details.ok).toBe(true);
+      // One read and one locate serve both fields; the click is found in a read of its own.
+      expect(calls.map((call) => `${call.leg} ${call.command}`)).toEqual([
+        "windows windows.list",
+        "find ui.snapshot",
+        "action input.type",
+        "windows windows.list",
+        "action input.type",
+        "windows windows.list",
+        "find ui.snapshot",
+        "action input.click",
+      ]);
+      expect(locate).toHaveBeenCalledTimes(2);
+      expect(locate.mock.calls[1][0]).toEqual([{ kind: "click", find: "the Save button" }]);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s1:3",
+        "s2:4",
+      ]);
+      // The step still says it could not be read back: keeping the read claims nothing about the value.
+      expect(result.text).toContain("input.type delivered via accessibility (unverifiable)");
+    });
+
+    it("serves {role, label} fields from one whole read, and reads again for the click", async () => {
+      const { deps, calls } = computer(rereads);
+      await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+          { kind: "click", find: { label: "Save" } },
+        ]),
+      });
+      const reads = calls.filter((call) => call.command === "ui.snapshot");
+      expect(reads).toHaveLength(2);
+      // The first is whole, since later steps are found in it; the last step's own may be scoped.
+      expect(reads[0].params.query).toBeUndefined();
+      expect(reads[1].params.query).toBe("Save");
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s1:3",
+        "s2:4",
+      ]);
+    });
+
+    /** A read of the window under newer tokens: the same controls, as a later read after a redraw names them. */
+    const retoken = (snapshot: typeof FORM_SNAPSHOT, id: string) => ({
+      ...snapshot,
+      snapshotId: id,
+      elements: snapshot.elements.map((element) => ({ ...element, token: element.token.replace("s1", id) })), // secret-scan-ok: fake tokens
+    });
+
+    /** The form with one more field, "Country text", under the given parents, outermost first. */
+    const nested = (parents: readonly string[], fieldRole: string): typeof FORM_SNAPSHOT => ({
+      ...FORM_SNAPSHOT,
+      elements: [
+        ...FORM_SNAPSHOT.elements,
+        ...parents.map((role, at) => ({
+          token: `s1:${10 + at}`,
+          index: 10 + at,
+          role,
+          label: "Country",
+          parentIndex: at === 0 ? 1 : 9 + at,
+        })),
+        {
+          token: "s1:7",
+          index: 7,
+          role: fieldRole,
+          label: "Country text",
+          parentIndex: parents.length > 0 ? 9 + parents.length : 1,
+        },
+      ],
+    });
+
+    const FIELD_CASES: Array<[parents: string[], role: string, reads: number]> = [
+      // A choice anywhere above the field, or the field itself, may be chosen by the write: read again.
+      [["ComboBox"], "Edit", 2],
+      [["ComboBox", "Group"], "Edit", 2],
+      [["ComboBox", "Pane", "Custom"], "Edit", 2],
+      [["List"], "Edit", 2],
+      [["Spinner"], "Edit", 2],
+      [["Menu"], "Edit", 2],
+      [["DatePicker"], "Edit", 2],
+      [["AXComboBox", "AXGroup"], "AXTextField", 2],
+      [["AXPopUpButton"], "AXTextField", 2],
+      [["AXIncrementor"], "AXTextField", 2],
+      [[], "ComboBox", 2],
+      [[], "AXDateField", 2],
+      // A plain text field under plain containers leaves the window as read.
+      [["Group"], "Edit", 1],
+      [["AXGroup", "AXScrollArea"], "AXTextArea", 1],
+      [[], "Document", 1],
+    ];
+
+    it.each(FIELD_CASES)("replace under %j into %s: %i read(s)", async (parents, role, reads) => {
+      const form = nested(parents, role);
+      const { deps, calls } = computer((command, params, served) => {
+        if (command === "ui.snapshot") {
+          return served === 0 ? form : retoken(form, `s${served + 1}`);
+        }
+        return command === "input.type" ? acted("input.type", "confirmed") : quietForm(command, params, served);
+      });
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role, label: "Country text" }, text: "US", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(reads);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:7",
+        reads === 1 ? "s1:3" : "s2:3",
+      ]);
+    });
+
+    it("finds a click that is not the last step in a fresh whole read and asks about it there", async () => {
+      const { deps, calls, commits } = computer(rereads);
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "click", find: { label: "Save" } },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      // A replace straight before a click is not widened: no replace follows it in a run.
+      expect(calls.filter((call) => call.command === "ui.snapshot").map((call) => call.params.query)).toEqual([
+        "First name",
+        undefined,
+        "Email",
+      ]);
+      expect(commits).toHaveBeenCalledTimes(1);
+      expect(commits).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ ref: "s2:4", section: 'Pane "Customer"' }),
+      );
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s2:4",
+        "s3:3",
+      ]);
+    });
+
+    it("reads only a slice for typed keys, though a replace follows", async () => {
+      const { deps, calls } = computer(rereads);
+      await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada" },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(calls.filter((call) => call.command === "ui.snapshot").map((call) => call.params.query)).toEqual([
+        "First name",
+        "Email",
+      ]);
+    });
+
+    it("asks about a click after confirmed typing in a fresh whole read, though a replace follows", async () => {
+      const { deps, calls, commits } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", "confirmed") : rereads(command, params, served),
+      );
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada" },
+          { kind: "click", find: { label: "Save" } },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      const reads = calls.filter((call) => call.command === "ui.snapshot");
+      expect(reads[0].params.query).toBe("First name");
+      expect(reads[1].params.query).toBeUndefined();
+      expect(commits).toHaveBeenCalledTimes(1);
+      expect(commits).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ ref: "s2:4" }));
+    });
+
+    it("finds a click named in words after confirmed typing in a fresh read, and asks about it there", async () => {
+      const { deps, calls, commits, locate } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", "confirmed") : rereads(command, params, served),
+      );
+      locate.mockImplementation(byLabel);
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: "the first name field", text: "Ada" },
+          { kind: "click", find: "the Save button" },
+          { kind: "type", find: "the email field", text: "ada@example.com" },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(3);
+      expect(commits).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ ref: "s2:4" }));
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s2:4",
+        "s3:3",
+      ]);
+    });
+
+    it("reads only a slice for typing no replace follows, so a click it is asked about is read afresh", async () => {
+      const { deps, calls, commits } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", "confirmed") : rereads(command, params, served),
+      );
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada" },
+          { kind: "click", find: { label: "Save" } },
+          { kind: "key", keys: "tab" },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot").map((call) => call.params.query)).toEqual([
+        "First name",
+        undefined,
+      ]);
+      expect(commits).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ ref: "s2:4" }));
+    });
+
+    it("reads again for typed keys after a replace kept the read", async () => {
+      const { deps, calls, locate } = computer(rereads);
+      locate.mockImplementation(byLabel);
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: "the first name field", text: "Ada", replace: true },
+          { kind: "type", find: "the email field", text: "ada@example.com" },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s2:3",
+      ]);
+    });
+
+    it("reads a big window's slice before refusing a field its whole read did not reach", async () => {
+      const capped = {
+        ...FORM_SNAPSHOT,
+        elements: FORM_SNAPSHOT.elements.filter((element) => element.label !== "First name"),
+        totalElementCount: 900,
+      };
+      const { deps, calls } = computer((command, params, served) => {
+        if (command === "ui.snapshot") {
+          return served === 0 ? capped : retoken(FORM_SNAPSHOT, `s${served + 1}`);
+        }
+        return quietForm(command, params, served);
+      });
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot").map((call) => call.params.query)).toEqual([
+        undefined,
+        "First name",
+        "Email",
+      ]);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s2:2",
+        "s3:3",
+      ]);
+    });
+
+    it("reads again after a replace the computer delivered only in part", async () => {
+      const { deps, calls } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", "partial") : rereads(command, params, served),
+      );
+      await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
+    });
+
+    it("reads again before refusing a find the kept read answers with no element or several", async () => {
+      const withoutEmail = {
+        ...FORM_SNAPSHOT,
+        elements: FORM_SNAPSHOT.elements.filter((element) => element.label !== "Email"),
+      };
+      const twoEmails = {
+        ...FORM_SNAPSHOT,
+        elements: [
+          ...FORM_SNAPSHOT.elements,
+          { token: "s1:8", index: 8, role: "Edit", label: "Email", parentIndex: 1 },
+        ],
+      };
+      for (const first of [withoutEmail, twoEmails]) {
+        const { deps, calls } = computer((command, params, served) =>
+          command === "ui.snapshot" ? (served === 0 ? first : relooked("s2")) : quietForm(command, params, served),
+        );
+        const result = await runInputSteps(deps, {
+          window: "100",
+          steps: steps([
+            { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+            { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+          ]),
+        });
+        // The write may have shown or renamed the field: it is found in a fresh read, not refused on the kept one.
+        expect(result.details.ok).toBe(true);
+        expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
+        expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+          "s1:2",
+          "s2:3",
+        ]);
+      }
+    });
+
+    it("reads again before refusing words the kept read answers with several elements", async () => {
+      const { deps, calls, locate } = computer(rereads);
+      locate.mockImplementation(async (wanted, candidates) => {
+        const outcome = await byLabel(wanted, candidates);
+        if (!candidates[0]?.ref.startsWith("s1:")) {
+          return outcome;
+        }
+        // On the first read the email field is a close call between two; on the next it is clear.
+        return {
+          ...outcome,
+          decisions: outcome.decisions.map((decision, at) =>
+            wanted[at].find.includes("email") ? { kind: "unsure" as const, options: [] } : decision,
+          ),
+        };
+      });
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: "the first name field", text: "Ada", replace: true },
+          { kind: "type", find: "the email field", text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(locate).toHaveBeenCalledTimes(2);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s2:3",
+      ]);
+    });
+
+    const STALE_CASES: Array<[when: string, stale: string[], ok: boolean]> = [
+      ["once", ["s1:3"], true],
+      ["again on the fresh read", ["s1:3", "s2:3"], false],
+    ];
+
+    it.each(STALE_CASES)("finds words again when a kept token goes stale %s, once", async (_when, stale, ok) => {
+      const { deps, calls, locate } = computer((command, params, served) => {
+        if (command === "input.type" && stale.includes(String(params.element))) {
+          throw refused("SIDEKICK_STALE_ELEMENT", "that element is from an older snapshot");
+        }
+        return rereads(command, params, served);
+      });
+      locate.mockImplementation(byLabel);
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: "the first name field", text: "Ada", replace: true },
+          { kind: "type", find: "the email field", text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(result.details.ok).toBe(ok);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s1:3",
+        "s2:3",
+      ]);
+      if (!ok) {
+        expect(result.text).toContain("that element is from an older snapshot");
+      }
+    });
+
+    it("finds a field again when the kept read's token went stale, and never resends that token", async () => {
+      const { deps, calls } = computer((command, params, served) => {
+        // The first write redrew the form: the computer refuses the old token before delivering anything.
+        if (command === "input.type" && params.element === "s1:3") {
+          throw refused("SIDEKICK_STALE_ELEMENT", "that element is from an older snapshot");
+        }
+        return rereads(command, params, served);
+      });
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", find: { role: "Edit", label: "Email" }, text: "ada@example.com", replace: true },
+        ]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(2);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s1:3",
+        "s2:3",
+      ]);
+    });
+
+    it("refuses an agent's token after a step found by name, before anything is sent", () => {
+      // A step by find reads the window again, which may drop every token of the agent's own snapshot.
+      expect(() =>
+        steps([
+          { kind: "type", find: { role: "Edit", label: "First name" }, text: "Ada", replace: true },
+          { kind: "type", element: "s1:3", text: "ada@example.com", replace: true },
+        ]),
+      ).toThrow("input_steps steps[1]: a token from your last ui_snapshot is stale once steps[0]'s find reads");
+    });
+  });
+
   describe("the check and the snapshot after the last step", () => {
     const ask = {
       check: { predicate: { kind: "element_exists" as const, label: "Saved" } },

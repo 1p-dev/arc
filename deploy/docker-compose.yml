@@ -1,0 +1,416 @@
+# Arc (Player One) -- Self-Host Docker Compose Stack
+#
+# Quick start:
+#   cp .env.example .env       # fill in the five required values
+#   docker compose up -d       # pull published images (from go-live onwards)
+#   # or build locally from this repository:
+#   docker compose up -d --build
+#
+# Fold Community (memory search) and qdrant are part of Arc and always start.
+# Fold needs one embedding provider in .env (see README, "Memory search").
+#
+# Requires Docker Engine 26.0+ and Docker Compose 2.26.0+ (the fold service mounts
+# one subpath of a volume, which older versions reject for the whole file).
+#
+# Optional profile:
+#   docker compose --profile voice-bot up -d
+#
+# Full documentation: deploy/README.md
+
+name: arc
+
+services:
+  # ── Reverse proxy (front door) ────────────────────────
+  traefik:
+    image: ${TRAEFIK_IMAGE:-traefik:v3.6.25}
+    restart: unless-stopped
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      # Allow percent-encoded characters in path segments (Arc's /__files__/<token>/<filename> encodes %, #, ?, ;).
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSlash=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedBackSlash=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedNullCharacter=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSemicolon=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedPercent=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedQuestionMark=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedHash=true"
+      # Keep Traefik's version check and anonymous usage telemetry off.
+      - "--global.checkNewVersion=false"
+      - "--global.sendAnonymousUsage=false"
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    networks:
+      - arc
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  # ── Web UI (static SPA) ───────────────────────────────
+  ui:
+    image: ${PLAYER_ONE_UI_IMAGE:-ghcr.io/1p-dev/arc/ui:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
+    build:
+      context: ..
+      dockerfile: Dockerfile.ui
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+        VITE_SITE_URL: ${VITE_SITE_URL:-}
+        VITE_AUTH_MODE: ${VITE_AUTH_MODE:-}
+        VITE_ENABLE_DEVELOPMENT: ${VITE_ENABLE_DEVELOPMENT:-}
+    restart: unless-stopped
+    networks:
+      - arc
+    labels:
+      - "traefik.enable=true"
+      # Catch-all for the SPA and static assets; lower priority than gateway routes.
+      - "traefik.http.routers.ui.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.ui.entrypoints=web"
+      - "traefik.http.routers.ui.service=ui"
+      - "traefik.http.routers.ui.priority=1"
+      - "traefik.http.services.ui.loadbalancer.server.port=80"
+
+  # ── Runtime (gateway, vault broker, document tools) ───
+  gateway:
+    image: ${PLAYER_ONE_GATEWAY_IMAGE:-ghcr.io/1p-dev/arc/gateway:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    networks:
+      - arc
+    labels:
+      - "traefik.enable=true"
+      # Compatibility API routes -> runtime
+      - "traefik.http.routers.api.rule=PathPrefix(`/api`)"
+      - "traefik.http.routers.api.entrypoints=web"
+      - "traefik.http.routers.api.service=gateway"
+      - "traefik.http.routers.api.priority=10"
+      # Warm-up-aware health probe -> runtime
+      - "traefik.http.routers.health.rule=Path(`/health`)"
+      - "traefik.http.routers.health.entrypoints=web"
+      - "traefik.http.routers.health.service=gateway"
+      - "traefik.http.routers.health.priority=10"
+      # Runtime WebSocket (/ws -> strip prefix -> runtime)
+      - "traefik.http.routers.gateway-ws.rule=PathPrefix(`/ws`)"
+      - "traefik.http.routers.gateway-ws.entrypoints=web"
+      - "traefik.http.routers.gateway-ws.service=gateway"
+      - "traefik.http.routers.gateway-ws.priority=10"
+      - "traefik.http.routers.gateway-ws.middlewares=gateway-ws-strip"
+      - "traefik.http.middlewares.gateway-ws-strip.stripprefix.prefixes=/ws"
+      # OpenAI-compatible HTTP API (/v1)
+      - "traefik.http.routers.gateway-http.rule=PathPrefix(`/v1`)"
+      - "traefik.http.routers.gateway-http.entrypoints=web"
+      - "traefik.http.routers.gateway-http.service=gateway"
+      - "traefik.http.routers.gateway-http.priority=10"
+      # Workspace files, media and uploads
+      - "traefik.http.routers.jobs.rule=PathPrefix(`/__jobs__`)"
+      - "traefik.http.routers.jobs.entrypoints=web"
+      - "traefik.http.routers.jobs.service=gateway"
+      - "traefik.http.routers.jobs.priority=10"
+      # Served files and hosted agent sites (serve_file + host_site)
+      - "traefik.http.routers.files.rule=PathPrefix(`/__files__`)"
+      - "traefik.http.routers.files.entrypoints=web"
+      - "traefik.http.routers.files.service=gateway"
+      - "traefik.http.routers.files.priority=10"
+      # Dedicated content origin for agent-made pages (PLAYER_ONE_CONTENT_HOST).
+      # Keeps agent scripts isolated from the operator UI's storage. Unset, the
+      # rule targets a non-routable .invalid host.
+      - "traefik.http.routers.content.rule=Host(`${PLAYER_ONE_CONTENT_HOST:-content.invalid}`)"
+      - "traefik.http.routers.content.entrypoints=web"
+      - "traefik.http.routers.content.service=gateway"
+      - "traefik.http.routers.content.priority=100"
+      # Dedicated isolated origin for the router management UI (PLAYER_ONE_ROUTER_HOST).
+      # Unset, the rule targets a non-routable .invalid host and sign-in fails closed.
+      - "traefik.http.routers.router-panel.rule=Host(`${PLAYER_ONE_ROUTER_HOST:-router.invalid}`)"
+      - "traefik.http.routers.router-panel.entrypoints=web"
+      - "traefik.http.routers.router-panel.service=gateway"
+      - "traefik.http.routers.router-panel.priority=100"
+      # Agent avatars (/__avatars__/<agentId>)
+      - "traefik.http.routers.avatars.rule=PathPrefix(`/__avatars__`)"
+      - "traefik.http.routers.avatars.entrypoints=web"
+      - "traefik.http.routers.avatars.service=gateway"
+      - "traefik.http.routers.avatars.priority=10"
+      # Bundled avatar pool previews (/__avatar-pool__/<slug>)
+      - "traefik.http.routers.avatar-pool.rule=PathPrefix(`/__avatar-pool__/`)"
+      - "traefik.http.routers.avatar-pool.entrypoints=web"
+      - "traefik.http.routers.avatar-pool.service=gateway"
+      - "traefik.http.routers.avatar-pool.priority=10"
+      # Agent-to-agent (A2A) protocol endpoints and pairing
+      - "traefik.http.routers.a2a.rule=PathPrefix(`/__a2a__`)"
+      - "traefik.http.routers.a2a.entrypoints=web"
+      - "traefik.http.routers.a2a.service=gateway"
+      - "traefik.http.routers.a2a.priority=10"
+      # Inbound webhooks
+      - "traefik.http.routers.webhooks.rule=PathPrefix(`/webhooks`)"
+      - "traefik.http.routers.webhooks.entrypoints=web"
+      - "traefik.http.routers.webhooks.service=gateway"
+      - "traefik.http.routers.webhooks.priority=10"
+      # Exact-path MCP endpoint for coding harnesses
+      - "traefik.http.routers.mcp.rule=Path(`/mcp`)"
+      - "traefik.http.routers.mcp.entrypoints=web"
+      - "traefik.http.routers.mcp.service=gateway"
+      - "traefik.http.routers.mcp.priority=10"
+      # Operator-uploaded branding assets
+      - "traefik.http.routers.branding.rule=PathPrefix(`/__branding__`)"
+      - "traefik.http.routers.branding.entrypoints=web"
+      - "traefik.http.routers.branding.service=gateway"
+      - "traefik.http.routers.branding.priority=10"
+      # Arc app install manifests and icons
+      - "traefik.http.routers.apps-install.rule=PathPrefix(`/__apps__`)"
+      - "traefik.http.routers.apps-install.entrypoints=web"
+      - "traefik.http.routers.apps-install.service=gateway"
+      - "traefik.http.routers.apps-install.priority=10"
+      # Connection OAuth callbacks (/oauth/<adapter>/callback)
+      - "traefik.http.routers.oauth.rule=PathPrefix(`/oauth/`)"
+      - "traefik.http.routers.oauth.entrypoints=web"
+      - "traefik.http.routers.oauth.service=gateway"
+      - "traefik.http.routers.oauth.priority=10"
+      # API-key model proxy endpoints (/proxy/openai/v1, /proxy/anthropic, ...)
+      - "traefik.http.routers.proxy.rule=PathPrefix(`/proxy/`)"
+      - "traefik.http.routers.proxy.entrypoints=web"
+      - "traefik.http.routers.proxy.service=gateway"
+      - "traefik.http.routers.proxy.priority=10"
+      # Hook endpoints (/hooks/)
+      - "traefik.http.routers.hooks.rule=PathPrefix(`/hooks/`)"
+      - "traefik.http.routers.hooks.entrypoints=web"
+      - "traefik.http.routers.hooks.service=gateway"
+      - "traefik.http.routers.hooks.priority=10"
+      # Keep these labels in step with runtime/src/gateway/player-one-http/front-door-routes.test.ts.
+      - "traefik.http.services.gateway.loadbalancer.server.port=18789"
+    environment:
+      # Required configuration (all five values must be set in deploy/.env)
+      PLAYER_ONE_GATEWAY_TOKEN: "${PLAYER_ONE_GATEWAY_TOKEN:?Set PLAYER_ONE_GATEWAY_TOKEN in deploy/.env}" # secret-scan-ok: env interpolation only
+      PLAYER_ONE_INTERNAL_SECRET: "${PLAYER_ONE_INTERNAL_SECRET:?Set PLAYER_ONE_INTERNAL_SECRET in deploy/.env}" # secret-scan-ok: env interpolation only
+      PLAYER_ONE_SEED_USERNAME: "${PLAYER_ONE_SEED_USERNAME:?Set PLAYER_ONE_SEED_USERNAME in deploy/.env}"
+      PLAYER_ONE_SEED_PASSWORD: "${PLAYER_ONE_SEED_PASSWORD:?Set PLAYER_ONE_SEED_PASSWORD in deploy/.env}" # secret-scan-ok: env interpolation only
+      PLAYER_ONE_PUBLIC_URL: "${PLAYER_ONE_PUBLIC_URL:?Set PLAYER_ONE_PUBLIC_URL in deploy/.env}"
+
+      # Browser-facing websocket URL. Leave it empty: the runtime then hands the
+      # browser ws(s)://<PLAYER_ONE_PUBLIC_URL host>/ws, the path Traefik routes
+      # to the gateway. A value set here is used as is, so it must end in /ws.
+      PLAYER_ONE_GATEWAY_URL: "${PLAYER_ONE_GATEWAY_URL:-}"
+
+      # Optional isolated origins
+      PLAYER_ONE_CONTENT_URL: "${PLAYER_ONE_CONTENT_URL:-}"
+      PLAYER_ONE_ROUTER_URL: "${PLAYER_ONE_ROUTER_URL:-}"
+
+      # Optional voice bot tunnel (set when using --profile voice-bot)
+      VOICE_BOT_URL: "${VOICE_BOT_URL:-}"
+      VOICE_BOT_PUBLIC_URL: "${VOICE_BOT_PUBLIC_URL:-}"
+
+      # Optional model provider import hints (one-click import on first boot;
+      # credentials are stored in the encrypted vault via the Accounts page)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-} # secret-scan-ok: env interpolation only
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-} # secret-scan-ok: env interpolation only
+
+      # Optional messaging channels
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-} # secret-scan-ok: env interpolation only
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-} # secret-scan-ok: env interpolation only
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-} # secret-scan-ok: env interpolation only
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-} # secret-scan-ok: env interpolation only
+
+      # Full-text search indexer (SQLite FTS5)
+      SEARCH_INDEXER_URL: http://search-indexer:4318
+      SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-} # secret-scan-ok: env interpolation only
+
+      # Fold memory search, part of Arc. Without FOLD_TOKEN in .env, start.sh
+      # makes one on the fold-secret volume and Fold reads the same file.
+      FOLD_URL: ${FOLD_URL:-http://fold:3030}
+      FOLD_TOKEN: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
+      FOLD_WORKSPACE_PREFIX: ${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}
+
+      # Container paths
+      PLAYER_ONE_STATE_DIR: /data/state
+      PLAYER_ONE_VAULT_KEY_FILE: /home/node/.1p/vault-keys/keyring.json
+      PLAYER_ONE_VAULT_AUTO_INIT: "1"
+      HOME: /home/node
+      PLAYER_ONE_DEPLOY: compose
+    volumes:
+      - player-one-home:/home/node/.1p
+      - player-one-state:/data/state
+      - player-one-tools:/data/tools
+      # Holds only Fold's admin token; the gateway and fold are the only mounts.
+      - fold-secret:/run/fold-secret # secret-scan-ok: volume name and path only
+    shm_size: "512mb"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:18789/health"]
+      interval: 15s
+      timeout: 10s
+      start_period: 60s
+      retries: 5
+
+  # ── Full-text search indexer (SQLite FTS5) ────────────
+  search-indexer:
+    image: ${PLAYER_ONE_SEARCH_INDEXER_IMAGE:-ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
+    build:
+      context: ../services/search-indexer
+    restart: unless-stopped
+    networks:
+      - arc
+    environment:
+      SEARCH_INDEXER_PORT: "4318"
+      SEARCH_INDEXER_DB_PATH: /data/search-indexer.db
+      SEARCH_INDEXER_GATEWAY_URL: http://gateway:18789
+      SEARCH_INDEXER_GATEWAY_API_KEY_FILE: /data/state/service-credentials/search-indexer-history-read.token
+      # /player-one/1p.json is the compatibility symlink created by docker-setup.mjs
+      # pointing to /data/state/1p.json, so mounting player-one-state at /data/state:ro
+      # keeps the link target valid.
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: /player-one/1p.json
+      SEARCH_INDEXER_PLAYER_ONE_STATE_DIR: /data/state
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: /player-one
+      SEARCH_INDEXER_PLUGIN_DB_PATH: /data/state/jobs/orchestration.db
+      SEARCH_INDEXER_WORKSPACE_BASE_PATH: /player-one/workspaces
+      SEARCH_INDEXER_HOME_DIR: /home/node
+      SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-} # secret-scan-ok: env interpolation only
+      SEARCH_INDEXER_GATEWAY_HEALTH_URL: http://gateway:18789/health
+    volumes:
+      - player-one-home:/player-one:ro
+      - player-one-state:/data/state:ro
+      - search-indexer-data:/data
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+  # ── Fold Community: Arc's memory search ───────────────
+  fold:
+    image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
+    restart: unless-stopped
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      # Compose older than 2.26 accepts volume.subpath but ignores it and mounts the
+      # whole home volume, keys included. Refuse to start unless /player-one holds
+      # only the workspaces folder and that folder is not the volume's root (its
+      # vault-keys, 1p.json and workspaces entries), and neither path is a symlink.
+      # Any failure to look, including an unlistable workspaces folder, also refuses.
+      # A refusal holds the container up and unhealthy (sleep, never exit), so it does
+      # not restart in a loop and `docker compose ps` and the smoke check show it.
+      # Fold's admin token is FOLD_TOKEN from .env, or else the one the gateway
+      # made on the fold-secret volume.
+      # Fold treats an empty embedding variable as a configured provider and seeds
+      # it on first start, which then blocks a key added later. Unset empty ones.
+      # With no provider at all Fold would index with placeholder vectors that are
+      # useless for search, so it waits instead: up but unhealthy (sleep, never
+      # exit, so no restart loop), with one plain line in its log, until a
+      # provider is in .env and `docker compose up -d` recreates it. Both holds keep
+      # the shell as PID 1 with a TERM trap, so `docker compose stop` ends them at
+      # once with exit 0 (a bare `exec sleep` as PID 1 ignores TERM and is killed
+      # with 137, which upgrade.sh's backup treats as an unclean stop).
+      # Fold runs as uid:gid 1000:1000, the gateway's own user, because the gateway
+      # writes workspace folders 700 and files 600. Starting as root first lets it
+      # hand fold-data to that user on every start, which also moves an install
+      # whose Fold ran as the image's own `fold` user (uid 999) over without data loss.
+      - 'refuse_wide_mount() { echo "FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold." >&2; trap ''kill $$fold_wait 2>/dev/null; exit 0'' TERM INT; sleep infinity & fold_wait=$$!; wait $$fold_wait; exit 0; }; [ ! -L /player-one ] && [ ! -L /player-one/workspaces ] || refuse_wide_mount; fold_top="$$(ls -A /player-one 2>/dev/null)" || refuse_wide_mount; [ "$$fold_top" = "workspaces" ] && [ -d /player-one/workspaces ] || refuse_wide_mount; ls -A /player-one/workspaces >/dev/null 2>&1 || refuse_wide_mount; for fold_marker in vault-keys 1p.json workspaces; do if [ -e "/player-one/workspaces/$$fold_marker" ] || [ -L "/player-one/workspaces/$$fold_marker" ]; then refuse_wide_mount; fi; done; if [ -z "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] && [ -r /run/fold-secret/token ]; then ADMIN_BOOTSTRAP_TOKEN="$$(cat /run/fold-secret/token)"; ADMIN_API_KEY="$$ADMIN_BOOTSTRAP_TOKEN"; export ADMIN_BOOTSTRAP_TOKEN ADMIN_API_KEY; fi; [ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: Fold has no admin token: set FOLD_TOKEN in .env, or start the gateway so it makes one" >&2; exit 1; }; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; if [ -z "$${GOOGLE_API_KEY:-}$${OPENROUTER_API_KEY:-}$${OLLAMA_URL:-}" ]; then echo "Fold is waiting for an embedding provider, so memory search in Arc is off. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d" >&2; trap ''kill $$fold_wait 2>/dev/null; exit 0'' TERM INT; sleep infinity & fold_wait=$$!; wait $$fold_wait; exit 0; fi; find /data \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 -- {} + || { echo "FATAL: cannot give /data to uid 1000" >&2; exit 1; }; export HOME=/data; exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold' # secret-scan-ok: variable names and a token file path only
+    networks:
+      - arc
+    extra_hosts:
+      # Lets a host Ollama be reached as http://host.docker.internal:11434 on Linux too.
+      - "host.docker.internal:host-gateway"
+    environment:
+      PORT: "3030"
+      DATABASE_PATH: /data/fold.db
+      QDRANT_URL: http://qdrant:6334
+      ADMIN_BOOTSTRAP_TOKEN: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
+      ADMIN_API_KEY: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
+      # Fold's embedding provider: exactly one of these three in .env (see README).
+      # OPENAI_API_KEY is deliberately not passed: Fold would also turn it on as
+      # an LLM, with no switch to stop that, and it is the gateway's model key.
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-} # secret-scan-ok: env interpolation only
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-} # secret-scan-ok: env interpolation only
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      OPENROUTER_LLM_ENABLED: "false"
+      # Route Fold's LLM calls through the runtime's passthrough agent. Fold takes the
+      # label up to the next underscore, so it must stay one word (ARC).
+      LLM_PROVIDER_ARC_TYPE: openai_compat
+      LLM_PROVIDER_ARC_BASE_URL: http://gateway:18789/v1
+      LLM_PROVIDER_ARC_MODEL: agent:passthrough
+      LLM_PROVIDER_ARC_API_KEY: "${PLAYER_ONE_GATEWAY_TOKEN}"
+      LLM_PROVIDER_ARC_PRIORITY: "1"
+      # Indexing is driven by the runtime's change notifier rather than an in-container watcher.
+      FILE_WATCHER_ENABLED: "false"
+      # Files over this size are skipped (with a skip record) rather than embedded and summarised.
+      INDEXING_MAX_FILE_BYTES: ${INDEXING_MAX_FILE_BYTES:-2097152}
+      # Indexing concurrency (empty leaves Fold's defaults: 4 and 6). Set both to 1
+      # if Arc's own chat model is a slow local model that hits Fold's 60 s LLM timeout.
+      INDEXING_CONCURRENCY: ${INDEXING_CONCURRENCY:-}
+      CHUNK_SUMMARY_CONCURRENCY: ${CHUNK_SUMMARY_CONCURRENCY:-}
+    volumes:
+      - fold-data:/data
+      - fold-secret:/run/fold-secret:ro # secret-scan-ok: volume name and path only
+      # Workspaces only, read-only. The rest of player-one-home (the vault keyring,
+      # auth stores, settings) is not in this container at all; never widen this.
+      - type: volume
+        source: player-one-home
+        target: /player-one/workspaces
+        read_only: true
+        volume:
+          subpath: workspaces
+          nocopy: true
+    depends_on:
+      qdrant:
+        condition: service_started
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:3030/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+
+  qdrant:
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.13.6}
+    restart: unless-stopped
+    environment:
+      # Disable Qdrant's default anonymised usage telemetry.
+      QDRANT__TELEMETRY_DISABLED: "true"
+    networks:
+      - arc
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  # ── Optional: Voice bot (--profile voice-bot) ─────────
+  voice-bot:
+    profiles: ["voice-bot"]
+    image: ${PLAYER_ONE_VOICE_BOT_IMAGE:-ghcr.io/1p-dev/arc/voice-bot:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
+    build:
+      context: ../services/voice-bot
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    networks:
+      - arc
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.voice-bot.rule=PathPrefix(`/voice-bot`)"
+      - "traefik.http.routers.voice-bot.entrypoints=web"
+      - "traefik.http.routers.voice-bot.priority=20"
+      - "traefik.http.routers.voice-bot.middlewares=voice-bot-strip"
+      - "traefik.http.routers.voice-bot.service=voice-bot"
+      - "traefik.http.middlewares.voice-bot-strip.stripprefix.prefixes=/voice-bot"
+      - "traefik.http.services.voice-bot.loadbalancer.server.port=7860"
+    environment:
+      PYTHONUNBUFFERED: "1"
+      VOICE_BOT_HOST: 0.0.0.0
+      VOICE_BOT_PORT: "7860"
+      VOICE_BOT_LOG_LEVEL: "${VOICE_BOT_LOG_LEVEL:-info}"
+      VOICE_BOOT_MODE: live
+      VOICE_CHAT_TARGET: player-one
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:7860/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  player-one-home:
+  player-one-state:
+  player-one-tools:
+  search-indexer-data:
+  fold-data:
+  fold-secret:
+  qdrant-data:
+
+networks:
+  arc:

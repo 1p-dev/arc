@@ -1,6 +1,6 @@
 /*
- * The live arc's pages as a tab row, mock-up C's: Now, Organization, Activity, Tasks, Decisions and Chats. Now opens
- * first. A page stands in its tab once it is built (`org.js`, `activity.js`, `records.js`, `chats.js`); a page that is
+ * The live arc's pages as a tab row, mock-up C's: Now, Organization, Activity, Tasks and Decisions. Now opens
+ * first. A page stands in its tab once it is built (`org.js`, `activity.js`, `records.js`); a page that is
  * not built yet has no tab at all, so nothing on the row promises what is not there (Frank, 25 Nov 2026: hide the tabs
  * that are not ready, and ship each as it is). With Now alone there is no row. The row is a tablist: one tab stop, and
  * the arrow keys, Home and End move between tabs and show each as they go, as a row of views does. In a narrow side
@@ -17,9 +17,6 @@
 
   /** What a tab's number counts, in words, for its hover and its name read aloud. */
   var COUNTED = {
-    inbox: function (n) {
-      return n + " unread";
-    },
     tasks: function (n) {
       return n + " under way: running, waiting or blocked";
     },
@@ -27,20 +24,18 @@
 
   /** Every tab, in order. `count` names a number the page keeps on it; `arcOnly` hides when the scope has no arc. */
   var TABS = [
-    { id: "inbox", name: "Inbox", count: "inbox" },
     { id: "now", name: "Now" },
     { id: "organization", name: "Organization", arcOnly: true },
     { id: "activity", name: "Activity" },
     { id: "tasks", name: "Tasks", count: "tasks", arcOnly: true },
-    { id: "decisions", name: "Decisions", count: "decisions", arcOnly: true },
-    { id: "chats", name: "Chats", count: "chats" },
+    { id: "decisions", name: "Decisions", arcOnly: true },
   ];
 
   /**
-   * `nowPanel` is Now's page; `built` holds the other pages that are built, by tab id (each `{ el }`). When `built.inbox`
-   * is present, Inbox is tab 0 and Now follows as tab 1; otherwise Now stays tab 0. `onSelect(id)` hears each change of
-   * tab. `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the row (hidden when fewer
-   * than two tabs are visible), the extra panels (excluding `nowPanel`), `counts({ inbox, tasks, decisions, chats })`,
+   * `nowPanel` is Now's page, tab 0; `built` holds the other pages that are built, by tab id (each `{ el }`). What waits
+   * on the operator is on the Inbox page of the main app, not a tab here. `onSelect(id)` hears each change of tab.
+   * `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the row (hidden when fewer
+   * than two tabs are visible), the extra panels (excluding `nowPanel`), `counts({ tasks })`,
    * `setHasArc(flag)`, `hasArc()`, `show(id)`, `current()`, `defaultId` and `single`.
    */
   function mount(nowPanel, onSelect, built, opts) {
@@ -124,7 +119,7 @@
       select(visible[nextPos], true);
     });
 
-    /** The numbers on Inbox, Tasks, Decisions and Chats, where those tabs are built. */
+    /** The number on Tasks, where that tab is built: a quiet count. */
     function counts(numbers) {
       tabs.forEach(function (button) {
         if (!button._count) return;
@@ -137,10 +132,6 @@
           if (n === 0) button.removeAttribute("aria-label");
           else button.setAttribute("aria-label", button.querySelector(".tab-name").textContent + ", " + said(n));
         }
-        var isInbox = button._kind === "inbox" && n > 0;
-        var isDecisions = button._kind === "decisions" && n > 0;
-        button._count.classList.toggle("primary", isInbox);
-        button._count.classList.toggle("quiet", !(isInbox || isDecisions));
       });
     }
 

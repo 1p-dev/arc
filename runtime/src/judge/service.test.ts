@@ -418,6 +418,69 @@ describe("prepareJudgeTarget and loop-holder attribution", () => {
     expect(outsideAdapterJudge).toHaveBeenCalledTimes(2);
   });
 
+  it("never reuses a target prepared on one pool's account in a turn that pays from another", async () => {
+    for (const [preparedOn, usedOn] of [
+      ["g1", "default"],
+      ["default", "g1"],
+      [undefined, "g1"],
+    ] as const) {
+      const preparedJudge = vi.fn(async ({ model }: { model: string }) => ({
+        model,
+        answers: { refund: { type: "noul" as const, noul: 0.99 } },
+      }));
+      const prepared = await runInTurnUseScope(
+        { outside: false, unattended: false, ...(preparedOn ? { poolId: preparedOn } : {}) },
+        () =>
+          prepareJudgeTarget(
+            { model: "typesafe/jev-1.13.0", automatic: true },
+            deps({ adapters: [adapter({ judge: preparedJudge })], resolveApiKey: async () => "k-prepared-pool" }),
+          ),
+      );
+      const refusedInPool = deps({
+        adapters: [adapter({ judge: preparedJudge })],
+        account: () => ({ usable: false, reason: "accounts-refused-for-turn", message: "not in this chat's pool" }),
+        resolveApiKey: async () => undefined,
+      });
+      await expect(
+        runInTurnUseScope({ outside: false, unattended: false, poolId: usedOn }, () =>
+          judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared }, refusedInPool),
+        ),
+      ).rejects.toMatchObject({ kind: "not_connected", message: expect.stringContaining("not in this chat's pool") });
+      expect(preparedJudge).not.toHaveBeenCalled();
+    }
+
+    // The same pool reuses it; a target prepared with no pool known reads as Default and serves a Default turn.
+    for (const [preparedOn, usedOn] of [
+      ["g1", "g1"],
+      [undefined, "default"],
+    ] as const) {
+      const keyFn = vi.fn(async () => "k-same-pool");
+      const prepared = await runInTurnUseScope(
+        { outside: false, unattended: false, ...(preparedOn ? { poolId: preparedOn } : {}) },
+        () => prepareJudgeTarget({ model: "typesafe/jev-1.13.0", automatic: true }, deps({ resolveApiKey: keyFn })),
+      );
+      await runInTurnUseScope({ outside: false, unattended: false, poolId: usedOn }, () =>
+        judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: true, prepared }),
+      );
+      expect(keyFn).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("prepares on the turn's pool, and on the pool a caller names only when no turn carries one", async () => {
+    const prep = (poolId?: string) =>
+      prepareJudgeTarget(
+        { model: "typesafe/jev-1.13.0", automatic: true, ...(poolId ? { poolId } : {}) },
+        deps({ resolveApiKey: async () => "k-pool" }),
+      );
+    expect((await prep("g1")).poolId).toBe("g1");
+    expect((await runInTurnUseScope({ outside: false, unattended: false, poolId: "g1" }, () => prep("x"))).poolId).toBe(
+      "g1",
+    );
+    expect(
+      (await runInTurnUseScope({ outside: false, unattended: false, poolId: "default" }, () => prep("g1"))).poolId,
+    ).toBe("default");
+  });
+
   it("ignores prepared targets on unpinned calls so chain fallback still reaches the next candidate", async () => {
     const failingPrimary = adapter({
       provider: "primary",

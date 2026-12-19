@@ -645,7 +645,7 @@ describe("the instance scope", () => {
 /**
  * A sizing packs a full backup's estimate before it is ready, and on a loaded runner that takes longer than
  * `vi.waitFor`'s one-second default: "measures an administrator's estimate…" failed with `expected 'measuring' to be
- * 'ready'` in a check-landing whole-tree run (runner-host, 25 Nov 2026, 2.5 s for the test), and passed alone. The exports'
+ * 'ready'` in a check-landing whole-tree run (25 Nov 2026, 2.5 s for the test), and passed alone. The exports'
  * waits here already take 30 s; the sizings' take the same.
  */
 const SIZING_WAIT = { timeout: 30_000 };

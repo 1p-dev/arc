@@ -36,6 +36,7 @@ import {
 import { toast } from "sonner";
 import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
 import { isStopCommandAnswer } from "@/lib/stop-command-answer";
+import { isStopCommandText } from "@/lib/stop-command-text";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import type { ResponseFrame } from "@/gateway/types";
@@ -85,7 +86,7 @@ import {
   type ClearedRun,
 } from "@/lib/stale-post-end-activity";
 import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
-import { toGatewayAttachment } from "@/lib/gateway-attachment";
+import { toGatewayAttachment, type GatewayAttachment } from "@/lib/gateway-attachment";
 import type { UiResponseEnvelope } from "@/components/ui-cards/host/uiResponse";
 import { pressRefusalCode, pressRefusalReason, reportPressOutcome } from "@/components/ui-cards/chat/pressOutcomes";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
@@ -246,10 +247,17 @@ export interface RpcAttachment {
 }
 
 /**
- * Transient in-memory optimistic timeline preview for an ordinary idle send
- * (`agent` or idle `chat.send`) while awaiting its positive-sequence transcript
- * row. Never persisted to localStorage: busy/queued messages live on the server
+ * Transient in-memory optimistic preview of a send the server has not taken
+ * yet. Never persisted to localStorage: busy/queued messages live on the server
  * via `chat.queue.*` (T-1214).
+ *
+ * - An ordinary idle send (`agent` or idle `chat.send`) carries `preview`, drawn
+ *   in the timeline until its positive-sequence transcript row arrives.
+ * - A send while the chat is busy carries `queueItem` instead, drawn as a queue
+ *   row from the moment the composer empties until the server's own row for the
+ *   same id takes its place, or the enqueue is refused. Display only: the server
+ *   still owns the queue, and this row is never stored, re-sent, edited or
+ *   removed.
  */
 interface OptimisticIdleSend {
   id: string;
@@ -260,6 +268,8 @@ interface OptimisticIdleSend {
   previewAfterMessageId?: string;
   previewStartsTimeline?: boolean;
   previewAnchorPending?: boolean;
+  /** The queue row the server will list for this send, as it will list it (state `queued`). */
+  queueItem?: ServerComposerQueueItem;
 }
 
 export type QueuedChatMessagePreview = {
@@ -284,6 +294,8 @@ export type QueuedChatMessagePreview = {
   agentRead?: boolean;
   /** Specialised work that is happening before the agent turn can start. */
   processingKind?: "audio";
+  /** Sent, but the server has not listed it yet: shown at once, with nothing to act on until the server's row takes its place. */
+  pending?: true;
 } | {
   kind: "session-settings";
   id: string;
@@ -291,6 +303,92 @@ export type QueuedChatMessagePreview = {
   /** "applying" = the turn ended and sessions.patch is in flight. */
   status?: "applying";
 };
+
+/** The queue panel's row for one server queue item. A pending row goes through
+ * the same mapping, so the server's row that takes its place draws the same. */
+function queuedChatMessagePreviewOf(item: ServerComposerQueueItem): QueuedChatMessagePreview {
+  if (item.kind === "session-settings") {
+    return {
+      kind: "session-settings",
+      id: item.idempotencyKey,
+      patch: item.patch ?? {},
+      status: item.state === "applying" ? "applying" : undefined,
+    };
+  }
+  const extracted = item.text ? extractAttachmentManifest(item.text) : { text: "", attachments: [] };
+  const previewText = item.displayText ?? extracted.text;
+  const previewAttachments = item.attachments?.length ? item.attachments : extracted.attachments;
+  const preview = buildOptimisticUserMessage(item.idempotencyKey, previewText, previewAttachments);
+  const editText = extracted.text || previewText;
+  const deliveryIssue = item.deliveryIssue;
+  const waitNote = !deliveryIssue && item.steerRejectReason
+    ? describeSteerRejection(item.steerRejectReason)
+    : undefined;
+  return {
+    kind: "message",
+    id: item.idempotencyKey,
+    preview,
+    editText,
+    state: item.state,
+    status: isServerQueueItemInFlight(item) ? "delivering" : undefined,
+    deliveryIssue,
+    ...(waitNote ? { waitNote } : {}),
+    cancellable: item.cancellable,
+    editable: item.editable,
+    ...(item.agentRead || item.state === "read" ? { agentRead: true } : {}),
+    ...(item.processingKind ? { processingKind: item.processingKind } : {}),
+  };
+}
+
+/** What `chat.queue.enqueue` carries beside the text: inline image or audio
+ * bytes, and recorded voice notes. Paperclip files travel in the text's manifest. */
+function queueGatewayAttachments(attachments: RpcAttachment[] | undefined): GatewayAttachment[] {
+  return (attachments ?? [])
+    .filter((att) =>
+      (att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/"))) ||
+      (att.mimeType.startsWith("audio/") &&
+        att.origin === "voice-recorder" &&
+        att.workspaceId &&
+        att.path),
+    )
+    .map(toGatewayAttachment);
+}
+
+/** The row the server lists for a send it has just been handed, as the
+ * runtime's `buildComposerQueueSnapshot` lists a new row: state `queued`, the
+ * trimmed `displayText`, the attachments without their bytes. Not editable or
+ * removable: the server does not hold it yet. */
+function pendingQueueItemOf(params: {
+  id: string;
+  text: string;
+  displayText?: string;
+  attachments: GatewayAttachment[];
+}): ServerComposerQueueItem {
+  const now = Date.now();
+  const displayText = params.displayText?.trim();
+  return {
+    deliveryId: params.id,
+    idempotencyKey: params.id,
+    kind: "message",
+    state: "queued",
+    text: params.text,
+    ...(displayText ? { displayText } : {}),
+    ...(params.attachments.length > 0
+      ? {
+          attachments: params.attachments.map((attachment) => {
+            const listed: NonNullable<ServerComposerQueueItem["attachments"]>[number] = { ...attachment };
+            delete listed.content;
+            return listed;
+          }),
+        }
+      : {}),
+    cancellable: false,
+    editable: false,
+    agentRead: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
 
 export interface SendMessageOptions {
   suppressPreview?: boolean;
@@ -2864,6 +2962,10 @@ export function useChatSync(
   const streamingMessageRef = useRef<RawChatMessage | null>(null);
   streamingMessageRef.current = streamingMessage;
   const liveCompactionOn = liveCompactionState.compacting;
+  // Read by the send path: a message sent while the chat compacts goes to the server queue at once, never as a bubble
+  // that the server then answers "queued" and the panel takes back (a half-second flash).
+  const liveCompactionOnRef = useRef(liveCompactionOn);
+  liveCompactionOnRef.current = liveCompactionOn;
   useEffect(() => {
     if (!liveCompactionOn) return;
     const placeholder = streamingMessageRef.current;
@@ -2898,6 +3000,8 @@ export function useChatSync(
   const isMountedRef = useRef(true);
   const [optimisticSends, setOptimisticSends] = useState<OptimisticIdleSend[]>([]);
   const optimisticSendsRef = useRef<OptimisticIdleSend[]>([]);
+  /** Per chat, the last `chat.queue.enqueue` of a message still on its way: the next one waits for it. */
+  const serverEnqueueTailsRef = useRef(new Map<string, Promise<void>>());
   const [composerQueue, setComposerQueue] = useState<QueueSnapshot>(() =>
     emptyQueueSnapshot(sessionKey ?? ""),
   );
@@ -3059,7 +3163,10 @@ export function useChatSync(
       } else {
         const overlay = liveOverlay();
         if (!isOverlayEmpty(overlay)) {
-          const ownIdleIds = new Set(optimisticSendsRef.current.map((pending) => pending.id));
+          // Idle sends only: a busy send's echo is a steered or queued row, judged as before it had a pending row.
+          const ownIdleIds = new Set(
+            optimisticSendsRef.current.filter((pending) => !pending.queueItem).map((pending) => pending.id),
+          );
           const at = findForeignInterruption(
             knownRows(),
             messages,
@@ -6309,22 +6416,14 @@ export function useChatSync(
       localVoiceJobIds,
     } = params;
     try {
-      const gatewayAttachments = attachments
-        ?.filter((att) =>
-          (att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/"))) ||
-          (att.mimeType.startsWith("audio/") &&
-            att.origin === "voice-recorder" &&
-            att.workspaceId &&
-            att.path),
-        )
-        .map(toGatewayAttachment);
+      const gatewayAttachments = queueGatewayAttachments(attachments);
       const res = await gateway.request("chat.queue.enqueue", {
         sessionKey: key,
         idempotencyKey: id,
         kind: "message",
         text,
         ...(displayText ? { displayText } : {}),
-        ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
+        ...(gatewayAttachments.length ? { attachments: gatewayAttachments } : {}),
         ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
         ...(sessionOverrides ? { sessionOverrides } : {}),
         ...(uiResponse ? { uiResponse } : {}),
@@ -6478,14 +6577,40 @@ export function useChatSync(
       const durableReferenceSend = isDurableAttachmentReferenceSend(preparedAttachments);
       const useServerQueue =
         isRunningRef.current ||
+        liveCompactionOnRef.current ||
         Boolean(getActiveAutoContinuationPending()) ||
         queueState.paused ||
         queueState.items.length > 0 ||
+        // An earlier send is still on its way to the queue: this one goes behind it, not around it.
+        serverEnqueueTailsRef.current.has(key) ||
         hostedChatRef.current ||
         durableReferenceSend;
 
       if (useServerQueue) {
-        await enqueueServerMessage({
+        // Shown as a queue row at once, in the same task as the composer empties, until the server's own row takes
+        // its place. A typed stop is answered without a row, so it gets none here either.
+        const gatewayAttachments = queueGatewayAttachments(preparedAttachments);
+        const isTypedStop = gatewayAttachments.length === 0 && isStopCommandText(preparedText);
+        if (!sendOptions?.suppressPreview && !isTypedStop) {
+          syncOptimisticSends([
+            ...optimisticSendsRef.current,
+            {
+              id: clientId,
+              sessionKey: key,
+              text: preparedText,
+              queueItem: pendingQueueItemOf({
+                id: clientId,
+                text: preparedText,
+                displayText,
+                attachments: gatewayAttachments,
+              }),
+            },
+          ]);
+        }
+        // One chat's enqueues go one after another: the gateway runs a socket's requests side by side, so two
+        // quick sends could otherwise be stored in the other order.
+        const tails = serverEnqueueTailsRef.current;
+        const enqueued = (tails.get(key) ?? Promise.resolve()).then(() => enqueueServerMessage({
           id: clientId,
           sessionKey: key,
           text: preparedText,
@@ -6495,7 +6620,18 @@ export function useChatSync(
           sessionOverrides: sendOptions?.sessionOverrides,
           uiResponse: sendOptions?.uiResponse,
           localVoiceJobIds,
+        }));
+        const tail = enqueued.then(() => undefined, () => undefined);
+        tails.set(key, tail);
+        void tail.then(() => {
+          if (tails.get(key) === tail) tails.delete(key);
         });
+        try {
+          await enqueued;
+        } finally {
+          // Listed by the server by now, or refused (the draft goes back to the composer): either way, done here.
+          dropOptimisticSend(clientId);
+        }
         return;
       }
 
@@ -6533,6 +6669,7 @@ export function useChatSync(
     }
   }, [
     clearSessionNotFound,
+    dropOptimisticSend,
     enqueueServerMessage,
     getActiveAutoContinuationPending,
     prepareVoiceMediaAttachments,
@@ -7019,42 +7156,19 @@ export function useChatSync(
     return [...timelineServer, streamingMessage];
   }, [timelineServer, streamingMessage]);
 
-  const queuedMessages = useMemo<QueuedChatMessagePreview[]>(
-    () => composerQueue.items.map((item: ServerComposerQueueItem): QueuedChatMessagePreview => {
-      if (item.kind === "session-settings") {
-        return {
-          kind: "session-settings",
-          id: item.idempotencyKey,
-          patch: item.patch ?? {},
-          status: item.state === "applying" ? "applying" : undefined,
-        };
-      }
-      const extracted = item.text ? extractAttachmentManifest(item.text) : { text: "", attachments: [] };
-      const previewText = item.displayText ?? extracted.text;
-      const previewAttachments = item.attachments?.length ? item.attachments : extracted.attachments;
-      const preview = buildOptimisticUserMessage(item.idempotencyKey, previewText, previewAttachments);
-      const editText = extracted.text || previewText;
-      const deliveryIssue = item.deliveryIssue;
-      const waitNote = !deliveryIssue && item.steerRejectReason
-        ? describeSteerRejection(item.steerRejectReason)
-        : undefined;
-      return {
-        kind: "message",
-        id: item.idempotencyKey,
-        preview,
-        editText,
-        state: item.state,
-        status: isServerQueueItemInFlight(item) ? "delivering" : undefined,
-        deliveryIssue,
-        ...(waitNote ? { waitNote } : {}),
-        cancellable: item.cancellable,
-        editable: item.editable,
-        ...(item.agentRead || item.state === "read" ? { agentRead: true } : {}),
-        ...(item.processingKind ? { processingKind: item.processingKind } : {}),
-      };
-    }),
-    [composerQueue.items],
-  );
+  // The server's rows, then the sends it has not listed yet, in the order they
+  // were sent. A send's own server row keeps its id (the row's key), so it takes
+  // the pending row's place without a remount or a move.
+  const queuedMessages = useMemo<QueuedChatMessagePreview[]>(() => {
+    const rows = composerQueue.items.map(queuedChatMessagePreviewOf);
+    const listed = new Set(composerQueue.items.map((item) => item.idempotencyKey));
+    for (const pending of optimisticSends) {
+      if (!pending.queueItem || listed.has(pending.id)) continue;
+      const row = queuedChatMessagePreviewOf(pending.queueItem);
+      if (row.kind === "message") rows.push({ ...row, pending: true });
+    }
+    return rows;
+  }, [composerQueue.items, optimisticSends]);
   const queuedCount = queuedMessages.length;
 
   const clearEntryWindow = useCallback(() => {

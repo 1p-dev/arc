@@ -12,6 +12,8 @@ const BLOCK_WORDS: Readonly<Record<string, string>> = {
   "not-for-unattended": "not used for unattended work (its account window can turn it on)",
   // Its account for this use can't serve, and the others are used only when picked (T-1207).
   "only-when-picked": "its account for this can't serve, and the others are used only when picked",
+  // The pool the turn pays from holds none of its accounts (the seam's `not-in-pool`): never another pool's.
+  "not-in-pool": "not in this chat's account pool",
 };
 
 /**

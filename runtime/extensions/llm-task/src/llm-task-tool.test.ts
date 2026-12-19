@@ -70,6 +70,10 @@ vi.mock("../api.js", () => ({
     }
     return undefined;
   },
+  // The calling chat's pool, by its key: the G1 project's chat is on `g1`, any other chat on Default (no pool).
+  resolveSessionPoolIdForSideRun: vi.fn((params: { sessionKey?: string }) =>
+    params.sessionKey === "agent:main:g1-project-chat" ? "g1" : undefined,
+  ),
   resolvePreferredPlayerOneTmpDir: () => "/tmp",
   supportsXHighThinking: () => false,
 }));
@@ -236,5 +240,24 @@ describe("llm-task tool (json-only)", () => {
     mockEmbeddedRunJson({ ok: true });
     const call = await executeEmbeddedRun({ prompt: "x" });
     expect(call.disableTools).toBe(true);
+  });
+
+  it("runs on the pool of the chat that calls it", async () => {
+    mockEmbeddedRunJson({ ok: true });
+    const tool = createLlmTaskTool(fakeApi(), { sessionKey: "agent:main:g1-project-chat", agentId: "main" });
+    await tool.execute("id", { prompt: "x" });
+    // oxlint-disable-next-line typescript/no-explicit-any
+    expect((runEmbeddedPiAgent as any).mock.calls[0]?.[0]).toMatchObject({ poolId: "g1" });
+  });
+
+  it("carries no pool for a chat on Default, or for a call with no chat", async () => {
+    mockEmbeddedRunJson({ ok: true });
+    await createLlmTaskTool(fakeApi(), { sessionKey: "agent:main:player-one-chat" }).execute("id", { prompt: "x" });
+    mockEmbeddedRunJson({ ok: true });
+    await createLlmTaskTool(fakeApi()).execute("id", { prompt: "x" });
+    // oxlint-disable-next-line typescript/no-explicit-any
+    const calls = (runEmbeddedPiAgent as any).mock.calls as Array<[Record<string, unknown>]>;
+    expect(calls[0]?.[0]).not.toHaveProperty("poolId");
+    expect(calls[1]?.[0]).not.toHaveProperty("poolId");
   });
 });

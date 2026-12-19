@@ -201,9 +201,12 @@ export type MachineSignInRecord = {
   harness: string;
   machine: string;
   nodeId: string;
+  home?: string;
   storeKind: MachineSignInStoreKind;
   isolated: boolean;
   label?: string;
+  profileId?: string;
+  customName?: string;
   signedIn: boolean;
   email: string | null;
   plan?: string;
@@ -765,6 +768,8 @@ export type MachinesViewData = {
   signInsSupported: boolean;
   quotaSupported: boolean;
   machines: MachineListItem[];
+  /** Paired computers outside the machines list (`machines.list`), which the tab folds away. */
+  unlistedComputers: UnlistedPairedComputer[];
   signIns: MachineSignInRecord[];
   /** Lookup keyed by `${nodeId}:${storeId}` (when storeId present) and fallback `nodeId`. */
   quotaByKey: Record<string, MachineQuotaSnapshot>;
@@ -869,6 +874,7 @@ export function useMachinesOverview(): {
           signInsSupported: signInsRes.supported,
           quotaSupported: quotaRes.supported,
           machines: machinesRes.supported ? machinesRes.data.machines : [],
+          unlistedComputers: machinesRes.supported ? (machinesRes.data.unlistedComputers ?? []) : [],
           signIns: signInsRes.supported ? signInsRes.data.signIns : [],
           quotaByKey,
           coderNames,

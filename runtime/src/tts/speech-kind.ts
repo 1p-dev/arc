@@ -145,6 +145,7 @@ const BLOCK_WORDS: Readonly<Record<ProviderAccessReason, string>> = {
   "not-for-others": "its account is not used for other people's work",
   "not-for-unattended": "its account is not used for unattended work",
   "only-when-picked": "its account for spoken replies can't serve, and the others are used only when picked",
+  "not-in-pool": "not in this chat's account pool",
 };
 
 /** Why a row was passed over, in the few words a notice carries. */

@@ -10,6 +10,7 @@
  *   gw.open("agent", "arc-coder");                               // a chat, session, agent or job; no answer
  *   gw.open("chat", sessionKey, { draft: "Answer to ..." });     // a chat with its composer prefilled, never sent
  *   gw.open("link", "https://example.com/page");                 // an outside https page, in a new tab, on a press
+ *   gw.open("inbox", entryId);                                   // the operator's Inbox, on that entry, or "" for the list
  *   gw.setView("tab=organization");                              // what the app shows now, kept by its place
  *   gw.popout();                                                 // from a side panel tab: move to a window of its own
  *   gw.onTheme((mode) => { ... });                               // "light" | "dark", Arc's own; also on <html data-theme>
@@ -63,7 +64,7 @@
   // `PlayerOne.context()` answers the moment the page speaks, whether or not the app has called `connect` yet.
   var context = null;
   var contextListeners = [];
-  var OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace"];
+  var OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace", "inbox"];
 
   function applyTheme(mode) {
     var root = document.documentElement;
@@ -239,10 +240,11 @@
        * Ask the page to open a chat, session, agent or job. `options.draft` (a chat only, plain text up to 500
        * characters) prefills its composer and is never sent. In a page or a tab Arc goes there; in a window, the Arc
        * window that opened it does. A `link` is an outside page, an https address: it opens in a new tab with no way
-       * back to Arc, and only from the person's own click or key, so call it from the press itself.
+       * back to Arc, and only from the person's own click or key, so call it from the press itself. `inbox` opens the
+       * operator's Inbox over the page, on the entry whose id is `ref`, or on its list for "".
        */
       open: function (kind, ref, options) {
-        if (OPEN_KINDS.indexOf(kind) < 0 || typeof ref !== "string" || !ref) return;
+        if (OPEN_KINDS.indexOf(kind) < 0 || typeof ref !== "string" || (!ref && kind !== "inbox")) return;
         var message = { t: "open", kind: kind, ref: ref };
         if (options && typeof options.draft === "string" && options.draft) message.draft = options.draft;
         port.postMessage(message);

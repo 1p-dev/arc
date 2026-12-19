@@ -36,7 +36,7 @@ const SUBAGENT_TOOL_DENY_ALWAYS = [
  * every subagent gets those by default now, gated at runtime by
  * createAgentToAgentPolicy (which excludes sandboxed and passthrough agents).
  */
-const SUBAGENT_TOOL_DENY_LEAF = ["subagents", "sessions_spawn", "agents_list"];
+export const SUBAGENT_TOOL_DENY_LEAF: readonly string[] = ["subagents", "sessions_spawn", "agents_list"];
 
 /**
  * Build the deny list for a sub-agent at a given depth.
@@ -88,11 +88,16 @@ export function resolveSubagentToolPolicy(cfg?: PlayerOneConfig, depth?: number)
   return { allow: mergedAllow, deny };
 }
 
-export function resolveSubagentToolPolicyForSession(
+export function resolveSubagentToolPolicyDetailsForSession(
   cfg: PlayerOneConfig | undefined,
   sessionKey: string,
-): SandboxToolPolicy {
+): {
+  policy: SandboxToolPolicy;
+  capabilities: ReturnType<typeof resolveStoredSubagentCapabilities>;
+  maxSpawnDepth: number;
+} {
   const configured = cfg?.tools?.subagents?.tools;
+  const maxSpawnDepth = cfg?.agents?.defaults?.subagents?.maxSpawnDepth ?? DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
   const capabilities = resolveStoredSubagentCapabilities(sessionKey, { cfg });
   const allow = Array.isArray(configured?.allow) ? configured.allow : undefined;
   const alsoAllow = Array.isArray(configured?.alsoAllow) ? configured.alsoAllow : undefined;
@@ -106,7 +111,18 @@ export function resolveSubagentToolPolicyForSession(
     ...(Array.isArray(configured?.deny) ? configured.deny : []),
   ];
   const mergedAllow = allow && alsoAllow ? Array.from(new Set([...allow, ...alsoAllow])) : allow;
-  return { allow: mergedAllow, deny };
+  return {
+    policy: { allow: mergedAllow, deny },
+    capabilities,
+    maxSpawnDepth,
+  };
+}
+
+export function resolveSubagentToolPolicyForSession(
+  cfg: PlayerOneConfig | undefined,
+  sessionKey: string,
+): SandboxToolPolicy {
+  return resolveSubagentToolPolicyDetailsForSession(cfg, sessionKey).policy;
 }
 
 export function filterToolsByPolicy(tools: AnyAgentTool[], policy?: SandboxToolPolicy) {

@@ -245,6 +245,8 @@ export async function browserArmFileChooser(
     ref?: string;
     inputRef?: string;
     element?: string;
+    /** The iframe (CSS selector) to find `element` in. */
+    frame?: string;
     targetId?: string;
     timeoutMs?: number;
     profile?: string;
@@ -259,6 +261,7 @@ export async function browserArmFileChooser(
       ref: opts.ref,
       inputRef: opts.inputRef,
       element: opts.element,
+      frame: opts.frame,
       targetId: opts.targetId,
       timeoutMs: opts.timeoutMs,
     }),
@@ -334,6 +337,7 @@ export async function browserScreenshotAction(
     fullPage?: boolean;
     ref?: string;
     element?: string;
+    frame?: string;
     type?: "png" | "jpeg";
     profile?: string;
   },
@@ -347,6 +351,7 @@ export async function browserScreenshotAction(
       fullPage: opts.fullPage,
       ref: opts.ref,
       element: opts.element,
+      frame: opts.frame,
       type: opts.type,
     }),
     timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,

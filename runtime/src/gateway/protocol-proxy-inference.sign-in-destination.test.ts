@@ -1,6 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { KNOWN_PROVIDERS } from "../agents/providers/known-providers.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -85,12 +86,15 @@ beforeEach(() => {
 });
 
 describe("Arc's endpoint carries a sign-in only to its provider's own service", () => {
-  it("serves Claude's sign-in at Anthropic's own address", async () => {
-    mocks.store = account("anthropic", "token");
-    const { resolved, listed } = await served("anthropic", undefined);
-    expect(resolved?.model.baseUrl).toBe(KNOWN_PROVIDERS.anthropic.baseUrl);
-    expect(listed).toBeDefined();
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "serves Claude's sign-in at Anthropic's own address",
+    async () => {
+      mocks.store = account("anthropic", "token");
+      const { resolved, listed } = await served("anthropic", undefined);
+      expect(resolved?.model.baseUrl).toBe(KNOWN_PROVIDERS.anthropic.baseUrl);
+      expect(listed).toBeDefined();
+    },
+  );
 
   it("does not serve Claude's sign-in at a host the config names (path A)", async () => {
     mocks.store = account("anthropic", "token");

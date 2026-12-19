@@ -20,7 +20,10 @@
 
 import crypto from "node:crypto";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
-import { chooseSessionHarnessModel } from "../acp/control-plane/manager.runtime-controls.js";
+import {
+  chooseSessionHarnessModel,
+  verifyOwnSignInPinnedModel,
+} from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
 import type { HarnessSeatWaitInfo } from "../acp/harness-seat.js";
@@ -519,6 +522,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
     seatWait = initializedSession.initialized.seatWait;
+    // Skip eager live-model verification while queued for a machine seat so `teammate start` returns `waiting`
+    // immediately; `applyManagerRuntimeControls` enforces `verifyOwnSignInPinnedModel` once the first turn claims its seat.
+    if (explicitModel && !seatWait) {
+      await verifyOwnSignInPinnedModel({
+        ...initializedSession.initialized,
+        sessionKey,
+      });
+    }
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
   } catch (err) {
     await cleanupFailedAcpSpawn({

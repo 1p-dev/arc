@@ -108,6 +108,7 @@ const UNUSABLE: Readonly<Record<PurposeUnusableReason, string>> = {
   "not-for-others": "has its accounts not used for other people's work",
   "not-for-unattended": "has its accounts not used for unattended work",
   "only-when-picked": "can't use its account for this job, and its other accounts are used only when picked",
+  "not-in-pool": "has no account in this chat's account pool for this job",
 };
 
 /**

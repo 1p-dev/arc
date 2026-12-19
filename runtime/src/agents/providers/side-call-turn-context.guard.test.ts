@@ -88,15 +88,15 @@ type Class = { kind: string; why: string };
 
 const DOOR: Class = {
   kind: "door",
-  why: "a key door itself: it judges the turn (effectiveTurnUseContext)",
+  why: "a key door itself: it judges the turn (effectiveTurnUseContext) and hands its pool (poolId) to the account selector",
 };
 const EXPLICIT: Class = {
   kind: "explicit",
-  why: "passes or enters the turn it reads (the run's own context, readHeldRunTurnUseContext, the request's or the message's turn, a call's CALLER_TURN_CONTEXT, a dictation connection's turn)",
+  why: "passes or enters the turn it reads (the run's own context, readHeldRunTurnUseContext, the request's or the message's turn, a call's CALLER_TURN_CONTEXT, a dictation connection's turn); its pool is the pool of that same context (poolId), read from the run or its session",
 };
 const OUTSIDE: Class = {
   kind: "outside",
-  why: "the operator's own, for no turn: a screen, Test, a probe, discovery, a CLI, the skills store, the proxy's model listing (OUTSIDE_ANY_TURN or runOutsideAnyTurn; joined with a run's turn when one asks)",
+  why: "the operator's own, for no turn: a screen, Test, a probe, discovery, a CLI, the skills store, the proxy's model listing (OUTSIDE_ANY_TURN or runOutsideAnyTurn; joined with a run's turn when one asks); it names no pool, so it reads Default Pool, as it always has",
 };
 const NO_SWITCH: Class = {
   kind: "no-switch",
@@ -104,11 +104,11 @@ const NO_SWITCH: Class = {
 };
 const RUN: Class = {
   kind: "run",
-  why: "an agent's tool or a helper a tool calls: inside a run, carried by the run's scope (pi-embedded-runner/run.ts, the agent tool door)",
+  why: "an agent's tool or a helper a tool calls: inside a run, carried by the run's scope (pi-embedded-runner/run.ts, the agent tool door); the run's pool (poolId) rides the same scope, re-entered inside a lane's task",
 };
 const CARRIED: Class = {
   kind: "carried",
-  why: "called inside a scope a turn's own door enters before, beside or after the run (the inbound reply's withInboundTurnUseScope, the ACP path's, the MCP door's, Discord's audio preflight): that scope carries it, else an unknown turn",
+  why: "called inside a scope a turn's own door enters before, beside or after the run (the inbound reply's withInboundTurnUseScope, the ACP path's, the MCP door's, Discord's audio preflight): that scope carries it, pool included (poolId, read from the session as its chat resolves it), else an unknown turn that reads Default Pool",
 };
 const CHANNEL: Class = {
   kind: "channel",
@@ -138,7 +138,6 @@ const CALLERS: Record<string, Class> = {
   "src/gateway/protocol-proxy-account-walk.ts": EXPLICIT,
   "src/gateway/protocol-proxy-anthropic-strict.ts": EXPLICIT,
   "src/gateway/protocol-proxy-anthropic.ts": EXPLICIT,
-  "src/gateway/protocol-proxy-google-models.ts": EXPLICIT,
   "src/gateway/protocol-proxy-openai.ts": EXPLICIT,
   "src/gateway/server-methods/agent-audio-transcription.ts": EXPLICIT,
   "src/gateway/server-methods/chat-append.ts": EXPLICIT,
@@ -299,7 +298,10 @@ const CALLERS: Record<string, Class> = {
  */
 const WIDENERS: Record<string, string> = {
   "src/agents/turn-use-scope.ts": "defines the scope, the no-turn word and the join",
-  "src/agents/pi-embedded-runner/run.ts": "enters the run's own turn, read from its origin (turnUseContext)",
+  "src/agents/pi-embedded-runner/run.ts":
+    "enters the run's own turn, read from its origin (turnUseContext), with the pool the run resolved (poolId)",
+  "src/agents/routing/helper-model.runtime.ts":
+    "withHelperPoolScope: enters the scope's own turn with the helper context's pool (resolveHelperPoolScope) when the scope names none; the flags are the scope's, or an unknown turn's, never wider",
   "src/gateway/agent-tool-door.ts": "enters the held run's turn (readHeldRunTurnUseContext) for a harness's tools",
   "src/gateway/agent-tool-door-invoke.ts":
     "enters the held run's turn (readHeldRunTurnUseContext) for a harness's tool call",
@@ -355,8 +357,6 @@ const WIDENERS: Record<string, string> = {
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
   "src/gateway/protocol-proxy-anthropic-strict.ts":
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
-  "src/gateway/protocol-proxy-google-models.ts":
-    "proxyRequestTurnUseContext: the Gemini surface's list, by the request key's own seat session or owner switch",
   "src/gateway/protocol-proxy-openai.ts":
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
   "src/gateway/server-methods/voice-dictation.ts":

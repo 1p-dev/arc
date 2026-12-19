@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../../extensions/cliproxy/src/virtual-account-errors.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
+import { isOptionalAddonPresent, loadOptionalAddonPlugin } from "../../../test/helpers/optional-addons.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
@@ -25,12 +25,15 @@ import { RecentPlacements } from "./placement-recent.js";
 import { isPastStopPoint } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
 
+// The Claude sign-in add-on, which a public tree leaves out: its tests skip themselves without it.
+const anthropicSubscriptionPlugin = await loadOptionalAddonPlugin<typeof anthropicPlugin>("anthropic-subscription");
+
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin]);
+useBundledProviderPlugins([anthropicPlugin, ...(anthropicSubscriptionPlugin ? [anthropicSubscriptionPlugin] : [])]);
 
 // The placer's wiring (account placement, part 4): which accounts it may
 // choose among, what it reads for room, and the account a session keeps.
@@ -70,17 +73,20 @@ function entry(over: Partial<SessionEntry> = {}): SessionEntry {
 }
 
 describe("placeSessionAccount", () => {
-  it("lands six new sessions across three accounts under spread, the default", () => {
-    const shared = deps();
-    const placed = Array.from({ length: 6 }, () =>
-      placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: shared }),
-    );
-    const byId = (a?: string, b?: string) => (a ?? "").localeCompare(b ?? "");
-    expect(placed.toSorted(byId)).toEqual([...IDS, ...IDS].toSorted(byId));
-    expect(new Set(placed.slice(0, 3)).size).toBe(3);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "lands six new sessions across three accounts under spread, the default",
+    () => {
+      const shared = deps();
+      const placed = Array.from({ length: 6 }, () =>
+        placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: shared }),
+      );
+      const byId = (a?: string, b?: string) => (a ?? "").localeCompare(b ?? "");
+      expect(placed.toSorted(byId)).toEqual([...IDS, ...IDS].toSorted(byId));
+      expect(new Set(placed.slice(0, 3)).size).toBe(3);
+    },
+  );
 
-  it("takes the operator's order under fill", () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("takes the operator's order under fill", () => {
     const cfg = { auth: { placement: { strategy: "fill" } } } as PlayerOneConfig;
     const shared = deps({ "anthropic:d2": 80 });
     const placed = Array.from({ length: 3 }, () =>
@@ -89,12 +95,12 @@ describe("placeSessionAccount", () => {
     expect(placed).toEqual(["anthropic:d2", "anthropic:d2", "anthropic:d2"]);
   });
 
-  it("never places on a cooled account", () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("never places on a cooled account", () => {
     const cooled = store({ usageStats: { "anthropic:d2": { usageCooldownUntil: NOW + HOUR } } });
     expect(placeSessionAccount({ store: cooled, provider: "anthropic", now: NOW, deps: deps() })).toBe("anthropic:d4");
   });
 
-  it("reads the room from the usage snapshot", () => {
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("reads the room from the usage snapshot", () => {
     const placed = placeSessionAccount({
       store: store(),
       provider: "anthropic",
@@ -104,15 +110,18 @@ describe("placeSessionAccount", () => {
     expect(placed).toBe("anthropic:d4");
   });
 
-  it("chooses only among a harness's own pool when one is listed, and counts each placement", () => {
-    const shared = deps();
-    const listed = ["anthropic:d1", "anthropic:d4"];
-    const placed = [1, 2, 3].map(() =>
-      placeSessionAccount({ store: store(), provider: "anthropic", listed, now: NOW, deps: shared }),
-    );
-    expect(placed).toEqual(["anthropic:d1", "anthropic:d4", "anthropic:d1"]);
-    expect(shared.recent.count("anthropic:d2", NOW)).toBe(0);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "chooses only among a harness's own pool when one is listed, and counts each placement",
+    () => {
+      const shared = deps();
+      const listed = ["anthropic:d1", "anthropic:d4"];
+      const placed = [1, 2, 3].map(() =>
+        placeSessionAccount({ store: store(), provider: "anthropic", listed, now: NOW, deps: shared }),
+      );
+      expect(placed).toEqual(["anthropic:d1", "anthropic:d4", "anthropic:d1"]);
+      expect(shared.recent.count("anthropic:d2", NOW)).toBe(0);
+    },
+  );
 
   it("places nothing for a provider with no account", () => {
     expect(placeSessionAccount({ store: store(), provider: "openai", now: NOW, deps: deps() })).toBeUndefined();
@@ -120,34 +129,37 @@ describe("placeSessionAccount", () => {
 });
 
 describe("settleSessionAccount places a session with no account", () => {
-  it("places a spawned helper once and it keeps that account turn after turn, whatever the meters do", () => {
-    const helper = entry({ spawnedBy: "agent:main:main", compactionCount: 2 });
-    const first = settleSessionAccount({
-      entry: helper,
-      store: store(),
-      provider: "anthropic",
-      now: NOW,
-      deps: deps({ "anthropic:d2": 50, "anthropic:d4": 10, "anthropic:d1": 30 }),
-    });
-    expect(first).toBe("anthropic:d4");
-    expect(helper).toMatchObject({
-      authProfileOverride: "anthropic:d4",
-      authProfileOverrideSource: "auto",
-      authProfileOverrideCompactionCount: 2,
-    });
-    // Later turns: d4 fills and another account is emptier, but nothing moves.
-    for (let turn = 0; turn < 3; turn += 1) {
-      const again = settleSessionAccount({
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "places a spawned helper once and it keeps that account turn after turn, whatever the meters do",
+    () => {
+      const helper = entry({ spawnedBy: "agent:main:main", compactionCount: 2 });
+      const first = settleSessionAccount({
         entry: helper,
         store: store(),
         provider: "anthropic",
-        now: NOW + turn * HOUR,
-        deps: deps({ "anthropic:d2": 0, "anthropic:d4": 85, "anthropic:d1": 0 }),
+        now: NOW,
+        deps: deps({ "anthropic:d2": 50, "anthropic:d4": 10, "anthropic:d1": 30 }),
       });
-      expect(again).toBeUndefined();
-      expect(helper.authProfileOverride).toBe("anthropic:d4");
-    }
-  });
+      expect(first).toBe("anthropic:d4");
+      expect(helper).toMatchObject({
+        authProfileOverride: "anthropic:d4",
+        authProfileOverrideSource: "auto",
+        authProfileOverrideCompactionCount: 2,
+      });
+      // Later turns: d4 fills and another account is emptier, but nothing moves.
+      for (let turn = 0; turn < 3; turn += 1) {
+        const again = settleSessionAccount({
+          entry: helper,
+          store: store(),
+          provider: "anthropic",
+          now: NOW + turn * HOUR,
+          deps: deps({ "anthropic:d2": 0, "anthropic:d4": 85, "anthropic:d1": 0 }),
+        });
+        expect(again).toBeUndefined();
+        expect(helper.authProfileOverride).toBe("anthropic:d4");
+      }
+    },
+  );
 
   it("never replaces an account named on purpose", () => {
     const named = entry({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: "user" });
@@ -195,26 +207,32 @@ describe("settleSessionAccount keeps a placed account until it cannot serve", ()
     expect(row).toMatchObject({ authProfileOverride: "anthropic:d2", authProfileOverrideCompactionCount: 0 });
   });
 
-  it("places the session again when its account is at a usage limit", () => {
-    const row = placedRow({ compactionCount: 4 });
-    const limited = store({ usageStats: { "anthropic:d2": { usageCooldownUntil: NOW + HOUR } } });
-    const moved = settleSessionAccount({ entry: row, store: limited, provider: "anthropic", now: NOW, deps: deps() });
-    expect(moved).toBe("anthropic:d4");
-    expect(row).toMatchObject({
-      authProfileOverride: "anthropic:d4",
-      authProfileOverrideSource: "auto",
-      authProfileOverrideCompactionCount: 4,
-    });
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "places the session again when its account is at a usage limit",
+    () => {
+      const row = placedRow({ compactionCount: 4 });
+      const limited = store({ usageStats: { "anthropic:d2": { usageCooldownUntil: NOW + HOUR } } });
+      const moved = settleSessionAccount({ entry: row, store: limited, provider: "anthropic", now: NOW, deps: deps() });
+      expect(moved).toBe("anthropic:d4");
+      expect(row).toMatchObject({
+        authProfileOverride: "anthropic:d4",
+        authProfileOverrideSource: "auto",
+        authProfileOverrideCompactionCount: 4,
+      });
+    },
+  );
 
-  it("places the session again when its account is in a failure window", () => {
-    const row = placedRow();
-    const failing = store({ usageStats: { "anthropic:d2": { errorCount: 3, cooldownUntil: NOW + HOUR } } });
-    expect(
-      settleSessionAccount({ entry: row, store: failing, provider: "anthropic", now: NOW, deps: deps() }),
-    ).not.toBe("anthropic:d2");
-    expect(row.authProfileOverride).not.toBe("anthropic:d2");
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "places the session again when its account is in a failure window",
+    () => {
+      const row = placedRow();
+      const failing = store({ usageStats: { "anthropic:d2": { errorCount: 3, cooldownUntil: NOW + HOUR } } });
+      expect(
+        settleSessionAccount({ entry: row, store: failing, provider: "anthropic", now: NOW, deps: deps() }),
+      ).not.toBe("anthropic:d2");
+      expect(row.authProfileOverride).not.toBe("anthropic:d2");
+    },
+  );
 
   it("keeps an account named on purpose even at a limit", () => {
     const row = placedRow({ authProfileOverrideSource: "user" });
@@ -378,18 +396,21 @@ describe("the held reading", () => {
 });
 
 describe("placing asks for a read of accounts it cannot read", () => {
-  it("asks, without waiting, for each account with no fresh reading, and never for a fresh one", () => {
-    const asked: string[] = [];
-    const shared = { ...deps({ "anthropic:d2": 30 }), requestRead: (provider: string) => asked.push(provider) };
-    placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: shared });
-    expect(asked).toEqual(["anthropic"]);
-    const allRead = {
-      ...deps({ "anthropic:d2": 30, "anthropic:d4": 30, "anthropic:d1": 30 }),
-      requestRead: (provider: string) => asked.push(provider),
-    };
-    placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: allRead });
-    expect(asked).toEqual(["anthropic"]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "asks, without waiting, for each account with no fresh reading, and never for a fresh one",
+    () => {
+      const asked: string[] = [];
+      const shared = { ...deps({ "anthropic:d2": 30 }), requestRead: (provider: string) => asked.push(provider) };
+      placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: shared });
+      expect(asked).toEqual(["anthropic"]);
+      const allRead = {
+        ...deps({ "anthropic:d2": 30, "anthropic:d4": 30, "anthropic:d1": 30 }),
+        requestRead: (provider: string) => asked.push(provider),
+      };
+      placeSessionAccount({ store: store(), provider: "anthropic", now: NOW, deps: allRead });
+      expect(asked).toEqual(["anthropic"]);
+    },
+  );
 });
 
 describe("router via accounts keep their real Claude placement profile", () => {
@@ -505,53 +526,56 @@ describe("router via accounts keep their real Claude placement profile", () => {
     };
   }
 
-  it("places onto open Max 20x via accounts (a3/a4), not only a7, while keeping Pro (a1) past its stop", () => {
-    const readings = {
-      "anthropic:via:cliproxy:a5": { fiveHour: 100, week: 100 },
-      "anthropic:via:cliproxy:a4": { fiveHour: 10, week: 83 },
-      "anthropic:via:cliproxy:a3": { fiveHour: 5, week: 79 },
-      "anthropic:via:cliproxy:a1": { fiveHour: 0, week: 83 },
-      "anthropic:via:cliproxy:a7": { fiveHour: 40, week: 37 },
-    };
-    const s = viaStore();
-    const shared = viaDeps(readings);
-    const pastStop = (profileId: string) =>
-      isPastStopPoint(candidateOf({ store: s, provider: "anthropic", profileId, now: NOW, deps: shared }));
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "places onto open Max 20x via accounts (a3/a4), not only a7, while keeping Pro (a1) past its stop",
+    () => {
+      const readings = {
+        "anthropic:via:cliproxy:a5": { fiveHour: 100, week: 100 },
+        "anthropic:via:cliproxy:a4": { fiveHour: 10, week: 83 },
+        "anthropic:via:cliproxy:a3": { fiveHour: 5, week: 79 },
+        "anthropic:via:cliproxy:a1": { fiveHour: 0, week: 83 },
+        "anthropic:via:cliproxy:a7": { fiveHour: 40, week: 37 },
+      };
+      const s = viaStore();
+      const shared = viaDeps(readings);
+      const pastStop = (profileId: string) =>
+        isPastStopPoint(candidateOf({ store: s, provider: "anthropic", profileId, now: NOW, deps: shared }));
 
-    expect(pastStop("anthropic:via:cliproxy:a1")).toBe(true);
-    expect(pastStop("anthropic:via:cliproxy:a3")).toBe(false);
-    expect(pastStop("anthropic:via:cliproxy:a4")).toBe(false);
+      expect(pastStop("anthropic:via:cliproxy:a1")).toBe(true);
+      expect(pastStop("anthropic:via:cliproxy:a3")).toBe(false);
+      expect(pastStop("anthropic:via:cliproxy:a4")).toBe(false);
 
-    const first = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
-    const second = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
-    const third = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
+      const first = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
+      const second = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
+      const third = placeSessionAccount({ store: s, provider: "anthropic", now: NOW, deps: shared });
 
-    expect(first).toBe("anthropic:via:cliproxy:a3");
-    expect(second).toBe("anthropic:via:cliproxy:a4");
-    expect([first, second, third]).toEqual([
-      "anthropic:via:cliproxy:a3",
-      "anthropic:via:cliproxy:a4",
-      "anthropic:via:cliproxy:a3",
-    ]);
-    expect([first, second, third]).not.toContain("anthropic:via:cliproxy:a1");
-    expect([first, second, third]).not.toContain("anthropic:via:cliproxy:a5");
+      expect(first).toBe("anthropic:via:cliproxy:a3");
+      expect(second).toBe("anthropic:via:cliproxy:a4");
+      expect([first, second, third]).toEqual([
+        "anthropic:via:cliproxy:a3",
+        "anthropic:via:cliproxy:a4",
+        "anthropic:via:cliproxy:a3",
+      ]);
+      expect([first, second, third]).not.toContain("anthropic:via:cliproxy:a1");
+      expect([first, second, third]).not.toContain("anthropic:via:cliproxy:a5");
 
-    // Harness placement (`gateway/harness-pool/place.ts`) calls `placeSessionAccount` with `listed`.
-    const harnessDeps = viaDeps(readings);
-    const harnessFirst = placeSessionAccount({
-      store: s,
-      provider: "anthropic",
-      listed: VIA_IDS,
-      now: NOW,
-      deps: harnessDeps,
-    });
-    const harnessSecond = placeSessionAccount({
-      store: s,
-      provider: "anthropic",
-      listed: VIA_IDS,
-      now: NOW,
-      deps: harnessDeps,
-    });
-    expect([harnessFirst, harnessSecond]).toEqual(["anthropic:via:cliproxy:a3", "anthropic:via:cliproxy:a4"]);
-  });
+      // Harness placement (`gateway/harness-pool/place.ts`) calls `placeSessionAccount` with `listed`.
+      const harnessDeps = viaDeps(readings);
+      const harnessFirst = placeSessionAccount({
+        store: s,
+        provider: "anthropic",
+        listed: VIA_IDS,
+        now: NOW,
+        deps: harnessDeps,
+      });
+      const harnessSecond = placeSessionAccount({
+        store: s,
+        provider: "anthropic",
+        listed: VIA_IDS,
+        now: NOW,
+        deps: harnessDeps,
+      });
+      expect([harnessFirst, harnessSecond]).toEqual(["anthropic:via:cliproxy:a3", "anthropic:via:cliproxy:a4"]);
+    },
+  );
 });

@@ -30,6 +30,7 @@ const UNAVAILABLE_CODES: Record<ProviderAccessReason, string> = {
   "not-for-others": "provider_not_for_others",
   "not-for-unattended": "provider_not_for_unattended",
   "only-when-picked": "provider_only_when_picked",
+  "not-in-pool": "provider_not_in_pool",
 };
 
 /** A web tool's answer when its provider's connection cannot serve: the reason as a value, and the sentence. */

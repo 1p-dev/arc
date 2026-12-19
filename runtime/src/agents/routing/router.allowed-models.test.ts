@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AutoModelRow } from "../../catalog/curated-models.js";
 import { saveAuthProfileStore } from "../auth-profiles.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -140,28 +141,31 @@ describe("the router reads which accounts may be picked by themselves", () => {
     expect(route.dropped).toEqual([{ ref: "anthropic/flag-a", reason: "model_not_routable", wasPrimary: true }]);
   });
 
-  it("answers allowed before the account and the account before blocked, for one model on a plan kept out of chat", () => {
-    // The Claude sign-in alone, kept out of chat: in the plan, so allowing a model lifts it. A model that is both
-    // blocked and allowed cannot exist (one switch), so allowed alone wins here.
-    const signIn = store().profiles["anthropic:max"];
-    arrange(
-      {
-        version: 1,
-        profiles: { "anthropic:max": signIn, "google:key": store().profiles["google:key"] },
-        accountPlace: { "anthropic:max": "not_routable" },
-      },
-      { default: { models: ["anthropic/flag-a", "google/flag-g"] } },
-    );
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["google/flag-g"]);
-    setModelSwitch("chat", "anthropic/flag-a", "always");
-    flushRouterCaches();
-    prime();
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "google/flag-g"]);
-    setModelSwitch("chat", "anthropic/flag-a", "never");
-    flushRouterCaches();
-    prime();
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["google/flag-g"]);
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "answers allowed before the account and the account before blocked, for one model on a plan kept out of chat",
+    () => {
+      // The Claude sign-in alone, kept out of chat: in the plan, so allowing a model lifts it. A model that is both
+      // blocked and allowed cannot exist (one switch), so allowed alone wins here.
+      const signIn = store().profiles["anthropic:max"];
+      arrange(
+        {
+          version: 1,
+          profiles: { "anthropic:max": signIn, "google:key": store().profiles["google:key"] },
+          accountPlace: { "anthropic:max": "not_routable" },
+        },
+        { default: { models: ["anthropic/flag-a", "google/flag-g"] } },
+      );
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["google/flag-g"]);
+      setModelSwitch("chat", "anthropic/flag-a", "always");
+      flushRouterCaches();
+      prime();
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "google/flag-g"]);
+      setModelSwitch("chat", "anthropic/flag-a", "never");
+      flushRouterCaches();
+      prime();
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["google/flag-g"]);
+    },
+  );
 
   it("never offers Auto an allowed model of a kept-out key, and offers it once the key is allowed for chat", () => {
     const offered = () => {

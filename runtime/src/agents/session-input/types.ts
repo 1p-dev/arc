@@ -265,6 +265,11 @@ export type StoredSessionInputPayload = {
    * own; the row's own turn runs on `input` exactly as before. Never caller supplied.
    */
   steerProvenance?: InputProvenance;
+  /**
+   * Gateway-recorded author of a session-settings row (`ComposerRowAuthor`), judged from the queuing connection at
+   * `chat.queue.enqueue`: who may remove it, and whose settings rows a later patch may merge into. Never caller supplied.
+   */
+  settingsAuthor?: ComposerRowAuthor;
 };
 
 /**
@@ -331,6 +336,47 @@ export function composerRowEditableBy(
   return sameStatedProvenance(input?.inputProvenance, editor.statedProvenance);
 }
 
+/**
+ * Who queued a session-settings row (`StoredSessionInputPayload.settingsAuthor`), recorded by the gateway at
+ * `chat.queue.enqueue` exactly as it judges an editor. A settings row has no text and no input provenance of its own, so
+ * this is what tells its author. Never caller supplied.
+ */
+export type ComposerRowAuthor = ComposerRowEditor;
+
+/** The same author, as recorded (JSON) or built. */
+export function sameComposerRowAuthor(a: ComposerRowAuthor | undefined, b: ComposerRowAuthor | undefined): boolean {
+  if (!a || !b) {
+    return false;
+  }
+  return a.ownerAuthority === b.ownerAuthority && sameStatedProvenance(a.statedProvenance, b.statedProvenance);
+}
+
+/**
+ * May this connection remove, reorder or clear this queued row? The edit's rule for every row kind: owner authority
+ * touches any row; anyone else only a row of its own kind. A message row's kind is its stated provenance and owner
+ * stamp (`composerRowEditableBy`); a session-settings row's is its recorded author (`settingsAuthor`). A settings row
+ * queued before authors were recorded says nothing, so only owner authority touches it.
+ */
+export function composerRowTouchableBy(
+  row: {
+    itemKind: ComposerQueueItemKind;
+    payload: { input?: unknown; steerProvenance?: unknown; settingsAuthor?: unknown };
+  },
+  editor: ComposerRowEditor,
+): boolean {
+  if (editor.ownerAuthority) {
+    return true;
+  }
+  if (row.itemKind !== "session-settings") {
+    return composerRowEditableBy(row.payload, editor);
+  }
+  const author = row.payload.settingsAuthor as ComposerRowAuthor | undefined;
+  if (!author || typeof author !== "object" || author.ownerAuthority !== false) {
+    return false;
+  }
+  return sameStatedProvenance(author.statedProvenance, editor.statedProvenance);
+}
+
 export type ComposerQueuePauseReason = "user" | "error";
 
 export type ComposerQueueItemKind = "message" | "session-settings";
@@ -347,7 +393,11 @@ export type ComposerQueueItemState =
   | "applying";
 
 export type ComposerQueueLiveState = {
-  state: "preprocessing" | "delivering" | "steered" | "read" | "applying";
+  /**
+   * `entered`: a row run as its own turn whose user message is now in the transcript. The turn still holds the row
+   * until it ends, but the queue no longer lists it: the message is in the thread (D-3a7025f60c59).
+   */
+  state: "preprocessing" | "delivering" | "steered" | "read" | "applying" | "entered";
   processingKind?: "audio";
   agentRead?: boolean;
 };

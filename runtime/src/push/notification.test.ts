@@ -172,7 +172,7 @@ describe("the APNs payload", () => {
       instance: "https://arc.example.com",
       requestId: "op_9",
       itemId: "op_9",
-      webPath: "/dashboard?entry=op_9",
+      webPath: "/inbox/op_9",
       kind: "notice",
       level: "low",
     });
@@ -447,7 +447,7 @@ describe("the FCM message", () => {
       chatRef: CHAT_REF,
       requestId: "op_123",
       itemId: "op_123",
-      webPath: "/dashboard?entry=op_123",
+      webPath: "/inbox/op_123",
       kind: "question",
       level: "normal",
     });
@@ -623,9 +623,9 @@ describe("entry webPath in phone push payloads", () => {
         [wantsPreview, open],
       ] as const) {
         const apns = buildApnsPushMessage(notif, registration, facts);
-        expect(apns.payload.webPath).toBe(`/dashboard?entry=op_${kind}`);
+        expect(apns.payload.webPath).toBe(`/inbox/op_${kind}`);
         const fcm = buildFcmPushMessage(notif, registration, facts).message as { data: Record<string, string> };
-        expect(fcm.data.webPath).toBe(`/dashboard?entry=op_${kind}`);
+        expect(fcm.data.webPath).toBe(`/inbox/op_${kind}`);
       }
     }
 

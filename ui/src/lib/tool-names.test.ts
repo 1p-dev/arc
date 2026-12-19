@@ -81,3 +81,12 @@ describe("Object.prototype keys in UI tool-names and permissionModes (T-1213)", 
     }
   });
 });
+
+describe("the card tools on the progress line", () => {
+  it("say what they do in plain words, never the raw name (Roll 159: an entry's line read \"Ui show\")", () => {
+    expect(toolProgressLabel("ui_show", { spec: { type: "table" } })).toBe("Showing a card");
+    expect(toolProgressLabel("ui_update", { cardId: "card-1" })).toBe("Updating the card");
+    expect(friendlyToolName("ui_show")).toBe("Show Card");
+    expect(friendlyToolName("ui_update")).toBe("Update Card");
+  });
+});

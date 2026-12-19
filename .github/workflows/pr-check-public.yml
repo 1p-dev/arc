@@ -7,9 +7,9 @@
 # disabled, and zero secrets.
 #
 # Private-repo cost guard: while 1p-dev/arc is still private, every job is
-# skipped on pull_request and push so it spends zero hosted minutes; internal
-# PRs continue on pr-check.yml until cutover. workflow_dispatch is always
-# allowed so maintainers can prove this workflow before going public.
+# skipped on pull_request and push so it spends zero hosted minutes; automatic
+# runs activate once the repository is public. workflow_dispatch is always
+# allowed so maintainers can verify this workflow before going public.
 #
 # Important GitHub-side fence (N3): on a public repository, pull_request runs
 # the workflow files from the PR itself, so an outsider could add their own
@@ -18,7 +18,7 @@
 # self-hosted runners exist on 1p-dev/arc, and fork PRs from first-time
 # outside contributors require maintainer approval.
 #
-# Browser lane (T-1211): when check-landing selects a *.chromium.test.ts file
+# Browser lane: when check-landing selects a *.chromium.test.ts file
 # (`runner image: browser`), this workflow installs Playwright's Chromium and
 # headless shell with OS dependencies on ubuntu-24.04 and runs the full plan.
 name: Public CI
@@ -61,9 +61,12 @@ jobs:
     # (gated by GitHub's first-time contributor approval setting).
     if: (!github.event.repository.private || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Whole-tree check-landing (e.g. lockfile or shared-config changes) was
+    # measured at ~45-60 min on loaded 16 GiB machines, and 4-core hosted
+    # runners are smaller, so allow 90 min headroom.
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Full history and blobs so merge-base/diff work offline after
           # persist-credentials: false strips the checkout token.
@@ -111,9 +114,43 @@ jobs:
           echo "event=$EVENT_NAME head=$(git rev-parse HEAD) base=$BASE"
           echo "BASE=$BASE" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+
+      # Secret guard: the pre-commit hook scans staged lines, but a commit made
+      # with the hook off still reaches a push or pull request. This scans the
+      # lines every commit in the range adds (merge commits by their remerge
+      # diff), so a secret added and removed again inside the range still
+      # fails. On pull_request the range is BASE..HEAD^2, the PR head itself
+      # (fork PRs included), and the scanner and allowlist come from the base
+      # commit, so a PR cannot weaken them to pass itself; a base without them
+      # fails rather than trusting the PR's copies. On push it is the pushed
+      # commits. Pure Node.js, before any install. --hide-values keeps every
+      # part of a found value out of the public log: findings name commit,
+      # file:line, rule and fingerprint.
+      - name: Scan added lines for secrets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          SCAN_SCRIPT="scripts/secret-scan.mjs"
+          SCAN_CONFIG=".secret-scan.json"
+          SCAN_HEAD="HEAD"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # refs/pull/<n>/merge: HEAD^1 is the base, HEAD^2 the PR head commit.
+            SCAN_HEAD="$(git rev-parse HEAD^2)"
+            if ! git cat-file -e "${BASE}:scripts/secret-scan.mjs" 2>/dev/null \
+              || ! git cat-file -e "${BASE}:.secret-scan.json" 2>/dev/null; then
+              echo "::error::The base commit has no secret scanner or allowlist to scan this pull request with."
+              exit 1
+            fi
+            SCAN_SCRIPT="$RUNNER_TEMP/secret-scan.mjs"
+            SCAN_CONFIG="$RUNNER_TEMP/secret-scan.json"
+            git show "${BASE}:scripts/secret-scan.mjs" > "$SCAN_SCRIPT"
+            git show "${BASE}:.secret-scan.json" > "$SCAN_CONFIG"
+          fi
+          node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..${SCAN_HEAD}" --hide-values
 
       - name: Enable corepack
         run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
@@ -170,7 +207,7 @@ jobs:
         if: env.NOTHING_CORE == '1' && env.CHECK_UI == '1'
         run: npm --prefix ui ci
 
-      # Browser lane (T-1211): install Playwright's Chromium and headless shell
+      # Browser lane: install Playwright's Chromium and headless shell
       # with OS dependencies only when check-landing selects *.chromium.test.ts.
       - name: Install Chromium for browser lane
         if: env.NOTHING_CORE != '1' && env.NEEDS_BROWSER == '1'

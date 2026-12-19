@@ -6,6 +6,7 @@ import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "..
 import type { IncomingCalls } from "../push/incoming-call.js";
 import { buildApnsPushMessage, buildFcmPushMessage, pushCollapseId } from "../push/notification.js";
 import { createPushOutbox, PUSH_OUTBOX_MAX_QUEUED, PUSH_OUTBOX_WIDTH } from "../push/outbox.js";
+import { mayAutoStart } from "../push/run-push.js";
 import { PRIMARY_OWNER_META_KEY, recordOperatorParticipation } from "../sidebar/operator-participation.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import {
@@ -101,6 +102,40 @@ describe("what a run's status needs of a chat", () => {
   });
 });
 
+describe("which chats may start a run's status on a phone", () => {
+  it.each([
+    ["an Engram memory sleep", "agent:engram:sleep:local-arc-memory:8fdaf07f-3c1e-4b52-9d0a-6a1e2b3c4d5e"],
+    ["the main agent's webhook ingress chat", "agent:main:hook:ingress"],
+    ["another agent's webhook ingress chat", "agent:local-lead:hook:ingress"],
+  ])("never %s", (_name, sessionKey) => {
+    const facts = readRunPushChatFacts(sessionKey);
+    expect(facts).toMatchObject({ chatKind: "chat", workerSession: true });
+    expect(mayAutoStart(facts)).toBe(false);
+  });
+
+  it.each([
+    ["the person's own chat", CHAT],
+    ["the person's own chat with Engram", "agent:engram:aa:444a0a1b-7c2d-4e8f-9a01-b2c3d4e5f6a7"],
+    ["the person's main chat with Engram", "agent:engram:main"],
+  ])("still %s", (_name, sessionKey) => {
+    const facts = readRunPushChatFacts(sessionKey);
+    expect(facts).not.toHaveProperty("workerSession");
+    expect(mayAutoStart(facts)).toBe(true);
+  });
+
+  it("skips the same chats the reply alerts skip", () => {
+    for (const key of [
+      CHAT,
+      "agent:engram:sleep:div-arc-ui:0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+      "agent:engram:aa:444a0a1b",
+      "agent:ops-manager:hook:gmail:1",
+      "agent:main:subagent:a2a-7d1e",
+    ]) {
+      expect(readRunPushChatFacts(key).workerSession ?? false).toBe(readReplyChatFacts(key).workerSession ?? false);
+    }
+  });
+});
+
 describe("whether the person's mode sends a normal alert to the phone", () => {
   it("yes when the route's steps hold the phone, no when they do not or the route cannot be read", () => {
     expect(phoneTakesNormalAlerts(() => ({ steps: [{ channelId: "web-ui" }, { channelId: "push" }] }))).toBe(true);
@@ -173,7 +208,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mappedQuestion).toEqual({
       requestId: "op_42",
       itemId: "op_42",
-      webPath: "/dashboard?entry=op_42",
+      webPath: "/inbox/op_42",
       kind: "question",
       level: "urgent",
       reason: "Deploy stalled",
@@ -201,7 +236,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mappedApproval).toEqual({
       requestId: "op_44",
       itemId: "op_44",
-      webPath: "/dashboard?entry=op_44",
+      webPath: "/inbox/op_44",
       kind: "approval",
       level: "normal",
       title: "Ready",
@@ -230,7 +265,7 @@ describe("mapping a notification delivery to a phone push request", () => {
       expect(mapped).toEqual({
         requestId: `op_${kind}`,
         itemId: `op_${kind}`,
-        webPath: `/dashboard?entry=op_${kind}`,
+        webPath: `/inbox/op_${kind}`,
         kind,
         level: "low",
         title: "Ready",
@@ -245,7 +280,7 @@ describe("mapping a notification delivery to a phone push request", () => {
       expect(apns.payload).toMatchObject({
         requestId: `op_${kind}`,
         itemId: `op_${kind}`,
-        webPath: `/dashboard?entry=op_${kind}`,
+        webPath: `/inbox/op_${kind}`,
         kind,
       });
       const fcm = buildFcmPushMessage(
@@ -256,7 +291,7 @@ describe("mapping a notification delivery to a phone push request", () => {
       expect(fcm.message.data).toMatchObject({
         requestId: `op_${kind}`,
         itemId: `op_${kind}`,
-        webPath: `/dashboard?entry=op_${kind}`,
+        webPath: `/inbox/op_${kind}`,
         kind,
       });
     }
@@ -324,7 +359,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mapped).toEqual({
       requestId: "op_43",
       itemId: "op_43",
-      webPath: "/dashboard?entry=op_43",
+      webPath: "/inbox/op_43",
       kind: "notice",
       level: "urgent",
       title: PRODUCT_NAME,

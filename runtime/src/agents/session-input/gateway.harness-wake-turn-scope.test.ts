@@ -193,7 +193,7 @@ describe("harness-woken runs and turn-use scope isolation (T-1208)", () => {
 
     expect(observations).toHaveLength(1);
     expect(observations[0].ambientBeforeRun).toBeUndefined();
-    expect(observations[0].wokenRunScope).toEqual({ unattended: false, outside: false });
+    expect(observations[0].wokenRunScope).toEqual({ unattended: false, outside: false, poolId: "default" });
     expect(observations[0].access).toMatchObject({ ok: true, profileId: "acme:off" });
   });
 
@@ -236,7 +236,7 @@ describe("harness-woken runs and turn-use scope isolation (T-1208)", () => {
     expect(observations).toHaveLength(1);
     // Detached from the sender's AsyncLocalStorage; the woken run is judged outside by its own durable provenance.
     expect(observations[0].ambientBeforeRun).toBeUndefined();
-    expect(observations[0].wokenRunScope).toEqual({ unattended: false, outside: true });
+    expect(observations[0].wokenRunScope).toEqual({ unattended: false, outside: true, poolId: "default" });
     expect(observations[0].access).toMatchObject({
       ok: false,
       reason: "not-for-others",
@@ -270,7 +270,7 @@ describe("harness-woken runs and turn-use scope isolation (T-1208)", () => {
 
     expect(observations).toHaveLength(1);
     expect(observations[0].ambientBeforeRun).toBeUndefined();
-    expect(observations[0].wokenRunScope).toEqual({ unattended: false, outside: false });
+    expect(observations[0].wokenRunScope).toEqual({ unattended: false, outside: false, poolId: "default" });
     expect(observations[0].access).toMatchObject({ ok: true, profileId: "acme:off" });
   });
 });

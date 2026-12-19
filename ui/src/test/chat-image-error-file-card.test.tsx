@@ -34,7 +34,7 @@ describe("UserImagePart when the image cannot load", () => {
     const { container } = render(
       <MessageCallbacksContext.Provider value={{ onWorkspaceOpen }}>
         <UserImagePart
-          image="https://x.test/file"
+          image="/api/files/file"
           filename={FILE}
           mimeType="image/jpeg"
           workspaceId="ws-1"
@@ -49,6 +49,7 @@ describe("UserImagePart when the image cannot load", () => {
     expect(name.className).toContain("truncate");
     fireEvent.click(name);
     expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: "ws-1", path: `media/generated/${FILE}` });
-    expect(screen.getByLabelText(`Download ${FILE}`).getAttribute("href")).toBe("https://x.test/file");
+    // A file on this site still downloads; another site's opens in a new tab (file-part-download-link.test.tsx).
+    expect(screen.getByLabelText(`Download ${FILE}`).getAttribute("href")).toBe(`${window.location.origin}/api/files/file`);
   });
 });

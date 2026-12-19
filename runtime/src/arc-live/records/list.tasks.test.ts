@@ -67,7 +67,7 @@ describe("where a filed task's status puts it", () => {
 
 describe("arc.records.list's tasks by section, id and words, one repo", () => {
   beforeEach(() => {
-    makeCheckout(path.join(workspace, "arc-arc"), {
+    makeCheckout(path.join(workspace, "example-plan-repo"), {
       url: scpOrigin("example-org/arc-records.git"),
       files: {
         [`${UI}/tasks/T-aaaa00000001-newest-open.md`]: task("Newest open", "2026-11-26", "active"),
@@ -140,7 +140,7 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
 
   it("searches a task with no title line by the summary its row is titled by", async () => {
     write(
-      path.join(workspace, "arc-arc", UI, "tasks", "T-aaaa00000007-untitled.md"),
+      path.join(workspace, "example-plan-repo", UI, "tasks", "T-aaaa00000007-untitled.md"),
       "**Status:** open\n\nRotate the deploy key before Friday.\n",
     );
     expect(okOf(await ask({ text: "deploy key" })).items.map((item) => item.id)).toEqual(["T-aaaa00000007"]);
@@ -156,15 +156,21 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
 
   it("includes date-prefixed task files, keeps same-day tasks apart, and filters by their ids", async () => {
     write(
-      path.join(workspace, "arc-arc", RUNTIME, "tasks", "T-1201-confirm-places-test-mock-missing-store-export.md"),
+      path.join(
+        workspace,
+        "example-plan-repo",
+        RUNTIME,
+        "tasks",
+        "T-1201-confirm-places-test-mock-missing-store-export.md",
+      ),
       task("Fix confirm-places mock", "2026-12-01", "open"),
     );
     write(
-      path.join(workspace, "arc-arc", RUNTIME, "tasks", "T-261201-first.md"),
+      path.join(workspace, "example-plan-repo", RUNTIME, "tasks", "T-261201-first.md"),
       task("First same-day", "2026-12-01", "open"),
     );
     write(
-      path.join(workspace, "arc-arc", RUNTIME, "tasks", "T-261201-second.md"),
+      path.join(workspace, "example-plan-repo", RUNTIME, "tasks", "T-261201-second.md"),
       task("Second same-day", "2026-12-01", "open"),
     );
     const named = okOf(
@@ -191,14 +197,14 @@ describe("arc.records.list's task counts over several repos", () => {
         "",
       ].join("\n"),
     );
-    makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), {
+    makeCheckout(path.join(workspace, "arc", "arc-repos", "example-plan-repo"), {
       url: scpOrigin("example-org/arc-records.git"),
       files: {
         [`${UI}/tasks/T-bbbb00000001-a.md`]: task("Arc open", "2026-11-26", "active"),
         [`${UI}/tasks/T-bbbb00000002-b.md`]: task("Arc done", "2026-11-20", "done"),
       },
     });
-    makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
+    makeCheckout(path.join(workspace, "arc", "arc-repos", "example-other-repo"), {
       url: scpOrigin("example-org/company-records.git"),
       files: { ["acme-abcdef012345/tasks/T-cccc00000001-c.md"]: task("Company open", "2026-11-25", "open") },
     });

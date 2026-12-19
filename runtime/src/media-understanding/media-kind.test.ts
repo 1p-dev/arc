@@ -4,6 +4,7 @@
  * adapters, and the connections, placement and account store handed in.
  */
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { KindStoredLists } from "../agents/routing/kind-resolver.js";
 import { defaultAudioModelFor, defaultImageModelFor, defaultVideoModelFor } from "./defaults.js";
@@ -165,23 +166,26 @@ describe("image description's list, a key beside a plan account", () => {
     expect(held.notRoutable.find((state) => state.row.key === key)).toMatchObject({ needsOk: true, switch: "always" });
   });
 
-  it("lifts a plan account kept out of describing images for a model the operator allowed: it cannot bill", () => {
-    const store = {
-      version: 1,
-      profiles: { "anthropic:max": profile("anthropic", "oauth") },
-      accountKindPlaces: { "anthropic:max": { places: { "image-description": "not_routable" } } },
-    } as unknown as AuthProfileStore;
-    const out = order("image-description", { connected: ["anthropic"], authStore: store });
-    expect(out.candidates).toEqual([]);
-    const key = out.notRoutable.find((state) => state.row.provider === "anthropic")?.row.key ?? "";
-    const allowed = order("image-description", {
-      connected: ["anthropic"],
-      authStore: store,
-      stored: { routable: [], notRoutable: [], allowed: [key] },
-    });
-    expect(allowed.candidates.map((row) => row.key)).toContain(key);
-    expect(allowed.routable.find((state) => state.row.key === key)).toMatchObject({ decidedBy: "allowed" });
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "lifts a plan account kept out of describing images for a model the operator allowed: it cannot bill",
+    () => {
+      const store = {
+        version: 1,
+        profiles: { "anthropic:max": profile("anthropic", "oauth") },
+        accountKindPlaces: { "anthropic:max": { places: { "image-description": "not_routable" } } },
+      } as unknown as AuthProfileStore;
+      const out = order("image-description", { connected: ["anthropic"], authStore: store });
+      expect(out.candidates).toEqual([]);
+      const key = out.notRoutable.find((state) => state.row.provider === "anthropic")?.row.key ?? "";
+      const allowed = order("image-description", {
+        connected: ["anthropic"],
+        authStore: store,
+        stored: { routable: [], notRoutable: [], allowed: [key] },
+      });
+      expect(allowed.candidates.map((row) => row.key)).toContain(key);
+      expect(allowed.routable.find((state) => state.row.key === key)).toMatchObject({ decidedBy: "allowed" });
+    },
+  );
 
   it("decides nothing on the call: a key never placed out stays automatic beside a plan", () => {
     const store = {

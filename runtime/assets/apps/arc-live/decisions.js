@@ -1,10 +1,7 @@
 /*
- * The live arc's Decisions tab (the org view's part 10). At the top, every question an agent asked the operator
- * (`arc.needs`, the operator inbox), answered here exactly as on Now's Needs you: the same component
- * (`ArcLiveNeeds.titleLink` and `body`), so the same formatted question and context, the same buttons (the recommended
- * answer first, "N more", "Explain more"), the same box with Send for words of the person's own, the same words when an
- * answer cannot go, the same urgent question typed in its chat for the person to send, and an answered question
- * leaving with the list's own exit. Below, the arc's filed decisions
+ * The live arc's Decisions tab (the org view's part 10). At the top, how many questions agents asked the operator
+ * (`arc.needs`, the operator inbox) and Open Inbox: they are answered in the Inbox, never here. Below, the arc's filed
+ * decisions
  * (`arc.records.list`, kind decision): the settled ones newest first, then those not decided yet. A decision's title
  * opens the chat that holds it, when the journal names one; the rest of its row opens it in place to why, who decided,
  * when, and what it replaces or was replaced by.
@@ -23,20 +20,12 @@
 
   var dom = window.ArcLiveDom;
   var model = window.ArcLiveModel;
-  var needs = window.ArcLiveNeeds;
-  var question = window.ArcLiveQuestion;
   var records = window.ArcLiveRecordsModel;
   var kit = window.ArcLiveRecordsRows;
   var h = dom.h;
 
   /** What the page says when the questions could not be read: never calm (Now's words, `needs.js`). */
-  var UNREAD = "Questions for you could not be read. This is not an all clear: look in the bell.";
-  /** The id of this page's copy of a question's title: Now's own copy is `need-<id>` (`needs.js`, titleLink). */
-  var TITLE_PREFIX = "dc-need-";
-
-  function idOf(item) {
-    return item.id;
-  }
+  var UNREAD = "Questions for you could not be read. This is not an all clear: look in the Inbox.";
 
   function keyOf(row) {
     return row.key;
@@ -54,22 +43,21 @@
     var nodes = new Map();
     var expanded = new Set();
 
-    /* What waits on the operator */
+    /*
+     * What waits on the operator: how many, and Open Inbox. The questions are answered in the Inbox and only there
+     * (Frank, 16 Dec 2026: "is inbox the main place or not?"); this page is the record of what was decided.
+     */
     var count = h("span", { class: "count tnum", hidden: true });
     var heading = h("h2", { id: "dc-wait-heading", tabindex: "-1" }, "Waiting on you");
-    var list = h("ul", { class: "nlist", "aria-label": "Questions for you" });
-    var calm = h("p", { class: "quiet rc-calm", hidden: true });
-    var more = h("p", { class: "quiet rc-calm", hidden: true }, "More questions than this page shows.");
-    var drawQuestions = dom.keyedList(list, {
-      key: idOf,
-      make: makeQuestion,
-      update: function (row, item) {
-        row._since = item.since;
-        needs.resync(row, item);
-      },
+    var waiting = h("p", { class: "nwait" });
+    var openInbox = h("button", { type: "button", class: "btn btn-primary btn-sm", "data-testid": "arc-decisions-open-inbox" }, "Open Inbox");
+    openInbox.addEventListener("click", function () {
+      var conn = ctx.gw();
+      if (conn && typeof conn.open === "function") conn.open("inbox", "");
     });
-    var held = dom.held(list, paintQuestions, idOf);
-    var wait = h("section", { class: "rc-wait", "aria-labelledby": "dc-wait-heading", "data-n": "0" }, h("div", { class: "rc-wh" }, heading, count), held.pill, list, calm, more);
+    var link = h("div", { class: "nlink", hidden: true }, waiting, openInbox);
+    var calm = h("p", { class: "quiet rc-calm", hidden: true });
+    var wait = h("section", { class: "rc-wait", "aria-labelledby": "dc-wait-heading", "data-n": "0" }, h("div", { class: "rc-wh" }, heading, count), link, calm);
 
     /* What is settled, newest first, and what is filed and not decided yet */
     var note = h("p", { class: "quiet rc-note", role: "status", hidden: true });
@@ -232,96 +220,23 @@
       return !el.hidden;
     }
 
-    /** A question, drawn as Needs you draws one (`needs.js`): its title the way into the chat that asked, then the answer. */
-    function makeQuestion(item) {
-      var title = needs.titleLink(item, ctx.openChat);
-      // Now draws the same question with the same id: this page's copy has its own.
-      title.id = TITLE_PREFIX + item.id;
-      var row = h(
-        "li",
-        { class: "ni" + (item.urgent ? " urgent" : "") },
-        h("span", { class: "k", "aria-hidden": "true" }, dom.icon("question", 16)),
-        h(
-          "div",
-          null,
-          title,
-          needs.body(item, {
-            openLink: function (href) {
-              question.openHref({ open: ctx.open }, href);
-            },
-            checkWorkspace: function (href) {
-              return question.canOpenWorkspace(ctx.gw(), href);
-            },
-            send: function (text) {
-              return needs.answerRequest(ctx.gw(), item.id, text);
-            },
-            draft: function (text) {
-              ctx.openChat(item.sessionKey, "Answer to “" + item.note + "”: " + text);
-            },
-            explain: function () {
-              return question.explainRequest(ctx.gw(), item.id);
-            },
-            done: function () {
-              dismiss(item.id);
-            },
-          }),
-        ),
-      );
-      row._since = item.since;
-      return row;
-    }
-
-    /** The questions, or why there are none; drawn only when the hold lets it, so a box being typed in stays. */
-    function paintQuestions(items) {
-      drawQuestions(items);
-      list.hidden = !items.length;
+    /** How many questions wait, in words, and why there are none when there are none. */
+    function paintWaiting(truncated) {
+      var n = questions.length;
+      var said = String(n) + (truncated ? "+" : "");
+      count.hidden = !n;
+      count.textContent = said;
+      wait.dataset.n = String(n);
+      waiting.textContent = (n === 1 && !truncated ? "1 question waits" : said + " questions wait") + " on you in the Inbox.";
+      link.hidden = !n;
       calm.textContent = unread ? UNREAD : "Nothing waits on you.";
-      calm.hidden = items.length > 0;
-      ages();
-    }
-
-    function counted() {
-      count.hidden = !questions.length;
-      count.textContent = String(questions.length);
-      wait.dataset.n = String(questions.length);
-    }
-
-    function ages() {
-      Array.prototype.forEach.call(list.querySelectorAll("li.ni"), function (row) {
-        var age = row.querySelector(".age");
-        if (age && row._since) dom.setTime(age, row._since, now, "· ");
-      });
-    }
-
-    /**
-     * An answered question leaves at once, with the list's exit, before the next read confirms it has gone; a read held
-     * meanwhile forgets it too. Focus, if it was on it, goes to the next question's title, else the heading.
-     */
-    function dismiss(id) {
-      var at = questions.findIndex(function (item) {
-        return item.id === id;
-      });
-      var title = document.getElementById(TITLE_PREFIX + id);
-      var row = title && title.closest("li");
-      var hadFocus = !!(row && row.contains(document.activeElement));
-      questions = questions.filter(function (item) {
-        return item.id !== id;
-      });
-      counted();
-      held.drop(id);
-      paintQuestions(questions);
-      if (!hadFocus) return;
-      var next = questions[Math.min(Math.max(at, 0), questions.length - 1)];
-      var nextTitle = next && document.getElementById(TITLE_PREFIX + next.id);
-      (nextTitle ? nextTitle.querySelector("button") : heading).focus();
+      calm.hidden = n > 0;
     }
 
     function drawWaiting(read) {
       unread = !read.needs;
       questions = unread ? [] : model.needsOf(read.tree, read.needs.items, Date.now());
-      counted();
-      more.hidden = unread || !read.needs.truncated;
-      held.update(questions);
+      paintWaiting(!unread && !!read.needs.truncated);
     }
 
     function find(id) {
@@ -543,7 +458,6 @@
       settled.read(true);
       journal.read(true);
       draw();
-      ages();
     }
 
     return { el: el, update: update, shown: shown, showDecision: showDecision };

@@ -11,7 +11,7 @@
  *
  * Issue #221 had already fixed that once, for the argv the test used
  * (`["gateway"]`). The shipped argv is `runtime --bind lan --port 18789`
- * (ops/deploy/start.sh), and `getCommandPathWithRootOptions` -- which knows only
+ * (deploy/start.sh), and `getCommandPathWithRootOptions` -- which knows only
  * the ROOT options -- reads `lan` as the runtime subcommand. `lan` is not on the
  * allow-invalid subcommand list, so the guard exited. The reconcile-in-isolation
  * suite passed throughout.
@@ -68,7 +68,7 @@ import { addGatewayRunCommand } from "./gateway-cli/run.js";
 import { __test__ as configGuardTestHooks } from "./program/config-guard.js";
 import { registerPreActionHooks } from "./program/preaction.js";
 
-/** Verbatim from ops/deploy/start.sh, which is what the container runs. */
+/** Verbatim from deploy/start.sh, which is what the container runs. */
 const CONTAINER_ARGV = ["node", "/app/1p.mjs", "gateway", "--bind", "lan", "--port", "18789"];
 
 const RETIRED_ROOT_IDS = ["player-one-models", "email"] as const;

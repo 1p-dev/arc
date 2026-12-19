@@ -39,6 +39,7 @@ import { resolvePrimaryOwnerOperatorId } from "../sidebar/operator-participation
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient } from "../utils/message-channel.js";
 import { resolvePublicOrigin } from "./public-url.js";
 import {
+  isNotAPersonsChat,
   listChatViewers,
   type GatewayReplyAlertsParams,
   type ReplyAlertGatewayConnection,
@@ -95,8 +96,12 @@ export function readRunPushChatFacts(sessionKey: string): RunPushChatFacts {
   const channel = extractGatewayChannelFromSessionKey(sessionKey);
   // No catalogue: no title, which is what a phone without a preview gets anyway.
   const title = row?.title?.trim() || undefined;
-  // As the reply alerts decide (N-10): a helper's or teammate's chat, and a pretend project's, start nothing on a phone.
-  const workerSession = isWorkerReplySessionKey(sessionKey) || Boolean(row?.leadKey?.trim()) || (row?.depth ?? 0) > 0;
+  // As the reply alerts decide (N-10): a helper's or teammate's chat, a sleep's or a webhook's, and a pretend project's, start nothing on a phone.
+  const workerSession =
+    isWorkerReplySessionKey(sessionKey) ||
+    Boolean(row?.leadKey?.trim()) ||
+    (row?.depth ?? 0) > 0 ||
+    isNotAPersonsChat(sessionKey, agentId);
   const pretend = pretendOriginOf({ kind: "agent", agentId, sessionKey });
   return {
     chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
@@ -194,7 +199,7 @@ export async function ringForPhoneChannel(calls: IncomingCalls, ring: PhoneRingI
  * The push title is always the agent's own name or `PRODUCT_NAME` — never a
  * chat title or free-form `senderName`. Wire `kind` follows the confirmed N-01
  * vocabulary (`question`, `approval`, `notice`, `info`, `reply`, `test`); `requestId`,
- * `itemId`, and `webPath` (`/dashboard?entry=<itemId>`) ride only on inbox items
+ * `itemId`, and `webPath` (`/inbox/<itemId>`) ride only on inbox items
  * (`question`, `approval`, `notice`, `info`).
  */
 export function buildPhoneOperatorPushRequest(

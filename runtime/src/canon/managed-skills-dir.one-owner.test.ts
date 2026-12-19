@@ -416,7 +416,7 @@ describe("the search indexer is told its roots rather than resolving them", () =
 
   it("is told that root by the deploy, next to the mount that provides it", () => {
     const compose = fs.readFileSync(
-      fileURLToPath(new URL("../../../ops/deploy/docker-compose.yml", import.meta.url)),
+      fileURLToPath(new URL("../../../deploy/docker-compose.yml", import.meta.url)),
       "utf8",
     );
     expect(compose).toContain("SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: /player-one");

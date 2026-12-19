@@ -14,7 +14,7 @@ const read = (rel: string) => readFileSync(path.join(repoRoot, rel), "utf8");
 
 describe("the /mcp route", () => {
   it("is routed to the gateway by exact path in the Compose deploy", () => {
-    const compose = read("ops/deploy/docker-compose.yml");
+    const compose = read("deploy/docker-compose.yml");
     expect(compose).toContain('"traefik.http.routers.mcp.rule=Path(`/mcp`)"');
     expect(compose).toContain('"traefik.http.routers.mcp.service=gateway"');
     expect(compose).toContain('"traefik.http.routers.mcp.entrypoints=web"');

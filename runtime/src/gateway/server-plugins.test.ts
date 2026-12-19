@@ -1,8 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  createProjectPoolFixture,
+  DEFAULT_POOL_ACCOUNT,
+  LOCAL_POOL_ACCOUNT,
+} from "../../test/helpers/project-pools.js";
 import type { PluginRegistry } from "../plugins/registry.js";
 import type { PluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import type { PluginDiagnostic } from "../plugins/types.js";
+import { setSessionProjectId } from "../projects/store.js";
 import type { GatewayRequestContext, GatewayRequestOptions } from "./server-methods/types.js";
 
 const loadPlayerOnePlugins = vi.hoisted(() => vi.fn());
@@ -653,6 +659,40 @@ describe("loadGatewayPlugins", () => {
       model: "claude-haiku-4-5",
       deliver: false,
     });
+  });
+
+  test("files a run on a new key under the calling session's project before the turn is dispatched", async () => {
+    const pools = createProjectPoolFixture();
+    pools.setUp();
+    try {
+      setSessionProjectId("agent:main:caller-g1", pools.pooledProjectId);
+      setSessionProjectId("agent:main:caller-one-p", pools.playerOneProjectId);
+      const runtime = await createSubagentRuntime(serverPluginsModule);
+      serverPluginsModule.setFallbackGatewayContext(createTestContext("plugin-run-project"));
+      const accountsAtDispatch: Record<string, string[]> = {};
+      const recordPoolAtDispatch = async (opts: HandleGatewayRequestOptions) => {
+        const key = (opts.req.params as { sessionKey: string }).sessionKey;
+        accountsAtDispatch[key] = pools.accountsFor(key);
+        opts.respond(true, { runId: "run-1" });
+      };
+      handleGatewayRequest.mockImplementationOnce(recordPoolAtDispatch);
+      handleGatewayRequest.mockImplementationOnce(recordPoolAtDispatch);
+      await runtime.run({
+        sessionKey: "agent:main:plugin-new-g1",
+        message: "go",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:caller-g1" },
+      });
+      await runtime.run({
+        sessionKey: "agent:main:plugin-new-one-p",
+        message: "go",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:caller-one-p" },
+      });
+      expect(accountsAtDispatch["agent:main:plugin-new-g1"]).toContain(LOCAL_POOL_ACCOUNT);
+      expect(accountsAtDispatch["agent:main:plugin-new-g1"]).not.toContain(DEFAULT_POOL_ACCOUNT);
+      expect(accountsAtDispatch["agent:main:plugin-new-one-p"]).toContain(DEFAULT_POOL_ACCOUNT);
+    } finally {
+      pools.tearDown();
+    }
   });
 
   test("forwards typed team-chat context and provenance", async () => {

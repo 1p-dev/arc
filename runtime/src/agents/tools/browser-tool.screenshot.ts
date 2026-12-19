@@ -16,31 +16,57 @@ import { readStringParam, ToolInputError } from "./common.js";
 import { readCaptureShape } from "./nodes-capture-shape.js";
 
 /**
- * What a screenshot shoots: `ref`, or `element` (a CSS selector). The top-level `selector` scopes a snapshot, and on a
- * screenshot it is the element, so an agent that names the element there gets that element and not the whole view.
- * A `selector` that would otherwise be dropped (beside a `ref`, or beside a different `element`) is refused.
+ * What a screenshot shoots: `ref`, or `element` (a CSS selector), inside `frame` (the iframe's CSS selector) when one
+ * is given. The top-level `selector` scopes a snapshot, and on a screenshot it is the element, so an agent that names
+ * the element there gets that element and not the whole view.
+ *
+ * - A `selector` that would otherwise be dropped (beside a `ref`, or beside a different `element`) is refused.
+ * - With `ref` and `element`, the ref is shot and the result says the element was ignored: models often send
+ *   `element` beside a ref as a description of it.
+ * - A ref already belongs to the frame of the snapshot it came from, so `frame` beside a ref is accepted and not sent.
+ *   `frame` with nothing to shoot inside it is refused, as is `labels`, which only a snapshot draws.
  */
-export function readScreenshotTarget(params: Record<string, unknown>): { ref?: string; element?: string } {
+export function readScreenshotTarget(params: Record<string, unknown>): {
+  ref?: string;
+  element?: string;
+  frame?: string;
+  note?: string;
+} {
   const ref = readStringParam(params, "ref");
-  const element = readStringParam(params, "element");
   const selector = readStringParam(params, "selector");
-  if (!selector) {
-    return { ref, element };
+  let element = readStringParam(params, "element");
+  const frame = readStringParam(params, "frame");
+  if (params.labels === true) {
+    throw new ToolInputError("labels is a snapshot option: snapshot with labels:true for a labelled shot.");
+  }
+  if (selector) {
+    if (ref) {
+      throw new ToolInputError("screenshot takes ref or selector, not both: give one or the other.");
+    }
+    if (element && element !== selector) {
+      throw new ToolInputError("screenshot got a selector and a different element: give the element once.");
+    }
+    element = selector;
+  }
+  if (frame && !ref && !element) {
+    throw new ToolInputError("frame needs element or selector: the element to shoot inside that frame.");
   }
   if (ref) {
-    throw new ToolInputError("screenshot takes ref or selector, not both: give one or the other.");
+    return { ref, ...(element ? { element, note: "ref used; element ignored." } : {}) };
   }
-  if (element && element !== selector) {
-    throw new ToolInputError("screenshot got a selector and a different element: give the element once.");
-  }
-  return { element: selector };
+  return { element, ...(frame ? { frame } : {}) };
 }
+
+/** The refusal for `frame` on the person's own browser, whose extension is not known to look inside a frame. */
+export const SCREENSHOT_FRAME_ON_EXTENSION_REFUSAL =
+  "frame is not supported for screenshots of your own browser through the Sidekick extension: shoot the element without frame, or use a managed browser.";
 
 export type BrowserScreenshotRequest = {
   targetId?: string;
   fullPage: boolean;
   ref?: string;
   element?: string;
+  frame?: string;
 };
 
 /** The `/screenshot` body for this browser, and a sentence when a shape was asked of a browser that cannot take it. */
@@ -85,4 +111,12 @@ export function browserScreenshotNote(result: unknown): string | undefined {
   }
   const note = (result as { note?: unknown }).note;
   return typeof note === "string" && note.trim() ? note.trim() : undefined;
+}
+
+/** A pdf prints the whole page, so a parameter naming one part of it would be dropped: it is refused instead. */
+export function refusePdfTargets(params: Record<string, unknown>): void {
+  const named = (["element", "selector", "ref", "frame"] as const).filter((key) => readStringParam(params, key));
+  if (named.length > 0) {
+    throw new ToolInputError(`pdf prints the whole page: drop ${named.join(", ")}.`);
+  }
 }

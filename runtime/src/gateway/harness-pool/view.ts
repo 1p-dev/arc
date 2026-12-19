@@ -4,9 +4,9 @@
  * the accounts that could be added, and the harness's live sessions with the account each is on.
  *
  * Nothing here is stored by the view: the rule is the routing table's (`limit-option.ts` finds it the way the endpoint
- * does), the list is the harness's own (`list.ts`), where each account stands is the pool's own reading
- * (`standing.ts`), the account a session is on is the pool's sticky memory (`sticky.ts`, by the session's seat keys),
- * and the sessions are the rows with an `acp` block. The page writes the rule through `routing.set` and the list
+ * does), the list is the harness's own (`list.ts`) or, once it is bound to a pool (`poolId`), that pool's members,
+ * where each account stands is the pool's own reading (`standing.ts`), the account a session is on is the pool's
+ * sticky memory (`sticky.ts`, by the session's seat keys), and the sessions are the rows with an `acp` block. The page writes the rule through `routing.set` and the list
  * through `harnesses.pool.add`, `.remove` and `.order`.
  */
 
@@ -14,6 +14,7 @@ import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { listAgentHarnesses } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore, readStoredAccounts } from "../../agents/auth-profiles.js";
+import { accountUsableInArc } from "../../agents/auth-profiles/account-use-refusal.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import {
@@ -25,11 +26,19 @@ import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sig
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
+import { DEFAULT_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
+import { decodeCursor, encodeCursor } from "../../backup/paging.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
-import { harnessDefinitionOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
-import { isMachineSignInCredentialType, type MachineSignInTarget } from "../../canon/machine-sign-in.js";
+import { harnessDefinitionOf, ownSignInProviderOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  isMachineSignInCredentialType,
+  machineSignInProfileId,
+  machineSignInTargetKey,
+  type MachineSignInTarget,
+} from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
@@ -39,6 +48,7 @@ import { listMachines } from "../../machines/store.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
+import { listedAccountsFromPool } from "./effective-pool.js";
 import {
   readHarnessPoolList,
   readHarnessPoolRecord,
@@ -52,7 +62,7 @@ import {
   usableListedAccounts,
 } from "./list.js";
 import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
-import { buildHarnessMachinesSummary, type HarnessMachineSummary } from "./machine-sessions.js";
+import { buildHarnessMachinesSummary, sessionMachineTarget, type HarnessMachineSummary } from "./machine-sessions.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
 import { harnessSettingsView, type HarnessSettingsView } from "./reporting.js";
@@ -62,12 +72,37 @@ import { addableAccounts, listEntry, type HarnessPoolAddable, type HarnessPoolLi
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
+/** How long an idle session that is not stopped, or one whose last turn failed, stays live after it last did anything. */
+export const LIVE_SESSION_IDLE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The older sessions one page carries when the caller names no `limit`, and the most it may ask for. */
+export const OLDER_SESSIONS_DEFAULT_LIMIT = 50;
+export const OLDER_SESSIONS_MAX_LIMIT = 500;
+
 export type HarnessPoolAccount = PoolAccount & {
   /** The account's own name, as Admin, Accounts shows it. */
   label?: string;
 };
 
 export type HarnessPoolProvider = { provider: string; accounts: HarnessPoolAccount[] };
+
+/**
+ * Where a session runs. On a machine-signed-in harness: the computer and the sign-in its row or its agent names, with
+ * the sign-in's account. On an endpoint-routed harness: its agent's pinned machine, which may be this instance or a
+ * server, with no node. Absent when neither names one.
+ */
+export type HarnessSessionMachine = {
+  /** The paired computer's Sidekick node; absent for a machine that is not a paired computer. */
+  nodeId?: string;
+  /** The sign-in's own home on the computer; absent for the account's own home. */
+  home?: string;
+  /** The machines list's name; the computer's device name only for one outside the list. Never the home. */
+  name: string;
+  /** The sign-in's account, when one is stored for that computer and home. */
+  profileId?: string;
+  /** The account's own name, else the address the person gave for it. */
+  account?: string;
+};
 
 export type HarnessPoolSession = {
   sessionKey: string;
@@ -82,6 +117,33 @@ export type HarnessPoolSession = {
   accounts: Array<{ provider: string; profileId: string }>;
   /** Set while the session waits for an account to return (`acp.waiting`). */
   waiting?: SessionAcpWaiting;
+  machine?: HarnessSessionMachine;
+};
+
+/**
+ * The sessions a view lists without being asked: a turn running now, a turn a restart cut off, or a wait for an
+ * account, at any age, since each still holds or needs something; and, within `LIVE_SESSION_IDLE_WINDOW_MS` of what it
+ * last did, a session whose last turn ended in an error, or an idle one that is not stopped. Every other session is an
+ * older one, counted, and listed a page at a time on request: an error weeks old buries the ones that need someone now.
+ */
+export function isLiveHarnessSession(
+  session: Pick<HarnessPoolSession, "liveTurn" | "waiting" | "state" | "halted" | "lastActivityAt">,
+  now: number,
+): boolean {
+  if (session.liveTurn || session.waiting || session.state === "running") {
+    return true;
+  }
+  const recent = now - session.lastActivityAt <= LIVE_SESSION_IDLE_WINDOW_MS;
+  return session.state === "error" ? recent : recent && !session.halted;
+}
+
+/** A page of a harness's older sessions: asked for with `older`, or by the last page's `cursor`. */
+export type HarnessPoolSessionsRequest = {
+  older?: boolean;
+  /** The last page's `nextCursor`, unchanged. */
+  cursor?: string;
+  /** Sessions in the page: `OLDER_SESSIONS_DEFAULT_LIMIT` when absent, at most `OLDER_SESSIONS_MAX_LIMIT`. */
+  limit?: number;
 };
 
 export type HarnessReadyAccountPreview = {
@@ -132,7 +194,13 @@ export type HarnessPoolView = {
   addable: HarnessPoolAddable[];
   /** Per provider the harness's models come from, the listed accounts the endpoint walks now, in the order it tries them. */
   pools: HarnessPoolProvider[];
+  /** The live sessions (`isLiveHarnessSession`), newest activity first. */
   sessions: HarnessPoolSession[];
+  /**
+   * The sessions not in `sessions`: how many, and, when the call asked for them, one page of them, newest activity
+   * first, with the cursor of the next page while there is one.
+   */
+  olderSessions: { total: number; sessions?: HarnessPoolSession[]; nextCursor?: string };
   /**
    * Whether its sessions report to its maker and load its maker's connectors (`reporting.ts`); absent for a harness
    * Arc does not define.
@@ -164,6 +232,10 @@ export type HarnessPoolViewDeps = {
   nodes?: () => Promise<NodeListNode[]> | NodeListNode[];
   /** Resolves an ACP session key's paired computer `nodeId` when session metadata carries none. */
   sessionNodeIdOf?: (sessionKey: string) => string | MachineSignInTarget | undefined;
+  /** The machines list's name for a paired computer, by its `nodeId`. */
+  machineNameOf?: (nodeId: string) => string | undefined;
+  /** The machine a session's agent is pinned to (`agent_harness.machine`), as the machines list has it. */
+  agentMachineOf?: (sessionKey: string) => { name: string; nodeId?: string } | undefined;
   /** The homes of their own that this harness's agents use on their computers (`agent_harness.sign_in_home`). */
   homesInUse?: (harness: string) => MachineSignInTarget[];
 };
@@ -175,34 +247,63 @@ function defaultHomesInUse(harness: string): MachineSignInTarget[] {
   );
 }
 
-function defaultSessionNodeIdResolver(): (sessionKey: string) => MachineSignInTarget | undefined {
-  let nodeIdByAgent: Map<string, MachineSignInTarget> | undefined;
-  return (sessionKey: string): MachineSignInTarget | undefined => {
-    if (!nodeIdByAgent) {
-      nodeIdByAgent = new Map<string, MachineSignInTarget>();
-      try {
-        const nodeIdByMachine = new Map<string, string>();
-        for (const machine of listMachines()) {
-          if (machine.kind === "sidekick") {
-            nodeIdByMachine.set(machine.name.trim().toLowerCase(), machine.nodeId);
-          }
-        }
-        for (const row of listAgentHarnesses()) {
-          const machineName = row.machine?.trim().toLowerCase();
-          const nodeId = machineName ? nodeIdByMachine.get(machineName) : undefined;
-          if (nodeId) {
-            nodeIdByAgent.set(row.agentId.trim().toLowerCase(), {
-              nodeId,
-              ...(row.signInHome ? { home: row.signInHome } : {}),
-            });
-          }
-        }
-      } catch {
-        // Leave empty when 1p.db is unavailable in lightweight tests.
-      }
+type RegisteredMachine = { name: string; nodeId?: string };
+
+/**
+ * The machines list and the agents pinned to its machines, read once per view and only when asked: a session's
+ * paired computer and home by its agent, a paired computer's name, and an agent's pinned machine.
+ */
+export function defaultMachineRegistry(): Required<
+  Pick<HarnessPoolViewDeps, "sessionNodeIdOf" | "machineNameOf" | "agentMachineOf">
+> {
+  let read:
+    | { nameByNode: Map<string, string>; byAgent: Map<string, RegisteredMachine & { home?: string }> }
+    | undefined;
+  const load = () => {
+    if (read) {
+      return read;
     }
+    read = { nameByNode: new Map(), byAgent: new Map() };
+    try {
+      const byName = new Map<string, RegisteredMachine>();
+      for (const machine of listMachines()) {
+        if (machine.kind === "damaged") {
+          continue;
+        }
+        const nodeId = machine.kind === "sidekick" ? machine.nodeId : undefined;
+        byName.set(machine.name.trim().toLowerCase(), { name: machine.name, ...(nodeId ? { nodeId } : {}) });
+        if (nodeId) {
+          read.nameByNode.set(nodeId, machine.name);
+        }
+      }
+      for (const row of listAgentHarnesses()) {
+        const machine = row.machine ? byName.get(row.machine.trim().toLowerCase()) : undefined;
+        if (machine) {
+          read.byAgent.set(row.agentId.trim().toLowerCase(), {
+            ...machine,
+            ...(row.signInHome ? { home: row.signInHome } : {}),
+          });
+        }
+      }
+    } catch {
+      // Leave empty when 1p.db is unavailable in lightweight tests.
+    }
+    return read;
+  };
+  const agentMachine = (sessionKey: string) => {
     const agentId = parseAgentSessionKey(sessionKey)?.agentId?.trim().toLowerCase();
-    return agentId ? nodeIdByAgent.get(agentId) : undefined;
+    return agentId ? load().byAgent.get(agentId) : undefined;
+  };
+  return {
+    sessionNodeIdOf: (sessionKey) => {
+      const machine = agentMachine(sessionKey);
+      return machine?.nodeId ? { nodeId: machine.nodeId, ...(machine.home ? { home: machine.home } : {}) } : undefined;
+    },
+    machineNameOf: (nodeId) => load().nameByNode.get(nodeId),
+    agentMachineOf: (sessionKey) => {
+      const machine = agentMachine(sessionKey);
+      return machine ? { name: machine.name, ...(machine.nodeId ? { nodeId: machine.nodeId } : {}) } : undefined;
+    },
   };
 }
 
@@ -220,7 +321,7 @@ export function defaultHarnessPoolViewDeps(
     readList: (harness, store) => readHarnessPoolList({ harness, store, cfg }),
     readRecord: readHarnessPoolRecord,
     readRecordStrict: readHarnessPoolRecordStrict,
-    sessionNodeIdOf: defaultSessionNodeIdResolver(),
+    ...defaultMachineRegistry(),
     homesInUse: defaultHomesInUse,
     ...rest,
   };
@@ -236,11 +337,102 @@ function readOr<T>(part: string, harness: string, fallback: T, read: () => T): T
   }
 }
 
-export async function readHarnessPoolView(harness: string, deps: HarnessPoolViewDeps): Promise<HarnessPoolView> {
+function olderSessionsLimit(limit: number | undefined): number {
+  if (typeof limit !== "number" || !Number.isFinite(limit)) {
+    return OLDER_SESSIONS_DEFAULT_LIMIT;
+  }
+  return Math.min(OLDER_SESSIONS_MAX_LIMIT, Math.max(1, Math.floor(limit)));
+}
+
+/** Newest activity first, and the key, descending, between sessions last active at the same moment. */
+function newestFirst(a: HarnessPoolSession, b: HarnessPoolSession): number {
+  return (
+    b.lastActivityAt - a.lastActivityAt || (a.sessionKey < b.sessionKey ? 1 : a.sessionKey > b.sessionKey ? -1 : 0)
+  );
+}
+
+/**
+ * One page of the older sessions, in `newestFirst` order, from after the cursor's session. The cursor is a keyset
+ * position, so a session that turns up or goes while a caller pages neither repeats nor shifts a page. A cursor this
+ * view did not issue throws `InvalidCursorError`.
+ */
+function olderSessionsPage<T extends { session: HarnessPoolSession }>(
+  older: readonly T[],
+  request: HarnessPoolSessionsRequest,
+): { rows: T[]; nextCursor?: string } {
+  const limit = olderSessionsLimit(request.limit);
+  let start = 0;
+  if (request.cursor !== undefined) {
+    const after = decodeCursor(request.cursor, { key: "number", id: "string" });
+    const index = older.findIndex(
+      ({ session }) =>
+        session.lastActivityAt < after.key || (session.lastActivityAt === after.key && session.sessionKey < after.id),
+    );
+    start = index < 0 ? older.length : index;
+  }
+  const rows = older.slice(start, start + limit);
+  const last = rows.at(-1);
+  return start + limit < older.length && last
+    ? { rows, nextCursor: encodeCursor({ key: last.session.lastActivityAt, id: last.session.sessionKey }) }
+    : { rows };
+}
+
+export async function readHarnessPoolView(
+  harness: string,
+  deps: HarnessPoolViewDeps,
+  request: HarnessPoolSessionsRequest = {},
+): Promise<HarnessPoolView> {
   const rule = readOr("rule", harness, undefined, () => deps.findRule(harness));
   const providers = harnessPoolProviders(harness, rule, deps);
   const store = readOr("accounts", harness, undefined, () => deps.store());
-  const listed = store ? readOr("list", harness, [], () => deps.readList(harness, store)) : [];
+  const definition = harnessDefinitionOf(harness);
+  const transportMode: HarnessTransportMode = definition?.transportMode ?? "endpoint-routed";
+  let record: HarnessPoolRecord | undefined;
+  let recordRead: HarnessPoolRecordReadResult | undefined;
+  if (deps.readRecordStrict) {
+    recordRead = readOr("settings", harness, { status: "unavailable" as const }, () => deps.readRecordStrict!(harness));
+    record = recordRead.status === "present" ? recordRead.record : undefined;
+  } else {
+    record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
+  }
+  const recordUnreadable = recordRead?.status === "unavailable" || recordRead?.status === "malformed";
+  const bound =
+    transportMode === "machine-signed-in" || recordUnreadable
+      ? undefined
+      : readOr("pool-binding", harness, undefined, () =>
+          resolveHarnessBoundPool(
+            { harness, store, cfg: deps.cfg },
+            recordRead
+              ? { readRecordStrict: () => recordRead }
+              : deps.readRecord
+                ? { readRecord: deps.readRecord }
+                : undefined,
+          ),
+        );
+  // Bound to a named pool (`poolId`), the harness serves that pool's accounts, so its list is that pool's members, not
+  // its own stored list (D-1214). Bound to Default, or not bound yet (the first read binds Default), it lists its own
+  // list as before: Default holds every provider's accounts, which the list never named, and its own list is already
+  // kept to Default's side (`other-pools.ts`).
+  const namedPoolId = record?.poolId && record.poolId !== DEFAULT_ACCOUNT_POOL_ID ? record.poolId : undefined;
+  // A named binding whose pool cannot be read lists nothing: never the stored list it no longer serves.
+  const listed = !store
+    ? []
+    : namedPoolId
+      ? bound
+        ? readOr("list", harness, [], () =>
+            listedAccountsFromPool({
+              pool: bound.pool,
+              harness,
+              store,
+              ...(deps.cfg ? { cfg: deps.cfg } : {}),
+              ...(record ? { record } : {}),
+              keepOffInArc: true,
+            }),
+          )
+        : []
+      : readOr("list", harness, [], () => deps.readList(harness, store));
+  // An account off in Arc stays in the list, shown as off (parked), and is never one the pool walks.
+  const walkable = store ? listed.filter((account) => accountUsableInArc(store, account.profileId)) : listed;
   const machineOnly = harnessOnMachineSignIn(harness);
   const servedByProvider = (provider: string) =>
     providers.some((one) => normalizeProviderIdForAuth(one) === normalizeProviderIdForAuth(provider));
@@ -267,7 +459,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
             provider,
             cfg: deps.cfg,
             now: deps.now,
-            listed: usableListedAccounts(listed, provider, store),
+            listed: usableListedAccounts(walkable, provider, store),
           }).accounts.map((account) => {
             const label = authProfileDisplayName(store.profiles[account.profileId]);
             return label ? { ...account, label } : account;
@@ -297,7 +489,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
               provider,
               cfg: deps.cfg,
               now: deps.now,
-              listed: usableListedAccounts(listed, provider, store),
+              listed: usableListedAccounts(walkable, provider, store),
             }).accounts,
         )
       : [];
@@ -308,27 +500,19 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     }
   }
   const list = store
-    ? listed.map((account) =>
-        listEntry(account, standing, store, served(account.provider, account.profileId), deps.now),
-      )
+    ? listed.map((account) => {
+        const entry = listEntry(account, standing, store, served(account.provider, account.profileId), deps.now);
+        return accountUsableInArc(store, account.profileId) ? entry : { ...entry, state: "parked" as const };
+      })
     : [];
   const addable = store ? addableAccounts(store, listed, served) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);
-  const sessions = rows
-    .map(({ sessionKey, entry, acp }): HarnessPoolSession => {
-      const keys = readOr("seat-keys", harness, [], () => deps.seatKeysOf(sessionKey));
-      // An account that left the pool is not one the session is on: the pool drops it on the key's next request.
-      const pins = harnessAccountsOf(entry);
-      const accounts = pools.flatMap(({ provider, accounts: inPool }) => {
-        // The key's account in memory, else the one the session's row records (it outlives a restart).
-        const profileId = [
-          ...keys.map((keyId) => stickyAccountOf(keyId, provider)),
-          pins[provider.toLowerCase()]?.profileId,
-        ].find((id) => id !== undefined && inPool.some((account) => account.profileId === id));
-        return profileId ? [{ provider, profileId }] : [];
-      });
+  // Where each session stands is cheap to read; the account it is on is read only for the sessions this answer carries.
+  const standings = rows
+    .map((row) => {
+      const { sessionKey, entry, acp } = row;
       const waiting = harnessWaitOf(sessionKey, acp);
-      return {
+      const session: HarnessPoolSession = {
         sessionKey,
         ...(entry.label ? { label: entry.label } : {}),
         state: acp.state,
@@ -336,25 +520,41 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         liveTurn: deps.hasLiveTurn(sessionKey),
         ...(typeof entry.haltedAt === "number" ? { halted: true as const } : {}),
         lastActivityAt: acp.lastActivityAt,
-        accounts,
+        accounts: [],
         ...(waiting ? { waiting: { until: waiting.until, since: waiting.since, reason: waiting.reason } } : {}),
       };
+      return { entry, session };
     })
-    .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
-  const definition = harnessDefinitionOf(harness);
-  const transportMode: HarnessTransportMode = definition?.transportMode ?? "endpoint-routed";
-  let record: HarnessPoolRecord | undefined;
-  let recordRead: HarnessPoolRecordReadResult | undefined;
-  if (deps.readRecordStrict) {
-    recordRead = readOr("settings", harness, { status: "unavailable" as const }, () => deps.readRecordStrict!(harness));
-    record = recordRead.status === "present" ? recordRead.record : undefined;
-  } else {
-    record = readOr("settings", harness, undefined, () => deps.readRecord?.(harness));
-  }
-  const recordUnreadable = recordRead?.status === "unavailable" || recordRead?.status === "malformed";
+    .toSorted((a, b) => newestFirst(a.session, b.session));
+  const live = standings.filter(({ session }) => isLiveHarnessSession(session, deps.now));
+  const older = standings.filter(({ session }) => !isLiveHarnessSession(session, deps.now));
+  const olderPage =
+    request.older === true || request.cursor !== undefined ? olderSessionsPage(older, request) : undefined;
+  const withAccounts = ({
+    entry,
+    session,
+  }: {
+    entry: SessionEntry;
+    session: HarnessPoolSession;
+  }): HarnessPoolSession => {
+    const { sessionKey } = session;
+    const keys = readOr("seat-keys", harness, [], () => deps.seatKeysOf(sessionKey));
+    // An account that left the pool is not one the session is on: the pool drops it on the key's next request.
+    const pins = harnessAccountsOf(entry);
+    const accounts = pools.flatMap(({ provider, accounts: inPool }) => {
+      // The key's account in memory, else the one the session's row records (it outlives a restart).
+      const profileId = [
+        ...keys.map((keyId) => stickyAccountOf(keyId, provider)),
+        pins[provider.toLowerCase()]?.profileId,
+      ].find((id) => id !== undefined && inPool.some((account) => account.profileId === id));
+      return profileId ? [{ provider, profileId }] : [];
+    });
+    return { ...session, accounts };
+  };
   const settings = definition ? harnessSettingsView(definition, record) : undefined;
 
   let modeFields: Partial<HarnessPoolView>;
+  const machineOfSession = new Map<string, HarnessSessionMachine>();
   if (transportMode === "machine-signed-in") {
     const nodes = deps.nodes ? await Promise.resolve(deps.nodes()).catch((): NodeListNode[] => []) : [];
     const thresholdPercent = record?.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
@@ -363,11 +563,37 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       store,
       nodes,
       sessions: rows,
+      hasLiveTurn: deps.hasLiveTurn,
       now: deps.now,
       quotaHoldPercent: thresholdPercent,
       sessionNodeIdResolver: deps.sessionNodeIdOf,
       homesInUse: readOr("homes", harness, [], () => deps.homesInUse?.(harness) ?? []),
+      machineNameOf: deps.machineNameOf,
     });
+    const provider = ownSignInProviderOf(harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
+    const rowOf = new Map(machines.map((row) => [machineSignInTargetKey(row), row]));
+    for (const { sessionKey, entry, acp } of rows) {
+      const target = sessionMachineTarget({ sessionKey, entry, acp, resolver: deps.sessionNodeIdOf });
+      if (!target) {
+        continue;
+      }
+      const name =
+        (rowOf.get(machineSignInTargetKey(target)) ?? rowOf.get(machineSignInTargetKey({ nodeId: target.nodeId })))
+          ?.name ??
+        deps.machineNameOf?.(target.nodeId) ??
+        target.nodeId;
+      const profileId = machineSignInProfileId(target.nodeId, provider, target.home);
+      const cred = store?.profiles[profileId];
+      const signIn = cred?.type === "machine" ? cred : undefined;
+      const account = signIn ? (authProfileDisplayName(signIn) ?? signIn.email?.trim()) : undefined;
+      machineOfSession.set(sessionKey, {
+        nodeId: target.nodeId,
+        ...(target.home ? { home: target.home } : {}),
+        name,
+        ...(signIn ? { profileId } : {}),
+        ...(account ? { account } : {}),
+      });
+    }
     modeFields = {
       machines,
       ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
@@ -378,18 +604,6 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       },
     };
   } else {
-    const bound = recordUnreadable
-      ? undefined
-      : readOr("pool-binding", harness, undefined, () =>
-          resolveHarnessBoundPool(
-            { harness, store, cfg: deps.cfg },
-            recordRead
-              ? { readRecordStrict: () => recordRead }
-              : deps.readRecord
-                ? { readRecord: deps.readRecord }
-                : undefined,
-          ),
-        );
     const readyAccounts: HarnessReadyAccountPreview[] = [];
     if (bound && store) {
       const storedAccounts = readStoredAccounts(store);
@@ -451,6 +665,12 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         }
       }
     }
+    for (const { sessionKey } of rows) {
+      const machine = readOr("machine", harness, undefined, () => deps.agentMachineOf?.(sessionKey));
+      if (machine) {
+        machineOfSession.set(sessionKey, machine);
+      }
+    }
     const routingProfile = record?.routingProfile ?? definition?.routingProfile;
     modeFields = {
       ...(bound
@@ -463,6 +683,11 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     };
   }
 
+  const withMachine = (session: HarnessPoolSession): HarnessPoolSession => {
+    const machine = machineOfSession.get(session.sessionKey);
+    return machine ? { ...session, machine } : session;
+  };
+
   return {
     harness,
     transportMode,
@@ -474,7 +699,16 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     list,
     addable,
     pools,
-    sessions,
+    sessions: live.map(withAccounts).map(withMachine),
+    olderSessions: {
+      total: older.length,
+      ...(olderPage
+        ? {
+            sessions: olderPage.rows.map(withAccounts).map(withMachine),
+            ...(olderPage.nextCursor ? { nextCursor: olderPage.nextCursor } : {}),
+          }
+        : {}),
+    },
     ...(settings ? { settings } : {}),
     now: deps.now,
   };

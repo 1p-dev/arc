@@ -13,7 +13,6 @@ import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
   COPILOT_HARNESS,
-  GEMINI_HARNESS,
   HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
   KIMI_HARNESS,
@@ -859,9 +858,9 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 
   it("sends the servers the agent selected beside Arc's own, again at a reopen, and a remote one only to a harness that takes HTTP", async () => {
-    // Every harness Arc runs takes HTTP servers now (Gemini CLI 0.70.0 advertises them): one that does not stands in.
-    const noHttp: HarnessDefinition = { ...GEMINI_HARNESS, mcp: { ...GEMINI_HARNESS.mcp, transports: [] } };
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(noHttp) });
+    // Every harness Arc runs takes HTTP servers now: one that does not stands in.
+    const noHttp: HarnessDefinition = { ...OPENCODE_HARNESS, mcp: { ...OPENCODE_HARNESS.mcp, transports: [] } };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), opencode: withFakeCommand(noHttp) });
     const selected = [
       {
         name: "files",
@@ -896,8 +895,8 @@ describe("Arc's ACP client as the arc backend", () => {
     }
 
     await ensureOpen({
-      sessionKey: "agent:gemini:acp:selected",
-      agent: "gemini",
+      sessionKey: "agent:opencode:acp:selected",
+      agent: "opencode",
       mode: "persistent",
       cwd: dir,
       mcpServers: selected,
@@ -1067,7 +1066,7 @@ describe("a turn the harness starts on its own", () => {
 // system". The client declares the capability only where the definition takes it, and routes each child's updates.
 describe("a harness's own subagents as sessions", () => {
   it("are declared for a harness whose definition takes them, and kept, with their brief, text and end", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), opencode: withFakeCommand(OPENCODE_HARNESS) });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:sub",
       agent: "claude",
@@ -1102,13 +1101,13 @@ describe("a harness's own subagents as sessions", () => {
     );
     expect(events).not.toContainEqual(expect.objectContaining({ text: "Done reading." }));
 
-    const gemini = await ensureOpen({
-      sessionKey: "agent:gemini:acp:sub",
-      agent: "gemini",
+    const opencode = await ensureOpen({
+      sessionKey: "agent:opencode:acp:sub",
+      agent: "opencode",
       mode: "persistent",
       cwd: dir,
     });
-    await turn(gemini, "hello");
+    await turn(opencode, "hello");
     expect(logged("initialize").at(-1)?.params.clientCapabilities).not.toHaveProperty("subagents");
   });
 });
@@ -1585,5 +1584,59 @@ describe("a new session of a harness with default models of its own", () => {
     await ensureOpen({ sessionKey: "agent:sam:acp:arc", agent: "claude", mode: "persistent", cwd: dir });
     expect(logged("session/set_config_option")).toEqual([]);
     expect(lastOwnOfferedModels("sam")).toBeUndefined();
+  });
+
+  // T-1214: readLiveModels opens a lazy session early, re-reads once on a fresh unprompted process when refresh is
+  // requested (updating lastOwnOfferedModels), and never replaces a session that has already been prompted.
+  it("readLiveModels opens lazily, refreshes an unprompted session once, and keeps a prompted session intact", async () => {
+    const queueFile = path.join(dir, "models-queue.jsonl");
+    fs.writeFileSync(
+      queueFile,
+      [
+        JSON.stringify([
+          { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+          { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+        ]),
+        JSON.stringify([
+          { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+          { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        ]),
+      ].join("\n") + "\n",
+    );
+    const base = withFakeCommand(CLAUDE_HARNESS, `--models-queue ${queueFile}`);
+    const ownHarness: HarnessDefinition = {
+      ...base,
+      acp: { ...base.acp, process: "per-session" },
+      models: { ...CLAUDE_HARNESS.models, own: { known: [], defaults: ["gemini-4-neon"] } },
+    };
+    runtime = makeRuntime({ claude: ownHarness });
+    keyFor("agent:agy-local:acp:live-check", "claude");
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:agy-local:acp:live-check",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    // Still lazy after ensureSession: no session/new yet.
+    expect(logged("session/new")).toHaveLength(0);
+
+    const first = await runtime.readLiveModels({ handle });
+    expect(first.availableModels).toEqual(["gemini-4-neon", "gemini-4-carbon"]);
+    expect(lastOwnOfferedModels("agy-local")?.available).toEqual(["gemini-4-neon", "gemini-4-carbon"]);
+    expect(logged("session/new")).toHaveLength(1);
+
+    // Refresh on an unprompted session reopens a fresh process and picks up the updated list.
+    const refreshed = await runtime.readLiveModels({ handle, refresh: true });
+    expect(refreshed.availableModels).toEqual(["gemini-4-neon", "claude-opus-5-5"]);
+    expect(lastOwnOfferedModels("agy-local")?.available).toEqual(["gemini-4-neon", "claude-opus-5-5"]);
+    expect(logged("session/new")).toHaveLength(2);
+    const pids = logged("session/new").map((entry) => entry.pid);
+    expect(pids[1]).not.toBe(pids[0]);
+
+    // Once prompted, refresh must never replace the active conversation.
+    await collect(runtime.runTurn({ handle, text: "hello", mode: "prompt", requestId: "r-live-1" }));
+    const afterPrompt = await runtime.readLiveModels({ handle, refresh: true });
+    expect(afterPrompt.availableModels).toEqual(["gemini-4-neon", "claude-opus-5-5"]);
+    expect(logged("session/new")).toHaveLength(2);
   });
 });

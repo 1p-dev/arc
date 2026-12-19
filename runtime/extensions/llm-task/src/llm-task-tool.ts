@@ -2,7 +2,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import Ajv from "ajv";
-import { createManagedTempDir, formatXHighModelHint, normalizeThinkLevel, supportsXHighThinking } from "../api.js";
+import {
+  createManagedTempDir,
+  formatXHighModelHint,
+  normalizeThinkLevel,
+  resolveSessionPoolIdForSideRun,
+  supportsXHighThinking,
+} from "../api.js";
 import type { PlayerOnePluginApi } from "../api.js";
 
 const AjvCtor = Ajv as unknown as typeof import("ajv").default;
@@ -44,7 +50,10 @@ type PluginCfg = {
 
 const INVALID_THINKING_LEVELS_HINT = "off, minimal, low, medium, high, adaptive, and xhigh where supported";
 
-export function createLlmTaskTool(api: PlayerOnePluginApi) {
+/** The chat the tool is called from: its pool is the one the run pays from. */
+export type LlmTaskToolContext = { sessionKey?: string; agentId?: string };
+
+export function createLlmTaskTool(api: PlayerOnePluginApi, ctx: LlmTaskToolContext = {}) {
   return {
     name: "llm-task",
     label: "LLM Task",
@@ -140,6 +149,12 @@ export function createLlmTaskTool(api: PlayerOnePluginApi) {
 
       const fullPrompt = `${system}\n\nTASK:\n${prompt}\n\nINPUT_JSON:\n${inputJson}\n`;
 
+      // The calling chat's pool, so the run pays where the chat does (a project's pool, not always Default).
+      const poolId = resolveSessionPoolIdForSideRun({
+        ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}),
+        ...(ctx.agentId ? { agentId: ctx.agentId } : {}),
+      });
+
       let tmpDir: string | null = null;
       try {
         tmpDir = await createManagedTempDir("llm-task");
@@ -158,6 +173,7 @@ export function createLlmTaskTool(api: PlayerOnePluginApi) {
           model,
           authProfileId,
           authProfileIdSource: authProfileId ? "user" : "auto",
+          ...(poolId ? { poolId } : {}),
           thinkLevel,
           streamParams,
           disableTools: true,

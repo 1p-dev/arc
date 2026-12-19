@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
+import { INBOX_THREAD_POINTER_SKEW_MS } from "../../gateway/inbox-thread-turn-read.js";
 import {
   clearNotificationChannelsForTests,
   createWebUiNotificationChannel,
@@ -60,6 +65,7 @@ import {
   type OperatorChatBridge,
   type OperatorReplySessionResolution,
   type OperatorReplyTurnDeliveryParams,
+  type OperatorReplyTurnDeliveryResult,
 } from "./request-entries.js";
 
 const ALPHA_MAIN = "agent:alpha:aa:root";
@@ -105,6 +111,8 @@ let nextSessionResolution:
   | null;
 let transcriptsByPointer: Map<string, InboxThreadMessage[]>;
 let replyCounter: number;
+/** When set, what the bridge answers a reply delivery with (as the gateway bridge would), instead of a fresh run. */
+let replyOverride: ((params: OperatorReplyTurnDeliveryParams) => OperatorReplyTurnDeliveryResult) | null;
 let uninstallBridge: (() => void) | undefined;
 
 function makeConfirmCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxBodyCardSnapshot {
@@ -150,6 +158,7 @@ async function callQuestions(
 ): Promise<Record<string, unknown>> {
   const sessionKey = opts.sessionKey ?? ALPHA_CHILD;
   const agentId = opts.agentId ?? "alpha";
+  markInboxWritingSkillConfirmedForTests(sessionKey);
   const tool = createQuestionsTool(agentId, sessionKey, { agentId, sessionKey }, async () => ({ ok: true }));
   const res = await tool.execute("call-1", params);
   return JSON.parse(res.content[0].text) as Record<string, unknown>;
@@ -164,6 +173,7 @@ beforeEach(() => {
   setPlayerOneDbPathForTests(join(tempDir, "player-one.db"));
   getOrchestrationDb();
   resetOperatorConversationStateForTests();
+  resetInboxWritingGateForTests();
 
   deliveredTurns = [];
   deliveredReplies = [];
@@ -179,6 +189,7 @@ beforeEach(() => {
   nextSessionResolution = null;
   transcriptsByPointer = new Map();
   replyCounter = 0;
+  replyOverride = null;
 
   clearNotificationChannelsForTests();
   registerNotificationChannel(
@@ -210,6 +221,9 @@ beforeEach(() => {
         ...params,
         observedReplyToInDb: storedNow?.replyTo,
       });
+      if (replyOverride) {
+        return replyOverride(params);
+      }
       const runId = `run-reply-${replyCounter}`;
       const userMessageId = `msg-op-${replyCounter}`;
       const sessionId = `sid-${params.sessionKey.replace(/[^a-z0-9]/gi, "-")}`;
@@ -254,7 +268,14 @@ beforeEach(() => {
       live: Boolean(sessionKey && liveSessions.has(sessionKey)),
     }),
     readThreadTurn: async (pointer: InboxThreadPointer) => {
-      return transcriptsByPointer.get(`${pointer.sessionKey}:${pointer.sessionId}:${pointer.runId}`) ?? [];
+      const turn = transcriptsByPointer.get(`${pointer.sessionKey}:${pointer.sessionId}:${pointer.runId}`) ?? [];
+      // As the real reader (gateway/inbox-thread-turn-read.ts): it looks for the operator's row only from the
+      // pointer's time, less the skew, onwards. A pointer stamped later than its row reads as an empty turn.
+      const operatorRow = turn.find((message) => message.role === "operator");
+      if (operatorRow && Date.parse(operatorRow.at) < Date.parse(pointer.at) - INBOX_THREAD_POINTER_SKEW_MS) {
+        return [];
+      }
+      return turn;
     },
     getBodyCard: (uiId) => cardsById.get(uiId) ?? null,
     recordCardResponse: (params) => {
@@ -277,6 +298,7 @@ afterEach(() => {
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
   resetOperatorConversationStateForTests();
+  resetInboxWritingGateForTests();
   closeOrchestrationDb();
   closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
@@ -653,6 +675,182 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     // Closing drops from observer
     await closeOperatorRequest({ requestId, outcome: "Resolved" });
     expect(operatorConversationObserverStats().trackedEntries).toBe(0);
+  });
+
+  it("records no run id for a reply the bridge found no run for (a repeat of one whose turn already ran), and still delivers it", async () => {
+    const asked = await callQuestions({
+      action: "ask",
+      question: "Add these lines to the Antigravity skill?",
+      options: ["Add them", "Change something"],
+      expiresInMinutes: 60,
+    });
+    const requestId = String(asked.requestId);
+    const key = `inbox-reply:${requestId}:21b4f988-fc84-4cb1-a797-63ca24463e16`;
+
+    // The first send: the gateway bridge found the queued dispatch row and returned its run id.
+    replyOverride = (params) => ({
+      delivered: true,
+      runId: "cebce0b3-6479-4753-b4d1-fadf453abd6c",
+      userMessageId: params.idempotencyKey,
+      sessionId: "sid-alpha-child",
+    });
+    const first = await replyToOperatorRequest({ requestId, message: "hello?", via: "in-app", idempotencyKey: key });
+    expect(first.ok).toBe(true);
+    expect(first.runId).toBe("cebce0b3-6479-4753-b4d1-fadf453abd6c");
+
+    // The same reply sent again after its turn ran: the queue answers with the old receipt and has no row, so the
+    // bridge (inbox-reply-bridge.ts deliverReplyTurn) returns no run id.
+    replyOverride = (params) => ({
+      delivered: true,
+      userMessageId: params.idempotencyKey,
+      sessionId: "sid-alpha-child",
+    });
+    const again = await replyToOperatorRequest({ requestId, message: "hello?", via: "in-app", idempotencyKey: key });
+    expect(again.ok).toBe(true);
+    expect(again.runId).toBeUndefined();
+    expect(again.userMessageId).toBe(key);
+
+    const stored = getOperatorRequest(requestId)!;
+    // No made-up run id is stored: nothing a run sends would ever match the reply's own message id.
+    expect(stored.replyTurnRunId).toBeUndefined();
+    expect(stored.thread).toHaveLength(1);
+    // The thread pointer keeps the earlier delivery's run id for the same message.
+    expect(stored.thread?.[0]).toMatchObject({ userMessageId: key, runId: "cebce0b3-6479-4753-b4d1-fadf453abd6c" });
+    expect(
+      observeOperatorReplyAssistantOutput({
+        sessionKey: ALPHA_CHILD,
+        runId: key,
+        text: "An answer under the message id",
+      }),
+    ).toBe(0);
+
+    // A first reply with no run id at all still delivers; its pointer names its rows by the message id.
+    const asked2 = await callQuestions({
+      action: "ask",
+      question: "Hold the release?",
+      options: ["Hold", "Ship"],
+      expiresInMinutes: 60,
+    });
+    const requestId2 = String(asked2.requestId);
+    const key2 = `inbox-reply:${requestId2}:0e6eedcb-7c83-473a-b0fc-9639677b5645`;
+    const lone = await replyToOperatorRequest({
+      requestId: requestId2,
+      message: "why?",
+      via: "in-app",
+      idempotencyKey: key2,
+    });
+    expect(lone.ok).toBe(true);
+    expect(lone.runId).toBeUndefined();
+    const stored2 = getOperatorRequest(requestId2)!;
+    expect(stored2.replyTurnRunId).toBeUndefined();
+    expect(stored2.thread?.[0]).toMatchObject({ userMessageId: key2, runId: key2 });
+  });
+
+  it("leaves the entry's thread exactly as it was after a same-key resend, on screen and in the next reply's context, while a new reply still appends", async () => {
+    const asked = await callQuestions({
+      action: "ask",
+      question: "[R163-A] Pick one",
+      options: ["Fine", "Later"],
+      expiresInMinutes: 60,
+    });
+    const requestId = String(asked.requestId);
+    const sessionId = "sid-alpha-child";
+    // As the gateway bridge answers: the reply's own key is its message id, and the run id comes from its dispatch.
+    const deliverAs = (runId?: string) => {
+      replyOverride = (params) => ({
+        delivered: true,
+        ...(runId ? { runId } : {}),
+        userMessageId: params.idempotencyKey,
+        sessionId,
+      });
+    };
+    // Each answered turn as the session transcript holds it: the operator's row at the send, then the answer.
+    const answered = (runId: string, key: string, question: string, answer: string) => {
+      const at = new Date().toISOString();
+      transcriptsByPointer.set(`${ALPHA_CHILD}:${sessionId}:${runId}`, [
+        { id: key, role: "operator", at, runId, parts: [{ type: "text", text: question }] },
+        { id: `${runId}:agent`, role: "agent", at, runId, parts: [{ type: "text", text: answer }] },
+      ]);
+    };
+
+    const keyOne = `inbox-reply:${requestId}:one`;
+    deliverAs("2227a05b-run-one");
+    answered("2227a05b-run-one", keyOne, "R163 one: which would you pick?", "I'd pick Fine.");
+    expect(
+      (
+        await replyToOperatorRequest({
+          requestId,
+          message: "R163 one: which would you pick?",
+          via: "in-app",
+          idempotencyKey: keyOne,
+        })
+      ).ok,
+    ).toBe(true);
+
+    vi.advanceTimersByTime(89_000);
+    const keyThree = `inbox-reply:${requestId}:da82c1f3`;
+    deliverAs("91b97bcd-run-three");
+    answered("91b97bcd-run-three", keyThree, "R163 three: is it urgent?", "No, it isn't urgent.");
+    expect(
+      (
+        await replyToOperatorRequest({
+          requestId,
+          message: "R163 three: is it urgent?",
+          via: "in-app",
+          idempotencyKey: keyThree,
+        })
+      ).ok,
+    ).toBe(true);
+
+    const pointersBefore = getOperatorRequest(requestId)!.thread;
+    const shownBefore = await getOperatorInboxThread(requestId);
+    expect(shownBefore.ok).toBe(true);
+    const messagesBefore = shownBefore.ok ? shownBefore.thread.messages : [];
+    expect(messagesBefore.map((m) => m.parts.map((p) => ("text" in p ? p.text : "")).join(""))).toEqual([
+      "R163 one: which would you pick?",
+      "I'd pick Fine.",
+      "R163 three: is it urgent?",
+      "No, it isn't urgent.",
+    ]);
+
+    // Three's request sent again with the same key after its turn ran (a client retry): the queue answers with the
+    // old receipt, so the bridge finds no run id.
+    vi.advanceTimersByTime(41_000);
+    deliverAs(undefined);
+    const resent = await replyToOperatorRequest({
+      requestId,
+      message: "R163 three: is it urgent?",
+      via: "in-app",
+      idempotencyKey: keyThree,
+    });
+    expect(resent.ok).toBe(true);
+    expect(resent.runId).toBeUndefined();
+
+    // The thread is exactly as before: no pointer re-stamped with the resend's time, none moved.
+    expect(getOperatorRequest(requestId)!.thread).toEqual(pointersBefore);
+    expect(resent.request?.thread).toEqual(pointersBefore);
+    // On screen: the entry's conversation still shows three's exchange.
+    const shownAfter = await getOperatorInboxThread(requestId);
+    expect(shownAfter.ok && shownAfter.thread.messages).toEqual(messagesBefore);
+
+    // A genuinely new reply (a new key) still appends a pointer, and its turn's "Recent inbox thread" still has three.
+    vi.advanceTimersByTime(107_000);
+    const keyFive = `inbox-reply:${requestId}:five`;
+    deliverAs("5e5e5e5e-run-five");
+    const five = await replyToOperatorRequest({
+      requestId,
+      message: "R163 five: still there?",
+      via: "in-app",
+      idempotencyKey: keyFive,
+    });
+    expect(five.ok).toBe(true);
+    const pointersAfter = getOperatorRequest(requestId)!.thread ?? [];
+    expect(pointersAfter.slice(0, -1)).toEqual(pointersBefore);
+    expect(pointersAfter.at(-1)).toMatchObject({ userMessageId: keyFive, runId: "5e5e5e5e-run-five" });
+    const fiveContext = deliveredReplies.at(-1)!.entryContextText;
+    expect(fiveContext).toContain("Recent inbox thread:");
+    expect(fiveContext).toContain("R163 three: is it urgent?");
+    expect(fiveContext).toContain("No, it isn't urgent.");
   });
 
   it("moves ended sessions to another live session of the exact same agent or creates a fresh one, recording replyTo BEFORE delivery", async () => {

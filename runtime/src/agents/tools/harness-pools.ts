@@ -47,6 +47,8 @@ type ListEntry = {
   phrase: BillingPhrase;
   canBill: boolean;
   family: boolean;
+  /** In the list by itself, not stored in it (`list.ts`). */
+  joined?: true;
   served: boolean;
   state: string;
   restingUntil?: number;
@@ -138,7 +140,7 @@ function row(account: ListEntry | Addable) {
     ...("state" in account
       ? {
           state: effectiveState(account),
-          joined: account.family ? "by itself (its family's plan account)" : "added",
+          joined: account.joined ? "by itself (its family's plan account)" : "added",
           ...(account.restingUntil ? { until: new Date(account.restingUntil).toISOString() } : {}),
           ...(account.reason ? { reason: account.reason } : {}),
         }
@@ -518,7 +520,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
     ownerOnly: true,
     description:
       `The accounts each coding harness may use (its pool), in the order it tries them, as Admin, Harnesses shows them: harness is the harness's routing name, ${HARNESS_ROSTER}. ` +
-      "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's, Kimi Code keys in Kimi Code's, GitHub Copilot accounts in GitHub Copilot CLI's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. OpenCode has no family: its list starts empty. GitHub Copilot CLI and Gemini CLI have no sign-in of their own: they run only on this list (Gemini CLI on a Google key, added on the operator's yes). " +
+      "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's, Kimi Code keys in Kimi Code's, GitHub Copilot accounts in GitHub Copilot CLI's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. OpenCode has no family: its list starts empty. GitHub Copilot CLI has no sign-in of its own: it runs only on this list. " +
       "action=list (harness): the list with how each bills, where each stands (ready, cooling until, parked, signed-out, needs-ok) and whether the harness's models come from its provider, and the accounts that could be added. " +
       "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): an account that cannot bill goes in at once; one that can bill raises a card in this chat showing the account and how it bills, and goes in only on the operator's yes; never put one in any other way. " +
       "action=remove (harness, profileId): out at once, and it stays out, a plan account of the family included, until added again. " +

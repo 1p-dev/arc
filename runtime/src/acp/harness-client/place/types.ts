@@ -13,7 +13,7 @@
 import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
 import type { ComputerNodeScriptResult } from "../computer-node-script.js";
 import type { RemoteKeyFileSink } from "../remote-key-files.js";
-import type { AcpChannel, AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "../transport.js";
+import type { AcpChannel, AcpChannelKeyFiles, AcpLaunch, AcpLaunchKey, AcpTransport } from "../transport.js";
 
 /** What kind of place it is: this installation, a computer paired through Sidekick, or (later) a server over SSH. */
 export type PlaceKind = "gateway" | "sidekick" | "ssh";
@@ -87,6 +87,8 @@ export type PlaceKeyFileSinkParams = {
   recipient: string;
   tag: string;
   open: () => Promise<AcpChannelKeyFiles | null>;
+  openWithKeys?: (keys: readonly AcpLaunchKey[]) => Promise<{ openKeyPaths?: Readonly<Record<string, string>> } | null>;
+  supportsOpenKeys?: () => boolean;
 };
 
 export interface HarnessPlace extends AcpTransport {

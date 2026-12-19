@@ -51,6 +51,7 @@ import { loadSessionEntry } from "../session-utils.lookup.js";
 import { credentialIdentity } from "./credential-identity.js";
 import { readHarnessPoolList, readHarnessPoolRecordStrict } from "./list-store.js";
 import type { HarnessFamilyReader, HarnessListedAccount, HarnessPoolRecord } from "./list.js";
+import { legacyListOnDefaultSide } from "./other-pools.js";
 import { isLegacyHarnessListCustomized, resolveHarnessBoundPool } from "./pool-binding.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
@@ -426,6 +427,8 @@ export function listedAccountsFromPool(params: {
   cfg?: PlayerOneConfig;
   record?: HarnessPoolRecord;
   familyHarnessesOf?: HarnessFamilyReader;
+  /** Keep a member that is off in Arc (the page lists it, as off); readiness reads leave it out. */
+  keepOffInArc?: boolean;
 }): HarnessListedAccount[] {
   const { pool, harness, store, record } = params;
   if (pool.disabledKinds?.chat === true) {
@@ -444,7 +447,7 @@ export function listedAccountsFromPool(params: {
     if (!cred || cred.type === "machine") {
       continue;
     }
-    if (accountUseRefusal(store, profileId)) {
+    if (!params.keepOffInArc && accountUseRefusal(store, profileId)) {
       continue;
     }
     const phrase = billingPhraseOfStoredProfile(store, profileId);
@@ -498,13 +501,17 @@ export function readEffectiveHarnessListedAccounts(
     );
   }
   if (effective.source === "legacy") {
-    return readHarnessPoolList({
-      harness: params.harness,
-      store: params.store,
-      ...(params.cfg ? { cfg: params.cfg } : {}),
-      ...(params.familyHarnessesOf ? { familyHarnessesOf: params.familyHarnessesOf } : {}),
-      record: effective.record ?? null,
-    });
+    // The walk's own bound (`pool.ts`): an account it would never walk is never read as one that routes.
+    return legacyListOnDefaultSide(
+      readHarnessPoolList({
+        harness: params.harness,
+        store: params.store,
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+        ...(params.familyHarnessesOf ? { familyHarnessesOf: params.familyHarnessesOf } : {}),
+        record: effective.record ?? null,
+      }),
+      effective.record,
+    );
   }
   return listedAccountsFromPool({
     pool: effective.pool,

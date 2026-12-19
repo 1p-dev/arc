@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 import { resolveAuthProfileOrder } from "./auth-profiles.js";
 import { ANTHROPIC_CFG, ANTHROPIC_STORE } from "./auth-profiles.resolve-auth-profile-order.fixtures.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
@@ -153,53 +154,56 @@ describe("resolveAuthProfileOrder", () => {
     },
   );
 
-  it("mode: oauth config accepts both oauth and token credentials (issue #559)", () => {
-    const now = Date.now();
-    const storeWithBothTypes: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:oauth-cred": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "access-token",
-          refresh: "refresh-token",
-          expires: now + 60_000,
-        },
-        "anthropic:token-cred": {
-          type: "token",
-          provider: "anthropic",
-          token: "just-a-token",
-          expires: now + 60_000,
-        },
-      },
-    };
-
-    const orderOauthCred = resolveAuthProfileOrder({
-      store: storeWithBothTypes,
-      provider: "anthropic",
-      cfg: {
-        auth: {
-          profiles: {
-            "anthropic:oauth-cred": { provider: "anthropic", mode: "oauth" },
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "mode: oauth config accepts both oauth and token credentials (issue #559)",
+    () => {
+      const now = Date.now();
+      const storeWithBothTypes: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:oauth-cred": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "access-token",
+            refresh: "refresh-token",
+            expires: now + 60_000,
+          },
+          "anthropic:token-cred": {
+            type: "token",
+            provider: "anthropic",
+            token: "just-a-token", // secret-scan-ok: test fixture
+            expires: now + 60_000,
           },
         },
-      },
-    });
-    expect(orderOauthCred).toContain("anthropic:oauth-cred");
+      };
 
-    const orderTokenCred = resolveAuthProfileOrder({
-      store: storeWithBothTypes,
-      provider: "anthropic",
-      cfg: {
-        auth: {
-          profiles: {
-            "anthropic:token-cred": { provider: "anthropic", mode: "oauth" },
+      const orderOauthCred = resolveAuthProfileOrder({
+        store: storeWithBothTypes,
+        provider: "anthropic",
+        cfg: {
+          auth: {
+            profiles: {
+              "anthropic:oauth-cred": { provider: "anthropic", mode: "oauth" },
+            },
           },
         },
-      },
-    });
-    expect(orderTokenCred).toContain("anthropic:token-cred");
-  });
+      });
+      expect(orderOauthCred).toContain("anthropic:oauth-cred");
+
+      const orderTokenCred = resolveAuthProfileOrder({
+        store: storeWithBothTypes,
+        provider: "anthropic",
+        cfg: {
+          auth: {
+            profiles: {
+              "anthropic:token-cred": { provider: "anthropic", mode: "oauth" },
+            },
+          },
+        },
+      });
+      expect(orderTokenCred).toContain("anthropic:token-cred");
+    },
+  );
 
   it("mode: token config rejects oauth credentials (issue #559 root cause)", () => {
     const now = Date.now();

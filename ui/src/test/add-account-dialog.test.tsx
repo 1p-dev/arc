@@ -173,6 +173,55 @@ describe("the chooser", () => {
     expect(recommended.contains(cardOf("codex"))).toBe(true);
   });
 
+  it("counts router-held Claude subscriptions on Claude Subscription, and only real keys on the API key card", async () => {
+    // Rows as `onboard.status` sends them (runtime onboard-status.ts): the router connection, two Claude Max accounts
+    // the router holds (stored as its key, `type: "api_key"`), and one pasted Anthropic API key.
+    const routed = (prefix: string, name: string) => ({
+      id: `anthropic:via:cliproxy:${prefix}`,
+      provider: "anthropic",
+      providerSwitchedOff: false,
+      source: "profile",
+      type: "api_key",
+      preview: "sk-a...test",
+      account: {
+        provider: "anthropic",
+        profileSource: "oauth",
+        fetchedAt: 2000,
+        email: `${prefix}@example.test`, // pii-ok: fake
+        plan: "Claude Max 20x",
+        planLabel: "Claude Max 20x",
+        details: { viaRef: `ref-claude-${prefix}` },
+      },
+      customName: name,
+      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix, ref: `ref-claude-${prefix}`, label: "CLIProxyAPI" },
+      place: "routable",
+      routable: true,
+      billing: "in_your_plan",
+      accountKind: "subscription",
+    });
+    accounts = [
+      { id: "cliproxy:default", provider: "cliproxy", source: "profile", type: "api_key", routerType: "cliproxy", customName: "CLIProxyAPI" },
+      routed("a1", "D1"),
+      routed("a2", "D2"),
+      {
+        id: "anthropic:key",
+        provider: "anthropic",
+        providerSwitchedOff: false,
+        source: "profile",
+        type: "api_key",
+        preview: "sk-a...key1",
+        place: "routable",
+        routable: true,
+        billing: "pay_per_use",
+        accountKind: "api",
+      },
+    ];
+    renderAddAccount();
+    await chooser();
+    await waitFor(() => expect(cardOf("claude-code").querySelector("[data-connected]")).toHaveTextContent("2 connected"));
+    expect(cardOf("anthropic-api").querySelector("[data-connected]")).toHaveTextContent(/^Connected$/);
+  });
+
   it("excludes memory providers from AI Accounts' Add an account modal", async () => {
     const baseImpl = mocks.request.getMockImplementation()!;
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {

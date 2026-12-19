@@ -9,6 +9,7 @@ import {
   playerOneProviderDefaultModelRef,
 } from "../../../extensions/player-one-provider/index.js";
 import { buildPlayerOneTrialProvider } from "../../../extensions/player-one-trial/index.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import {
   PLAYER_ONE_AI_MODEL_ID,
   PLAYER_ONE_PROVIDER_ID,
@@ -171,12 +172,12 @@ describe("Player One Trial while a trial plan holds a model", () => {
     expect(row.inheritsFrom).toBeUndefined();
     expect(JSON.stringify(row)).not.toMatch(/haiku|claude-|Claude/u);
     // The trial extension's own build and the registry projection read the same row.
-    expect(buildPlayerOneTrialProvider().models.map((m) => [m.id, m.name])).toEqual([
+    expect(buildPlayerOneTrialProvider().models.map((m: { id: string; name: string }) => [m.id, m.name])).toEqual([
       [PLAYER_ONE_AI_MODEL_ID, "Player One AI"],
     ]);
     expect(curatedModelDefinitionsForProvider(TRIAL)).toHaveLength(1);
     // T-1207 two extensions: Player One Provider's own rows stay offered; the plan row is under player-one-trial.
-    const providerIds = buildPlayerOneProvider().models.map((m) => m.id);
+    const providerIds = buildPlayerOneProvider().models.map((m: { id: string }) => m.id);
     expect(providerIds).toContain("claude-haiku-5-5");
     expect(providerIds).not.toContain(PLAYER_ONE_AI_MODEL_ID);
   });
@@ -264,15 +265,34 @@ describe("Player One Trial while a trial plan holds a model", () => {
     expect(row?.compat?.anthropicAdaptiveThinking).toBe(true);
     expect(JSON.stringify(row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
 
-    // Direct maker row not listed in player-one-provider.jsonc (e.g. claude-opus-4-6) also strips supportsDeferredToolUniverse.
-    applyPlayerOnePlanModel(inUse({ ref: "anthropic/claude-opus-4-6" }));
-    expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe(
-      "anthropic/claude-opus-4-6",
-    );
-    const opus46Row = curatedRowsForProvider(TRIAL)[0];
-    expect(opus46Row?.inheritsFrom).toBeUndefined();
-    expect(opus46Row?.compat?.supportsDeferredToolUniverse).toBeUndefined();
-    expect(JSON.stringify(opus46Row)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
+    // A direct maker row Player One Provider does not list also strips supportsDeferredToolUniverse. Claude Opus 4.6
+    // was the real one until catalogue revision 236 retired it; every current row that sets the flag is listed now, so
+    // the test adds an unlisted copy of the Anthropic flagship to the held catalogue.
+    const flagship = realCatalogue.recommended("anthropic");
+    expect(flagship.row.compat?.supportsDeferredToolUniverse).toBe(true);
+    const unlistedId = `${flagship.id}-unlisted-test`;
+    const base = heldCatalogue();
+    replaceCatalogue({
+      ...base,
+      providers: base.providers.map((provider) =>
+        provider.id === "anthropic"
+          ? { ...provider, models: [...provider.models, { ...flagship.row, id: unlistedId, recommended: false }] }
+          : provider,
+      ),
+    });
+    try {
+      const unlistedRef = `anthropic/${unlistedId}`;
+      expect(curatedRowsForProvider(PROVIDER).some((row) => row.id === unlistedId)).toBe(false);
+      applyPlayerOnePlanModel(inUse({ ref: unlistedRef }));
+      expect(playerOnePlanCanonicalRef({ provider: TRIAL, id: PLAYER_ONE_AI_MODEL_ID })).toBe(unlistedRef);
+      const unlistedRow = curatedRowsForProvider(TRIAL)[0];
+      expect(unlistedRow?.inheritsFrom).toBeUndefined();
+      expect(unlistedRow?.compat?.supportsDeferredToolUniverse).toBeUndefined();
+      expect(JSON.stringify(unlistedRow)).not.toMatch(/sonnet|opus|haiku|claude-|Claude/iu);
+    } finally {
+      applyPlayerOnePlanModel(undefined);
+      replaceCatalogue(base);
+    }
   });
 
   it("leaves every other provider's rows, Player One Provider's and a customer's router's included, as they are", () => {

@@ -19,8 +19,10 @@ vi.mock("../../agents/simple-completion.js", () => ({ completeSimpleText: double
 
 import { useFixtureCatalogue } from "../../../test/helpers/models.js";
 import type { HelperChoice } from "../../agents/routing/helper-model.js";
+import { effectiveTurnUseContext, runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { JudgementQuestions } from "../../canon/judgement-contract.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { JudgementError } from "../../judge/types.js";
 import type { Candidate, CandidateKind } from "../context-search-candidates.js";
 import { assignCandidateKeys, type KeyedCandidate } from "../context-search-rankers.js";
 import { HYDRATE_READER } from "./judge.js";
@@ -158,6 +160,89 @@ describe("the hydrated judge on Jev", () => {
     expect(run).toMatchObject({ ok: false, reason: "not connected" });
     expect(log).not.toHaveBeenCalled();
   });
+
+  it("fails over from an out-of-credits automatic decision model to the chat ranker", async () => {
+    doubles.judge.mockRejectedValue(
+      new JudgementError(
+        "account",
+        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+        402,
+        { billing: true },
+      ),
+    );
+    doubles.completeSimpleText.mockResolvedValue('{"c01": 0.92}');
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    const run = await createHydratedJudge(ctx, {
+      ...chooser(JEV),
+      chooseChatFallback: () => CHAT,
+    })("skills", "the brief", keyed);
+    expect(doubles.completeSimpleText).toHaveBeenCalledTimes(1);
+    expect(run).toMatchObject({
+      ok: true,
+      kind: "chat",
+      model: "claude-cheap",
+      scores: new Map([["skills-c01", 0.92]]),
+    });
+  });
+
+  it("does not fail over a rule-pinned decision model to the chat ranker, and names out-of-credits in plain words", async () => {
+    doubles.judge.mockRejectedValue(
+      new JudgementError(
+        "account",
+        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+        402,
+        { billing: true },
+      ),
+    );
+    const ruleChoice: HelperChoice = {
+      kind: "judgement",
+      provider: "typesafe",
+      model: "jev-1.13.0",
+      step: "rule",
+      ruleId: "pin-jev",
+    };
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    const run = await createHydratedJudge(ctx, {
+      ...chooser(ruleChoice),
+      chooseChatFallback: () => CHAT,
+    })("skills", "the brief", keyed);
+    expect(doubles.completeSimpleText).not.toHaveBeenCalled();
+    expect(run).toMatchObject({
+      ok: false,
+      reason: "the decision model's account is out of credits",
+    });
+  });
+
+  it("does not fail over a rule-pinned decision model to chat when target preparation fails", async () => {
+    doubles.prepareJudgeTarget.mockRejectedValue(
+      new JudgementError("not_connected", "no usable credential for typesafe"),
+    );
+    const ruleChoice: HelperChoice = {
+      kind: "judgement",
+      provider: "typesafe",
+      model: "jev-1.13.0",
+      step: "rule",
+      ruleId: "pin-jev",
+    };
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    const run = await createHydratedJudge(ctx, {
+      ...chooser(ruleChoice),
+      chooseChatFallback: () => CHAT,
+    })("skills", "the brief", keyed);
+    expect(doubles.completeSimpleText).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ ok: false, reason: "no usable credential for typesafe" });
+  });
+
+  it("does not fail over to the chat ranker on an invalid_request error from the decision model", async () => {
+    doubles.judge.mockRejectedValue(new JudgementError("invalid_request", "request too large", 400));
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    const run = await createHydratedJudge(ctx, {
+      ...chooser(JEV),
+      chooseChatFallback: () => CHAT,
+    })("skills", "the brief", keyed);
+    expect(doubles.completeSimpleText).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ ok: false, reason: "request too large" });
+  });
 });
 
 describe("the hydrated judge on a chat model", () => {
@@ -264,5 +349,43 @@ describe("the helper", () => {
     );
     expect(run).toEqual({ ok: false, reason: "none here", latencyMs: 0 });
     expect(doubles.judge).not.toHaveBeenCalled();
+  });
+});
+
+describe("the hydrated judge pays from the chat's account pool", () => {
+  it("prepares and judges in the pool the context names, when no run carries one", async () => {
+    const pools: Array<[string, string | undefined]> = [];
+    doubles.prepareJudgeTarget.mockImplementation(async () => {
+      pools.push(["prepare", effectiveTurnUseContext(undefined).poolId]);
+      return PREPARED_STUB;
+    });
+    doubles.judge.mockImplementation(async (params: { questions: JudgementQuestions }) => {
+      pools.push(["judge", effectiveTurnUseContext(undefined).poolId]);
+      return answerAll()(params);
+    });
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    await createHydratedJudge({ ...ctx, poolId: "g1" }, chooser(JEV))("skills", "the brief", keyed);
+    expect(pools).toEqual([
+      ["prepare", "g1"],
+      ["judge", "g1"],
+    ]);
+  });
+
+  it("keeps the run's own pool, Default included, whatever the context names", async () => {
+    for (const [scoped, named] of [
+      ["default", "g1"],
+      ["g1", "default"],
+    ] as const) {
+      const pools: Array<string | undefined> = [];
+      doubles.judge.mockImplementation(async (params: { questions: JudgementQuestions }) => {
+        pools.push(effectiveTurnUseContext(undefined).poolId);
+        return answerAll()(params);
+      });
+      const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+      await runInTurnUseScope({ unattended: false, outside: false, poolId: scoped }, () =>
+        createHydratedJudge({ ...ctx, poolId: named }, chooser(JEV))("skills", "the brief", keyed),
+      );
+      expect(pools).toEqual([scoped]);
+    }
   });
 });

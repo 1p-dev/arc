@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { collectAccountProfile, providerSupportsAccountIdentity } from "../../agents/auth-profiles/account-identity.js";
 import { clearDeviceSignInsForTests } from "../../agents/auth-profiles/device-sign-in.js";
 import { pendingOAuthSessions } from "../../agents/auth-profiles/oauth-start.js";
@@ -322,46 +323,49 @@ describe.each([
     fs.rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("keeps Anthropic web OAuth, identity, and refresh working through real handlers", async () => {
-    const log = makeLogger();
-    const broadcast = vi.fn();
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "keeps Anthropic web OAuth, identity, and refresh working through real handlers",
+    async () => {
+      const log = makeLogger();
+      const broadcast = vi.fn();
 
-    const anthStart = vi.fn();
-    await onboardHandlers["onboard.oauth.start"]({
-      params: { provider: "anthropic" },
-      respond: anthStart,
-      context: { broadcast, logGateway: log },
-      client: null,
-    } as never);
-    const anthPayload = anthStart.mock.calls[0][1] as { sessionId: string; authUrl: string };
-    const anthState = new URL(anthPayload.authUrl).searchParams.get("state")!;
-    const anthCb = vi.fn();
-    await onboardHandlers["onboard.oauth.callback"]({
-      params: { sessionId: anthPayload.sessionId, callbackUrl: `code-anth#${anthState}` },
-      respond: anthCb,
-      context: { broadcast, logGateway: log },
-      client: null,
-    } as never);
-    expect(anthCb).toHaveBeenCalledWith(true, expect.objectContaining({ outcome: "connected" }));
+      const anthStart = vi.fn();
+      await onboardHandlers["onboard.oauth.start"]({
+        params: { provider: "anthropic" },
+        respond: anthStart,
+        context: { broadcast, logGateway: log },
+        client: null,
+      } as never);
+      const anthPayload = anthStart.mock.calls[0][1] as { sessionId: string; authUrl: string };
+      const anthState = new URL(anthPayload.authUrl).searchParams.get("state")!;
+      const anthCb = vi.fn();
+      await onboardHandlers["onboard.oauth.callback"]({
+        params: { sessionId: anthPayload.sessionId, callbackUrl: `code-anth#${anthState}` },
+        respond: anthCb,
+        context: { broadcast, logGateway: log },
+        client: null,
+      } as never);
+      expect(anthCb).toHaveBeenCalledWith(true, expect.objectContaining({ outcome: "connected" }));
 
-    expect(await providerSupportsAccountIdentity("anthropic")).toBe(true);
-    expect(await collectAccountProfile({ provider: "anthropic", access: "tok" })).toMatchObject({
-      email: "claude-off@example.com", // pii-ok: synthetic fixture
-      planLabel: "Claude Pro",
-    });
-    await expect(exchangeProviderOAuthCredential({ credential: expiredCred("anthropic") })).resolves.toMatchObject({
-      access: "claude-off-access",
-    });
-    expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config })).toBeDefined();
-    expect(providerSupportsAccountIdentityWithPlugin({ provider: "anthropic", config })).toBe(true);
-    await expect(
-      refreshProviderOAuthCredentialWithPlugin({
-        provider: "anthropic",
-        config,
-        context: expiredCred("anthropic"),
-      }),
-    ).resolves.toMatchObject({ access: "claude-off-access" });
-  });
+      expect(await providerSupportsAccountIdentity("anthropic")).toBe(true);
+      expect(await collectAccountProfile({ provider: "anthropic", access: "tok" })).toMatchObject({
+        email: "claude-off@example.com", // pii-ok: synthetic fixture
+        planLabel: "Claude Pro",
+      });
+      await expect(exchangeProviderOAuthCredential({ credential: expiredCred("anthropic") })).resolves.toMatchObject({
+        access: "claude-off-access",
+      });
+      expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config })).toBeDefined();
+      expect(providerSupportsAccountIdentityWithPlugin({ provider: "anthropic", config })).toBe(true);
+      await expect(
+        refreshProviderOAuthCredentialWithPlugin({
+          provider: "anthropic",
+          config,
+          context: expiredCred("anthropic"),
+        }),
+      ).resolves.toMatchObject({ access: "claude-off-access" });
+    },
+  );
 
   it("keeps OpenAI Codex and xAI web OAuth, identity, and refresh working through real handlers", async () => {
     const log = makeLogger();

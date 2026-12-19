@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { clearDeviceSignInsForTests } from "../../agents/auth-profiles/device-sign-in.js";
 import { pendingOAuthSessions } from "../../agents/auth-profiles/oauth-start.js";
 import type { AuthProfileStore, OAuthCredential } from "../../agents/auth-profiles/types.js";
@@ -213,91 +214,94 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     fs.rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("completes the Anthropic (Claude) start -> callback route end to end", async () => {
-    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url === "https://platform.claude.com/v1/oauth/token") {
-        const rawBody = typeof init?.body === "string" ? init.body : "";
-        const body = JSON.parse(rawBody) as Record<string, unknown>;
-        expect(body.grant_type).toBe("authorization_code");
-        expect(body.code).toBe("claude-code-123");
-        expect(body.code_verifier).toBe(body.state);
-        return Response.json({
-          access_token: "claude-access-1", // secret-scan-ok: synthetic test token
-          refresh_token: "claude-refresh-1", // secret-scan-ok: synthetic test token
-          expires_in: 3600,
-        });
-      }
-      if (url === "https://api.anthropic.com/api/oauth/profile") {
-        return Response.json({
-          account: {
-            email: "claude@example.com", // pii-ok: synthetic fixture
-            full_name: "Claude Tester",
-            has_claude_max: true,
-            uuid: "anth-uuid-1",
-          },
-          organization: {
-            name: "Acme",
-            rate_limit_tier: "default_claude_max_20x",
-            organization_type: "claude_max",
-            subscription_status: "active",
-          },
-        });
-      }
-      return new Response("unexpected url", { status: 404 });
-    });
-    vi.stubGlobal("fetch", fetchMock);
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "completes the Anthropic (Claude) start -> callback route end to end",
+    async () => {
+      const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "https://platform.claude.com/v1/oauth/token") {
+          const rawBody = typeof init?.body === "string" ? init.body : "";
+          const body = JSON.parse(rawBody) as Record<string, unknown>;
+          expect(body.grant_type).toBe("authorization_code");
+          expect(body.code).toBe("claude-code-123");
+          expect(body.code_verifier).toBe(body.state);
+          return Response.json({
+            access_token: "claude-access-1", // secret-scan-ok: synthetic test token
+            refresh_token: "claude-refresh-1", // secret-scan-ok: synthetic test token
+            expires_in: 3600,
+          });
+        }
+        if (url === "https://api.anthropic.com/api/oauth/profile") {
+          return Response.json({
+            account: {
+              email: "claude@example.com", // pii-ok: synthetic fixture
+              full_name: "Claude Tester",
+              has_claude_max: true,
+              uuid: "anth-uuid-1",
+            },
+            organization: {
+              name: "Acme",
+              rate_limit_tier: "default_claude_max_20x",
+              organization_type: "claude_max",
+              subscription_status: "active",
+            },
+          });
+        }
+        return new Response("unexpected url", { status: 404 });
+      });
+      vi.stubGlobal("fetch", fetchMock);
 
-    const log = makeLogger();
-    const broadcast = vi.fn();
-    const startRespond = vi.fn();
-    await onboardHandlers["onboard.oauth.start"]({
-      params: { provider: "anthropic" },
-      respond: startRespond,
-      context: { broadcast, logGateway: log },
-      client: null,
-    } as never);
+      const log = makeLogger();
+      const broadcast = vi.fn();
+      const startRespond = vi.fn();
+      await onboardHandlers["onboard.oauth.start"]({
+        params: { provider: "anthropic" },
+        respond: startRespond,
+        context: { broadcast, logGateway: log },
+        client: null,
+      } as never);
 
-    expect(startRespond).toHaveBeenCalledWith(
-      true,
-      expect.objectContaining({
-        flowType: "code",
-        sessionId: expect.any(String),
-        authUrl: expect.stringContaining("https://claude.ai/oauth/authorize"),
-      }),
-    );
-    const { sessionId, authUrl } = startRespond.mock.calls[0][1] as { sessionId: string; authUrl: string };
-    const state = new URL(authUrl).searchParams.get("state")!;
+      expect(startRespond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({
+          flowType: "code",
+          sessionId: expect.any(String),
+          authUrl: expect.stringContaining("https://claude.ai/oauth/authorize"),
+        }),
+      );
+      const { sessionId, authUrl } = startRespond.mock.calls[0][1] as { sessionId: string; authUrl: string };
+      const state = new URL(authUrl).searchParams.get("state")!;
 
-    const cbRespond = vi.fn();
-    await onboardHandlers["onboard.oauth.callback"]({
-      params: { sessionId, callbackUrl: `claude-code-123#${state}` },
-      respond: cbRespond,
-      context: { broadcast, logGateway: log },
-      client: null,
-    } as never);
+      const cbRespond = vi.fn();
+      await onboardHandlers["onboard.oauth.callback"]({
+        params: { sessionId, callbackUrl: `claude-code-123#${state}` },
+        respond: cbRespond,
+        context: { broadcast, logGateway: log },
+        client: null,
+      } as never);
 
-    expect(cbRespond).toHaveBeenCalledWith(true, {
-      profileId: expect.stringMatching(/^anthropic:/),
-      outcome: "connected",
-    });
-    const { profileId } = cbRespond.mock.calls[0][1] as { profileId: string };
-    expect(broadcast).toHaveBeenCalledOnce();
-    expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({
-      profileId,
-      wasRoutableForChat: false,
-    });
+      expect(cbRespond).toHaveBeenCalledWith(true, {
+        profileId: expect.stringMatching(/^anthropic:/),
+        outcome: "connected",
+      });
+      const { profileId } = cbRespond.mock.calls[0][1] as { profileId: string };
+      expect(broadcast).toHaveBeenCalledOnce();
+      expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({
+        profileId,
+        wasRoutableForChat: false,
+      });
 
-    const store = readCanonicalStore();
-    expect(store.profiles[profileId]).toMatchObject({ type: "oauth", provider: "anthropic" });
-    expect(store.accounts?.[profileId]).toMatchObject({
-      provider: "anthropic",
-      email: "claude@example.com", // pii-ok: synthetic fixture
-      plan: "max",
-      planLabel: "Claude Max 20x",
-      orgName: "Acme",
-    });
-  });
+      const store = readCanonicalStore();
+      expect(store.profiles[profileId]).toMatchObject({ type: "oauth", provider: "anthropic" });
+      expect(store.accounts?.[profileId]).toMatchObject({
+        provider: "anthropic",
+        email: "claude@example.com", // pii-ok: synthetic fixture
+        plan: "max",
+        planLabel: "Claude Max 20x",
+        orgName: "Acme",
+      });
+    },
+  );
 
   it("completes the OpenAI Codex (ChatGPT) start -> callback route and rejects state mismatch", async () => {
     const idToken = makeJwt({

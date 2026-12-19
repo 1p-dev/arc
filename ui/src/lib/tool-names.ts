@@ -92,6 +92,8 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   workspace_search: "Search workspace",
   workspace_show: "Show workspace",
   panels: "Tabs",
+  ui_show: "Show card",
+  ui_update: "Update card",
 };
 
 /** Own-property lookup so Object.prototype keys like "constructor" or "toString" never match. */
@@ -173,6 +175,8 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   preview_url: "Opening preview",
   panels: "Showing it in a tab",
   panel_command: "Updating the panel",
+  ui_show: "Showing a card",
+  ui_update: "Updating the card",
   oc_image: "Looking at image",
   image: "Looking at image",
   image_generate: "Generating image",

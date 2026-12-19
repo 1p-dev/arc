@@ -2221,6 +2221,11 @@ export type NotifyOperatorParams = {
   flowName?: string;
   /** Optional subject line forwarded to channels that support one (e.g. email). */
   subject?: string;
+  /**
+   * Stable key kept on the entry, so a caller can find its still-unread entry
+   * again with `findOpenOperatorEntryByDedupeKey` and update it in place.
+   */
+  dedupeKey?: string;
 } & InboxEntryFields;
 
 export type NotifyOperatorResult = {
@@ -2249,7 +2254,7 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     recipientContactId: params.recipientContactId,
     recipientDisplayName: params.recipientDisplayName,
   });
-  const { requestId, notifiedChannels, failedChannels } = await askOperator({
+  const { requestId, notifiedChannels, failedChannels, deduplicated } = await askOperator({
     question,
     ...(params.context !== undefined ? { context: params.context } : {}),
     source: params.source,
@@ -2267,8 +2272,14 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     ...(params.priority !== undefined ? { priority: params.priority } : {}),
     ...(params.replyTo !== undefined ? { replyTo: params.replyTo } : {}),
     ...(params.people !== undefined ? { people: params.people } : {}),
+    ...(params.dedupeKey !== undefined ? { dedupeKey: params.dedupeKey } : {}),
     expectReply: false,
   });
+  if (deduplicated) {
+    // The key already names a waiting entry: that entry is someone's open ask,
+    // so it is left exactly as it is rather than closed as this notice.
+    return { requestId, notifiedChannels, failedChannels };
+  }
   await cancelOperatorRequest({
     requestId,
     reason: params.cancelReason ?? "notify_only",
@@ -2665,7 +2676,11 @@ export async function finaliseOperatorRequestAction(params: {
     return { ok: false, error: "claim_lost" };
   }
 
-  await runCancelAdapters(rowToRequest(row), "cancelled");
+  const opened = rowToRequest(row);
+  if (!row.heldUntil) {
+    announceQuestionChange(opened);
+  }
+  await runCancelAdapters(opened, "cancelled");
   return { ok: true };
 }
 
@@ -3075,6 +3090,8 @@ export async function cancelOperatorRequest(params: {
   from?: OperatorAnswerSender;
   withdrawnBySessionKey?: string;
   notifyReplyTarget?: boolean;
+  /** Explicit outside origin for non-operator RPC callers (e.g. CLI, non-owner app, API key). */
+  cancelOrigin?: MessageOrigin;
 }): Promise<{ ok: boolean; error?: string }> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
@@ -3116,6 +3133,7 @@ export async function cancelOperatorRequest(params: {
       via: params.via,
       from: params.from,
       withdrawnBySessionKey: params.withdrawnBySessionKey,
+      ...(params.cancelOrigin ? { cancelOrigin: params.cancelOrigin } : {}),
     });
   }
   return { ok: true };
@@ -3700,7 +3718,7 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     explicitOutsideOrigin: true,
     ...(resolved.createdFresh ? { seededFreshSession: true } : {}),
   });
-  if (!delivered.delivered || !delivered.runId || !delivered.userMessageId) {
+  if (!delivered.delivered || !delivered.userMessageId) {
     return {
       ok: false,
       error: "reply_delivery_failed",
@@ -3708,17 +3726,22 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     };
   }
 
+  // Only a reply's first delivery adds its thread pointer. A repeat of the same message (the same idempotency key)
+  // leaves the thread exactly as it was: the earlier pointer keeps its time and its place. Its time is the reader's
+  // lower bound for finding the operator's row, so a pointer re-stamped with the repeat's time would read as empty,
+  // and the exchange would drop out of the entry and of the next reply's "Recent inbox thread".
+  // A delivered reply may have no run id (a repeat whose turn has already run has no dispatch left to read): it records
+  // none, since no run would ever match a made-up one, and a new pointer names its rows by the message id instead.
+  const existingThread = entryForDelivery.thread ?? [];
+  const isRepeat = existingThread.some((p) => p.userMessageId === delivered.userMessageId);
   const pointer: InboxThreadPointer = {
     sessionKey: resolved.sessionKey,
     sessionId: delivered.sessionId || resolved.sessionId,
-    runId: delivered.runId,
+    runId: delivered.runId || delivered.userMessageId,
     userMessageId: delivered.userMessageId,
     at: replyTurnAt,
   };
-  const existingThread = entryForDelivery.thread ?? [];
-  const nextThread = [...existingThread.filter((p) => p.userMessageId !== pointer.userMessageId), pointer].slice(
-    -MAX_INBOX_THREAD_POINTERS,
-  );
+  const nextThread = isRepeat ? existingThread : [...existingThread, pointer].slice(-MAX_INBOX_THREAD_POINTERS);
 
   const written = db
     .prepare(
@@ -3735,7 +3758,7 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
   noteOperatorReplyTurnStarted({
     requestId: existing.id,
     sessionKey: resolved.sessionKey,
-    runId: delivered.runId,
+    ...(delivered.runId ? { runId: delivered.runId } : {}),
   });
   const updated: OperatorRequest = {
     ...entryForDelivery,
@@ -3941,6 +3964,12 @@ export function updateOperatorQuestionText(params: {
   deadline?: string | null;
   /** Optional replacement free-form tags (fixed system tags are preserved). */
   tags?: readonly string[];
+  /**
+   * Opt-in: also update an information entry the operator has not read yet
+   * (closed at once, `noticeUnread = 1`). Off by default, so every other
+   * caller still gets `already_<status>` for anything not pending.
+   */
+  allowUnreadInfo?: boolean;
 }): { ok: boolean; error?: string; message?: string; revision?: number; request?: OperatorRequest } {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
@@ -3949,7 +3978,13 @@ export function updateOperatorQuestionText(params: {
   if (!row) {
     return { ok: false, error: "not_found" };
   }
-  if (row.status !== "pending") {
+  const unreadInfo =
+    params.allowUnreadInfo === true &&
+    row.status !== "pending" &&
+    row.noticeUnread === 1 &&
+    row.expectsReply === 0 &&
+    row.pendingDismissAt == null;
+  if (row.status !== "pending" && !unreadInfo) {
     return { ok: false, error: `already_${row.status}` };
   }
   const existing = hydrateRow(db, row);
@@ -4061,8 +4096,12 @@ export function updateOperatorQuestionText(params: {
     return { ok: true, revision: existing.revision, request: existing };
   }
 
-  // A card/body-only update sets the "updated" mark without moving the entry to
-  // the top of the list; only a change to the ask itself bumps `updatedAt`.
+  // An edit shows as an edit (never a silent rewrite). A change to the
+  // ask or to its body bumps `updatedAt`, which the list orders and dates by; a
+  // change to the ask also makes the entry unread again, and a body edit leaves
+  // unread alone (plans/unified-inbox step 2c: a facts-only update is quiet). A
+  // tags-only update sets the "updated" mark without moving the entry, and an
+  // update that changes nothing is a no-op.
   const nextQuestion = params.question !== undefined ? filedText(params.question) : existing.question;
   const nextContext = params.context !== undefined ? (filedText(params.context) ?? undefined) : existing.context;
   const nextOptions =
@@ -4115,6 +4154,11 @@ export function updateOperatorQuestionText(params: {
     JSON.stringify(nextOptionEffects ?? null) !== JSON.stringify(existing.optionEffects ?? null) ||
     JSON.stringify(nextOptionMeta ?? null) !== JSON.stringify(existing.optionMeta ?? null) ||
     JSON.stringify(nextOptionFromCard ?? null) !== JSON.stringify(existing.optionFromCard ?? null);
+  const bodyChanged = JSON.stringify(nextBody ?? null) !== JSON.stringify(existing.body ?? null);
+  const tagsChanged = nextTags !== undefined && JSON.stringify(nextTags) !== JSON.stringify(existing.tags ?? []);
+  if (!askChanged && !bodyChanged && !tagsChanged) {
+    return { ok: true, revision: existing.revision, request: existing };
+  }
 
   const existingCardUiIds = extractInboxBodyUiIds(existing.body);
   const cardRevisions: Record<string, number> = {};
@@ -4145,7 +4189,7 @@ export function updateOperatorQuestionText(params: {
   const nextRevisions = [snapshot, ...(existing.revisions ?? [])].slice(0, MAX_INBOX_ENTRY_REVISIONS);
   const nextRevision = existing.revision + 1;
   const isHeld = Boolean(existing.heldUntil);
-  if (askChanged) {
+  if (askChanged || bodyChanged) {
     const recipientForUnread = resolveAskRecipient({
       recipientContactId: existing.recipientContactId,
       recipientDisplayName: existing.recipientDisplayName,
@@ -4155,7 +4199,7 @@ export function updateOperatorQuestionText(params: {
       "revisions = ?",
       "updatedAt = ?",
       ...(!isHeld ? ["updatedMark = 1"] : []),
-      ...(!isHeld && recipientForUnread.isPrimaryOperator ? ["noticeUnread = 1"] : []),
+      ...(askChanged && !isHeld && recipientForUnread.isPrimaryOperator ? ["noticeUnread = 1"] : []),
       "explainRequestedAt = NULL",
     );
     values.push(nextRevision, JSON.stringify(nextRevisions), nowIso);
@@ -4167,9 +4211,11 @@ export function updateOperatorQuestionText(params: {
   const changed = runInSavepoint(db, "op_req_update_fields", () => {
     const count = db
       .prepare(
-        `UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND status = 'pending' AND pendingDismissAt IS NULL`,
+        `UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND ${
+          unreadInfo ? "status = ? AND noticeUnread = 1 AND expectsReply = 0" : "status = 'pending'"
+        } AND pendingDismissAt IS NULL`,
       )
-      .run(...sqlParams(...values, params.requestId)).changes;
+      .run(...sqlParams(...values, params.requestId, ...(unreadInfo ? [row.status] : []))).changes;
     if (Number(count) > 0) {
       if (nextTags) {
         syncOperatorRequestTags(db, params.requestId, nextTags);
@@ -4217,6 +4263,37 @@ export function moveOperatorReminder(params: { requestId: string; remindAt: stri
 }
 
 /**
+ * The entry still open for this dedupe key: a waiting entry first (unique per
+ * key), else an information entry the operator has not read yet. Read entries
+ * are left alone, so the next alert after he has read one is a new entry.
+ * Both reads use partial indexes (pending dedupe keys, unread notices), so
+ * neither walks the table.
+ */
+export function findOpenOperatorEntryByDedupeKey(
+  dedupeKey: string,
+): { id: string; kind: "waiting" | "unread_info" } | undefined {
+  const key = dedupeKey.trim();
+  if (!key) {
+    return undefined;
+  }
+  const db = getDb();
+  const pending = db
+    .prepare(`SELECT id FROM operator_requests WHERE dedupeKey = ? AND status = 'pending' LIMIT 1`)
+    .get(...sqlParams(key)) as { id: string } | undefined;
+  if (pending) {
+    return { id: pending.id, kind: "waiting" };
+  }
+  const info = db
+    .prepare(
+      `SELECT id FROM operator_requests
+       WHERE noticeUnread = 1 AND dedupeKey = ? AND status != 'pending' AND expectsReply = 0 AND pendingDismissAt IS NULL
+       ORDER BY createdAt DESC LIMIT 1`,
+    )
+    .get(...sqlParams(key)) as { id: string } | undefined;
+  return info ? { id: info.id, kind: "unread_info" } : undefined;
+}
+
+/**
  * Cancel the pending request carrying this dedupe key.
  *
  * A notification raised for something that is now settled has to leave the
@@ -4230,6 +4307,7 @@ export function moveOperatorReminder(params: { requestId: string; remindAt: stri
 export async function cancelOperatorRequestByDedupeKey(params: {
   dedupeKey: string;
   reason: string;
+  notifyReplyTarget?: boolean;
 }): Promise<{ ok: boolean; error?: string }> {
   const db = getDb();
   const existing = db
@@ -4242,7 +4320,11 @@ export async function cancelOperatorRequestByDedupeKey(params: {
   if (!existing) {
     return { ok: false, error: "not_found" };
   }
-  return await cancelOperatorRequest({ requestId: existing.id, reason: params.reason });
+  return await cancelOperatorRequest({
+    requestId: existing.id,
+    reason: params.reason,
+    ...(params.notifyReplyTarget !== undefined ? { notifyReplyTarget: params.notifyReplyTarget } : {}),
+  });
 }
 
 /**
@@ -4276,6 +4358,9 @@ export async function cancelPromptsForFlowRun(runId: string, reason: string): Pr
     toNotify.push(rowToRequest(row));
   }
   for (const req of toNotify) {
+    if (!req.heldUntil) {
+      announceQuestionChange(req);
+    }
     await runCancelAdapters(req, "cancelled");
   }
   return { cancelled: count };

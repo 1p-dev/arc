@@ -10,6 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAgentRunContext, registerAgentRunContext } from "../../infra/agent-events.js";
 import { createProject } from "../../projects/store.js";
 import { resolveTurnSurface } from "../../routing/turn-surface.js";
 import {
@@ -31,6 +32,8 @@ import {
   renderRecipeList,
   renderUiCardsSection,
   SAVED_LEAD,
+  isInboxReplyEntry,
+  turnInputSystemEntry,
   turnShowsCards,
   UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
@@ -388,6 +391,56 @@ describe("which turns carry the Cards section: those a card can be seen on", () 
       "",
     );
     expect(await build({ sessionKey: HELPER_KEY, surface: WEB_TURN })).not.toBe("");
+  });
+});
+
+describe("an operator's Inbox reply turn carries the Cards section, whatever chat it runs in", () => {
+  const HELPER = "agent:coder:subagent:a2a-0f2b6c1d-8e4a-4f7b-9c3d-5a6e7b8c9d0e";
+  // The bridge's own fresh chat for a reply (`buildDashboardSessionKey`).
+  const DASHBOARD = "agent:main:dashboard:7c0e2f9a-1b3d-4e5f-8a9b-0c1d2e3f4a5b";
+  // The turn's input as the reply bridge delivers a text reply: its own operator-request entry, event "reply".
+  const REPLY = {
+    type: "operator-request",
+    text: "[Inbox Entry op_1]\nOperator reply: show me the figures",
+    data: { source: "operator-request", event: "reply", requestId: "op_1", replyText: "show me the figures" },
+    idempotencyKey: "inbox-reply:op_1:abc",
+  };
+  // Another operator-request entry starting a turn: an answer pressed in the app, not a reply read in the entry.
+  const ANSWERED = { ...REPLY, data: { source: "operator-request", event: "answered", requestId: "op_1" } };
+  const surfaceOf = (sessionKey: string) =>
+    resolveTurnSurface({ sessionKey, inputProvenanceKind: "internal_system", personHasWritten: () => false });
+
+  it("shows on a text reply in a helper's chat nobody has written in, and in the bridge's fresh dashboard chat", () => {
+    expect(turnShowsCards(HELPER, surfaceOf(HELPER), { inputSystemEntry: REPLY })).toBe(true);
+    expect(turnShowsCards(DASHBOARD, surfaceOf(DASHBOARD), { inputSystemEntry: REPLY })).toBe(true);
+  });
+
+  it("leaves those chats' other turns as they were: no section without the reply", () => {
+    expect(turnShowsCards(HELPER, surfaceOf(HELPER))).toBe(false);
+    expect(turnShowsCards(DASHBOARD, surfaceOf(DASHBOARD))).toBe(false);
+    expect(turnShowsCards(DASHBOARD, surfaceOf(DASHBOARD), { inputSystemEntry: ANSWERED })).toBe(false);
+  });
+
+  it("does not widen to an ordinary channel turn", () => {
+    const email = "agent:main:email:direct:x";
+    expect(turnShowsCards(email, resolveTurnSurface({ sessionKey: email, channelId: "email" }))).toBe(false);
+  });
+
+  it("builds the section for the reply turn, and none for the same chat's relayed turn", async () => {
+    const surface = { promptSource: "subagent", chatSource: "subagent" } as const;
+    expect(await build({ sessionKey: HELPER, surface, inputSystemEntry: REPLY })).not.toBe("");
+    expect(await build({ sessionKey: HELPER, surface })).toBe("");
+  });
+
+  it("reads the turn's input from the run's own registered context", () => {
+    registerAgentRunContext("run-inbox-reply", { sessionKey: HELPER, inputSystemEntry: REPLY as never });
+    try {
+      expect(isInboxReplyEntry(turnInputSystemEntry("run-inbox-reply"))).toBe(true);
+      expect(turnInputSystemEntry("run-unknown")).toBeUndefined();
+      expect(turnInputSystemEntry(undefined)).toBeUndefined();
+    } finally {
+      clearAgentRunContext("run-inbox-reply");
+    }
   });
 });
 

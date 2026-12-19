@@ -5,6 +5,7 @@ import {
   segmentHasDynamicProgramWord,
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
+import { blankQuotedHeredocBodies } from "./data-regions.js";
 import { ATTACHED_REDIRECT, BARE_REDIRECT, COMPOUND_KEYWORDS, wordsWithoutRedirects } from "./program-places.js";
 import { lexShellWords, scanBalanced } from "./shell-lex.js";
 import { resolveShellWord } from "./shell-words.js";
@@ -145,6 +146,21 @@ function isSafePidWord(command: string, word: string): boolean {
   );
 }
 
+/**
+ * Whether `word` is a home-relative path (`~/...`) whose tail after `~`
+ * resolves to a single literal path under `variable` (e.g.
+ * `~/run-logs/hold-check.marker`, `~/"my file.txt"`, or `~/run-logs/$ID` when
+ * `ID` is pinned). Tilde expansion does not word-split or glob and the leading
+ * `/` after `~` keeps the word from becoming an `rm` option. Bare `~`,
+ * `~user/...`, globs, `$$`, brace lists, and unpinned expansions stay rejected.
+ */
+function isSafeHomeRelativePath(word: string, variable: (name: string) => string | undefined | null): boolean {
+  if (!word.startsWith("~/")) {
+    return false;
+  }
+  return resolveShellWord(word.slice(1), { variable }).kind === "literal";
+}
+
 function bare(word: string): string {
   return word.replace(/['"\\]/gu, "");
 }
@@ -198,8 +214,13 @@ function nameMentions(command: string, name: string): number[] {
   return [...command.matchAll(new RegExp(`(?<![\\w\${-])${name}(?!\\w)`, "gu"))].map((match) => match.index ?? -1);
 }
 
-function pinnedValue(command: string, rmStart: number, name: string): string | null {
-  const mentions = nameMentions(command, name);
+/**
+ * `mentionText` is `command` with its quoted here-document bodies blanked
+ * (`blankQuotedHeredocBodies`), same length: a name in such a body is data,
+ * not a mention. Everything else is read from `command` itself.
+ */
+function pinnedValue(command: string, mentionText: string, rmStart: number, name: string): string | null {
+  const mentions = nameMentions(mentionText, name);
   if (SHELL_SET_NAME.test(name) || mentions.length !== 1 || new RegExp(`\\$\\{${name}(?:\\[|:?=)`, "u").test(command)) {
     return null;
   }
@@ -222,14 +243,16 @@ function pinnedValue(command: string, rmStart: number, name: string): string | n
  * Whether a line can pin a name at all: it holds no `eval`, `source`, `.` or
  * `IFS`, and none of its simple commands could set a name unseen. `commands`
  * are the parsed segments, or the lexed simple commands of a line the parse
- * refused.
+ * refused. The text is read without its quoted here-document bodies, which are
+ * data (a sentence ending `printed).` in one is no `.` command).
  */
 export function linePinsNames(
   command: string,
   commands: readonly { argv: readonly string[]; programDynamic?: boolean }[],
 ): boolean {
   return (
-    !PINS_NOTHING_TEXT.test(command) && !commands.some((entry) => mayAssignUnseen(entry.argv, entry.programDynamic))
+    !PINS_NOTHING_TEXT.test(blankQuotedHeredocBodies(command)) &&
+    !commands.some((entry) => mayAssignUnseen(entry.argv, entry.programDynamic))
   );
 }
 
@@ -243,6 +266,11 @@ export function linePinsNames(
 export function plainDelete(command: string, rmStart: number, args: readonly string[], pins: boolean): boolean {
   const argv = ["rm"];
   let afterDoubleDash = false;
+  let mentionText: string | undefined;
+  const variable = (name: string) =>
+    pins && rmStart >= 0
+      ? pinnedValue(command, (mentionText ??= blankQuotedHeredocBodies(command)), rmStart, name)
+      : null;
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index] ?? "";
     if (BARE_REDIRECT.test(word)) {
@@ -255,21 +283,26 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
     if (CUT_IN_WORD.test(word.replace(/'[^']*'|"(?:[^"\\]|\\.)*"|\\./gsu, ""))) {
       return false;
     }
-    const resolved = resolveShellWord(word, {
-      variable: (name) => (pins && rmStart >= 0 ? pinnedValue(command, rmStart, name) : null),
-    });
+    // After a literal `--`, rm takes every word as an operand, whatever it
+    // expands to (`rm -r -- "$g"`, `rm -- $X`): none can add a flag.
+    if (afterDoubleDash) {
+      continue;
+    }
+    const resolved = resolveShellWord(word, { variable });
     if (resolved.kind === "literal") {
       argv.push(resolved.value);
       if (resolved.value === "--") {
         afterDoubleDash = true;
       }
     } else if (
-      (resolved.kind === "glob" && (afterDoubleDash || NON_FLAG_GLOB_START.test(resolved.pattern))) ||
+      (resolved.kind === "glob" && NON_FLAG_GLOB_START.test(resolved.pattern)) ||
       isSafeQuotedNonFlagWord(word) ||
-      (pins && isSafePidWord(command, word))
+      (pins && isSafePidWord(command, word)) ||
+      isSafeHomeRelativePath(word, variable)
     ) {
-      // Every match of this pattern (or any glob after `--`), or a quoted / `$$`
-      // word starting with a literal non-`-` that cannot split, is a filename, never a flag.
+      // Every match of this pattern (or any glob after `--`), a quoted / `$$`
+      // word starting with a literal non-`-` that cannot split, or a literal
+      // `~/...` home-relative path, is a filename, never a flag.
       continue;
     } else if (resolved.kind !== "none") {
       return false;
@@ -278,7 +311,12 @@ export function plainDelete(command: string, rmStart: number, args: readonly str
   return !isRecursiveForceDelete(argv);
 }
 
-/** `plainDelete` for a parsed segment that runs `rm`, wherever in its words. */
+/**
+ * `plainDelete` for a parsed segment that runs `rm`, wherever in its words:
+ * every word named `rm` must start a plain delete, as in the loose scan. A
+ * launcher's option value can be named `rm` too (`env -u rm -- rm -f "$X"`),
+ * and its `--` is not rm's.
+ */
 export function pinnedToPlainDelete(
   command: string,
   segments: readonly ExecCommandSegment[],
@@ -286,10 +324,11 @@ export function pinnedToPlainDelete(
 ): boolean {
   const rmStart = command.indexOf(segment.raw);
   const words = lexShellWords(segment.raw)[0] ?? [];
-  const program = words.findIndex((word) => programNameOf(bare(word)) === "rm");
-  if (rmStart < 0 || program < 0) {
+  const places = words.flatMap((word, index) => (programNameOf(bare(word)) === "rm" ? [index] : []));
+  if (rmStart < 0 || places.length === 0) {
     return false;
   }
   const commands = segments.map((entry) => ({ argv: argvOf(entry), programDynamic: entry.programDynamic }));
-  return plainDelete(command, rmStart, words.slice(program + 1), linePinsNames(command, commands));
+  const pins = linePinsNames(command, commands);
+  return places.every((place) => plainDelete(command, rmStart, words.slice(place + 1), pins));
 }

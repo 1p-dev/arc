@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
   isMachineSignInCredentialType,
@@ -26,7 +27,10 @@ const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const BRANCH = /\.type (?:===|!==) "(?:oauth|api_key|token)"|case "(?:oauth|api_key|token)":/g;
 
 const CENSUS: Record<string, { branches: number; machine: string }> = {
-  "extensions/anthropic-subscription/index.ts": { branches: 1, machine: "lists OAuth ids only" },
+  // An optional add-on: counted only where its folder is (a public tree has none), so the census runs on both trees.
+  ...(isOptionalAddonPresent("anthropic-subscription")
+    ? { "extensions/anthropic-subscription/index.ts": { branches: 1, machine: "lists OAuth ids only" } }
+    : {}),
   "extensions/cloudflare-ai-gateway/index.ts": { branches: 3, machine: "API keys only" },
   "extensions/github-copilot/index.ts": { branches: 3, machine: "keys and tokens only" },
   "extensions/openai-codex/codex-cli-projection.ts": { branches: 1, machine: "OAuth only (Codex default slot pin)" },
@@ -296,9 +300,12 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/gateway/harness-pool/list.ts": { mentions: 1, does: "a machine-signed-in harness lists only these" },
   "src/gateway/harness-pool/machine-sessions.ts": { mentions: 2, does: "the computers on the harness page" },
   "src/gateway/harness-pool/pool-binding.ts": { mentions: 1, does: "filtered out" },
-  "src/gateway/harness-pool/pool.ts": { mentions: 1, does: "skipped" },
+  "src/gateway/harness-pool/pool.ts": { mentions: 2, does: "skipped" },
   "src/gateway/harness-pool/view-list.ts": { mentions: 3, does: "not addable; its list row's state" },
-  "src/gateway/harness-pool/view.ts": { mentions: 2, does: "served only by these; skipped" },
+  "src/gateway/harness-pool/view.ts": {
+    mentions: 3,
+    does: "served only by these; skipped; names the sign-in a session is on by its account name",
+  },
   "src/gateway/server-methods/cooldowns.ts": { mentions: 1, does: "left out of a provider-wide clear" },
   "src/gateway/server-methods/onboard.ts": { mentions: 2, does: "training reads its provider's subscription entry" },
   "src/gateway/server-methods/pools.ts": {

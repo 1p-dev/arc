@@ -35,7 +35,7 @@ import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusa
 import { agentsMayUseAccount } from "../../agents/auth-profiles/agent-use.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
-import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../../agents/routing/pools-store.js";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -45,6 +45,7 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { harnessSessionModelsOfKey } from "../../seat-keys/harness-session-registry.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import type { PoolLimit } from "./answer.js";
+import { resolveApiKeyPolicy } from "./api-key-policy.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { harnessConversationOf, type HarnessRequestView } from "./conversation.js";
 import {
@@ -56,6 +57,7 @@ import { unheldKeyTurnContext } from "./key-turn-context.js";
 import { readHarnessOnLimit } from "./limit-option.js";
 import { readHarnessPoolList } from "./list-store.js";
 import { usableListedAccounts } from "./list.js";
+import { legacyListOnDefaultSide } from "./other-pools.js";
 import { placeHarnessAccount } from "./place.js";
 import type { AccountRest } from "./resting.js";
 import { clearSessionAccount, recordSessionAccount } from "./session-pin.js";
@@ -172,15 +174,108 @@ export function openHarnessPool(params: {
 }): HarnessPool {
   const caller = params.caller ?? resolveHarnessCaller(params.apiKeyId);
   if (!caller) {
-    // Any other key on the endpoint has no pool, but its walk still knows what the request is for the accounts it may
-    // use: an operator's own harness key (`mcp.owner`) is inside, any other key is from outside (T-1206).
+    // A plain completions key with no pool binding keeps the inactive pool (plus its turnContext).
+    // One bound to an account pool walks only that pool's accounts and fails closed on missing,
+    // chat-disabled, or unreadable pools — never falling through to Default Pool or env keys.
     const keyId = params.apiKeyId?.trim();
-    return keyId
-      ? {
+    if (!keyId) {
+      return INACTIVE;
+    }
+    const turnContext = params.turnContext ?? unheldKeyTurnContext(keyId);
+    const policy = resolveApiKeyPolicy(keyId, { caller: null });
+    if (!policy.ok) {
+      return {
+        ...INACTIVE,
+        walkOptions: {
+          probeStatedRest: false,
+          listed: [],
+          poolId: UNREADABLE_ACCOUNT_POOL_ID,
+          turnContext,
+        },
+      };
+    }
+    if (!policy.isHarness && policy.pool.bound) {
+      if (policy.pool.status === "unreadable") {
+        return {
           ...INACTIVE,
-          walkOptions: { ...INACTIVE.walkOptions, turnContext: params.turnContext ?? unheldKeyTurnContext(keyId) },
+          walkOptions: {
+            probeStatedRest: false,
+            listed: [],
+            poolId: UNREADABLE_ACCOUNT_POOL_ID,
+            turnContext,
+          },
+        };
+      }
+      if (policy.pool.status === "missing" || policy.pool.status === "chat_disabled") {
+        return {
+          ...INACTIVE,
+          walkOptions: {
+            probeStatedRest: false,
+            listed: [],
+            poolId: policy.pool.poolId,
+            turnContext,
+          },
+        };
+      }
+      if (policy.pool.status === "unseeded_default") {
+        return {
+          ...INACTIVE,
+          walkOptions: {
+            ...INACTIVE.walkOptions,
+            poolId: policy.pool.poolId,
+            turnContext,
+          },
+        };
+      }
+      try {
+        const store = params.store ? params.store() : ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        const targetProvider = normalizeProviderIdForAuth(params.provider);
+        const seen = new Set<string>();
+        const listed: string[] = [];
+        for (const profileId of policy.pool.pool.accountOrder) {
+          if (seen.has(profileId)) {
+            continue;
+          }
+          seen.add(profileId);
+          const cred = store.profiles[profileId];
+          if (!cred || cred.type === "machine") {
+            continue;
+          }
+          if (normalizeProviderIdForAuth(cred.provider) !== targetProvider) {
+            continue;
+          }
+          if (accountUseRefusal(store, profileId, turnContext) !== undefined) {
+            continue;
+          }
+          listed.push(profileId);
         }
-      : INACTIVE;
+        return {
+          ...INACTIVE,
+          store,
+          walkOptions: {
+            probeStatedRest: true,
+            listed,
+            poolId: policy.pool.poolId,
+            turnContext,
+          },
+        };
+      } catch (error) {
+        log.warn(`evt=api-key-pool-store-unread key=${keyId} pool=${policy.pool.poolId} error=${String(error)}`);
+        return {
+          ...INACTIVE,
+          walkOptions: {
+            probeStatedRest: false,
+            listed: [],
+            poolId: policy.pool.poolId,
+            turnContext,
+          },
+        };
+      }
+    }
+    return {
+      ...INACTIVE,
+      walkOptions: { ...INACTIVE.walkOptions, turnContext },
+    };
   }
   const { provider, cfg } = params;
   try {
@@ -500,22 +595,8 @@ function readHarnessListedAndPool(params: {
       ...(cfg ? { cfg } : {}),
       record: effective.record ?? null,
     });
-    const storedIds = new Set((effective.record?.accounts ?? []).map((entry) => entry.profileId));
-    const defaultPoolMembers = (() => {
-      if (!isPoolListFenced(undefined)) {
-        return undefined;
-      }
-      try {
-        return new Set(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder ?? []);
-      } catch {
-        return new Set<string>();
-      }
-    })();
-    const boundedLegacy = defaultPoolMembers
-      ? legacyAccounts.filter(
-          (account) => storedIds.has(account.profileId) || defaultPoolMembers.has(account.profileId),
-        )
-      : legacyAccounts;
+    // With no pool bound, the walk serves Default's side only (D-1214): never another pool's stored entry.
+    const boundedLegacy = legacyListOnDefaultSide(legacyAccounts, effective.record);
     const listed = usableListedAccounts(boundedLegacy, provider, store).filter(
       (profileId) =>
         !accountUseRefusal(store, profileId) &&

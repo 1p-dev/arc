@@ -9,6 +9,7 @@ import { resetMachineFreshnessForTests } from "./machine-sessions.js";
 import {
   clearSignInProbeCache,
   listHarnessMachineSignIns,
+  probeSignInHome,
   refreshHarnessMachineSignIns,
 } from "./machine-sign-in-probe.js";
 import { clearActiveReauthsForTests, startHarnessMachineSignInReauth } from "./machine-sign-in-reauth.js";
@@ -144,9 +145,9 @@ describe("sign-in probe per sign-in home", () => {
     const ownCall = calls.find((call) => !call.env?.HOME);
     const homeCall = calls.find((call) => call.env?.HOME);
     expect(ownCall?.argv.slice(1)).toEqual(["login", "--status"]);
-    expect(ownCall?.env?.HOME).toBeUndefined();
+    expect(ownCall?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
     expect(homeCall?.argv.slice(1)).toEqual(["login", "--status"]);
-    expect(homeCall?.env).toMatchObject(HOME_ENV);
+    expect(homeCall?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", ...HOME_ENV });
 
     // The cached list keeps each store's own email: the caches do not cross.
     const listed = await listHarnessMachineSignIns({ harness: "antigravity" }, { ...deps, now: () => NOW + 10_000 });
@@ -172,6 +173,19 @@ describe("sign-in probe per sign-in home", () => {
     expect(refreshed.signIns[0]).toMatchObject({ home: HOME_DIR, agentIds: ["agy-home"] });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.env).toMatchObject(HOME_ENV);
+  });
+
+  it("runs harness_setup's read of a home with that home's env and agy's own updater off", async () => {
+    const calls: ProbeCall[] = [];
+    const recordProbedHome = vi.fn(async () => undefined);
+    const probed = await probeSignInHome(
+      { harness: "antigravity", machineName: "dev-wsl", nodeId: "node-wsl", home: HOME_DIR },
+      { now: () => NOW, placeFor: posixPlaceFor(calls), recordProbedHome },
+    );
+    expect(probed).toEqual({ signedIn: true, email: "home-coder@example.test" }); // pii-ok
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.argv.slice(1)).toEqual(["login", "--status"]);
+    expect(calls[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", ...HOME_ENV });
   });
 });
 
@@ -203,7 +217,38 @@ describe("sign-in re-auth per sign-in home", () => {
     expect(launches).toHaveLength(1);
     expect(launches[0]?.command).toBe("/home/user/.local/bin/agy");
     expect(launches[0]?.args).toEqual(["login"]);
-    expect(launches[0]?.env).toMatchObject(HOME_ENV);
+    expect(launches[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", ...HOME_ENV });
+  });
+
+  it("names a home by where it is in its started message, and the account's own store as before", async () => {
+    const reauth = (storeId: string, rows: AgentHarnessRow[]) =>
+      startHarnessMachineSignInReauth(
+        { harness: "antigravity", machine: "dev-wsl", storeId },
+        {
+          now: () => NOW,
+          readMachine: (name) => MACHINES.find((m) => m.name === name),
+          listHarnesses: () => rows,
+          placeFor: () => ({
+            facts: { os: "linux", wsl: false, shell: "sh", connected: true, relay: "unix" },
+            paths: POSIX_PATHS,
+            home: async () => ACCOUNT_HOME,
+            findCli: async () => "/home/user/.local/bin/agy",
+            run: vi.fn(),
+            transport: { open: async () => makeChannel() },
+          }),
+        },
+      );
+    expect(await reauth(HOME_STORE, [harnessRow("agy-home", "dev-wsl", HOME_DIR)])).toMatchObject({
+      ok: true,
+      message:
+        "Opened browser sign-in for Antigravity CLI (~/agy2-home) on dev-wsl. Complete sign-in there to refresh status.",
+    });
+    await clearActiveReauthsForTests();
+    expect(await reauth("default", [harnessRow("agy-own", "dev-wsl", null)])).toMatchObject({
+      ok: true,
+      message:
+        "Opened browser sign-in for Antigravity CLI (default) on dev-wsl. Complete sign-in there to refresh status.",
+    });
   });
 
   it("refuses a home no agent uses, and any home on Windows, as invalid_store without touching the computer", async () => {

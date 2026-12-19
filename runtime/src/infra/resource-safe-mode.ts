@@ -308,7 +308,7 @@ function processUptimeMs(): number {
  * gateway start, or since the in-process restart that began a later one
  * (#64). The boot history counts a lifetime per start, because every start
  * runs `evaluateBootSafeMode`, and on Kubernetes every SIGUSR1 restart is in
- * process (`ops/deploy/start.sh` sets `PLAYER_ONE_NO_RESPAWN=1`), so a gateway
+ * process (`deploy/start.sh` sets `PLAYER_ONE_NO_RESPAWN=1`), so a gateway
  * killed three minutes after such a restart must not read as half an hour
  * old. Process uptime is monotonic, so a wall-clock step cannot stretch it.
  */

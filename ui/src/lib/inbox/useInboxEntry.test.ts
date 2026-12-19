@@ -1,0 +1,377 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { createInboxApi } from "@/gateway/inboxApi";
+import { INBOX_REREAD_DELAY_MS } from "./useInboxList";
+import { REPLY_SIGN_CEILING_MS, REPLY_WAIT_GRACE_MS } from "./reply-work";
+import { useInboxEntryFrom, type InboxEntrySources } from "./useInboxEntry";
+
+/** The reply target's session, as the gateway stamps it on the reply run's frames. */
+const SESSION = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
+
+/** As `sessions.active` answers (runtime/src/gateway/server-methods/sessions.ts, listActiveSessionRuns): the runs going now. */
+function activeRuns(runs: Array<{ sessionKey: string; runId: string }>) {
+  return {
+    ts: Date.now(),
+    runs: runs.map((r, i) => ({
+      sessionKey: r.sessionKey,
+      sessionId: `sess-${i}`,
+      runId: r.runId,
+      agentId: "main",
+      projectId: "default",
+      startedAt: Date.now() - 30_000,
+      origin: "chat",
+    })),
+    queue: { budget: 4, reservedInteractive: 1, executing: runs.length, backgroundHeld: 0, holds: [], waiting: [] },
+    resources: null,
+  };
+}
+
+function rig(request: Record<string, unknown> = { id: "req-1", status: "pending", unread: true }) {
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const arc = new Set<(change: unknown) => void>();
+  const chat = new Set<(event: unknown) => void>();
+  const agent = new Set<(event: unknown) => void>();
+  let revision = 1;
+  // What the server holds now: a test changes it between reads, as the server's own writes would.
+  const server = {
+    request: { ...request } as Record<string, unknown>,
+    messages: [] as unknown[],
+    active: activeRuns([]) as unknown,
+    activeFails: false,
+  };
+  const api = createInboxApi(async (method, params) => {
+    calls.push({ method, params });
+    if (method === "operator.inboxThread" || method === "operator.inboxThreadAll") {
+      const req = server.request;
+      // As operator.inboxThread answers: the thread, with the entry's conversation state, and the decorated row.
+      return {
+        ok: true,
+        payload: {
+          id: params.id,
+          revision,
+          unread: req.unread === true,
+          body: null,
+          messages: server.messages,
+          ...(req.conversationState ? { conversationState: req.conversationState } : {}),
+          request: { ...req, id: params.id },
+        },
+      };
+    }
+    if (method === "sessions.active") {
+      if (server.activeFails) return { ok: false, error: { code: "UNAVAILABLE", message: "gateway busy" } };
+      return { ok: true, payload: server.active };
+    }
+    return { ok: true, payload: {} };
+  });
+  const sources: InboxEntrySources = {
+    api,
+    onArcChanged: (h) => (arc.add(h), () => arc.delete(h)),
+    onChat: (h) => (chat.add(h), () => chat.delete(h)),
+    onAgent: (h) => (agent.add(h), () => agent.delete(h)),
+  };
+  return {
+    sources,
+    calls,
+    server,
+    reads: () => calls.filter((c) => c.method.startsWith("operator.inboxThread")),
+    bump: () => (revision += 1),
+    emitArc: (change: unknown) => arc.forEach((h) => h(change)),
+    emitChat: (event: unknown) => chat.forEach((h) => h(event)),
+    emitAgent: (event: unknown) => agent.forEach((h) => h(event)),
+  };
+}
+
+/** The gateway's `agent` lifecycle frame for a run (server-chat.ts broadcasts it to every client). */
+const lifecycle = (runId: string, phase: string) => ({ runId, seq: 1, stream: "lifecycle", ts: Date.now(), sessionKey: SESSION, data: { phase } });
+/** The gateway's `chat` frame for a run's end. */
+const chatEnd = (runId: string, state = "final", text?: string) => ({
+  runId,
+  sessionKey: SESSION,
+  seq: 9,
+  state,
+  ...(text ? { message: { role: "assistant", content: [{ type: "text", text }], timestamp: Date.now() } } : {}),
+});
+
+/** The entry as the server holds it once the operator's reply is accepted (registry.ts replyToRequest). */
+function answering(runId: string, at = new Date()) {
+  return { conversationState: "answering", replyTurnRunId: runId, replyTurnAt: at.toISOString(), replyTo: SESSION };
+}
+
+describe("useInboxEntry: the working sign for a reply", () => {
+  it("shows from the accept, says it waits while queued behind other work, runs at the run's start, and goes once the reply is read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.replyWork).toBeNull();
+
+      // Accepted: the server has recorded the reply turn and queued it behind Mai's running turn, which
+      // `sessions.active` shows on the reply's session.
+      r.server.active = activeRuns([{ sessionKey: SESSION, runId: "run-busy" }]);
+      Object.assign(r.server.request, answering("run-1"));
+      act(() => result.current.noteReplyRun("run-1", SESSION));
+      expect(result.current.replyWork).toBe("starting");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_WAIT_GRACE_MS + 20);
+      });
+      expect(result.current.replyWork).toBe("waiting");
+      // Another run of the same chat (the busy turn ahead) changes nothing.
+      act(() => r.emitAgent(lifecycle("run-busy", "start")));
+      act(() => r.emitChat(chatEnd("run-busy", "final", "Done with the other thing.")));
+      expect(result.current.replyWork).toBe("waiting");
+
+      act(() => r.emitAgent(lifecycle("run-1", "start")));
+      expect(result.current.replyWork).toBe("running");
+
+      // The run ends: the sign stays until the read that brings the reply, then goes with the reply in one paint.
+      act(() => r.emitChat(chatEnd("run-1", "final", "Here's the full wording.")));
+      expect(result.current.replyWork).toBe("running");
+      Object.assign(r.server.request, { conversationState: "replied", agentRepliedAt: new Date().toISOString() });
+      r.server.messages = [{ id: "a-1", role: "agent", at: new Date().toISOString(), runId: "run-1", parts: [{ type: "text", text: "Here's the full wording." }] }];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      await waitFor(() => expect(result.current.thread?.messages).toHaveLength(1));
+      expect(result.current.replyWork).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the plain sign for an idle agent whose run is slow to start (Roll 159: the start came at 2.4 s)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      // Nothing runs on the reply's session; another chat's run is no reason to wait.
+      r.server.active = activeRuns([{ sessionKey: "agent:lumi:aa:0b9d4c1e", runId: "run-elsewhere" }]);
+      Object.assign(r.server.request, answering("run-idle"));
+      act(() => result.current.noteReplyRun("run-idle", SESSION));
+      await waitFor(() => expect(r.calls.some((c) => c.method === "sessions.active")).toBe(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_400);
+      });
+      expect(result.current.replyWork).toBe("starting");
+      act(() => r.emitAgent(lifecycle("run-idle", "start")));
+      expect(result.current.replyWork).toBe("running");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the plain sign, never the waiting words, when the runs can't be read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      r.server.activeFails = true;
+      Object.assign(r.server.request, answering("run-unread"));
+      act(() => result.current.noteReplyRun("run-unread", SESSION));
+      await waitFor(() => expect(r.calls.some((c) => c.method === "sessions.active")).toBe(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_WAIT_GRACE_MS * 5);
+      });
+      expect(result.current.replyWork).toBe("starting");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes on the run's end even when the read does not bring the reply (a reply the thread fails to show)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      Object.assign(r.server.request, answering("run-2"));
+      act(() => result.current.noteReplyRun("run-2"));
+      act(() => r.emitAgent(lifecycle("run-2", "start")));
+      expect(result.current.replyWork).toBe("running");
+      // 17 Dec 16:21: the answer was written and the run ended, but the thread read had no agent row for it. The
+      // server still stamped the reply (replied); here it also says "answering", as after a silent final, which must
+      // not bring the ended run back.
+      act(() => r.emitChat(chatEnd("run-2", "final", "You're right that Gemini CLI is gone.")));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      await waitFor(() => expect(result.current.replyWork).toBeNull());
+      expect(result.current.thread?.messages).toEqual([]);
+      await act(async () => {
+        await result.current.refresh();
+      });
+      expect(result.current.replyWork).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes when the run is stopped or fails", async () => {
+    for (const state of ["aborted", "error"]) {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result, unmount } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      Object.assign(r.server.request, answering("run-3"));
+      act(() => result.current.noteReplyRun("run-3"));
+      act(() => r.emitAgent(lifecycle("run-3", "start")));
+      Object.assign(r.server.request, { conversationState: "replied" });
+      act(() => r.emitChat(chatEnd("run-3", state)));
+      await waitFor(() => expect(result.current.replyWork).toBeNull());
+      unmount();
+    }
+  });
+
+  it("opened again while a reply is being answered (a reload, another device), shows the sign from the server's run and ends on it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending", ...answering("run-4", new Date(Date.now() - 20_000)) });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.replyWork).toBe("running"));
+      Object.assign(r.server.request, { conversationState: "replied" });
+      act(() => r.emitChat(chatEnd("run-4", "final", "Done.")));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      await waitFor(() => expect(result.current.replyWork).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows nothing for a run that ended before its accept came back", async () => {
+    const r = rig({ id: "req-1", status: "pending" });
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    Object.assign(r.server.request, answering("run-5"));
+    act(() => r.emitChat(chatEnd("run-5", "final", "Quick answer.")));
+    act(() => result.current.noteReplyRun("run-5"));
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.replyWork).toBeNull();
+  });
+
+  it("stops by itself at the server's no-reply-yet point when the run's end never comes (a restart cut it)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      Object.assign(r.server.request, answering("run-6"));
+      act(() => result.current.noteReplyRun("run-6"));
+      act(() => r.emitAgent(lifecycle("run-6", "start")));
+      expect(result.current.replyWork).toBe("running");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_SIGN_CEILING_MS - 5_000);
+      });
+      expect(result.current.replyWork).toBe("running");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+      expect(result.current.replyWork).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("useInboxEntry", () => {
+  it("reads the entry on open, through the All twin under All projects, and marks it read once", async () => {
+    const r = rig();
+    const { result, rerender } = renderHook((p: { all: boolean }) => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: p.all }), {
+      initialProps: { all: true },
+    });
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-1"));
+    expect(r.reads().map((c) => c.method)).toEqual(["operator.inboxThreadAll"]);
+    expect(r.calls.filter((c) => c.method === "operator.markNoticesRead")).toEqual([
+      { method: "operator.markNoticesRead", params: { requestIds: ["req-1"] } },
+    ]);
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(r.calls.filter((c) => c.method === "operator.markNoticesRead")).toHaveLength(1);
+    rerender({ all: false });
+    await waitFor(() => expect(r.reads().at(-1)?.method).toBe("operator.inboxThread"));
+  });
+
+  it("marks an edited entry read on open, from the server's own mark (`updated: true`)", async () => {
+    const r = rig({ id: "req-2", status: "pending", unread: false, updated: true });
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-2", allProjects: false }));
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-2"));
+    expect(r.calls.filter((c) => c.method === "operator.markNoticesRead")).toEqual([
+      { method: "operator.markNoticesRead", params: { requestIds: ["req-2"] } },
+    ]);
+  });
+
+  it("reads again on a question change and on its reply run's end, not on others", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      const before = r.reads().length;
+
+      act(() => r.emitArc({ reason: "job" }));
+      act(() => r.emitChat({ runId: "run-x", state: "final" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      expect(r.reads().length).toBe(before);
+
+      r.bump();
+      act(() => r.emitArc({ reason: "question" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      await waitFor(() => expect(result.current.thread?.revision).toBe(2));
+
+      act(() => result.current.noteReplyRun("run-1"));
+      const afterReply = r.reads().length;
+      act(() => r.emitChat({ runId: "run-1", state: "delta" }));
+      act(() => r.emitChat({ runId: "run-1", state: "final" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      expect(r.reads().length).toBe(afterReply + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps reading again on its reply run's end when the read gives no conversation state (the old shape)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.noteReplyRun("run-1"));
+      await waitFor(() => expect(result.current.replyWork).toBe("starting"));
+      const afterReply = r.reads().length;
+      act(() => r.emitChat({ runId: "run-1", sessionKey: SESSION, seq: 4, state: "final" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      await waitFor(() => expect(r.reads().length).toBe(afterReply + 1));
+      await waitFor(() => expect(result.current.replyWork).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a new entry as loading at once, never the last entry's thread", async () => {
+    const r = rig({ id: "x", status: "pending" });
+    const { result, rerender } = renderHook((p: { id: string }) => useInboxEntryFrom(r.sources, { entryId: p.id, allProjects: false }), {
+      initialProps: { id: "req-1" },
+    });
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-1"));
+    rerender({ id: "req-2" });
+    expect(result.current.thread).toBeNull();
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-2"));
+  });
+});

@@ -41,11 +41,11 @@ node scripts/identity-scan.mjs --all --public-only             # audit every pub
 node scripts/identity-scan.mjs --history --rules <file>        # audit all git history blobs + commits
 ```
 
-The secret scan runs only here, on commit: a commit that fails it is blocked. There is no CI copy (operator, 2026-10-16), so install the hooks in every clone (`sh scripts/install-git-hooks.sh`). The identity scan also runs in GitHub Actions (`.github/workflows/identity-scan.yml`) on pull requests. The `--range` form audits a span of history by hand.
+The secret scan runs here, on commit: a commit that fails it is blocked, so install the hooks in every clone (`sh scripts/install-git-hooks.sh`). Once the repository is public, it also runs in GitHub Actions (`.github/workflows/pr-check-public.yml`, before any install) over the lines each commit in a pull request or a push to main adds, with the scanner and allowlist taken from the pull request's base and `--hide-values` keeping found values out of the log. The identity scan also runs in GitHub Actions (`.github/workflows/identity-scan.yml`) on pull requests. The `--range` form also audits a span of history by hand.
 
 ## Whitelisting a false positive
 
-For secrets, edit [`.secret-scan.json`](../../.secret-scan.json) at the repo root, or use an inline pragma. For identity hits, edit [`.identity-scan.json`](../../.identity-scan.json) (every allowlist entry requires a `reason` of at least 8 characters, and `allowlist.patterns` must scope to named `rules`), or add `identity-scan-ok: <reason>` (at least 8 characters; clears public structural rules only and never bypasses external private rules). Text-based scanning guards against accidental leaks; deliberate evasion (Unicode look-alikes, base64 encoding, cross-line splits) is out of scope. Four layers for secrets, in order of preference:
+For secrets, edit [`.secret-scan.json`](../../.secret-scan.json) at the repo root, or use an inline pragma. For identity hits, edit [`.identity-scan.json`](../../.identity-scan.json) (every allowlist entry requires a `reason` of at least 8 characters, and `allowlist.patterns` must scope to named `rules`), or add `identity-scan-ok: <reason>` (at least 8 characters; clears only public rules that allow inline pragmas and never bypasses external private rules or rules with `pragmaBypass: false`). Text-based scanning guards against accidental leaks; deliberate evasion (Unicode look-alikes, base64 encoding, cross-line splits) is out of scope. Four layers for secrets, in order of preference:
 
 1. **Inline pragma** for a one-off: add `secret-scan-ok` (or `pii-ok` for an
    email) anywhere on the same line.
@@ -62,7 +62,7 @@ set `scanEmails` to `false` to turn off email detection entirely.
 
 ## Bypass in an emergency
 
-The hook is the only place the scan runs, so a skipped scan is not caught later. Bypass only in an emergency, and run `--range` over the commits afterwards:
+Public CI scans the lines each pull request and push to main adds once the repository is public, but nothing scans a commit before it is pushed except the hook. Bypass only in an emergency, and run `--range` over the commits afterwards:
 
 ```sh
 SECRET_SCAN_DISABLE=1 git commit ...

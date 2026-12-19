@@ -1703,13 +1703,13 @@ describe("agent event handler", () => {
   it("does not fire onTeamChatTerminalFailure when lifecycle error carries cooldownResetAt (T-1210)", () => {
     const onTeamChatTerminalFailure = vi.fn();
     const { handler } = createHarness({ onTeamChatTerminalFailure });
-    registerAgentRunContext("run-wait-1", { sessionKey: "agent:local-ops:subagent:a2a-runner-host" });
+    registerAgentRunContext("run-wait-1", { sessionKey: "agent:local-ops:subagent:a2a-worker1" });
     handler({
       runId: "run-wait-1",
       seq: 1,
       stream: "lifecycle",
       ts: Date.now(),
-      sessionKey: "agent:local-ops:subagent:a2a-runner-host",
+      sessionKey: "agent:local-ops:subagent:a2a-worker1",
       data: {
         phase: "error",
         error: "All accounts cooling down",

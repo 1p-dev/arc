@@ -98,6 +98,30 @@ function resolvePathPolicy(
 }
 
 const INBOX_KEY_PREFIX = "inbox:";
+export const ENGRAM_HELD_BACK_DIR = "held-back";
+
+function isHeldBackPath(targetPath: string): boolean {
+  return targetPath.split("/")[0]?.toLowerCase() === ENGRAM_HELD_BACK_DIR;
+}
+
+function isHeldBackChildDestination(targetPath: string): boolean {
+  const segments = targetPath.split("/");
+  return segments.length === 2 && segments[0] === ENGRAM_HELD_BACK_DIR && Boolean(segments[1]);
+}
+
+/**
+ * `held-back/` is only unindexed when Fold indexes a subdirectory below the
+ * Space root (e.g. `memory`). In the oldest legacy layout (`indexedRoot === "."`)
+ * `held-back/` sits inside the Fold-indexed root, so moving an unsafe note there
+ * would still index it.
+ */
+function canUseUnindexedHeldBack(binding: EngramTargetBinding): boolean {
+  return (
+    binding.indexedRoot !== "." &&
+    binding.indexedRoot.toLowerCase() !== ENGRAM_HELD_BACK_DIR &&
+    indexedRelativePath(binding, `${ENGRAM_HELD_BACK_DIR}/x`) === null
+  );
+}
 
 function admittedInboxItems(target: NativeEngramActiveTarget): Set<string> {
   return new Set(
@@ -156,6 +180,9 @@ function assertSingleMutation(
   rawPath: unknown,
 ): void {
   const policy = resolvePathPolicy(target.targetBinding, rawPath);
+  if (isHeldBackPath(policy.targetPath)) {
+    deny(policy.targetPath);
+  }
   if (
     kind === "delete" &&
     cleanupWasAdmitted(target) &&
@@ -193,6 +220,21 @@ function assertSingleMutation(
 function assertMoveMutation(target: NativeEngramActiveTarget, rawSource: unknown, rawDestination: unknown): void {
   const source = resolvePathPolicy(target.targetBinding, rawSource);
   const destination = resolvePathPolicy(target.targetBinding, rawDestination);
+  if (isHeldBackPath(source.targetPath)) {
+    deny(source.targetPath);
+  }
+  if (isHeldBackPath(destination.targetPath)) {
+    if (
+      !canUseUnindexedHeldBack(target.targetBinding) ||
+      !isHeldBackChildDestination(destination.targetPath) ||
+      targetPathIsExcluded(target.targetBinding, destination.targetPath) ||
+      !isInboxPath(source)
+    ) {
+      deny(destination.targetPath);
+    }
+    assertAdmittedInboxSource(target, source);
+    return;
+  }
   if (source.contract || destination.contract) {
     deny(source.contract ? source.targetPath : destination.targetPath);
   }
@@ -268,6 +310,17 @@ function assertDirectoryMutation(
   rawPath: unknown,
 ): void {
   const policy = resolvePathPolicy(target.targetBinding, rawPath);
+  if (isHeldBackPath(policy.targetPath)) {
+    if (
+      kind === "create-directory" &&
+      canUseUnindexedHeldBack(target.targetBinding) &&
+      policy.targetPath === ENGRAM_HELD_BACK_DIR &&
+      !targetPathIsExcluded(target.targetBinding, policy.targetPath)
+    ) {
+      return;
+    }
+    deny(policy.targetPath);
+  }
   if (
     kind === "delete-directory" &&
     cleanupWasAdmitted(target) &&

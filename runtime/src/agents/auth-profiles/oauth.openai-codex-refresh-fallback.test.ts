@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { captureEnv } from "../../test-utils/env.js";
 import { FailoverError } from "../failover-error.js";
 import { hashOAuthRefreshCredential } from "./oauth-refresh-failure.js";
@@ -770,70 +771,73 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     expect(refreshProviderOAuthCredentialWithPluginMock).not.toHaveBeenCalled();
   });
 
-  it("defers transient refresh retries and clears the marker after recovery", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-08-18T14:00:00.000Z"));
-    const profileId = "anthropic:default";
-    saveAuthProfileStore(
-      createExpiredOauthStore({
-        profileId,
-        provider: "anthropic",
-      }),
-      agentDir,
-    );
-    refreshProviderOAuthCredentialWithPluginMock
-      .mockRejectedValueOnce(new Error("HTTP 503 from token endpoint"))
-      .mockResolvedValueOnce({
-        access: "recovered-access-token",
-        refresh: "recovered-refresh-token",
-        expires: Date.now() + 60 * 60_000,
-      });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "defers transient refresh retries and clears the marker after recovery",
+    async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-08-18T14:00:00.000Z"));
+      const profileId = "anthropic:default";
+      saveAuthProfileStore(
+        createExpiredOauthStore({
+          profileId,
+          provider: "anthropic",
+        }),
+        agentDir,
+      );
+      refreshProviderOAuthCredentialWithPluginMock
+        .mockRejectedValueOnce(new Error("HTTP 503 from token endpoint"))
+        .mockResolvedValueOnce({
+          access: "recovered-access-token",
+          refresh: "recovered-refresh-token",
+          expires: Date.now() + 60 * 60_000,
+        });
 
-    const firstError = await resolveApiKeyForProfile({
-      store: ensureAuthProfileStore(agentDir),
-      profileId,
-      agentDir,
-    }).catch((error: unknown) => error);
-    expect(firstError).toBeInstanceOf(FailoverError);
-    expect(firstError).toMatchObject({
-      reason: "timeout",
-      code: "oauth_refresh_retry_scheduled",
-      retryAfterMs: 60_000,
-    });
-    expect((firstError as Error).message).toMatch(/failed temporarily/);
-    expect((firstError as Error).message).not.toContain("HTTP 503");
-
-    const deferredError = await resolveApiKeyForProfile({
-      store: ensureAuthProfileStore(agentDir),
-      profileId,
-      agentDir,
-    }).catch((error: unknown) => error);
-    expect(deferredError).toBeInstanceOf(FailoverError);
-    expect(deferredError).toMatchObject({
-      reason: "overloaded",
-      code: "oauth_refresh_retry_deferred",
-      retryAfterMs: 60_000,
-    });
-    expect((deferredError as Error).message).toMatch(/temporarily delayed/);
-    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(60_000);
-    await expect(
-      resolveApiKeyForProfile({
+      const firstError = await resolveApiKeyForProfile({
         store: ensureAuthProfileStore(agentDir),
         profileId,
         agentDir,
-      }),
-    ).resolves.toMatchObject({
-      apiKey: "recovered-access-token", // secret-scan-ok: synthetic test credential
-      provider: "anthropic",
-    });
-    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(2);
-    const recoveredStore = ensureAuthProfileStore(agentDir);
-    expect(recoveredStore.usageStats?.[profileId]?.oauthRefreshFailure).toBeUndefined();
-    expect(recoveredStore.profiles[profileId]).toMatchObject({
-      access: "recovered-access-token",
-      refresh: "recovered-refresh-token",
-    });
-  });
+      }).catch((error: unknown) => error);
+      expect(firstError).toBeInstanceOf(FailoverError);
+      expect(firstError).toMatchObject({
+        reason: "timeout",
+        code: "oauth_refresh_retry_scheduled",
+        retryAfterMs: 60_000,
+      });
+      expect((firstError as Error).message).toMatch(/failed temporarily/);
+      expect((firstError as Error).message).not.toContain("HTTP 503");
+
+      const deferredError = await resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }).catch((error: unknown) => error);
+      expect(deferredError).toBeInstanceOf(FailoverError);
+      expect(deferredError).toMatchObject({
+        reason: "overloaded",
+        code: "oauth_refresh_retry_deferred",
+        retryAfterMs: 60_000,
+      });
+      expect((deferredError as Error).message).toMatch(/temporarily delayed/);
+      expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(
+        resolveApiKeyForProfile({
+          store: ensureAuthProfileStore(agentDir),
+          profileId,
+          agentDir,
+        }),
+      ).resolves.toMatchObject({
+        apiKey: "recovered-access-token", // secret-scan-ok: synthetic test credential
+        provider: "anthropic",
+      });
+      expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(2);
+      const recoveredStore = ensureAuthProfileStore(agentDir);
+      expect(recoveredStore.usageStats?.[profileId]?.oauthRefreshFailure).toBeUndefined();
+      expect(recoveredStore.profiles[profileId]).toMatchObject({
+        access: "recovered-access-token",
+        refresh: "recovered-refresh-token",
+      });
+    },
+  );
 });

@@ -309,6 +309,7 @@ export async function registerPhoneLine(input: RegisterPhoneLineInput): Promise<
     ...(flushToken ? { flushToken } : {}),
     ...(callerChats ? { callerChats } : {}),
     ...(bindings ? { bindings } : {}),
+    projectId,
     apiKeyId: key.record.id,
     keyPrefix: key.record.keyPrefix,
     keyVaultItemId: minted.key.ref.id,

@@ -9,9 +9,9 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
-import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
+import type { ProviderAccountCooldown, ProviderAccountIssue, ProviderUsageSnapshot } from "@/gateway/providerUsage";
 
 // Every stubbed hook hands back the SAME objects on every render: the
 // indicator keys effects on the gateway, the routing api and the usage data,
@@ -598,6 +598,88 @@ describe("active accounts first", () => {
   });
 });
 
+/**
+ * Two sign-ins on one computer, each in a home of its own: two tiles that both bore the computer's name and the
+ * other home's "7% left", selected together. Each home is its own tile, with its own state, selection and name.
+ */
+describe("two sign-ins on one computer", () => {
+  const defaultUsage = state.usage;
+  let consoleError: MockInstance<typeof console.error> | undefined;
+  afterEach(() => {
+    state.usage = defaultUsage;
+    consoleError?.mockRestore();
+  });
+
+  /** usage.status's entries for the computer, in the runtime's shape: its own home read, the new home not yet. */
+  function twoHomes(now: number): ProviderUsageSnapshot[] {
+    const hour = 3_600_000;
+    const computer = { harness: "antigravity", nodeId: "node-wsl", computerName: "work-linux", projectIds: ["proj-1p"] };
+    return [
+      {
+        provider: "antigravity",
+        displayName: "Google · work-linux",
+        profileId: "google-antigravity:node-wsl",
+        plan: "Google AI Ultra",
+        windows: [
+          { label: "Gemini Models · 5h", usedPercent: 0, resetAt: now + 4 * hour, accountWide: false },
+          { label: "Gemini Models · Week", usedPercent: 93, resetAt: now + 48 * hour, accountWide: false },
+          { label: "Claude and GPT models · 5h", usedPercent: 0, resetAt: now + 5 * hour, accountWide: false },
+          { label: "Claude and GPT models · Week", usedPercent: 100, resetAt: now + 120 * hour, accountWide: false, blocked: true },
+        ],
+        observedAt: now - 300_000,
+        lastSuccessAt: now - 300_000,
+        signIn: { ...computer, agentIds: ["agy-pc"], status: "signed-in", email: "first@example.com", emailTold: true, quotaStatus: "ok" },
+      },
+      {
+        provider: "antigravity",
+        displayName: "Google · work-linux (~/local-d1)",
+        profileId: "google-antigravity:node-wsl~local-d1",
+        windows: [],
+        signIn: { ...computer, home: "local-d1", agentIds: ["agy-d1"], status: "signed-in", email: "second@example.com", emailTold: true },
+      },
+    ];
+  }
+
+  it("gives each home its own tile, value, selection and detail, with no React key shared", async () => {
+    consoleError = vi.spyOn(console, "error");
+    arrange({ accounts: { byProvider: {}, byProfile: {}, providerIds: [] } });
+    state.usage = {
+      data: { updatedAt: 1, providers: twoHomes(Date.now()) },
+      refreshing: false,
+      refetch: vi.fn(),
+    } as unknown as typeof state.usage;
+    render(
+      <MemoryRouter>
+        <ProviderStatusIndicator variant="corner" />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Provider status/ }));
+    await screen.findByRole("tablist", { name: "Provider status" });
+
+    const tiles = screen.getAllByRole("tab").slice(0, -1);
+    // Opening the panel marks the near-limit alert seen; the name and the state are what count here.
+    expect(tiles.map((tile) => tile.getAttribute("aria-label")!.replace(/, alert seen$/, ""))).toEqual([
+      "work-linux · Google, 7% of Gemini Models · Week left",
+      "work-linux (~/local-d1) · Google, not reported",
+    ]);
+    // The face leads with the home, which a 96px tile still shows when it cuts the name short.
+    expect(tiles.map((tile) => tile.textContent)).toEqual(["work-linux7% left", "~/local-d1 · work-linuxNot reported"]);
+    expect(new Set(tiles.map((tile) => tile.getAttribute("data-status-tab-value"))).size).toBe(2);
+    expect(tiles.map((tile) => tile.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+    const detailNames = () =>
+      Array.from(document.querySelectorAll("[data-account-detail] [data-account-name]"), (name) => name.textContent);
+    expect(detailNames()).toEqual(["work-linux"]);
+
+    fireEvent.mouseDown(tiles[1]!, { button: 0 });
+    expect(tiles.map((tile) => tile.getAttribute("aria-selected"))).toEqual(["false", "true"]);
+    expect(detailNames()).toEqual(["work-linux (~/local-d1)"]);
+    expect(document.querySelector("[data-account-detail]")!.textContent).toContain("Quota not reported by this computer yet.");
+
+    const sharedKey = consoleError.mock.calls.filter((call: unknown[]) => String(call[0]).includes("same key"));
+    expect(sharedKey).toEqual([]);
+  });
+});
+
 describe("ProviderStatusIndicator chat-header readout with Player One Trial (T-1208)", () => {
   it("renders the chat header readout and opens the panel for a Player One Trial account even if usage.status omits displayName", async () => {
     const trialAccount: ProviderAccountsMap["byProfile"][string] = {
@@ -679,5 +761,85 @@ describe("ProviderStatusIndicator chat-header readout with Player One Trial (T-1
     ).toBeTruthy();
     expect(screen.getAllByText("98% left").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Player One AI trial")).toBeTruthy();
+  });
+
+  it("widens named machine sign-in pop-over tabs so the full name renders without truncation and keeps computer in header subtitle", async () => {
+    const now = Date.now();
+    const prevUsage = state.usage;
+    try {
+      state.usage = {
+        data: {
+          updatedAt: now,
+          providers: [
+            {
+              provider: "antigravity",
+              displayName: "Google · work-linux",
+              profileId: "google-antigravity:node-wsl",
+              plan: "Google AI Ultra",
+              windows: [{ label: "Gemini Models · Week", usedPercent: 95 }],
+              signIn: {
+                harness: "antigravity",
+                nodeId: "node-wsl",
+                computerName: "work-linux",
+                customName: "Antigravity d1",
+                agentIds: ["agy-1"],
+                email: "d1@example.com",
+              },
+            } as unknown as ProviderUsageSnapshot,
+            {
+              provider: "antigravity",
+              displayName: "Google · work-win",
+              profileId: "google-antigravity:node-win",
+              plan: "Google AI Ultra",
+              windows: [{ label: "Gemini Models · Week", usedPercent: 10 }],
+              signIn: {
+                harness: "antigravity",
+                nodeId: "node-win",
+                computerName: "work-win",
+                agentIds: ["agy-win"],
+                email: "win@example.com",
+              },
+            } as unknown as ProviderUsageSnapshot,
+          ],
+        },
+        refreshing: false,
+        refetch: vi.fn(),
+      };
+      arrange({ accounts: { byProvider: {}, byProfile: {}, profiles: {}, providerIds: [] } });
+
+      renderReadout();
+      fireEvent.click(segment()!);
+      await screen.findByRole("tablist", { name: "Provider status" });
+
+      const namedTab = document.querySelector<HTMLElement>(
+        '[data-status-tab-value="provider:antigravity:node-wsl"]',
+      )!;
+      const unnamedTab = document.querySelector<HTMLElement>(
+        '[data-status-tab-value="provider:antigravity:node-win"]',
+      )!;
+
+      // Named tab widens naturally and never truncates its label.
+      expect(namedTab.dataset.tileWide).toBe("true");
+      expect(namedTab.className).toContain("flex-[1_0_auto]");
+      const namedLabel = namedTab.querySelector("[data-tile-name]") as HTMLElement;
+      expect(namedLabel.textContent).toBe("Antigravity d1");
+      expect(namedLabel.className).toContain("whitespace-nowrap");
+      expect(namedLabel.className).not.toContain("truncate");
+
+      // Unnamed tab keeps the compact 96px floor and truncation.
+      expect(unnamedTab.dataset.tileWide).toBeUndefined();
+      expect(unnamedTab.className).toContain("flex-[1_0_96px]");
+      const unnamedLabel = unnamedTab.querySelector("[data-tile-name]") as HTMLElement;
+      expect(unnamedLabel.textContent).toBe("work-win");
+      expect(unnamedLabel.className).toContain("truncate");
+
+      // Active detail header shows the custom name as title and keeps computer + email in subtitle.
+      expect(document.querySelector("[data-account-name]")?.textContent).toBe("Antigravity d1");
+      expect(document.querySelector("[data-account-subtitle]")?.textContent).toBe(
+        "Google\u00a0· work-linux\u00a0· d1@example.com",
+      );
+    } finally {
+      state.usage = prevUsage;
+    }
   });
 });

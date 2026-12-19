@@ -50,7 +50,9 @@ function accountsInAnyHarnessList(store: AuthProfileStore, cfg: PlayerOneConfig 
   const ids = new Set<string>();
   for (const harness of HARNESS_IDS) {
     try {
-      for (const account of readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}) })) {
+      // Whatever pool holds it: a sign-in another pool (a project's) serves to the harness is still one the pool
+      // checks the switch on (`pool.ts`), so its row keeps the switch.
+      for (const account of readHarnessPoolList({ harness, store, ...(cfg ? { cfg } : {}), anyPool: true })) {
         ids.add(account.profileId);
       }
     } catch {
