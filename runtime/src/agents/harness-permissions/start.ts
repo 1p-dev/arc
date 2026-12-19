@@ -90,7 +90,6 @@ export async function harnessTeammateStartRefusal(
     runId: string | undefined;
     cfg: PlayerOneConfig;
     agentId?: string;
-    projectId?: string;
     /** Optional lazy project resolver run only after who-may-start checks pass. */
     resolveProject?: () =>
       | { ok: true; projectId?: string }
@@ -116,7 +115,7 @@ export async function harnessTeammateStartRefusal(
     };
   }
   if (params.agentId) {
-    let projectId = params.projectId?.trim() || undefined;
+    let projectId: string | undefined;
     if (params.resolveProject) {
       const resolved = params.resolveProject();
       if (!resolved.ok) {

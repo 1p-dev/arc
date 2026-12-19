@@ -38,6 +38,7 @@ import {
   listedAccountsFromPool,
   resolveEffectiveHarnessPool,
   resolveHarnessScopeForSession,
+  resolveHarnessScopeForStart,
 } from "./effective-pool.js";
 import { writeHarnessPoolRecord } from "./list-store.js";
 import { openHarnessPool } from "./pool.js";
@@ -818,15 +819,16 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
     };
 
     /**
-     * Reproduce the real `acp-spawn.ts` + `sessions-patch.ts` child creation for a same-project start,
-     * persist the child session row and project assignment, and return the child's session key and resolved pool.
+     * Reproduce the real `acp-spawn.ts` + `sessions-patch.ts` child creation,
+     * persist the child session row and project assignment when `sessions.patch` accepts,
+     * or report the exact patch refusal without mutating `acp-spawn.ts` / `sessions-patch.ts`.
      */
     const spawnRealChild = async (params: {
       starterKey: string;
       starterEntry: Partial<SessionEntry>;
       childKey: string;
       explicitProjectId?: string;
-    }) => {
+    }): Promise<{ ok: true; resolvedPoolId: string } | { ok: false; patchError: string }> => {
       const starterAgent = resolveAgentIdFromSessionKey(params.starterKey);
       const starterStorePath = resolveStorePath(undefined, { agentId: starterAgent });
       const childStorePath = resolveStorePath(undefined, { agentId: "claude-shared" });
@@ -859,10 +861,9 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
         },
         loadGatewayModelCatalog: async () => [],
       });
-      expect(
-        patchRes.ok,
-        `sessions.patch failed for ${params.childKey}: ${!patchRes.ok ? patchRes.error.message : ""}`,
-      ).toBe(true);
+      if (!patchRes.ok) {
+        return { ok: false, patchError: patchRes.error.message };
+      }
       await saveSessionStore(childStorePath, childStore);
       if (params.explicitProjectId) {
         setSessionProjectId(params.childKey, params.explicitProjectId);
@@ -874,6 +875,7 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
       const scope = resolveHarnessScopeForSession({ sessionKey: params.childKey, agentId: "claude-shared" });
       const effective = resolveEffectiveHarnessPool({ harness: "claude", scope });
       return {
+        ok: true,
         resolvedPoolId:
           effective.unreadable === false && effective.source !== "legacy" ? effective.poolId : effective.source,
       };
@@ -1095,11 +1097,16 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
       );
 
       const childKey = `agent:claude-shared:acp:parity-${i}`;
-      const { resolvedPoolId } = await spawnRealChild({
+      const spawned = await spawnRealChild({
         starterKey: row.starterKey,
         starterEntry: row.starterEntry,
         childKey,
       });
+      expect(spawned.ok, `${row.name}: real spawn patch must succeed`).toBe(true);
+      if (!spawned.ok) {
+        continue;
+      }
+      const { resolvedPoolId } = spawned;
       const sessionRefusal = await harnessAgentUseRefusal({
         sessionKey: childKey,
         origin: { origin: "operator", passedOn: true },
@@ -1139,37 +1146,170 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
       }),
     ).toContain("Let my agents use it");
 
-    // Explicit cross-project start: starter in Project B starting a teammate in Project A checks Project A's pool.
+    // Explicit cross-project start on the real spawn path:
+    // 1. Starter in Project B naming Project A (default pool-a):
+    //    `acp-spawn` passes `pool-a` as inherited, while `sessions.patch` recomputes expected inheritance from the
+    //    parent's own project (`project-b` -> `pool-b`), downgrades `poolAssignedBy` to `"agent"`, and checks the
+    //    child's unfiled project (Default Project -> allowed `["default"]`), refusing with
+    //    `cross_payer_confirmation_required` for both pool-a off and pool-a on. The early check refuses when pool-a
+    //    is off and allows through to the spawn's own refusal when pool-a is on (never refusing anything the real
+    //    spawn would have let through).
     clearAgentPool("claude-shared");
     await writeStarter("agent:lead-xproj:main", {}, "project-b");
     saveAuthProfileStore(makeExtendedStore(["anthropic:project-b-1"]));
     clearRuntimeAuthProfileStoreSnapshots();
-    expect(
-      await harnessTeammateStartRefusal(
-        {
-          starterKey: "agent:lead-xproj:main",
-          runId: undefined,
-          cfg: {},
-          agentId: "claude-shared",
-          projectId: "project-a",
-        },
-        { drives: () => true, mayStartHarness: async () => true },
-      ),
-    ).toMatchObject({ status: "forbidden" });
+    const xprojOffEarly = await harnessTeammateStartRefusal(
+      {
+        starterKey: "agent:lead-xproj:main",
+        runId: undefined,
+        cfg: {},
+        agentId: "claude-shared",
+        resolveProject: () => ({ ok: true, projectId: "project-a" }),
+      },
+      { drives: () => true, mayStartHarness: async () => true },
+    );
+    const xprojOffSpawn = await spawnRealChild({
+      starterKey: "agent:lead-xproj:main",
+      starterEntry: {},
+      childKey: "agent:claude-shared:acp:xproj-off",
+      explicitProjectId: "project-a",
+    });
+    expect(xprojOffEarly).toMatchObject({ status: "forbidden" });
+    expect(xprojOffSpawn.ok).toBe(false);
+    if (!xprojOffSpawn.ok) {
+      expect(xprojOffSpawn.patchError).toContain("cross_payer_confirmation_required");
+    }
+
     saveAuthProfileStore(makeExtendedStore(["anthropic:project-a-1"]));
     clearRuntimeAuthProfileStoreSnapshots();
-    expect(
-      await harnessTeammateStartRefusal(
+    const xprojOnEarly = await harnessTeammateStartRefusal(
+      {
+        starterKey: "agent:lead-xproj:main",
+        runId: undefined,
+        cfg: {},
+        agentId: "claude-shared",
+        resolveProject: () => ({ ok: true, projectId: "project-a" }),
+      },
+      { drives: () => true, mayStartHarness: async () => true },
+    );
+    const xprojOnSpawn = await spawnRealChild({
+      starterKey: "agent:lead-xproj:main",
+      starterEntry: {},
+      childKey: "agent:claude-shared:acp:xproj-on",
+      explicitProjectId: "project-a",
+    });
+    expect(xprojOnEarly).toBeNull();
+    expect(xprojOnSpawn.ok).toBe(false);
+    if (!xprojOnSpawn.ok) {
+      expect(xprojOnSpawn.patchError).toContain("cross_payer_confirmation_required");
+    }
+
+    // 2. Cross-project starts that the real `sessions.patch` DOES accept match early vs session-time parity:
+    //    (a) Starter in Project B naming an unpooled project (no inherited pool stamped -> Default fallback).
+    for (const [label, allowedProfiles, expectAllowed] of [
+      ["xproj-unpooled-off", ["anthropic:project-b-1"], false],
+      ["xproj-unpooled-on", ["anthropic:default-1"], true],
+    ] as const) {
+      saveAuthProfileStore(makeExtendedStore(allowedProfiles));
+      clearRuntimeAuthProfileStoreSnapshots();
+      const early = await harnessTeammateStartRefusal(
         {
           starterKey: "agent:lead-xproj:main",
           runId: undefined,
           cfg: {},
           agentId: "claude-shared",
-          projectId: "project-a",
+          resolveProject: () => ({ ok: true, projectId: "project-unpooled" }),
         },
         { drives: () => true, mayStartHarness: async () => true },
+      );
+      const childKey = `agent:claude-shared:acp:${label}`;
+      const spawned = await spawnRealChild({
+        starterKey: "agent:lead-xproj:main",
+        starterEntry: {},
+        childKey,
+        explicitProjectId: "project-unpooled",
+      });
+      expect(spawned.ok, label).toBe(true);
+      if (spawned.ok) {
+        expect(spawned.resolvedPoolId, label).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      }
+      const session = await harnessAgentUseRefusal({
+        sessionKey: childKey,
+        origin: { origin: "operator", passedOn: true },
+      });
+      expect(early === null, label).toBe(expectAllowed);
+      expect(session === undefined, label).toBe(expectAllowed);
+    }
+
+    //    (b) Starter in Project B holding an operator-approved covering pool naming Project A:
+    //        `sessions.patch` verifies Rule 1 against parent, stamps `poolInheritedFromOperator: true`, and accepts.
+    const xprojOpEntry: Partial<SessionEntry> = {
+      poolId: "pool-b",
+      poolAssignedBy: "operator",
+      poolCoversChildren: true,
+    };
+    await writeStarter("agent:lead-xproj-op:main", xprojOpEntry, "project-b");
+    for (const [label, allowedProfiles, expectAllowed] of [
+      ["xproj-op-off", ["anthropic:project-a-1"], false],
+      ["xproj-op-on", ["anthropic:project-b-1"], true],
+    ] as const) {
+      saveAuthProfileStore(makeExtendedStore(allowedProfiles));
+      clearRuntimeAuthProfileStoreSnapshots();
+      const early = await harnessTeammateStartRefusal(
+        {
+          starterKey: "agent:lead-xproj-op:main",
+          runId: undefined,
+          cfg: {},
+          agentId: "claude-shared",
+          resolveProject: () => ({ ok: true, projectId: "project-a" }),
+        },
+        { drives: () => true, mayStartHarness: async () => true },
+      );
+      const childKey = `agent:claude-shared:acp:${label}`;
+      const spawned = await spawnRealChild({
+        starterKey: "agent:lead-xproj-op:main",
+        starterEntry: xprojOpEntry,
+        childKey,
+        explicitProjectId: "project-a",
+      });
+      expect(spawned.ok, label).toBe(true);
+      if (spawned.ok) {
+        expect(spawned.resolvedPoolId, label).toBe("pool-b");
+      }
+      const session = await harnessAgentUseRefusal({
+        sessionKey: childKey,
+        origin: { origin: "operator", passedOn: true },
+      });
+      expect(early === null, label).toBe(expectAllowed);
+      expect(session === undefined, label).toBe(expectAllowed);
+    }
+
+    // Starter with legitimately no stored session row resolves without throwing.
+    setSessionProjectId("agent:lead-no-row:main", "project-a");
+    expect(
+      resolveHarnessScopeForStart({
+        starterSessionKey: "agent:lead-no-row:main",
+        agentId: "claude-shared",
+      }),
+    ).toEqual({
+      sessionPoolId: "pool-a",
+      sessionPoolAssignedBy: "inherited",
+      projectId: "project-a",
+      agentId: "claude-shared",
+    });
+
+    // Unreadable starter session row throws (never silently falls back to the project's pool),
+    // so `readHarnessAgentUseFacts` catches and refuses fail-closed.
+    expect(() =>
+      resolveHarnessScopeForStart(
+        { starterSessionKey: "agent:lead-a1:main", agentId: "claude-shared" },
+        {
+          loadSessionEntry: () => {
+            throw new Error("starter session store unreadable");
+          },
+        },
       ),
-    ).toBeNull();
+    ).toThrow("starter session store unreadable");
 
     // Direct projectless call (no session, no starter, no project) checks Default Project, never another pool.
     saveAuthProfileStore(makeExtendedStore(["anthropic:project-b-1"]));

@@ -384,11 +384,16 @@ export function resolveHarnessScopeForSession(params: {
  * (`resolveInheritedPoolIdForChild`) and the server-side operator-covering mark
  * stamped by `sessions.patch`.
  */
-export function resolveHarnessScopeForStart(params: {
-  starterSessionKey: string;
-  agentId: string;
-  projectId?: string;
-}): HarnessPoolScope {
+export function resolveHarnessScopeForStart(
+  params: {
+    starterSessionKey: string;
+    agentId: string;
+    projectId?: string;
+  },
+  deps: {
+    loadSessionEntry?: typeof loadSessionEntry;
+  } = {},
+): HarnessPoolScope {
   const rawStarterKey = params.starterSessionKey.trim();
   const agentId = params.agentId.trim();
   let canonicalStarterKey = rawStarterKey;
@@ -401,15 +406,10 @@ export function resolveHarnessScopeForStart(params: {
       }
     | undefined;
   if (rawStarterKey) {
-    try {
-      const loaded = loadSessionEntry(rawStarterKey);
-      starterEntry = loaded.entry;
-      if (loaded.canonicalKey?.trim()) {
-        canonicalStarterKey = loaded.canonicalKey.trim();
-      }
-    } catch {
-      // Leave starter entry unset when the session store cannot be read; project
-      // and agent pool rules still fail closed below.
+    const loaded = (deps.loadSessionEntry ?? loadSessionEntry)(rawStarterKey);
+    starterEntry = loaded.entry;
+    if (loaded.canonicalKey?.trim()) {
+      canonicalStarterKey = loaded.canonicalKey.trim();
     }
   }
   const explicitProjectId = params.projectId?.trim() || undefined;

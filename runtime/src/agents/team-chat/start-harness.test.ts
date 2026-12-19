@@ -924,7 +924,8 @@ describe("teammate start of a harness agent: project", () => {
     });
     expect(spawned[0].params).toMatchObject({ projectId: TESTING });
 
-    // Without an explicit project, passes starter's project to agent-use while leaving spawn projectId unset.
+    // Without an explicit project, passes only starterSessionKey so the scope reader resolves the starter's project,
+    // and leaves spawn projectId unset.
     readFacts.mockClear();
     resolveProject.mockClear();
     const implicitAnswer = await startHarnessTeammate(START, TURN, deps);
@@ -932,7 +933,6 @@ describe("teammate start of a harness agent: project", () => {
     expect(resolveProject).not.toHaveBeenCalled();
     expect(readFacts).toHaveBeenCalledWith("claude", {
       starterSessionKey: MANAGER,
-      projectId: "proj-home",
     });
     expect(spawned[1].params).not.toHaveProperty("projectId");
   });

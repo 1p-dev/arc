@@ -239,18 +239,7 @@ export async function startHarnessTeammate(
       runId,
       cfg,
       agentId: subject.agentId,
-      resolveProject: () => {
-        const resolved = getFiling();
-        if (!resolved.ok || resolved.projectId || !deps.startProject) {
-          return resolved;
-        }
-        try {
-          const starterProjectId = deps.startProject.sessionProject(starterKey)?.trim() || undefined;
-          return starterProjectId ? { ok: true, projectId: starterProjectId } : resolved;
-        } catch {
-          return { ok: false, status: "error", error: "The project could not be looked up, so nothing was started." };
-        }
-      },
+      resolveProject: getFiling,
     },
     deps,
   );
