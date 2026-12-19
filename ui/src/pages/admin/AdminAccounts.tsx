@@ -24,16 +24,18 @@ export default function AdminAccounts() {
       <SettingsSurface
         tab="Providers"
         title={<AccountsTitle />}
-        underDescription={<ProvidersHeaderActions />}
+        underDescription={(
+          <>
+            <ProvidersHeaderActions />
+            <ProviderStatusBar />
+          </>
+        )}
         actions={<ProviderAddButton />}
       >
-        <div className="space-y-6">
-          <ProviderStatusBar />
-          {/* Provider connection + order live in the providers store (the
-              ProvidersSection card order). The old auth-profile ordering
-              section was removed -- provider/account order is set here now. */}
-          <ProvidersSection />
-        </div>
+        {/* Provider connection + order live in the providers store (the
+            ProvidersSection card order). The old auth-profile ordering
+            section was removed -- provider/account order is set here now. */}
+        <ProvidersSection />
       </SettingsSurface>
     </ProviderAddTriggerProvider>
   );

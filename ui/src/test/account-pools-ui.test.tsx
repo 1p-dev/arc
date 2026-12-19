@@ -329,7 +329,7 @@ describe("Admin Accounts & Pools UI", () => {
     expect(container.querySelector("[data-router-connection-card]")).toBeNull();
   });
 
-  it("shows multi-pool selector tabs, pool tab editor (Add account, Remove from this pool, collapsed Advanced with all 13 capability switches), header New pool, and filter popover for long lists", async () => {
+  it("shows multi-pool selector tabs, pool tab editor (Add account, Remove from this pool, collapsed Advanced with all 13 capability switches), tab-strip New pool only, and filter popover for long lists", async () => {
     const allAccounts = [
       DIRECT_CLAUDE,
       VIA_CLAUDE,
@@ -393,9 +393,10 @@ describe("Admin Accounts & Pools UI", () => {
 
     await waitFor(() => {
       expect(container.querySelector("[data-pool-header-strip]")).not.toBeNull();
-      // Header keeps "New pool" in multi-pool view and hides duplicate header "Add account" (owned by pool tab).
-      expect(container.querySelector("[data-header-new-pool]")).not.toBeNull();
+      // Multi-pool view keeps only the tab-strip "+ New pool" and leaves header actions empty.
+      expect(container.querySelector("[data-new-pool-tab]")).not.toBeNull();
     });
+    expect(container.querySelector("[data-header-new-pool]")).toBeNull();
     // Pool settings pop-up button is gone.
     expect(container.querySelector("[data-pool-settings-trigger]")).toBeNull();
     // Connected Routers block renders above the pool selector strip and accounts list.
