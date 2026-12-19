@@ -730,8 +730,9 @@ function computeStoredRowRevision(row: AccountPoolRow): string | null {
 }
 
 /**
- * Compute the canonical revision for an in-memory `AccountPool` (such as an unwritten synthesized
- * Default Pool or a freshly written pool). Returns `null` when the pool carries unreadable or invalid fields.
+ * Compute the canonical revision for an in-memory `AccountPool` that has no stored row yet
+ * (such as an unwritten synthesized Default Pool). Stored pools always read their revision
+ * from the stored row via `readAccountPoolWithRevision` / `listAccountPoolsWithRevision`.
  */
 export function computeAccountPoolRevision(pool: AccountPool): string | null {
   if (pool.allowedHarnessesError || pool.harnessSignInRefsError) {
@@ -938,32 +939,21 @@ export function buildDefaultPoolAccountOrder(params: {
 
 // ── account_pools CRUD ──────────────────────────────────────────────────────
 
-/** List all account pools with their canonical revisions, built-in Default Pool first. */
-export function listAccountPoolsWithRevision(): AccountPoolWithRevision[] {
+function selectAccountPoolRows(): AccountPoolRow[] {
   const handle = openRoutingStoreHandle();
   if (!handle) {
     return [];
   }
-  const rows = handle
+  return handle
     .stmt(
       `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, harness_sign_in_refs_json, allowed_harnesses_json
        FROM account_pools
        ORDER BY is_default DESC, position ASC, created_at ASC, id ASC`,
     )
     .all() as AccountPoolRow[];
-  return rows.map((row) => ({
-    pool: rowToAccountPool(row),
-    revision: computeStoredRowRevision(row),
-  }));
 }
 
-/** List all account pools, built-in Default Pool first. Empty when the store is unavailable. */
-export function listAccountPools(): AccountPool[] {
-  return listAccountPoolsWithRevision().map((entry) => entry.pool);
-}
-
-/** Point-read one account pool by ID along with its canonical revision. Undefined when absent or store unavailable. */
-export function readAccountPoolWithRevision(id: string): AccountPoolWithRevision | undefined {
+function selectAccountPoolRow(id: string): AccountPoolRow | undefined {
   const normalizedId = id.trim().toLowerCase();
   if (!normalizedId) {
     return undefined;
@@ -972,19 +962,38 @@ export function readAccountPoolWithRevision(id: string): AccountPoolWithRevision
   if (!handle) {
     return undefined;
   }
-  const row = handle
+  return handle
     .stmt(
       `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, harness_sign_in_refs_json, allowed_harnesses_json
        FROM account_pools
        WHERE id = ?`,
     )
     .get(normalizedId) as AccountPoolRow | undefined;
+}
+
+/** List all account pools with their canonical revisions, built-in Default Pool first. */
+export function listAccountPoolsWithRevision(): AccountPoolWithRevision[] {
+  return selectAccountPoolRows().map((row) => ({
+    pool: rowToAccountPool(row),
+    revision: computeStoredRowRevision(row),
+  }));
+}
+
+/** List all account pools, built-in Default Pool first. Empty when the store is unavailable. */
+export function listAccountPools(): AccountPool[] {
+  return selectAccountPoolRows().map(rowToAccountPool);
+}
+
+/** Point-read one account pool by ID along with its canonical revision. Undefined when absent or store unavailable. */
+export function readAccountPoolWithRevision(id: string): AccountPoolWithRevision | undefined {
+  const row = selectAccountPoolRow(id);
   return row ? { pool: rowToAccountPool(row), revision: computeStoredRowRevision(row) } : undefined;
 }
 
 /** Point-read one account pool by ID. Undefined when absent or store unavailable. */
 export function readAccountPool(id: string): AccountPool | undefined {
-  return readAccountPoolWithRevision(id)?.pool;
+  const row = selectAccountPoolRow(id);
+  return row ? rowToAccountPool(row) : undefined;
 }
 
 /** Point-read the built-in Default Pool. */
@@ -1023,8 +1032,6 @@ export function writeAccountPool(
     position?: number;
     now?: number;
     expected?: AccountPoolExpected;
-    /** Synthesized Default Pool state used when checking `expected` before the Default Pool row has ever been written. */
-    unwrittenFallbackPool?: AccountPool;
   },
 ): AccountPool {
   const handle = openRoutingStoreHandle();
@@ -1058,36 +1065,34 @@ export function writeAccountPool(
 
     if (opts?.expected) {
       if (!existing) {
-        if (!isDefault) {
+        if (!isDefault || opts.expected.kind === "revision") {
           throw new AccountPoolMissingError(id);
         }
-        const fallbackPool: AccountPool = opts.unwrittenFallbackPool ?? {
-          id: DEFAULT_ACCOUNT_POOL_ID,
-          name: DEFAULT_ACCOUNT_POOL_NAME,
-          isDefault: true,
-          accountOrder: [],
-          strategy: { kind: "inherit" },
-        };
-        const fallbackRevision = computeAccountPoolRevision(fallbackPool);
-        const check = matchesAccountPoolExpected({ pool: fallbackPool, revision: fallbackRevision }, opts.expected);
+        const check = matchesAccountPoolExpected({ pool: undefined, revision: null }, opts.expected);
         if (!check.ok) {
           throw new AccountPoolConflictError({
             poolId: id,
             reason: check.reason,
-            currentPool: fallbackPool,
-            currentRevision: fallbackRevision,
+            currentPool: {
+              id: DEFAULT_ACCOUNT_POOL_ID,
+              name: DEFAULT_ACCOUNT_POOL_NAME,
+              isDefault: true,
+              accountOrder: [],
+              strategy: { kind: "inherit" },
+            },
+            currentRevision: null,
           });
         }
       } else {
         const currentPool = rowToAccountPool(existing);
-        const currentRevision = computeStoredRowRevision(existing);
+        const currentRevision = opts.expected.kind === "revision" ? computeStoredRowRevision(existing) : null;
         const check = matchesAccountPoolExpected({ pool: currentPool, revision: currentRevision }, opts.expected);
         if (!check.ok) {
           throw new AccountPoolConflictError({
             poolId: id,
             reason: check.reason,
             currentPool,
-            currentRevision,
+            currentRevision: opts.expected.kind === "revision" ? currentRevision : computeStoredRowRevision(existing),
           });
         }
       }

@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerMachineSignInProvider, unregisterMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { migration as removeGeminiCliHarnessMigration } from "../../migrations/2026-12-15-remove-gemini-cli-harness.js";
-import { applyPoolPlacementChange } from "./pool-assign-request.js";
+import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
+import {
+  applyPoolAllowedHarnessesChange,
+  applyPoolHarnessSignInsChange,
+  applyPoolPlacementChange,
+} from "./pool-assign-request.js";
 import {
   AccountPoolConflictError,
   AccountPoolMissingError,
@@ -908,39 +913,32 @@ describe("account_pools canonical revision and atomic expected check", () => {
     }
   });
 
-  it("checks expected revision atomically in writeAccountPool, supports no-op match, unwritten Default Pool, and refuses missing non-default pool", () => {
-    // Unwritten Default Pool: stale revision throws AccountPoolConflictError without seeding any row.
-    const fallbackDefault = {
+  it("checks expected revision atomically in writeAccountPool, supports no-op match, and refuses missing pools", () => {
+    const initial = writeAccountPool({
       id: DEFAULT_ACCOUNT_POOL_ID,
       name: DEFAULT_ACCOUNT_POOL_NAME,
       isDefault: true,
       accountOrder: ["anthropic:a"],
-      strategy: { kind: "inherit" as const },
-    };
-    const defaultRev = computeAccountPoolRevision(fallbackDefault)!;
+      strategy: { kind: "inherit" },
+    });
+    const defaultRev = readAccountPoolWithRevision(DEFAULT_ACCOUNT_POOL_ID)!.revision!;
     expect(defaultRev).toMatch(/^[a-f0-9]{32}$/);
+    expect(computeAccountPoolRevision(initial)).toBe(defaultRev);
 
+    // Mismatched revision throws AccountPoolConflictError and leaves the row untouched.
     expect(() =>
       writeAccountPool(
-        { ...fallbackDefault, name: "Renamed Default" },
-        { expected: { kind: "revision", revision: "0".repeat(32) }, unwrittenFallbackPool: fallbackDefault },
+        { ...initial, name: "Renamed Default" },
+        { expected: { kind: "revision", revision: "0".repeat(32) } },
       ),
     ).toThrow(AccountPoolConflictError);
-    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)).toBeUndefined();
-
-    // Matching unwritten Default Pool revision succeeds and inserts the row.
-    const seededDefault = writeAccountPool(
-      { ...fallbackDefault },
-      { expected: { kind: "revision", revision: defaultRev }, unwrittenFallbackPool: fallbackDefault },
-    );
-    expect(computeAccountPoolRevision(seededDefault)).toBe(defaultRev);
-    expect(readAccountPoolWithRevision(DEFAULT_ACCOUNT_POOL_ID)?.revision).toBe(defaultRev);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.name).toBe(DEFAULT_ACCOUNT_POOL_NAME);
 
     // No-op write with matching revision succeeds and keeps the same revision.
-    const noopSaved = writeAccountPool({ ...seededDefault }, { expected: { kind: "revision", revision: defaultRev } });
-    expect(computeAccountPoolRevision(noopSaved)).toBe(defaultRev);
+    writeAccountPool({ ...initial }, { expected: { kind: "revision", revision: defaultRev } });
+    expect(readAccountPoolWithRevision(DEFAULT_ACCOUNT_POOL_ID)?.revision).toBe(defaultRev);
 
-    // Missing non-default pool with expected revision throws AccountPoolMissingError and does not recreate it.
+    // Missing pool (including non-default) with expected revision throws AccountPoolMissingError and does not create it.
     expect(() =>
       writeAccountPool(
         {
@@ -1067,5 +1065,56 @@ describe("account_pools canonical revision and atomic expected check", () => {
       }
       expect(readAccountPool("corrupt")?.name).toBe("Corrupt");
     }
+  });
+
+  it("refuses stale approval-card writes inside the store transaction when readPool returns an out-of-date view", () => {
+    const storedSignIn = writeAccountPool({
+      id: "card-race",
+      name: "Card Race",
+      isDefault: false,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+      harnessSignInRefs: ["google-antigravity:node-2"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    const staleView = {
+      ...storedSignIn,
+      harnessSignInRefs: ["google-antigravity:node-1"],
+      allowedHarnesses: ["arc"] as Array<"arc" | "claude">,
+    };
+
+    let signInErr: unknown;
+    try {
+      applyPoolHarnessSignInsChange(
+        {
+          poolId: "card-race",
+          harnessSignInRefs: ["google-antigravity:node-3"],
+          expectedPreviousHarnessSignInRefs: ["google-antigravity:node-1"],
+        },
+        { readPool: () => staleView },
+      );
+    } catch (err) {
+      signInErr = err;
+    }
+    expect(signInErr).toBeInstanceOf(PermissionRequestStaleError);
+    expect((signInErr as PermissionRequestStaleError).what).toBe("pool-changed");
+    expect(readAccountPool("card-race")?.harnessSignInRefs).toEqual(["google-antigravity:node-2"]);
+
+    let allowedErr: unknown;
+    try {
+      applyPoolAllowedHarnessesChange(
+        {
+          poolId: "card-race",
+          allowedHarnesses: ["antigravity"],
+          expectedPreviousAllowedHarnesses: ["arc"],
+        },
+        { readPool: () => staleView },
+      );
+    } catch (err) {
+      allowedErr = err;
+    }
+    expect(allowedErr).toBeInstanceOf(PermissionRequestStaleError);
+    expect((allowedErr as PermissionRequestStaleError).what).toBe("pool-changed");
+    expect(readAccountPool("card-race")?.allowedHarnesses).toEqual(["arc", "claude"]);
   });
 });

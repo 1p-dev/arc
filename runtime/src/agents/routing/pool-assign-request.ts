@@ -26,8 +26,6 @@ import {
   type AccountPoolExpected,
   AccountPoolMissingError,
   type AccountPoolWrite,
-  buildDefaultPoolAccountOrder,
-  computeAccountPoolRevision,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   matchesAccountPoolExpected,
@@ -38,7 +36,7 @@ import {
   writeAgentPool,
 } from "./pools-store.js";
 import { assignProjectAccountPools } from "./project-pool-assign.js";
-import { grantPoolSpawn, POOL_SPAWN_GRANT_TTL_MS, readRoutingTable } from "./store.js";
+import { grantPoolSpawn, POOL_SPAWN_GRANT_TTL_MS } from "./store.js";
 
 const log = createSubsystemLogger("routing/pool-assign");
 
@@ -103,31 +101,6 @@ async function defaultWriteSessionPool(sessionKey: string, poolId: string, cover
 }
 
 const POOL_CHANGED_STALE_MESSAGE = "Nothing was changed: this pool changed since it was asked, ask again.";
-
-function buildUnwrittenDefaultPoolForOperatorEdit(): AccountPool {
-  if (isRoutingStorePoolsLost()) {
-    return {
-      id: DEFAULT_ACCOUNT_POOL_ID,
-      name: DEFAULT_ACCOUNT_POOL_NAME,
-      isDefault: true,
-      accountOrder: [],
-      strategy: { kind: "inherit" },
-    };
-  }
-  let providerOrder: string[] = [];
-  try {
-    providerOrder = readRoutingTable().providerOrder ?? [];
-  } catch {
-    providerOrder = [];
-  }
-  return {
-    id: DEFAULT_ACCOUNT_POOL_ID,
-    name: DEFAULT_ACCOUNT_POOL_NAME,
-    isDefault: true,
-    accountOrder: buildDefaultPoolAccountOrder({ providerOrder }),
-    strategy: { kind: "inherit" },
-  };
-}
 
 function assertLivePoolMatches(
   poolId: string,
@@ -222,9 +195,9 @@ export function applyPoolPlacementChange(
 /**
  * Persist a pool's harness sign-in references for an approved `pool-assign` card
  * (`routing set_pool_harness_sign_ins` always asks on one). Removing references never disconnects any computer.
- * When `expectedPreviousHarnessSignInRefs` is supplied, checks the live pool atomically with the write (before any
- * Default Pool insert) via `pools-store.ts` and throws `PermissionRequestStaleError` if the stored list changed
- * since the card was raised.
+ * When `expectedPreviousHarnessSignInRefs` is supplied, checks the live pool before any write (including seeding
+ * Default Pool) and again atomically inside `writeAccountPool`, throwing `PermissionRequestStaleError` if the
+ * stored list changed since the card was raised.
  */
 export function applyPoolHarnessSignInsChange(
   params: {
@@ -250,25 +223,30 @@ export function applyPoolHarnessSignInsChange(
         invalid: Boolean(params.expectedPreviousHarnessSignInRefsInvalid),
       }
     : undefined;
+  if (expected && !matchesAccountPoolExpected({ pool: live, revision: null }, expected).ok) {
+    throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
+  }
+  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  if (!existing) {
+    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
+  }
   const nextRefs = params.harnessSignInRefs && params.harnessSignInRefs.length > 0 ? params.harnessSignInRefs : null;
-
-  if (!deps.readPool && !deps.writePool) {
-    const unwrittenDefaultFallback =
-      params.poolId === DEFAULT_ACCOUNT_POOL_ID ? buildUnwrittenDefaultPoolForOperatorEdit() : undefined;
-    const existing = live ?? unwrittenDefaultFallback;
-    if (!existing) {
-      return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
-    }
-    const nextPool: AccountPoolWrite = {
-      ...basePoolWrite(existing),
-      harnessSignInRefs: nextRefs,
-    };
-    let saved: AccountPool;
+  const nextPool: AccountPoolWrite = {
+    ...basePoolWrite(existing),
+    harnessSignInRefs: nextRefs,
+  };
+  let saved: AccountPool;
+  if (deps.writePool) {
+    saved =
+      deps.writePool(nextPool) ??
+      ({
+        ...existing,
+        ...(nextRefs ? { harnessSignInRefs: nextRefs } : { harnessSignInRefs: undefined }),
+        harnessSignInRefsError: undefined,
+      } as AccountPool);
+  } else {
     try {
-      saved = writeAccountPool(nextPool, {
-        ...(expected ? { expected } : {}),
-        ...(unwrittenDefaultFallback ? { unwrittenFallbackPool: unwrittenDefaultFallback } : {}),
-      });
+      saved = writeAccountPool(nextPool, expected ? { expected } : undefined);
     } catch (err) {
       if (err instanceof AccountPoolConflictError) {
         throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
@@ -279,37 +257,6 @@ export function applyPoolHarnessSignInsChange(
       throw err;
     }
     finishOperatorPoolsWrite();
-    emitRouteEvent({ type: "route.table_updated" });
-    return { ok: true, pool: saved };
-  }
-
-  if (expected) {
-    const check = matchesAccountPoolExpected(
-      { pool: live, revision: live ? computeAccountPoolRevision(live) : null },
-      expected,
-    );
-    if (!check.ok) {
-      throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
-    }
-  }
-  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
-  if (!existing) {
-    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
-  }
-  const writePool = deps.writePool ?? writeAccountPool;
-  const nextPool: AccountPoolWrite = {
-    ...basePoolWrite(existing),
-    harnessSignInRefs: nextRefs,
-  };
-  const saved =
-    writePool(nextPool) ??
-    ({
-      ...existing,
-      ...(nextRefs ? { harnessSignInRefs: nextRefs } : { harnessSignInRefs: undefined }),
-      harnessSignInRefsError: undefined,
-    } as AccountPool);
-  if (!deps.writePool) {
-    finishOperatorPoolsWrite();
   }
   emitRouteEvent({ type: "route.table_updated" });
   return { ok: true, pool: saved };
@@ -318,9 +265,9 @@ export function applyPoolHarnessSignInsChange(
 /**
  * Persist a pool's `allowedHarnesses` restriction for an approved `pool-assign` card
  * (`routing set_pool_allowed_harnesses` always asks on one). `null` clears back to all compatible.
- * When `expectedPreviousAllowedHarnesses` is supplied, checks the live pool atomically with the write (before any
- * Default Pool insert) via `pools-store.ts` and throws `PermissionRequestStaleError` if the stored policy changed
- * since the card was raised.
+ * When `expectedPreviousAllowedHarnesses` is supplied, checks the live pool before any write (including seeding
+ * Default Pool) and again atomically inside `writeAccountPool`, throwing `PermissionRequestStaleError` if the
+ * stored policy changed since the card was raised.
  */
 export function applyPoolAllowedHarnessesChange(
   params: {
@@ -346,24 +293,29 @@ export function applyPoolAllowedHarnessesChange(
         invalid: Boolean(params.expectedPreviousAllowedHarnessesInvalid),
       }
     : undefined;
-
-  if (!deps.readPool && !deps.writePool) {
-    const unwrittenDefaultFallback =
-      params.poolId === DEFAULT_ACCOUNT_POOL_ID ? buildUnwrittenDefaultPoolForOperatorEdit() : undefined;
-    const existing = live ?? unwrittenDefaultFallback;
-    if (!existing) {
-      return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
-    }
-    const nextPool: AccountPoolWrite = {
-      ...basePoolWrite(existing),
-      allowedHarnesses: params.allowedHarnesses,
-    };
-    let saved: AccountPool;
+  if (expected && !matchesAccountPoolExpected({ pool: live, revision: null }, expected).ok) {
+    throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
+  }
+  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  if (!existing) {
+    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
+  }
+  const nextPool: AccountPoolWrite = {
+    ...basePoolWrite(existing),
+    allowedHarnesses: params.allowedHarnesses,
+  };
+  let saved: AccountPool;
+  if (deps.writePool) {
+    saved =
+      deps.writePool(nextPool) ??
+      ({
+        ...existing,
+        ...(params.allowedHarnesses ? { allowedHarnesses: params.allowedHarnesses } : { allowedHarnesses: undefined }),
+        allowedHarnessesError: undefined,
+      } as AccountPool);
+  } else {
     try {
-      saved = writeAccountPool(nextPool, {
-        ...(expected ? { expected } : {}),
-        ...(unwrittenDefaultFallback ? { unwrittenFallbackPool: unwrittenDefaultFallback } : {}),
-      });
+      saved = writeAccountPool(nextPool, expected ? { expected } : undefined);
     } catch (err) {
       if (err instanceof AccountPoolConflictError) {
         throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
@@ -373,37 +325,6 @@ export function applyPoolAllowedHarnessesChange(
       }
       throw err;
     }
-    finishOperatorPoolsWrite();
-    emitRouteEvent({ type: "route.table_updated" });
-    return { ok: true, pool: saved };
-  }
-
-  if (expected) {
-    const check = matchesAccountPoolExpected(
-      { pool: live, revision: live ? computeAccountPoolRevision(live) : null },
-      expected,
-    );
-    if (!check.ok) {
-      throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
-    }
-  }
-  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
-  if (!existing) {
-    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
-  }
-  const writePool = deps.writePool ?? writeAccountPool;
-  const nextPool: AccountPoolWrite = {
-    ...basePoolWrite(existing),
-    allowedHarnesses: params.allowedHarnesses,
-  };
-  const saved =
-    writePool(nextPool) ??
-    ({
-      ...existing,
-      ...(params.allowedHarnesses ? { allowedHarnesses: params.allowedHarnesses } : { allowedHarnesses: undefined }),
-      allowedHarnessesError: undefined,
-    } as AccountPool);
-  if (!deps.writePool) {
     finishOperatorPoolsWrite();
   }
   emitRouteEvent({ type: "route.table_updated" });
