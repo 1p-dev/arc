@@ -25,7 +25,7 @@ import { resolveSessionOwnerAuthority, shouldStampSessionOwnerAuthority } from "
 import { mutateSessionStoreEntry } from "../config/sessions/store.js";
 import type { MessageOrigin } from "../sessions/message-origin.js";
 import { isVoiceSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
-import { TELEPHONY_TRANSPORT } from "../voice/telephony/transport.js";
+import { TELEPHONY_TRANSPORT } from "../voice/live-session-origin.js";
 import { loadSessionEntry } from "./session-utils.js";
 
 export type CallOwnerAuthorityDeps = {

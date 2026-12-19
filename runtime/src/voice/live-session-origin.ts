@@ -1,8 +1,17 @@
 import type { MessageOrigin } from "../sessions/message-origin.js";
-import { TELEPHONY_TRANSPORT } from "./telephony/transport.js";
+
+/**
+ * The transport a phone call registers its voice session under.
+ *
+ * Kept in this zero-import leaf module alongside the live-session registry
+ * symbol so origin checks (`agents/turn-origin.ts`,
+ * `gateway/voice-call-owner-authority.ts`) can read both without importing
+ * `voice/telephony/entries.ts` or `voice/sessions.ts`.
+ */
+export const TELEPHONY_TRANSPORT = "telephony";
 
 /** Process-global voice session registry key (`voice/sessions.ts`). */
-const VOICE_SESSION_STATE_SYMBOL = Symbol.for("player-one.voice.session-state");
+export const VOICE_SESSION_STATE_SYMBOL = Symbol.for("player-one.voice.session-state");
 
 export type LiveVoiceSessionOrigin = {
   transport: string;

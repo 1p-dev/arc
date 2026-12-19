@@ -22,6 +22,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { voiceCallStartedStarterData } from "./call-started-data.js";
 import { FAST_VOICE_SET_LANGUAGE, type FastVoiceTool } from "./fast-voice-tool-specs.js";
 import { voiceLanguageTag } from "./language-tag.js";
+import { VOICE_SESSION_STATE_SYMBOL } from "./live-session-origin.js";
 import type { RealtimeVoiceContext } from "./realtime-context.js";
 import {
   pinRemoteLiveVoiceSkill,
@@ -245,7 +246,7 @@ type VoiceSessionState = {
   primesInFlight: Map<string, { instanceId: string; controller: AbortController }>;
 };
 
-const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("player-one.voice.session-state"), () => ({
+const voiceState = resolveGlobalSingleton<VoiceSessionState>(VOICE_SESSION_STATE_SYMBOL, () => ({
   sessionsBySessionKey: new Map<string, VoiceSessionRecord>(),
   sessionKeyByCallId: new Map<string, string>(),
   primeRuns: [],
