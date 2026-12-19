@@ -435,9 +435,6 @@ function HarnessInventoryRow({
                                     ? "Online"
                                     : "Offline"}
                             </span>
-                            {inst.isDefaultMachine ? (
-                              <span className="text-xs text-muted-foreground">Default</span>
-                            ) : null}
                             {inst.extensionNotInstalled ? (
                               <span
                                 className="font-medium text-[hsl(var(--tone-warning-fg))]"

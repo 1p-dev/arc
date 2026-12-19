@@ -923,4 +923,78 @@ describe("Harnesses inventory and Set up", () => {
       poolCallsBeforeExpand,
     );
   });
+
+  it("renders no default-machine control or Default machine tag across Harnesses overview, Machines tab, and Antigravity detail view even when defaultMachineId is stored", async () => {
+    const source = makeSource();
+    const agyDetailView: HarnessPoolView = {
+      ...ANTIGRAVITY_VIEW,
+      defaultMachineId: "node-wsl",
+      quotaHold: { thresholdPercent: 3, defaultPercent: 3, chosen: false },
+      machines: [
+        {
+          nodeId: "node-wsl",
+          name: "dev-wsl",
+          displayName: "dev-wsl",
+          online: true,
+          signedIn: true,
+          quotaState: "healthy",
+          activeSessions: 1,
+          staleSessions: 0,
+        },
+      ],
+    };
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        const h = String(params?.harness ?? "claude");
+        if (h === "antigravity") return { ok: true, payload: agyDetailView };
+        if (h === "codex") return { ok: true, payload: CODEX_VIEW };
+        return { ok: true, payload: { ...CLAUDE_VIEW, harness: h, scope: `harness:${h}` } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    // 1. Harnesses overview tab: no "Default" tag on the dev-wsl instance row.
+    const overview = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText("Main Ultra");
+    const wslInst = overview.container.querySelector('[data-harness-instance="antigravity:dev-wsl"]') as HTMLElement;
+    expect(within(wslInst).queryByText("Default")).toBeNull();
+    expect(overview.container.querySelector("[data-harness-default-machine-row]")).toBeNull();
+    overview.unmount();
+
+    // 2. Machines tab: no data-machine-default tag on dev-wsl.
+    const machinesView = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=machines"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText("Main Ultra");
+    expect(machinesView.container.querySelector("[data-machine-default]")).toBeNull();
+    expect(machinesView.container.querySelector("[data-harness-default-machine-row]")).toBeNull();
+    machinesView.unmount();
+
+    // 3. Antigravity detail page: no Default machine row or Default tag, while Quota hold stays.
+    const detail = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/antigravity"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { name: "Quota hold" });
+    expect(detail.container.querySelector("[data-harness-default-machine-row]")).toBeNull();
+    expect(detail.container.querySelector("[data-harness-default-machine-select]")).toBeNull();
+    expect(screen.queryByText(/Default machine for new sessions/i)).toBeNull();
+    expect(screen.queryByRole("combobox", { name: /Default machine/i })).toBeNull();
+    const machineRow = detail.container.querySelector('[data-harness-machine="node-wsl"]') as HTMLElement;
+    expect(within(machineRow).queryByText("Default")).toBeNull();
+    expect(detail.container.querySelector("[data-harness-quota-hold-row]")).not.toBeNull();
+  });
 });

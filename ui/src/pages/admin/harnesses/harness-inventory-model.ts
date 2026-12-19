@@ -39,7 +39,6 @@ export type HarnessInventoryInstance = {
   version?: string;
   extensionNotInstalled?: boolean;
   missingExtensionHint?: string;
-  isDefaultMachine?: boolean;
   runningCount: number;
   staleSessions: number;
   firstRunningSessionKey?: string;
@@ -352,7 +351,6 @@ export function instancesForHarness(params: {
   const isMachineHarness = transportMode === "machine-signed-in";
   const codersForHarness = coders.filter((c) => c.harnessId.toLowerCase() === targetHarness);
   const harnessSignIns = signIns.filter((s) => s.harness.toLowerCase() === targetHarness);
-  const defaultNodeId = view?.defaultMachineId;
 
   // Fallback when `machines.list` is unsupported on an older runtime:
   // surface Antigravity's paired computers from `view.machines` so nothing disappears.
@@ -387,7 +385,6 @@ export function instancesForHarness(params: {
         installed: m.extensionStatus !== "extension_not_installed",
         extensionNotInstalled: m.extensionStatus === "extension_not_installed",
         missingExtensionHint: m.missingExtensionHint,
-        isDefaultMachine: Boolean(defaultNodeId && m.nodeId === defaultNodeId),
         runningCount: activeSessions,
         staleSessions,
         signIns: matchingSignIns,
@@ -473,7 +470,6 @@ export function instancesForHarness(params: {
       version: setupEntry?.version,
       extensionNotInstalled: Boolean(extMissing),
       missingExtensionHint: extMissing?.missingExtensionHint,
-      isDefaultMachine: Boolean(defaultNodeId && machine.nodeId && machine.nodeId === defaultNodeId),
       runningCount,
       staleSessions: viewStale,
       firstRunningSessionKey: firstCoderSessionKey,

@@ -217,8 +217,6 @@ export function MachinesTab({
   }
 
   const totalRunning = data.machines.reduce((sum, m) => sum + (m.runningCount || 0), 0);
-  // The default computer for new Antigravity sessions is set on the Antigravity page; here it is a tag on its row.
-  const defaultNodeId = data.antigravityPoolView?.defaultMachineId;
   const unlisted = data.unlistedComputers;
   const unlistedAllOffline = unlisted.every((computer) => !(computer.online ?? computer.connected));
 
@@ -304,11 +302,6 @@ export function MachinesTab({
                       />
                       {conn === "ssh" ? "SSH" : conn === "damaged" ? "Damaged" : conn === "online" ? "Online" : "Offline"}
                     </span>
-                    {machine.nodeId && machine.nodeId === defaultNodeId ? (
-                      <span className="text-xs text-muted-foreground" data-machine-default={machine.name}>
-                        Default
-                      </span>
-                    ) : null}
                     <span className="text-xs text-muted-foreground">{osText}</span>
                   </div>
                 </div>
