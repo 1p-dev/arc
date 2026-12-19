@@ -133,7 +133,7 @@ const refusal = (code: string) => ({ ok: true, payload: { ok: false, code, messa
  * `records` is the whole list the feed holds (paged and filtered as the feed does, `asFeed`); with `holdRecords` every
  * read waits until `release(answer)`, which answers each as the feed would.
  */
-function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?: boolean } = {}) {
+function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?: boolean; waiting?: unknown[] } = {}) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const ok = (payload: unknown) => ({ ok: true, payload });
   const entries = journal();
@@ -145,7 +145,7 @@ function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?:
     if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries, nextCursor: null });
     if (method === "journal.query") return ok({ ok: true, entries: [{ arc: LEAD, rootKey: LEAD }] });
     if (method === "arc.tree") return ok(params.limit === 1 ? { ...TREE, sessions: TREE.sessions.slice(0, 1) } : TREE);
-    if (method === "arc.waiting") return ok({ ok: true, rootKey: LEAD, truncated: false, items: [] });
+    if (method === "arc.waiting") return ok({ ok: true, rootKey: LEAD, truncated: false, items: opts.waiting ?? [] });
     if (method === "arc.needs") return ok({ ok: true, rootKey: LEAD, truncated: false, items: [] });
     return { ok: false, error: { code: "INVALID_REQUEST", message: `unknown method: ${method}` } };
   });
@@ -173,8 +173,8 @@ function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?:
 const OTHER_PAGES = ["org.js", "activity.js"];
 const scripts = () => arcLiveScripts().filter((name) => !name.startsWith("__ui/") && !OTHER_PAGES.includes(name));
 
-function start(gw = fakeGateway()) {
-  window.history.replaceState(null, "", `/?chat=${encodeURIComponent(LEAD)}`);
+function start(gw = fakeGateway(), search = `/?chat=${encodeURIComponent(LEAD)}`) {
+  window.history.replaceState(null, "", search);
   document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
   (window as unknown as { PlayerOne: unknown }).PlayerOne = { connect: () => Promise.resolve(gw) };
   runArcLiveScripts(scripts());
@@ -243,11 +243,12 @@ describe("the Tasks tab", () => {
   // A-1126-23: never the thousand. The tasks the journal names and those filed waiting or blocked are read whole, Open
   // 24 at a time; Done is read only once unfolded.
   it("reads the filed tasks once its tab is shown, a page at a time, then at most once a minute", async () => {
-    const gw = start();
+    const gw = start(fakeGateway(), `/?chat=${encodeURIComponent(LEAD)}&tab=decisions`);
     await settle();
     expect(recordReads(gw, "task")).toBe(0);
+    const decisionsBefore = recordReads(gw, "decision");
     await openTab("tasks");
-    const reads = gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => params);
+    const reads = gw.request.mock.calls.filter(([method, params]) => method === "arc.records.list" && params.kind === "task").map(([, params]) => params);
     expect(reads.slice(0, 3)).toEqual([
       { sessionKey: LEAD, kind: "task", limit: 1000, ids: ["T-bbbb222222", "T-cccc333333"] },
       { sessionKey: LEAD, kind: "task", limit: 1000, section: ["waiting", "blocked"], order: "newest" },
@@ -262,7 +263,7 @@ describe("the Tasks tab", () => {
     vi.advanceTimersByTime(60_000);
     await changed(gw);
     expect(recordReads(gw, "task")).toBe(first + 3);
-    expect(recordReads(gw, "decision")).toBe(0);
+    expect(recordReads(gw, "decision")).toBe(decisionsBefore);
   });
 
   it("counts Open from the feed and reads its next 24 on each press; Done is read only once unfolded", async () => {
@@ -600,11 +601,48 @@ describe("the Tasks tab", () => {
     gw.journal.unshift(entry(20, 0, LEAD, "active", "Writing the press note.", { taskId: "press" }));
     await changed(gw);
     expect(titlesIn(panel())).not.toContain("Writing the press note.");
-    const pill = panel().querySelector(".held-pill") as HTMLButtonElement;
+    const pill = panel().querySelector(".rc-held > .held-pill") as HTMLButtonElement;
     expect([pill.hidden, pill.textContent]).toEqual([false, "1 new"]);
     more.blur();
     vi.advanceTimersByTime(400);
     expect(sectionTitles("running")).toEqual(["Writing the press note.", `${MARKUP} sketching.`]);
     expect(pill.hidden).toBe(true);
+  });
+
+  it("shows Running now and Blocked and on hold at the top of Tasks, above the task filters", async () => {
+    const gw = start(
+      fakeGateway({
+        waiting: [
+          {
+            id: 40,
+            sessionKey: WORKER,
+            label: "designer",
+            divisionId: BRAND,
+            divisionName: "Brand",
+            status: "blocked",
+            kind: "event",
+            scale: "task",
+            urgency: "routine",
+            taskId: "T-cccc333333",
+            headline: "Waiting for registrar",
+            note: "Waiting for the registrar to answer.",
+            since: NOW - 15 * MIN,
+          },
+        ],
+      }),
+    );
+    await settle();
+    await openTab("tasks");
+    const runningWrap = panel().querySelector(".tk-running") as HTMLElement;
+    const holdsWrap = panel().querySelector(".tk-holds") as HTMLElement;
+    const tools = panel().querySelector(".rc-tools") as HTMLElement;
+    expect(runningWrap.hidden).toBe(false);
+    expect(holdsWrap.hidden).toBe(false);
+    expect(runningWrap.compareDocumentPosition(holdsWrap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(holdsWrap.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...runningWrap.querySelectorAll(".rr h3")].map((h) => h.textContent)).toEqual(["Lead chat", "designer"]);
+    expect(holdsWrap.querySelector(".xr-title")?.textContent).toBe("Waiting for registrar");
+    (runningWrap.querySelector(".rr h3 .title-link") as HTMLButtonElement).click();
+    expect(gw.openChat).toHaveBeenCalledWith(LEAD);
   });
 });

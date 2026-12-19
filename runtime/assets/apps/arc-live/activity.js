@@ -1,6 +1,8 @@
 /*
- * The live arc's Activity tab (T-1215):
+ * The live arc's Activity tab:
  *
+ * - At the top (when the project has an arc): "The arc, over time" (`lanes.js`), the 30-minute division timeline with
+ *   marks and task threads.
  * - Default view: a calm, project-scoped activity feed matching the approved mockup. One line per task updated in
  *   place, grouped by day, with a fixed verb set, filed task titles (with the journal headline as expandable grey
  *   detail), lead milestones, pending operator asks from `arc.needs`, and "You decided" from filed decisions (plus a
@@ -14,6 +16,8 @@
   "use strict";
 
   var dom = window.ArcLiveDom;
+  var model = window.ArcLiveModel;
+  var timeline = window.ArcLiveTimeline;
   var reads = window.ArcLiveReads;
   var act = window.ArcLiveActivityModel;
   var h = dom.h;
@@ -77,6 +81,7 @@
     var filters = act.noFilters();
     var tree = null;
     var arc = null;
+    var seenEntries = null;
     var needsItems = [];
     var settledInbox = [];
     var now = Date.now();
@@ -549,6 +554,14 @@
       else render();
     }
 
+    var lanes = window.ArcLiveLanes && timeline && model ? window.ArcLiveLanes.mount(ctx.openChat) : null;
+    var lanesWrap = lanes ? h("div", { class: "act-lanes", hidden: true }, lanes.el) : null;
+    if (lanesWrap && window.ResizeObserver) {
+      new window.ResizeObserver(function () {
+        if (!lanesWrap.hidden) lanes.measure(Date.now());
+      }).observe(lanesWrap);
+    }
+
     var wrap = h(
       "div",
       { class: "act-wrap" },
@@ -558,12 +571,12 @@
       h("div", { class: "act-foot" }, olderButton),
       olderNote,
     );
-    var el = h("section", { class: "act" }, h("h2", { class: "sr" }, "Activity"), wrap);
+    var el = h("section", { class: "act" }, h("h2", { class: "sr" }, "Activity"), lanesWrap, wrap);
     division.set(act.divisionChoices(null), "");
     person.set(act.personChoices(null), "");
     drawFilters();
 
-    /** Every read of the arc (when one exists): updates names/divisions, pending asks, and filed records. */
+    /** Every read of the arc (when one exists): updates timeline, names/divisions, pending asks, and filed records. */
     function update(read, at) {
       now = at || Date.now();
       tree = (read && read.tree) || null;
@@ -571,9 +584,38 @@
       var root = tree && tree.rootKey;
       if (root && root !== arc) {
         arc = root;
+        seenEntries = null;
         lastTaskIdsKey = "";
         if (filedDecisions) filedDecisions.forArc(root);
         if (filedTasks) filedTasks.forArc(root);
+      }
+      if (lanes && lanesWrap) {
+        if (tree) {
+          var arcEntries = (read && Array.isArray(read.entries) ? read.entries : []);
+          var waitingItems = (read && read.waiting && Array.isArray(read.waiting.items) ? read.waiting.items : []);
+          var fresh = new Set();
+          arcEntries.forEach(function (e) {
+            if (seenEntries && !seenEntries.has(e.id)) fresh.add(e.id);
+          });
+          seenEntries = new Set(
+            arcEntries.map(function (e) {
+              return e.id;
+            }),
+          );
+          var picture = timeline.timelineOf({
+            tree: tree,
+            waitingItems: waitingItems,
+            entries: arcEntries,
+            from: now - (timeline.WINDOW_MIN + 5) * timeline.MINUTE,
+            now: now,
+          });
+          lanes.update({ lanes: model.lanesOf(tree, waitingItems), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
+          lanesWrap.hidden = false;
+          if (isShown()) lanes.measure(now);
+        } else {
+          seenEntries = null;
+          lanesWrap.hidden = true;
+        }
       }
       division.set(act.divisionChoices(tree), filters.division);
       person.set(act.personChoices(tree), filters.who);
@@ -618,6 +660,8 @@
       generation += 1;
       tree = null;
       arc = null;
+      seenEntries = null;
+      if (lanesWrap) lanesWrap.hidden = true;
       needsItems = [];
       settledInbox = [];
       entries = [];
@@ -637,9 +681,15 @@
       if (wanted && isShown() && ctx.gw()) readFresh();
     }
 
+    /** Advances the division timeline's clock when visible (`app.js` tick and visibility change). */
+    function step(at, snap) {
+      if (lanes && lanesWrap && !lanesWrap.hidden) lanes.step(at, snap);
+    }
+
     /** The tab was shown: first read, or catch up on anything that changed while hidden. */
     function shown() {
       wanted = true;
+      if (lanes && lanesWrap && !lanesWrap.hidden) lanes.measure(Date.now());
       if (!loaded) readFresh();
       else if (stale) refresh();
       if (filedDecisions) filedDecisions.read(false);
@@ -656,7 +706,7 @@
     }
 
     render();
-    return { el: el, update: update, shown: shown, onChanged: onChanged, onProjectChange: onProjectChange, setSettledInbox: setSettledInbox };
+    return { el: el, update: update, shown: shown, step: step, onChanged: onChanged, onProjectChange: onProjectChange, setSettledInbox: setSettledInbox };
   }
 
   window.ArcLiveActivity = Object.freeze({ mount: mount });
