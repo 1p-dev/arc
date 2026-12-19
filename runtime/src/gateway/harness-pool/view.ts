@@ -509,9 +509,10 @@ export async function readHarnessPoolView(
         return accountUsableInArc(store, account.profileId) ? entry : { ...entry, state: "parked" as const };
       })
     : [];
-  const belongsElsewhere = recordUnreadable
-    ? () => true
-    : (deps.belongsElsewhere ?? readAccountsOfOtherPools)(record?.poolId);
+  const belongsElsewhere =
+    recordUnreadable || Boolean(namedPoolId && !bound)
+      ? () => true
+      : (deps.belongsElsewhere ?? readAccountsOfOtherPools)(record?.poolId);
   const addable = store ? addableAccounts(store, listed, served, belongsElsewhere) : [];
   const rows = (await deps.sessions()).filter(({ acp }) => acp.agent?.trim().toLowerCase() === harness);
   // Where each session stands is cheap to read; the account it is on is read only for the sessions this answer carries.

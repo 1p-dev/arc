@@ -240,4 +240,40 @@ describe("a harness bound to an Account Pool, as the page reads it", () => {
     expect(view.list[0]?.profileId).toBe("a2");
     expect(view.addable.map((account) => account.profileId).toSorted()).toEqual(["d1", "u1"]);
   });
+
+  it("keeps another pool's accounts out of addable and fails closed when bound to a named pool with no Default row", async () => {
+    pools.delete("default");
+    const record: HarnessPoolRecord = { accounts: [], poolId: "claude-code-pool" };
+    const view = await readHarnessPoolView("claude", deps(record));
+
+    expect(view.list.map((account) => account.profileId)).toEqual(["a3", "a1"]);
+    // Without a Default row, a6 belongs only to g1, so every g1 member stays out of addable.
+    expect(view.addable.map((account) => account.profileId).toSorted()).toEqual(["d1", "u1"]);
+
+    failing.read = true;
+    try {
+      const failed = await readHarnessPoolView("claude", deps(record));
+      expect(failed.list).toEqual([]);
+      expect(failed.addable).toEqual([]);
+    } finally {
+      failing.read = false;
+    }
+  });
+
+  it("keeps the bound pool's own unlisted members addable through readHarnessPoolView when chat is disabled on the pool", async () => {
+    pools.set("claude-code-pool", {
+      id: "claude-code-pool",
+      name: "Claude Code Pool",
+      isDefault: false,
+      accountOrder: ["a3", "a1"],
+      disabledKinds: { chat: true },
+      strategy: { kind: "inherit" },
+    });
+    const record: HarnessPoolRecord = { accounts: [], poolId: "claude-code-pool" };
+    const view = await readHarnessPoolView("claude", deps(record));
+
+    expect(view.list).toEqual([]);
+    // The bound pool's own members (a1, a3) stay addable alongside Default's and unowned accounts; g1's (a2, a8, a9) stay out.
+    expect(view.addable.map((account) => account.profileId).toSorted()).toEqual(["a1", "a3", "a6", "d1", "u1"]);
+  });
 });
