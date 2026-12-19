@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const copied = vi.hoisted(() => vi.fn());
+const selectMock = vi.hoisted(() => ({ placeholder: undefined as string | undefined }));
 vi.mock("sonner", () => ({ toast: toasts }));
 vi.mock("@/lib/copy-text", () => ({ copyText: copied }));
 vi.mock("@/monitors/instances", () => ({ agentsMonitor: { refresh: vi.fn() } }));
@@ -20,20 +21,26 @@ vi.mock("@/monitors/instances", () => ({ agentsMonitor: { refresh: vi.fn() } }))
 // Radix Select treats `value=""` as nothing selected (showing its placeholder); a native <select> needs a hidden
 // empty option so jsdom does not auto-select the first real <option>.
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ value, onValueChange, disabled, children }: { value: string; onValueChange: (value: string) => void; disabled?: boolean; children: ReactNode }) => (
-    <select
-      aria-label="Computer"
-      data-select-value={value}
-      value={value}
-      disabled={disabled}
-      onChange={(event) => onValueChange(event.target.value)}
-    >
-      {value === "" ? <option value="" disabled hidden /> : null}
-      {children}
-    </select>
-  ),
-  SelectTrigger: () => null,
-  SelectValue: () => null,
+  Select: ({ value, onValueChange, disabled, children }: { value: string; onValueChange: (value: string) => void; disabled?: boolean; children: ReactNode }) => {
+    selectMock.placeholder = undefined;
+    return (
+      <select
+        aria-label="Computer"
+        data-select-value={value}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onValueChange(event.target.value)}
+      >
+        {value === "" ? <option value="" disabled hidden /> : null}
+        {children}
+      </select>
+    );
+  },
+  SelectTrigger: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  SelectValue: ({ placeholder }: { placeholder?: string }) => {
+    selectMock.placeholder = placeholder;
+    return null;
+  },
   SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
   SelectItem: ({ value, children }: { value: string; children: ReactNode }) => <option value={value}>{children}</option>,
 }));
@@ -66,27 +73,32 @@ const CHOICES = {
 };
 
 function renderSection(
-  options: { agentName?: string; harness?: Partial<AgentHarness>; choices?: Record<string, unknown>; get?: unknown; set?: unknown } = {},
+  options: { agentId?: string; agentName?: string; harness?: Partial<AgentHarness>; choices?: Record<string, unknown>; get?: unknown; set?: unknown } = {},
 ) {
+  const initialAgentId = options.agentId ?? "robin";
   const request = vi.fn(async (method: string, _params?: unknown) =>
     method === "agent.harness.get"
       ? (options.get ?? { ok: true, payload: { choices: { ...CHOICES, ...options.choices } } })
-      : (options.set ?? { ok: true, payload: { agentId: "robin", changed: [] } }),
+      : (options.set ?? { ok: true, payload: { agentId: initialAgentId, changed: [] } }),
   );
   const initialHarness = { ...HARNESS, ...options.harness };
   const view = render(
     <MemoryRouter>
       <GatewayContext.Provider value={{ request } as never}>
-        <HarnessComputerSection agentId="robin" agentName={options.agentName} harness={initialHarness} />
+        <HarnessComputerSection agentId={initialAgentId} agentName={options.agentName} harness={initialHarness} />
       </GatewayContext.Provider>
     </MemoryRouter>,
   );
   return Object.assign(request, {
-    rerenderHarness: (next: Partial<AgentHarness>) => {
+    rerenderHarness: (next: Partial<AgentHarness>, nextAgent?: { agentId?: string; agentName?: string }) => {
       view.rerender(
         <MemoryRouter>
           <GatewayContext.Provider value={{ request } as never}>
-            <HarnessComputerSection agentId="robin" agentName={options.agentName} harness={{ ...initialHarness, ...next }} />
+            <HarnessComputerSection
+              agentId={nextAgent?.agentId ?? initialAgentId}
+              agentName={nextAgent?.agentName ?? options.agentName}
+              harness={{ ...initialHarness, ...next }}
+            />
           </GatewayContext.Provider>
         </MemoryRouter>,
       );
@@ -99,7 +111,10 @@ const lastSet = (request: ReturnType<typeof vi.fn>) =>
 const radios = () => within(screen.getByRole("group", { name: "What it may change" }));
 const RESTART = "Saving restarts its open sessions at their next message.";
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  selectMock.placeholder = undefined;
+});
 afterEach(cleanup);
 
 describe("Settings > Computer on a harness agent", () => {
@@ -387,6 +402,7 @@ describe("Settings > Computer on a harness agent", () => {
       expect(within(select).getAllByRole("option").map((opt) => opt.textContent)).toEqual(["runner-host"]);
       expect(select).toHaveAttribute("data-select-value", "");
       expect(select).toHaveValue("");
+      expect(selectMock.placeholder).toBe("Choose a computer");
       expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
 
       // Choosing the paired computer lets the operator save it.
@@ -394,6 +410,51 @@ describe("Settings > Computer on a harness agent", () => {
       expect(select).toHaveValue("runner-host");
       fireEvent.click(screen.getByRole("button", { name: "Apply" }));
       await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { machine: "runner-host" } }));
+    });
+
+    it("preselects nothing when stored value is none and several computers are paired", async () => {
+      renderSection({
+        harness: { ...ANTIGRAVITY, machine: null },
+        choices: { machines: ["runner-host", "lab-mac"] },
+      });
+
+      await waitFor(() => expect(screen.getByRole("option", { name: "lab-mac" })).toBeInTheDocument());
+      const select = screen.getByRole("combobox", { name: "Computer" });
+      expect(within(select).queryByRole("option", { name: "Arc's own computer" })).toBeNull();
+      expect(within(select).getAllByRole("option").map((opt) => opt.textContent)).toEqual(["runner-host", "lab-mac"]);
+      expect(select).toHaveAttribute("data-select-value", "");
+      expect(select).toHaveValue("");
+      expect(selectMock.placeholder).toBe("Choose a computer");
+      expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+    });
+
+    it("disables the picker when 0 computers are paired, shows the notice and Devices link, and still saves other settings", async () => {
+      const request = renderSection({
+        agentName: "Robin",
+        harness: { ...ANTIGRAVITY, machine: null },
+        choices: { machines: [] },
+      });
+
+      const line = await screen.findByText(/No computers are paired yet/);
+      expect(within(line).getByRole("link", { name: "Admin › Devices" })).toHaveAttribute("href", "/admin/devices");
+
+      const notice = document.querySelector('[data-harness-machine-required="stored-none"]') as HTMLElement;
+      expect(notice).not.toBeNull();
+      expect(notice).toHaveTextContent(
+        "Antigravity CLI runs only on a paired computer where its own sign-in was made, and Robin has no computer set. The operator can choose one on the agent's page.",
+      );
+
+      const select = screen.getByRole("combobox", { name: "Computer" });
+      expect(select).toBeDisabled();
+      expect(select).toHaveAttribute("data-select-value", "");
+      expect(select).toHaveValue("");
+      expect(selectMock.placeholder).toBe("Choose a computer");
+      expect(within(select).queryAllByRole("option")).toEqual([]);
+
+      fireEvent.click(radios().getByRole("radio", { name: "Anything" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { mayChange: "anything" } }));
+      await waitFor(() => expect(toasts.success).toHaveBeenCalled());
     });
 
     it.each([
@@ -430,6 +491,57 @@ describe("Settings > Computer on a harness agent", () => {
         await waitFor(() => expect(toasts.success).toHaveBeenCalled());
       },
     );
+
+    it.each([
+      ["null", null],
+      ["local", "local"],
+    ] as const)(
+      "discards a drafted computer back to empty without sending machine when stored value is %s",
+      async (_label, storedMachine) => {
+        const request = renderSection({
+          harness: { ...ANTIGRAVITY, machine: storedMachine },
+          choices: { machines: ["runner-host"] },
+        });
+
+        await waitFor(() => expect(screen.getByRole("option", { name: "runner-host" })).toBeInTheDocument());
+        const select = screen.getByRole("combobox", { name: "Computer" });
+        fireEvent.change(select, { target: { value: "runner-host" } });
+        expect(select).toHaveValue("runner-host");
+        expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+        expect(select).toHaveAttribute("data-select-value", "");
+        expect(select).toHaveValue("");
+        expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+        expect(request.mock.calls.filter(([method]) => method === "agent.harness.set")).toEqual([]);
+      },
+    );
+
+    it("resets a drafted Arc's own computer immediately when switching from an endpoint agent to an ownSignIn agent on the same computer", async () => {
+      const request = renderSection({
+        agentId: "codex-agent",
+        harness: { id: "codex", displayName: "Codex", machine: "runner-host", mayChange: "folder", home: undefined },
+        choices: { machines: ["runner-host", "lab-mac"] },
+      });
+
+      await waitFor(() => expect(screen.getByRole("option", { name: "lab-mac" })).toBeInTheDocument());
+      fireEvent.change(screen.getByRole("combobox", { name: "Computer" }), { target: { value: "__arc__" } });
+      expect(screen.getByRole("combobox", { name: "Computer" })).toHaveValue("__arc__");
+      expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+
+      // Switch in-place (without remounting) to an ownSignIn agent saved on the exact same computer and mayChange.
+      request.rerenderHarness(
+        { ...ANTIGRAVITY, machine: "runner-host", mayChange: "folder" },
+        { agentId: "agy-agent", agentName: "Antigravity" },
+      );
+
+      const select = screen.getByRole("combobox", { name: "Computer" });
+      expect(select).toHaveAttribute("data-select-value", "runner-host");
+      expect(select).toHaveValue("runner-host");
+      expect(within(select).queryByRole("option", { name: "Arc's own computer" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+      expect(request.mock.calls.filter(([method]) => method === "agent.harness.set")).toEqual([]);
+    });
 
     it("shows the runtime refusal message verbatim when save is refused with harness_machine_required", async () => {
       const runtimeMessage =
@@ -471,6 +583,7 @@ describe("Settings > Computer on a harness agent", () => {
       const select = screen.getByRole("combobox", { name: "Computer" });
       expect(within(select).getByRole("option", { name: "Arc's own computer" })).toBeInTheDocument();
       expect(select).toHaveValue("__arc__");
+      expect(selectMock.placeholder).toBeUndefined();
       expect(document.querySelector("[data-harness-machine-required]")).toBeNull();
     });
   });

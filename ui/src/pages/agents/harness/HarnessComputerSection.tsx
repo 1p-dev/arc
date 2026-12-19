@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 import { Copy, FolderOpen, Info, TriangleAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -86,28 +86,36 @@ export function HarnessComputerSection({
 }) {
   const gw = useContext(GatewayContext);
   const { choices } = useHarnessChoices(agentId, harness);
-  const [draft, setDraft] = useState<ComputerDraft>(() => draftOf(harness));
-  const [saving, setSaving] = useState(false);
-  const [savedNarrowed, setSavedNarrowed] = useState<ScopeNarrowedNotice | null>(null);
-  const [machineRefusal, setMachineRefusal] = useState<string | null>(null);
-  const hintId = useId();
-
   const requiresPairedComputer = harness.ownSignIn === true;
   const savedMachine = normalizeMachine(harness.machine);
   const normalizedHarness = savedMachine === harness.machine ? harness : { ...harness, machine: savedMachine };
   const agentLabel = agentName?.trim() || agentId;
 
-  // What is saved moved (a save landed, or another page changed it): the draft starts again from it.
-  // Keep the post-save narrowing notice when the refresh matches that save; clear it if something else changed.
-  const savedKey = JSON.stringify(draftOf(harness));
-  useEffect(() => {
-    const next = JSON.parse(savedKey) as ComputerDraft;
-    setDraft(next);
+  const savedDraft = draftOf(harness);
+  const savedKey = JSON.stringify(savedDraft);
+  const subjectKey = `${agentId}:${harness.id}`;
+  const seedKey = `${subjectKey}:${requiresPairedComputer}:${savedKey}`;
+
+  const [seeded, setSeeded] = useState<{ seedKey: string; subjectKey: string }>(() => ({ seedKey, subjectKey }));
+  const [draft, setDraft] = useState<ComputerDraft>(() => savedDraft);
+  const [saving, setSaving] = useState(false);
+  const [savedNarrowed, setSavedNarrowed] = useState<ScopeNarrowedNotice | null>(null);
+  const [machineRefusal, setMachineRefusal] = useState<string | null>(null);
+  const hintId = useId();
+
+  // What is saved moved (a save landed, another page changed it, or another agent/harness was opened):
+  // reset at render time so no stale draft, refusal, or narrowing notice paints for a frame.
+  if (seeded.seedKey !== seedKey) {
+    const sameSubject = seeded.subjectKey === subjectKey;
+    setSeeded({ seedKey, subjectKey });
+    setDraft(savedDraft);
     setMachineRefusal(null);
     setSavedNarrowed((current) =>
-      current && (next.machine !== current.machine || next.mayChange !== current.to) ? null : current,
+      sameSubject && current && savedDraft.machine === current.machine && savedDraft.mayChange === current.to
+        ? current
+        : null,
     );
-  }, [savedKey]);
+  }
 
   const readOnlyOffered = choices?.readOnly[harness.id] !== false;
   const offered = (value: HarnessAccess) => (choices?.mayChange ? choices.mayChange.includes(value) : true);
@@ -122,7 +130,14 @@ export function HarnessComputerSection({
     ]),
   ];
 
-  const patch = harnessSettingsPatch(normalizedHarness, { ...harnessSettingsDraft(normalizedHarness), ...draft });
+  const rawPatch = harnessSettingsPatch(normalizedHarness, { ...harnessSettingsDraft(normalizedHarness), ...draft });
+  const patch =
+    rawPatch && requiresPairedComputer && "machine" in rawPatch && normalizeMachine(rawPatch.machine) === null
+      ? (() => {
+          const { machine: _omitted, ...rest } = rawPatch;
+          return Object.keys(rest).length > 0 ? rest : null;
+        })()
+      : rawPatch;
   const restarts =
     patch !== null &&
     harnessChangeTightens(normalizedHarness, {
@@ -170,6 +185,9 @@ export function HarnessComputerSection({
         : harness.mayChange === "anything" && movingToPaired && draft.mayChange === "anything"
           ? { ...patch, mayChange: "anything" as const }
           : patch;
+      if (requiresPairedComputer && "machine" in wirePatch && normalizeMachine(wirePatch.machine) === null) {
+        return;
+      }
       const res = await gw.request("agent.harness.set", { agentId, harness: wirePatch });
       if (!res.ok) {
         const payload = res.payload as { error?: unknown; code?: unknown; message?: unknown } | undefined;
@@ -244,9 +262,12 @@ export function HarnessComputerSection({
             <Select
               value={draft.machine ?? (requiresPairedComputer ? "" : OWN_COMPUTER)}
               onValueChange={chooseComputer}
-              disabled={saving}
+              disabled={saving || (requiresPairedComputer && machines.length === 0)}
             >
-              <SelectTrigger className="h-8 w-full max-w-xs text-xs" aria-labelledby={`${hintId}-computer-label`}>
+              <SelectTrigger
+                className="h-8 w-full max-w-xs text-xs [@media(pointer:coarse)]:min-h-11"
+                aria-labelledby={`${hintId}-computer-label`}
+              >
                 <SelectValue placeholder={requiresPairedComputer ? "Choose a computer" : undefined} />
               </SelectTrigger>
               <SelectContent>
