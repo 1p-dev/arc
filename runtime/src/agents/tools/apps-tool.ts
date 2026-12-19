@@ -250,7 +250,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
         if (!view) {
           return err(
             "invalid_view",
-            "panel must be whole, or tab with tab set to one of the app's tabs (such as now or decisions).",
+            "panel must be whole, or tab with tab set to one of the app's tabs (such as organization or decisions).",
           );
         }
         const refused = placeRefusal();
