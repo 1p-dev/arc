@@ -988,8 +988,9 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     await waitFor(() => expect(container.querySelector(`[data-unpooled-row="${ACCOUNT_GEMINI.id}"]`)).toBeNull());
   });
 
-  it("reloads pools after uncovered pools.delete so remaining rows stay fresh", async () => {
-    const { container, getPoolsListCalls } = mountWithPools({
+  it("reloads the pool row and bound keys before confirming Delete pool so the dialog shows current counts, and reloads after delete", async () => {
+    let listStage = 0;
+    const { container, getPoolsListCalls, poolsRef } = mountWithPools({
       pools: [
         makePool({
           id: "default",
@@ -998,7 +999,14 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
           revision: "rev-d1",
           accountOrder: [ACCOUNT_CLAUDE.id],
         }),
-        makePool({ id: "g1", name: "G1", revision: "rev-1", accountOrder: [ACCOUNT_CLAUDE.id] }),
+        makePool({
+          id: "g1",
+          name: "G1",
+          revision: "rev-1",
+          accountOrder: [ACCOUNT_CLAUDE.id],
+          accountCount: 1,
+          apiKeyCount: 0,
+        }),
       ],
     });
 
@@ -1006,12 +1014,31 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     fireEvent.click(container.querySelector('[data-pool-tab="g1"]')!);
     await waitFor(() => expect(container.querySelector('[data-pool-advanced="g1"]')).not.toBeNull());
 
-    const listsBeforeDelete = getPoolsListCalls();
+    // Simulate another tab adding 2 accounts and binding 2 API keys before this tab clicks Delete pool.
+    poolsRef.current = poolsRef.current.map((pool) =>
+      pool.id === "g1"
+        ? {
+            ...pool,
+            revision: "rev-2",
+            accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id, ACCOUNT_GEMINI.id],
+            accountCount: 3,
+            apiKeyCount: 2,
+          }
+        : pool,
+    );
+
+    const listsBeforeDeleteTrigger = getPoolsListCalls();
     fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
     fireEvent.click(container.querySelector("[data-pool-delete-trigger]")!);
+
     const confirmDialog = await screen.findByRole("alertdialog");
+    expect(getPoolsListCalls()).toBeGreaterThan(listsBeforeDeleteTrigger);
+    expect(confirmDialog.textContent).toContain("G1 currently has 3 accounts.");
+    expect(confirmDialog.textContent).toContain("2 API keys are bound to G1");
+
+    listStage = getPoolsListCalls();
     fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete pool" }));
 
-    await waitFor(() => expect(getPoolsListCalls()).toBeGreaterThan(listsBeforeDelete));
+    await waitFor(() => expect(getPoolsListCalls()).toBeGreaterThan(listStage));
   });
 });

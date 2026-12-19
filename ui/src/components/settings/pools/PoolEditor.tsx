@@ -62,6 +62,7 @@ export interface PoolEditorProps {
   onSelectProject?: (projectId: string) => void;
   profiles: readonly Pick<RoutingProfile, "id" | "label">[];
   onSaveAdvancedPatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
+  onPrepareDeletePool?: (poolId: string) => Promise<void> | void;
   onDeletePool: (poolId: string) => Promise<void> | void;
   conflict?: PoolConflictState | null;
   conflictFormatContext?: PoolConflictFormatContext;
@@ -115,6 +116,7 @@ export function PoolEditor({
   onSelectProject,
   profiles,
   onSaveAdvancedPatch,
+  onPrepareDeletePool,
   onDeletePool,
   conflict = null,
   conflictFormatContext,
@@ -319,6 +321,7 @@ export function PoolEditor({
           boundKeys={boundKeys}
           busy={savesDisabled}
           onSavePatch={onSaveAdvancedPatch}
+          onPrepareDeletePool={onPrepareDeletePool}
           onDeletePool={onDeletePool}
         />
       ) : null}

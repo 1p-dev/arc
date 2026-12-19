@@ -65,6 +65,7 @@ export function PoolAdvancedSection({
   boundKeyCount,
   busy = false,
   onSavePatch,
+  onPrepareDeletePool,
   onDeletePool,
 }: {
   pool: AccountPool;
@@ -74,14 +75,22 @@ export function PoolAdvancedSection({
   boundKeyCount?: number;
   busy?: boolean;
   onSavePatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
+  onPrepareDeletePool?: (poolId: string) => Promise<void> | void;
   onDeletePool?: (poolId: string) => Promise<void> | void;
 }) {
   const inRouter = useInRouterContext();
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [preparingDelete, setPreparingDelete] = useState(false);
   const [nameDraft, setNameDraft] = useState(pool.name);
+  const [seededPoolId, setSeededPoolId] = useState(pool.id);
   const [seededPoolKey, setSeededPoolKey] = useState(`${pool.id}:${pool.name}`);
 
+  if (seededPoolId !== pool.id) {
+    setSeededPoolId(pool.id);
+    setConfirmDelete(false);
+    setPreparingDelete(false);
+  }
   if (seededPoolKey !== `${pool.id}:${pool.name}`) {
     setSeededPoolKey(`${pool.id}:${pool.name}`);
     setNameDraft(pool.name);
@@ -119,6 +128,24 @@ export function PoolAdvancedSection({
     boundKeys.length,
   );
   const boundKeyNames = boundKeys.map((k) => k.name);
+  const currentAccountCount = Math.max(pool.accountCount, pool.accountOrder.length);
+
+  const openDeleteConfirm = () => {
+    if (busy || preparingDelete) return;
+    if (!onPrepareDeletePool) {
+      setConfirmDelete(true);
+      return;
+    }
+    setPreparingDelete(true);
+    void Promise.resolve(onPrepareDeletePool(pool.id))
+      .catch(() => {
+        /* show confirm with latest available state if refresh fails */
+      })
+      .finally(() => {
+        setPreparingDelete(false);
+        setConfirmDelete(true);
+      });
+  };
 
   const commitName = () => {
     const trimmed = nameDraft.trim();
@@ -397,13 +424,13 @@ export function PoolAdvancedSection({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={busy}
-                    onClick={() => setConfirmDelete(true)}
+                    disabled={busy || preparingDelete}
+                    onClick={openDeleteConfirm}
                     data-pool-delete-trigger
                     className="h-8 gap-1.5 px-3 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive [@media(pointer:coarse)]:min-h-11"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Delete pool
+                    {preparingDelete ? "Checking pool…" : "Delete pool"}
                   </Button>
                 </div>
               ) : null}
@@ -419,6 +446,11 @@ export function PoolAdvancedSection({
               <AlertDialogTitle>Delete {pool.name}?</AlertDialogTitle>
               <AlertDialogDescription asChild>
                 <div className="space-y-3 text-sm text-muted-foreground">
+                  <p data-pool-delete-account-count>
+                    {currentAccountCount === 0
+                      ? `${pool.name} currently has no accounts.`
+                      : `${pool.name} currently has ${currentAccountCount} ${currentAccountCount === 1 ? "account" : "accounts"}.`}
+                  </p>
                   <p>
                     {effectiveBoundKeyCount > 0
                       ? `Chats, agents and projects using ${pool.name} will fall back to Default Pool. Accounts that are in other pools stay there; if any account is only in ${pool.name}, you'll be asked whether to disconnect it or move it to Default Pool.`

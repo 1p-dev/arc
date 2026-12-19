@@ -1733,6 +1733,13 @@ export function ProvidersSection({
     [harnessManagerSource, loadProviders],
   );
 
+  const handlePrepareDeletePool = useCallback(
+    async (_poolId: string) => {
+      await Promise.all([reloadPools(), loadBoundKeys()]);
+    },
+    [reloadPools, loadBoundKeys],
+  );
+
   const handleDeletePool = useCallback(
     async (poolId: string) => {
       const target = pools.find((p) => p.id === poolId);
@@ -1746,8 +1753,8 @@ export function ProvidersSection({
           setAccountFilter("all");
         }
         toast.success(`Deleted ${target?.name ?? "pool"}.`);
-        // `pools.delete` is not covered by `expectedRevision`; reload pools so remaining rows stay fresh.
-        void reloadPools();
+        // `pools.delete` is not covered by `expectedRevision`; reload pools before clearing busy so the next edit sees fresh revisions.
+        await reloadPools();
       } catch (err) {
         if (err instanceof PoolOrphansError && target) {
           askAboutOrphans("delete", { id: target.id, name: target.name }, err.accounts, err.poolsByAccount);
@@ -2153,8 +2160,8 @@ export function ProvidersSection({
       } catch (err) {
         setMembershipNote(err instanceof Error ? err.message : "Could not remove it from the pool.");
       } finally {
+        await reloadPools();
         setMembershipBusy(false);
-        void reloadPools();
       }
     },
     [membershipAsk, gw, closeMembership, reloadPools],
@@ -2291,8 +2298,8 @@ export function ProvidersSection({
     } catch (err) {
       setMembershipNote(err instanceof Error ? err.message : "Could not delete pool.");
     } finally {
+      await reloadPools();
       setMembershipBusy(false);
-      void reloadPools();
     }
   }, [membershipAsk, gw, closeMembership, afterPoolDeleted, reloadPools]);
 
@@ -3891,6 +3898,7 @@ export function ProvidersSection({
           onSelectProject={projectCtx?.setSelectedProjectId}
           profiles={routingProfiles ?? []}
           onSaveAdvancedPatch={handleSaveAdvancedPatch}
+          onPrepareDeletePool={handlePrepareDeletePool}
           onDeletePool={handleDeletePool}
           conflict={activeConflict}
           conflictFormatContext={conflictFormatContext}
