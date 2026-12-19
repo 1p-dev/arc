@@ -482,6 +482,9 @@ describe("Settings > Computer on a harness agent", () => {
         expect(select).toHaveAttribute("data-select-value", "");
         expect(select).toHaveValue("");
         expect(within(select).queryByRole("option", { name: "local" })).toBeNull();
+        expect(screen.getByText("Its folder on the chosen computer")).toBeInTheDocument();
+        expect(screen.queryByText("Its folder on Arc's own computer")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
         expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
 
         // Other settings on the page still save without sending machine.
@@ -573,9 +576,21 @@ describe("Settings > Computer on a harness agent", () => {
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
+    it("shows Its folder on the chosen computer without Copy even if a local home path is present on an unplaced ownSignIn harness", async () => {
+      renderSection({
+        harness: { ...ANTIGRAVITY, machine: null, home: "/data/workspaces/robin" },
+        choices: { machines: ["runner-host"] },
+      });
+
+      await waitFor(() => expect(screen.getByRole("option", { name: "runner-host" })).toBeInTheDocument());
+      expect(screen.getByText("Its folder on the chosen computer")).toBeInTheDocument();
+      expect(screen.queryByText("/data/workspaces/robin")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+    });
+
     it("keeps other harnesses unchanged with Arc's own computer offered and selected by default", async () => {
       renderSection({
-        harness: { id: "codex", displayName: "Codex", machine: null },
+        harness: { id: "codex", displayName: "Codex", machine: null, home: undefined },
         choices: { machines: ["runner-host"] },
       });
 
@@ -584,6 +599,7 @@ describe("Settings > Computer on a harness agent", () => {
       expect(within(select).getByRole("option", { name: "Arc's own computer" })).toBeInTheDocument();
       expect(select).toHaveValue("__arc__");
       expect(selectMock.placeholder).toBeUndefined();
+      expect(screen.getByText("Its folder on Arc's own computer")).toBeInTheDocument();
       expect(document.querySelector("[data-harness-machine-required]")).toBeNull();
     });
   });

@@ -218,7 +218,11 @@ export function HarnessComputerSection({
     }
   };
 
-  const folder = savedMachine ? `Its own folder on ${savedMachine}` : (harness.home ?? "Its folder on Arc's own computer");
+  const folder = savedMachine
+    ? `Its own folder on ${savedMachine}`
+    : requiresPairedComputer
+      ? "Its folder on the chosen computer"
+      : (harness.home ?? "Its folder on Arc's own computer");
 
   return (
     <section
@@ -298,7 +302,7 @@ export function HarnessComputerSection({
           <span className="text-sm font-medium text-foreground">Its folder</span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <code className="min-w-0 break-all text-sm text-foreground">{folder}</code>
-            {!savedMachine && harness.home ? (
+            {!requiresPairedComputer && !savedMachine && harness.home ? (
               <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={() => copyText(harness.home ?? "", "Folder path")}>
                 <Copy className="h-3 w-3" aria-hidden="true" />
                 Copy
