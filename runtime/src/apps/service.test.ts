@@ -1,14 +1,21 @@
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ICONS } from "../canon/a2ui-chat-catalogue.mjs";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { readUiPrefs, updateUiPref } from "../ui-prefs/store.js";
 import { createAppCredentialStore } from "./app-credential.js";
 import { goodFiles, PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 import { onAppsChanged } from "./events.js";
-import { APP_PAGES_PREFS_KEY, type AppPagesState } from "./pages.js";
-import { APP_PLACEMENTS_PREFS_KEY, EMPTY_APP_PLACEMENTS, updateAppPlacements } from "./placements.js";
+import { APP_PAGES_PREFS_KEY, DASHBOARD_PAGE_ID, defaultDashboardPage, type AppPagesState } from "./pages.js";
+import {
+  APP_PLACEMENTS_PREFS_KEY,
+  EMPTY_APP_PLACEMENTS,
+  readAppPlacements,
+  updateAppPlacements,
+} from "./placements.js";
 import { createAppsService } from "./service.js";
+import { APP_PAGE_ITEMS_MAX, APP_PAGES_MAX } from "./types.js";
 
 let fixture: ReturnType<typeof tempAppRoots>;
 
@@ -73,6 +80,7 @@ describe("the apps service", () => {
     const storedPages = readUiPrefs()[APP_PAGES_PREFS_KEY] as AppPagesState;
     expect(storedPages.v).toBe(1);
     expect(storedPages.pages.map((p) => [p.id, p.title])).toEqual([
+      [DASHBOARD_PAGE_ID, "Dashboard"],
       ["long-app", "A Manifest Title That Is"],
       ["gone-app", "gone-app"],
       ["pulse", "App pulse"],
@@ -161,5 +169,260 @@ describe("the apps service", () => {
     } finally {
       off();
     }
+  });
+});
+
+describe("the apps service: configurable pages", () => {
+  it("lists the built-in Dashboard page with its default items and never mirrors Dashboard into apps.placements", async () => {
+    const service = createAppsService({ roots: fixture.roots });
+    const pages = await service.listPages();
+    expect(pages).toEqual([defaultDashboardPage()]);
+    expect(readAppPlacements().page).toEqual([]);
+  });
+
+  it("creates, updates, deletes and resets pages through updateAppPages, emitting apps.changed and maintaining the v1 mirror", async () => {
+    writeAppFolder(fixture.arc, "arc-live", {
+      title: "Live arc",
+      places: ["page", "panel", "window"],
+      views: [
+        { id: "activity", title: "Activity" },
+        { id: "tasks", title: "Tasks" },
+      ],
+    });
+    const service = createAppsService({ roots: fixture.roots });
+    const pulse = { source: "arc" as const, name: "pulse" };
+    const live = { source: "arc" as const, name: "arc-live" };
+    const icon = ICONS[0];
+    const revs: number[] = [];
+    const off = onAppsChanged((change) => revs.push(change.rev));
+
+    try {
+      // Create a one-item whole-app page (auto-slugged id from title) -> mirrored in v1 placements.
+      const createdSingle = await service.createPage({
+        title: "Pulse Board",
+        icon,
+        items: [{ id: "pulse", title: "Pulse", scope: "project", what: { kind: "app", ref: pulse } }],
+      });
+      expect(createdSingle).toMatchObject({ ok: true });
+      if (!createdSingle.ok) {
+        throw new Error(createdSingle.message);
+      }
+      expect(createdSingle.pages.map((p) => p.id)).toEqual(["dashboard", "pulse-board"]);
+      expect(createdSingle.pages[1]?.icon).toBe(icon);
+      expect(readAppPlacements().page).toEqual([pulse]);
+      expect(revs).toHaveLength(1);
+
+      // Create an empty page with an explicit id and onMenu: false (0 tabs allowed).
+      const createdEmpty = await service.createPage({ id: "scratch", title: "Scratch", onMenu: false });
+      expect(createdEmpty).toMatchObject({ ok: true });
+      if (!createdEmpty.ok) {
+        throw new Error(createdEmpty.message);
+      }
+      expect(createdEmpty.pages.find((p) => p.id === "scratch")).toEqual({
+        id: "scratch",
+        title: "Scratch",
+        onMenu: false,
+        items: [],
+      });
+      expect(readAppPlacements().page).toEqual([pulse]);
+      expect(revs).toHaveLength(2);
+
+      // Update scratch to hold a declared view + site scope and clear pulse-board's icon with null.
+      const updatedScratch = await service.updatePage({
+        id: "scratch",
+        title: "Tasks Board",
+        onMenu: true,
+        items: [
+          { id: "tasks", title: "Tasks", scope: "site", what: { kind: "app", ref: live, view: "tasks" } },
+          { id: "dash", title: "Home", scope: "project", what: { kind: "arc", page: "dashboard" } },
+        ],
+      });
+      expect(updatedScratch).toMatchObject({ ok: true });
+      if (!updatedScratch.ok) {
+        throw new Error(updatedScratch.message);
+      }
+      expect(updatedScratch.pages.find((p) => p.id === "scratch")).toEqual({
+        id: "scratch",
+        title: "Tasks Board",
+        onMenu: true,
+        items: [
+          { id: "tasks", title: "Tasks", scope: "site", what: { kind: "app", ref: live, view: "tasks" } },
+          { id: "dash", title: "Home", scope: "project", what: { kind: "arc", page: "dashboard" } },
+        ],
+      });
+      expect(revs).toHaveLength(3);
+
+      const clearedIcon = await service.updatePage({ id: "pulse-board", icon: null, onMenu: false });
+      expect(clearedIcon).toMatchObject({ ok: true });
+      if (!clearedIcon.ok) {
+        throw new Error(clearedIcon.message);
+      }
+      expect(clearedIcon.pages.find((p) => p.id === "pulse-board")?.icon).toBeUndefined();
+      // Taking pulse-board off the menu removes it from the v1 mirror.
+      expect(readAppPlacements().page).toEqual([]);
+      expect(revs).toHaveLength(4);
+
+      // Edit Dashboard down to a single whole-app item: fully editable, and STILL not mirrored into placements.
+      const editedDash = await service.updatePage({
+        id: DASHBOARD_PAGE_ID,
+        items: [{ id: "only-pulse", title: "Pulse", scope: "project", what: { kind: "app", ref: pulse } }],
+      });
+      expect(editedDash).toMatchObject({ ok: true });
+      expect(readAppPlacements().page).toEqual([]);
+      expect(revs).toHaveLength(5);
+
+      // Dashboard cannot be deleted or hidden.
+      expect(await service.deletePage({ id: DASHBOARD_PAGE_ID })).toMatchObject({ ok: false, code: "built_in_page" });
+      expect(await service.updatePage({ id: DASHBOARD_PAGE_ID, onMenu: false })).toMatchObject({
+        ok: false,
+        code: "built_in_page",
+      });
+      expect(revs).toHaveLength(5);
+
+      // Reset puts Dashboard's default items back; a second reset changes nothing and emits nothing.
+      const reset = await service.resetPage();
+      expect(reset).toMatchObject({ ok: true });
+      if (!reset.ok) {
+        throw new Error(reset.message);
+      }
+      expect(reset.pages[0]).toEqual(defaultDashboardPage());
+      expect(revs).toHaveLength(6);
+
+      expect(await service.resetPage({ id: DASHBOARD_PAGE_ID })).toMatchObject({ ok: true });
+      expect(revs).toHaveLength(6);
+
+      // Non-dashboard pages cannot be reset.
+      expect(await service.resetPage({ id: "scratch" })).toMatchObject({ ok: false, code: "cannot_reset" });
+
+      // Delete custom page.
+      const deleted = await service.deletePage({ id: "scratch" });
+      expect(deleted).toMatchObject({ ok: true });
+      if (!deleted.ok) {
+        throw new Error(deleted.message);
+      }
+      expect(deleted.pages.map((p) => p.id)).toEqual(["dashboard", "pulse-board"]);
+      expect(revs).toHaveLength(7);
+
+      expect(await service.deletePage({ id: "missing" })).toMatchObject({ ok: false, code: "not_found" });
+      expect(await service.updatePage({ id: "missing", title: "Nope" })).toMatchObject({
+        ok: false,
+        code: "not_found",
+      });
+    } finally {
+      off();
+    }
+  });
+
+  it("enforces page limits, item limits, id/title rules, app existence, page place and declared manifest views", async () => {
+    writeAppFolder(fixture.arc, "panel-only", { places: ["panel"] });
+    writeAppFolder(fixture.arc, "with-views", {
+      places: ["page"],
+      views: [{ id: "overview", title: "Overview" }],
+    });
+    const brokenDir = writeAppFolder(fixture.arc, "broken", { places: ["page"] });
+    writeFileSync(path.join(brokenDir, "app.json"), "{not-json");
+
+    const service = createAppsService({ roots: fixture.roots });
+    const pulse = { source: "arc" as const, name: "pulse" };
+
+    // Invalid ids, titles, icons, duplicate ids.
+    expect(await service.createPage({ id: "BadId", title: "Ok" })).toMatchObject({ ok: false, code: "invalid_id" });
+    expect(await service.createPage({ id: DASHBOARD_PAGE_ID, title: "Dup" })).toMatchObject({
+      ok: false,
+      code: "already_exists",
+    });
+    expect(await service.createPage({ title: "   " })).toMatchObject({ ok: false, code: "invalid_title" });
+    expect(await service.createPage({ title: "x".repeat(25) })).toMatchObject({ ok: false, code: "invalid_title" });
+    expect(await service.createPage({ title: "Line 1\nLine 2" })).toMatchObject({ ok: false, code: "invalid_title" });
+    expect(await service.createPage({ title: "Ok", icon: "../../bad" })).toMatchObject({
+      ok: false,
+      code: "invalid_icon",
+    });
+
+    // Missing app, unreadable app, app without page place, undeclared view (both with views and without views).
+    expect(
+      await service.createPage({
+        title: "Missing",
+        items: [{ id: "m", title: "M", scope: "project", what: { kind: "app", ref: { source: "arc", name: "nope" } } }],
+      }),
+    ).toMatchObject({ ok: false, code: "not_found" });
+
+    expect(
+      await service.createPage({
+        title: "Broken",
+        items: [
+          { id: "b", title: "B", scope: "project", what: { kind: "app", ref: { source: "arc", name: "broken" } } },
+        ],
+      }),
+    ).toMatchObject({ ok: false, code: "invalid_app" });
+
+    expect(
+      await service.createPage({
+        title: "No Page",
+        items: [
+          { id: "p", title: "P", scope: "project", what: { kind: "app", ref: { source: "arc", name: "panel-only" } } },
+        ],
+      }),
+    ).toMatchObject({ ok: false, code: "place_not_listed" });
+
+    expect(
+      await service.createPage({
+        title: "Bad View",
+        items: [
+          {
+            id: "v",
+            title: "V",
+            scope: "project",
+            what: { kind: "app", ref: { source: "arc", name: "with-views" }, view: "missing" },
+          },
+        ],
+      }),
+    ).toMatchObject({ ok: false, code: "view_not_declared" });
+
+    expect(
+      await service.createPage({
+        title: "No Views",
+        items: [{ id: "v", title: "V", scope: "project", what: { kind: "app", ref: pulse, view: "overview" } }],
+      }),
+    ).toMatchObject({ ok: false, code: "view_not_declared" });
+
+    // Duplicate item id, invalid scope, >12 items.
+    expect(
+      await service.createPage({
+        title: "Dup Items",
+        items: [
+          { id: "tab", title: "One", scope: "project", what: { kind: "app", ref: pulse } },
+          { id: "tab", title: "Two", scope: "project", what: { kind: "app", ref: pulse } },
+        ],
+      }),
+    ).toMatchObject({ ok: false, code: "duplicate_item_id" });
+
+    expect(
+      await service.createPage({
+        title: "Bad Scope",
+        items: [{ id: "tab", title: "One", scope: "global", what: { kind: "app", ref: pulse } }],
+      }),
+    ).toMatchObject({ ok: false, code: "invalid_scope" });
+
+    const tooManyItems = Array.from({ length: APP_PAGE_ITEMS_MAX + 1 }, (_, i) => ({
+      id: `tab-${i}`,
+      title: `Tab ${i}`,
+      scope: "project",
+      what: { kind: "app", ref: pulse },
+    }));
+    expect(await service.createPage({ title: "Too Many Tabs", items: tooManyItems })).toMatchObject({
+      ok: false,
+      code: "too_many_items",
+    });
+
+    // At most 20 pages total (Dashboard counts as 1, so 19 custom pages fit and the 20th custom page is refused).
+    for (let i = 1; i < APP_PAGES_MAX; i += 1) {
+      const res = await service.createPage({ id: `p-${i}`, title: `Page ${i}` });
+      expect(res.ok, `page ${i}`).toBe(true);
+    }
+    expect(await service.createPage({ id: "overflow", title: "Overflow" })).toMatchObject({
+      ok: false,
+      code: "pages_full",
+    });
   });
 });

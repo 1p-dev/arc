@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { APP_READY } from "@/components/apps/app-frame-protocol";
 import type { ResponseFrame } from "@/gateway/types";
 
 /**
@@ -204,6 +205,7 @@ describe("Live arc opened bare, from the menu", () => {
         <Where />
         <Routes>
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/dashboard/:itemId" element={<DashboardPage />} />
           <Route path="/apps/arc/:name" element={<AppPage />} />
           <Route path="/inbox/*" element={<p data-testid="inbox-page" />} />
         </Routes>
@@ -212,13 +214,146 @@ describe("Live arc opened bare, from the menu", () => {
     return () => at;
   }
 
-  it("Dashboard (/dashboard) is the Dashboard's own page again, not Live arc", () => {
+  it("shows no arc tabs before arc.target settles, then appends Organization, Tasks, and Decisions once an arc is found", async () => {
+    let resolveTarget: ((value: ResponseFrame) => void) | null = null;
+    gw.request.mockImplementation(async (method: string) => {
+      if (method === "arc.target") {
+        return new Promise<ResponseFrame>((resolve) => {
+          resolveTarget = resolve;
+        });
+      }
+      return gw.answers[method] ?? res({ ok: true });
+    });
+
+    openDashboardAt("/dashboard");
+    // While settling, only Dashboard and Activity appear (no flash of arc tabs on no-arc installs).
+    expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
+      "Dashboard",
+      "Activity",
+    ]);
+    expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
+
+    // Once arc.target settles with an arc, the three arc tabs are appended on the right.
+    expect(resolveTarget).not.toBeNull();
+    resolveTarget!(res({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }));
+    await waitFor(() => {
+      expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
+        "Dashboard",
+        "Activity",
+        "Organization",
+        "Tasks",
+        "Decisions",
+      ]);
+    });
+  });
+
+  it("keeps a deep-linked arc tab (/dashboard/tasks) in place without redirecting or flashing DashboardHome while settling", async () => {
+    let resolveTarget: ((value: ResponseFrame) => void) | null = null;
+    gw.request.mockImplementation(async (method: string) => {
+      if (method === "arc.target") {
+        return new Promise<ResponseFrame>((resolve) => {
+          resolveTarget = resolve;
+        });
+      }
+      return gw.answers[method] ?? res({ ok: true });
+    });
+
+    const at = openDashboardAt("/dashboard/tasks");
+    // Deep-linked /dashboard/tasks stays on /dashboard/tasks with Tasks selected and never flashes DashboardHome.
+    expect(at()).toBe("/dashboard/tasks");
+    expect(screen.queryByTestId("dashboard-home")).toBeNull();
+    expect(screen.getByRole("button", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
+
+    // After settling with an arc, all 5 tabs appear in order and Live arc mounts directly on tasks.
+    resolveTarget!(res({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }));
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(at()).toBe("/dashboard/tasks");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=tasks&single=1`);
+    expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
+      "Dashboard",
+      "Activity",
+      "Organization",
+      "Tasks",
+      "Decisions",
+    ]);
+  });
+
+  it("Dashboard (/dashboard) opens on DashboardHome without mounting Live arc, and hides arc-only tabs when there is no arc", async () => {
     answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
     const at = openDashboardAt("/dashboard");
     expect(screen.getByTestId("dashboard-home")).toBeInTheDocument();
     expect(screen.queryByTitle("Live arc")).toBeNull();
     expect(at()).toBe("/dashboard");
-    expect(gw.request).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
+    });
+    expect(screen.getByRole("button", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Activity" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
+    expect(gw.request.mock.calls.filter(([m]) => m === "apps.get" || m === "apps.session.mint")).toEqual([]);
+  });
+
+  it("Dashboard shows all 5 tabs when arc.target names an arc, shares one Live arc frame across views, and never queries journal.query itself", async () => {
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
+    const at = openDashboardAt("/dashboard/activity");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(at()).toBe("/dashboard/activity");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=activity&single=1`);
+    for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+    expect(gw.request.mock.calls.filter(([m]) => m === "journal.query")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
+    expect(at()).toBe("/dashboard/tasks");
+    // Same frame stays mounted; no second session mint.
+    expect(document.querySelectorAll("iframe")).toHaveLength(1);
+    expect(gw.request.mock.calls.filter(([m]) => m === "apps.session.mint")).toHaveLength(1);
+  });
+
+  it("hides Organization, Tasks, and Decisions when Live arc reports count('arc', 0) and brings them back on 1", async () => {
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
+    openDashboardAt("/dashboard/activity");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+
+    // Complete the real AppFrame handshake to get the app's side of the MessagePort.
+    let appPort: MessagePort | null = null;
+    const frameWindow = frame.contentWindow as Window;
+    const postSpy = vi.spyOn(frameWindow, "postMessage").mockImplementation((_data: unknown, _origin?: unknown, transfer?: unknown) => {
+      const ports = transfer as MessagePort[] | undefined;
+      if (ports?.[0]) appPort = ports[0];
+    });
+    window.dispatchEvent(new MessageEvent("message", { data: { type: APP_READY, instanceId: ID }, origin: "null", source: frameWindow }));
+    postSpy.mockRestore();
+    expect(appPort).not.toBeNull();
+
+    // Initially all 5 tabs show from arc.target.
+    for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+
+    // Live arc reports arc=0: Organization, Tasks, and Decisions hide.
+    appPort!.postMessage({ t: "count", view: "arc", n: 0 });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
+    });
+    expect(screen.getByRole("button", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Activity" })).toBeInTheDocument();
+
+    // Live arc reports arc=1: Organization, Tasks, and Decisions come back.
+    appPort!.postMessage({ t: "count", view: "arc", n: 1 });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Organization" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tasks" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Decisions" })).toBeInTheDocument();
+    });
+    appPort!.close();
   });
 
   it("keeps the Dashboard's own filters (?status=, ?kind=) on the Dashboard", () => {
@@ -264,12 +399,20 @@ describe("Live arc opened bare, from the menu", () => {
     }
   });
 
-  it("still opens Live arc's other pages from /dashboard (?tab=decisions)", async () => {
-    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+  it("redirects /dashboard?tab=decisions and /apps/arc/arc-live?tab=<view> to /dashboard/<view> in single mode", async () => {
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
     const at = openDashboardAt("/dashboard?tab=decisions");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
-    expect(at()).toBe("/apps/arc/arc-live?tab=decisions");
-    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=decisions`);
+    expect(at()).toBe("/dashboard/decisions");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=decisions&single=1`);
+
+    for (const view of ["activity", "organization", "tasks", "decisions"]) {
+      cleanup();
+      const loc = openDashboardAt(`/apps/arc/arc-live?tab=${view}`);
+      const viewFrame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+      expect([view, loc()]).toEqual([view, `/dashboard/${view}`]);
+      expect([view, viewFrame.getAttribute("src")]).toEqual([view, `/__files__/app_${ID}/?tab=${view}&single=1`]);
+    }
   });
 
   it("opens as before, in the selected project with no chat, when no arc has written", async () => {
@@ -303,7 +446,7 @@ describe("Live arc opened bare, from the menu", () => {
 
 describe("the route table", () => {
   it(
-    "routes /apps/arc/<name> to the app page",
+    "routes /apps/arc/<name> to the app page and /dashboard/<itemId> to the Dashboard page",
     async () => {
       // App.tsx starts the current URL's page chunk as it loads: a path only the catch-all matches keeps that small.
       window.history.replaceState(null, "", "/__app-page-test__");
@@ -313,6 +456,9 @@ describe("the route table", () => {
       const matched = matchRoutes(routes, "/apps/arc/arc-live") ?? [];
       expect(matched.map((match) => match.route.path)).toContain("/apps/arc/:name");
       expect(matched.at(-1)?.params.name).toBe("arc-live");
+      const dashTab = matchRoutes(routes, "/dashboard/tasks") ?? [];
+      expect(dashTab.map((match) => match.route.path)).toContain("/dashboard/:itemId");
+      expect(dashTab.at(-1)?.params.itemId).toBe("tasks");
     },
     60_000,
   );

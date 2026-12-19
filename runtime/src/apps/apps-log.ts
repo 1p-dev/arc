@@ -25,6 +25,8 @@ export const APP_SITE_WIDE_CONFIRMED_EVT = "app-site-wide-confirmed";
 export const APP_SESSION_ENDED_EVT = "app-session-ended";
 /** A connect frame with an app credential that is not live, not alone or not from a page (`app-credential-connect.ts`). */
 export const APP_CONNECT_REFUSED_EVT = "app-connect-refused";
+/** A page item was stored with `scope: "site"` (all-projects reach), recording app key, page, item and actor. */
+export const APP_PAGE_SCOPE_SITE_EVT = "app-page-scope-site";
 
 /** The part of the tagged logger the apps code uses, so a test hands in a fake. */
 export type AppsLog = Pick<TaggedLogger, "info" | "warn" | "error">;

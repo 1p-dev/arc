@@ -67,6 +67,10 @@ export function Notice({ role, message, onReopen }: { role: "status" | "alert"; 
 export type AppViewProps = AppSessionOptions & {
   /** The query the frame opens with (`?chat=<key>`), read once. */
   initialQuery: string;
+  /** Declared view to show inside a shared frame (`{ t: "show", view }`); changes are pushed without reloading. */
+  activeView?: string | null;
+  /** Omit the app's own bar and corner menu when a host page (`PageView`) provides the page's controls. */
+  hideChrome?: boolean;
   className?: string;
   /** Hears the app's state, for a place that shows the app's title around it. */
   onState?: (state: AppSessionState) => void;
@@ -107,6 +111,8 @@ export function AppInProject({ project, children }: { project: AppProject; child
 
 export function AppView({
   initialQuery,
+  activeView = null,
+  hideChrome = false,
   className,
   onState,
   onLeave,
@@ -161,6 +167,14 @@ export function AppView({
     },
   });
   const readyHost = state.status === "ready" ? state.host : null;
+  const initialViewRef = useRef(activeView);
+  const hasSwitchedViewRef = useRef(false);
+  useEffect(() => {
+    if (!activeView) return;
+    if (!hasSwitchedViewRef.current && activeView === initialViewRef.current) return;
+    hasSwitchedViewRef.current = true;
+    readyHost?.showView(activeView);
+  }, [readyHost, activeView]);
   useEffect(() => {
     onState?.(state);
   }, [onState, state]);
@@ -254,10 +268,10 @@ export function AppView({
       data-app-place={options.place}
       data-app-full-screen={fullScreen.on ? "" : undefined}
     >
-      {hidesBar && !barShown ? (
+      {hideChrome ? null : hidesBar && !barShown ? (
         <div aria-hidden className="absolute inset-x-0 top-0 z-20 h-3" data-app-bar-edge onPointerEnter={() => setBarShown(true)} />
       ) : null}
-      {inCorner && cornerSlot ? (
+      {hideChrome ? null : inCorner && cornerSlot ? (
         createPortal(menu, cornerSlot)
       ) : (
         <div

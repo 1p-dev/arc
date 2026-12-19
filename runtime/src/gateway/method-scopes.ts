@@ -633,6 +633,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "apps.remove",
     "apps.place",
     "apps.unplace",
+    // Configurable sidebar pages (`apps.pages.*`): titles are workspace content, so list and
+    // mutations are WRITE-scoped like `apps.placements`.
+    "apps.pages.list",
+    "apps.pages.create",
+    "apps.pages.update",
+    "apps.pages.delete",
+    "apps.pages.reset",
     // An Arc app opened as its own client: its credential minted and renewed, from the operator's own page only
     // (`isOperatorCaller`, apps/app-session-rpc.ts). WRITE as the app's own scopes are; never reachable from an app.
     "apps.session.mint",

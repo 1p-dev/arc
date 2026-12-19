@@ -25,6 +25,7 @@ import { getAppCredentialStore, type AppCredentialStore } from "./app-credential
 import { emitAppsChanged } from "./events.js";
 import {
   APP_PAGES_PREFS_KEY,
+  ensureDashboardPage,
   fillMissingPageTitles,
   findSiteWideAppItem,
   mirrorPageRefs,
@@ -78,9 +79,9 @@ function readPagesFromPrefs(prefs: UiPrefs): AppPage[] {
   const placements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
   const storedPages = prefs[APP_PAGES_PREFS_KEY];
   if (storedPages === undefined) {
-    return pagesFromRefs(placements.page);
+    return ensureDashboardPage(pagesFromRefs(placements.page));
   }
-  return reconcilePagesWithRefs(parseAppPages(storedPages).pages, placements.page);
+  return ensureDashboardPage(reconcilePagesWithRefs(parseAppPages(storedPages).pages, placements.page));
 }
 
 export function isAppPlace(value: unknown): value is AppPlace {
@@ -198,7 +199,7 @@ export function updateAppPlacements<R extends { ok: boolean; placements?: AppPla
     const currentPages = readPagesFromPrefs(prefs);
     const next = change(currentPlacements);
     const nextPlacements = next.ok && next.placements ? next.placements : currentPlacements;
-    const syncedPages = syncPagesFromRefs(currentPages, nextPlacements.page);
+    const syncedPages = ensureDashboardPage(syncPagesFromRefs(currentPages, nextPlacements.page));
     const filledPages = fillMissingPageTitles(syncedPages, options?.resolveTitle);
     writtenPages = filledPages;
     const mirroredPlacements: AppPlacements = {
@@ -226,30 +227,32 @@ export function updateAppPages<R extends { ok: boolean; pages?: AppPage[] }>(
 ): R {
   let result: R | undefined;
   let changed = false;
-  let writtenPages: AppPage[] = [];
+  let writtenPages: AppPage[] | undefined;
   updateUiPrefs((prefs) => {
     const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
     const currentPages = readPagesFromPrefs(prefs);
     const next = change(currentPages);
-    const nextPages = next.ok && next.pages ? next.pages : currentPages;
-    const filledPages = fillMissingPageTitles(nextPages, options?.resolveTitle);
+    if (!next.ok || next.pages === undefined) {
+      result = next;
+      return {};
+    }
+    const filledPages = fillMissingPageTitles(ensureDashboardPage(next.pages), options?.resolveTitle);
     writtenPages = filledPages;
     const mirroredPlacements: AppPlacements = {
       ...currentPlacements,
       page: mirrorPageRefs(filledPages, APP_PLACEMENTS_MAX),
     };
     const filledCurrent = fillMissingPageTitles(currentPages, options?.resolveTitle);
-    changed =
-      next.ok &&
-      next.pages !== undefined &&
-      (!pagesEqual(filledCurrent, filledPages) || !placementsEqual(currentPlacements, mirroredPlacements));
-    result = next.ok && next.pages ? { ...next, pages: filledPages } : next;
+    changed = !pagesEqual(filledCurrent, filledPages) || !placementsEqual(currentPlacements, mirroredPlacements);
+    result = { ...next, pages: filledPages };
     return {
       [APP_PAGES_PREFS_KEY]: { v: 1, pages: filledPages },
       [APP_PLACEMENTS_PREFS_KEY]: mirroredPlacements,
     };
   }, db);
-  revokeStaleSiteWideSessions(writtenPages, options?.sessions);
+  if (writtenPages) {
+    revokeStaleSiteWideSessions(writtenPages, options?.sessions);
+  }
   if (changed) {
     emitAppsChanged();
   }
