@@ -30,7 +30,12 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
-import { isHardPoolFenceId, readAccountPool, UNREADABLE_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isHardPoolFenceId,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "../routing/pools-store.js";
 import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
@@ -385,6 +390,8 @@ function accountFromStore(
     }
     // The one decider (T-1207): a provider or model named on purpose, or allowed, is not the pick of a kept-out
     // account. While another account of the provider is placed for the kind, usable or not, none is lifted.
+    // Scope the refusal's wording to accounts in the turn's pool so it never names another pool's account.
+    const visibleAccounts = poolAccountSetForDisplay(poolId);
     const onlyWhenPicked = params.kind
       ? onlyWhenPickedRefusal({
           store,
@@ -393,6 +400,7 @@ function accountFromStore(
           ...(params.modelId ? { modelId: params.modelId } : {}),
           // Only accounts this turn may use at all: one its switches refuse is named by the turn's own answer below.
           keptOut: [...keptOut].filter((profileId) => !refusals.has(profileId)),
+          ...(visibleAccounts ? { visibleAccounts } : {}),
         })
       : undefined;
     if (onlyWhenPicked) {
@@ -423,6 +431,24 @@ function accountFromStore(
     return { usable: false, reason: "accounts-unavailable" };
   }
   return refusedAnswer(selection.order);
+}
+
+/** Accounts belonging to the turn's pool for refusal wording, or undefined on an unpooled single-pool install. */
+function poolAccountSetForDisplay(poolId: string | undefined): ReadonlySet<string> | undefined {
+  const effectivePoolId = poolId?.trim() || DEFAULT_ACCOUNT_POOL_ID;
+  if (effectivePoolId === UNREADABLE_ACCOUNT_POOL_ID) {
+    return new Set();
+  }
+  let pool: ReturnType<typeof readAccountPool>;
+  try {
+    pool = readAccountPool(effectivePoolId);
+  } catch {
+    return isHardPoolFenceId(poolId) ? new Set() : undefined;
+  }
+  if (!pool) {
+    return isHardPoolFenceId(poolId) ? new Set() : undefined;
+  }
+  return new Set(pool.accountOrder);
 }
 
 /** The provider's accounts, outside `exclude`, whose place for `kind` keeps them out of automatic use (canon rule). */

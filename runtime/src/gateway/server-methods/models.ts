@@ -32,6 +32,12 @@ import { isRetiredCatalogueModel } from "../../agents/providers/discovered-model
 import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { providersStoreRevision, readProviders } from "../../agents/providers/store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isHardPoolFenceId,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "../../agents/routing/pools-store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
@@ -195,16 +201,35 @@ function servingAccountLabel(store: AuthProfileStore, profileId: string): string
   }).subject;
 }
 
+function poolAccountSetForDisplay(poolId: string | undefined): ReadonlySet<string> | undefined {
+  const effectivePoolId = poolId?.trim() || DEFAULT_ACCOUNT_POOL_ID;
+  if (effectivePoolId === UNREADABLE_ACCOUNT_POOL_ID) {
+    return new Set();
+  }
+  let pool: ReturnType<typeof readAccountPool>;
+  try {
+    pool = readAccountPool(effectivePoolId);
+  } catch {
+    return isHardPoolFenceId(poolId) ? new Set() : undefined;
+  }
+  if (!pool) {
+    return isHardPoolFenceId(poolId) ? new Set() : undefined;
+  }
+  return new Set(pool.accountOrder);
+}
+
 function formatServingRefusal(store: AuthProfileStore, refusal: OnlyWhenPickedRefusal): WireModelServingRefusal {
-  const placedId = refusal.placed[0];
-  const keptOutId = refusal.keptOut[0];
+  const placedId = (refusal.namedPlaced ?? refusal.placed)[0];
+  const keptOutId = (refusal.namedKeptOut ?? refusal.keptOut)[0];
   const placedLabel = placedId ? servingAccountLabel(store, placedId) : undefined;
   const keptOutLabel = keptOutId ? servingAccountLabel(store, keptOutId) : undefined;
-  const why =
-    placedId && accountUseRefusal(store, placedId)
+  const why = placedId
+    ? accountUseRefusal(store, placedId)
       ? `${placedLabel ?? "Your default account"} is switched off in Arc.`
-      : `${placedLabel ?? "Your default account"} can't serve this right now.`;
-  const message = `${why} ${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
+      : `${placedLabel ?? "Your default account"} can't serve this right now.`
+    : undefined;
+  const prefix = why ? `${why} ` : "";
+  const message = `${prefix}${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
   return {
     code: "only_when_picked",
     message,
@@ -255,12 +280,14 @@ function resolveChatServingAccount(params: {
         (id) => !isProfileUnavailableForModel(store, id, params.modelId, params.now),
       );
       if (usableKeptOut.length > 0) {
+        const visibleAccounts = poolAccountSetForDisplay(params.poolId);
         const refusal = onlyWhenPickedRefusal({
           store,
           provider: params.provider,
           kind: "chat",
           modelId: params.modelId,
           keptOut: usableKeptOut,
+          ...(visibleAccounts ? { visibleAccounts } : {}),
         });
         if (refusal) {
           return { servingRefusal: formatServingRefusal(store, refusal) };

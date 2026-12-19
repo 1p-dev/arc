@@ -357,10 +357,66 @@ describe("the provider access seam follows the turn's account pool", () => {
       const answer = ask(use, "g1");
       expect(answer).toMatchObject({ ok: false, reason: "only-when-picked" });
       expect((answer as { profileId?: string }).profileId).not.toBe("brave:placed");
+      const message = (answer as { message?: string }).message ?? "";
+      // Wording names only accounts in G1, never Default's placed account.
+      expect(message).toContain("picked");
+      expect(message).not.toContain("placed");
     }
     expect(ask({ automatic: true }, "g1")).toMatchObject({ ok: false, reason: "kept-out" });
     // Default's own chat still takes its placed account.
     expect(ask({ automatic: true }, "default")).toMatchObject({ ok: true, profileId: "brave:placed" });
+  });
+
+  it("only-when-picked wording in a G1 chat names G1's own placed account when one exists, never Default's", () => {
+    writePool("default", "Default Pool", ["brave:default-placed"]);
+    writePool("g1", "G1", ["brave:g1-placed", "brave:g1-picked"]);
+    const held = {
+      version: 1,
+      profiles: {
+        "brave:default-placed": { type: "api_key", provider: "brave", key: DEFAULT_KEY },
+        "brave:g1-placed": { type: "api_key", provider: "brave", key: G1_KEY },
+        "brave:g1-picked": { type: "api_key", provider: "brave", key: G1_KEY },
+      },
+      arcUse: { "brave:g1-placed": { allowed: false, by: "operator", at: "2026-12-16T10:00:00.000Z" } },
+      accountKindPlaces: { "brave:g1-picked": { places: { "web-search": "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const answer = providerAccessStatus(
+      { provider: "brave", kind: "web-search", onPurpose: true, turnContext: { ...INSIDE, poolId: "g1" } },
+      deps(held),
+    );
+    expect(answer).toMatchObject({ ok: false, reason: "only-when-picked" });
+    const message = (answer as { message?: string }).message ?? "";
+    expect(message).toContain("g1-placed");
+    expect(message).toContain("g1-picked");
+    expect(message).not.toContain("default-placed");
+  });
+
+  it("chat order only-when-picked refusal in a G1 chat never names Default's placed account", async () => {
+    const { resolveAuthProfileOrderForUse } = await import("../auth-profiles/order.js");
+    const { onlyWhenPickedMessage } = await import("../auth-profiles/routability.js");
+    writePool("default", "Default Pool", ["xai:default-placed"]);
+    writePool("g1", "G1", ["xai:g1-picked"]);
+    const held = {
+      version: 1,
+      profiles: {
+        "xai:default-placed": { type: "oauth", provider: "xai", access: DEFAULT_KEY },
+        "xai:g1-picked": { type: "api_key", provider: "xai", key: G1_KEY },
+      },
+      accountPlace: { "xai:default-placed": "routable", "xai:g1-picked": "not_routable" },
+    } as unknown as AuthProfileStore;
+    const order = resolveAuthProfileOrderForUse({
+      store: held,
+      provider: "xai",
+      modelId: "grok-4",
+      poolId: "g1",
+      routableFor: "chat",
+      turnContext: { ...INSIDE, poolId: "g1" },
+    });
+    expect(order.order).toEqual([]);
+    expect(order.onlyWhenPicked).toBeDefined();
+    const message = onlyWhenPickedMessage(held, order.onlyWhenPicked!, { ...INSIDE, poolId: "g1" });
+    expect(message).toContain("g1-picked");
+    expect(message).not.toContain("default-placed");
   });
 
   it("resolves the key of the pool's own account through the real key door, with the turn's pool and no other", async () => {
