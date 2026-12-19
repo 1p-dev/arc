@@ -1113,4 +1113,132 @@ describe("routing tool set_pool_placement", () => {
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  it("records previous lists at raise time and refuses stale approvals on named and Default pools without writing", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-stale-card-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    closeRoutingStore();
+    try {
+      const refA = "google-antigravity:node-wsl-01~home-a";
+      const refB = "google-antigravity:node-wsl-01~home-b";
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:default"],
+        strategy: { kind: "inherit" },
+        harnessSignInRefs: [refA],
+        allowedHarnesses: ["arc"],
+      });
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:default"],
+        strategy: { kind: "inherit" },
+        harnessSignInRefs: [refA],
+        allowedHarnesses: ["arc"],
+      });
+
+      const asked: Array<Record<string, unknown>> = [];
+      const deps = {
+        sessionKey: operatorTurn.sessionKey,
+        operatorDeviceTurn: operatorTurn,
+        askAccess: vi.fn(async (params: { change: Record<string, unknown> }) => {
+          asked.push(params.change);
+          return {
+            ok: true as const,
+            message: "Waiting for operator confirmation.",
+            requestId: `req-${asked.length}`,
+            question: "Approve?",
+            alreadyAsked: false,
+          };
+        }) as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+      };
+
+      // Agent asks to set G1 sign-ins to [A, B] while G1 holds [A].
+      await runRoutingPoolAction("set_pool_harness_sign_ins", { poolId: "g1", harnessSignInRefs: [refA, refB] }, deps);
+      const g1SignInChange = asked.at(-1)!;
+      expect(g1SignInChange).toMatchObject({
+        previousHarnessSignInRefs: [refA],
+        harnessSignInRefs: [refA, refB],
+      });
+
+      // Operator removes A elsewhere before approving the old card.
+      writeAccountPool({ ...readAccountPool("g1")!, harnessSignInRefs: null });
+      await expect(
+        applyPoolAssignRequest(g1SignInChange as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+      // A must NOT come back.
+      expect(readAccountPool("g1")?.harnessSignInRefs).toBeUndefined();
+
+      // Same for allowedHarnesses on G1.
+      await runRoutingPoolAction(
+        "set_pool_allowed_harnesses",
+        { poolId: "g1", allowedHarnesses: ["arc", "claude"] },
+        deps,
+      );
+      const g1AllowedChange = asked.at(-1)!;
+      expect(g1AllowedChange).toMatchObject({
+        previousAllowedHarnesses: ["arc"],
+        allowedHarnesses: ["arc", "claude"],
+      });
+      writeAccountPool({ ...readAccountPool("g1")!, allowedHarnesses: null });
+      await expect(
+        applyPoolAssignRequest(g1AllowedChange as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+      expect(readAccountPool("g1")?.allowedHarnesses).toBeUndefined();
+
+      // Same for Default Pool (both sign-ins and allowedHarnesses).
+      await runRoutingPoolAction(
+        "set_pool_harness_sign_ins",
+        { poolId: DEFAULT_ACCOUNT_POOL_ID, harnessSignInRefs: [refA, refB] },
+        deps,
+      );
+      const defaultSignInChange = asked.at(-1)!;
+      expect(defaultSignInChange).toMatchObject({
+        previousHarnessSignInRefs: [refA],
+        harnessSignInRefs: [refA, refB],
+      });
+      writeAccountPool({ ...readAccountPool(DEFAULT_ACCOUNT_POOL_ID)!, harnessSignInRefs: null });
+      await expect(
+        applyPoolAssignRequest(defaultSignInChange as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.harnessSignInRefs).toBeUndefined();
+
+      await runRoutingPoolAction(
+        "set_pool_allowed_harnesses",
+        { poolId: DEFAULT_ACCOUNT_POOL_ID, allowedHarnesses: ["arc", "antigravity"] },
+        deps,
+      );
+      const defaultAllowedChange = asked.at(-1)!;
+      expect(defaultAllowedChange).toMatchObject({
+        previousAllowedHarnesses: ["arc"],
+        allowedHarnesses: ["arc", "antigravity"],
+      });
+      writeAccountPool({ ...readAccountPool(DEFAULT_ACCOUNT_POOL_ID)!, allowedHarnesses: ["claude"] });
+      await expect(
+        applyPoolAssignRequest(defaultAllowedChange as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.allowedHarnesses).toEqual(["claude"]);
+
+      // An unchanged pool still applies cleanly.
+      await runRoutingPoolAction(
+        "set_pool_allowed_harnesses",
+        { poolId: DEFAULT_ACCOUNT_POOL_ID, allowedHarnesses: ["claude", "antigravity"] },
+        deps,
+      );
+      await applyPoolAssignRequest(asked.at(-1)! as Parameters<typeof applyPoolAssignRequest>[0]);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.allowedHarnesses).toEqual(["claude", "antigravity"]);
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -164,13 +164,15 @@ function normalizeProjectLookup(raw: RoutingPoolProjectSummary | null | ProjectL
 function resolvePoolSummary(
   poolId: string,
   readPool: (poolId: string) => AccountPool | undefined,
-): Pick<AccountPool, "id" | "name" | "isDefault"> | undefined {
+): AccountPool | undefined {
   if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
     return (
       readPool(DEFAULT_ACCOUNT_POOL_ID) ?? {
         id: DEFAULT_ACCOUNT_POOL_ID,
         name: DEFAULT_ACCOUNT_POOL_NAME,
         isDefault: true,
+        accountOrder: [],
+        strategy: { kind: "inherit" },
       }
     );
   }
@@ -491,6 +493,11 @@ export async function runRoutingPoolAction(
     if (!targetPool) {
       return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
     }
+    const previousHarnessSignInRefs =
+      targetPool.harnessSignInRefs && targetPool.harnessSignInRefs.length > 0
+        ? [...targetPool.harnessSignInRefs]
+        : null;
+    const previousHarnessSignInRefsInvalid = Boolean(targetPool.harnessSignInRefsError);
     const payerSummary = describePoolPayer(targetPool);
     const reason =
       typeof params.reason === "string" && params.reason.trim()
@@ -510,6 +517,8 @@ export async function runRoutingPoolAction(
         targetId: targetPool.id,
         coversChildren: true,
         harnessSignInRefs: nextRefs,
+        previousHarnessSignInRefs,
+        ...(previousHarnessSignInRefsInvalid ? { previousHarnessSignInRefsInvalid: true as const } : {}),
       },
       reason,
       sessionKey: sessionKey || undefined,
@@ -574,6 +583,11 @@ export async function runRoutingPoolAction(
     if (!targetPool) {
       return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
     }
+    const previousAllowedHarnessesInvalid = Boolean(targetPool.allowedHarnessesError);
+    const previousAllowedHarnesses =
+      !previousAllowedHarnessesInvalid && targetPool.allowedHarnesses && targetPool.allowedHarnesses.length > 0
+        ? [...targetPool.allowedHarnesses]
+        : null;
     const payerSummary = describePoolPayer(targetPool);
     const reason =
       typeof params.reason === "string" && params.reason.trim()
@@ -593,6 +607,8 @@ export async function runRoutingPoolAction(
         targetId: targetPool.id,
         coversChildren: true,
         allowedHarnesses: nextAllowed,
+        previousAllowedHarnesses,
+        ...(previousAllowedHarnessesInvalid ? { previousAllowedHarnessesInvalid: true as const } : {}),
       },
       reason,
       sessionKey: sessionKey || undefined,

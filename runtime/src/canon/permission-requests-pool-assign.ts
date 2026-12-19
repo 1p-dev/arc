@@ -60,8 +60,16 @@ export type PoolAssignRequestChange = {
   stopPercentLeft?: number | null;
   /** Harness-sign-ins scope only: ordered machine sign-in account ids (`null` clears all references without disconnecting). */
   harnessSignInRefs?: string[] | null;
+  /** Harness-sign-ins scope only: stored sign-in refs at ask time (`null` when none); checked on approve. */
+  previousHarnessSignInRefs?: string[] | null;
+  /** Harness-sign-ins scope only: true when stored sign-in refs had a read error at ask time. */
+  previousHarnessSignInRefsInvalid?: true;
   /** Allowed-harnesses scope only: exact non-empty list of permitted harness ids (`null` resets to all compatible). */
   allowedHarnesses?: PoolAssignAllowedHarness[] | null;
+  /** Allowed-harnesses scope only: stored allowed harnesses at ask time (`null` for all compatible); checked on approve. */
+  previousAllowedHarnesses?: PoolAssignAllowedHarness[] | null;
+  /** Allowed-harnesses scope only: true when stored allowed harnesses were unreadable/invalid at ask time. */
+  previousAllowedHarnessesInvalid?: true;
   /** Project ID where the cross-payer ask originated (or target project ID for `targetKind === "project"`). */
   projectId?: string;
   /** Project display name (optional). */
@@ -172,7 +180,11 @@ export function normalizePoolAssignRequestChange(
   let placement: PoolAssignPlacement | null | undefined;
   let stopPercentLeft: number | null | undefined;
   let harnessSignInRefs: string[] | null | undefined;
+  let previousHarnessSignInRefs: string[] | null | undefined;
+  let previousHarnessSignInRefsInvalid: true | undefined;
   let allowedHarnesses: PoolAssignAllowedHarness[] | null | undefined;
+  let previousAllowedHarnesses: PoolAssignAllowedHarness[] | null | undefined;
+  let previousAllowedHarnessesInvalid: true | undefined;
 
   if (targetKind === "placement-stop") {
     if (targetId !== PLACEMENT_STOP_TARGET_ID || poolId !== PLACEMENT_STOP_POOL_ID) {
@@ -245,6 +257,42 @@ export function normalizePoolAssignRequestChange(
       }
       harnessSignInRefs = out.length > 0 ? out : null;
     }
+    if ("previousHarnessSignInRefs" in raw && raw.previousHarnessSignInRefs !== undefined) {
+      if (raw.previousHarnessSignInRefs === null) {
+        previousHarnessSignInRefs = null;
+      } else if (!Array.isArray(raw.previousHarnessSignInRefs)) {
+        return {
+          ok: false,
+          reason: "previousHarnessSignInRefs must be an array of machine sign-in account ids or null",
+        };
+      } else {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const item of raw.previousHarnessSignInRefs) {
+          const parsed = parseMachineSignInRef(item, { requireRegisteredProvider: false });
+          if (!parsed) {
+            return {
+              ok: false,
+              reason:
+                "previousHarnessSignInRefs entries must be valid machine sign-in account ids (<provider>:<nodeId>[~<home>])",
+            };
+          }
+          if (!seen.has(parsed.profileId)) {
+            seen.add(parsed.profileId);
+            out.push(parsed.profileId);
+          }
+        }
+        previousHarnessSignInRefs = out.length > 0 ? out : null;
+      }
+    }
+    if ("previousHarnessSignInRefsInvalid" in raw && raw.previousHarnessSignInRefsInvalid !== undefined) {
+      if (typeof raw.previousHarnessSignInRefsInvalid !== "boolean") {
+        return { ok: false, reason: "previousHarnessSignInRefsInvalid must be a boolean" };
+      }
+      if (raw.previousHarnessSignInRefsInvalid) {
+        previousHarnessSignInRefsInvalid = true;
+      }
+    }
   }
 
   if (targetKind === "allowed-harnesses") {
@@ -265,6 +313,25 @@ export function normalizePoolAssignRequestChange(
         return { ok: false, reason: `allowedHarnesses: ${normalized.reason}` };
       }
       allowedHarnesses = normalized.harnesses;
+    }
+    if ("previousAllowedHarnesses" in raw && raw.previousAllowedHarnesses !== undefined) {
+      if (raw.previousAllowedHarnesses === null) {
+        previousAllowedHarnesses = null;
+      } else {
+        const normalized = normalizePoolAllowedHarnessesList(raw.previousAllowedHarnesses);
+        if (!normalized.ok) {
+          return { ok: false, reason: `previousAllowedHarnesses: ${normalized.reason}` };
+        }
+        previousAllowedHarnesses = normalized.harnesses;
+      }
+    }
+    if ("previousAllowedHarnessesInvalid" in raw && raw.previousAllowedHarnessesInvalid !== undefined) {
+      if (typeof raw.previousAllowedHarnessesInvalid !== "boolean") {
+        return { ok: false, reason: "previousAllowedHarnessesInvalid must be a boolean" };
+      }
+      if (raw.previousAllowedHarnessesInvalid) {
+        previousAllowedHarnessesInvalid = true;
+      }
     }
   }
 
@@ -360,7 +427,11 @@ export function normalizePoolAssignRequestChange(
       ...(placement !== undefined ? { placement } : {}),
       ...(stopPercentLeft !== undefined ? { stopPercentLeft } : {}),
       ...(harnessSignInRefs !== undefined ? { harnessSignInRefs } : {}),
+      ...(previousHarnessSignInRefs !== undefined ? { previousHarnessSignInRefs } : {}),
+      ...(previousHarnessSignInRefsInvalid ? { previousHarnessSignInRefsInvalid: true } : {}),
       ...(allowedHarnesses !== undefined ? { allowedHarnesses } : {}),
+      ...(previousAllowedHarnesses !== undefined ? { previousAllowedHarnesses } : {}),
+      ...(previousAllowedHarnessesInvalid ? { previousAllowedHarnessesInvalid: true } : {}),
     },
   };
 }

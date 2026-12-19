@@ -567,4 +567,169 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       expect(writePool).not.toHaveBeenCalled();
     }
   });
+
+  it("refuses stale harness-sign-ins and allowed-harnesses approvals (including Default Pool) and writes nothing", async () => {
+    const refA = "google-antigravity:node-wsl-01~home-a";
+    const refB = "google-antigravity:node-wsl-01~home-b";
+
+    // 1. Named pool: card asked to go from [A] -> [A, B], then A was removed elsewhere -> stale, writes nothing.
+    const signInCard = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "harness-sign-ins",
+      targetId: "g1",
+      coversChildren: true,
+      previousHarnessSignInRefs: [refA],
+      harnessSignInRefs: [refA, refB],
+    });
+    expect(signInCard).toMatchObject({
+      ok: true,
+      change: {
+        previousHarnessSignInRefs: [refA],
+        harnessSignInRefs: [refA, refB],
+      },
+    });
+    if (!signInCard.ok || signInCard.change.kind !== "pool-assign") {
+      throw new Error("expected valid sign-in card");
+    }
+
+    const g1Unchanged: AccountPool = {
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+      harnessSignInRefs: [refA],
+    };
+    const writePool = vi.fn((pool) => pool);
+
+    // Stale (A was removed elsewhere -> live has no refs): refuses and writes nothing.
+    await expect(
+      applyPoolAssignRequest(signInCard.change, {
+        readPool: () => ({ ...g1Unchanged, harnessSignInRefs: undefined }),
+        writePool,
+      }),
+    ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+    await expect(
+      applyPoolAssignRequest(signInCard.change, {
+        readPool: () => ({ ...g1Unchanged, harnessSignInRefs: undefined }),
+        writePool,
+      }),
+    ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+    expect(writePool).not.toHaveBeenCalled();
+
+    // Unchanged pool still applies.
+    await applyPoolAssignRequest(signInCard.change, {
+      readPool: () => g1Unchanged,
+      writePool,
+    });
+    expect(writePool).toHaveBeenCalledTimes(1);
+    expect(writePool).toHaveBeenLastCalledWith(expect.objectContaining({ harnessSignInRefs: [refA, refB] }));
+
+    // 2. Named pool allowedHarnesses: card asked to go from ["arc"] -> ["arc", "claude"], then changed to null elsewhere.
+    const allowedCard = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 (g1)",
+      targetKind: "allowed-harnesses",
+      targetId: "g1",
+      coversChildren: true,
+      previousAllowedHarnesses: ["arc"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    expect(allowedCard).toMatchObject({
+      ok: true,
+      change: {
+        previousAllowedHarnesses: ["arc"],
+        allowedHarnesses: ["arc", "claude"],
+      },
+    });
+    if (!allowedCard.ok || allowedCard.change.kind !== "pool-assign") {
+      throw new Error("expected valid allowed-harnesses card");
+    }
+
+    writePool.mockClear();
+    await expect(
+      applyPoolAssignRequest(allowedCard.change, {
+        readPool: () => ({ ...g1Unchanged, allowedHarnesses: undefined }),
+        writePool,
+      }),
+    ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+    expect(writePool).not.toHaveBeenCalled();
+
+    await applyPoolAssignRequest(allowedCard.change, {
+      readPool: () => ({ ...g1Unchanged, allowedHarnesses: ["arc"] }),
+      writePool,
+    });
+    expect(writePool).toHaveBeenCalledTimes(1);
+    expect(writePool).toHaveBeenLastCalledWith(expect.objectContaining({ allowedHarnesses: ["arc", "claude"] }));
+
+    // 3. Default Pool: stale sign-ins and stale allowed-harnesses both refuse and write nothing; unchanged applies.
+    const defaultSignInCard = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "default",
+      poolName: "Default Pool",
+      payerSummary: "Default Pool (instance default accounts)",
+      targetKind: "harness-sign-ins",
+      targetId: "default",
+      coversChildren: true,
+      previousHarnessSignInRefs: null,
+      harnessSignInRefs: [refA],
+    });
+    const defaultAllowedCard = normalizePermissionRequestChange({
+      kind: "pool-assign",
+      poolId: "default",
+      poolName: "Default Pool",
+      payerSummary: "Default Pool (instance default accounts)",
+      targetKind: "allowed-harnesses",
+      targetId: "default",
+      coversChildren: true,
+      previousAllowedHarnesses: null,
+      allowedHarnesses: ["arc", "antigravity"],
+    });
+    if (
+      !defaultSignInCard.ok ||
+      defaultSignInCard.change.kind !== "pool-assign" ||
+      !defaultAllowedCard.ok ||
+      defaultAllowedCard.change.kind !== "pool-assign"
+    ) {
+      throw new Error("expected valid default pool cards");
+    }
+
+    const defaultLiveChanged: AccountPool = {
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+      harnessSignInRefs: [refB],
+      allowedHarnesses: ["claude"],
+    };
+
+    writePool.mockClear();
+    await expect(
+      applyPoolAssignRequest(defaultSignInCard.change, {
+        readPool: () => defaultLiveChanged,
+        writePool,
+      }),
+    ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+    await expect(
+      applyPoolAssignRequest(defaultAllowedCard.change, {
+        readPool: () => defaultLiveChanged,
+        writePool,
+      }),
+    ).rejects.toThrow(/this pool changed since it was asked, ask again/i);
+    expect(writePool).not.toHaveBeenCalled();
+
+    // Unchanged Default Pool (even unseeded: readPool returns undefined -> live is null) still applies.
+    await applyPoolAssignRequest(defaultSignInCard.change, {
+      readPool: () => undefined,
+      writePool,
+    });
+    expect(writePool).toHaveBeenCalledTimes(1);
+    expect(writePool).toHaveBeenLastCalledWith(expect.objectContaining({ id: "default", harnessSignInRefs: [refA] }));
+  });
 });
