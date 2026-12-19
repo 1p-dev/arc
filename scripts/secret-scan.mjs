@@ -194,7 +194,7 @@ function looksLikeBareCodeToken(v) {
   // Only identifier-shaped values, never ones carrying digits or base64/hex
   // characters: a real unquoted key in an object literal or shell export
   // also ends in a delimiter, so the delimiter alone proves nothing.
-  const core = v.replace(/[),;}:?]+$/, "");
+  const core = v.replace(/[),;}:?([{]+$/, "");
   if (!/^[A-Za-z_$][A-Za-z_$.<>|()[\]]*$/.test(core)) {
     return false;
   }
@@ -208,6 +208,18 @@ function looksLikeBareCodeToken(v) {
     return true; // PascalCase
   }
   return false;
+}
+
+// In minified JS/JSON, unquoted expressions have no spaces after commas,
+// braces, or parens (`password:!0,range:!0`, `tokens=a.b(c),d=e`). Trim an
+// unquoted capture at the first code separator, keeping that single delimiter
+// only so `looksLikeBareCodeToken` still sees identifier-followed-by-delimiter.
+function trimUnquotedSecretCandidate(raw) {
+  const sep = raw.search(/[,;{}()[\]!]/);
+  if (sep === -1) {
+    return { token: raw, value: raw };
+  }
+  return { token: raw.slice(0, sep + 1), value: raw.slice(0, sep) };
 }
 
 const NON_TLD = new Set([
@@ -239,7 +251,7 @@ const RULES = [
   { id: "slack-webhook", label: "Slack webhook", re: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/]+/g },
   { id: "stripe-key", label: "Stripe key", re: /\b(?:sk|rk)_(?:live|test)_[0-9a-zA-Z]{16,}\b/g },
   { id: "anthropic-key", label: "Anthropic API key", re: /\bsk-ant-[0-9A-Za-z_\-]{20,}\b/g },
-  { id: "openai-key", label: "OpenAI API key", re: /\bsk-(?!ant-)(?:proj-)?[0-9A-Za-z_\-]{20,}\b/g },
+  { id: "openai-key", label: "OpenAI API key", re: /(?<![A-Za-z0-9_-])sk-(?!ant-)(?:proj-)?[0-9A-Za-z_-]{20,}\b/g },
   { id: "npm-token", label: "npm token", re: /\bnpm_[0-9A-Za-z]{36}\b/g },
   { id: "sendgrid-key", label: "SendGrid key", re: /\bSG\.[0-9A-Za-z_\-]{22}\.[0-9A-Za-z_\-]{43}\b/g },
   { id: "private-key", label: "private key block", re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/g },
@@ -260,40 +272,107 @@ const RULES = [
     label: "hardcoded secret assignment",
     re: /([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*(["'`]?)([^"'`\s]{6,})["'`]?/gi,
     group: 3,
-    validate: (v, m) =>
-      v.length >= config.minSecretLength &&
-      !looksLikePlaceholder(v) &&
-      (Boolean(m[2]) || !looksLikeBareCodeToken(v)) &&
-      (shannonEntropy(v) >= config.entropyThreshold || v.length >= 25),
+    extractValue: (raw, m) => (m[2] ? raw : trimUnquotedSecretCandidate(raw).value),
+    validate: (v, m) => {
+      const tokenForCodeCheck = m[2] ? v : trimUnquotedSecretCandidate(m[3]).token;
+      return (
+        v.length >= config.minSecretLength &&
+        !looksLikePlaceholder(v) &&
+        (Boolean(m[2]) || !looksLikeBareCodeToken(tokenForCodeCheck)) &&
+        (shannonEntropy(v) >= config.entropyThreshold || v.length >= 25)
+      );
+    },
   },
 ];
 
+const WINDOW_SIZE = 4096;
+const WINDOW_OVERLAP = 256;
+
+function lineWindows(text) {
+  if (text.length <= WINDOW_SIZE) {
+    return [{ offset: 0, slice: text }];
+  }
+  const windows = [];
+  const step = WINDOW_SIZE - WINDOW_OVERLAP;
+  for (let offset = 0; offset < text.length; offset += step) {
+    windows.push({ offset, slice: text.slice(offset, offset + WINDOW_SIZE) });
+    if (offset + WINDOW_SIZE >= text.length) break;
+  }
+  return windows;
+}
+
 function scanLine(rel, lineNo, text) {
-  if (text.length > 5000 && !text.includes("PRIVATE KEY-----")) return [];
+  if (!text) return [];
+  const windows = lineWindows(text);
+  const windowed = windows.length > 1;
   const out = [];
+  const byRuleAndStart = windowed ? new Map() : null;
+
   for (const rule of RULES) {
-    rule.re.lastIndex = 0;
-    let m;
-    while ((m = rule.re.exec(text)) !== null) {
-      const value = rule.group ? m[rule.group] : m[0];
-      if (!value) continue;
-      if (rule.validate && !rule.validate(value, m)) continue;
-      const start = m.index;
-      const end = m.index + m[0].length;
-      out.push({ rel, lineNo, ruleId: rule.id, label: rule.label, value, isEmail: false, start, end });
+    for (const win of windows) {
+      rule.re.lastIndex = 0;
+      let m;
+      while ((m = rule.re.exec(win.slice)) !== null) {
+        const rawValue = rule.group ? m[rule.group] : m[0];
+        const value = rule.extractValue ? rule.extractValue(rawValue, m) : rawValue;
+        if (!value) {
+          if (m[0].length === 0) rule.re.lastIndex += 1;
+          continue;
+        }
+        if (rule.validate && !rule.validate(value, m)) continue;
+        const start = win.offset + m.index;
+        const end = start + m[0].length;
+        const finding = { rel, lineNo, ruleId: rule.id, label: rule.label, value, isEmail: false, start, end };
+        if (byRuleAndStart) {
+          const key = `${rule.id}:${start}`;
+          const prevIndex = byRuleAndStart.get(key);
+          if (prevIndex !== undefined) {
+            if (end > out[prevIndex].end) {
+              out[prevIndex] = finding;
+            }
+            continue;
+          }
+          byRuleAndStart.set(key, out.length);
+        }
+        out.push(finding);
+      }
     }
   }
   if (config.scanEmails) {
     const reEmail = /\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g;
-    let m;
-    while ((m = reEmail.exec(text)) !== null) {
-      const email = m[0];
-      if (emailAllowed(email)) continue;
-      const start = m.index;
-      const end = m.index + m[0].length;
-      // Skip an "email" that overlaps a real secret (e.g. user:pass@host in a URL).
-      if (out.some((f) => !f.isEmail && start < f.end && f.start < end)) continue;
-      out.push({ rel, lineNo, ruleId: "email", label: "email address (PII)", value: email, isEmail: true, start, end });
+    const emailByStart = windowed ? new Map() : null;
+    for (const win of windows) {
+      reEmail.lastIndex = 0;
+      let m;
+      while ((m = reEmail.exec(win.slice)) !== null) {
+        const email = m[0];
+        if (emailAllowed(email)) continue;
+        const start = win.offset + m.index;
+        const end = start + m[0].length;
+        // Skip an "email" that overlaps a real secret (e.g. user:pass@host in a URL).
+        if (out.some((f) => !f.isEmail && start < f.end && f.start < end)) continue;
+        const finding = {
+          rel,
+          lineNo,
+          ruleId: "email",
+          label: "email address (PII)",
+          value: email,
+          isEmail: true,
+          start,
+          end,
+        };
+        if (emailByStart) {
+          const prevIndex = emailByStart.get(start);
+          if (prevIndex !== undefined) {
+            if (end > out[prevIndex].end) {
+              out[prevIndex] = finding;
+            }
+            continue;
+          }
+          emailByStart.set(start, out.length);
+        }
+        out.push(finding);
+      }
     }
   }
   // line-level + finding-level whitelisting

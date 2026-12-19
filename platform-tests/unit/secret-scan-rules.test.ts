@@ -142,4 +142,64 @@ describe("secret-scan generic-secret and allowedEmailDomains", () => {
       expect(res.out, c.label).toContain("hardcoded secret assignment");
     }
   });
+
+  it("catches secrets on lines longer than 5,000 characters, including built bundles and window boundaries", () => {
+    const pad = (len: number) => "a".repeat(len);
+    const awsKey = ["AKIA", "IOSFODNN7", "EXAMPLE"].join("");
+    const ghToken = ["ghp_", "1234567890", "abcdefghij", "KLMNOPQRST", "uvwxyz"].join("");
+    const email = ["person", "1p.dev"].join("@");
+
+    // 1. Secret past 5,000 chars in a tracked bundle path (runtime/assets/apps/chat-thread.js).
+    const bundleRel = "runtime/assets/apps/chat-thread.js";
+    fs.mkdirSync(path.join(repo, path.dirname(bundleRel)), { recursive: true });
+    const bundleLine = `${pad(6000)};var k="${awsKey}";${pad(1500)}\n`;
+    fs.writeFileSync(path.join(repo, bundleRel), bundleLine);
+    git("add", bundleRel);
+    try {
+      const res = spawnSync(process.execPath, [SCRIPT], { cwd: repo, encoding: "utf8" });
+      const out = `${res.stdout}${res.stderr}`;
+      expect(res.status, out).toBe(1);
+      expect(out).toContain("AWS access key id");
+      expect(out).toContain("1 finding(s)");
+    } finally {
+      git("reset", "-q", "HEAD", "--", bundleRel);
+      fs.rmSync(path.join(repo, bundleRel), { force: true });
+    }
+
+    // 2. Secret straddling the 4,096-character window boundary is caught once (not missed or duplicated).
+    const boundaryLine = `${pad(4080)};"${ghToken}";${pad(2000)}\n`;
+    const boundaryRes = scanStaged(boundaryLine, "js");
+    expect(boundaryRes.status, boundaryRes.out).toBe(1);
+    expect(boundaryRes.out).toContain("GitHub token");
+    expect(boundaryRes.out).toContain("1 finding(s)");
+
+    // 3. Secret inside the 256-character overlap region is deduplicated to a single finding.
+    const overlapLine = `${pad(3900)};"${awsKey}";${pad(2000)}\n`;
+    const overlapRes = scanStaged(overlapLine, "js");
+    expect(overlapRes.status, overlapRes.out).toBe(1);
+    expect(overlapRes.out).toContain("AWS access key id");
+    expect(overlapRes.out).toContain("1 finding(s)");
+
+    // 4. Email past 5,000 chars is caught, while secret-scan-ok pragma on a long line still suppresses.
+    const emailLine = `${pad(5500)};"${email}";${pad(500)}\n`;
+    const emailRes = scanStaged(emailLine, "js");
+    expect(emailRes.status, emailRes.out).toBe(1);
+    expect(emailRes.out).toContain("email address (PII)");
+
+    const pragmaLine = `${pad(5500)};"${awsKey}"; // secret-scan-ok\n`;
+    const pragmaRes = scanStaged(pragmaLine, "js");
+    expect(pragmaRes.status, pragmaRes.out).toBe(0);
+
+    // 5. Minified JS code expressions and hyphenated identifiers on long lines do not false-positive,
+    //    while a real OpenAI key on a long line is still caught.
+    const minifiedClean = `${pad(5500)};var o={password:!0,range:!0,search:!0,accessKey:xt,action:null};var id="erilog-sk-prompt-state-selector";\n`;
+    const minifiedRes = scanStaged(minifiedClean, "js");
+    expect(minifiedRes.status, minifiedRes.out).toBe(0);
+
+    const openaiKey = ["sk-", "proj-", "AbCdEfGhIjKlMnOpQrStUvWxYz123456"].join("");
+    const openaiLongLine = `${pad(5500)};var k="${openaiKey}";\n`;
+    const openaiRes = scanStaged(openaiLongLine, "js");
+    expect(openaiRes.status, openaiRes.out).toBe(1);
+    expect(openaiRes.out).toContain("OpenAI API key");
+  });
 });
