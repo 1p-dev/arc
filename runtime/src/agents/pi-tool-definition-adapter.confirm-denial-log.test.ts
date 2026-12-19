@@ -211,4 +211,55 @@ describe("gateway logging for confirm-required and denied tool calls", () => {
     expect(warnLines).toEqual([]);
     expect(errorLines).toEqual([]);
   });
+
+  it("replaces unsafe or overly long isError refusal codes with code=other and redacts confirm tokens before dash replacement", async () => {
+    const secretLikeTail = ["wJalrXUtnFEMI/", "K7MDENG/", "bPxRfiCYEXAMPLEKEY"].join("");
+    await runTool("custom_tool", {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ code: `denied_${secretLikeTail}`, message: "Access denied." }),
+        },
+      ],
+    });
+    const overlongCode = `denied_${"a".repeat(64)}`;
+    await runTool("custom_tool", {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ code: overlongCode, message: "Access denied." }),
+        },
+      ],
+    });
+    const embeddedConfirmToken = ["confirm-", "secret-", "tok-", "98765"].join("");
+    await runTool("custom_tool", {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ code: `denied_${embeddedConfirmToken}`, message: "Confirmation denied." }),
+        },
+      ],
+    });
+
+    expect(errorLines).toEqual([]);
+    expect(warnLines).toHaveLength(3);
+    expect(warnLines[0]).toBe(
+      `evt=tool-refused tool=custom_tool outcome=denied code=other reasonLen=${"Access denied.".length} ` +
+        "runId=run-1 sessionKey=agent:main:main agentId=main",
+    );
+    expect(warnLines[0]).not.toContain("wjalr");
+    expect(warnLines[1]).toBe(
+      `evt=tool-refused tool=custom_tool outcome=denied code=other reasonLen=${"Access denied.".length} ` +
+        "runId=run-1 sessionKey=agent:main:main agentId=main",
+    );
+    expect(warnLines[1]).not.toContain(overlongCode);
+    expect(warnLines[2]).toBe(
+      `evt=tool-refused tool=custom_tool outcome=denied code=denied_confirm_redacted reasonLen=${"Confirmation denied.".length} ` +
+        "runId=run-1 sessionKey=agent:main:main agentId=main",
+    );
+    expect(warnLines[2]).not.toContain("98765");
+  });
 });

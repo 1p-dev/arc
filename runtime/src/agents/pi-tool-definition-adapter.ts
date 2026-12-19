@@ -118,6 +118,7 @@ export type ToolResultLogContext = {
 const MAX_REFUSAL_LOG_TEXT_CHARS = 16_384;
 const CONFIRM_RETRY_TAIL_RE = /\s+If you mean to [^.]*?, send the same [\s\S]*$/i;
 const CONFIRM_TOKEN_RE = /confirm-[A-Za-z0-9_-]+/g;
+const SAFE_REFUSAL_CODE_RE = /^[a-z0-9_.:]{1,64}$/;
 
 const NON_DENIAL_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_found",
@@ -134,8 +135,12 @@ function normalizeRefusalCodeForLog(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
-  const normalized = value.trim().toLowerCase().replace(/-/g, "_").replace(CONFIRM_TOKEN_RE, "confirm_redacted");
+  const normalized = value.trim().toLowerCase().replace(CONFIRM_TOKEN_RE, "confirm_redacted").replace(/-/g, "_");
   return normalized.length > 0 && !/\s/.test(normalized) ? normalized : undefined;
+}
+
+function safeRefusalCodeForLog(code: string): string {
+  return SAFE_REFUSAL_CODE_RE.test(code) ? code : "other";
 }
 
 function isConfirmRequiredCode(code: string | undefined, status: string | undefined): boolean {
@@ -205,11 +210,12 @@ function classifyReturnedRefusalForLog(
   if (records.length === 0) {
     return undefined;
   }
+  const rootIsError = (result as { isError?: unknown }).isError === true;
   let status: string | undefined;
   let errorCode: string | undefined;
   let reasonCode: string | undefined;
   let message: string | undefined;
-  let indicatesFailure = isMarkedToolRefusal(result.details);
+  let indicatesFailure = isMarkedToolRefusal(result.details) || rootIsError;
 
   for (const record of records) {
     if (!status && typeof record.status === "string" && record.status.trim()) {
@@ -255,7 +261,6 @@ function classifyReturnedRefusalForLog(
     }
   }
 
-  const rootIsError = (result as { isError?: unknown }).isError === true;
   const refusalCode =
     isMarkedToolRefusal(result.details) || rootIsError
       ? normalizeRefusalCodeForLog(readToolResultRefusalCode(result))
@@ -296,7 +301,7 @@ function logReturnedToolRefusalIfNeeded(
     "evt=tool-refused",
     `tool=${toolName}`,
     `outcome=${classified.outcome}`,
-    `code=${classified.code}`,
+    `code=${safeRefusalCodeForLog(classified.code)}`,
     `reasonLen=${classified.reasonLen}`,
   ];
   if (logContext?.runId?.trim()) {
