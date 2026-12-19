@@ -11,8 +11,9 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { getTurnHoldForSession, isSessionWaitingInTurnBudget, type TurnPauseReason } from "../process/turn-budget.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "./session-key-utils.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
-import { MAX_LINEAGE_DEPTH, resolveLineageChain, type LineageEntryReader } from "./session-lineage.js";
+import { resolveLineageChain, type LineageEntryReader } from "./session-lineage.js";
 import { arcRoleOf, type ArcRole } from "./session-role.js";
+import { MAX_SUBTREE_DEPTH } from "./session-subtree-limits.js";
 
 /**
  * A session's subtree: the sessions below it, the sessions above it, and
@@ -35,7 +36,7 @@ import { arcRoleOf, type ArcRole } from "./session-role.js";
  */
 
 /** The most levels a subtree read reaches, either way. */
-export const MAX_SUBTREE_DEPTH = MAX_LINEAGE_DEPTH;
+export { MAX_SUBTREE_DEPTH };
 
 /** What a session is: a harness turn, a Player One helper, or a chat. */
 export type SessionTreeKind = "acp" | "subagent" | "chat";

@@ -1,5 +1,6 @@
 import type { SessionEntry } from "../config/sessions/types.js";
 import { deriveChatKind, isTeamExcludedKind } from "./session-kind.js";
+import { MAX_LINEAGE_DEPTH } from "./session-subtree-limits.js";
 
 /**
  * Helper-chat lineage: who spawned a chat, and which team it belongs to.
@@ -27,7 +28,7 @@ import { deriveChatKind, isTeamExcludedKind } from "./session-kind.js";
  * A chain longer than this is pathological (a spawn cycle, or a runaway
  * orchestrator), and capping is what stops one from costing unbounded reads.
  */
-export const MAX_LINEAGE_DEPTH = 8;
+export { MAX_LINEAGE_DEPTH };
 
 /**
  * Chats that are never part of a team, whatever their row says.
