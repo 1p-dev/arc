@@ -976,6 +976,134 @@ if command -v script >/dev/null 2>&1; then
   assert_contains "$(cat "${PIPED_TTY_OR_DIR}/.env")" "OPENROUTER_API_KEY=tty-openrouter-key-55" "interactive OpenRouter key written to .env" # secret-scan-ok: fake test value
   assert_not_contains "$(cat "${PIPED_TTY_OR_DIR}/.env")" "GOOGLE_API_KEY=" "OpenRouter choice writes no Gemini key"
   assert_not_contains "$out" "tty-openrouter-key-55" "interactive OpenRouter key input is hidden" # secret-scan-ok: fake test value
+
+  # Helper for prompt EOF / retry-limit tests: runs piped install.sh inside a PTY
+  # with a 10 s timeout so any infinite loop fails promptly as rc=124 instead of hanging.
+  run_tty_prompt_test() {
+    local install_dir="$1"
+    local input_script="$2"
+    shift 2
+    local cmd
+    cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --api-base-url '${MOCK_BASE}' --release-base-url '${MOCK_BASE}' --dir '${install_dir}' --username bob --url http://localhost:8080 --no-voice --skip-smoke"
+    local arg
+    for arg in "$@"; do
+      cmd="${cmd} $(printf '%q' "$arg")"
+    done
+    timeout -k 2 10 bash -c "( ${input_script} ) | script -qec \"\$1\" /dev/null" _ "$cmd" 2>&1
+  }
+
+  # 6h. EOF on the provider menu: exits 2 promptly with clear unattended guidance and writes no .env.
+  EOF_MENU_DIR="${WORK_ROOT}/inst-eof-menu"
+  set +e
+  out="$(run_tty_prompt_test "$EOF_MENU_DIR" "sleep 0.6" --password-file "$PW_FILE")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "6h: EOF on provider menu exits 2 promptly (no hang)"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6h: EOF on provider menu prints clear stop message"
+  assert_contains "$out" "--non-interactive" "6h: EOF on provider menu names --non-interactive"
+  assert_contains "$out" "--fold-gemini-key-file" "6h: EOF on provider menu names --fold-gemini-key-file"
+  assert_contains "$out" "--fold-openrouter-key-file" "6h: EOF on provider menu names --fold-openrouter-key-file"
+  assert_contains "$out" "--fold-ollama-url" "6h: EOF on provider menu names --fold-ollama-url"
+  assert_eq "$([[ -e "${EOF_MENU_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6h: EOF on provider menu writes no .env"
+
+  # 6i. 3 invalid menu answers in a row: exits 2 without waiting for EOF (no infinite loop).
+  BAD3_MENU_DIR="${WORK_ROOT}/inst-bad3-menu"
+  set +e
+  out="$(run_tty_prompt_test "$BAD3_MENU_DIR" \
+    "sleep 0.6; printf '9\n'; sleep 0.2; printf 'x\n'; sleep 0.2; printf '\n'; while sleep 0.2; do printf 'still-invalid\n' 2>/dev/null || break; done" \
+    --password-file "$PW_FILE")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "6i: 3 invalid menu answers exit 2 promptly (no hang)"
+  assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6i: 3 invalid menu answers print clear stop message"
+  assert_contains "$out" "--non-interactive" "6i: 3 invalid menu answers name --non-interactive"
+  assert_contains "$out" "--fold-gemini-key-file" "6i: 3 invalid menu answers name --fold-* flags"
+  assert_eq "$([[ -e "${BAD3_MENU_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6i: 3 invalid menu answers write no .env"
+
+  # 6j. EOF and 3 invalid answers on the key prompt and on the Ollama URL prompt.
+  EOF_KEY_DIR="${WORK_ROOT}/inst-eof-key"
+  set +e
+  out="$(run_tty_prompt_test "$EOF_KEY_DIR" "sleep 0.6; printf '1\n'; sleep 0.3" --password-file "$PW_FILE")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "6j: EOF on Gemini key prompt exits 2 promptly"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6j: EOF on key prompt prints stop message"
+  assert_eq "$([[ -e "${EOF_KEY_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: EOF on key prompt writes no .env"
+
+  BAD3_KEY_DIR="${WORK_ROOT}/inst-bad3-key"
+  set +e
+  out="$(run_tty_prompt_test "$BAD3_KEY_DIR" \
+    "sleep 0.6; printf '2\n'; sleep 0.2; printf '\n'; sleep 0.2; printf '\n'; sleep 0.2; printf '\n'; while sleep 0.2; do printf '\n' 2>/dev/null || break; done" \
+    --password-file "$PW_FILE")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "6j: 3 empty key answers exit 2 promptly"
+  assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6j: 3 empty key answers print stop message"
+  assert_eq "$([[ -e "${BAD3_KEY_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: 3 empty key answers write no .env"
+
+  EOF_OLLAMA_DIR="${WORK_ROOT}/inst-eof-ollama"
+  set +e
+  out="$(run_tty_prompt_test "$EOF_OLLAMA_DIR" "sleep 0.6; printf '3\n'; sleep 0.3" --password-file "$PW_FILE")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "6j: EOF on Ollama URL prompt exits 2 promptly"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6j: EOF on Ollama URL prompt prints stop message"
+  assert_contains "$out" "--fold-ollama-url" "6j: EOF on Ollama URL prompt names --fold-ollama-url"
+  assert_eq "$([[ -e "${EOF_OLLAMA_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: EOF on Ollama URL prompt writes no .env"
+
+  BAD3_OLLAMA_DIR="${WORK_ROOT}/inst-bad3-ollama"
+  set +e
+  out="$(run_tty_prompt_test "$BAD3_OLLAMA_DIR" \
+    "sleep 0.6; printf '3\n'; sleep 0.2; printf 'not-a-url\n'; sleep 0.2; printf 'ftp://bad\n'; sleep 0.2; printf 'bad;cmd\n'; while sleep 0.2; do printf 'still-bad\n' 2>/dev/null || break; done" \
+    --password-file "$PW_FILE")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "6j: 3 invalid Ollama URLs exit 2 promptly"
+  assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6j: 3 invalid Ollama URLs print stop message"
+  assert_eq "$([[ -e "${BAD3_OLLAMA_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6j: 3 invalid Ollama URLs write no .env"
+
+  # 6k. EOF and 3 invalid attempts on the operator password prompt.
+  EOF_PW_DIR="${WORK_ROOT}/inst-eof-pw"
+  set +e
+  out="$(run_tty_prompt_test "$EOF_PW_DIR" "sleep 0.6" "${PROV[@]}")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "6k: EOF on operator password prompt exits 2 promptly"
+  assert_contains "$out" "Input ended before an answer was given; stopping without writing .env." "6k: EOF on password prompt prints stop message"
+  assert_eq "$([[ -e "${EOF_PW_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6k: EOF on password prompt writes no .env"
+
+  BAD3_PW_DIR="${WORK_ROOT}/inst-bad3-pw"
+  set +e
+  out="$(run_tty_prompt_test "$BAD3_PW_DIR" \
+    "sleep 0.6; printf '\n'; sleep 0.2; printf 'pw-one\n'; sleep 0.2; printf 'pw-two\n'; sleep 0.2; printf '\n'; while sleep 0.2; do printf '\n' 2>/dev/null || break; done" \
+    "${PROV[@]}")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "6k: 3 invalid password attempts exit 2 promptly"
+  assert_contains "$out" "Too many invalid answers; stopping without writing .env." "6k: 3 invalid password attempts print stop message"
+  assert_eq "$([[ -e "${BAD3_PW_DIR}/.env" ]] && echo exists || echo absent)" "absent" "6k: 3 invalid password attempts write no .env"
+
+  # 6l. Valid answer after 1 or 2 invalid ones still succeeds (Ollama URL and password;
+  #     menu after 2 invalid is covered in 6e, key after 1 empty is covered in 6f).
+  RETRY_OLLAMA_DIR="${WORK_ROOT}/inst-retry-ollama"
+  set +e
+  out="$(run_tty_prompt_test "$RETRY_OLLAMA_DIR" \
+    "sleep 0.6; printf '3\n'; sleep 0.2; printf 'not-a-url\n'; sleep 0.2; printf 'ftp://bad\n'; sleep 0.2; printf 'http://127.0.0.1:9/\n'" \
+    --password-file "$PW_FILE")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "6l: valid Ollama URL after 2 invalid ones succeeds"
+  assert_eq "$(grep -c '^OLLAMA_URL=http://127.0.0.1:9$' "${RETRY_OLLAMA_DIR}/.env" 2>/dev/null)" "1" "6l: recovered Ollama URL written to .env"
+
+  RETRY_PW_DIR="${WORK_ROOT}/inst-retry-pw"
+  set +e
+  out="$(run_tty_prompt_test "$RETRY_PW_DIR" \
+    "sleep 0.6; printf '\n'; sleep 0.2; printf 'pw-one\n'; sleep 0.2; printf 'pw-two\n'; sleep 0.2; printf 'pw-final\n'; sleep 0.2; printf 'pw-final\n'" \
+    "${PROV[@]}")"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "6l: valid password after 2 invalid attempts succeeds"
+  assert_contains "$(cat "${RETRY_PW_DIR}/.env" 2>/dev/null)" "PLAYER_ONE_SEED_PASSWORD=pw-final" "6l: recovered password written to .env"
 else
   fail "script command not available to test piped TTY install"
 fi
