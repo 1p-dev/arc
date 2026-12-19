@@ -637,6 +637,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // (`isOperatorCaller`, apps/app-session-rpc.ts). WRITE as the app's own scopes are; never reachable from an app.
     "apps.session.mint",
     "apps.session.renew",
+    // One-time whole-site app confirmation, from the operator's own paired device only (never an agent or app).
+    "apps.siteWide.confirm",
     // A no-op an app's host sends over the app's own connection when the person switches project, so the gateway's
     // current project for that connection follows the picker (apps/permissions/). Harmless from any other caller.
     "apps.session.context",

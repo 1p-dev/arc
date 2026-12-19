@@ -35,6 +35,7 @@ import {
   type PlaceResult,
 } from "./placements.js";
 import { getApp, listApps } from "./registry.js";
+import { clearAppSiteWideConfirm } from "./site-wide-confirm.js";
 import { APP_PLACES, appRefKey, emptyPlaceLists, type AppEntry, type AppPlace, type AppRef } from "./types.js";
 import { addApp, copyApp, removeAppFolder, type RemovePlan } from "./write.js";
 
@@ -324,6 +325,7 @@ export function createAppsService(
         invalidateAppCache(params.ref);
         // An open copy of the app ends with its folder: its credential goes, and that closes its sockets.
         sessions().revokeForApp(params.ref);
+        clearAppSiteWideConfirm(params.ref, { db: db() });
         const titles = await resolvePageTitles();
         updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db(), {
           resolveTitle: (ref) => titles.get(appRefKey(ref)),
