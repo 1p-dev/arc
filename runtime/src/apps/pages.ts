@@ -518,7 +518,7 @@ export function fillMissingPageTitles(
   return changed ? next : [...pages];
 }
 
-function pageItemWhatEqual(a: PageItemWhat, b: PageItemWhat): boolean {
+export function pageItemWhatEqual(a: PageItemWhat, b: PageItemWhat): boolean {
   if (a.kind !== b.kind) {
     return false;
   }
@@ -529,6 +529,20 @@ function pageItemWhatEqual(a: PageItemWhat, b: PageItemWhat): boolean {
     return sameAppRef(a.ref, b.ref) && a.view === b.view;
   }
   return false;
+}
+
+/**
+ * Returns items in `nextItems` with `scope: "site"` not already covered by an existing `scope: "site"` item with the
+ * same `what` target. Used to gate non-owner site-scope writes behind an approval card and to log new/changed grants.
+ */
+export function newlySiteScopedItems(
+  nextItems: readonly PageItem[],
+  existingItems: readonly PageItem[] = [],
+): PageItem[] {
+  const existingSite = existingItems.filter((item) => item.scope === "site");
+  return nextItems.filter(
+    (item) => item.scope === "site" && !existingSite.some((prev) => pageItemWhatEqual(prev.what, item.what)),
+  );
 }
 
 function pageItemEqual(a: PageItem, b: PageItem): boolean {

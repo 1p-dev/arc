@@ -22,6 +22,7 @@
  */
 
 import { APPS_TOOL_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "../../apps/apps-log.js";
+import { pageItemWhatEqual, readPageItemWhat } from "../../apps/pages.js";
 import {
   APP_TAB_PATTERN,
   FULL_MAP_TARGETS,
@@ -32,15 +33,23 @@ import {
   type FullMapOpens,
   type FullMapTarget,
 } from "../../apps/panel-view.js";
-import { getAppsService, type AppsService } from "../../apps/service.js";
-import { APP_PLACES, type AppRef } from "../../apps/types.js";
+import { getAppsService, type AppsService, type PageSiteScopeActor } from "../../apps/service.js";
+import { APP_PLACES, type AppPage, type AppRef, type PageItem, type PageItemWhat } from "../../apps/types.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
+import { resolveAgentName } from "../agent-name.js";
 import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
 import type { AgentProfileId } from "../agent-profiles/table.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import {
+  raiseTakeOnApprovalCard,
+  TAKE_ON_CARD_BUSY,
+  visibleOnCard,
+  type TakeOnCardDeps,
+} from "./policy/take-on-card.js";
 import { toolErrorResult as err, jsonToolResult as ok } from "./registry/tool-result.js";
 import { AppsInput } from "./registry/tool-schemas.js";
 
@@ -89,6 +98,7 @@ export type AppsToolContext = WorkspaceCallerContext & {
   runId?: string;
   senderIsOwner?: boolean;
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  operatorDeviceTurn?: OperatorDeviceTurn;
 };
 
 /** The side panel choice `prefer` asks for: the whole app, or one tab by the app's own name for it. */
@@ -112,6 +122,10 @@ export type AppsToolDeps = {
   /** Throws unless the caller may manage the project's default workspace. */
   requireManage?: (projectId: string, ctx: AppsToolContext) => Promise<void>;
   profileOf?: (agentId: string) => AgentProfileId;
+  /** The name the operator knows an agent by (`resolveAgentName`), used on site-scope approval cards. */
+  agentName?: (agentId: string) => string;
+  /** Approval card dependency for non-owner `scope: "site"` writes (`raiseTakeOnApprovalCard`). */
+  takeOnCard?: TakeOnCardDeps;
   log?: AppsLog;
 };
 
@@ -171,11 +185,46 @@ function pageItemsFromTool(rawItems: unknown, projectId: string): unknown {
   });
 }
 
+/** Finds newly site-scoped targets in normalized tool items compared against an existing page's items. */
+function pendingSiteScopeTargets(rawItems: unknown, existingItems: readonly PageItem[] = []): PageItemWhat[] {
+  if (!Array.isArray(rawItems)) {
+    return [];
+  }
+  const existingSite = existingItems.filter((item) => item.scope === "site");
+  const pending: PageItemWhat[] = [];
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      continue;
+    }
+    const record = entry as Record<string, unknown>;
+    if (record.scope !== "site") {
+      continue;
+    }
+    const what = readPageItemWhat(record.what);
+    if (!what) {
+      continue;
+    }
+    if (!existingSite.some((prev) => pageItemWhatEqual(prev.what, what))) {
+      pending.push(what);
+    }
+  }
+  return pending;
+}
+
+function siteTargetLabel(what: PageItemWhat): string {
+  if (what.kind === "arc") {
+    return what.page === "dashboard" ? "Dashboard" : visibleOnCard(what.page);
+  }
+  const name = visibleOnCard(what.ref.name);
+  return what.view ? `${name} (${visibleOnCard(what.view)})` : name;
+}
+
 export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
   const service = deps.service ?? getAppsService;
   const projectOf = deps.projectOf ?? getSessionProjectId;
   const requireManage = deps.requireManage ?? requireProjectManage;
   const profileOf = deps.profileOf ?? resolveAgentProfileId;
+  const agentName = deps.agentName ?? ((id: string) => resolveAgentName({}, id));
   const log = deps.log ?? appsLog();
 
   const manageRefusal = async (projectId: string) => {
@@ -198,6 +247,65 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
     const refusal = readInsideTurnRefusal({ ...ctx, sessionKey });
     return refusal ? err("owner_only", refusal === "reach" ? PLACE_NOT_AVAILABLE : PLACE_FROM_OUTSIDE) : null;
   };
+
+  /**
+   * Authorizes any newly added/changed `scope: "site"` items on `page_create` / `page_update`:
+   * - Owner-flagged turns (`senderIsOwner === true`, non-coding profile) write directly.
+   * - Coding-profile agents and turns without `senderIsOwner` raise the operator's approval card and write only on Allow.
+   */
+  async function authorizeSiteScope(params: {
+    targets: readonly PageItemWhat[];
+    pageLabel: string;
+    isCodingProfile: boolean;
+  }): Promise<{ ok: true; actor: PageSiteScopeActor } | { ok: false; result: ReturnType<typeof err> }> {
+    const ownerDirect = ctx.senderIsOwner === true && !params.isCodingProfile;
+    if (params.targets.length === 0) {
+      return { ok: true, actor: ownerDirect ? "owner-turn" : "card-allowed-agent" };
+    }
+    if (ownerDirect) {
+      return { ok: true, actor: "owner-turn" };
+    }
+    const sessionKey = ctx.sessionKey?.trim() ?? "";
+    const agentId = (ctx.agentId ?? resolveAgentIdFromSessionKey(sessionKey))?.trim();
+    const who = visibleOnCard(agentId ? agentName(agentId) : "An agent");
+    const appsShown = params.targets.map(siteTargetLabel).join(", ");
+    const pageShown = visibleOnCard(params.pageLabel.trim() || "new");
+    const line = `Let ${who} show ${appsShown} across every project on your ${pageShown} page?`;
+    const answer = await raiseTakeOnApprovalCard(
+      {
+        line,
+        turn: ctx.operatorDeviceTurn ?? {
+          sessionKey,
+          ...(ctx.runId ? { runId: ctx.runId } : {}),
+          ...(agentId ? { agentId } : {}),
+        },
+        ...(agentId ? { agentId } : {}),
+      },
+      deps.takeOnCard,
+    );
+    switch (answer) {
+      case "yes":
+        return { ok: true, actor: "card-allowed-agent" };
+      case "busy":
+        return { ok: false, result: err("approval_busy", TAKE_ON_CARD_BUSY) };
+      case "expired":
+        return {
+          ok: false,
+          result: err(
+            "approval_expired",
+            "The operator did not answer the approval card in time, so the page was not changed.",
+          ),
+        };
+      default:
+        return {
+          ok: false,
+          result: err(
+            "approval_denied",
+            "The operator did not allow showing this app across every project, so the page was not changed.",
+          ),
+        };
+    }
+  }
 
   /**
    * Where the Organisation pop-up's Full map opens Live arc: for every chat (`scope: "all"`, the default) or for this
@@ -226,11 +334,8 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
   }
 
   async function run(params: Record<string, unknown>) {
-    if (
-      typeof params.action === "string" &&
-      !CODING_APPS_ACTIONS.includes(params.action) &&
-      profileOf(ctx.agentId ?? resolveAgentIdFromSessionKey(ctx.sessionKey)) === "coding"
-    ) {
+    const isCodingProfile = profileOf(ctx.agentId ?? resolveAgentIdFromSessionKey(ctx.sessionKey)) === "coding";
+    if (typeof params.action === "string" && !CODING_APPS_ACTIONS.includes(params.action) && isCodingProfile) {
       return err(
         "coding_profile",
         `A coding agent may use ${CODING_APPS_ACTIONS.join(", ")} on apps. Removing an app and changing other placements or preferences are for the operator and their main agent.`,
@@ -353,12 +458,27 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           return refused;
         }
         const items = params.items !== undefined ? pageItemsFromTool(params.items, projectId) : undefined;
+        const pageLabel =
+          typeof params.title === "string" && params.title.trim()
+            ? params.title.trim()
+            : typeof params.id === "string"
+              ? params.id
+              : "new";
+        const auth = await authorizeSiteScope({
+          targets: pendingSiteScopeTargets(items),
+          pageLabel,
+          isCodingProfile,
+        });
+        if (!auth.ok) {
+          return auth.result;
+        }
         const result = await apps.createPage({
           ...(params.id !== undefined ? { id: params.id } : {}),
           title: params.title,
           ...(params.icon !== undefined ? { icon: params.icon } : {}),
           ...(params.onMenu !== undefined ? { onMenu: params.onMenu } : {}),
           ...(items !== undefined ? { items } : {}),
+          actor: auth.actor,
         });
         return result.ok ? ok(result) : err(result.code, result.message);
       }
@@ -368,6 +488,24 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           return refused;
         }
         const items = params.items !== undefined ? pageItemsFromTool(params.items, projectId) : undefined;
+        const ownerDirect = ctx.senderIsOwner === true && !isCodingProfile;
+        let existingPage: AppPage | undefined;
+        if (!ownerDirect && pendingSiteScopeTargets(items).length > 0 && typeof params.id === "string") {
+          const pages = await apps.listPages();
+          existingPage = pages.find((page) => page.id === params.id);
+        }
+        const pageLabel =
+          typeof params.title === "string" && params.title.trim()
+            ? params.title.trim()
+            : (existingPage?.title ?? (typeof params.id === "string" ? params.id : "page"));
+        const auth = await authorizeSiteScope({
+          targets: pendingSiteScopeTargets(items, existingPage?.items),
+          pageLabel,
+          isCodingProfile,
+        });
+        if (!auth.ok) {
+          return auth.result;
+        }
         const icon = params.icon === "" ? null : params.icon;
         const result = await apps.updatePage({
           id: params.id,
@@ -375,6 +513,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           ...(icon !== undefined ? { icon } : {}),
           ...(params.onMenu !== undefined ? { onMenu: params.onMenu } : {}),
           ...(items !== undefined ? { items } : {}),
+          actor: auth.actor,
         });
         return result.ok ? ok(result) : err(result.code, result.message);
       }

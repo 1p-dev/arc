@@ -156,14 +156,14 @@ describe("the apps.* gateway methods", () => {
       title: "Ops",
       icon: "activity",
       onMenu: false,
-      items: [],
+      items: [{ id: "p", title: "Pulse", scope: "site", what: { kind: "app", ref: { source: "arc", name: "pulse" } } }],
     });
     expect(service.createPage).toHaveBeenCalledWith({
       id: "ops",
       title: "Ops",
       icon: "activity",
       onMenu: false,
-      items: [],
+      items: [{ id: "p", title: "Pulse", scope: "site", what: { kind: "app", ref: { source: "arc", name: "pulse" } } }],
     });
 
     await call(service, "apps.pages.update", { id: "ops", title: "Ops 2", icon: null, onMenu: true, items: [] });
