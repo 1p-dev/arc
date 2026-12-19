@@ -6,12 +6,14 @@ import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js
 import { describePoolPayer } from "../../agents/routing/active-pool.js";
 import { setRouteEventSink } from "../../agents/routing/events.js";
 import { applyPoolAssignRequest } from "../../agents/routing/pool-assign-request.js";
+import { isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
   listAccountPools,
   listAgentPools,
   readAccountPool,
+  readAccountPoolWithRevision,
   readAgentPool,
   writeAccountPool,
 } from "../../agents/routing/pools-store.js";
@@ -1129,6 +1131,147 @@ describe("pools.* RPC handlers", () => {
         expect(refusedBadStrategy.error?.code).toBe(POOL_CONFLICT);
         expect(refusedBadStrategy.error?.message).toMatch(/repair/i);
         expect(readAccountPool("corrupt-guard")?.name).toBe("Corrupt Guard");
+      } finally {
+        setRoutingDbPathForTests(null);
+      }
+    });
+
+    it("keeps pools.list, pools.update response, and readAccountPoolWithRevision identical across every editable field variant", async () => {
+      const created = await invoke("pools.create", {
+        name: "Variant Pool",
+        accountOrder: ["anthropic:sub", "openai:api"],
+      });
+      expect(created.ok).toBe(true);
+      const createRev = poolRevisionOf(created);
+      expect(createRev).toBe(readAccountPoolWithRevision("variant-pool")?.revision);
+      expect(createRev).toBe(listRowsOf(await invoke("pools.list")).find((p) => p.id === "variant-pool")?.revision);
+
+      const updates: Array<Record<string, unknown>> = [
+        { name: "Variant Renamed" },
+        { accountOrder: ["openai:api", "anthropic:sub"] },
+        { disabledKinds: { "image-generation": true, tts: true } },
+        { disabledKinds: null },
+        { strategy: { kind: "profile", profileId: "fast" } },
+        { strategy: { kind: "auto" } },
+        { strategy: { kind: "auto", models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5"] } },
+        { strategy: { kind: "inherit" } },
+        { placement: "reserve" },
+        { placement: null },
+        { harnessSignInRefs: ["google-antigravity:pc-1", "google-antigravity:pc-2~alt"] },
+        { harnessSignInRefs: ["google-antigravity:pc-2~alt", "google-antigravity:pc-1"] },
+        { harnessSignInRefs: null },
+        { allowedHarnesses: ["claude", "arc"] },
+        { allowedHarnesses: ["arc", "claude"] },
+        { allowedHarnesses: null },
+      ];
+
+      let currentRev = createRev;
+      for (const patch of updates) {
+        const res = await invoke("pools.update", {
+          id: "variant-pool",
+          ...patch,
+          expectedRevision: currentRev,
+        });
+        expect(res.ok).toBe(true);
+        const updateRev = poolRevisionOf(res);
+        const listRev = listRowsOf(await invoke("pools.list")).find((p) => p.id === "variant-pool")?.revision;
+        const freshRev = readAccountPoolWithRevision("variant-pool")?.revision;
+        expect(updateRev).toMatch(/^[a-f0-9]{32}$/);
+        expect(updateRev).toBe(listRev);
+        expect(updateRev).toBe(freshRev);
+        currentRev = updateRev;
+      }
+    });
+
+    it("pins Default Pool update with no stored row and no expectedRevision: (a) empty table, (b) pools-lost, (c) other pools exist", async () => {
+      // (a) Empty account_pools table: seeds Default Pool from non-machine store accounts and applies update.
+      expect(listAccountPools()).toEqual([]);
+      const emptyUpdate = await invoke("pools.update", {
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        placement: "fill",
+      });
+      expect(emptyUpdate.ok).toBe(true);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)).toMatchObject({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        accountOrder: ["anthropic:sub", "openai:api"],
+        placement: "fill",
+      });
+
+      // (b) Pools-lost state: seeds empty Default Pool (never pulling in pre-loss accounts) and applies update.
+      const lostDbPath = join(stateDir, "lost-default-update.db");
+      setRoutingDbPathForTests(lostDbPath);
+      try {
+        writeAccountPool({
+          id: "g1",
+          name: "G1",
+          isDefault: false,
+          accountOrder: ["anthropic:sub"],
+          strategy: { kind: "inherit" },
+        });
+        closeRoutingStore();
+        rmSync(lostDbPath, { force: true });
+        rmSync(`${lostDbPath}-wal`, { force: true });
+        rmSync(`${lostDbPath}-shm`, { force: true });
+        setRoutingDbPathForTests(lostDbPath);
+        expect(isRoutingStorePoolsLost()).toBe(true);
+
+        const lostUpdate = await invoke("pools.update", {
+          id: DEFAULT_ACCOUNT_POOL_ID,
+          placement: "spread",
+        });
+        expect(lostUpdate.ok).toBe(true);
+        expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)).toMatchObject({
+          id: DEFAULT_ACCOUNT_POOL_ID,
+          accountOrder: [],
+          placement: "spread",
+        });
+        expect(isRoutingStorePoolsLost()).toBe(false);
+      } finally {
+        setRoutingDbPathForTests(null);
+      }
+
+      // (c) Other pools exist and Default has no row: refuses INVALID_REQUEST and writes nothing (never pulls other pools' accounts into Default).
+      const namedOnlyDbPath = join(stateDir, "named-only-default-update.db");
+      setRoutingDbPathForTests(namedOnlyDbPath);
+      try {
+        writeAccountPool({
+          id: "g1",
+          name: "G1",
+          isDefault: false,
+          accountOrder: ["anthropic:sub"],
+          strategy: { kind: "inherit" },
+        });
+        expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)).toBeUndefined();
+
+        const namedOnlyUpdate = await invoke("pools.update", {
+          id: DEFAULT_ACCOUNT_POOL_ID,
+          placement: "fill",
+        });
+        expect(namedOnlyUpdate.ok).toBe(false);
+        expect(namedOnlyUpdate.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(namedOnlyUpdate.error?.message).toContain('Account pool "default" does not exist.');
+        expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)).toBeUndefined();
+
+        // With expectedRevision: stale refuses pool_conflict; matching synthesized refuses INVALID_REQUEST; neither writes Default.
+        const listedNamedOnly = await invoke("pools.list");
+        const synthRev = listRowsOf(listedNamedOnly).find((p) => p.id === DEFAULT_ACCOUNT_POOL_ID)?.revision;
+        const staleNamedOnly = await invoke("pools.update", {
+          id: DEFAULT_ACCOUNT_POOL_ID,
+          placement: "fill",
+          expectedRevision: "0".repeat(32),
+        });
+        expect(staleNamedOnly.ok).toBe(false);
+        expect(staleNamedOnly.error?.code).toBe(POOL_CONFLICT);
+        expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)).toBeUndefined();
+
+        const matchedNamedOnly = await invoke("pools.update", {
+          id: DEFAULT_ACCOUNT_POOL_ID,
+          placement: "fill",
+          expectedRevision: synthRev,
+        });
+        expect(matchedNamedOnly.ok).toBe(false);
+        expect(matchedNamedOnly.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)).toBeUndefined();
       } finally {
         setRoutingDbPathForTests(null);
       }

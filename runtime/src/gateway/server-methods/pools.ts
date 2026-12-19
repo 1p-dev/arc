@@ -597,10 +597,11 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
       ...(allowedHarnesses ? { allowedHarnesses } : {}),
     });
     finishOperatorPoolsWrite(store);
+    const revision = readAccountPoolWithRevision(pool.id)?.revision ?? null;
     log.info(
       `evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
     );
-    respond(true, { pool: { ...pool, revision: computeAccountPoolRevision(pool) } }, undefined);
+    respond(true, { pool: { ...pool, revision } }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
@@ -633,14 +634,29 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
 
   try {
     const store = safeReadAuthStore();
-    const unwrittenDefaultFallback =
-      id === DEFAULT_ACCOUNT_POOL_ID
-        ? isRoutingStorePoolsLost()
-          ? emptyDefaultFailClosedPool()
-          : synthesizeDefaultPool(store)
-        : undefined;
+    if (id === DEFAULT_ACCOUNT_POOL_ID) {
+      if (hasExpectedRevision && !readAccountPool(DEFAULT_ACCOUNT_POOL_ID)) {
+        const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
+        const fallbackRevision = computeAccountPoolRevision(defaultFallback);
+        const check = matchesAccountPoolExpected(
+          { pool: defaultFallback, revision: fallbackRevision },
+          { kind: "revision", revision: expectedRevision ?? null },
+        );
+        if (!check.ok) {
+          refusePoolConflict(respond, {
+            poolId: DEFAULT_ACCOUNT_POOL_ID,
+            reason: check.reason,
+            currentPool: defaultFallback,
+            currentRevision: fallbackRevision,
+            store,
+          });
+          return;
+        }
+      }
+      ensureDefaultPoolSeeded(store);
+    }
     const existingEntry = readAccountPoolWithRevision(id);
-    const existing = existingEntry?.pool ?? unwrittenDefaultFallback;
+    const existing = existingEntry?.pool;
     if (!existing) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${id}" does not exist.`));
       return;
@@ -712,7 +728,7 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
     const orphans = orphansOfPoolChange(new Map([[existing.id, accountOrder]]));
     if (orphans.length > 0) {
       if (hasExpectedRevision) {
-        const currentRevision = existingEntry ? existingEntry.revision : computeAccountPoolRevision(existing);
+        const currentRevision = existingEntry.revision;
         const check = matchesAccountPoolExpected(
           { pool: existing, revision: currentRevision },
           { kind: "revision", revision: expectedRevision ?? null },
@@ -749,10 +765,7 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
           ...(hasHarnessSignInRefs ? { harnessSignInRefs: params.harnessSignInRefs as string[] | null } : {}),
           ...(hasAllowedHarnesses ? { allowedHarnesses: params.allowedHarnesses as PoolHarnessId[] | null } : {}),
         },
-        {
-          ...(hasExpectedRevision ? { expected: { kind: "revision", revision: expectedRevision ?? null } } : {}),
-          ...(unwrittenDefaultFallback ? { unwrittenFallbackPool: unwrittenDefaultFallback } : {}),
-        },
+        hasExpectedRevision ? { expected: { kind: "revision", revision: expectedRevision ?? null } } : undefined,
       );
     } catch (writeErr) {
       if (writeErr instanceof AccountPoolConflictError) {
@@ -779,10 +792,11 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
       throw writeErr;
     }
     finishOperatorPoolsWrite(store);
+    const revision = readAccountPoolWithRevision(pool.id)?.revision ?? null;
     log.info(
       `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
     );
-    respond(true, { pool: { ...pool, revision: computeAccountPoolRevision(pool) } }, undefined);
+    respond(true, { pool: { ...pool, revision } }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
