@@ -39,6 +39,7 @@ import { sanitizeContext } from "../../gateway/server-methods/routing.js";
 import { applySessionsPatchToStore } from "../../gateway/sessions-patch.js";
 import { DEFAULT_PROJECT_ID, closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
+import { reconcileSessionModelPinDetailed } from "../../sessions/reconcile-model-pin.js";
 import { resolveRunModelFallbacksOverride } from "../agent-scope.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -843,5 +844,52 @@ describe("resolved-pool hand-on and provenance", () => {
     if (!res.ok) {
       expect(res.error.message).not.toMatch(/Auto chooses only among chat models used automatically/);
     }
+  });
+
+  it("drops row provenance when a different bare poolId is passed to reconcileSessionModelPinDetailed", () => {
+    // Project allows ["pool-allowed", "pool-agent"] (default "pool-allowed").
+    // Row carries operator-picked pool A ("pool-agent") and a stale pin on fx-default/alpha (not in pool-agent/pool-outside/pool-allowed).
+    // Passing a DIFFERENT bare pool B ("pool-outside", outside the project's allowed list) must NOT borrow
+    // the row's sessionPoolAssignedBy="operator" or poolInheritedFromOperator=true!
+    const sessionKeyOp = "agent:main:web:repin-bare-op";
+    setSessionProjectId(sessionKeyOp, projListAndDefault);
+    const opEntry: SessionEntry = {
+      sessionId: "repin-bare-op",
+      updatedAt: Date.now(),
+      poolId: "pool-agent",
+      poolAssignedBy: "operator",
+      providerOverride: "fx-default",
+      modelOverride: "alpha",
+    };
+    const opResult = reconcileSessionModelPinDetailed({
+      entry: opEntry,
+      cfg,
+      sessionKey: sessionKeyOp,
+      poolId: "pool-outside",
+    });
+    expect(opResult.repinned).toBe(true);
+    // Must repin to project's pool-allowed (fx-allowed), NEVER to pool-outside (player-one-fixture-plan).
+    expect(opEntry.providerOverride).toBe("fx-allowed");
+
+    // Same when the row carries server-verified operator-covering child provenance.
+    const sessionKeyChild = "agent:main:web:repin-bare-child";
+    setSessionProjectId(sessionKeyChild, projListAndDefault);
+    const childEntry: SessionEntry = {
+      sessionId: "repin-bare-child",
+      updatedAt: Date.now(),
+      poolId: "pool-agent",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
+      providerOverride: "fx-default",
+      modelOverride: "alpha",
+    };
+    const childResult = reconcileSessionModelPinDetailed({
+      entry: childEntry,
+      cfg,
+      sessionKey: sessionKeyChild,
+      poolId: "pool-outside",
+    });
+    expect(childResult.repinned).toBe(true);
+    expect(childEntry.providerOverride).toBe("fx-allowed");
   });
 });

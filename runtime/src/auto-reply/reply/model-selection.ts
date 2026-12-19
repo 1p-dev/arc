@@ -492,7 +492,9 @@ export async function createModelSelectionState(params: {
     sessionKey,
     parentSessionKey,
     cfg,
+    agentId: params.agentId,
     ...(activePoolId ? { poolId: activePoolId } : {}),
+    ...(poolState.resolvedPool ? { resolvedPool: poolState.resolvedPool } : {}),
   });
   // Skip stored session model override only when an explicit heartbeat.model
   // was resolved. Heartbeat runs without heartbeat.model should still inherit

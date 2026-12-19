@@ -230,14 +230,20 @@ function defaultRouteFor(params: {
     !params.resolvedPool &&
     params.poolId !== undefined &&
     params.poolId.trim().toLowerCase() !== baseContext.poolId?.trim().toLowerCase();
-  return resolveRoute({
-    cfg: params.cfg,
-    context: {
-      ...baseContext,
-      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
-      ...(barePoolDiffers ? { poolId: params.poolId } : {}),
-    },
-  });
+  const context = barePoolDiffers
+    ? (() => {
+        const {
+          sessionPoolAssignedBy: _dropAssignedBy,
+          sessionPoolInheritedFromOperator: _dropInheritedMark,
+          ...withoutRowProvenance
+        } = baseContext;
+        return { ...withoutRowProvenance, poolId: params.poolId };
+      })()
+    : {
+        ...baseContext,
+        ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
+      };
+  return resolveRoute({ cfg: params.cfg, context });
 }
 
 function persistRepinCas(params: {
