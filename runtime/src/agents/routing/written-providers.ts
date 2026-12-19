@@ -5,7 +5,9 @@
  * operator already chose that provider by hand.
  */
 
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { ModelRoutingConfig, RoutingListRef } from "../../config/types.model-routing.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 
 function modelsOf(ref: RoutingListRef | undefined): string[] {
@@ -26,9 +28,17 @@ export function providersNamedInWrittenChains(table: ModelRoutingConfig): Set<st
   ];
   const providers = new Set<string>();
   for (const entry of entries) {
-    const slash = typeof entry === "string" ? entry.indexOf("/") : -1;
+    if (typeof entry !== "string") {
+      continue;
+    }
+    const parsed = splitTrailingThinkingLevel(entry);
+    if (parsed.invalidThinking !== undefined || parsed.invalidHarness !== undefined || !parsed.ref) {
+      continue;
+    }
+    const bare = splitTrailingAuthProfile(parsed.ref).model;
+    const slash = bare.indexOf("/");
     if (slash > 0) {
-      providers.add(normalizeProviderIdForAuth(entry.slice(0, slash).trim()));
+      providers.add(normalizeProviderIdForAuth(bare.slice(0, slash).trim()));
     }
   }
   return providers;

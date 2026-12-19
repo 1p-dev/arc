@@ -273,4 +273,20 @@ describe("an Auto pick", () => {
       }),
     ).not.toContain("empty_model_chain");
   });
+
+  it("flags malformed harness preferences in lists, rules, and default route while accepting valid ones", () => {
+    const diagnostics = diagnoseRoutingTable({
+      lists: { l1: { models: ["anthropic/claude-opus-4-8[harness=bogus]"] } },
+      rules: [
+        {
+          id: "r1",
+          when: [{ provider: "agent", value: "a" }],
+          use: { models: ["anthropic/claude-opus-4-8[high,harness=claude]"] },
+        },
+      ],
+      default: { models: ["anthropic/claude-opus-4-8[harness=]"] },
+    });
+    expect(diagnostics.filter((d) => d.code === "invalid_chain_entry")).toHaveLength(2);
+    expect(hasRoutingDiagnosticErrors(diagnostics)).toBe(true);
+  });
 });

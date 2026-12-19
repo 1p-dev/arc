@@ -172,4 +172,31 @@ describe("a routing profile's option at a limit alone", () => {
     expect(table.rules?.[0]).toEqual(off);
     expect(table.rules?.[1]).toMatchObject({ id: "harness-claude-2", enabled: true });
   });
+
+  it("canonicalizes harness preferences, keeps repeated models on two harnesses, and refuses bad harnesses", () => {
+    const table = written(
+      withRoutingProfile(
+        {},
+        {
+          id: "dual-harness",
+          models: [
+            "anthropic/claude-opus-5-5[HARNESS=CLAUDE, high]",
+            "anthropic/claude-opus-5-5[high,harness=claude]",
+            "anthropic/claude-opus-5-5[high,harness=arc]",
+          ],
+        },
+      ),
+    );
+    expect(table.lists?.["dual-harness"]?.models).toEqual([
+      "anthropic/claude-opus-5-5[high,harness=claude]",
+      "anthropic/claude-opus-5-5[high,harness=arc]",
+    ]);
+
+    const bad = withRoutingProfile({}, { id: "dual-harness", models: ["anthropic/claude-opus-5-5[harness=bogus]"] });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.error).toBe("invalid_profile");
+      expect(bad.message).toContain("bogus");
+    }
+  });
 });
