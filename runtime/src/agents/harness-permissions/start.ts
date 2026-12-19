@@ -85,7 +85,17 @@ export type HarnessStartRefusal = { status: "error" | "forbidden"; error: string
  * start is an agent's, never a person's own chat.
  */
 export async function harnessTeammateStartRefusal(
-  params: { starterKey: string; runId: string | undefined; cfg: PlayerOneConfig; agentId?: string },
+  params: {
+    starterKey: string;
+    runId: string | undefined;
+    cfg: PlayerOneConfig;
+    agentId?: string;
+    projectId?: string;
+    /** Optional lazy project resolver run only after who-may-start checks pass. */
+    resolveProject?: () =>
+      | { ok: true; projectId?: string }
+      | { ok: false; status: "error" | "forbidden"; error: string };
+  },
   deps: HarnessStarterDeps,
 ): Promise<HarnessStartRefusal | null> {
   if (!params.starterKey) {
@@ -106,8 +116,21 @@ export async function harnessTeammateStartRefusal(
     };
   }
   if (params.agentId) {
+    let projectId = params.projectId?.trim() || undefined;
+    if (params.resolveProject) {
+      const resolved = params.resolveProject();
+      if (!resolved.ok) {
+        return { status: resolved.status, error: resolved.error };
+      }
+      projectId = resolved.projectId?.trim() || undefined;
+    }
     const agentUse = await harnessAgentUseRefusal(
-      { agentId: params.agentId, origin: { passedOn: true } },
+      {
+        agentId: params.agentId,
+        starterSessionKey: params.starterKey,
+        ...(projectId ? { projectId } : {}),
+        origin: { passedOn: true },
+      },
       ...(deps.agentUse ? [deps.agentUse] : []),
     );
     if (agentUse) {
