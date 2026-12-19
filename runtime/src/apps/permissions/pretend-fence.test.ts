@@ -278,24 +278,28 @@ describe("a pretend project's app set to whole site after its one-time warning",
     },
   };
 
+  const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (app) => app.siteWide === true };
+
   it("is not held by pretend-fence once its mark is actively site-wide, for both Arc and project apps", () => {
     for (const client of [siteWidePretendArc, siteWidePretendProjectApp]) {
-      expect(scope("chat.send", { sessionKey: REAL_CHAT, message: "hi" }, client)).toEqual({
+      expect(scope("chat.send", { sessionKey: REAL_CHAT, message: "hi" }, client, activeLookup)).toEqual({
         ok: true,
         project: PRETEND,
         siteWide: true,
       });
-      expect(scope("journal.query", { project: REAL }, client)).toEqual({
+      expect(scope("journal.query", { project: REAL }, client, activeLookup)).toEqual({
         ok: true,
         project: REAL,
         siteWide: true,
       });
-      expect(scope("sessions.list", {}, client)).toEqual({
+      expect(scope("sessions.list", {}, client, activeLookup)).toEqual({
         ok: true,
         project: PRETEND,
         siteWide: true,
       });
-      expect(scope("operator.respondToRequest", { requestId: "req-real", answer: "yes" }, client)).toEqual({
+      expect(
+        scope("operator.respondToRequest", { requestId: "req-real", answer: "yes" }, client, activeLookup),
+      ).toEqual({
         ok: true,
         project: PRETEND,
         siteWide: true,

@@ -115,6 +115,7 @@ export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from
 export {
   APP_ANSWER_METHODS,
   APP_OPERATOR_PROJECT_METHODS,
+  APP_PAGE_WRITE_METHODS,
   APP_SESSION_METHODS,
   APP_SITE_WIDE_CONFIRM_METHOD,
   APP_METHOD_REFUSED_CODE,

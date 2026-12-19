@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { INSTANCE_WIDE_FAMILIES, INSTANCE_WIDE_METHODS } from "../../gateway/method-project-scope-declarations.js";
+import { projectScopeOf } from "../../gateway/method-project-scope.js";
+import { listGatewayMethods } from "../../gateway/server-methods-list.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
 import {
   APP_METHOD_REFUSED_CODE,
+  APP_PAGE_WRITE_METHODS,
   APP_SESSION_METHODS,
   APP_SITE_WIDE_CONFIRM_METHOD,
   appHearsEvent,
@@ -11,14 +14,15 @@ import {
   appMethodRefusal,
   appProjectScope,
   type AppProjectLookup,
+  type AppProjectScope,
 } from "./index.js";
 import * as installation from "./installation.js";
 
 /**
  * No new widening path: allowing `touches.widened` for site-wide marks must NEVER open any method that was never
- * project-scoped (vault/secrets, config, operator permissions/approvals/pairing, every instance-wide method, and
- * undeclared plugin methods). Every non-project-scoped method keeps its exact current answer for every app, both
- * this installation's apps and downloaded third-party apps.
+ * project-scoped (vault/secrets, config, operator permissions/approvals/pairing, every registered non-project method,
+ * every instance-wide family, and undeclared plugin methods). Page writes (`apps.pages.create`, `.update`, `.delete`,
+ * `.reset`) are refused to every app connection so an app can never make itself whole-site.
  */
 
 const PROJECT_A = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -32,6 +36,7 @@ const lookup: AppProjectLookup = {
   jobInProject: () => false,
   entityProjects: () => [],
   isProject: (id) => id === PROJECT_A || id === PROJECT_B || id === DEFAULT_PROJECT_ID,
+  isSiteWideActive: (app) => app.siteWide === true,
 };
 
 const live = { isLive: () => true };
@@ -71,14 +76,34 @@ const FAMILY_SAMPLES: readonly string[] = [
   "someplugin.unclassified",
 ];
 
-const ALL_NON_PROJECT_METHODS: readonly string[] = [...new Set([...INSTANCE_WIDE_METHODS, ...FAMILY_SAMPLES])];
+/** Every registered non-project method from `listGatewayMethods()`, plus every declared instance method and family probe. */
+const REGISTRY_NON_PROJECT_METHODS: readonly string[] = listGatewayMethods().filter(
+  (method) => projectScopeOf(method)?.scope !== "project",
+);
+
+const ALL_NON_PROJECT_METHODS: readonly string[] = [
+  ...new Set([...REGISTRY_NON_PROJECT_METHODS, ...INSTANCE_WIDE_METHODS, ...APP_PAGE_WRITE_METHODS, ...FAMILY_SAMPLES]),
+];
+
+function expectSameFenceDecision(heldScope: AppProjectScope, wideScope: AppProjectScope, method: string): void {
+  expect(wideScope.ok, `project-fence ok mismatch on ${method}`).toBe(heldScope.ok);
+  if (!heldScope.ok && !wideScope.ok) {
+    expect(wideScope.error.code, `project-fence error.code mismatch on ${method}`).toBe(heldScope.error.code);
+    expect(wideScope.error.details, `project-fence error.details mismatch on ${method}`).toEqual(
+      heldScope.error.details,
+    );
+  } else if (heldScope.ok && wideScope.ok) {
+    expect(wideScope.project, `project-fence project mismatch on ${method}`).toBe(heldScope.project);
+  }
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe("site-wide scope opens no non-project-scoped method for any app", () => {
-  it("keeps the exact same method-gate and project-fence answers for this installation's apps across every instance-wide and undeclared method", () => {
+  it("keeps the exact same method-gate and project-fence answers for this installation's apps across every registered non-project, instance-wide, and undeclared method", () => {
+    expect(REGISTRY_NON_PROJECT_METHODS.length).toBeGreaterThan(100);
     const heldClient = { internal: { app: baseMark } };
     const wideClient = { internal: { app: siteWideMark } };
     const widenedParams = { allProjects: true, includeAllChats: true, siteWide: true };
@@ -90,17 +115,21 @@ describe("site-wide scope opens no non-project-scoped method for any app", () =>
 
       const heldScope = appProjectScope(method, widenedParams, heldClient, lookup);
       const wideScope = appProjectScope(method, widenedParams, wideClient, lookup);
-      expect(wideScope.ok, `project-fence mismatch on ${method}`).toBe(heldScope.ok);
+      expectSameFenceDecision(heldScope, wideScope, method);
     }
 
-    // Session mint/renew and siteWide.confirm remain refused to EVERY app, even site-wide.
-    for (const method of [...APP_SESSION_METHODS, APP_SITE_WIDE_CONFIRM_METHOD]) {
-      expect(appMethodRefusal(method, baseMark, live)?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
-      expect(appMethodRefusal(method, siteWideMark, live)?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    // Session mint/renew, siteWide.confirm, and page writes remain refused to EVERY app, held or site-wide.
+    for (const method of [...APP_SESSION_METHODS, APP_SITE_WIDE_CONFIRM_METHOD, ...APP_PAGE_WRITE_METHODS]) {
+      expect(appMethodRefusal(method, baseMark, live)?.details, `held ${method}`).toEqual({
+        code: APP_METHOD_REFUSED_CODE,
+      });
+      expect(appMethodRefusal(method, siteWideMark, live)?.details, `site-wide ${method}`).toEqual({
+        code: APP_METHOD_REFUSED_CODE,
+      });
     }
   });
 
-  it("still refuses EVERY instance-wide and undeclared method (vault, config, permissions, etc.) and instance events to a downloaded app even when siteWide: true", () => {
+  it("still refuses EVERY registered non-project, instance-wide, page-write, and undeclared method and instance events to a downloaded app even when siteWide: true", () => {
     vi.spyOn(installation, "appIsThisInstallations").mockReturnValue(false);
     const heldClient = { internal: { app: baseMark } };
     const wideClient = { internal: { app: siteWideMark } };
@@ -115,7 +144,16 @@ describe("site-wide scope opens no non-project-scoped method for any app", () =>
       const heldScope = appProjectScope(method, widenedParams, heldClient, lookup);
       const wideScope = appProjectScope(method, widenedParams, wideClient, lookup);
       expect(heldScope.ok, `downloaded held fence on ${method}`).toBe(false);
-      expect(wideScope.ok, `downloaded site-wide fence on ${method}`).toBe(false);
+      expectSameFenceDecision(heldScope, wideScope, method);
+    }
+
+    for (const method of [...APP_SESSION_METHODS, APP_SITE_WIDE_CONFIRM_METHOD, ...APP_PAGE_WRITE_METHODS]) {
+      expect(appMethodRefusal(method, baseMark, live)?.details, `downloaded held ${method}`).toEqual({
+        code: APP_METHOD_REFUSED_CODE,
+      });
+      expect(appMethodRefusal(method, siteWideMark, live)?.details, `downloaded site-wide ${method}`).toEqual({
+        code: APP_METHOD_REFUSED_CODE,
+      });
     }
 
     // Instance-wide and approval/pairing events stay refused to downloaded apps even when siteWide: true.

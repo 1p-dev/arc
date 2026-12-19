@@ -49,14 +49,17 @@ describe("an event about a chat", () => {
     }
   });
 
-  it("is heard for every project by an active site-wide mark, still requiring a sessionKey and respecting live revocation", () => {
+  it("is heard for every project by an active site-wide mark, still requiring a sessionKey and failing closed when isSiteWideActive is omitted or false", () => {
     const siteApp: AppConnectionMark = { ...app, siteWide: true, siteWidePageId: "dashboard", siteWideItemId: "live" };
+    const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (mark) => mark.siteWide === true };
     for (const event of CHAT_EVENTS) {
-      expect(appHearsPayload(siteApp, { sessionKey: A_KEY }, lookup, event), `${event} own`).toBe(true);
-      expect(appHearsPayload(siteApp, { sessionKey: B_KEY }, lookup, event), `${event} other`).toBe(true);
-      expect(appHearsPayload(siteApp, { runId: "r-1", stream: "assistant" }, lookup, event), `${event} none`).toBe(
-        false,
-      );
+      expect(appHearsPayload(siteApp, { sessionKey: A_KEY }, activeLookup, event), `${event} own`).toBe(true);
+      expect(appHearsPayload(siteApp, { sessionKey: B_KEY }, activeLookup, event), `${event} other`).toBe(true);
+      expect(
+        appHearsPayload(siteApp, { runId: "r-1", stream: "assistant" }, activeLookup, event),
+        `${event} none`,
+      ).toBe(false);
+      expect(appHearsPayload(siteApp, { sessionKey: B_KEY }, lookup, event), `${event} omitted-check`).toBe(false);
       expect(
         appHearsPayload(siteApp, { sessionKey: B_KEY }, { ...lookup, isSiteWideActive: () => false }, event),
         `${event} revoked`,

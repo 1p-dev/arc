@@ -241,7 +241,15 @@ describe("one-time site-wide confirmation store, RPC, agent card, and live revoc
     expect((await call({ ref: PROJ_APP }, noDevice)).ok).toBe(false);
     expect(hasAppSiteWideConfirm(PROJ_APP, db)).toBe(false);
 
-    // Paired operator device succeeds and writes + logs.
+    // Write-only paired operator device (without operator.admin / owner authority) refused.
+    const writeOnly = operatorClient("device-write-only");
+    writeOnly.connect.scopes = ["operator.read", "operator.write"];
+    const fromWriteOnly = await call({ ref: PROJ_APP }, writeOnly);
+    expect(fromWriteOnly.ok).toBe(false);
+    expect(fromWriteOnly.error?.details).toEqual({ reason: "operator_only" });
+    expect(hasAppSiteWideConfirm(PROJ_APP, db)).toBe(false);
+
+    // Paired owner operator device succeeds and writes + logs.
     const fromOperator = await call({ ref: PROJ_APP }, operatorClient("device-op-42"));
     expect(fromOperator.ok).toBe(true);
     expect((fromOperator.payload as { ok: true; confirm: { deviceId: string } }).confirm.deviceId).toBe("device-op-42");

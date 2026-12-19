@@ -87,7 +87,7 @@ export type AppProjectLookup = {
   /**
    * Whether a `siteWide: true` mark is still backed by a stored `scope: "site"` page item for this app (and still
    * carries any required one-time confirmation). Checked live on every call and event so revoking site-wide scope
-   * stops widened reach immediately on live connections. Absent from stand-in lookups that test a static mark.
+   * stops widened reach immediately on live connections. Fails closed to `false` when omitted.
    */
   isSiteWideActive?: (app: AppConnectionMark) => boolean;
 };
@@ -140,12 +140,15 @@ export const APP_PROJECT_PINS: Readonly<Record<string, "project" | "projectId">>
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 const isWildcardAll = (value: string): boolean => value.trim().toLowerCase() === "all";
 
-/** Whether `app` currently holds active whole-site scope (live-checked when `lookup.isSiteWideActive` is wired). */
+/**
+ * Whether `app` currently holds active whole-site scope. Fails closed when `lookup.isSiteWideActive` is absent so no
+ * lookup can silently honor a stale static `siteWide: true` mark.
+ */
 function isActiveSiteWide(app: AppConnectionMark, lookup: AppProjectLookup): boolean {
-  if (app.siteWide !== true) {
+  if (app.siteWide !== true || !lookup.isSiteWideActive) {
     return false;
   }
-  return lookup.isSiteWideActive ? lookup.isSiteWideActive(app) : true;
+  return lookup.isSiteWideActive(app);
 }
 
 function sessionKeysNamed(method: string, sent: Record<string, unknown>): string[] {
@@ -233,7 +236,7 @@ export function appCascadeFilter(
 export type AppCall = { project?: unknown };
 
 export type AppCallProjectOptions = {
-  /** Live-checked site-wide state; defaults to `app.siteWide === true`. */
+  /** Live-checked site-wide state; fails closed to `false` when omitted. */
   siteWide?: boolean;
   /** Request parameters: for a site-wide mark, a held project named in `projectId`/`project` wins. */
   params?: Record<string, unknown>;
@@ -243,13 +246,14 @@ export type AppCallProjectOptions = {
 
 /**
  * The project a call is held to:
- * - For a site-wide mark (including project apps), the project the call names (any project the store holds), else the
- *   host's current project (`call.project`, then `currentProjectId`, then `scopeProjectId`).
- * - For a project-held mark, a project's own app is always held to its `scopeProjectId`; an Arc app takes the host's
- *   stamped project, else the connection's last project, else `scopeProjectId`.
+ * - For a live-verified site-wide call (`options?.siteWide === true`, including project apps), the project the call
+ *   names (any project the store holds), else the host's current project (`call.project`, then `currentProjectId`,
+ *   then `scopeProjectId`).
+ * - Otherwise (project-held mark or omitted live check), a project's own app is always held to its `scopeProjectId`;
+ *   an Arc app takes the host's stamped project, else the connection's last project, else `scopeProjectId`.
  */
 export function appCallProject(app: AppConnectionMark, call?: AppCall, options?: AppCallProjectOptions): string {
-  const siteWide = options?.siteWide ?? app.siteWide === true;
+  const siteWide = options?.siteWide === true;
   if (app.source === "project" && !siteWide) {
     return app.scopeProjectId;
   }
