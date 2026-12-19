@@ -335,8 +335,9 @@ export type CrossPayerCheckDecision =
 
 /**
  * Resolve the effective set of pool IDs a project's agents may use freely.
- * When `allowedPools` is unset or empty, only `"default"` (plus the project's
- * own `defaultPoolId` if configured) is allowed without operator confirmation.
+ * Uses the project's `allowedPools` list when non-empty; otherwise its own
+ * `defaultPoolId` alone when configured; otherwise Default Pool (`"default"`)
+ * alone. Never unions `defaultPoolId` with `"default"`.
  */
 export function effectiveAllowedPoolsForProject(project?: {
   allowedPools?: readonly string[];
@@ -351,11 +352,8 @@ export function effectiveAllowedPoolsForProject(project?: {
     }
   }
   if (set.size === 0) {
-    set.add(DEFAULT_ACCOUNT_POOL_ID);
     const projectDefault = normalizePoolRef(project?.defaultPoolId);
-    if (projectDefault) {
-      set.add(projectDefault);
-    }
+    set.add(projectDefault ?? DEFAULT_ACCOUNT_POOL_ID);
   }
   return [...set];
 }
@@ -378,8 +376,8 @@ export function describePoolPayer(pool: Pick<AccountPool, "id" | "name" | "isDef
  * project's `allowedPools` requires operator confirmation.
  *
  * Security invariant:
- * - Missing/unset project `allowedPools` defaults strictly to `["default"]`
- *   (plus `project.defaultPoolId` when explicitly configured by the operator).
+ * - Missing/unset project `allowedPools` defaults strictly to `project.defaultPoolId`
+ *   alone when configured, or `["default"]` alone when neither is configured.
  * - Any requested pool outside `allowedPools` ALWAYS returns
  *   `{ allowed: false, requiresConfirmation: true, ... }` — never a silent
  *   cross-payer leak, and never a flat refusal of trusted agents.

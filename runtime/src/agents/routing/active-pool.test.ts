@@ -263,10 +263,26 @@ describe("active-pool resolution hierarchy", () => {
 });
 
 describe("cross-payer confirm guard (pure policy)", () => {
-  it("defaults unset allowedPools strictly to Default Pool (plus configured project defaultPoolId)", () => {
+  it("admits a project's default pool alone when allowedPools is unset or empty, and Default Pool alone when neither is set", () => {
     expect(effectiveAllowedPoolsForProject(undefined)).toEqual(["default"]);
     expect(effectiveAllowedPoolsForProject({ allowedPools: [] })).toEqual(["default"]);
-    expect(effectiveAllowedPoolsForProject({ defaultPoolId: "studio" })).toEqual(["default", "studio"]);
+    expect(effectiveAllowedPoolsForProject({ defaultPoolId: "studio" })).toEqual(["studio"]);
+    expect(effectiveAllowedPoolsForProject({ defaultPoolId: "studio", allowedPools: [] })).toEqual(["studio"]);
+    expect(effectiveAllowedPoolsForProject({ defaultPoolId: "studio", allowedPools: ["client-x"] })).toEqual([
+      "client-x",
+    ]);
+
+    // A project with only defaultPoolId set must require confirmation before crossing to Default Pool.
+    const defaultOnlyProject = { id: "p-default-only", name: "Default-Only Project", defaultPoolId: "studio" };
+    expect(checkCrossPayerPoolAccess({ requestedPool: STUDIO_POOL, project: defaultOnlyProject })).toMatchObject({
+      allowed: true,
+      allowedPools: ["studio"],
+    });
+    expect(checkCrossPayerPoolAccess({ requestedPool: DEFAULT_POOL, project: defaultOnlyProject })).toMatchObject({
+      allowed: false,
+      requiresConfirmation: true,
+      allowedPools: ["studio"],
+    });
   });
 
   it("allows pools inside project.allowedPools freely and requires confirmation outside", () => {
