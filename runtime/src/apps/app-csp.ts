@@ -19,9 +19,9 @@
  *   are readable by anyone holding the instance address already, and no credential rides these requests.
  * - `no-referrer`, so the instance id never reaches another site; `no-store`; `nosniff`.
  *
- * The design of 21 Nov 2026 ("Layer 1 as it will be built", item 7) fixes the base directives; `__ui/chat-thread`
- * extends display-only image, media, and sandboxed nested-frame loading with `img-src https:`, `media-src 'self' blob:`,
- * and `frame-src 'self' https:`.
+ * The design of 21 Nov 2026 ("Layer 1 as it will be built", item 7) fixes the base directives; display-only image,
+ * media, and sandboxed nested-frame loading extend them with `img-src https:`, `media-src 'self' blob:`, and
+ * `frame-src 'self' https:`.
  */
 
 export const APP_DOCUMENT_SANDBOX = "sandbox allow-scripts allow-downloads";
