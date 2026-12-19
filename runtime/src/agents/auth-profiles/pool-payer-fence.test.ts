@@ -1457,5 +1457,151 @@ describe("chat-turn pool payer fence", () => {
     } finally {
       rotationTesting.setDepsForTest(null);
     }
+
+    // model-fallback and pi-embedded-runner pool refusals use the same pool display name and audience rules.
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "p1-pool-refusal-wording-"));
+    const sessionFile = path.join(tmpDir, "session.jsonl");
+    const workspaceDir = path.join(tmpDir, "workspace");
+    await fs.mkdir(workspaceDir, { recursive: true });
+    try {
+      await fs.writeFile(path.join(tmpDir, "auth-profiles.json"), JSON.stringify(store));
+      const cfg = {} as PlayerOneConfig;
+
+      // model-fallback: operator turn on named pool gets pool display name, never raw pool id.
+      const fallbackOpErr = await runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        agentDir: tmpDir,
+        poolId: "g1-internal",
+        turnContext: { outside: false, unattended: false, poolId: "g1-internal" },
+        fallbacksOverride: [],
+        run: async () => {
+          throw new Error("should-not-run");
+        },
+      }).catch((e: unknown) => e);
+      expect(fallbackOpErr).toBeInstanceOf(Error);
+      expect((fallbackOpErr as Error).message).toContain("Anthropic isn't in this chat's account pool, Client G1.");
+      expect((fallbackOpErr as Error).message).not.toContain("g1-internal");
+
+      // model-fallback: disabled chat kind uses lacksKind wording with pool display name.
+      const fallbackKindErr = await runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        agentDir: tmpDir,
+        poolId: "pool-no-chat-id",
+        turnContext: { outside: false, unattended: false, poolId: "pool-no-chat-id" },
+        fallbacksOverride: [],
+        run: async () => {
+          throw new Error("should-not-run");
+        },
+      }).catch((e: unknown) => e);
+      expect(fallbackKindErr).toBeInstanceOf(Error);
+      expect((fallbackKindErr as Error).message).toContain(
+        "Anthropic isn't used for this in this chat's account pool, No Chat Pool.",
+      );
+      expect((fallbackKindErr as Error).message).not.toContain("pool-no-chat-id");
+
+      // model-fallback: outsider turn gets reason only.
+      const fallbackOutsideErr = await runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        agentDir: tmpDir,
+        poolId: "g1-internal",
+        turnContext: { outside: true, unattended: false, poolId: "g1-internal" },
+        fallbacksOverride: [],
+        run: async () => {
+          throw new Error("should-not-run");
+        },
+      }).catch((e: unknown) => e);
+      expect(fallbackOutsideErr).toBeInstanceOf(Error);
+      expect((fallbackOutsideErr as Error).message).toContain("This isn't in this chat's account pool.");
+      expect((fallbackOutsideErr as Error).message).not.toContain("Client G1");
+      expect((fallbackOutsideErr as Error).message).not.toContain("g1-internal");
+
+      // pi-embedded-runner: operator turn on named pool gets pool display name, never raw pool id.
+      const runnerOpErr = await runEmbeddedPiAgent({
+        sessionId: "sess-g1-op",
+        sessionFile,
+        workspaceDir,
+        agentDir: tmpDir,
+        config: cfg,
+        prompt: "hi",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        poolId: "g1-internal",
+        senderIsOwner: true,
+        inputProvenance: { kind: "external_user", origin: "operator" },
+        timeoutMs: 10_000,
+        runId: "run-g1-op",
+      }).catch((e: unknown) => e);
+      expect(runnerOpErr).toBeInstanceOf(Error);
+      expect((runnerOpErr as Error).message).toBe("Anthropic isn't in this chat's account pool, Client G1.");
+      expect((runnerOpErr as Error).message).not.toContain("g1-internal");
+
+      // pi-embedded-runner: outsider turn gets reason only.
+      const runnerOutsideErr = await runEmbeddedPiAgent({
+        sessionId: "sess-g1-outside",
+        sessionFile,
+        workspaceDir,
+        agentDir: tmpDir,
+        config: cfg,
+        prompt: "hi",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        poolId: "g1-internal",
+        senderIsOwner: false,
+        inputProvenance: { kind: "external_user", origin: "contact" },
+        timeoutMs: 10_000,
+        runId: "run-g1-outside",
+      }).catch((e: unknown) => e);
+      expect(runnerOutsideErr).toBeInstanceOf(Error);
+      expect((runnerOutsideErr as Error).message).toBe("This isn't in this chat's account pool.");
+      expect((runnerOutsideErr as Error).message).not.toContain("Client G1");
+      expect((runnerOutsideErr as Error).message).not.toContain("g1-internal");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("auth-profile-rotation keeps the allowed-profiles refusal branch on an unpooled install", async () => {
+    const store = makeTwoAccountStore({
+      usageStats: {
+        "anthropic:acct-a": { cooldownUntil: Date.now() + 60_000 },
+        "anthropic:acct-b": { cooldownUntil: Date.now() + 60_000 },
+      },
+    });
+    const model = {
+      id: "claude-sonnet-4-6",
+      name: "claude-sonnet-4-6",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 16_000,
+      maxTokens: 2048,
+    } as const;
+    rotationTesting.setDepsForTest({
+      loadAuthProfileStoreForRuntime: () => store,
+      prepareProviderRuntimeAuth: async () => undefined,
+    });
+    try {
+      const err = await runWithAuthProfileRotation({
+        model: model as never,
+        allowedProfiles: ["anthropic:acct-a"],
+        preferredProfileId: "anthropic:acct-b",
+        allowCooldownProbe: false,
+        fallback: { apiKey: "turn-own-key", profileId: "anthropic:acct-b" }, // secret-scan-ok -- inert test fixture
+        attempt: async () => "should-not-run",
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toBe('No eligible allowed auth profile found for provider "anthropic".');
+    } finally {
+      rotationTesting.setDepsForTest(null);
+    }
   });
 });

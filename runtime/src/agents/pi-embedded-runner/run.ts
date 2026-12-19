@@ -150,6 +150,7 @@ import {
   readPlayerOnePlanRefusal,
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
+import { describeNotInPool } from "../providers/provider-access-message.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../routing/pool-fence-seen.js";
 import {
@@ -165,7 +166,7 @@ import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
-import { runInTurnUseScope } from "../turn-use-scope.js";
+import { effectiveTurnUseContext, runInTurnUseScope } from "../turn-use-scope.js";
 import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type NormalizedUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -481,6 +482,24 @@ function buildCompactionImpossibleFitRunResult(params: {
       error: { kind: params.reason, message: errorText },
     },
   };
+}
+
+function describeRunnerPoolRefusal(params: { provider: string; poolId: string | undefined; outside: boolean }): string {
+  const effectivePoolId = params.poolId?.trim() || DEFAULT_ACCOUNT_POOL_ID;
+  let pool: ReturnType<typeof readAccountPool>;
+  try {
+    pool = readAccountPool(effectivePoolId);
+  } catch {
+    pool = undefined;
+  }
+  const poolName = pool?.name?.trim() || undefined;
+  const lacksKind = pool?.disabledKinds?.chat === true;
+  return describeNotInPool({
+    provider: params.provider,
+    ...(poolName ? { poolName } : {}),
+    outside: params.outside,
+    lacksKind,
+  });
 }
 
 export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promise<EmbeddedPiRunResult> {
@@ -1640,7 +1659,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       activePoolId === UNREADABLE_ACCOUNT_POOL_ID
                         ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
                         : hasHardPoolFence || poolFenced
-                          ? `No eligible account in pool "${activePoolId ?? "default"}" for ${provider}/${modelId}.`
+                          ? describeRunnerPoolRefusal({
+                              provider,
+                              poolId: activePoolId,
+                              outside: effectiveTurnUseContext(turnContext).outside,
+                            })
                           : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
                   });
                 }
