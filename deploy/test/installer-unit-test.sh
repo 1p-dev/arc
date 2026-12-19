@@ -3081,6 +3081,27 @@ if command -v mawk >/dev/null 2>&1; then
   awk_status_check mawk
 fi
 
+# 10ab. fold_heal_is_capped: with FOLD_HEAL_CAP_SINCE=0.6.3-practice.5, plain 0.6.3 and
+#       later releases plus 0.6.3-practice.5 itself are capped (rc 0); practice.4 and
+#       rc.1 are uncapped (rc 1).
+fold_heal_cap_rc() {
+  local rc=0
+  bash -c '
+    source <(sed -e "s/^main \"\\\$@\"\$//" "$1")
+    FOLD_HEAL_CAP_SINCE="0.6.3-practice.5"
+    rc=0
+    fold_heal_is_capped "$2" || rc=$?
+    exit "$rc"
+  ' _ "${DEPLOY_DIR}/upgrade.sh" "$1" || rc=$?
+  printf '%s' "$rc"
+}
+for ver in 0.6.3 0.6.4 0.6.3-practice.5; do
+  assert_eq "$(fold_heal_cap_rc "$ver")" "0" "10ab: heal-cap version check: ${ver} is capped"
+done
+for ver in 0.6.3-practice.4 0.6.3-rc.1; do
+  assert_eq "$(fold_heal_cap_rc "$ver")" "1" "10ab: heal-cap version check: ${ver} is uncapped"
+done
+
 # The version upgrade's switch refusal now points at the switch.
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" "To switch, run ./upgrade.sh --switch-embedding-provider with the new provider" "10k: the upgrade's switch refusal names --switch-embedding-provider"
 
