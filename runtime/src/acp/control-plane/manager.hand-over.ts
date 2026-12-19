@@ -15,7 +15,6 @@ import { boundHarnessTargetConflict } from "../../agents/agent-harness/bound-tar
 import { buildHarnessHandOver } from "../../agents/agent-harness/hand-over.js";
 import { resolveHarnessAgentTarget } from "../../agents/agent-harness/start-target.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
-import { isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessSessionTarget, SessionEntry } from "../../config/sessions/types.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
@@ -54,6 +53,35 @@ function readBoundHarnessSessionTarget(params: {
   return state.target;
 }
 
+function assertBoundHarnessTargetMatchesResolved(params: {
+  sessionKey: string;
+  agentId: string | undefined;
+  boundTarget: HarnessSessionTarget;
+  resolved: ReturnType<typeof resolveHarnessAgentTarget>;
+}): void {
+  const { sessionKey, agentId, boundTarget, resolved } = params;
+  if (resolved.kind === "none" || !agentId) {
+    if (boundTarget.place.kind === "sidekick" || !agentId || normalizeAgentId(agentId) !== boundTarget.harness) {
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        `Session ${sessionKey} is bound to harness "${boundTarget.harness}", which no longer matches an authorized harness agent.`,
+      );
+    }
+    return;
+  }
+  if (resolved.kind === "refused") {
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resolved.error);
+  }
+  const conflict = boundHarnessTargetConflict({
+    bound: boundTarget,
+    resolved: resolved.target,
+    agentId,
+  });
+  if (conflict) {
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", `Session ${sessionKey} is ${conflict}. Start a new chat.`);
+  }
+}
+
 /**
  * The routing profile and the paired computer a harness agent's row names; none for a session whose agent is no harness
  * agent, and neither for one on its harness's own profile on this installation (`harness-endpoint.ts`).
@@ -64,44 +92,11 @@ export async function readHarnessAgentRouting(
 ): Promise<HarnessAgentRouting | undefined> {
   const boundTarget = readBoundHarnessSessionTarget({ sessionKey, cfg: opts?.cfg, entry: opts?.entry });
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
-  const row = agentId ? getAgentHarness(agentId) : undefined;
   if (boundTarget) {
-    if (!row) {
-      if (boundTarget.place.kind === "sidekick" || !agentId || normalizeAgentId(agentId) !== boundTarget.harness) {
-        throw new AcpRuntimeError(
-          "ACP_SESSION_INIT_FAILED",
-          `Session ${sessionKey} is bound to harness "${boundTarget.harness}", which no longer matches an authorized harness agent.`,
-        );
-      }
-      return undefined;
-    }
-    if (row.harness !== boundTarget.harness) {
-      throw new AcpRuntimeError(
-        "ACP_SESSION_INIT_FAILED",
-        `Session ${sessionKey} is bound to harness "${boundTarget.harness}", not "${row.harness}". Start a new chat.`,
-      );
-    }
-    if (boundTarget.place.kind === "gateway" && row.machine !== null) {
-      throw new AcpRuntimeError(
-        "ACP_SESSION_INIT_FAILED",
-        `Session ${sessionKey} is bound to the gateway and cannot move to paired computer "${row.machine}". Start a new chat.`,
-      );
-    }
-    if (boundTarget.place.kind === "sidekick") {
-      if (row.machine === null && !isMachineSignedInHarness(row.harness)) {
-        throw new AcpRuntimeError(
-          "ACP_SESSION_INIT_FAILED",
-          `Session ${sessionKey} is bound to paired computer "${boundTarget.place.name}" and cannot fall back to the gateway. Start a new chat.`,
-        );
-      }
-      if ((row.signInHome ?? undefined) !== (boundTarget.signIn?.home ?? undefined)) {
-        throw new AcpRuntimeError(
-          "ACP_SESSION_INIT_FAILED",
-          `Session ${sessionKey} is bound to a different sign-in home than agent "${agentId}" currently uses. Start a new chat.`,
-        );
-      }
-    }
+    const resolved = agentId ? resolveHarnessAgentTarget({ agentId }) : { kind: "none" as const };
+    assertBoundHarnessTargetMatchesResolved({ sessionKey, agentId, boundTarget, resolved });
   }
+  const row = agentId ? getAgentHarness(agentId) : undefined;
   return row
     ? {
         ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
@@ -124,33 +119,19 @@ export async function readHarnessSessionStart(params: {
   });
   const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
   const resolved = agentId ? resolveHarnessAgentTarget({ agentId }) : { kind: "none" as const };
+  if (boundTarget) {
+    assertBoundHarnessTargetMatchesResolved({
+      sessionKey: params.sessionKey,
+      agentId,
+      boundTarget,
+      resolved,
+    });
+  }
   if (resolved.kind === "none" || !agentId) {
-    if (
-      boundTarget &&
-      (boundTarget.place.kind === "sidekick" || !agentId || normalizeAgentId(agentId) !== boundTarget.harness)
-    ) {
-      throw new AcpRuntimeError(
-        "ACP_SESSION_INIT_FAILED",
-        `Session ${params.sessionKey} is bound to harness "${boundTarget.harness}", which no longer matches an authorized harness agent.`,
-      );
-    }
     return { additionalDirectories: [], readOnly: false };
   }
   if (resolved.kind === "refused") {
     throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resolved.error);
-  }
-  if (boundTarget) {
-    const conflict = boundHarnessTargetConflict({
-      bound: boundTarget,
-      resolved: resolved.target,
-      agentId,
-    });
-    if (conflict) {
-      throw new AcpRuntimeError(
-        "ACP_SESSION_INIT_FAILED",
-        `Session ${params.sessionKey} is ${conflict}. Start a new chat.`,
-      );
-    }
   }
   const { home, machine } = resolved.target;
   const [handOver, mcp] = await Promise.all([

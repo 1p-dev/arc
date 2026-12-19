@@ -623,12 +623,15 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
       }),
     ).toMatchObject({ kind: "refused" });
 
-    // Drifting the agent's sign-in home or machine must refuse rather than silently moving the bound session.
+    // Drifting the agent's sign-in home or machine must refuse in routing, start, and open-chat rather than silently moving the bound session.
     await setAgentHarness({
       ...defaultAgentHarnessRow("agy-two", "antigravity"),
       machine: "other-box",
       signInHome: "agy-d2",
     });
+    await expect(readHarnessAgentRouting(AGY_ACP_KEY, { cfg: BASE_CFG, entry: boundEntry })).rejects.toThrow(
+      /bound to paired computer/i,
+    );
     await expect(
       readHarnessSessionStart({ cfg: BASE_CFG, sessionKey: AGY_ACP_KEY, cwd: undefined, entry: boundEntry }),
     ).rejects.toThrow(/bound to paired computer/i);

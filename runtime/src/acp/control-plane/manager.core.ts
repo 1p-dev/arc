@@ -583,6 +583,7 @@ export class AcpSessionManager {
         kind: "ready",
         sessionKey,
         meta: acp,
+        ...(entry ? { entry } : {}),
       };
     }
     if (isAcpSessionKey(sessionKey)) {
@@ -719,6 +720,7 @@ export class AcpSessionManager {
               cfg: params.cfg,
               sessionKey: session.sessionKey,
               meta: resolution.meta,
+              entry: resolution.entry,
             });
             const reconciled = await this.reconcileRuntimeSessionIdentifiers({
               cfg: params.cfg,
@@ -842,12 +844,14 @@ export class AcpSessionManager {
       // backend starts for the session is handed it. So does the endpoint key:
       // a harness reads its endpoint settings as its session starts.
       this.connectPlayerOneMcp({ cfg: input.cfg, sessionKey, agent, runtime });
+      const initialEntry = this.deps.readSessionEntry({ cfg: input.cfg, sessionKey })?.entry;
       try {
         await this.routeHarnessEndpoint({
           cfg: input.cfg,
           sessionKey,
           agent,
           runtime,
+          entry: initialEntry,
           // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
           starting: true,
           ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
@@ -862,7 +866,7 @@ export class AcpSessionManager {
       let start: HarnessSessionStart;
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
       try {
-        start = await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: requestedCwd });
+        start = await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: requestedCwd, entry: initialEntry });
         handle = await withAcpRuntimeErrorBoundary({
           run: async () =>
             await runtime.ensureSession({
@@ -1001,6 +1005,7 @@ export class AcpSessionManager {
           sessionKey,
         });
         const resolvedMeta = requireReadySessionMeta(resolution);
+        const resolvedEntry = resolution.kind === "ready" ? resolution.entry : undefined;
         const {
           runtime,
           handle: ensuredHandle,
@@ -1009,6 +1014,7 @@ export class AcpSessionManager {
           cfg: params.cfg,
           sessionKey,
           meta: resolvedMeta,
+          entry: resolvedEntry,
         });
         let handle = ensuredHandle;
         let meta = ensuredMeta;
@@ -1079,6 +1085,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         meta: resolvedMeta,
+        entry: resolution.kind === "ready" ? resolution.entry : undefined,
       });
       const capabilities = await this.resolveRuntimeCapabilities({ runtime, handle });
       if (!capabilities.controls.includes("session/set_mode") || !runtime.setMode) {
@@ -1136,6 +1143,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         meta: resolvedMeta,
+        entry: resolution.kind === "ready" ? resolution.entry : undefined,
       });
       const inferredPatch = inferRuntimeOptionPatchFromConfigOption(key, value);
       const capabilities = await this.resolveRuntimeCapabilities({ runtime, handle });
@@ -1332,6 +1340,7 @@ export class AcpSessionManager {
       sessionKey,
     });
     const resolvedMeta = requireReadySessionMeta(resolution);
+    const resolvedEntry = resolution.kind === "ready" ? resolution.entry : undefined;
     const operatorPackages = getOperatorExtensions().packages;
     let carriesOperatorPrompt = false;
     let handOverPending = false;
@@ -1355,6 +1364,7 @@ export class AcpSessionManager {
         cfg: input.cfg,
         sessionKey,
         meta: resolvedMeta,
+        entry: resolvedEntry,
         backendWait: { signal: input.signal },
       });
       runtime = ensured.runtime;
@@ -1377,6 +1387,7 @@ export class AcpSessionManager {
         sessionKey,
         harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
         runtime,
+        entry: resolvedEntry,
         cwd: resolveAcpSessionCwd(meta),
         ...(resolveRuntimeOptionsFromMeta(meta).model
           ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model }
@@ -1974,6 +1985,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         meta: resolvedMeta,
+        entry: resolution.kind === "ready" ? resolution.entry : undefined,
       });
       try {
         await withAcpRuntimeErrorBoundary({
@@ -2167,6 +2179,7 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     meta: SessionAcpMeta;
+    entry?: SessionEntry;
     /** A turn's: at boot, wait for the backend (`requireBackend`). */
     backendWait?: { signal?: AbortSignal };
   }): Promise<{
@@ -2224,6 +2237,7 @@ export class AcpSessionManager {
       sessionKey: params.sessionKey,
       agent,
       runtime,
+      entry: params.entry,
       ...(runtimeOptions.model ? { pinnedModel: runtimeOptions.model } : {}),
     });
     const previousMeta = params.meta;
@@ -2234,6 +2248,7 @@ export class AcpSessionManager {
       cfg: params.cfg,
       sessionKey: params.sessionKey,
       cwd,
+      entry: params.entry,
     });
     const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
     const ensureSession = async (resumeSessionId?: string) =>
@@ -2820,6 +2835,7 @@ export class AcpSessionManager {
     sessionKey: string;
     harness: string;
     runtime: AcpRuntime;
+    entry?: SessionEntry;
     cwd: string | undefined;
     /** The model pinned on the session itself, which its endpoint settings name over the harness's rule. */
     pinnedModel?: string;
@@ -2837,6 +2853,7 @@ export class AcpSessionManager {
       sessionKey: params.sessionKey,
       agent: params.harness,
       runtime: params.runtime,
+      entry: params.entry,
       ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
     });
     // The keys it was started with are files for the whole session: written now
@@ -2867,11 +2884,12 @@ export class AcpSessionManager {
     sessionKey: string;
     agent: string;
     runtime: AcpRuntime;
+    entry?: SessionEntry;
     starting?: boolean;
     pinnedModel?: string;
   }): Promise<boolean> {
     try {
-      const agent = await this.harnessAgentRouting(params.sessionKey, params.cfg);
+      const agent = await this.harnessAgentRouting(params.sessionKey, params.cfg, params.entry);
       return await routeHarnessSession({
         ...params,
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
@@ -2999,12 +3017,18 @@ export class AcpSessionManager {
   private async harnessAgentRouting(
     sessionKey: string,
     cfg: PlayerOneConfig,
+    entry?: SessionEntry,
   ): Promise<HarnessAgentRouting | undefined> {
     if (this.deps.harnessAgentRouting) {
       return await this.deps.harnessAgentRouting(sessionKey);
     }
-    const entry = this.deps.readSessionEntry({ cfg, sessionKey })?.entry;
-    return await (await import("./manager.hand-over.js")).readHarnessAgentRouting(sessionKey, { cfg, entry });
+    const resolvedEntry = entry !== undefined ? entry : this.deps.readSessionEntry({ cfg, sessionKey })?.entry;
+    return await (
+      await import("./manager.hand-over.js")
+    ).readHarnessAgentRouting(sessionKey, {
+      cfg,
+      entry: resolvedEntry,
+    });
   }
 
   /** What a harness agent's session starts with (`manager.hand-over.ts`); nothing for any other session. */
@@ -3012,12 +3036,16 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     cwd: string | undefined;
+    entry?: SessionEntry;
   }): Promise<HarnessSessionStart> {
     if (this.deps.harnessSessionStart) {
       return await this.deps.harnessSessionStart(params);
     }
-    const entry = this.deps.readSessionEntry({ cfg: params.cfg, sessionKey: params.sessionKey })?.entry;
-    return await (await import("./manager.hand-over.js")).readHarnessSessionStart({ ...params, entry });
+    const resolvedEntry =
+      params.entry !== undefined
+        ? params.entry
+        : this.deps.readSessionEntry({ cfg: params.cfg, sessionKey: params.sessionKey })?.entry;
+    return await (await import("./manager.hand-over.js")).readHarnessSessionStart({ ...params, entry: resolvedEntry });
   }
 
   /** One structured line per hand-over delivery so operators and logs can see what reached the harness. */
