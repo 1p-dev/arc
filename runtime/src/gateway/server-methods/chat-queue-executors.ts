@@ -135,6 +135,7 @@ export function createComposerSessionSettingsApplier(params: {
               ts: Date.now(),
               effectiveThinkingLevel: thinking.level,
               thinkingLevelIsOverride: thinking.isOverride,
+              ...(applied.entry.fastMode !== undefined ? { fastMode: applied.entry.fastMode } : {}),
             },
             connIds,
             { dropIfSlow: true },

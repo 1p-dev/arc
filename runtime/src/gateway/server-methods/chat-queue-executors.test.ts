@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
     providerOverride: "anthropic",
     modelOverride: "claude-fable-5-2",
     thinkingLevel: "high",
+    fastMode: true,
   } as SessionEntry,
 }));
 
@@ -117,6 +118,7 @@ describe("createComposerSessionSettingsApplier", () => {
       reason: "patch",
       effectiveThinkingLevel: "high",
       thinkingLevelIsOverride: true,
+      fastMode: true,
     });
     expect(state.broadcasts[0]?.payload).not.toHaveProperty("phase");
   });

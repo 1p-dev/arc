@@ -226,7 +226,7 @@ describe("chat.activity session view model preserves operator pin", () => {
     expect(state.updates).toBe(0);
   });
 
-  it("never persists a lazy repin to the session store during a chat.activity read", async () => {
+  it("never persists a lazy repin to the session store during a chat.activity read, uses a stable notice timestamp, and does not label the move session_pin", async () => {
     const key = "agent:manager:subagent:a2a-plan";
     // Even if the pool no longer contains the pinned model's account, reading chat.activity
     // must not overwrite the stored pin on disk (only a turn may re-pin).
@@ -238,19 +238,39 @@ describe("chat.activity session view model preserves operator pin", () => {
     };
     state.stored[key] = {
       sessionId: "sess-plan",
-      updatedAt: 1,
+      updatedAt: 1234,
       sessionFile: "/tmp/activity-session-switch/none.jsonl",
       playerOneSessionVersion: 1,
       providerOverride: "anthropic",
       modelOverride: "claude-fable-5-2",
     } as SessionEntry;
 
-    await resolveChatActivitySnapshot(key, makeContext());
+    const first = await resolveChatActivitySnapshot(key, makeContext());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const second = await resolveChatActivitySnapshot(key, makeContext());
     await new Promise((resolve) => setTimeout(resolve, 25));
 
     expect(state.stored[key].providerOverride).toBe("anthropic");
     expect(state.stored[key].modelOverride).toBe("claude-fable-5-2");
     expect(state.updates).toBe(0);
+    // Notice timestamp stays stable across reads so a dismissed banner does not re-appear.
+    expect(first.repinNotice).toMatchObject({
+      oldModel: "anthropic/claude-fable-5-2",
+      newModel: "anthropic/claude-opus-5-5",
+      at: 1234,
+    });
+    expect(second.repinNotice?.at).toBe(first.repinNotice?.at);
+    // A system repin onto the fallback route must not be labeled as an operator session_pin.
+    expect(first.routeDecision?.source).not.toBe("session_pin");
+    expect(first.routeDecision).toMatchObject({
+      source: "rule",
+      label: "Agent model rule",
+      effectiveModel: {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+      },
+    });
+    expect(first.modelChosenBy).toBeNull();
   });
 
   it("splits a combined provider/model pin when providerOverride is omitted", async () => {
@@ -305,5 +325,45 @@ describe("chat.activity session view model preserves operator pin", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(state.updates).toBe(0);
+  });
+
+  it("chat.history never persists a lazy repin when the pool is emptied and keeps the notice stable", async () => {
+    const key = "agent:manager:subagent:a2a-plan";
+    state.pools["team-pool"] = {
+      id: "team-pool",
+      name: "Team Pool",
+      isDefault: false,
+      accountOrder: [],
+    };
+    state.stored[key] = {
+      sessionId: "sess-plan",
+      updatedAt: 5678,
+      sessionFile: "/tmp/activity-session-switch/none.jsonl",
+      playerOneSessionVersion: 1,
+      providerOverride: "anthropic",
+      modelOverride: "claude-fable-5-2",
+    } as SessionEntry;
+
+    let response: { ok: boolean; payload?: Record<string, unknown> } | undefined;
+    await chatHandlers["chat.history"]({
+      params: { sessionKey: key },
+      respond: (ok: boolean, payload?: unknown) => {
+        response = { ok, payload: payload as Record<string, unknown> };
+      },
+      context: makeContext(),
+    } as Parameters<(typeof chatHandlers)["chat.history"]>[0]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(response?.ok).toBe(true);
+    expect(state.stored[key].providerOverride).toBe("anthropic");
+    expect(state.stored[key].modelOverride).toBe("claude-fable-5-2");
+    expect(state.updates).toBe(0);
+    expect(response?.payload?.repinNotice).toMatchObject({
+      oldModel: "anthropic/claude-fable-5-2",
+      newModel: "anthropic/claude-opus-5-5",
+      at: 5678,
+    });
+    expect((response?.payload?.routeDecision as { source?: string } | undefined)?.source).toBe("rule");
+    expect(response?.payload?.modelChosenBy).toBeNull();
   });
 });
