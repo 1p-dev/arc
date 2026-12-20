@@ -229,4 +229,28 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     await expect(staleLoad).resolves.toBeNull();
     expect(getCachedProviderAccounts()).toBe(freshData as ProviderAccountsMap);
   });
+
+  it("keeps named machine sign-ins in profiles for lookup without leaking them into byProfile", async () => {
+    const gw = fakeGw([
+      {
+        id: "google-antigravity:node-pc",
+        provider: "google-antigravity",
+        source: "profile",
+        type: "machine",
+        accountKind: "subscription",
+        customName: "Antigravity d1",
+      },
+    ]);
+
+    const data = await loadProviderAccounts(gw, { force: true });
+
+    expect(data!.profiles?.["google-antigravity:node-pc"]).toMatchObject({
+      id: "google-antigravity:node-pc",
+      provider: "google-antigravity",
+      type: "machine",
+      customName: "Antigravity d1",
+    });
+    expect(data!.byProfile["google-antigravity:node-pc"]).toBeUndefined();
+    expect(data!.byProvider["google-antigravity"]).toBeUndefined();
+  });
 });

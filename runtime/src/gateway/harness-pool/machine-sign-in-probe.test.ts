@@ -575,4 +575,68 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
       storeId: "file",
     });
   });
+
+  it("surfaces profileId and customName from metadata.displayName for default and named homes", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [`${GOOGLE_ANTIGRAVITY_PROVIDER}:node-wsl`]: {
+          type: "machine",
+          provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+          nodeId: "node-wsl",
+          email: "sam@example.com",
+          status: "signed-in",
+          statusAt: NOW - 1_000,
+          metadata: {
+            [MACHINE_SIGN_IN_METADATA.plan]: "Google AI Ultra",
+            displayName: "Antigravity d1",
+          },
+        },
+        [`${GOOGLE_ANTIGRAVITY_PROVIDER}:node-wsl~agy-d2`]: {
+          type: "machine",
+          provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+          nodeId: "node-wsl",
+          home: "agy-d2",
+          email: "alex@example.com",
+          status: "signed-in",
+          statusAt: NOW - 1_000,
+          metadata: {
+            [MACHINE_SIGN_IN_METADATA.plan]: "Google AI Ultra",
+            displayName: "Antigravity d2",
+          },
+        },
+      },
+    };
+    const harnessesWithHome: AgentHarnessRow[] = [
+      ...HARNESSES,
+      {
+        ...HARNESSES[0],
+        agentId: "agy-wsl-d2",
+        signInHome: "agy-d2",
+      },
+    ];
+    const listed = await listHarnessMachineSignIns(
+      { harness: "antigravity" },
+      {
+        now: () => NOW,
+        listMachines: () => MACHINES,
+        listHarnesses: () => harnessesWithHome,
+        listNodes: () => NODES.map((n) => ({ ...n, connected: false })),
+        store: () => store,
+      },
+    );
+    const byId = Object.fromEntries(listed.signIns.map((entry) => [entry.id, entry]));
+    expect(byId["dev-wsl:default"]).toMatchObject({
+      profileId: `${GOOGLE_ANTIGRAVITY_PROVIDER}:node-wsl`,
+      customName: "Antigravity d1",
+    });
+    expect(byId["dev-wsl:home:agy-d2"]).toMatchObject({
+      profileId: `${GOOGLE_ANTIGRAVITY_PROVIDER}:node-wsl~agy-d2`,
+      customName: "Antigravity d2",
+    });
+    expect(byId["dev-win:file"]).toMatchObject({
+      profileId: `${GOOGLE_ANTIGRAVITY_PROVIDER}:node-win`,
+    });
+    expect(byId["dev-win:file"]).not.toHaveProperty("customName");
+  });
 });

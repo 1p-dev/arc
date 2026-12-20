@@ -42,6 +42,7 @@ vi.mock("../../globals.js", () => ({
 vi.mock("../../process/command-queue.js", () => ({
   clearCommandLane: vi.fn().mockReturnValue(0),
   getQueueSize: vi.fn().mockReturnValue(0),
+  isCommandLaneCancelled: vi.fn().mockReturnValue(false),
 }));
 
 vi.mock("../../routing/session-key.js", () => ({

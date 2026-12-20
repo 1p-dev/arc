@@ -18,6 +18,8 @@ import { ATTACHED_REDIRECT, BARE_REDIRECT, programPlaces, wordsWithoutRedirects 
  */
 
 const MAX_DEPTH = 6;
+/** A word that runs text in this shell: `eval`, `source` or `.`. */
+const RUNS_TEXT_AS_SHELL = /(?:^|[\s;&|(){}`"'])(?:eval|source|\.)(?=[\s;&|)]|$)/u;
 const MAX_NEST_DEPTH = 32;
 /** Programs whose quoted arguments may be code, deletions or variable definitions. */
 const KEEP_QUOTED_ARGS = new Set([
@@ -625,7 +627,15 @@ function pieceRunsShell(piece: Piece): boolean {
   if (
     pieceProgramWords(piece).words.some((word) => {
       const name = programNameOf(bare(word));
-      return isShellProgram(name) || name === "eval" || name === "ssh" || name === "su" || name === "runuser";
+      return (
+        isShellProgram(name) ||
+        name === "eval" ||
+        name === "source" ||
+        name === "." ||
+        name === "ssh" ||
+        name === "su" ||
+        name === "runuser"
+      );
     })
   ) {
     return true;
@@ -764,6 +774,40 @@ function blankRange(text: string, units: string[], start: number, end: number, d
         }
       }
     }
+  }
+}
+
+/**
+ * The line with only its top-level quoted-delimiter here-document bodies
+ * (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) that feed no shell blanked, newlines kept.
+ * Such a body is literal bytes on a program's input: no expansion in it runs,
+ * so a name written in it (Python's `\S`, a `%S` format) is no assignment the
+ * shell makes. Unquoted bodies are kept: `${S:=-r}` or `${IFS:=x}` in one
+ * assigns when a builtin reads it. A line that runs `eval`, `source` or `.`
+ * anywhere outside the bodies is returned whole, since any body may reach the
+ * shell through them (`eval "$(cat <<'EOF' ...)"`, `. <(cat <<'EOF' ...)`).
+ */
+export function blankQuotedHeredocBodies(command: string): string {
+  if (!command.includes("<<")) {
+    return command;
+  }
+  try {
+    const units = command.split("");
+    const pieces = lexPieces(command, 0, command.length);
+    for (const [index, piece] of pieces.entries()) {
+      if (pipedToShell(pieces, index) || pieceRunsShell(piece)) {
+        continue;
+      }
+      for (const heredoc of piece.heredocs) {
+        if (heredoc.quoted && heredoc.closed && !heredoc.unreadable) {
+          blankLiteralRange(units, heredoc.body[0], heredoc.body[1]);
+        }
+      }
+    }
+    const blanked = units.join("");
+    return RUNS_TEXT_AS_SHELL.test(blanked) ? command : blanked;
+  } catch {
+    return command;
   }
 }
 

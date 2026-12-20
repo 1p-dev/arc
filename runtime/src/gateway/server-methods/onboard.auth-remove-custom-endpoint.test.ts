@@ -44,8 +44,10 @@ vi.mock("../../agents/auth-profiles/auth-config-patch.js", async (importOriginal
 vi.mock("../../agents/model-provider-cache.js", () => ({
   flushModelProviderCaches: vi.fn(() => ({ cleared: [], failed: [] })),
 }));
-vi.mock("../../plugins/provider-runtime.runtime.js", () => ({
+vi.mock("../../plugins/provider-runtime.runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugins/provider-runtime.runtime.js")>()),
   resolveProviderDeviceSignInWithPlugin: vi.fn(async () => undefined),
+  augmentModelCatalogWithProviderPlugins: vi.fn(async () => []),
 }));
 vi.mock("../../infra/provider-usage.load.js", () => ({
   peekProviderUsageSnapshots: () => [],

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NEW_CHAT_TITLE } from "@/components/session-helpers";
 import { waitingRowOf, historyRowOf } from "@/lib/inbox/inbox-model";
 import type { PendingExecApproval } from "@/gateway/execApprovals";
 import type { MailboxAlert } from "@/gateway/jobsApi";
@@ -9,6 +10,8 @@ import {
   itemFromHistory,
   itemFromMail,
   itemFromReplyAlert,
+  replyAlertDetails,
+  REPLY_PREVIEW_MAX_CHARS,
   splitSections,
   updateWord,
   vaultRequestIdOf,
@@ -155,6 +158,54 @@ describe("Inbox rows", () => {
     expect(needsYou.find((i) => i.id === "approval:t1")?.kind).toBe("takeon");
     expect(updates.map((i) => i.id)).toEqual(["mail:m2", "reply:agent:pip:main", "approval:x1"]);
     expect(updates.find((i) => i.id === "approval:x1")?.kindWord).toBe("Expired");
+  });
+
+  it("names a reply's chat and shows its first line", () => {
+    const named = itemFromReplyAlert(
+      { chatId: "agent:mai:aa:1", agentId: "mai", ts: NOW, chatTitle: "ARC Local", preview: "That's open now: a new planning session" },
+      names,
+      NOW,
+    );
+    expect(named.title).toBe("Mai replied in ARC Local");
+    expect(named.preview).toBe("That's open now: a new planning session");
+    expect(named.from).toBe("Mai");
+
+    // No title: the agent's name only. No text: no preview line.
+    const bare = itemFromReplyAlert({ chatId: "agent:mai:aa:2", agentId: "mai", ts: NOW }, names, NOW);
+    expect(bare.title).toBe("Mai replied");
+    expect(bare.preview).toBe("");
+  });
+
+  it("reads a reply row's chat name and first line from the chat's catalogue row", () => {
+    expect(replyAlertDetails({ title: "ARC Local", lastText: "\n  First line here.\nSecond line." })).toEqual({
+      chatTitle: "ARC Local",
+      preview: "First line here.",
+    });
+    // Plain words: a link keeps its text, marks go.
+    expect(replyAlertDetails({ title: "ARC Local", lastText: "## **Done**: see [the plan](/chat/x) and `run.sh`" }).preview).toBe(
+      "Done: see the plan and run.sh",
+    );
+    expect(replyAlertDetails({ title: "X", lastText: "- Set run_notice and ~~old~~ *new*" }).preview).toBe("Set run_notice and old new");
+    // The sidebar's name: a pin label when there is no title; no name for a raw key, a blank or the new-chat default.
+    expect(replyAlertDetails({ title: null, pinLabel: "Pinned name", lastText: "Hi" }).chatTitle).toBe("Pinned name");
+    expect(replyAlertDetails({ title: "agent:mai:aa:1", lastText: "Hi" })).toEqual({ preview: "Hi" });
+    expect(replyAlertDetails({ title: "  ", lastText: "Hi" })).toEqual({ preview: "Hi" });
+    expect(replyAlertDetails({ title: NEW_CHAT_TITLE, lastText: "Hi" })).toEqual({ preview: "Hi" });
+    // No text, or text that cleans to nothing: no preview.
+    expect(replyAlertDetails({ title: "ARC Local", lastText: null })).toEqual({ chatTitle: "ARC Local" });
+    expect(replyAlertDetails({ title: "ARC Local", lastText: "  \n\n " })).toEqual({ chatTitle: "ARC Local" });
+    expect(replyAlertDetails(null)).toEqual({});
+    // A long first line is capped.
+    const long = replyAlertDetails({ title: "X", lastText: "word ".repeat(100) }).preview ?? "";
+    expect(long.length).toBeLessThanOrEqual(REPLY_PREVIEW_MAX_CHARS);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("cleans a huge unclosed-bracket reply line quickly", () => {
+    const started = performance.now();
+    const details = replyAlertDetails({ title: "X", lastText: "[".repeat(200_000) });
+    expect(performance.now() - started).toBeLessThan(500);
+    expect((details.preview ?? "").length).toBeLessThanOrEqual(REPLY_PREVIEW_MAX_CHARS);
   });
 
   it("puts a History outcome in the kind's slot", () => {

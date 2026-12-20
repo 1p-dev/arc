@@ -176,7 +176,9 @@ function recursiveForceDeleteOperands(words: readonly string[], segment?: ExecCo
     start += 1;
   }
   const rest = words.slice(start);
-  let program = rest.findIndex((word) => programNameOf(bare(word)) === "rm");
+  // The rm a launcher runs, not a launcher option value named rm (`env -u rm -- rm -rf x`).
+  const isRm = (word: string) => programNameOf(bare(word)) === "rm";
+  let program = programPlaces(rest).find((place) => isRm(rest[place] ?? "")) ?? rest.findIndex(isRm);
   const dynamic = program < 0;
   if (dynamic) {
     program = dynamicProgramIndex(rest);

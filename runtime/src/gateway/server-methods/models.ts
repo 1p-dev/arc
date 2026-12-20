@@ -31,7 +31,7 @@ import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { isRetiredCatalogueModel } from "../../agents/providers/discovered-model-metadata.js";
 import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
-import { providersStoreRevision } from "../../agents/providers/store.js";
+import { providersStoreRevision, readProviders } from "../../agents/providers/store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
@@ -367,6 +367,13 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
   // A connection whose plain pool reaches an account off in Arc lists none of its own rows (Use in Arc 03 row 7).
   // A router's row for an id the catalogue retired (superseded, removed or paused) is left out too: routers keep
   // listing ids Arc has dropped. Display only: the row stays registered, so pins and routing are unchanged.
+  const storedProviders = (() => {
+    try {
+      return readProviders();
+    } catch {
+      return [];
+    }
+  })();
   const { authStore, servedByAccounts, connectionsOff, routerProviders } = (() => {
     try {
       const store = ensureAuthProfileStore(agentDir);
@@ -374,29 +381,26 @@ function listModels(catalog: ModelCatalogEntry[], cfg: PlayerOneConfig, agentDir
         authStore: store,
         servedByAccounts: routerRowsServedByAccounts(store),
         connectionsOff: routerConnectionsOffInArc(store),
-        routerProviders: routerListedProviders(store),
+        routerProviders: routerListedProviders(store, storedProviders),
       };
     } catch {
       return {
         authStore: undefined as AuthProfileStore | undefined,
         servedByAccounts: new Map<string, Set<string>>(),
         connectionsOff: new Set<string>(),
-        routerProviders: new Set<string>(),
+        routerProviders: routerListedProviders(undefined, storedProviders),
       };
     }
   })();
   const allowed = allowedCatalog.length > 0 ? allowedCatalog : catalog;
-  const base =
-    servedByAccounts.size > 0 || connectionsOff.size > 0 || routerProviders.size > 0
-      ? allowed.filter((entry) => {
-          const provider = normalizeProviderIdForAuth(entry.provider);
-          return (
-            !connectionsOff.has(provider) &&
-            !servedByAccounts.get(provider)?.has(entry.id.toLowerCase()) &&
-            !(routerProviders.has(provider) && isRetiredCatalogueModel(entry.provider, entry.id))
-          );
-        })
-      : allowed;
+  const base = allowed.filter((entry) => {
+    const provider = normalizeProviderIdForAuth(entry.provider);
+    if (connectionsOff.has(provider) || servedByAccounts.get(provider)?.has(entry.id.toLowerCase())) {
+      return false;
+    }
+    const isRouterRow = routerProviders.has(provider) || entry.mappingStatus !== undefined;
+    return !(isRouterRow && isRetiredCatalogueModel(entry.provider, entry.id));
+  });
   // Annotate reachability-by-routing so pickers can show "manual only" on
   // models excluded from every chain (#181). Fail-open: if the routing
   // store is unavailable the field is simply absent — the list itself must

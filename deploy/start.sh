@@ -26,6 +26,7 @@ log "Starting Player One..."
 # earliest shell owns every descendant. systemd installs already
 # get this from LimitCORE, which is why bare-metal hosts do not produce
 # one; this is the container's equivalent.
+# shellcheck disable=SC3045  # container /bin/sh (dash) supports ulimit -c; required to disable core dumps
 if [ "${PLAYER_ONE_ALLOW_CORE_DUMPS:-0}" = "1" ]; then
     log "PLAYER_ONE_ALLOW_CORE_DUMPS=1: leaving the core limit alone (debugging)."
 elif ulimit -c 0 2>/dev/null; then
@@ -55,6 +56,22 @@ export PLAYER_ONE_GATEWAY_URL="${PLAYER_ONE_GATEWAY_URL:-${Sidecar__GatewayUrl:-
 export PLAYER_ONE_INTERNAL_SECRET="${PLAYER_ONE_INTERNAL_SECRET:-${Sidecar__InternalSecret:-${SIDECAR_INTERNAL_SECRET:-}}}" # secret-scan-ok: env mapping only
 export PLAYER_ONE_ADMIN_API_URL="${PLAYER_ONE_ADMIN_API_URL:-${Sidecar__AdminApiUrl:-${SIDECAR_ADMIN_API_URL:-}}}"
 export PLAYER_ONE_ADMIN_INSTANCE_TOKEN="${PLAYER_ONE_ADMIN_INSTANCE_TOKEN:-${Sidecar__InstanceToken:-${SIDECAR_INSTANCE_TOKEN:-${Sidecar__AdminInstanceToken:-${SIDECAR_ADMIN_INSTANCE_TOKEN:-}}}}}" # secret-scan-ok: env mapping only
+
+# Self-hosted Compose loads .env via env_file (never host-shell interpolation).
+# Apply Fold wiring defaults when omitted from .env, keep Fold embedding keys
+# out of the gateway process, and fail closed if required settings are missing.
+apply_compose_env_defaults() {
+    [ "${PLAYER_ONE_DEPLOY:-}" = "compose" ] || return 0
+    unset GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL
+    export FOLD_URL="${FOLD_URL:-http://fold:3030}"
+    export FOLD_WORKSPACE_PREFIX="${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}"
+    [ -n "${PLAYER_ONE_GATEWAY_TOKEN:-}" ] || fail "Set PLAYER_ONE_GATEWAY_TOKEN in .env"
+    [ -n "${PLAYER_ONE_INTERNAL_SECRET:-}" ] || fail "Set PLAYER_ONE_INTERNAL_SECRET in .env"
+    [ -n "${PLAYER_ONE_SEED_USERNAME:-}" ] || fail "Set PLAYER_ONE_SEED_USERNAME in .env"
+    [ -n "${PLAYER_ONE_SEED_PASSWORD:-}" ] || fail "Set PLAYER_ONE_SEED_PASSWORD in .env"
+    [ -n "${PLAYER_ONE_PUBLIC_URL:-}" ] || fail "Set PLAYER_ONE_PUBLIC_URL in .env"
+}
+apply_compose_env_defaults
 
 # Classify the installation before this script creates any persistent state.
 # Existing or uncertain volumes keep their legacy execution contract. A truly
@@ -154,6 +171,7 @@ fi
 reclaim_gateway_files() {
     # Never dereference a symlink while repairing its owner. Its target may be
     # broker-owned or outside these roots even when the link itself is stale.
+    # shellcheck disable=SC2086  # intentional word splitting of POSIX find predicate (literal tokens + numeric uid)
     find "$@" $WRONG_OWNED_UIDS -exec chown -h node:node {} +
 }
 
@@ -170,6 +188,7 @@ reclaim_npm_global_packages() {
     [ -d "$npm_root" ] || return 0
     for npm_scope in "$npm_root" "$npm_root"/@*; do
         [ -d "$npm_scope" ] || continue
+        # shellcheck disable=SC2086  # intentional word splitting of POSIX find predicate (literal tokens + numeric uid)
         find "$npm_scope" -mindepth 1 -maxdepth 1 $WRONG_OWNED_UIDS -print
     done | while IFS= read -r npm_entry; do
         # `IFS= read` scopes the empty IFS to the read builtin alone. Do NOT set IFS
@@ -526,6 +545,7 @@ secure_player_one_vault_sockets() {
 supervise_player_one_vault() (
     broker_pid=""
     trap 'if [ -n "$broker_pid" ]; then kill "$broker_pid" 2>/dev/null; wait "$broker_pid" 2>/dev/null; fi; exit 0' TERM INT
+    # shellcheck disable=SC3045  # container /bin/sh (dash) supports ulimit -c; disables core dumps for vault broker
     ulimit -c 0
 
     while :; do
@@ -579,6 +599,39 @@ if prepare_player_one_vault; then
     log "player-one-vault supervisor started (pid $BROKER_SUPERVISOR_PID)."
 fi
 
+# ── Bundled Fold's admin token ─────────────────────────────────────
+# Fold is part of a self-hosted Arc. An install from before that has no
+# FOLD_TOKEN in .env, and its installed upgrade.sh cannot add one, so the
+# gateway makes one once on the fold-secret volume (root-owned, mode 600), and
+# Fold's entrypoint reads the same file. A FOLD_TOKEN set in .env always wins.
+# Nothing happens where the volume is not mounted (hosted installs).
+ensure_fold_token() {
+    fold_secret_dir="${PLAYER_ONE_FOLD_SECRET_DIR:-/run/fold-secret}"
+    [ -z "${FOLD_TOKEN:-}" ] || return 0
+    [ -d "$fold_secret_dir" ] || return 0
+    if [ ! -s "$fold_secret_dir/token" ]; then
+        fold_prefix="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+        fold_secret="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+        if [ "${#fold_prefix}" -ne 8 ] || [ "${#fold_secret}" -ne 32 ]; then
+            log "WARNING: could not make a Fold token; memory search stays off until FOLD_TOKEN is set in .env."
+            return 0
+        fi
+        # A stale token.tmp would keep its own mode through the redirect: remove it first.
+        if ! (umask 077 && rm -f "$fold_secret_dir/token.tmp" \
+            && printf 'fold_%s_%s' "$fold_prefix" "$fold_secret" > "$fold_secret_dir/token.tmp" \
+            && mv -f "$fold_secret_dir/token.tmp" "$fold_secret_dir/token"); then
+            rm -f "$fold_secret_dir/token.tmp"
+            log "WARNING: could not write the Fold token; memory search stays off until FOLD_TOKEN is set in .env."
+            return 0
+        fi
+        log "Made a Fold token on the fold-secret volume."
+    fi
+    chmod 600 "$fold_secret_dir/token" 2>/dev/null || true
+    FOLD_TOKEN="$(cat "$fold_secret_dir/token")"
+    export FOLD_TOKEN
+}
+ensure_fold_token
+
 # ── Start runtime ───────────────────────────────────────────────────
 log "Starting Player One runtime..."
 # PLAYER_ONE_NO_RESPAWN disables the "full process restart" (spawn child +
@@ -607,6 +660,7 @@ stop_auxiliary_services() {
     fi
 }
 
+# shellcheck disable=SC2317,SC2329  # invoked indirectly via trap shutdown TERM INT
 shutdown() {
     trap - TERM INT
     log "Shutting down"

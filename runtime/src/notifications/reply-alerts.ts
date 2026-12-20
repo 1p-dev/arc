@@ -67,7 +67,7 @@ export type ReplyChatFacts = {
   readonly projectId?: string;
   /** True when the chat belongs to a pretend project (D-1127). */
   readonly pretend?: boolean;
-  /** True for ACP harness, subagent, agent-to-agent, or parent-spawned sessions. */
+  /** True for ACP harness, subagent, agent-to-agent, parent-spawned, Engram sleep, or webhook ingress sessions. */
   readonly workerSession?: boolean;
 };
 
