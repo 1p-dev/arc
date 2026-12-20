@@ -150,6 +150,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"ok": True, "role": ROLE, "version": VER}).encode())
+        elif ROLE == "fold" and req_path == "/providers/embedding":
+            has_provider = any(
+                os.environ.get(k, "").strip()
+                for k in ("GOOGLE_API_KEY", "OPENROUTER_API_KEY", "OLLAMA_URL")
+            )
+            providers = (
+                [{"id": "standin", "name": "ollama", "enabled": True, "last_error": None}]
+                if has_provider
+                else []
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(providers, separators=(",", ":")).encode())
         elif req_path in ("/api/auth/status", "/mcp", "/__jobs__/workspace-file") or req_path.startswith("/__files__/"):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -276,12 +290,15 @@ services:
       - arc
 
   fold:
-    profiles: ["fold"]
     image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
     restart: unless-stopped
     environment:
       STANDIN_PORT: "3030"
       STANDIN_ROLE: "fold"
+      ADMIN_API_KEY: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-} # secret-scan-ok: env interpolation only
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-} # secret-scan-ok: env interpolation only
+      OLLAMA_URL: ${OLLAMA_URL:-}
     volumes:
       - fold-data:/data
       - player-one-home:/player-one:ro
@@ -289,7 +306,6 @@ services:
       - arc
 
   qdrant:
-    profiles: ["fold"]
     image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.13.6}
     restart: unless-stopped
     environment:
@@ -473,10 +489,12 @@ PY
     sleep 0.3; printf 'tty-dind-pass\n'
     sleep 0.3; printf 'tty-dind-pass\n'
     sleep 0.3; printf 'http://127.0.0.1:18081\n'
-    sleep 0.3; printf 'n\n'
+    sleep 0.3; printf '3\n'
+    sleep 0.3; printf 'http://host.docker.internal:11434\n'
     sleep 0.3; printf 'n\n'
   } | script -qec "$tty_cmd" /dev/null
   grep -Fq "ARC_VERSION=4.1.0" "${tty_dir}/.env" || { echo "FATAL: piped TTY install did not pin ARC_VERSION=4.1.0" >&2; exit 1; }
+  grep -Fq "OLLAMA_URL=http://host.docker.internal:11434" "${tty_dir}/.env" || { echo "FATAL: piped TTY install did not write OLLAMA_URL" >&2; exit 1; }
   (
     cd "$tty_dir" || exit 0
     docker compose down -v >/dev/null 2>&1 || true
@@ -542,6 +560,7 @@ EOF
       --password-file "${work}/pw.txt" \
       --url "http://127.0.0.1:18080" \
       --port 18080 \
+      --fold-ollama-url "http://host.docker.internal:11434" \
       --with-fold --no-voice < "${DEPLOY_DIR}/install.sh"
 
   # Verify Compose parsed .env double-quoted password containing single quote, '$', and space literally.
@@ -589,6 +608,7 @@ EOF
   # matching `echo TRAEFIK_IMAGE=... >> .env` where compose-go uses the last line).
   printf 'TRAEFIK_IMAGE=%s\n' "$user_traefik_override" >> "${install_dir}/.env"
   PATH="${wrap_bin}:$PATH" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
     "${install_dir}/upgrade.sh" v4.2.0 --backup --tarball-url "file://${work}/v4.2.0.tar.gz"
 
   # Verify the appended TRAEFIK_IMAGE override survived untouched in .env and on the running traefik container.
