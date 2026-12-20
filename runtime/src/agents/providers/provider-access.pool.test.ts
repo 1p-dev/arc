@@ -410,7 +410,7 @@ describe("the provider access seam follows the turn's account pool", () => {
       modelId: "grok-4",
       poolId: "g1",
       routableFor: "chat",
-      turnContext: { ...INSIDE, poolId: "g1" },
+      turnContext: INSIDE,
     });
     expect(order.order).toEqual([]);
     expect(order.onlyWhenPicked).toBeDefined();
