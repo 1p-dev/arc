@@ -4,22 +4,32 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerMachineSignInProvider, unregisterMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { migration as removeGeminiCliHarnessMigration } from "../../migrations/2026-12-15-remove-gemini-cli-harness.js";
-import { applyPoolHarnessSignInsChange, applyPoolPlacementChange } from "./pool-assign-request.js";
+import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
 import {
+  applyPoolAllowedHarnessesChange,
+  applyPoolHarnessSignInsChange,
+  applyPoolPlacementChange,
+} from "./pool-assign-request.js";
+import {
+  AccountPoolConflictError,
+  AccountPoolMissingError,
   appendProfilesToDefaultPool,
   buildDefaultPoolAccountOrder,
   clearAgentPool,
+  computeAccountPoolRevision,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   deleteAccountPool,
   deriveProviderOrderFromPool,
   inheritAccountPools,
   listAccountPools,
+  listAccountPoolsWithRevision,
   listAgentPools,
   normalizeAccountPoolAllowedHarnesses,
   normalizeAccountPoolHarnessSignInRefs,
   POOL_HARNESS_IDS,
   readAccountPool,
+  readAccountPoolWithRevision,
   readAgentPool,
   readDefaultAccountPool,
   resolvePoolAllowedHarnessesPolicy,
@@ -888,5 +898,311 @@ describe("agent_pools store", () => {
     expect(clearAgentPool("general")).toBe(false);
     expect(readAgentPool("general")).toBeUndefined();
     expect(listAgentPools()).toEqual({ coder: "default" });
+  });
+});
+
+describe("account_pools canonical revision and atomic expected check", () => {
+  it("gives the same revision on repeated reads and ignores non-content metadata (timestamps, position)", async () => {
+    const dbPath = join(tempDir, "routing.db");
+    const saved = writeAccountPool(
+      {
+        id: "studio",
+        name: "Studio",
+        isDefault: false,
+        accountOrder: ["anthropic:a", "openai:b"],
+        disabledKinds: { "image-generation": true, "spoken-replies": true },
+        strategy: { kind: "auto", models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5"] },
+        placement: "fill",
+        harnessSignInRefs: ["google-antigravity:node-1", "google-antigravity:node-2~home-a"],
+        allowedHarnesses: ["arc", "claude"],
+      },
+      { position: 1, now: 1_000 },
+    );
+
+    const first = readAccountPoolWithRevision("studio");
+    const second = readAccountPoolWithRevision("studio");
+    expect(first?.revision).toMatch(/^[a-f0-9]{32}$/);
+    expect(second?.revision).toBe(first?.revision);
+    expect(computeAccountPoolRevision(saved)).toBe(first?.revision);
+    expect(listAccountPoolsWithRevision().find((entry) => entry.pool.id === "studio")?.revision).toBe(first?.revision);
+
+    // Changing updated_at, created_at, or tab position does not change revision.
+    closeRoutingStore();
+    const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(dbPath);
+    db.prepare(`UPDATE account_pools SET position = 9, created_at = 500, updated_at = 99999 WHERE id = 'studio'`).run();
+    db.close();
+    setRoutingDbPathForTests(dbPath);
+
+    expect(readAccountPoolWithRevision("studio")?.revision).toBe(first?.revision);
+
+    // Reordering set-valued fields (allowedHarnesses, disabledKinds keys) keeps the same revision.
+    const reorderedSets = writeAccountPool(
+      {
+        ...saved,
+        disabledKinds: { "spoken-replies": true, "image-generation": true },
+        allowedHarnesses: ["claude", "arc"],
+      },
+      { now: 2_000 },
+    );
+    expect(computeAccountPoolRevision(reorderedSets)).toBe(first?.revision);
+    expect(readAccountPoolWithRevision("studio")?.revision).toBe(first?.revision);
+  });
+
+  it("changes revision whenever any editable field changes", () => {
+    const base = writeAccountPool({
+      id: "alpha",
+      name: "Alpha",
+      isDefault: false,
+      accountOrder: ["anthropic:a", "openai:b"],
+      disabledKinds: { "image-generation": true },
+      strategy: { kind: "auto", models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5"] },
+      placement: "spread",
+      harnessSignInRefs: ["google-antigravity:node-1", "google-antigravity:node-2"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    const baseRev = readAccountPoolWithRevision("alpha")!.revision!;
+    expect(baseRev).toMatch(/^[a-f0-9]{32}$/);
+
+    const variants: Array<[string, Parameters<typeof writeAccountPool>[0]]> = [
+      ["name", { ...base, name: "Alpha Renamed" }],
+      ["accountOrder member", { ...base, accountOrder: ["anthropic:a"] }],
+      ["accountOrder order", { ...base, accountOrder: ["openai:b", "anthropic:a"] }],
+      ["disabledKinds cleared", { ...base, disabledKinds: undefined }],
+      ["disabledKinds changed", { ...base, disabledKinds: { "spoken-replies": true } }],
+      ["strategy kind", { ...base, strategy: { kind: "inherit" } }],
+      ["strategy profile", { ...base, strategy: { kind: "profile", profileId: "fast" } }],
+      [
+        "strategy auto models order",
+        { ...base, strategy: { kind: "auto", models: ["openai/gpt-5", "anthropic/claude-sonnet-4-5"] } },
+      ],
+      ["strategy auto no models", { ...base, strategy: { kind: "auto" } }],
+      ["placement cleared", { ...base, placement: undefined }],
+      ["placement changed", { ...base, placement: "reserve" }],
+      ["harnessSignInRefs cleared", { ...base, harnessSignInRefs: null }],
+      ["harnessSignInRefs member", { ...base, harnessSignInRefs: ["google-antigravity:node-1"] }],
+      [
+        "harnessSignInRefs order",
+        { ...base, harnessSignInRefs: ["google-antigravity:node-2", "google-antigravity:node-1"] },
+      ],
+      ["allowedHarnesses cleared", { ...base, allowedHarnesses: null }],
+      ["allowedHarnesses changed", { ...base, allowedHarnesses: ["arc", "antigravity"] }],
+    ];
+
+    for (const [label, next] of variants) {
+      writeAccountPool(next);
+      const changedRev = readAccountPoolWithRevision("alpha")?.revision;
+      expect(changedRev, `expected revision change for ${label}`).not.toBe(baseRev);
+      expect(changedRev, `expected valid revision for ${label}`).toMatch(/^[a-f0-9]{32}$/);
+      // Restore base and confirm revision returns to baseRev.
+      writeAccountPool(base);
+      expect(readAccountPoolWithRevision("alpha")?.revision, `restore after ${label}`).toBe(baseRev);
+    }
+  });
+
+  it("checks expected revision atomically in writeAccountPool, supports no-op match, and refuses missing pools", () => {
+    const initial = writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+    const defaultRev = readAccountPoolWithRevision(DEFAULT_ACCOUNT_POOL_ID)!.revision!;
+    expect(defaultRev).toMatch(/^[a-f0-9]{32}$/);
+    expect(computeAccountPoolRevision(initial)).toBe(defaultRev);
+
+    // Mismatched revision throws AccountPoolConflictError and leaves the row untouched.
+    expect(() =>
+      writeAccountPool(
+        { ...initial, name: "Renamed Default" },
+        { expected: { kind: "revision", revision: "0".repeat(32) } },
+      ),
+    ).toThrow(AccountPoolConflictError);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.name).toBe(DEFAULT_ACCOUNT_POOL_NAME);
+
+    // No-op write with matching revision succeeds and keeps the same revision.
+    writeAccountPool({ ...initial }, { expected: { kind: "revision", revision: defaultRev } });
+    expect(readAccountPoolWithRevision(DEFAULT_ACCOUNT_POOL_ID)?.revision).toBe(defaultRev);
+
+    // Missing pool (including non-default) with expected revision throws AccountPoolMissingError and does not create it.
+    expect(() =>
+      writeAccountPool(
+        {
+          id: "deleted-pool",
+          name: "Deleted",
+          isDefault: false,
+          accountOrder: [],
+          strategy: { kind: "inherit" },
+        },
+        { expected: { kind: "revision", revision: defaultRev } },
+      ),
+    ).toThrow(AccountPoolMissingError);
+    expect(readAccountPool("deleted-pool")).toBeUndefined();
+  });
+
+  it("gives revision: null for unreadable/invalid stored columns, refuses every expectedRevision, and keeps read/routing behavior unchanged", async () => {
+    const dbPath = join(tempDir, "routing.db");
+    const cases: Array<{
+      label: string;
+      sql: string;
+      value: string;
+      verifyRead: (pool: ReturnType<typeof readAccountPool>) => void;
+    }> = [
+      {
+        label: "empty allowed_harnesses_json",
+        sql: `UPDATE account_pools SET allowed_harnesses_json = ? WHERE id = 'corrupt'`,
+        value: "[]",
+        verifyRead: (pool) => {
+          expect(resolvePoolAllowedHarnessesPolicy(pool!)).toMatchObject({ mode: "invalid" });
+        },
+      },
+      {
+        label: "malformed allowed_harnesses_json",
+        sql: `UPDATE account_pools SET allowed_harnesses_json = ? WHERE id = 'corrupt'`,
+        value: "{bad",
+        verifyRead: (pool) => {
+          expect(resolvePoolAllowedHarnessesPolicy(pool!)).toMatchObject({ mode: "invalid" });
+        },
+      },
+      {
+        label: "invalid harness_sign_in_refs_json",
+        sql: `UPDATE account_pools SET harness_sign_in_refs_json = ? WHERE id = 'corrupt'`,
+        value: '["not-a-valid-ref"]',
+        verifyRead: (pool) => {
+          expect(pool?.harnessSignInRefsError).toContain("invalid reference");
+        },
+      },
+      {
+        label: "malformed strategy_json",
+        sql: `UPDATE account_pools SET strategy_json = ? WHERE id = 'corrupt'`,
+        value: "{bad",
+        verifyRead: (pool) => {
+          expect(pool?.strategy).toEqual({ kind: "inherit" });
+          expect(deriveProviderOrderFromPool(pool!.accountOrder)).toEqual(["anthropic"]);
+        },
+      },
+      {
+        label: "malformed account_order_json",
+        sql: `UPDATE account_pools SET account_order_json = ? WHERE id = 'corrupt'`,
+        value: "{bad",
+        verifyRead: (pool) => {
+          expect(pool?.accountOrder).toEqual([]);
+        },
+      },
+      {
+        label: "invalid placement",
+        sql: `UPDATE account_pools SET placement = ? WHERE id = 'corrupt'`,
+        value: "invalid-mode",
+        verifyRead: (pool) => {
+          expect(pool?.placement).toBeUndefined();
+          expect(pool?.accountOrder).toEqual(["anthropic:a"]);
+        },
+      },
+      {
+        label: "invalid disabled_kinds_json",
+        sql: `UPDATE account_pools SET disabled_kinds_json = ? WHERE id = 'corrupt'`,
+        value: '{"unknown-kind":true}',
+        verifyRead: (pool) => {
+          expect(pool?.disabledKinds).toBeUndefined();
+        },
+      },
+    ];
+
+    const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+    const { DatabaseSync } = requireNodeSqlite();
+
+    for (const c of cases) {
+      writeAccountPool({
+        id: "corrupt",
+        name: "Corrupt",
+        isDefault: false,
+        accountOrder: ["anthropic:a"],
+        strategy: { kind: "inherit" },
+        harnessSignInRefs: null,
+        allowedHarnesses: null,
+      });
+      const cleanRev = readAccountPoolWithRevision("corrupt")!.revision!;
+      expect(cleanRev).toMatch(/^[a-f0-9]{32}$/);
+
+      closeRoutingStore();
+      const db = new DatabaseSync(dbPath);
+      db.prepare(c.sql).run(c.value);
+      db.close();
+      setRoutingDbPathForTests(dbPath);
+
+      const read = readAccountPoolWithRevision("corrupt");
+      expect(read?.revision, c.label).toBeNull();
+      c.verifyRead(read?.pool);
+      expect(readAccountPool("corrupt")).toEqual(read?.pool);
+
+      for (const candidate of [cleanRev, null, "0".repeat(32)]) {
+        let caught: unknown;
+        try {
+          writeAccountPool(
+            { ...read!.pool, name: "Should Not Save" },
+            { expected: { kind: "revision", revision: candidate } },
+          );
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught, `${c.label} with ${String(candidate)}`).toBeInstanceOf(AccountPoolConflictError);
+        expect((caught as AccountPoolConflictError).reason, c.label).toBe("unreadable");
+        expect((caught as AccountPoolConflictError).currentRevision, c.label).toBeNull();
+      }
+      expect(readAccountPool("corrupt")?.name).toBe("Corrupt");
+    }
+  });
+
+  it("refuses stale approval-card writes inside the store transaction when readPool returns an out-of-date view", () => {
+    const storedSignIn = writeAccountPool({
+      id: "card-race",
+      name: "Card Race",
+      isDefault: false,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+      harnessSignInRefs: ["google-antigravity:node-2"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    const staleView = {
+      ...storedSignIn,
+      harnessSignInRefs: ["google-antigravity:node-1"],
+      allowedHarnesses: ["arc"] as Array<"arc" | "claude">,
+    };
+
+    let signInErr: unknown;
+    try {
+      applyPoolHarnessSignInsChange(
+        {
+          poolId: "card-race",
+          harnessSignInRefs: ["google-antigravity:node-3"],
+          expectedPreviousHarnessSignInRefs: ["google-antigravity:node-1"],
+        },
+        { readPool: () => staleView },
+      );
+    } catch (err) {
+      signInErr = err;
+    }
+    expect(signInErr).toBeInstanceOf(PermissionRequestStaleError);
+    expect((signInErr as PermissionRequestStaleError).what).toBe("pool-changed");
+    expect(readAccountPool("card-race")?.harnessSignInRefs).toEqual(["google-antigravity:node-2"]);
+
+    let allowedErr: unknown;
+    try {
+      applyPoolAllowedHarnessesChange(
+        {
+          poolId: "card-race",
+          allowedHarnesses: ["antigravity"],
+          expectedPreviousAllowedHarnesses: ["arc"],
+        },
+        { readPool: () => staleView },
+      );
+    } catch (err) {
+      allowedErr = err;
+    }
+    expect(allowedErr).toBeInstanceOf(PermissionRequestStaleError);
+    expect((allowedErr as PermissionRequestStaleError).what).toBe("pool-changed");
+    expect(readAccountPool("card-race")?.allowedHarnesses).toEqual(["arc", "claude"]);
   });
 });

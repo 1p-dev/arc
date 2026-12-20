@@ -6,6 +6,7 @@
  * keeping legacy `providerOrder` and per-provider `accountOrder` intact.
  */
 
+import { createHash } from "node:crypto";
 import {
   isPoolHarnessId,
   normalizePoolAllowedHarnessesList,
@@ -126,6 +127,72 @@ export type AccountPoolWrite = Omit<
   /** Ignored on write; allowed here only so spreading a read `AccountPool` type-checks. */
   harnessSignInRefsError?: string;
 };
+
+export type AccountPoolWithRevision = {
+  pool: AccountPool;
+  /** Canonical content revision hash, or `null` when any stored column is unreadable or invalid. */
+  revision: string | null;
+};
+
+export type AccountPoolExpected =
+  | {
+      kind: "revision";
+      revision: string | null;
+    }
+  | {
+      kind: "harness-sign-ins";
+      harnessSignInRefs: readonly string[] | null;
+      invalid?: boolean;
+    }
+  | {
+      kind: "allowed-harnesses";
+      allowedHarnesses: readonly PoolHarnessId[] | null;
+      invalid?: boolean;
+    };
+
+export type AccountPoolConflictReason = "changed" | "unreadable";
+
+export class AccountPoolConflictError extends Error {
+  readonly poolId: string;
+  readonly reason: AccountPoolConflictReason;
+  readonly currentPool: AccountPool;
+  readonly currentRevision: string | null;
+
+  constructor(params: {
+    poolId: string;
+    reason: AccountPoolConflictReason;
+    currentPool: AccountPool;
+    currentRevision: string | null;
+  }) {
+    super(
+      params.reason === "unreadable"
+        ? `Account pool "${params.poolId}" has unreadable or invalid stored values and needs repair.`
+        : `Account pool "${params.poolId}" changed since it was last read.`,
+    );
+    this.name = "AccountPoolConflictError";
+    this.poolId = params.poolId;
+    this.reason = params.reason;
+    this.currentPool = params.currentPool;
+    this.currentRevision = params.currentRevision;
+  }
+}
+
+export class AccountPoolMissingError extends Error {
+  readonly poolId: string;
+
+  constructor(poolId: string) {
+    super(`Account pool "${poolId}" does not exist.`);
+    this.name = "AccountPoolMissingError";
+    this.poolId = poolId;
+  }
+}
+
+export function sameNullableStringList(a: readonly string[] | null, b: readonly string[] | null): boolean {
+  if (a === null || b === null) {
+    return a === b;
+  }
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
 
 type AccountPoolRow = {
   id: string;
@@ -468,6 +535,295 @@ function rowToAccountPool(row: AccountPoolRow): AccountPool {
   };
 }
 
+type CanonicalAccountPoolPayload = {
+  v: 1;
+  id: string;
+  name: string;
+  accountOrder: string[];
+  disabledKinds: RoutingKind[] | null;
+  strategy: { kind: "inherit" } | { kind: "profile"; profileId: string } | { kind: "auto"; models: string[] | null };
+  placement: PlacementStrategy | null;
+  harnessSignInRefs: string[] | null;
+  allowedHarnesses: PoolHarnessId[] | null;
+};
+
+/**
+ * Single canonical revision hash for an account pool.
+ * Includes only editable content (account order and sign-in refs as ordered lists;
+ * allowed harnesses and capability switches as sorted sets). Excludes timestamps and tab position.
+ */
+function hashCanonicalAccountPool(canonical: CanonicalAccountPoolPayload): string {
+  return createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex").slice(0, 32);
+}
+
+function canonicalizeStrategy(strategy: AccountPoolStrategy): CanonicalAccountPoolPayload["strategy"] {
+  if (strategy.kind === "profile") {
+    return { kind: "profile", profileId: strategy.profileId };
+  }
+  if (strategy.kind === "auto") {
+    return {
+      kind: "auto",
+      models: strategy.models && strategy.models.length > 0 ? [...strategy.models] : null,
+    };
+  }
+  return { kind: "inherit" };
+}
+
+function strictParseAccountOrderForRevision(raw: string): { ok: true; value: string[] } | { ok: false } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false };
+  }
+  if (!Array.isArray(parsed)) {
+    return { ok: false };
+  }
+  for (const entry of parsed) {
+    if (typeof entry !== "string" || entry.trim().length === 0) {
+      return { ok: false };
+    }
+  }
+  return { ok: true, value: normalizeAccountPoolOrder(parsed) };
+}
+
+function strictParseDisabledKindsForRevision(
+  raw: string | null | undefined,
+): { ok: true; value: RoutingKind[] | null } | { ok: false } {
+  if (raw === null || raw === undefined) {
+    return { ok: true, value: null };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false };
+  }
+  if (!isRecord(parsed)) {
+    return { ok: false };
+  }
+  const enabled: RoutingKind[] = [];
+  for (const [key, flag] of Object.entries(parsed)) {
+    if (!isRoutingKind(key) || typeof flag !== "boolean") {
+      return { ok: false };
+    }
+    if (flag) {
+      enabled.push(key);
+    }
+  }
+  enabled.sort();
+  return { ok: true, value: enabled.length > 0 ? enabled : null };
+}
+
+function strictParseStrategyForRevision(
+  raw: string,
+): { ok: true; value: CanonicalAccountPoolPayload["strategy"] } | { ok: false } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false };
+  }
+  if (isRecord(parsed) && parsed.kind === "auto" && parsed.models !== undefined) {
+    if (!Array.isArray(parsed.models)) {
+      return { ok: false };
+    }
+    for (const entry of parsed.models) {
+      if (typeof entry !== "string" || entry.trim().length === 0) {
+        return { ok: false };
+      }
+    }
+  }
+  try {
+    return { ok: true, value: canonicalizeStrategy(normalizeAccountPoolStrategy(parsed)) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function strictParsePlacementForRevision(
+  raw: string | null | undefined,
+): { ok: true; value: PlacementStrategy | null } | { ok: false } {
+  if (raw === null || raw === undefined) {
+    return { ok: true, value: null };
+  }
+  try {
+    return { ok: true, value: normalizeAccountPoolPlacement(raw) ?? null };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function strictParseHarnessSignInRefsForRevision(
+  raw: string | null | undefined,
+): { ok: true; value: string[] | null } | { ok: false } {
+  const parsed = parseStoredHarnessSignInRefs(raw);
+  if (parsed.error) {
+    return { ok: false };
+  }
+  return { ok: true, value: parsed.refs && parsed.refs.length > 0 ? parsed.refs : null };
+}
+
+function strictParseAllowedHarnessesForRevision(
+  raw: string | null | undefined,
+): { ok: true; value: PoolHarnessId[] | null } | { ok: false } {
+  const parsed = parseStoredAllowedHarnesses(raw);
+  if (parsed.error) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    value: parsed.allowedHarnesses ? [...parsed.allowedHarnesses].toSorted() : null,
+  };
+}
+
+/**
+ * Compute the canonical revision directly from a stored `account_pools` row.
+ * Strict parsing is used here only; `rowToAccountPool` keeps existing read and routing behavior unchanged.
+ */
+function computeStoredRowRevision(row: AccountPoolRow): string | null {
+  let id: string;
+  try {
+    id = normalizeAccountPoolId(row.id);
+  } catch {
+    return null;
+  }
+  const name = typeof row.name === "string" ? row.name.trim() : "";
+  if (!name) {
+    return null;
+  }
+  const accountOrder = strictParseAccountOrderForRevision(row.account_order_json);
+  if (!accountOrder.ok) {
+    return null;
+  }
+  const disabledKinds = strictParseDisabledKindsForRevision(row.disabled_kinds_json);
+  if (!disabledKinds.ok) {
+    return null;
+  }
+  const strategy = strictParseStrategyForRevision(row.strategy_json);
+  if (!strategy.ok) {
+    return null;
+  }
+  const placement = strictParsePlacementForRevision(row.placement);
+  if (!placement.ok) {
+    return null;
+  }
+  const harnessSignInRefs = strictParseHarnessSignInRefsForRevision(row.harness_sign_in_refs_json);
+  if (!harnessSignInRefs.ok) {
+    return null;
+  }
+  const allowedHarnesses = strictParseAllowedHarnessesForRevision(row.allowed_harnesses_json);
+  if (!allowedHarnesses.ok) {
+    return null;
+  }
+  return hashCanonicalAccountPool({
+    v: 1,
+    id,
+    name,
+    accountOrder: accountOrder.value,
+    disabledKinds: disabledKinds.value,
+    strategy: strategy.value,
+    placement: placement.value,
+    harnessSignInRefs: harnessSignInRefs.value,
+    allowedHarnesses: allowedHarnesses.value,
+  });
+}
+
+/**
+ * Compute the canonical revision for an in-memory `AccountPool` that has no stored row yet
+ * (such as an unwritten synthesized Default Pool). Stored pools always read their revision
+ * from the stored row via `readAccountPoolWithRevision` / `listAccountPoolsWithRevision`.
+ */
+export function computeAccountPoolRevision(pool: AccountPool): string | null {
+  if (pool.allowedHarnessesError || pool.harnessSignInRefsError) {
+    return null;
+  }
+  let id: string;
+  try {
+    id = normalizeAccountPoolId(pool.id);
+  } catch {
+    return null;
+  }
+  const name = typeof pool.name === "string" ? pool.name.trim() : "";
+  if (!name) {
+    return null;
+  }
+  const policy = resolvePoolAllowedHarnessesPolicy(pool);
+  if (policy.mode === "invalid") {
+    return null;
+  }
+  let strategy: AccountPoolStrategy;
+  try {
+    strategy = normalizeAccountPoolStrategy(pool.strategy);
+  } catch {
+    return null;
+  }
+  let placement: PlacementStrategy | undefined;
+  try {
+    placement = normalizeAccountPoolPlacement(pool.placement);
+  } catch {
+    return null;
+  }
+  const normalizedDisabled = normalizeAccountPoolDisabledKinds(pool.disabledKinds);
+  const disabledKinds = normalizedDisabled ? (Object.keys(normalizedDisabled) as RoutingKind[]).toSorted() : null;
+  const harnessSignInRefs =
+    pool.harnessSignInRefs && pool.harnessSignInRefs.length > 0 ? [...pool.harnessSignInRefs] : null;
+  const allowedHarnesses = policy.mode === "restricted" ? [...policy.harnesses].toSorted() : null;
+  return hashCanonicalAccountPool({
+    v: 1,
+    id,
+    name,
+    accountOrder: normalizeAccountPoolOrder(pool.accountOrder),
+    disabledKinds,
+    strategy: canonicalizeStrategy(strategy),
+    placement: placement ?? null,
+    harnessSignInRefs,
+    allowedHarnesses,
+  });
+}
+
+/**
+ * Single comparison owner for pool optimistic-concurrency checks (used atomically inside
+ * `writeAccountPool` and reused by the approval-card path).
+ * An unreadable or invalid stored value is never treated as matching a revision check.
+ */
+export function matchesAccountPoolExpected(
+  live: { pool?: AccountPool; revision: string | null },
+  expected: AccountPoolExpected,
+): { ok: true } | { ok: false; reason: AccountPoolConflictReason } {
+  if (expected.kind === "revision") {
+    if (live.revision === null) {
+      return { ok: false, reason: "unreadable" };
+    }
+    if (typeof expected.revision !== "string" || expected.revision !== live.revision) {
+      return { ok: false, reason: "changed" };
+    }
+    return { ok: true };
+  }
+  if (expected.kind === "harness-sign-ins") {
+    const liveRefs =
+      live.pool?.harnessSignInRefs && live.pool.harnessSignInRefs.length > 0 ? live.pool.harnessSignInRefs : null;
+    const expectedRefs = expected.harnessSignInRefs ?? null;
+    const liveInvalid = Boolean(live.pool?.harnessSignInRefsError);
+    const expectedInvalid = Boolean(expected.invalid);
+    if (!sameNullableStringList(liveRefs, expectedRefs) || liveInvalid !== expectedInvalid) {
+      return { ok: false, reason: liveInvalid ? "unreadable" : "changed" };
+    }
+    return { ok: true };
+  }
+  const liveInvalid = Boolean(live.pool?.allowedHarnessesError);
+  const expectedInvalid = Boolean(expected.invalid);
+  const liveAllowed =
+    !liveInvalid && live.pool?.allowedHarnesses && live.pool.allowedHarnesses.length > 0
+      ? live.pool.allowedHarnesses
+      : null;
+  const expectedAllowed = expected.allowedHarnesses ?? null;
+  if (liveInvalid !== expectedInvalid || (!liveInvalid && !sameNullableStringList(liveAllowed, expectedAllowed))) {
+    return { ok: false, reason: liveInvalid ? "unreadable" : "changed" };
+  }
+  return { ok: true };
+}
+
 function providerPrefixOfProfileId(profileId: string): string | undefined {
   const colon = profileId.indexOf(":");
   if (colon <= 0) {
@@ -583,24 +939,21 @@ export function buildDefaultPoolAccountOrder(params: {
 
 // ── account_pools CRUD ──────────────────────────────────────────────────────
 
-/** List all account pools, built-in Default Pool first. Empty when the store is unavailable. */
-export function listAccountPools(): AccountPool[] {
+function selectAccountPoolRows(): AccountPoolRow[] {
   const handle = openRoutingStoreHandle();
   if (!handle) {
     return [];
   }
-  const rows = handle
+  return handle
     .stmt(
       `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, harness_sign_in_refs_json, allowed_harnesses_json
        FROM account_pools
        ORDER BY is_default DESC, position ASC, created_at ASC, id ASC`,
     )
     .all() as AccountPoolRow[];
-  return rows.map(rowToAccountPool);
 }
 
-/** Point-read one account pool by ID. Undefined when absent or store unavailable. */
-export function readAccountPool(id: string): AccountPool | undefined {
+function selectAccountPoolRow(id: string): AccountPoolRow | undefined {
   const normalizedId = id.trim().toLowerCase();
   if (!normalizedId) {
     return undefined;
@@ -609,13 +962,37 @@ export function readAccountPool(id: string): AccountPool | undefined {
   if (!handle) {
     return undefined;
   }
-  const row = handle
+  return handle
     .stmt(
       `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, harness_sign_in_refs_json, allowed_harnesses_json
        FROM account_pools
        WHERE id = ?`,
     )
     .get(normalizedId) as AccountPoolRow | undefined;
+}
+
+/** List all account pools with their canonical revisions, built-in Default Pool first. */
+export function listAccountPoolsWithRevision(): AccountPoolWithRevision[] {
+  return selectAccountPoolRows().map((row) => ({
+    pool: rowToAccountPool(row),
+    revision: computeStoredRowRevision(row),
+  }));
+}
+
+/** List all account pools, built-in Default Pool first. Empty when the store is unavailable. */
+export function listAccountPools(): AccountPool[] {
+  return selectAccountPoolRows().map(rowToAccountPool);
+}
+
+/** Point-read one account pool by ID along with its canonical revision. Undefined when absent or store unavailable. */
+export function readAccountPoolWithRevision(id: string): AccountPoolWithRevision | undefined {
+  const row = selectAccountPoolRow(id);
+  return row ? { pool: rowToAccountPool(row), revision: computeStoredRowRevision(row) } : undefined;
+}
+
+/** Point-read one account pool by ID. Undefined when absent or store unavailable. */
+export function readAccountPool(id: string): AccountPool | undefined {
+  const row = selectAccountPoolRow(id);
   return row ? rowToAccountPool(row) : undefined;
 }
 
@@ -625,16 +1002,21 @@ export function readDefaultAccountPool(): AccountPool | undefined {
 }
 
 function sameStringList(incoming: unknown, stored: readonly string[] | undefined): boolean {
-  if (!Array.isArray(incoming) || stored === undefined || incoming.length !== stored.length) {
+  if (!Array.isArray(incoming) || stored === undefined) {
     return false;
   }
-  return incoming.every((item, index) => typeof item === "string" && item === stored[index]);
+  return incoming.every((item): item is string => typeof item === "string") && sameNullableStringList(incoming, stored);
 }
 
 /**
  * Create or update an account pool atomically.
  * Enforces built-in default invariants: `id === "default"` is always default,
  * and non-default IDs can never claim `isDefault: true`.
+ *
+ * When `opts.expected` is supplied, the live pool state is checked inside the same
+ * `BEGIN IMMEDIATE` transaction before any write (or Default Pool insert). Mismatches
+ * roll back without writing and throw `AccountPoolConflictError`; a missing non-default
+ * pool throws `AccountPoolMissingError`.
  *
  * Preservation semantics for `harnessSignInRefs` and `allowedHarnesses` (checked inside the write transaction):
  * - `undefined` (omitted): leaves the stored column byte-for-byte untouched (`NULL` on insert).
@@ -647,7 +1029,12 @@ function sameStringList(incoming: unknown, stored: readonly string[] | undefined
  */
 export function writeAccountPool(
   pool: AccountPoolWrite,
-  opts?: { position?: number; now?: number; repair?: boolean },
+  opts?: {
+    position?: number;
+    now?: number;
+    expected?: AccountPoolExpected;
+    repair?: boolean;
+  },
 ): AccountPool {
   const handle = openRoutingStoreHandle();
   if (!handle) {
@@ -672,18 +1059,46 @@ export function writeAccountPool(
   try {
     const existing = handle.db
       .prepare(
-        `SELECT position, created_at, harness_sign_in_refs_json, allowed_harnesses_json
+        `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, harness_sign_in_refs_json, allowed_harnesses_json, position, created_at
          FROM account_pools
          WHERE id = ?`,
       )
-      .get(id) as
-      | {
-          position: number;
-          created_at: number;
-          harness_sign_in_refs_json: string | null;
-          allowed_harnesses_json: string | null;
+      .get(id) as (AccountPoolRow & { position: number; created_at: number }) | undefined;
+
+    if (opts?.expected) {
+      if (!existing) {
+        if (!isDefault || opts.expected.kind === "revision") {
+          throw new AccountPoolMissingError(id);
         }
-      | undefined;
+        const check = matchesAccountPoolExpected({ pool: undefined, revision: null }, opts.expected);
+        if (!check.ok) {
+          throw new AccountPoolConflictError({
+            poolId: id,
+            reason: check.reason,
+            currentPool: {
+              id: DEFAULT_ACCOUNT_POOL_ID,
+              name: DEFAULT_ACCOUNT_POOL_NAME,
+              isDefault: true,
+              accountOrder: [],
+              strategy: { kind: "inherit" },
+            },
+            currentRevision: null,
+          });
+        }
+      } else {
+        const currentPool = rowToAccountPool(existing);
+        const currentRevision = opts.expected.kind === "revision" ? computeStoredRowRevision(existing) : null;
+        const check = matchesAccountPoolExpected({ pool: currentPool, revision: currentRevision }, opts.expected);
+        if (!check.ok) {
+          throw new AccountPoolConflictError({
+            poolId: id,
+            reason: check.reason,
+            currentPool,
+            currentRevision: opts.expected.kind === "revision" ? currentRevision : computeStoredRowRevision(existing),
+          });
+        }
+      }
+    }
     const position =
       opts?.position !== undefined
         ? opts.position
