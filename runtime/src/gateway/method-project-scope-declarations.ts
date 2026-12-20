@@ -115,6 +115,7 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "apps.remove",
   "apps.session.mint",
   "apps.session.renew",
+  "apps.siteWide.confirm",
   "apps.unplace",
   "arc.approve",
   "arc.move",
