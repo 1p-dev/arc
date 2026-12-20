@@ -142,6 +142,9 @@ describe("fixed machine sign-ins: account mapping, distinct homes, and agent-use
     if (!defaultHomeTarget.ok || !homeAlphaTarget.ok || !homeBetaTarget.ok) {
       return;
     }
+    expect(defaultHomeTarget.target.kind).toBe("harness");
+    expect(homeAlphaTarget.target.kind).toBe("harness");
+    expect(homeBetaTarget.target.kind).toBe("harness");
     if (
       defaultHomeTarget.target.kind !== "harness" ||
       homeAlphaTarget.target.kind !== "harness" ||
