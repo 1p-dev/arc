@@ -3,9 +3,10 @@ import {
   isMachineSignInProvider,
   isMachineSignInStatus,
   machineSignInProfileId,
+  parseMachineSignInRef,
 } from "../../canon/machine-sign-in.js";
 import type { SecretRef } from "../../config/types.secrets.js";
-import type { AuthProfileCredential, MachineSignInCredential } from "./types.js";
+import type { AuthProfileCredential, AuthProfileStore, MachineSignInCredential } from "./types.js";
 
 /** True for a sign-in held on a computer (canon `machine-sign-in.ts`): an account that holds no secret. */
 export function isMachineSignInCredential(entry: AuthProfileCredential | undefined): entry is MachineSignInCredential {
@@ -58,6 +59,36 @@ export function parseMachineSignInCredential(
 /** True when `profileId` is the id a sign-in held on a computer must have: `<provider>:<nodeId>`, `~<home>` after it. */
 export function machineSignInIdMatches(profileId: string, account: MachineSignInCredential): boolean {
   return profileId === machineSignInProfileId(account.nodeId, account.provider, account.home);
+}
+
+/**
+ * Resolve a machine sign-in reference (`<provider>:<nodeId>[~<home>]`) against the auth profile store.
+ * Returns the stored `MachineSignInCredential` only when:
+ * - `ref` parses as a canonical machine sign-in reference whose provider is a machine sign-in provider now,
+ * - the stored entry exists with `type === "machine"` whose provider is a machine sign-in provider now, and
+ * - the reference matches the credential's canonical id.
+ * Routed account ids (including `:via:` virtual accounts and non-machine credentials), missing entries, and
+ * unloaded providers return `undefined` (unavailable).
+ */
+export function resolveMachineSignInRef(
+  ref: string,
+  store: Pick<AuthProfileStore, "profiles"> | null | undefined,
+): MachineSignInCredential | undefined {
+  const parsed = parseMachineSignInRef(ref, { requireRegisteredProvider: true });
+  if (!parsed) {
+    return undefined;
+  }
+  const cred = store?.profiles?.[parsed.profileId];
+  if (!isMachineSignInCredential(cred)) {
+    return undefined;
+  }
+  if (!isMachineSignInProvider(cred.provider)) {
+    return undefined;
+  }
+  if (!machineSignInIdMatches(parsed.profileId, cred)) {
+    return undefined;
+  }
+  return cred;
 }
 
 /**
