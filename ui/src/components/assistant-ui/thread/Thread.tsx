@@ -29,6 +29,7 @@ import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistory
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
 import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
 import { CacheNoticeLine } from "@/components/chat/CacheNoticeLine";
+import { ChatWaitingForResetLine, useChatCooldownWait } from "@/components/chat/WaitingForResetNotice";
 import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
@@ -1003,6 +1004,8 @@ const Thread = ({
   // slider opens. `stickToBottomRef` is read off scroll position and is NOT
   // updated by a resize (no scroll event fires), so it still reflects the
   // pre-change state when the slider's ResizeObserver fires.
+  const hasCooldownWait = useChatCooldownWait() !== null;
+  const hasAboveComposerSlot = !readOnly && (aboveComposer != null || hasCooldownWait);
   const aboveComposerRef = useRef<HTMLDivElement>(null);
   // The scroll lock: true while there are <= SCROLL_LOCK_PX of content hidden
   // below the visible viewport (i.e. the operator is within that many px of the
@@ -1452,7 +1455,7 @@ const Thread = ({
     });
     ro.observe(slot);
     return () => ro.disconnect();
-  }, []);
+  }, [hasAboveComposerSlot]);
 
   // The composer itself expands and collapses as the operator types -- multi-row
   // growth, the queued-draft chip, attachment thumbnails. Like the slider above,
@@ -1939,7 +1942,7 @@ const Thread = ({
           onJumpToReplyStart={scrollToLatestReplyStart}
           onScrollGesture={forwardNavigationScroll}
         />
-        {!readOnly && aboveComposer != null && (
+        {hasAboveComposerSlot && (
           // Match the composer's width + position exactly (same flat/compact/
           // centred-max-width logic as composer.tsx) so the agent bar lines up
           // with the chat input.
@@ -1960,6 +1963,7 @@ const Thread = ({
             aria-hidden={openedChatPending}
           >
             {aboveComposer}
+            <ChatWaitingForResetLine />
           </div>
         )}
         {/* homeQuickActions gates the mobile quick-action row on the NEW-CHAT

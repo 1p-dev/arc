@@ -6943,6 +6943,7 @@ export function useChatSync(
     if (!key) return;
     void gateway.request("chat.queue.resume", { sessionKey: key }).then((res) => {
       if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      setCooldownWait(null);
       const snapshot = normalizeQueueSnapshot(
         (res.payload as { queue?: unknown } | undefined)?.queue,
         key,

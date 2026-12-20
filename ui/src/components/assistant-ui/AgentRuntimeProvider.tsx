@@ -15,6 +15,7 @@ import { recordAgentUsage } from "@/hooks/useAgentUsage";
 import { VoiceSendProvider, type VoiceSendFn } from "@/contexts/VoiceSendContext";
 import {
   useChatSync,
+  type CooldownWaitInfo,
   type EntryWindowResult,
   type EntryWindowTarget,
   type ToolEventInfo,
@@ -23,6 +24,7 @@ import {
   type QueuedChatMessagePreview,
   type SendMessageOptions,
 } from "@/hooks/useChatSync";
+import { ChatCooldownWaitProvider } from "@/components/chat/WaitingForResetNotice";
 import { convertToThreadMessages } from "@/lib/message-converter";
 import {
   SendPreAcceptError,
@@ -543,6 +545,7 @@ export function ChatRuntimeContextStack({
   presenceSurface,
   remoteAgent,
   remoteReplyWaitingFor,
+  cooldownWait = null,
   replyStuck,
   isRunning,
   hostedChatView,
@@ -565,6 +568,7 @@ export function ChatRuntimeContextStack({
   presenceSurface: PresenceSurface | null;
   remoteAgent: boolean;
   remoteReplyWaitingFor: string | null;
+  cooldownWait?: CooldownWaitInfo | null;
   replyStuck: boolean;
   isRunning: boolean;
   hostedChatView: ComponentProps<typeof HostedChatContext.Provider>["value"];
@@ -586,6 +590,7 @@ export function ChatRuntimeContextStack({
       <ChatPresenceSurfaceContext.Provider value={presenceSurface ?? "webchat"}>
       <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
       <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
+      <ChatCooldownWaitProvider value={cooldownWait}>
       <ChatReplyStuckContext.Provider value={replyStuck && isRunning}>
       <HostedChatContext.Provider value={hostedChatView}>
       <ChatSpeakerContactsContext.Provider value={speakerContacts}>
@@ -603,6 +608,7 @@ export function ChatRuntimeContextStack({
       </ChatSpeakerContactsContext.Provider>
       </HostedChatContext.Provider>
       </ChatReplyStuckContext.Provider>
+      </ChatCooldownWaitProvider>
       </ChatRemoteReplyWaitingContext.Provider>
       </ChatAgentIsRemoteContext.Provider>
       </ChatPresenceSurfaceContext.Provider>
@@ -869,6 +875,7 @@ function ChatSessionRuntime({
     sessionRouteThinking,
     sessionFastMode,
     a2aRepliesAllowedUntil,
+    cooldownWait,
     sessionModelFallback,
     sessionRouteDecision,
     sessionTemporaryFallback,
@@ -1868,6 +1875,7 @@ function ChatSessionRuntime({
       presenceSurface={presenceSurface}
       remoteAgent={remoteAgent}
       remoteReplyWaitingFor={remoteReplyWaitingFor}
+      cooldownWait={readOnly ? null : cooldownWait}
       replyStuck={replyStuck}
       isRunning={isRunning}
       hostedChatView={hostedChatView}
