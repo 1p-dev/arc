@@ -29,13 +29,20 @@ export async function readHarnessAgentUseFacts(
   const row = getAgentHarness(agentId);
   let sessionHarness: HarnessId | undefined = context?.harness ?? row?.harness;
   let sessionSignInHome =
-    row && sessionHarness && isMachineSignedInHarness(sessionHarness) ? row.signInHome || undefined : undefined;
+    context?.signInHome ??
+    (row && sessionHarness && isMachineSignedInHarness(sessionHarness) ? row.signInHome || undefined : undefined);
+  let sessionMachineName: string | undefined = context?.machine ?? row?.machine ?? undefined;
+  let sessionMachineNodeId: string | undefined;
   if (!context?.harness && context?.sessionKey?.trim()) {
     try {
       const entry = readAcpSessionEntry({ sessionKey: context.sessionKey })?.entry;
       const target = readSessionTarget({ sessionKey: context.sessionKey, entry });
       if (target.status === "valid" && target.target.kind === "harness") {
         sessionHarness = target.target.harness;
+        if (target.target.place.kind === "sidekick") {
+          sessionMachineName = target.target.place.name;
+          sessionMachineNodeId = target.target.place.nodeId;
+        }
         sessionSignInHome = isMachineSignedInHarness(sessionHarness)
           ? (target.target.signIn?.home ?? row?.signInHome ?? undefined)
           : undefined;
@@ -57,12 +64,12 @@ export async function readHarnessAgentUseFacts(
     const fixed = {
       kind: "fixed" as const,
       accountWords: signIn.accountWords,
-      computer: row?.machine ?? agentId,
+      computer: sessionMachineName ?? agentId,
       ...(home ? { home } : {}),
     };
     try {
-      const machine = row?.machine ? readMachine(row.machine) : undefined;
-      const nodeId = machine?.kind === "sidekick" ? machine.nodeId : undefined;
+      const machine = sessionMachineName ? readMachine(sessionMachineName) : undefined;
+      const nodeId = sessionMachineNodeId ?? (machine?.kind === "sidekick" ? machine.nodeId : undefined);
       // Not found reads as off (`agent-use.ts` says why).
       const state = nodeId
         ? accountAgentUse(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider, home))

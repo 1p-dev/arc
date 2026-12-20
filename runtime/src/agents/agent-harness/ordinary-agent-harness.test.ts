@@ -219,7 +219,7 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
       { agentId: "planner", cfg, requestedHarness: "antigravity", store },
       { familyHarnessesOf: () => [] },
     );
-    expect(agy).toMatchObject({ kind: "refused", code: "ordinary_agent_machine_sign_in_refused" });
+    expect(agy).toMatchObject({ kind: "refused", code: "pool_harness_not_allowed" });
 
     const kimi = await resolveSessionStartTarget(
       { agentId: "planner", cfg, requestedHarness: "kimi", store },
@@ -237,7 +237,7 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     expect(eligible.harnesses.find((h) => h.harness === "arc")?.eligible).toBe(true);
     expect(eligible.harnesses.find((h) => h.harness === "antigravity")).toMatchObject({
       eligible: false,
-      code: "ordinary_agent_machine_sign_in_refused",
+      code: "pool_harness_not_allowed",
     });
 
     const eligibleNoShell = eligibleHarnessesForEntry(

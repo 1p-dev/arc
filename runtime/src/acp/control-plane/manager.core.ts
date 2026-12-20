@@ -863,6 +863,7 @@ export class AcpSessionManager {
           // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
           starting: true,
           ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
+          ...(input.machine ? { machine: input.machine } : {}),
           ...(input.signInHome ? { signInHome: input.signInHome } : {}),
         });
       } catch (error) {
@@ -883,6 +884,7 @@ export class AcpSessionManager {
           cwd: requestedCwd,
           entry: initialEntry,
           ...(isHarnessId(agent) ? { harness: agent } : {}),
+          ...(input.machine ? { machine: input.machine } : {}),
           ...(input.signInHome ? { signInHome: input.signInHome } : {}),
         });
         if (isFreshStart) {
@@ -2956,6 +2958,7 @@ export class AcpSessionManager {
     entry?: SessionEntry;
     starting?: boolean;
     pinnedModel?: string;
+    machine?: string;
     signInHome?: string;
   }): Promise<boolean> {
     try {
@@ -2965,6 +2968,7 @@ export class AcpSessionManager {
         params.entry,
         isHarnessId(params.agent) ? params.agent : undefined,
         params.signInHome,
+        params.machine,
       );
       return await routeHarnessSession({
         ...params,
@@ -3096,6 +3100,7 @@ export class AcpSessionManager {
     entry?: SessionEntry,
     harness?: HarnessId,
     signInHome?: string,
+    machine?: string,
   ): Promise<HarnessAgentRouting | undefined> {
     if (this.deps.harnessAgentRouting) {
       return await this.deps.harnessAgentRouting(sessionKey);
@@ -3107,6 +3112,7 @@ export class AcpSessionManager {
       cfg,
       entry: resolvedEntry,
       ...(harness ? { harness } : {}),
+      ...(machine ? { machine } : {}),
       ...(signInHome ? { signInHome } : {}),
     });
   }
@@ -3118,6 +3124,7 @@ export class AcpSessionManager {
     cwd: string | undefined;
     entry?: SessionEntry;
     harness?: HarnessId;
+    machine?: string;
     signInHome?: string;
   }): Promise<HarnessSessionStart> {
     if (this.deps.harnessSessionStart) {

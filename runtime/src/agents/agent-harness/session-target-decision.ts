@@ -24,6 +24,7 @@ import {
   checkPoolAllowsHarness,
   type PoolHarnessAllowance,
   resolvePoolMachineSignInForComputer,
+  resolvePoolMachineSignInForPool,
 } from "../../gateway/harness-pool/allowed-harnesses.js";
 import {
   accountConsentedForHarnessPool,
@@ -39,6 +40,7 @@ import type { HarnessFamilyReader, HarnessListedAccount } from "../../gateway/ha
 import { legacyListOnDefaultSide } from "../../gateway/harness-pool/other-pools.js";
 import { harnessListServes } from "../../gateway/harness-pool/plan-account.js";
 import { surfaceForModel } from "../../gateway/protocol-proxy-endpoints.js";
+import { listMachines } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { resolveAgentWorkspaceDir } from "../agent-scope.js";
@@ -99,6 +101,7 @@ export type SessionStartTargetParams = {
 export type SessionStartTargetDeps = {
   getHarness?: (agentId: string) => AgentHarnessRow | UnavailableAgentHarness | undefined;
   readMachine?: (name: string) => MachineRecord | undefined;
+  listMachines?: () => readonly MachineRecord[];
   readTable?: () => ModelRoutingConfig;
   poolDeps?: EffectiveHarnessPoolDeps;
   readOnlySupported?: (harness: HarnessId) => boolean;
@@ -311,16 +314,11 @@ function makeOrdinaryTargetEvaluator(ctx: {
     if (!eligibility.ok) {
       return no(eligibility.code, eligibility.messageFor(def.displayName));
     }
-    if (isMachineSignedInHarness(harness)) {
-      return no(
-        "ordinary_agent_machine_sign_in_refused",
-        `${agentId} is an ordinary agent; running it on ${def.displayName} is not supported yet. Nothing was started.`,
-      );
-    }
-    if (harness !== "claude" && harness !== "codex") {
+    const machineSignedIn = isMachineSignedInHarness(harness);
+    if (!machineSignedIn && harness !== "claude" && harness !== "codex") {
       return no(
         "ordinary_agent_harness_unsupported",
-        `${agentId} is an ordinary agent and can run only on Claude Code or Codex on this machine, not ${def.displayName}. Nothing was started.`,
+        `${agentId} is an ordinary agent and can run only on Claude Code, Codex, or Antigravity, not ${def.displayName}. Nothing was started.`,
       );
     }
     if (!isAcpEnabledByPolicy(cfg)) {
@@ -334,6 +332,47 @@ function makeOrdinaryTargetEvaluator(ctx: {
       return poolCheck;
     }
     const home = resolveAgentWorkspaceDir(cfg, agentId);
+    if (machineSignedIn) {
+      const machines = (deps.listMachines ?? listMachines)();
+      const resolvedSignIn = resolvePoolMachineSignInForPool({
+        effectivePool,
+        harness,
+        machines,
+      });
+      if (!resolvedSignIn.ok) {
+        return resolvedSignIn;
+      }
+      if (forAgent) {
+        const store = ctx.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        if (!agentsMayUseAccount(store, resolvedSignIn.profileId)) {
+          const where = resolvedSignIn.home
+            ? `${resolvedSignIn.machine.name} (~/${resolvedSignIn.home})`
+            : resolvedSignIn.machine.name;
+          return no(
+            "pool_sign_in_agent_use_off",
+            `${def.displayName}'s sign-in on ${where} does not allow agents to use it. Nothing was started.`,
+          );
+        }
+      }
+      return {
+        ok: true,
+        kind: "target",
+        target: {
+          agentId,
+          harness,
+          home,
+          cwd: home,
+          machine: resolvedSignIn.machine,
+          ordinaryAgent: true,
+          switched: true,
+          ...(settledPool ? { settledPool } : {}),
+          ...(modelRef ? { entryModel: modelRef.bare } : {}),
+          ...(thinking ? { entryThinking: thinking } : {}),
+          ...(modelRef?.profileId ? { entryProfileId: modelRef.profileId } : {}),
+          ...(resolvedSignIn.home ? { signInHome: resolvedSignIn.home } : {}),
+        },
+      };
+    }
     const cwdCheck = resolveOrdinaryGatewayCwd(home, folder);
     if (!cwdCheck.ok) {
       return cwdCheck;

@@ -230,6 +230,7 @@ async function initializeAcpSpawnRuntime(params: {
   modelInitiatedBy?: ModelInitiatedBy;
   effort?: string;
   effortFromAgentDefault?: true;
+  machine?: string;
   signInHome?: string;
 }): Promise<AcpSpawnInitializedRuntime> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
@@ -265,6 +266,7 @@ async function initializeAcpSpawnRuntime(params: {
     ...(params.modelInitiatedBy ? { modelInitiatedBy: params.modelInitiatedBy } : {}),
     ...(params.effort ? { effort: params.effort } : {}),
     ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+    ...(params.machine ? { machine: params.machine } : {}),
     ...(params.signInHome ? { signInHome: params.signInHome } : {}),
     backendId: params.cfg.acp?.backend,
   });
@@ -558,6 +560,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       ...(explicitModel ? { pinModel: true, modelInitiatedBy: "agent" as const } : {}),
       ...(requestedEffort ? { effort: requestedEffort } : {}),
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+      ...(target.ordinaryAgent && target.machine !== null ? { machine: target.machine.name } : {}),
       ...(target.signInHome ? { signInHome: target.signInHome } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;

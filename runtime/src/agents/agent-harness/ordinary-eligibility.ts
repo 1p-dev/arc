@@ -9,7 +9,7 @@
  * (`acp/control-plane/manager.hand-over.ts`).
  */
 
-import type { HarnessId } from "../../canon/harnesses/index.js";
+import { type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
@@ -164,7 +164,9 @@ export function isOrdinaryAgentAuthorizedForHarnessTarget(params: {
   if (readHarnessAgentState(params.agentId) !== "ordinary") {
     return false;
   }
-  if (params.placeKind !== "gateway" || (params.harness !== "claude" && params.harness !== "codex")) {
+  const gatewayEndpoint = params.placeKind === "gateway" && (params.harness === "claude" || params.harness === "codex");
+  const sidekickMachineSignIn = params.placeKind === "sidekick" && isMachineSignedInHarness(params.harness);
+  if (!gatewayEndpoint && !sidekickMachineSignIn) {
     return false;
   }
   return checkOrdinaryAgentTrust(params.agentId, params.cfg).ok;

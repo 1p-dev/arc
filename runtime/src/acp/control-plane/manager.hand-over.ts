@@ -21,6 +21,7 @@ import { type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessSessionTarget, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readMachine } from "../../machines/store.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -108,7 +109,7 @@ function assertBoundHarnessTargetMatchesResolved(params: {
  */
 export async function readHarnessAgentRouting(
   sessionKey: string,
-  opts?: { cfg?: PlayerOneConfig; entry?: SessionEntry; harness?: HarnessId; signInHome?: string },
+  opts?: { cfg?: PlayerOneConfig; entry?: SessionEntry; harness?: HarnessId; machine?: string; signInHome?: string },
 ): Promise<HarnessAgentRouting | undefined> {
   const boundTarget = readBoundHarnessSessionTarget({ sessionKey, cfg: opts?.cfg, entry: opts?.entry });
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
@@ -126,15 +127,26 @@ export async function readHarnessAgentRouting(
   const sessionHarness = boundTarget?.harness ?? opts?.harness ?? row?.harness;
   const effectiveSignInHome =
     boundTarget?.signIn?.home ?? opts?.signInHome ?? (row?.signInHome ? row.signInHome : undefined);
-  return row
-    ? {
-        ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
-        ...(row.machine ? { machine: row.machine } : {}),
-        ...(row.machine && effectiveSignInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
-          ? { signInHome: effectiveSignInHome }
-          : {}),
-      }
-    : undefined;
+  if (row) {
+    return {
+      ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
+      ...(row.machine ? { machine: row.machine } : {}),
+      ...(row.machine && effectiveSignInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
+        ? { signInHome: effectiveSignInHome }
+        : {}),
+    };
+  }
+  const ordinaryMachine =
+    boundTarget?.place.kind === "sidekick" ? boundTarget.place.name : opts?.machine?.trim() || undefined;
+  if (ordinaryMachine) {
+    return {
+      machine: ordinaryMachine,
+      ...(effectiveSignInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
+        ? { signInHome: effectiveSignInHome }
+        : {}),
+    };
+  }
+  return undefined;
 }
 
 export async function readHarnessSessionStart(params: {
@@ -143,6 +155,7 @@ export async function readHarnessSessionStart(params: {
   cwd: string | undefined;
   entry?: SessionEntry;
   harness?: HarnessId;
+  machine?: string;
   signInHome?: string;
 }): Promise<HarnessSessionStart> {
   const boundTarget = readBoundHarnessSessionTarget({
@@ -163,13 +176,23 @@ export async function readHarnessSessionStart(params: {
   }
   if (resolved.kind === "none" || !agentId) {
     const ordinaryHarness = boundTarget?.harness ?? params.harness;
+    const ordinarySidekick: { name: string; nodeId: string } | undefined =
+      boundTarget?.place.kind === "sidekick"
+        ? { name: boundTarget.place.name, nodeId: boundTarget.place.nodeId }
+        : params.machine?.trim()
+          ? (() => {
+              const found = readMachine(params.machine.trim());
+              return found?.kind === "sidekick" ? { name: found.name, nodeId: found.nodeId } : undefined;
+            })()
+          : undefined;
+    const placeKind = ordinarySidekick ? "sidekick" : "gateway";
     if (
       agentId &&
       ordinaryHarness &&
       isOrdinaryAgentAuthorizedForHarnessTarget({
         agentId,
         harness: ordinaryHarness,
-        placeKind: boundTarget?.place.kind ?? "gateway",
+        placeKind,
         cfg: params.cfg,
       })
     ) {
@@ -179,18 +202,34 @@ export async function readHarnessSessionStart(params: {
         sessionKey: params.sessionKey,
         harness: ordinaryHarness,
         cfg: params.cfg,
+        ...(ordinarySidekick ? { machine: ordinarySidekick } : {}),
       });
+      const deliveredHandOver = {
+        text: handOver.systemPrompt,
+        hash: handOverHash(handOver.systemPrompt),
+        inArc: handOver.inArc,
+        arcSkill: handOver.arcSkill,
+      };
+      if (ordinarySidekick) {
+        const effectiveSignInHome = boundTarget?.signIn?.home ?? params.signInHome;
+        return {
+          additionalDirectories: [],
+          readOnly: false,
+          computer: {
+            name: ordinarySidekick.name,
+            nodeId: ordinarySidekick.nodeId,
+            reach: "folder",
+            ...(isMachineSignedInHarness(ordinaryHarness) && effectiveSignInHome ? { home: effectiveSignInHome } : {}),
+          },
+          handOver: deliveredHandOver,
+        };
+      }
       const cwd = params.cwd ?? handOver.cwd;
       return {
         ...(params.cwd ? {} : { cwd: handOver.cwd }),
         additionalDirectories: cwd === home ? [] : [home],
         readOnly: false,
-        handOver: {
-          text: handOver.systemPrompt,
-          hash: handOverHash(handOver.systemPrompt),
-          inArc: handOver.inArc,
-          arcSkill: handOver.arcSkill,
-        },
+        handOver: deliveredHandOver,
       };
     }
     return { additionalDirectories: [], readOnly: false };

@@ -62,6 +62,9 @@ export type HarnessAgentUseFactsContext = {
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   /** The session's target harness when it differs from the agent row's default harness. */
   harness?: HarnessId;
+  /** Paired computer name and sign-in home when starting an ordinary agent on a machine-signed-in harness. */
+  machine?: string;
+  signInHome?: string;
 };
 
 /** What the rule reads of a harness agent's account, given so a test can state it. */
@@ -128,6 +131,8 @@ export async function harnessAgentUseRefusal(
     sessionPoolId?: string;
     sessionPoolAssignedBy?: SessionPoolAssignedBy;
     harness?: HarnessId;
+    machine?: string;
+    signInHome?: string;
     origin: TurnOrigin;
   } & HarnessTurnEntry,
   deps: HarnessAgentUseDeps = defaultDeps,
@@ -140,13 +145,20 @@ export async function harnessAgentUseRefusal(
     return undefined;
   }
   const factsContext: HarnessAgentUseFactsContext | undefined =
-    params.sessionKey || params.projectId || params.sessionPoolId || params.harness
+    params.sessionKey ||
+    params.projectId ||
+    params.sessionPoolId ||
+    params.harness ||
+    params.machine ||
+    params.signInHome
       ? {
           ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
           ...(params.projectId ? { projectId: params.projectId } : {}),
           ...(params.sessionPoolId ? { sessionPoolId: params.sessionPoolId } : {}),
           ...(params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
           ...(params.harness ? { harness: params.harness } : {}),
+          ...(params.machine ? { machine: params.machine } : {}),
+          ...(params.signInHome ? { signInHome: params.signInHome } : {}),
         }
       : undefined;
   let facts: HarnessAgentUseFacts;

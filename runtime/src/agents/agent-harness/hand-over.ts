@@ -77,6 +77,8 @@ export type HarnessHandOverInput = {
   cwdSubfolder?: string;
   /** The session's bound harness when it differs from the agent row's default harness. */
   harness?: HarnessId;
+  /** Optional paired Sidekick computer when an ordinary agent runs on a machine-signed-in harness. */
+  machine?: { name: string; nodeId: string };
   /** Optional runtime config for resolving an ordinary agent's workspace directory. */
   cfg?: PlayerOneConfig;
 };
@@ -162,10 +164,11 @@ async function readOrdinaryAgentSkillsNotice(agentId: string, home: string): Pro
   }
 }
 
-function buildOrdinaryGatewayHandOverTarget(params: {
+function buildOrdinaryHandOverTarget(params: {
   agentId: string;
   harness: HarnessId;
   cwdSubfolder?: string;
+  machine?: { name: string; nodeId: string };
   cfg?: PlayerOneConfig;
 }): HarnessAgentTarget {
   const cfg = params.cfg ?? loadConfig();
@@ -178,8 +181,12 @@ function buildOrdinaryGatewayHandOverTarget(params: {
     harness: params.harness,
     home,
     cwd,
-    machine: null,
-    row: { ...defaultAgentHarnessRow(params.agentId, params.harness), reach: "folder" },
+    machine: params.machine ?? null,
+    row: {
+      ...defaultAgentHarnessRow(params.agentId, params.harness),
+      machine: params.machine?.name ?? null,
+      reach: "folder",
+    },
   };
 }
 
@@ -193,22 +200,24 @@ export async function buildHarnessHandOver(
   let ordinaryAgent = false;
   if (resolved.kind === "none") {
     const effectiveHarness = input.harness ?? recordedHarnessForSession(input.sessionKey);
+    const placeKind = input.machine ? "sidekick" : "gateway";
     if (
       !effectiveHarness ||
       !isOrdinaryAgentAuthorizedForHarnessTarget({
         agentId: input.agentId,
         harness: effectiveHarness,
-        placeKind: "gateway",
+        placeKind,
         ...(input.cfg ? { cfg: input.cfg } : {}),
       })
     ) {
       throw new Error(`${input.agentId} is no harness agent, so it has no hand-over`);
     }
     ordinaryAgent = true;
-    target = buildOrdinaryGatewayHandOverTarget({
+    target = buildOrdinaryHandOverTarget({
       agentId: input.agentId,
       harness: effectiveHarness,
       cwdSubfolder: input.cwdSubfolder,
+      machine: input.machine,
       cfg: input.cfg,
     });
   } else if (resolved.kind === "refused") {

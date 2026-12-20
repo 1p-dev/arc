@@ -425,6 +425,8 @@ export async function startHarnessTeammate(
       {
         agentId: subject.agentId,
         harness,
+        ...(resolvedDecidedTarget.machine ? { machine: resolvedDecidedTarget.machine.name } : {}),
+        ...(resolvedDecidedTarget.signInHome ? { signInHome: resolvedDecidedTarget.signInHome } : {}),
         ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
         origin: { passedOn: true },
       },

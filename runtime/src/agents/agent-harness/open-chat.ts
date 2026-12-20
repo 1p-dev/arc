@@ -68,6 +68,7 @@ export type OpenHarnessChatDeps = {
     pinModel?: boolean;
     effort?: string;
     effortFromAgentDefault?: true;
+    machine?: string;
     signInHome?: string;
   }) => Promise<void>;
   /** The models the new chat may use; `harnessChatModels` when none is given. */
@@ -126,6 +127,7 @@ const DEFAULT_DEPS: OpenHarnessChatDeps = {
       ...(params.pinModel ? { pinModel: true } : {}),
       ...(params.effort ? { effort: params.effort } : {}),
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+      ...(params.machine ? { machine: params.machine } : {}),
       ...(params.signInHome ? { signInHome: params.signInHome } : {}),
       backendId: params.cfg.acp?.backend,
     });
@@ -285,7 +287,7 @@ export async function openHarnessAgentChat(
           cfg: params.cfg,
           sessionKey: params.sessionKey,
           agent: target.harness,
-          ...(target.machine === null ? { cwd: target.cwd } : {}),
+          ...(target.machine === null ? { cwd: target.cwd } : { machine: target.machine.name }),
           ...(model ? { model } : {}),
           ...(pinned ? { pinModel: true } : {}),
           ...(effort ? { effort } : {}),
