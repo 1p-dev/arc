@@ -6,7 +6,7 @@
  * `session-pool-rule.ts` so ordinary chats and harness sessions follow one
  * shared rule:
  *   1. Operator-picked session pool (or child inherited from an operator-approved covering parent)
- *   2. Other session or parent pool when inside the project's allowed pools
+ *   2. Other session or parent pool when inside the project's allowed pools (or project has no pool settings)
  *   3. Agent's own pool when inside the project's allowed pools (or project has no pool settings)
  *   4. Project's default pool, or first entry in its allowed pools when no default is set
  *   5. Built-in Default Pool (`"default"`)

@@ -8,8 +8,10 @@
  *      an operator-approved covering parent) holds.
  *   2. Any other pool the session carries (inherited, agent-assigned,
  *      unattributed, or a `parentPoolId` passed before the child row exists)
- *      is used only when it is among the project's allowed pools; otherwise
- *      it is ignored and reported via `onPoolIgnored`.
+ *      is used when it is among the project's allowed pools, or (for callers
+ *      that do not set `fenceUnconfiguredProjectSessionPool`) when the project
+ *      has no pool settings at all; otherwise it is ignored and reported via
+ *      `onPoolIgnored`.
  *   3. The agent's own pool (`agent_pools`), when it is among the project's
  *      allowed pools, or when the project has no pool settings at all.
  *   4. The project's pool: `defaultPoolId`, or if unset, the first entry in
@@ -138,6 +140,12 @@ export type SessionPoolChoiceInput = {
    * policy is read (e.g. sessionless Admin/startup harness reads).
    */
   projectId?: string;
+  /**
+   * When true (endpoint harness sessions), a project with no pool settings
+   * still checks Rule 2 against its effective allowed pools (`["default"]`)
+   * instead of accepting arbitrary non-operator session/parent pools.
+   */
+  fenceUnconfiguredProjectSessionPool?: boolean;
 };
 
 export type SessionPoolIgnoredEvent = {
@@ -252,13 +260,15 @@ export function resolveSessionPoolChoice(
   };
 
   // Rule 2: any non-operator session pool (inherited, agent-assigned, unattributed)
-  // or pre-creation parentPoolId is used only when inside the project's allowed pools.
+  // or pre-creation parentPoolId is used when inside the project's allowed pools,
+  // or when the project has no pool settings at all (unless fenced for harnesses).
   if (sessionPoolId) {
     const policy = getProjectPolicy();
     if (policy.status === "unavailable") {
       return { kind: "unreadable", source: "project", ...(policy.error ? { error: policy.error } : {}) };
     }
-    if (policy.allowedPools.includes(sessionPoolId)) {
+    const allowUnconfigured = !input.fenceUnconfiguredProjectSessionPool && !policy.hasSettings;
+    if (allowUnconfigured || policy.allowedPools.includes(sessionPoolId)) {
       return {
         kind: "selected",
         poolId: sessionPoolId,
@@ -279,7 +289,8 @@ export function resolveSessionPoolChoice(
     if (policy.status === "unavailable") {
       return { kind: "unreadable", source: "project", ...(policy.error ? { error: policy.error } : {}) };
     }
-    if (policy.allowedPools.includes(parentPoolId)) {
+    const allowUnconfigured = !input.fenceUnconfiguredProjectSessionPool && !policy.hasSettings;
+    if (allowUnconfigured || policy.allowedPools.includes(parentPoolId)) {
       return { kind: "selected", poolId: parentPoolId, source: "session_inherited" };
     }
     deps.onPoolIgnored?.({
