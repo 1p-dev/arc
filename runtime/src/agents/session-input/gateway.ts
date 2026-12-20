@@ -1644,9 +1644,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
       service.notifySessionTurnEnded(canonicalKey);
     },
-    releaseCooldownWait(sessionKey: string, opts?: { includeStopPaused?: boolean }) {
+    releaseCooldownWait(sessionKey: string) {
       const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
-      return service.releaseCooldownWait(canonicalKey, opts);
+      return service.releaseCooldownWait(canonicalKey);
     },
     clearCooldownWaitOnStop(sessionKey: string) {
       const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
