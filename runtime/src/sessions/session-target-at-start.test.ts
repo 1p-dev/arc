@@ -39,6 +39,7 @@ import { resetHarnessSessionCredentialsForTests } from "../mcp-server/harness-se
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { resetHarnessKeyFilesForTests } from "../vault/harness-key-file-registry.js";
 import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
+import { buildHarnessSessionTargetForStart, resolveSessionTargetForRowUpdate } from "./session-target-start.js";
 import { readStoredSessionTarget, writeSessionTarget } from "./session-target-store.js";
 import { createSessionTarget, readSessionTarget } from "./session-target.js";
 
