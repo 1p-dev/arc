@@ -69,6 +69,12 @@ export function isAuthorizedAcpSession(
     return false;
   }
   const harness = normalizeAgentId(metadataAgentId);
+  if (target.status === "valid") {
+    if (normalizeAgentId(target.target.harness) !== harness) {
+      return false;
+    }
+    return agentId === harness || harnessOfAgent(agentId) !== undefined;
+  }
   return agentId === harness || harnessOfAgent(agentId) === harness;
 }
 

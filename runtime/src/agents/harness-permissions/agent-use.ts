@@ -24,6 +24,7 @@
  */
 
 import { AGENT_USE_SWITCH_LABEL } from "../../canon/agent-use.js";
+import type { HarnessId } from "../../canon/harnesses/index.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -59,6 +60,8 @@ export type HarnessAgentUseFactsContext = {
   projectId?: string;
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  /** The session's target harness when it differs from the agent row's default harness. */
+  harness?: HarnessId;
 };
 
 /** What the rule reads of a harness agent's account, given so a test can state it. */
@@ -124,6 +127,7 @@ export async function harnessAgentUseRefusal(
     projectId?: string;
     sessionPoolId?: string;
     sessionPoolAssignedBy?: SessionPoolAssignedBy;
+    harness?: HarnessId;
     origin: TurnOrigin;
   } & HarnessTurnEntry,
   deps: HarnessAgentUseDeps = defaultDeps,
@@ -136,12 +140,13 @@ export async function harnessAgentUseRefusal(
     return undefined;
   }
   const factsContext: HarnessAgentUseFactsContext | undefined =
-    params.sessionKey || params.projectId || params.sessionPoolId
+    params.sessionKey || params.projectId || params.sessionPoolId || params.harness
       ? {
           ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
           ...(params.projectId ? { projectId: params.projectId } : {}),
           ...(params.sessionPoolId ? { sessionPoolId: params.sessionPoolId } : {}),
           ...(params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
+          ...(params.harness ? { harness: params.harness } : {}),
         }
       : undefined;
   let facts: HarnessAgentUseFacts;

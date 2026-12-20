@@ -4,7 +4,8 @@
  * its computer (in its sign-in home there, when it has one), and its harness's pool on Arc's endpoint.
  */
 
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { harnessDefinitionOf, type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import { machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../../gateway/harness-pool/effective-pool.js";
 import { readHarnessPoolList } from "../../gateway/harness-pool/list-store.js";
 import { readMachine } from "../../machines/store.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { accountAgentUse, agentsMayUseAccount } from "../auth-profiles/agent-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
@@ -28,12 +30,28 @@ export async function readHarnessAgentUseFacts(
   if (!row) {
     return { kind: "untouched" };
   }
-  const signIn = harnessSignIn(row.harness);
+  let sessionHarness: HarnessId = context?.harness ?? row.harness;
+  let sessionSignInHome = isMachineSignedInHarness(sessionHarness) ? row.signInHome || undefined : undefined;
+  if (!context?.harness && context?.sessionKey?.trim()) {
+    try {
+      const entry = readAcpSessionEntry({ sessionKey: context.sessionKey })?.entry;
+      const target = readSessionTarget({ sessionKey: context.sessionKey, entry });
+      if (target.status === "valid" && target.target.kind === "harness") {
+        sessionHarness = target.target.harness;
+        sessionSignInHome = isMachineSignedInHarness(sessionHarness)
+          ? (target.target.signIn?.home ?? row.signInHome ?? undefined)
+          : undefined;
+      }
+    } catch {
+      // Fall back to the agent row when the session row is not readable yet.
+    }
+  }
+  const signIn = harnessSignIn(sessionHarness);
   if (signIn) {
     if (!signIn.agentUseSwitch) {
       return { kind: "untouched" };
     }
-    const home = row.signInHome || undefined;
+    const home = sessionSignInHome;
     const fixed = {
       kind: "fixed" as const,
       accountWords: signIn.accountWords,
@@ -53,7 +71,7 @@ export async function readHarnessAgentUseFacts(
       return { ...fixed, allowed: false };
     }
   }
-  const harnessName = harnessDefinitionOf(row.harness)?.displayName ?? row.harness;
+  const harnessName = harnessDefinitionOf(sessionHarness)?.displayName ?? sessionHarness;
   let store: AuthProfileStore;
   let listed: string[];
   try {
@@ -79,7 +97,7 @@ export async function readHarnessAgentUseFacts(
                 ...(context?.sessionPoolAssignedBy ? { sessionPoolAssignedBy: context.sessionPoolAssignedBy } : {}),
               };
           return readEffectiveHarnessListedAccounts({
-            harness: row.harness,
+            harness: sessionHarness,
             ...(scope ? { scope } : {}),
             store,
             cfg,
@@ -89,7 +107,7 @@ export async function readHarnessAgentUseFacts(
         // keeps the any-pool check so a start inside a pooled project is not wrongly checked
         // against Default Project before project context is passed here.
         readHarnessPoolList({
-          harness: row.harness,
+          harness: sessionHarness,
           store,
           cfg,
           anyPool: true,

@@ -18,11 +18,13 @@ import {
   isAcpAgentAllowedByPolicy,
   isAcpEnabledByPolicy,
 } from "../../agents/harness-permissions/index.js";
+import { isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { cleanTagLabel } from "../../sessions/session-label.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import type { HarnessSessionPrincipal } from "./credential.js";
 
 /**
@@ -74,8 +76,19 @@ export function readHarnessSessionStanding(
   if (entry.acp.agent?.trim().toLowerCase() !== harness) {
     return { ok: false, reason: "session_gone" };
   }
-  // The agent it acts as still runs on this harness, by its own record.
-  if ((deps.harnessOf ?? acpPolicyHarnessOf)(principal.agentId).trim().toLowerCase() !== harness) {
+  const target = readSessionTarget({ sessionKey: principal.sessionKey, entry });
+  if (target.status === "invalid" || (target.status === "valid" && target.target.kind !== "harness")) {
+    return { ok: false, reason: "session_gone" };
+  }
+  const agentHarness = (deps.harnessOf ?? acpPolicyHarnessOf)(principal.agentId).trim().toLowerCase();
+  if (target.status === "valid") {
+    if (target.target.harness.trim().toLowerCase() !== harness) {
+      return { ok: false, reason: "session_gone" };
+    }
+    if (!isHarnessId(agentHarness)) {
+      return { ok: false, reason: "harness_off" };
+    }
+  } else if (agentHarness !== harness) {
     return { ok: false, reason: "harness_off" };
   }
   const cfg = (deps.loadConfig ?? loadConfig)();

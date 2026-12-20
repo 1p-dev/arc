@@ -2,7 +2,12 @@ import { makeAbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { checkDiskSafeguardAdmission } from "../../agents/disk-safeguard.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
-import { HARNESS_EFFORT_CATEGORY, harnessKeyFileDelivery } from "../../canon/harnesses/index.js";
+import {
+  HARNESS_EFFORT_CATEGORY,
+  type HarnessId,
+  harnessKeyFileDelivery,
+  isHarnessId,
+} from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionTarget } from "../../config/sessions/types.js";
@@ -870,7 +875,13 @@ export class AcpSessionManager {
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
       const isFreshStart = !initialEntry?.acp && !input.resumeSessionId?.trim();
       try {
-        start = await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: requestedCwd, entry: initialEntry });
+        start = await this.harnessSessionStart({
+          cfg: input.cfg,
+          sessionKey,
+          cwd: requestedCwd,
+          entry: initialEntry,
+          ...(isHarnessId(agent) ? { harness: agent } : {}),
+        });
         if (isFreshStart) {
           const builtTarget = buildHarnessSessionTargetForStart({
             sessionKey,
@@ -2942,7 +2953,12 @@ export class AcpSessionManager {
     pinnedModel?: string;
   }): Promise<boolean> {
     try {
-      const agent = await this.harnessAgentRouting(params.sessionKey, params.cfg, params.entry);
+      const agent = await this.harnessAgentRouting(
+        params.sessionKey,
+        params.cfg,
+        params.entry,
+        isHarnessId(params.agent) ? params.agent : undefined,
+      );
       return await routeHarnessSession({
         ...params,
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
@@ -3071,6 +3087,7 @@ export class AcpSessionManager {
     sessionKey: string,
     cfg: PlayerOneConfig,
     entry?: SessionEntry,
+    harness?: HarnessId,
   ): Promise<HarnessAgentRouting | undefined> {
     if (this.deps.harnessAgentRouting) {
       return await this.deps.harnessAgentRouting(sessionKey);
@@ -3081,6 +3098,7 @@ export class AcpSessionManager {
     ).readHarnessAgentRouting(sessionKey, {
       cfg,
       entry: resolvedEntry,
+      ...(harness ? { harness } : {}),
     });
   }
 
@@ -3090,6 +3108,7 @@ export class AcpSessionManager {
     sessionKey: string;
     cwd: string | undefined;
     entry?: SessionEntry;
+    harness?: HarnessId;
   }): Promise<HarnessSessionStart> {
     if (this.deps.harnessSessionStart) {
       return await this.deps.harnessSessionStart(params);

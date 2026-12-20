@@ -22,7 +22,12 @@
 
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
-import { harnessDefinition, harnessKeyFileDelivery, type HarnessKeyFileDelivery } from "../../canon/harnesses/index.js";
+import {
+  harnessDefinition,
+  type HarnessId,
+  harnessKeyFileDelivery,
+  type HarnessKeyFileDelivery,
+} from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -31,6 +36,7 @@ import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { resolveAgentName } from "../agent-name.js";
 import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
@@ -56,6 +62,8 @@ export type HarnessHandOverInput = {
   sessionKey: string;
   starterSessionKey?: string;
   cwdSubfolder?: string;
+  /** The session's bound harness when it differs from the agent row's default harness. */
+  harness?: HarnessId;
 };
 
 export type HarnessHandOver = {
@@ -107,12 +115,25 @@ const DEFAULT_DEPS: HarnessHandOverDeps = {
     getAcpRuntimeBackend("arc")?.runtime.computerSupportsOpenKeys?.(nodeId) === true,
 };
 
+function recordedHarnessForSession(sessionKey: string): HarnessId | undefined {
+  try {
+    const entry = readAcpSessionEntry({ sessionKey })?.entry;
+    const state = readSessionTarget({ sessionKey, entry });
+    return state.status === "valid" && state.target.kind === "harness" ? state.target.harness : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The whole hand-over, for a session's system prompt. */
 export async function buildHarnessHandOver(
   input: HarnessHandOverInput,
   deps: HarnessHandOverDeps = DEFAULT_DEPS,
 ): Promise<HarnessHandOver> {
-  const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
+  const baseTarget = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
+  const effectiveHarness = input.harness ?? recordedHarnessForSession(input.sessionKey) ?? baseTarget.harness;
+  const target: HarnessAgentTarget =
+    effectiveHarness === baseTarget.harness ? baseTarget : { ...baseTarget, harness: effectiveHarness };
   const connected = deps.hasArcMcp({ sessionKey: input.sessionKey });
   const openKeys =
     target.machine !== null
@@ -175,9 +196,13 @@ export async function harnessAgentFirstPromptBrief(
       return undefined;
     }
     const { home } = resolved.target;
-    const cwd = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry?.acp?.cwd;
+    const entry = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry;
+    const cwd = entry?.acp?.cwd;
     const inHome = cwd && relativeWithin(home, cwd, { realpath: false }) ? cwd : home;
-    const target = { ...resolved.target, cwd: inHome };
+    const state = readSessionTarget({ sessionKey: params.sessionKey, entry });
+    const sessionHarness =
+      state.status === "valid" && state.target.kind === "harness" ? state.target.harness : resolved.target.harness;
+    const target = { ...resolved.target, harness: sessionHarness, cwd: inHome };
     return await buildHarnessAgentBrief(
       target,
       params.sessionKey,

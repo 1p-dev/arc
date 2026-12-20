@@ -233,4 +233,27 @@ describe("readHarnessAgentUseFacts", () => {
     });
     expect(world.askedEffective).toHaveLength(1);
   });
+
+  it("checks the session's target harness when context names one instead of the agent row's default harness", async () => {
+    world.row = { harness: "claude", machine: null };
+    world.store = {
+      version: 1,
+      profiles: {
+        "openai-codex:plan": { type: "oauth", provider: "openai-codex", expires: 0 },
+      },
+    };
+    world.list = [{ profileId: "openai-codex:plan" }];
+
+    expect(
+      await readHarnessAgentUseFacts("coder", {
+        projectId: "proj-1",
+        harness: "codex",
+      }),
+    ).toEqual({
+      kind: "pooled",
+      harness: "Codex",
+      anyAllowed: true,
+    });
+    expect(world.askedEffective[0]).toMatchObject({ harness: "codex" });
+  });
 });

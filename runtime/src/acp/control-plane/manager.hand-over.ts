@@ -15,6 +15,7 @@ import { boundHarnessTargetConflict } from "../../agents/agent-harness/bound-tar
 import { buildHarnessHandOver } from "../../agents/agent-harness/hand-over.js";
 import { resolveHarnessAgentTarget } from "../../agents/agent-harness/start-target.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
+import { type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessSessionTarget, SessionEntry } from "../../config/sessions/types.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
@@ -88,7 +89,7 @@ function assertBoundHarnessTargetMatchesResolved(params: {
  */
 export async function readHarnessAgentRouting(
   sessionKey: string,
-  opts?: { cfg?: PlayerOneConfig; entry?: SessionEntry },
+  opts?: { cfg?: PlayerOneConfig; entry?: SessionEntry; harness?: HarnessId },
 ): Promise<HarnessAgentRouting | undefined> {
   const boundTarget = readBoundHarnessSessionTarget({ sessionKey, cfg: opts?.cfg, entry: opts?.entry });
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
@@ -97,11 +98,14 @@ export async function readHarnessAgentRouting(
     assertBoundHarnessTargetMatchesResolved({ sessionKey, agentId, boundTarget, resolved });
   }
   const row = agentId ? getAgentHarness(agentId) : undefined;
+  const sessionHarness = boundTarget?.harness ?? opts?.harness ?? row?.harness;
   return row
     ? {
         ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
         ...(row.machine ? { machine: row.machine } : {}),
-        ...(row.machine && row.signInHome ? { signInHome: row.signInHome } : {}),
+        ...(row.machine && row.signInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
+          ? { signInHome: row.signInHome }
+          : {}),
       }
     : undefined;
 }
@@ -111,6 +115,7 @@ export async function readHarnessSessionStart(params: {
   sessionKey: string;
   cwd: string | undefined;
   entry?: SessionEntry;
+  harness?: HarnessId;
 }): Promise<HarnessSessionStart> {
   const boundTarget = readBoundHarnessSessionTarget({
     sessionKey: params.sessionKey,
@@ -134,9 +139,10 @@ export async function readHarnessSessionStart(params: {
     throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resolved.error);
   }
   const { home, machine } = resolved.target;
+  const sessionHarness = boundTarget?.harness ?? params.harness ?? resolved.target.harness;
   const [handOver, mcp] = await Promise.all([
-    buildHarnessHandOver({ agentId, sessionKey: params.sessionKey }),
-    harnessAgentSessionMcpServers({ cfg: params.cfg, sessionKey: params.sessionKey }),
+    buildHarnessHandOver({ agentId, sessionKey: params.sessionKey, harness: sessionHarness }),
+    harnessAgentSessionMcpServers({ cfg: params.cfg, sessionKey: params.sessionKey, harness: sessionHarness }),
   ]);
   const cwd = params.cwd ?? handOver.cwd;
   // A server the agent selected that could not be given is said in the hand-over, by name and why, never a value.
@@ -159,7 +165,9 @@ export async function readHarnessSessionStart(params: {
         name: machine.name,
         nodeId: machine.nodeId,
         reach: resolved.target.row.reach,
-        ...(resolved.target.row.signInHome ? { home: resolved.target.row.signInHome } : {}),
+        ...(isMachineSignedInHarness(sessionHarness) && resolved.target.row.signInHome
+          ? { home: resolved.target.row.signInHome }
+          : {}),
       },
       ...(mcp.servers.length > 0 ? { mcpServers: mcp.servers } : {}),
       handOver: deliveredHandOver,
