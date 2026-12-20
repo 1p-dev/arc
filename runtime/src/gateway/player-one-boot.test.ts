@@ -197,6 +197,15 @@ vi.mock("../agents/routing/superseded.js", async (importOriginal) => ({
 vi.mock("../knowledge/fold-manager.js", () => ({
   ensureFoldAttachedForAgentWorkspaces: stepMocks.step("fold-attach", { attached: 0, failed: 0 }),
 }));
+vi.mock("../knowledge/fold-first-model-reindex.js", () => ({
+  reindexFailedFoldProjectsOnStartup: stepMocks.step("fold-startup-failed-reindex", {
+    ran: true,
+    checked: 0,
+    withFailedFiles: 0,
+    queued: 0,
+    failed: 0,
+  }),
+}));
 vi.mock("../agents/memory/core-provision.js", () => ({
   provisionCoreAgentMemory: stepMocks.step("core-memory"),
 }));
@@ -732,6 +741,12 @@ describe("the delayed fold-heal block", () => {
     const wrapperFor = (span: string) => spanMocks.wrappers.filter((s) => s.span === span).map((s) => s.wrapper);
     expect(wrapperFor("fold-heal:binding-sweep")).toEqual(["bootTimeLate"]);
     expect(wrapperFor("fold-heal:source-availability")).toEqual(["bootTimeLate"]);
+    expect(wrapperFor("fold-heal:failed-files-reindex")).toEqual(["bootTimeLate"]);
+    const spans = spanMocks.wrappers.map((s) => s.span);
+    expect(spans.indexOf("fold-heal:source-availability")).toBeLessThan(
+      spans.indexOf("fold-heal:failed-files-reindex"),
+    );
+    expect(stepMocks.order).toContain("fold-startup-failed-reindex");
     // The control: a step that runs during boot proper stays on bootTime, or
     // every hot-path caller of these helpers would start recording too.
     expect(wrapperFor("skills-sync")).toEqual(["bootTime"]);
