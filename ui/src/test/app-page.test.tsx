@@ -1,8 +1,10 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { APP_READY } from "@/components/apps/app-frame-protocol";
+import { resetAppPagesSnapshotForTests } from "@/components/pages/useAppPages";
 import type { ResponseFrame } from "@/gateway/types";
 
 /**
@@ -19,6 +21,7 @@ const gw = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
   request: vi.fn(),
   on: vi.fn(() => () => {}),
+  onStatus: vi.fn(() => () => {}),
   socketUrl: "wss://arc.example.com/ws",
 }));
 const sockets = vi.hoisted(() => ({ opened: [] as Array<{ url: string; credential: string }>, close: vi.fn() }));
@@ -73,6 +76,7 @@ function openAt(path: string) {
 }
 
 beforeEach(() => {
+  resetAppPagesSnapshotForTests();
   projectState.value = {
     ready: true,
     scopeProjectId: "proj-a",
@@ -200,16 +204,19 @@ describe("Live arc opened bare, from the menu", () => {
       at = `${useLocation().pathname}${useLocation().search}`;
       return null;
     }
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <MemoryRouter initialEntries={[path]}>
-        <Where />
-        <Routes>
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/dashboard/:itemId" element={<DashboardPage />} />
-          <Route path="/apps/arc/:name" element={<AppPage />} />
-          <Route path="/inbox/*" element={<p data-testid="inbox-page" />} />
-        </Routes>
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[path]}>
+          <Where />
+          <Routes>
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/dashboard/:itemId" element={<DashboardPage />} />
+            <Route path="/apps/arc/:name" element={<AppPage />} />
+            <Route path="/inbox/*" element={<p data-testid="inbox-page" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
     return () => at;
   }
