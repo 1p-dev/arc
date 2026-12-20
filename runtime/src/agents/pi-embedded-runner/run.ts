@@ -61,6 +61,7 @@ import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { formatPinYieldNotice } from "../auth-profiles/pin-yield-notice.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
+import { planOwnStopMatcher } from "../auth-profiles/plan-own-stop.js";
 import { accountKindOfStoredProfile } from "../auth-profiles/routability.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
@@ -1684,6 +1685,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   return null;
                 }
               }
+              const isPastPlanStop = planOwnStopMatcher({ store: authStore, provider, cfg: params.config });
               for (;;) {
                 const sel = selectAuthProfile({
                   cfg: params.config,
@@ -1697,6 +1699,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
                   routableFor: "chat",
+                  isPastPlanStop,
                   // A session leaving its account at a real limit goes where the placer says, not to the first
                   // free account; any other pass-over (a model the account refuses, a transient error, a run that
                   // only compacts and would refuse the move) takes the order's next, as before, and counts no
