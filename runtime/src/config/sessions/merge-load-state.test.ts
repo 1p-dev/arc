@@ -816,7 +816,8 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
 
     await SessionStore.update(storePath, KEY, async () => ({
       poolId: "studio",
-      poolAssignedBy: "operator",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
       updatedAt: 2,
     }));
 
@@ -828,13 +829,15 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     });
 
     expect(SessionStore.get(storePath, KEY)?.poolId).toBe("studio");
-    expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBe("operator");
+    expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBe("inherited");
+    expect(SessionStore.get(storePath, KEY)?.poolInheritedFromOperator).toBe(true);
 
-    // A stale snapshot carrying the old pool must not resurrect it after an explicit clear.
+    // A stale snapshot carrying the old pool must not resurrect it or its operator-inherited flag after an explicit clear.
     const staleWithPool = SessionStore.get(storePath, KEY)!;
     await SessionStore.update(storePath, KEY, async () => ({
       poolId: undefined,
       poolAssignedBy: undefined,
+      poolInheritedFromOperator: undefined,
       updatedAt: 4,
     }));
 
@@ -847,5 +850,52 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
 
     expect(SessionStore.get(storePath, KEY)?.poolId).toBeUndefined();
     expect(SessionStore.get(storePath, KEY)?.poolAssignedBy).toBeUndefined();
+    expect(SessionStore.get(storePath, KEY)?.poolInheritedFromOperator).toBeUndefined();
+  });
+
+  it("preserves live sessionTarget against stale run-start snapshots and does not resurrect after reset", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "target-1", updatedAt: 1 } as SessionEntry,
+    });
+    const stale = SessionStore.get(storePath, KEY)!;
+    const sessionTarget = {
+      version: 1 as const,
+      sessionKey: KEY,
+      agentId: "main",
+      kind: "native" as const,
+      harness: "arc" as const,
+      recordedAt: 100,
+    };
+
+    await SessionStore.update(storePath, KEY, async () => ({ sessionTarget, updatedAt: 2 }));
+
+    // Stale lifecycle snapshot must not drop sessionTarget.
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...stale, updatedAt: 3 } as SessionEntry,
+      preserveLoadState: true,
+    });
+    expect(SessionStore.get(storePath, KEY)?.sessionTarget).toEqual(sessionTarget);
+
+    // Explicit reset clearing sessionTarget must not be resurrected by an older snapshot carrying it.
+    const snapshotWithTarget = SessionStore.get(storePath, KEY)!;
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "target-2", updatedAt: 4 } as SessionEntry,
+      preserveLoadState: false,
+    });
+    expect(SessionStore.get(storePath, KEY)?.sessionTarget).toBeUndefined();
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...snapshotWithTarget, updatedAt: 5 } as SessionEntry,
+      preserveLoadState: true,
+    });
+    expect(SessionStore.get(storePath, KEY)?.sessionTarget).toBeUndefined();
   });
 });
