@@ -9,6 +9,13 @@ interface PageShellProps {
   pageHeader?: ReactNode;
   stickyHeader?: ReactNode;
   fullBleedHeader?: boolean;
+  /**
+   * Keeps the sticky strip and `pageHeader` pinned at the top while `children`
+   * fills the remaining height as a flex column, for split-pane pages whose
+   * panes scroll independently. Header spacing, wash and corner clearance stay
+   * identical to the scrolling shell.
+   */
+  fillBody?: boolean;
   children: ReactNode;
   className?: string;
   padding?: string;
@@ -19,6 +26,7 @@ export default function PageShell({
   pageHeader,
   stickyHeader,
   fullBleedHeader = false,
+  fillBody = false,
   children,
   className = "",
   padding = "px-[var(--page-gutter)] py-10",
@@ -40,12 +48,15 @@ export default function PageShell({
 
   useEffect(() => {
     const el = internalRef.current;
-    if (!el || !hasStickyHeader) return;
+    if (!el || !hasStickyHeader || fillBody) {
+      setIsStuck(false);
+      return;
+    }
     const onScroll = () => setIsStuck(el.scrollTop > 0);
     el.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => el.removeEventListener("scroll", onScroll);
-  }, [hasStickyHeader]);
+  }, [hasStickyHeader, fillBody]);
 
   // On a phone a page with tabs of its own makes the top edge its band's card, which `theme-color` follows: paint it
   // again as the band comes and goes (lib/theme-colour.ts; mobile shell, the seam under the clock).
@@ -59,7 +70,7 @@ export default function PageShell({
     <div className="relative h-full">
     <div
       ref={setRef}
-      className={`page-backdrop h-full overflow-auto scrollbar-none bg-background ${className}`}
+      className={`page-backdrop h-full bg-background ${fillBody ? "flex min-h-0 flex-col overflow-hidden" : "overflow-auto scrollbar-none"} ${className}`}
     >
       {stickyHeader && (
         // No frost (private-repo/1p/plans/ui-shell/, the ruling against frost; mobile-shell section 03): once
@@ -71,7 +82,7 @@ export default function PageShell({
         <div
           data-page-shell-sticky-header
           data-stuck={isStuck ? "" : undefined}
-          className={`sticky top-0 z-20 transition-shadow ${isStuck ? "bg-background shadow-sm" : ""}`}
+          className={`sticky top-0 z-20 ${fillBody ? "shrink-0 " : ""}transition-shadow ${isStuck ? "bg-background shadow-sm" : ""}`}
         >
           {fullBleedHeader ? stickyHeader : (
             <div data-page-shell-sticky-gutter className={`${widthClass} pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]`}>
@@ -85,15 +96,15 @@ export default function PageShell({
         // column's top right: from md up (the desktop corner; a phone's is in the frame's own row) it starts 40px
         // down, below the corner's band of 5px + 32px, whatever top padding the page asked for, so its actions never
         // stand beside the search button and the bell. Under a sticky band it follows the band, as given.
-        <div className={`${widthClass} ${padding} pb-0${hasStickyHeader ? "" : " md:pt-10"}`}>
+        <div className={`${fillBody ? "shrink-0 " : ""}${widthClass} ${padding} pb-0${hasStickyHeader ? "" : " md:pt-10"}`}>
           {pageHeader}
         </div>
       ) : null}
-      <div className={`${widthClass} ${padding}`}>
+      <div className={fillBody ? `${widthClass} flex min-h-0 flex-1 flex-col` : `${widthClass} ${padding}`}>
         {children}
       </div>
     </div>
-    <OverlayScrollbar scrollRef={internalRef} />
+    {fillBody ? null : <OverlayScrollbar scrollRef={internalRef} />}
     </div>
   );
 }
