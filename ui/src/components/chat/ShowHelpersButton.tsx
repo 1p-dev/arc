@@ -170,7 +170,9 @@ export function ShowHelpersButton({
         arrow: true,
         "aria-label": "What's happening",
         onFocusOutside: (event) => event.preventDefault(),
-        className: "w-[400px] max-w-[calc(100vw-24px)] rounded-[14px] p-0",
+        // Cap to the room Radix leaves above the trigger so the pop-up stays inside short windows; keep overflow on the inner body so the arrow nub is never clipped.
+        className:
+          "flex max-h-[min(690px,var(--radix-popover-content-available-height,calc(100dvh-5.5rem)))] w-[400px] max-w-[calc(100vw-24px)] flex-col rounded-[14px] p-0",
       }}
     >
       {(surface) => (
