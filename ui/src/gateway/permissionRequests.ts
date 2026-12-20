@@ -130,7 +130,17 @@ export type PermissionRequestSummary = {
 export const PERMISSION_REQUEST_STALE = "terms_changed";
 
 /** What changed when a card's approval is refused as stale (`runtime/src/permission-requests/registry.ts`). */
-export type PermissionRequestStaleWhat = "billing" | "uses" | "pool-changed";
+export const PERMISSION_REQUEST_STALE_WHATS = [
+  "billing",
+  "uses",
+  "pool-missing",
+  "pool-renamed",
+  "pool-changed",
+  "project-missing",
+  "project-pool-invalid",
+] as const;
+
+export type PermissionRequestStaleWhat = (typeof PERMISSION_REQUEST_STALE_WHATS)[number];
 
 /**
  * An Allow/Approve refused because what the card shows no longer holds: nothing changed, and the card says to ask again.
@@ -154,12 +164,11 @@ export async function resolvePermissionRequest(
   if (!response.ok) {
     const message = response.error?.message ?? "Could not answer the request.";
     const details = (response.error as { details?: { reason?: unknown; what?: unknown } } | undefined)?.details;
+    const rawWhat = details?.what;
     const what: PermissionRequestStaleWhat =
-      details?.what === "billing"
-        ? "billing"
-        : details?.what === "pool-changed"
-          ? "pool-changed"
-          : "uses";
+      typeof rawWhat === "string" && (PERMISSION_REQUEST_STALE_WHATS as readonly string[]).includes(rawWhat)
+        ? (rawWhat as PermissionRequestStaleWhat)
+        : "uses";
     throw details?.reason === PERMISSION_REQUEST_STALE
       ? new PermissionRequestStaleError(message, what)
       : new Error(message);

@@ -169,10 +169,14 @@ describe("the pool-assign request card", () => {
     expect(bad.container.querySelector("[data-pool-payer-facts]")).toBeNull();
   });
 
-  it("falls back to the plain card when the ask is missing what the facts need", () => {
+  it("falls back to a plain unreadable card without Approve or a Permissions link when the ask is missing what the facts need", () => {
     const { container } = render(card({ kind: "pool-assign", poolId: "g1" }));
     expect(container.querySelector("[data-pool-payer-facts]")).toBeNull();
-    expect(screen.getByText(QUESTION)).toBeTruthy();
+    expect(container.querySelector("[data-permission-request-permissions-link]")).toBeNull();
+    expect(screen.getByText("Arc can't read this request.")).toBeTruthy();
+    expect(screen.getByText(/Helper/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getByRole("button", { name: "No" })).toBeTruthy();
   });
 
   it("approves the request when Approve is pressed", async () => {

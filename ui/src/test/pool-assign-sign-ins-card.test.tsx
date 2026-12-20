@@ -4,6 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatPoolAssignAllowedHarnesses, readPoolAssignChange } from "@/components/permissions/pool-assign-change";
+import type { GatewayClient } from "@/gateway/client";
+import {
+  PermissionRequestStaleError,
+  resolvePermissionRequest,
+  type PermissionRequestStaleWhat,
+} from "@/gateway/permissionRequests";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -29,6 +35,8 @@ function card(data: Record<string, unknown>) {
             requestId: "req-pool-2",
             event: "requested",
             expiresAtMs: Date.now() + WINDOW_MS,
+            requesterId: "main",
+            requesterName: "Nova",
             question: "Nova asks to update G1",
             asked: "update G1",
             targetId: "g1",
@@ -165,8 +173,39 @@ describe("readPoolAssignChange for harness-sign-ins and allowed-harnesses", () =
       expect(readPoolAssignChange(payload)).toBeUndefined();
       const { container, unmount } = render(card({ change: payload }));
       expect(container.querySelector("[data-pool-assign-terms]")).toBeNull();
+      expect(container.querySelector("[data-permission-request-permissions-link]")).toBeNull();
+      expect(screen.getByText("Arc can't read this request.")).toBeTruthy();
+      expect(screen.getByText(/Nova/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Approve/i })).toBeNull();
+      expect(screen.getByRole("button", { name: /^No$/i })).toBeTruthy();
       unmount();
     }
+  });
+
+  it("lets the operator dismiss a malformed pool-assign card with No without offering Approve or a Permissions link", async () => {
+    mocks.request.mockImplementation(async () => ({ ok: true, payload: { request: {} } }));
+    const { container } = render(
+      card({
+        requesterId: "helper",
+        requesterName: "Helper",
+        question: "Helper asks to update G1",
+        change: { kind: "pool-assign", poolId: "g1" },
+      }),
+    );
+
+    expect(screen.getByText("Arc can't read this request.")).toBeTruthy();
+    expect(screen.getByText(/Helper/)).toBeTruthy();
+    expect(screen.queryByText("Helper asks to update G1")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Approve/i })).toBeNull();
+    expect(container.querySelector("[data-permission-request-permissions-link]")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^No$/i }));
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith("permission.request.resolve", {
+        id: "req-pool-2",
+        decision: "deny",
+      }),
+    );
   });
 });
 
@@ -240,6 +279,77 @@ describe("PermissionRequestNoticeCard PoolAssignTerms (harness-sign-ins and allo
     // Runtime owner invariant: never say "owner" or "belongs to".
     expect(text.toLowerCase()).not.toContain("owner");
     expect(text.toLowerCase()).not.toContain("belongs to");
+  });
+
+  it("lists only the sign-ins actually being added, never the whole after-list", () => {
+    const existingId = "google-antigravity:node-existing~agy-d1";
+    const addedId = "google-antigravity:node-new~agy-d2";
+
+    // Case 1: previousHarnessSignInRefs is present and addedHarnessSignIns mistakenly includes an already-present sign-in.
+    const { container, rerender } = render(
+      card({
+        change: {
+          kind: "pool-assign",
+          poolId: "g1",
+          poolName: "G1",
+          payerSummary: "G1 accounts",
+          targetKind: "harness-sign-ins",
+          targetId: "g1",
+          coversChildren: false,
+          harnessSignInRefs: [existingId, addedId],
+          previousHarnessSignInRefs: [existingId],
+          addedHarnessSignIns: [
+            {
+              profileId: existingId,
+              displayName: "Existing D1",
+              harnessName: "Antigravity CLI",
+              computerName: "workstation-1",
+              home: "agy-d1",
+              otherProjectsWarning: ["Legacy"],
+            },
+            {
+              profileId: addedId,
+              displayName: "New D2",
+              harnessName: "Antigravity CLI",
+              computerName: "workstation-2",
+              home: "agy-d2",
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(container.querySelector(`[data-pool-assign-added-signin="${addedId}"]`)).not.toBeNull();
+    expect(container.querySelector(`[data-pool-assign-added-signin="${existingId}"]`)).toBeNull();
+    expect(container.querySelector(`[data-pool-assign-other-projects-warning="${existingId}"]`)).toBeNull();
+
+    // Case 2: previousHarnessSignInRefs is omitted; harnessSignInRefs carries the whole after-list while addedHarnessSignIns names only the new sign-in.
+    rerender(
+      card({
+        change: {
+          kind: "pool-assign",
+          poolId: "g1",
+          poolName: "G1",
+          payerSummary: "G1 accounts",
+          targetKind: "harness-sign-ins",
+          targetId: "g1",
+          coversChildren: false,
+          harnessSignInRefs: [existingId, addedId],
+          addedHarnessSignIns: [
+            {
+              profileId: addedId,
+              displayName: "New D2",
+              harnessName: "Antigravity CLI",
+              computerName: "workstation-2",
+              home: "agy-d2",
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(container.querySelector(`[data-pool-assign-added-signin="${addedId}"]`)).not.toBeNull();
+    expect(container.querySelector(`[data-pool-assign-added-signin="${existingId}"]`)).toBeNull();
   });
 
   it("renders allowed-harnesses terms with All compatible for null and invalid previous state", () => {
@@ -341,5 +451,73 @@ describe("PermissionRequestNoticeCard PoolAssignTerms (harness-sign-ins and allo
     });
     expect(screen.queryByRole("button", { name: /Approve/i })).toBeNull();
     expect(screen.getByRole("button", { name: /No/i })).toBeTruthy();
+  });
+
+  it("passes every runtime stale-refusal reason union member through untouched to PermissionRequestStaleError and the card data attribute", async () => {
+    const reasons: PermissionRequestStaleWhat[] = [
+      "billing",
+      "uses",
+      "pool-missing",
+      "pool-renamed",
+      "pool-changed",
+      "project-missing",
+      "project-pool-invalid",
+    ];
+
+    for (const reason of reasons) {
+      const gw = {
+        request: vi.fn(async () => ({
+          ok: false,
+          error: {
+            message: `Stale (${reason})`,
+            details: { reason: "terms_changed", what: reason },
+          },
+        })),
+      } as unknown as GatewayClient;
+
+      let caught: unknown;
+      try {
+        await resolvePermissionRequest(gw, "req-stale", "approve");
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(PermissionRequestStaleError);
+      expect((caught as PermissionRequestStaleError).what).toBe(reason);
+    }
+
+    const runtimeMessage = "Nothing was changed: account pool G1 no longer exists. Ask again.";
+    mocks.request.mockImplementation(async () => ({
+      ok: false,
+      error: {
+        message: runtimeMessage,
+        details: { reason: "terms_changed", what: "pool-missing" },
+      },
+    }));
+
+    render(
+      card({
+        change: {
+          kind: "pool-assign",
+          poolId: "g1",
+          poolName: "G1",
+          payerSummary: "G1 accounts",
+          targetKind: "allowed-harnesses",
+          targetId: "g1",
+          coversChildren: false,
+          allowedHarnesses: ["claude"],
+          previousAllowedHarnesses: null,
+        },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve/i }));
+
+    await waitFor(() => {
+      const stale = document.querySelector("[data-permission-request-stale]");
+      expect(stale?.textContent).toBe(runtimeMessage);
+      expect(stale?.getAttribute("data-permission-request-stale-what")).toBe("pool-missing");
+    });
+    expect(screen.queryByRole("button", { name: /Approve/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^No$/i })).toBeTruthy();
   });
 });

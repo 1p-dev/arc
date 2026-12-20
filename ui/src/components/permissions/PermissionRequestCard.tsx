@@ -123,6 +123,8 @@ type Change =
   | HarnessPoolChange
   /** An agent's ask to use or assign an account pool outside its project's allowed pools (`pool-assign`). */
   | PoolAssignChange
+  /** A `pool-assign` card whose payload failed validation: draw a plain unreadable card without Approve. */
+  | { kind: "pool-assign-malformed" }
   /** Chats deleted for good from the Trash; the question names the scope and the exact count. */
   | { kind: "trash-purge"; count: number }
   /**
@@ -209,7 +211,7 @@ function readChange(value: unknown): Change {
     case "harness-pool":
       return readHarnessPoolChange(raw) ?? { kind: "unknown" };
     case "pool-assign":
-      return readPoolAssignChange(raw) ?? { kind: "unknown" };
+      return readPoolAssignChange(raw) ?? { kind: "pool-assign-malformed" };
     case "account-billing":
       return typeof raw.provider === "string" && raw.provider
         ? {
@@ -332,7 +334,7 @@ function ChangeIcon({ change }: { change: Change }) {
             ? Trash2
             : change.kind === "instructions-edit"
               ? FileText
-              : change.kind === "pool-assign"
+              : change.kind === "pool-assign" || change.kind === "pool-assign-malformed"
                 ? Layers
                 : Shield;
   return <Icon aria-hidden className="h-4 w-4 shrink-0" />;
@@ -635,6 +637,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const reason = text(data, "reason");
   const targetId = text(data, "targetId");
   const targetName = text(data, "targetName") ?? targetId ?? "this agent";
+  const requesterLabel = text(data, "requesterName") ?? text(data, "requesterId") ?? text(data, "targetName");
   const change = readChange(data?.change);
   const expiresAtMs = num(data, "expiresAtMs");
   const promptedBy = readPromptedBy(data);
@@ -722,11 +725,12 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const asksForYes =
     change.kind === "account-place" || change.kind === "account-billing" || change.kind === "harness-pool";
   const deletes = change.kind === "trash-purge";
+  const malformedPoolAssign = change.kind === "pool-assign-malformed";
 
   return (
     <div
       role="group"
-      aria-label={question}
+      aria-label={malformedPoolAssign ? "Arc can't read this request." : question}
       data-permission-request-state={busy ? "running" : "requested"}
       className={noticeClassName({ thread: true })}
     >
@@ -736,7 +740,9 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground">
-            {shareWhat === null ? (
+            {malformedPoolAssign ? (
+              "Arc can't read this request."
+            ) : shareWhat === null ? (
               question
             ) : (
               <>
@@ -744,8 +750,16 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               </>
             )}
           </p>
+          {malformedPoolAssign ? (
+            <p
+              data-permission-request-malformed="pool-assign"
+              className="mt-0.5 text-xs text-muted-foreground"
+            >
+              {requesterLabel ? `From ${requesterLabel}. Nothing has changed.` : "Nothing has changed."}
+            </p>
+          ) : null}
           {promptedBy ? <PromptedByLine promptedBy={promptedBy} /> : null}
-          {reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
+          {!malformedPoolAssign && reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
           <ChangeDetail change={change} />
           {stale ? (
             <p
@@ -762,7 +776,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
             </p>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {stale ? null : (
+            {stale || malformedPoolAssign ? null : (
             <DecisionButton
               icon={deletes ? Trash2 : Check}
               label={deletes ? "Delete" : asksForYes ? "Allow" : "Approve"}
@@ -789,7 +803,13 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
             <DecisionButton
               icon={X}
               label={asksForYes ? "Not now" : "No"}
-              title={deletes ? "Delete nothing" : "Change nothing"}
+              title={
+                malformedPoolAssign
+                  ? "Dismiss without changing anything"
+                  : deletes
+                    ? "Delete nothing"
+                    : "Change nothing"
+              }
               disabled={busy}
               onClick={() => void decide("deny")}
             />
@@ -810,6 +830,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           change.kind !== "share" &&
           change.kind !== "instructions-edit" &&
           change.kind !== "pool-assign" &&
+          change.kind !== "pool-assign-malformed" &&
           !deletes &&
           !asksForYes ? (
             <Link
