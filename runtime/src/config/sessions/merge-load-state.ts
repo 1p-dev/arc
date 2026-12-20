@@ -69,6 +69,8 @@ const LIVE_ROW_OWNS = [
   "harnessKeys",
   // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session.ts`).
   "pairedWith",
+  // Runtime-authored per-session execution target written via locked partial update (`sessions/session-target-store.ts`).
+  "sessionTarget",
   // The account the harness pool serves the session's key on, written while the harness runs (`harness-pool/session-pin.ts`).
   "harnessAccounts",
   // The account pool bound to this session/task and who assigned it, written out of band via partial updates.
