@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
+import type { ReactNode } from "react";
 import { PoolPayerFacts } from "@/components/pools/PoolPayerFacts";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import {
@@ -11,15 +11,7 @@ import {
   type PoolAssignChange,
 } from "./pool-assign-change";
 
-function TermsRow({
-  term,
-  testId,
-  children,
-}: {
-  term: string;
-  testId: string;
-  children: ReactNode;
-}) {
+function TermsRow({ term, testId, children }: { term: string; testId: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 py-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
       <dt className="text-muted-foreground">{term}</dt>
@@ -55,9 +47,7 @@ function AddedSignInItem({
 
   return (
     <li data-pool-assign-added-signin={detail.profileId} className="space-y-0.5">
-      {detail.displayName ? (
-        <p className="text-sm font-medium text-foreground">{detail.displayName}</p>
-      ) : null}
+      {detail.displayName ? <p className="text-sm font-medium text-foreground">{detail.displayName}</p> : null}
       <p className={detail.displayName ? "text-xs text-muted-foreground" : "text-sm text-foreground"}>
         {placeParts.join(" · ")}
       </p>
@@ -79,29 +69,26 @@ function AddedSignInItem({
 
 function HarnessSignInsTerms({ change }: { change: PoolAssignChange }) {
   const { addedIds, removedIds, reordered, clearingAll } = poolAssignHarnessSignInDiff(change);
-  const addedById = new Map(
-    (change.addedHarnessSignIns ?? []).map((entry) => [entry.profileId, entry]),
-  );
-  // Show every added id in order, plus any addedHarnessSignIns summary not already listed.
-  const orderedAddedIds = [...addedIds];
-  for (const entry of change.addedHarnessSignIns ?? []) {
-    if (!orderedAddedIds.includes(entry.profileId)) {
-      orderedAddedIds.push(entry.profileId);
-    }
-  }
+  const addedById = new Map((change.addedHarnessSignIns ?? []).map((entry) => [entry.profileId, entry]));
+  // List only the sign-ins actually being added, never the whole after-list.
+  const nextSet = new Set(change.harnessSignInRefs ?? []);
+  const orderedAddedIds =
+    change.previousHarnessSignInRefs !== undefined
+      ? addedIds
+      : change.addedHarnessSignIns && change.addedHarnessSignIns.length > 0
+        ? change.addedHarnessSignIns.map((entry) => entry.profileId).filter((profileId) => nextSet.has(profileId))
+        : addedIds;
   const crossProjectWarnings = orderedAddedIds
     .map((profileId) => addedById.get(profileId))
-    .filter(
-      (entry): entry is PoolAssignAddedSignInSummary & { otherProjectsWarning: string[] } =>
-        Boolean(entry?.otherProjectsWarning && entry.otherProjectsWarning.length > 0),
+    .filter((entry): entry is PoolAssignAddedSignInSummary & { otherProjectsWarning: string[] } =>
+      Boolean(entry?.otherProjectsWarning && entry.otherProjectsWarning.length > 0),
     );
 
   return (
     <div className="mt-1.5 space-y-2" data-pool-assign-terms="harness-sign-ins">
       {crossProjectWarnings.map((entry) => {
         const label =
-          entry.displayName ||
-          `${entry.harnessName} on ${entry.computerName}${entry.home ? ` (~/${entry.home})` : ""}`;
+          entry.displayName || `${entry.harnessName} on ${entry.computerName}${entry.home ? ` (~/${entry.home})` : ""}`;
         return (
           <Notice
             key={entry.profileId}
@@ -114,8 +101,7 @@ function HarnessSignInsTerms({ change }: { change: PoolAssignChange }) {
             <NoticeTitle>Used by agents in another project</NoticeTitle>
             <NoticeText>
               {crossProjectWarnings.length > 1 ? `${label} is used` : "Used"} by agents in:{" "}
-              {entry.otherProjectsWarning.join(", ")}. Approving lets {change.poolName} use this
-              sign-in too.
+              {entry.otherProjectsWarning.join(", ")}. Approving lets {change.poolName} use this sign-in too.
             </NoticeText>
           </Notice>
         );
@@ -142,11 +128,7 @@ function HarnessSignInsTerms({ change }: { change: PoolAssignChange }) {
           <TermsRow term="Adding" testId="added-sign-ins">
             <ul className="space-y-2">
               {orderedAddedIds.map((profileId) => (
-                <AddedSignInItem
-                  key={profileId}
-                  profileId={profileId}
-                  detail={addedById.get(profileId)}
-                />
+                <AddedSignInItem key={profileId} profileId={profileId} detail={addedById.get(profileId)} />
               ))}
             </ul>
           </TermsRow>
@@ -178,14 +160,9 @@ function HarnessSignInsTerms({ change }: { change: PoolAssignChange }) {
 }
 
 function AllowedHarnessesTerms({ change }: { change: PoolAssignChange }) {
-  const showPrevious =
-    change.previousAllowedHarnessesInvalid === true ||
-    change.previousAllowedHarnesses !== undefined;
+  const showPrevious = change.previousAllowedHarnessesInvalid === true || change.previousAllowedHarnesses !== undefined;
   const previousWords = showPrevious
-    ? formatPoolAssignAllowedHarnesses(
-        change.previousAllowedHarnesses,
-        change.previousAllowedHarnessesInvalid,
-      )
+    ? formatPoolAssignAllowedHarnesses(change.previousAllowedHarnesses, change.previousAllowedHarnessesInvalid)
     : undefined;
   const nextWords = formatPoolAssignAllowedHarnesses(change.allowedHarnesses);
 
