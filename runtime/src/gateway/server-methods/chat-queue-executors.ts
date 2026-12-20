@@ -19,6 +19,7 @@ import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
   resolveGatewaySessionStoreTarget,
+  resolveSessionThinkingState,
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { appendAssistantTranscriptMessage, appendUserTranscriptMessage } from "./chat-transcript-append.js";
@@ -132,12 +133,23 @@ export function createComposerSessionSettingsApplier(params: {
       if (ctx) {
         const connIds = ctx.getSessionEventSubscriberConnIds();
         if (connIds.size > 0) {
+          const agentId = resolveSessionAgentId({ sessionKey: canonicalKey, config: cfg });
+          const thinking = resolveSessionThinkingState({
+            cfg,
+            entry: applied.entry,
+            agentId,
+            catalog: await params.loadGatewayModelCatalog(),
+            sessionKey: canonicalKey,
+          });
           ctx.broadcastToConnIds(
             "sessions.changed",
             {
               sessionKey: canonicalKey,
-              phase: "patch",
+              reason: "patch",
               ts: Date.now(),
+              effectiveThinkingLevel: thinking.level,
+              thinkingLevelIsOverride: thinking.isOverride,
+              ...(applied.entry.fastMode !== undefined ? { fastMode: applied.entry.fastMode } : {}),
             },
             connIds,
             { dropIfSlow: true },

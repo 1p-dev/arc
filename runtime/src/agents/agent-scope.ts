@@ -15,6 +15,7 @@ import { resolveUserPath } from "../utils.js";
 import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 import { deriveRoutingContextFromSessionKey } from "./routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "./routing/router.js";
+import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { normalizeSkillFilter } from "./skills/filter.js";
 import { resolveDefaultAgentWorkspaceDir } from "./workspace.js";
 const log = createSubsystemLogger("agent-scope");
@@ -243,6 +244,7 @@ export function resolveRunModelFallbacksOverride(params: {
   provider?: string;
   model?: string;
   primaryAllowedProfileIds?: readonly string[];
+  resolvedPool?: ResolvedPoolRef;
   poolId?: string;
 }): string[] | undefined {
   if (!params.cfg) {
@@ -263,7 +265,7 @@ export function resolveRunModelFallbacksOverride(params: {
       ...derived,
       agentId: resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
       sessionId: params.sessionKey ?? undefined,
-      ...(poolId ? { poolId } : {}),
+      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : poolId ? { poolId } : {}),
     },
   });
   return (

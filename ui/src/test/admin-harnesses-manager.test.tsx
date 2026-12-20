@@ -660,4 +660,33 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(container.querySelector('[data-harnesses-tab="machines"]')?.getAttribute("aria-current")).toBe("page");
     expect(container.querySelector('[data-admin-harnesses-tab="machines"]')).not.toBeNull();
   });
+
+  it("lays out Coders rows from the table container width rather than viewport breakpoints", async () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeUnsupportedSource()}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Coder Alpha");
+    const table = container.querySelector("[data-coders-table]") as HTMLElement | null;
+    expect(table).not.toBeNull();
+    expect(table!.className).toContain("[container-type:inline-size]");
+    expect(table!.className).toContain("[container-name:coders-table]");
+
+    const row = container.querySelector('[data-coder-row="coder-alpha"]') as HTMLElement;
+    expect(row.className).toContain("[@container_coders-table_(min-width:50rem)]:grid");
+    expect(row.className).toContain(
+      "[@container_coders-table_(min-width:50rem)]:grid-cols-[minmax(0,1.5fr)_11rem_14.5rem_6.25rem]",
+    );
+
+    // Every responsive toggle inside the table must follow the table's own width, never a viewport breakpoint,
+    // so opening a chat side panel beside the page stacks cleanly instead of collapsing the Coder column.
+    const tableClasses = [...table!.querySelectorAll("[class]")].flatMap((el) =>
+      (el.getAttribute("class") ?? "").split(/\s+/),
+    );
+    expect(tableClasses.filter((cls) => /^(sm|md|lg|xl):/.test(cls))).toEqual([]);
+  });
 });

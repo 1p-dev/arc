@@ -26,6 +26,7 @@ import {
 import { normalizeThinkLevel, type ThinkLevel } from "../../auto-reply/thinking.shared.js";
 import { curatedSuccessor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { CronJob } from "../types.js";
 
 type CronSessionModelOverrides = {
@@ -148,6 +149,8 @@ export function cronRoutingContext(params: {
   sessionKey: string;
   fromScheduler: boolean;
   poolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  sessionPoolInheritedFromOperator?: true;
   projectId?: string;
 }): RoutingContext {
   const poolId = params.poolId?.trim();
@@ -157,6 +160,8 @@ export function cronRoutingContext(params: {
     ...deriveRoutingContextFromSessionKey(params.sessionKey),
     ...(params.fromScheduler ? { scope: CRON_ROUTING_SCOPE } : {}),
     ...(poolId ? { poolId } : {}),
+    ...(poolId && params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
+    ...(poolId && params.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(projectId ? { projectId } : {}),
   };
 }

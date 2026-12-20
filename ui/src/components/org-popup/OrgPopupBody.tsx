@@ -225,8 +225,10 @@ export default function OrgPopupBody({
     <div
       data-testid="org-popup"
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden",
-        sheet ? "max-h-[82dvh]" : "max-h-[min(690px,calc(100dvh-5.5rem))] rounded-[14px]",
+        "flex min-h-0 flex-1 flex-col overflow-hidden",
+        sheet
+          ? "max-h-[82dvh]"
+          : "max-h-[min(690px,var(--radix-popover-content-available-height,calc(100dvh-5.5rem)))] rounded-[14px]",
       )}
     >
       <div className="flex shrink-0 items-center gap-2 px-4 pb-1.5 pt-3">
