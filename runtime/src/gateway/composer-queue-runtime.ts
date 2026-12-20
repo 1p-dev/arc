@@ -97,7 +97,7 @@ export type GatewayComposerQueueService = {
     queue: QueueSnapshot;
   };
   notifySessionTurnEnded(sessionKey: string): void;
-  releaseCooldownWait?(sessionKey: string, opts?: { includeStopPaused?: boolean }): number;
+  releaseCooldownWait?(sessionKey: string): number;
   clearCooldownWaitOnStop?(sessionKey: string): ClearCooldownWaitOnStopResult;
 };
 
@@ -154,12 +154,12 @@ export function hasPendingComposerQueueOrPaused(sessionKey: string): boolean {
   }
 }
 
-export function releaseCooldownWaitForSession(sessionKey: string, opts?: { includeStopPaused?: boolean }): number {
+export function releaseCooldownWaitForSession(sessionKey: string): number {
   if (boundComposerQueueService?.releaseCooldownWait) {
-    return boundComposerQueueService.releaseCooldownWait(sessionKey, opts);
+    return boundComposerQueueService.releaseCooldownWait(sessionKey);
   }
   try {
-    return releaseSessionCooldownWait(getPlayerOneDb(), sessionKey, Date.now(), opts);
+    return releaseSessionCooldownWait(getPlayerOneDb(), sessionKey, Date.now());
   } catch {
     return 0;
   }
@@ -172,6 +172,6 @@ export function clearCooldownWaitOnStopForSession(sessionKey: string): ClearCool
   try {
     return clearSessionCooldownWaitOnStop(getPlayerOneDb(), sessionKey, Date.now());
   } catch {
-    return { droppedCount: 0, pausedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+    return { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
   }
 }

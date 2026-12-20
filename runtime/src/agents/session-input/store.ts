@@ -141,9 +141,9 @@ const activeQueuedSessionQueryByDatabase = new WeakMap<DatabaseSync, ReturnType<
 /**
  * Whether `session_input_queue` holds work that is actively running or ready to
  * run for `sessionKey` (excluding rows parked on a future account cooldown wait,
- * rows paused by Stop after clearing a cooldown wait, paused composer rows, and
- * lone-tail `session-settings` barriers). Used by `resolveQueuedRunPending` so
- * the UI run indicator does not read a parked cooldown wait as "thinking".
+ * paused composer rows, and lone-tail `session-settings` barriers). Used by
+ * `resolveQueuedRunPending` so the UI run indicator does not read a parked
+ * cooldown wait as "thinking".
  */
 export function hasActiveQueuedSessionInput(db: DatabaseSync, sessionKey: string, now: number = Date.now()): boolean {
   let query = activeQueuedSessionQueryByDatabase.get(db);
@@ -155,7 +155,7 @@ export function hasActiveQueuedSessionInput(db: DatabaseSync, sessionKey: string
           AND (
             (q.lease_owner IS NOT NULL AND (q.lease_expires_at IS NULL OR q.lease_expires_at > ?))
             OR (
-              (q.cooldown_until IS NULL OR (q.cooldown_until > 0 AND q.available_at <= ?))
+              (q.cooldown_until IS NULL OR q.available_at <= ?)
               AND NOT (
                 NOT ${ownerBypassSql("q")}
                 AND EXISTS (
@@ -163,7 +163,7 @@ export function hasActiveQueuedSessionInput(db: DatabaseSync, sessionKey: string
                     FROM session_input_queue parked
                    WHERE parked.session_key = q.session_key
                      AND parked.cooldown_until IS NOT NULL
-                     AND (parked.cooldown_until = 0 OR parked.available_at > ?)
+                     AND parked.available_at > ?
                      AND (parked.lease_owner IS NULL OR parked.lease_expires_at <= ?)
                      AND ${earlierOrderSql("parked", "q")}
                 )
@@ -239,16 +239,8 @@ export function countSessionInputQueueRows(db: DatabaseSync, sessionKey: string)
 
 /**
  * Unpark cooldown-waiting rows for `sessionKey` so they can drain immediately.
- * When `includeStopPaused` is true (`chat.queue.resume`), also releases durable
- * non-composer rows paused by Stop (`cooldown_until = 0`).
  */
-export function releaseSessionCooldownWait(
-  db: DatabaseSync,
-  sessionKey: string,
-  now: number = Date.now(),
-  opts?: { includeStopPaused?: boolean },
-): number {
-  const predicate = opts?.includeStopPaused ? "cooldown_until IS NOT NULL" : "cooldown_until > 0";
+export function releaseSessionCooldownWait(db: DatabaseSync, sessionKey: string, now: number = Date.now()): number {
   const result = db
     .prepare(
       `UPDATE session_input_queue
@@ -256,7 +248,7 @@ export function releaseSessionCooldownWait(
               cooldown_until = NULL,
               updated_at = ?
         WHERE session_key = ?
-          AND ${predicate}
+          AND cooldown_until IS NOT NULL
           AND (lease_owner IS NULL OR lease_expires_at <= ?)`,
     )
     .run(now, now, now, sessionKey, now);
@@ -265,7 +257,7 @@ export function releaseSessionCooldownWait(
 
 export type ClearCooldownWaitOnStopResult = {
   droppedCount: number;
-  pausedNonComposerCount: number;
+  unparkedNonComposerCount: number;
   unparkedComposerCount: number;
   cleared: boolean;
 };
@@ -274,11 +266,11 @@ export type ClearCooldownWaitOnStopResult = {
  * Clear a cooldown wait on operator Stop (`chat.abort` / `/stop`):
  * - Drops ONLY regenerable advisory system nudges (recording `dropped` receipts
  *   so they never replay).
- * - Preserves every message from a person or agent (teammate deliveries,
- *   composer messages, durable callbacks): surviving non-composer rows are
- *   marked stop-paused (`cooldown_until = 0`, leaving `available_at` intact for
- *   safe rollback), and composer rows have `cooldown_until` cleared so
- *   `pauseComposerQueue` holds them for Run now / Discard.
+ * - Unparks every surviving row (`cooldown_until = NULL`, `available_at = now`
+ *   when in the future): non-composer durable deliveries (teammate messages,
+ *   timers, run results) continue in normal FIFO order and never deadlock,
+ *   while `pauseComposerQueue` pauses only the person's own composer items for
+ *   Run now / Discard.
  */
 export function clearSessionCooldownWaitOnStop(
   db: DatabaseSync,
@@ -309,7 +301,7 @@ export function clearSessionCooldownWaitOnStop(
     );
     if (!hasCooldownParked) {
       db.exec("COMMIT");
-      return { droppedCount: 0, pausedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+      return { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
     }
 
     const insertDroppedReceipt = db.prepare(
@@ -318,12 +310,7 @@ export function clearSessionCooldownWaitOnStop(
        ) VALUES (?, ?, ?, 'dropped', ?)`,
     );
     const deleteRow = db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ?");
-    const pauseNonComposer = db.prepare(
-      `UPDATE session_input_queue
-          SET cooldown_until = 0, updated_at = ?
-        WHERE delivery_id = ?`,
-    );
-    const unparkComposer = db.prepare(
+    const unparkRow = db.prepare(
       `UPDATE session_input_queue
           SET cooldown_until = NULL,
               available_at = CASE WHEN available_at > ? THEN ? ELSE available_at END,
@@ -332,13 +319,13 @@ export function clearSessionCooldownWaitOnStop(
     );
 
     let droppedCount = 0;
-    let pausedNonComposerCount = 0;
+    let unparkedNonComposerCount = 0;
     let unparkedComposerCount = 0;
 
     for (const row of rows) {
       if (row.composer_item === 1) {
         if (row.cooldown_until !== null || row.available_at > now) {
-          unparkComposer.run(now, now, now, row.delivery_id);
+          unparkRow.run(now, now, now, row.delivery_id);
           unparkedComposerCount += 1;
         }
         continue;
@@ -353,18 +340,18 @@ export function clearSessionCooldownWaitOnStop(
         insertDroppedReceipt.run(sessionKey, row.idempotency_key, row.delivery_id, now);
         deleteRow.run(row.delivery_id);
         droppedCount += 1;
-      } else {
-        pauseNonComposer.run(now, row.delivery_id);
-        pausedNonComposerCount += 1;
+      } else if (row.cooldown_until !== null || row.available_at > now) {
+        unparkRow.run(now, now, now, row.delivery_id);
+        unparkedNonComposerCount += 1;
       }
     }
 
     db.exec("COMMIT");
     return {
       droppedCount,
-      pausedNonComposerCount,
+      unparkedNonComposerCount,
       unparkedComposerCount,
-      cleared: droppedCount > 0 || pausedNonComposerCount > 0 || unparkedComposerCount > 0,
+      cleared: hasCooldownParked,
     };
   } catch (error) {
     rollback(db, error);
@@ -1313,7 +1300,6 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             `SELECT current.delivery_id
                FROM session_input_queue current
               WHERE current.available_at <= ?
-                AND (current.cooldown_until IS NULL OR current.cooldown_until > 0)
                 AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
                 ${excludeSql}
                 ${excludeIdSql}
@@ -1349,13 +1335,13 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
                        AND NOT ${ownerBypassSql("earlier")}
                        AND (earlier.lease_owner IS NULL OR earlier.lease_expires_at <= ?)
                        AND (
-                         (earlier.cooldown_until IS NOT NULL AND (earlier.cooldown_until = 0 OR earlier.available_at > ?))
+                         (earlier.cooldown_until IS NOT NULL AND earlier.available_at > ?)
                          OR EXISTS (
                            SELECT 1
                              FROM session_input_queue parked
                             WHERE parked.session_key = current.session_key
                               AND parked.cooldown_until IS NOT NULL
-                              AND (parked.cooldown_until = 0 OR parked.available_at > ?)
+                              AND parked.available_at > ?
                               AND (parked.lease_owner IS NULL OR parked.lease_expires_at <= ?)
                               AND ${earlierOrderSql("parked", "earlier")}
                          )
@@ -1446,7 +1432,6 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           `SELECT COUNT(*) AS n
              FROM session_input_queue current
             WHERE current.available_at <= ?
-              AND (current.cooldown_until IS NULL OR current.cooldown_until > 0)
               AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
               ${excludeSql}
               AND NOT (
@@ -1481,13 +1466,13 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
                      AND NOT ${ownerBypassSql("earlier")}
                      AND (earlier.lease_owner IS NULL OR earlier.lease_expires_at <= ?)
                      AND (
-                       (earlier.cooldown_until IS NOT NULL AND (earlier.cooldown_until = 0 OR earlier.available_at > ?))
+                       (earlier.cooldown_until IS NOT NULL AND earlier.available_at > ?)
                        OR EXISTS (
                          SELECT 1
                            FROM session_input_queue parked
                           WHERE parked.session_key = current.session_key
                             AND parked.cooldown_until IS NOT NULL
-                            AND (parked.cooldown_until = 0 OR parked.available_at > ?)
+                            AND parked.available_at > ?
                             AND (parked.lease_owner IS NULL OR parked.lease_expires_at <= ?)
                             AND ${earlierOrderSql("parked", "earlier")}
                        )
@@ -1530,11 +1515,12 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
          FROM session_input_queue
         WHERE lease_expires_at IS NOT NULL
           AND lease_expires_at <= ?
+          AND (cooldown_until IS NULL OR cooldown_until <= ?)
           ${excludeIdSql}
           ${excludeSessionSql}
         ORDER BY rowid
         LIMIT ?`;
-      const selectArgs = [params.now, ...excludedIds, ...excludedSessions, params.limit];
+      const selectArgs = [params.now, params.now, ...excludedIds, ...excludedSessions, params.limit];
       const peek = db.prepare(selectSql).all(...selectArgs) as Array<{ delivery_id: string }>;
       if (peek.length === 0) {
         return [];
@@ -1547,7 +1533,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               SET lease_owner = ?, lease_expires_at = ?, cooldown_until = NULL, updated_at = ?
             WHERE delivery_id = ?
               AND lease_expires_at IS NOT NULL
-              AND lease_expires_at <= ?`,
+              AND lease_expires_at <= ?
+              AND (cooldown_until IS NULL OR cooldown_until <= ?)`,
         );
         const read = db.prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?");
         const claimed: QueuedSessionInput[] = [];
@@ -1557,6 +1544,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             params.now + params.leaseMs,
             params.now,
             candidate.delivery_id,
+            params.now,
             params.now,
           );
           if (Number(result.changes ?? 0) !== 1) {
@@ -1589,7 +1577,6 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
                 SET lease_owner = ?, lease_expires_at = ?, cooldown_until = NULL, updated_at = ?
               WHERE delivery_id = ?
                 AND available_at <= ?
-                AND (cooldown_until IS NULL OR cooldown_until > 0)
                 AND (lease_expires_at IS NULL OR lease_expires_at <= ?)`,
           )
           .run(params.owner, params.now + params.leaseMs, params.now, params.deliveryId, params.now, params.now);
@@ -2502,8 +2489,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return readSessionCooldownWait(db, sessionKey, now) !== null;
     },
 
-    releaseCooldownWait(sessionKey: string, now: number = Date.now(), opts?: { includeStopPaused?: boolean }): number {
-      return releaseSessionCooldownWait(db, sessionKey, now, opts);
+    releaseCooldownWait(sessionKey: string, now: number = Date.now()): number {
+      return releaseSessionCooldownWait(db, sessionKey, now);
     },
 
     clearCooldownWaitOnStop(sessionKey: string, now: number = Date.now()): ClearCooldownWaitOnStopResult {

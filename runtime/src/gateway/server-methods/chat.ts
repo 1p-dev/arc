@@ -1133,11 +1133,11 @@ export function abortSessionRunsForComposerStop(params: {
     return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized") };
   }
   void import("../session-cooldown-wake.runtime.js")
-    .then(({ endSessionCooldownWait }) => endSessionCooldownWait(canonicalKey))
+    .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(canonicalKey))
     .catch(() => undefined);
   const clearedQueue = !requester.isSoftware
     ? clearCooldownWaitOnStopForSession(canonicalKey)
-    : { droppedCount: 0, pausedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+    : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
   const stoppedRunId = stopChatRunNoClientStarted({
     context,
     ops,
@@ -1422,14 +1422,15 @@ export const chatHandlers: GatewayRequestHandlers = {
         return;
       }
       // A session waiting for an account reset has no run to stop: Stop clears
-      // the waiting state, drops only regenerable advisory nudges, pauses
-      // surviving durable deliveries and composer items, and broadcasts the
-      // change so the UI leaves waiting immediately.
+      // the waiting state (without marking the session killed), drops only
+      // regenerable advisory nudges, unparks surviving non-composer deliveries,
+      // pauses the person's own composer items, and broadcasts the change so
+      // the UI leaves waiting immediately.
       const clearedQueue = !requester.isSoftware
         ? clearCooldownWaitOnStopForSession(abortQueueKey)
-        : { droppedCount: 0, pausedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+        : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
       const endedWait = await import("../session-cooldown-wake.runtime.js")
-        .then(({ endSessionCooldownWait }) => endSessionCooldownWait(abortQueueKey))
+        .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
         .catch(() => false);
       const clearedCooldownWait = Boolean(endedWait || clearedQueue.cleared);
       const stoppedRunId = stopChatRunNoClientStarted({
@@ -1486,9 +1487,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       // or the session may be parked in a cooldown wait with no active run.
       const clearedQueue = !requester.isSoftware
         ? clearCooldownWaitOnStopForSession(abortQueueKey)
-        : { droppedCount: 0, pausedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+        : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
       const endedWait = await import("../session-cooldown-wake.runtime.js")
-        .then(({ endSessionCooldownWait }) => endSessionCooldownWait(abortQueueKey))
+        .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
         .catch(() => false);
       const clearedCooldownWait = Boolean(endedWait || clearedQueue.cleared);
       const stoppedRunId = stopChatRunNoClientStarted({

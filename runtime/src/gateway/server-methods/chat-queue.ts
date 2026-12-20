@@ -187,7 +187,7 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
         pauseReason: null,
         now,
       });
-      store.releaseCooldownWait(params.sessionKey, now, { includeStopPaused: true });
+      store.releaseCooldownWait(params.sessionKey, now);
       return { ok: true, queue: publish(params.sessionKey) };
     },
     reorderComposerQueue: (params) => {
@@ -195,7 +195,7 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
       return { ok: true, queue: publish(params.sessionKey) };
     },
     notifySessionTurnEnded: () => {},
-    releaseCooldownWait: (sessionKey, opts) => store.releaseCooldownWait(sessionKey, Date.now(), opts),
+    releaseCooldownWait: (sessionKey) => store.releaseCooldownWait(sessionKey, Date.now()),
     clearCooldownWaitOnStop: (sessionKey) => store.clearCooldownWaitOnStop(sessionKey, Date.now()),
   };
 }

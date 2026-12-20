@@ -284,6 +284,68 @@ describe("session input cooldown wait", () => {
     expect(harness.store.get(parked.deliveryId)?.availableAt).toBe(RETRY_AT + 1_000);
   });
 
+  it("keeps a non-composer owner-authorized message parked for reset instead of dropping it on cooldown failure", async () => {
+    const attempts: number[] = [];
+    const harness = createHarness(
+      vi.fn(async () => {
+        attempts.push(harness.clock);
+        if (harness.clock < RETRY_AT) {
+          throw cooldownFailure();
+        }
+      }),
+    );
+
+    const hostedOwner = harness.service.deliverWithOwnerTurnAuthorization({
+      sessionKey: SESSION,
+      idempotencyKey: "hosted-owner-waits-1",
+      steerMode: "defer",
+      input: {
+        kind: "user",
+        text: "Important owner message in a hosted chat",
+        inputProvenance: A2A_HOSTED_OWNER_PROVENANCE,
+      },
+    });
+    await harness.drain();
+
+    // Must not drop the non-composer owner row or write a skipped failure notice.
+    expect(attempts).toEqual([T0]);
+    expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
+    expect(harness.store.get(hostedOwner.deliveryId)?.availableAt).toBe(RETRY_AT + 1_000);
+    expect(harness.store.get(hostedOwner.deliveryId)?.cooldownUntil).toBe(RETRY_AT + 1_000);
+
+    // Once the reset arrives, the message delivers normally.
+    harness.clock = RETRY_AT + 1_000;
+    await harness.drain();
+    expect(attempts).toEqual([T0, RETRY_AT + 1_000]);
+    expect(harness.store.get(hostedOwner.deliveryId)).toBeUndefined();
+  });
+
+  it("claimExpiredLeases respects a future cooldown_until on a stale-lease row", () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    try {
+      migratePlayerOneDb(db);
+      const store = createSessionInputQueueStore(db);
+      const enqueued = store.enqueue(workerOverloadNudge("stale-lease-cooldown-1"), { now: T0 });
+      db.prepare(
+        `UPDATE session_input_queue
+            SET lease_owner = 'crashed-owner',
+                lease_expires_at = ?,
+                available_at = ?,
+                cooldown_until = ?
+          WHERE delivery_id = ?`,
+      ).run(T0 - 1_000, RETRY_AT, RETRY_AT, enqueued.deliveryId);
+
+      // Still before cooldown_until: must not be reclaimed prematurely.
+      expect(store.claimExpiredLeases({ owner: "fresh-owner", now: T0, leaseMs: 1_000, limit: 10 })).toEqual([]);
+
+      // Once cooldown_until passes, the expired lease can be reclaimed.
+      const reclaimed = store.claimExpiredLeases({ owner: "fresh-owner", now: RETRY_AT, leaseMs: 1_000, limit: 10 });
+      expect(reclaimed.map((row) => row.deliveryId)).toEqual([enqueued.deliveryId]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("migrates the nullable cooldown_until column idempotently", () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     try {

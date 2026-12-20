@@ -1087,19 +1087,22 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
     const nextAttempts = item.attempts + 1;
     const failedAt = now();
-    // Known-reset account cooldown wait: hold an unpersisted non-operator input
-    // until the reset rather than burning the 10-minute outage retry cap or
-    // dead-lettering it. An operator message that bypassed a cooldown park onto
-    // the same still-cooled account fails once, visibly, with no retry loop and
-    // no second silent park of its own.
+    // Known-reset account cooldown wait: hold an unpersisted input until the
+    // reset rather than burning the 10-minute outage retry cap or dead-lettering
+    // it. A composer item from the owner that bypassed a cooldown park onto the
+    // same still-cooled account fails once visibly (pausing the composer queue
+    // with the error) instead of silently parking or looping. Non-composer
+    // owner-marked rows (hosted-chat owner messages, owner-authority callbacks)
+    // keep the normal cooldown wait and are never dropped here.
     const cooldownResetAt = readCooldownWaitResetAtFromError(error, failedAt);
-    const operatorCooldownFailure =
+    const composerCooldownFailure =
+      item.composerItem === true &&
       isOperatorCooldownBypassItem(item) &&
       (cooldownResetAt !== undefined ||
         (error instanceof SessionInputTurnFailedError &&
           error.failoverReason === "rate_limit" &&
           deps.store.hasCooldownWait(item.sessionKey, failedAt)));
-    if (operatorCooldownFailure) {
+    if (composerCooldownFailure) {
       const failure = errorText(error);
       const recordedAttempts = deps.store.recordFailure({
         deliveryId: item.deliveryId,
@@ -1123,27 +1126,23 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           `session input failure notice could not be appended: deliveryId=${item.deliveryId} ${errorText(noticeError)}`,
         );
       }
-      if (item.composerItem) {
-        liveComposerStates.delete(item.deliveryId);
-        deps.store.updateComposerItemFields({
-          deliveryId: item.deliveryId,
-          sessionKey: item.sessionKey,
-          owner,
-          deliveryIssue: failure,
-          bumpRevision: false,
-          now: now(),
-        });
-        deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-        deps.store.setComposerQueuePaused({
-          sessionKey: item.sessionKey,
-          paused: true,
-          pauseReason: "error",
-          now: now(),
-        });
-        publishComposerSnapshot(item.sessionKey);
-        return;
-      }
-      finish(item, "dropped");
+      liveComposerStates.delete(item.deliveryId);
+      deps.store.updateComposerItemFields({
+        deliveryId: item.deliveryId,
+        sessionKey: item.sessionKey,
+        owner,
+        deliveryIssue: failure,
+        bumpRevision: false,
+        now: now(),
+      });
+      deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+      deps.store.setComposerQueuePaused({
+        sessionKey: item.sessionKey,
+        paused: true,
+        pauseReason: "error",
+        now: now(),
+      });
+      publishComposerSnapshot(item.sessionKey);
       return;
     }
     if (cooldownResetAt !== undefined && nextAttempts < outagePolicy.maxAttempts) {
@@ -2900,7 +2899,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         pauseReason: null,
         now: at,
       });
-      deps.store.releaseCooldownWait(sessionKey, at, { includeStopPaused: true });
+      deps.store.releaseCooldownWait(sessionKey, at);
       const queue = publishComposerSnapshot(sessionKey);
       const items = deps.store.listComposerItems(sessionKey);
       const head = items[0];
@@ -2917,9 +2916,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return { ok: true, queue };
     },
 
-    releaseCooldownWait(sessionKey: string, opts?: { includeStopPaused?: boolean }): number {
+    releaseCooldownWait(sessionKey: string): number {
       const cleanKey = cleanRequiredString(sessionKey, "sessionKey");
-      const released = deps.store.releaseCooldownWait(cleanKey, now(), opts);
+      const released = deps.store.releaseCooldownWait(cleanKey, now());
       if (released > 0) {
         kick();
       }

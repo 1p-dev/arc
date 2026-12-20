@@ -553,10 +553,7 @@ export type QueuedSessionInput = {
   steerRejectReason?: string;
   /** Human-readable delivery or preprocessing issue. */
   deliveryIssue?: string;
-  /**
-   * Epoch ms while parked for an account cooldown wait (> 0), or 0 while paused
-   * by Stop after clearing a cooldown wait so durable deliveries survive Stop.
-   */
+  /** Epoch ms while parked for an account cooldown wait (> 0); null/absent otherwise. */
   cooldownUntil?: number | null;
 };
 

@@ -339,9 +339,9 @@ const API_KEY_POOL_AND_MODELS_SCHEMA_VERSION = COMPOSER_QUEUE_SCHEMA_VERSION + 1
 export const MACHINES_USER_RULE_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_VERSION + 1;
 /**
  * Nullable `cooldown_until INTEGER` on `session_input_queue`: records when a
- * row is parked on an account cooldown wait (> 0) or paused after Stop clears
- * a cooldown wait (0), separate from short backoff retries. Additive nullable
- * column only; older code ignores it and falls back to `available_at`.
+ * row is parked on an account cooldown wait (> 0), separate from short backoff
+ * retries. Additive nullable column only; older code ignores it and falls back
+ * to `available_at`.
  */
 const SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION = MACHINES_USER_RULE_SCHEMA_VERSION + 1;
 export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION;
