@@ -508,6 +508,7 @@ export interface UseChatSyncResult {
     thinkingLevelIsOverride?: boolean | null;
     thinkingLevelSource?: string | null;
     fastMode?: boolean | null;
+    cooldownWaitCleared?: boolean;
   }) => void;
   /** How the chat's own accounts bill, per provider (chat.activity); empty when not known. */
   sessionAccountBilling: SessionAccountBilling[];
@@ -5515,8 +5516,19 @@ export function useChatSync(
       // null fields in a snapshot do clear them.
       if (!res.payload || typeof res.payload !== "object" || Array.isArray(res.payload)) return;
       const settings = sessionSettingsFromActivity(res.payload);
+      const activityPayload = res.payload as { sessionActivity?: unknown; activity?: unknown };
+      const refreshedActivity = normalizeSessionActivity(
+        activityPayload.sessionActivity ?? activityPayload.activity,
+      );
       lastAppliedSettingsGenRef.current = seq;
       settingsKeyRef.current = key;
+      if (refreshedActivity) {
+        setCooldownWait(
+          refreshedActivity.state === "waiting_for_reset"
+            ? (refreshedActivity.cooldownWait ?? null)
+            : null,
+        );
+      }
       setModelOverride(settings.modelOverride);
       setModelInitiatedBy(settings.modelInitiatedBy);
       setModelChosenBy(settings.modelChosenBy);
@@ -5561,6 +5573,7 @@ export function useChatSync(
       thinkingLevelIsOverride?: boolean | null;
       thinkingLevelSource?: string | null;
       fastMode?: boolean | null;
+      cooldownWaitCleared?: boolean;
     }) => {
       const key = sessionKeyRef.current;
       // Newest-applied-wins: advance the settings generation so any in-flight
@@ -5569,6 +5582,9 @@ export function useChatSync(
       const seq = ++sessionSettingsReadSeqRef.current;
       lastAppliedSettingsGenRef.current = seq;
       if (key) settingsKeyRef.current = key;
+      if (applied.cooldownWaitCleared) {
+        setCooldownWait(null);
+      }
       if ("modelOverride" in applied) {
         setModelOverride(applied.modelOverride ?? null);
         setSessionTemporaryFallback(null);

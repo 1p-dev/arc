@@ -10,6 +10,7 @@ import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
   noConnectedProviderFailure,
+  resolveCooldownWaitResetAt,
   serializeTerminalModelFailure,
   presentTerminalModelFailure,
 } from "./model-fallback-failure.js";
@@ -619,5 +620,58 @@ describe("noConnectedProviderFailure", () => {
       reason: "auth",
     });
     expect(presentation.reason).toBe("timeout");
+  });
+});
+
+describe("cooldown wait reset and rate-limit-burst classification", () => {
+  const NOW = Date.parse("2026-12-20T21:00:00.000Z");
+  const RESET_AT = Date.parse("2026-12-20T21:58:00.000Z");
+
+  it("keeps a dispatched rate-limit-burst cooldown attempt as rate_limit and resolves its wait reset time", () => {
+    const error = createModelFallbackFailureError({
+      message: "All models failed (2)",
+      attempts: [
+        {
+          provider: "openai",
+          model: "gpt-6-luna",
+          reason: "rate_limit",
+          until: RESET_AT,
+          error:
+            "Provider openai is in cooldown: Your OpenAI account (Fake Cooled OpenAI) hit its rate limit; it is usable again in about an hour (21:58 UTC).",
+        },
+        {
+          provider: "openai",
+          model: "gpt-6-sol",
+          reason: "rate_limit",
+          dispatched: true,
+          cooldownReason: "rate-limit-burst",
+          until: RESET_AT,
+          error:
+            "Your OpenAI account (Fake Cooled OpenAI) hit its rate limit; it is usable again in about an hour (21:58 UTC).",
+        },
+      ],
+    });
+
+    expect(error.presentation.reason).toBe("rate_limit");
+    expect(error.presentation.resetAt).toBe(RESET_AT);
+    expect(resolveCooldownWaitResetAt(error, NOW)).toBe(RESET_AT);
+  });
+
+  it("still treats a genuine transient provider throttle without a recorded cooldown reason as overloaded", () => {
+    const error = createModelFallbackFailureError({
+      message: "All models failed (1)",
+      attempts: [
+        {
+          provider: "anthropic",
+          model: "claude-fable-5-2",
+          reason: "rate_limit",
+          dispatched: true,
+          error: "Rate limited",
+        },
+      ],
+    });
+
+    expect(error.presentation.reason).toBe("overloaded");
+    expect(resolveCooldownWaitResetAt(error, NOW)).toBeUndefined();
   });
 });
