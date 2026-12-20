@@ -86,7 +86,9 @@ export function supersedeSessionModelPin(params: {
     )
     .then((updated) => {
       if (updated?.modelOverride === after) {
-        log.info(`moved chat ${sessionKey} from superseded ${ref.provider}/${ref.model} to ${ref.provider}/${successor}`);
+        log.info(
+          `moved chat ${sessionKey} from superseded ${ref.provider}/${ref.model} to ${ref.provider}/${successor}`,
+        );
       }
     })
     .catch((err) => {
