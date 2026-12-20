@@ -471,7 +471,7 @@ describe("update doors: clearing computer refused, unplaced updates allowed, har
         "fast-coding": {
           label: "Fast Coding",
           models: ["anthropic/claude-sonnet-5"],
-          onLimit: "switch",
+          onLimit: "fallover",
         },
       },
     });
@@ -480,7 +480,7 @@ describe("update doors: clearing computer refused, unplaced updates allowed, har
     let assignRpcAnswer: { ok: boolean; payload?: unknown } | undefined;
     await routingProfilesHandlers["routing.profiles.assign"]({
       params: { agentId: "agy-legacy", profile: "fast-coding" },
-      respond: (ok, payload) => {
+      respond: (ok: boolean, payload?: unknown) => {
         assignRpcAnswer = { ok, payload };
       },
     } as never);
