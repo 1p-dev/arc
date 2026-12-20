@@ -92,7 +92,7 @@ describe("gateway logging for confirm-required and denied tool calls", () => {
 
     expect(errorLines).toEqual([]);
     expect(warnLines).toHaveLength(1);
-    const line = warnLines[0]!;
+    const line = warnLines[0];
     expect(line).toBe(
       `evt=tool-refused tool=workspace_write_file outcome=confirm_required code=confirm_required reasonLen=${`${facts}.`.length} ` +
         "runId=run-1 sessionKey=agent:main:main agentId=main",
@@ -120,7 +120,7 @@ describe("gateway logging for confirm-required and denied tool calls", () => {
     });
 
     expect(warnLines).toHaveLength(1);
-    const line = warnLines[0]!;
+    const line = warnLines[0];
     expect(line).toMatch(
       /^evt=tool-refused tool=workspace_write_file outcome=confirm_required code=confirm_required reasonLen=\d+ runId=run-1 sessionKey=agent:main:main agentId=main$/,
     );
