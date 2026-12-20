@@ -66,7 +66,7 @@ describe("the model decision line", () => {
     });
   });
 
-  it("says who pinned the chat, and what routing would have run instead", () => {
+  it("says who pinned the chat, names the pin as routed, and records what routing would have picked", () => {
     const fields = modelRouteDecisionFields({
       path: "channel",
       session: "agent:main:telegram:direct:1",
@@ -75,7 +75,74 @@ describe("the model decision line", () => {
       pinBy: "auto",
       route: ruleRoute,
     });
-    expect(fields).toMatchObject({ by: "pin", pinBy: "auto", routed: "anthropic/claude-opus-5" });
+    expect(fields).toMatchObject({
+      by: "pin",
+      pinBy: "auto",
+      model: "openai/gpt-6",
+      routed: "openai/gpt-6",
+      routeWouldPick: "anthropic/claude-opus-5",
+    });
+
+    logModelRouteDecision({
+      path: "turn",
+      session: "agent:main:aa:5208330e",
+      agent: "main",
+      model: { provider: "anthropic", model: "claude-sonnet-5-5" },
+      by: "pin",
+      pinBy: "agent",
+      route: ruleRoute,
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("by=pin");
+    expect(lines[0]).toContain("pinBy=agent");
+    expect(lines[0]).toContain("model=anthropic/claude-sonnet-5-5");
+    expect(lines[0]).toContain("routed=anthropic/claude-sonnet-5-5");
+    expect(lines[0]).toContain("routeWouldPick=anthropic/claude-opus-5");
+  });
+
+  it("omits routeWouldPick when a pin matches the route primary, and covers job-pin, chat-pin, and non-pin overrides", () => {
+    const sameAsRoute = modelRouteDecisionFields({
+      path: "turn",
+      model: { provider: "anthropic", model: "claude-opus-5" },
+      by: "pin",
+      pinBy: "you",
+      route: ruleRoute,
+    });
+    expect(sameAsRoute).toMatchObject({
+      by: "pin",
+      pinBy: "you",
+      routed: "anthropic/claude-opus-5",
+    });
+    expect(sameAsRoute).not.toHaveProperty("routeWouldPick");
+
+    for (const by of ["job-pin", "chat-pin"] as const) {
+      const pinned = modelRouteDecisionFields({
+        path: "job",
+        job: "job-1",
+        model: { provider: "openai", model: "gpt-6" },
+        by,
+        ...(by === "chat-pin" ? { pinBy: "you" as const } : {}),
+        route: ruleRoute,
+      });
+      expect(pinned).toMatchObject({
+        by,
+        routed: "openai/gpt-6",
+        routeWouldPick: "anthropic/claude-opus-5",
+      });
+    }
+
+    const callerOverride = modelRouteDecisionFields({
+      path: "turn",
+      model: { provider: "openai", model: "gpt-6" },
+      by: "caller",
+      route: ruleRoute,
+    });
+    expect(callerOverride).toMatchObject({
+      by: "caller",
+      model: "openai/gpt-6",
+      routeWouldPick: "anthropic/claude-opus-5",
+    });
+    expect(callerOverride).not.toHaveProperty("routed");
   });
 
   it("logs a named account by its redacted id, never its name", () => {
