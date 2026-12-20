@@ -19,7 +19,12 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { PlacementStrategy } from "../auth-profiles/placer.js";
 import { emitRouteEvent } from "./events.js";
 import { isRoutingStorePoolsLost } from "./pool-fence-seen.js";
-import { finishOperatorPoolsWrite } from "./pool-operator-write.js";
+import {
+  buildDefaultPoolLegacySeedParams,
+  finishOperatorPoolsWrite,
+  safeReadAuthStoreForPools,
+  synthesizeDefaultPoolFromAuthStore,
+} from "./pool-operator-write.js";
 import {
   type AccountPool,
   AccountPoolConflictError,
@@ -126,27 +131,33 @@ function assertLivePoolMatches(
   }
 }
 
-function resolveExistingPoolForOperatorEdit(poolId: string, readPool: typeof readAccountPool): AccountPool | undefined {
-  return (
-    readPool(poolId) ??
-    (poolId === DEFAULT_ACCOUNT_POOL_ID
-      ? isRoutingStorePoolsLost()
-        ? {
-            id: DEFAULT_ACCOUNT_POOL_ID,
-            name: DEFAULT_ACCOUNT_POOL_NAME,
-            isDefault: true,
-            accountOrder: [],
-            strategy: { kind: "inherit" as const },
-          }
-        : (seedDefaultAccountPoolFromLegacy().pool ?? {
-            id: DEFAULT_ACCOUNT_POOL_ID,
-            name: DEFAULT_ACCOUNT_POOL_NAME,
-            isDefault: true,
-            accountOrder: [],
-            strategy: { kind: "inherit" as const },
-          })
-      : undefined)
-  );
+function resolveExistingPoolForOperatorEdit(
+  poolId: string,
+  readPool: typeof readAccountPool,
+  opts?: { readOnly?: boolean },
+): AccountPool | undefined {
+  const existing = readPool(poolId);
+  if (existing) {
+    return existing;
+  }
+  if (poolId !== DEFAULT_ACCOUNT_POOL_ID) {
+    return undefined;
+  }
+  if (isRoutingStorePoolsLost()) {
+    return {
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" as const },
+    };
+  }
+  const store = safeReadAuthStoreForPools();
+  if (opts?.readOnly) {
+    return synthesizeDefaultPoolFromAuthStore(store);
+  }
+  const seeded = seedDefaultAccountPoolFromLegacy(buildDefaultPoolLegacySeedParams(store));
+  return seeded.pool ?? synthesizeDefaultPoolFromAuthStore(store);
 }
 
 function basePoolWrite(existing: AccountPool): AccountPoolWrite {
@@ -172,7 +183,7 @@ export function applyPoolPlacementChange(
   deps: Pick<ApplyPoolAssignDeps, "readPool" | "writePool"> = {},
 ): { ok: true; pool: AccountPool } | { ok: false; message: string } {
   const readPool = deps.readPool ?? readAccountPool;
-  const existing = resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  const existing = resolveExistingPoolForOperatorEdit(params.poolId, readPool, { readOnly: Boolean(deps.writePool) });
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
@@ -226,7 +237,8 @@ export function applyPoolHarnessSignInsChange(
   if (expected && !matchesAccountPoolExpected({ pool: live, revision: null }, expected).ok) {
     throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
   }
-  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  const existing =
+    live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool, { readOnly: Boolean(deps.writePool) });
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
@@ -246,7 +258,7 @@ export function applyPoolHarnessSignInsChange(
       } as AccountPool);
   } else {
     try {
-      saved = writeAccountPool(nextPool, expected ? { expected } : undefined);
+      saved = writeAccountPool(nextPool, { ...(expected ? { expected } : {}), repair: true });
     } catch (err) {
       if (err instanceof AccountPoolConflictError) {
         throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
@@ -296,7 +308,8 @@ export function applyPoolAllowedHarnessesChange(
   if (expected && !matchesAccountPoolExpected({ pool: live, revision: null }, expected).ok) {
     throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
   }
-  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  const existing =
+    live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool, { readOnly: Boolean(deps.writePool) });
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
@@ -315,7 +328,7 @@ export function applyPoolAllowedHarnessesChange(
       } as AccountPool);
   } else {
     try {
-      saved = writeAccountPool(nextPool, expected ? { expected } : undefined);
+      saved = writeAccountPool(nextPool, { ...(expected ? { expected } : {}), repair: true });
     } catch (err) {
       if (err instanceof AccountPoolConflictError) {
         throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");

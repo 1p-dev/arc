@@ -763,6 +763,229 @@ describe("pools.* RPC handlers", () => {
         mockAuthStore.current.profiles = prevProfiles;
       }
     });
+
+    it("redacts sign-in references, details, and raw read errors for software callers while keeping the operator answer unchanged", async () => {
+      const dbPath = join(stateDir, "routing.db");
+      setRoutingDbPathForTests(dbPath);
+      const softwareClient = {
+        connect: {
+          role: "operator",
+          scopes: ["operator.read"],
+          client: { id: "player-one-software", mode: "software", platform: "software" },
+        },
+        internal: {
+          platformCaller: {
+            actor: "software-app-1",
+            tier: "use",
+            expiresAtMs: Date.now() + 60_000,
+          },
+        },
+      } as unknown as GatewayClient;
+
+      try {
+        const refA = "google-antigravity:pc-1";
+        const refB = "google-antigravity:pc-secret~home-alpha";
+        const refPriv = "google-antigravity:pc-priv~home-beta";
+
+        expect(
+          (
+            await invoke("pools.create", {
+              name: "Two Sign-Ins",
+              accountOrder: ["anthropic:sub"],
+              harnessSignInRefs: [refA, refB],
+            })
+          ).ok,
+        ).toBe(true);
+
+        expect(
+          (
+            await invoke("pools.create", {
+              name: "Damaged Sign-Ins",
+              accountOrder: ["openai:api"],
+            })
+          ).ok,
+        ).toBe(true);
+
+        expect(
+          (
+            await invoke("pools.create", {
+              name: "Unreadable Json",
+              accountOrder: ["openai:api"],
+            })
+          ).ok,
+        ).toBe(true);
+
+        closeRoutingStore();
+        const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+        const { DatabaseSync } = requireNodeSqlite();
+        const db = new DatabaseSync(dbPath);
+        db.prepare(
+          `UPDATE account_pools
+           SET harness_sign_in_refs_json = ?, allowed_harnesses_json = ?
+           WHERE id = 'damaged-sign-ins'`,
+        ).run(JSON.stringify([refPriv, "corrupt-node-raw~secret-home"]), JSON.stringify(["secret-unknown-harness"]));
+        db.prepare(
+          `UPDATE account_pools
+           SET harness_sign_in_refs_json = ?
+           WHERE id = 'unreadable-json'`,
+        ).run("{raw-corrupt-json-blob");
+        db.close();
+
+        const operatorRes = await invoke("pools.list", {}, OPERATOR_CLIENT);
+        expect(operatorRes.ok).toBe(true);
+        const operatorPools = operatorRes.payload?.pools as Array<Record<string, unknown>>;
+        const opTwo = operatorPools.find((p) => p.id === "two-sign-ins");
+        const opDamaged = operatorPools.find((p) => p.id === "damaged-sign-ins");
+        const opUnreadable = operatorPools.find((p) => p.id === "unreadable-json");
+        expect(opTwo).toEqual({
+          id: "two-sign-ins",
+          name: "Two Sign-Ins",
+          isDefault: false,
+          accountOrder: ["anthropic:sub"],
+          strategy: { kind: "inherit" },
+          harnessSignInRefs: [refA, refB],
+          allowedHarnessesPolicy: { mode: "all-compatible" },
+          revision: expect.any(String),
+          accountCount: 1,
+          readyCount: 1,
+          apiKeyCount: 0,
+          payerSummary: "Two Sign-Ins (two-sign-ins)",
+          harnessSignIns: [
+            {
+              profileId: refA,
+              provider: "google-antigravity",
+              nodeId: "pc-1",
+              status: "signed-in",
+              available: true,
+            },
+            {
+              profileId: refB,
+              provider: "google-antigravity",
+              nodeId: "pc-secret",
+              home: "home-alpha",
+              status: "unavailable",
+              available: false,
+            },
+          ],
+        });
+        expect(opDamaged).toMatchObject({
+          id: "damaged-sign-ins",
+          harnessSignInRefs: [refPriv],
+          harnessSignInRefsError: expect.stringContaining("corrupt-node-raw~secret-home"),
+          allowedHarnessesError: expect.stringContaining("secret-unknown-harness"),
+        });
+        expect(opUnreadable).toMatchObject({
+          id: "unreadable-json",
+          harnessSignInRefsError: expect.stringContaining("{raw-corrupt-json-blob"),
+        });
+
+        const softwareRes = await invoke("pools.list", {}, softwareClient);
+        expect(softwareRes.ok).toBe(true);
+        const serialized = JSON.stringify(softwareRes.payload);
+        for (const forbidden of [
+          refA,
+          refB,
+          refPriv,
+          "pc-1",
+          "pc-secret",
+          "pc-priv",
+          "home-alpha",
+          "home-beta",
+          "corrupt-node-raw",
+          "secret-home",
+          "secret-unknown-harness",
+          "raw-corrupt-json-blob",
+        ]) {
+          expect(serialized).not.toContain(forbidden);
+        }
+
+        const softwarePools = softwareRes.payload?.pools as Array<Record<string, unknown>>;
+        const swDefault = softwarePools.find((p) => p.id === DEFAULT_ACCOUNT_POOL_ID);
+        const swTwo = softwarePools.find((p) => p.id === "two-sign-ins");
+        const swDamaged = softwarePools.find((p) => p.id === "damaged-sign-ins");
+        const swUnreadable = softwarePools.find((p) => p.id === "unreadable-json");
+
+        expect(swDefault).toMatchObject({
+          id: DEFAULT_ACCOUNT_POOL_ID,
+          harnessSignInCount: 0,
+          harnessSignInStatus: "none",
+        });
+        expect(swTwo).toMatchObject({
+          id: "two-sign-ins",
+          harnessSignInCount: 2,
+          harnessSignInStatus: "partial",
+        });
+        expect(swTwo).not.toHaveProperty("harnessSignInRefs");
+        expect(swTwo).not.toHaveProperty("harnessSignIns");
+        expect(swTwo).not.toHaveProperty("harnessSignInRefsError");
+
+        expect(swDamaged).toMatchObject({
+          id: "damaged-sign-ins",
+          harnessSignInCount: 1,
+          harnessSignInStatus: "invalid",
+          allowedHarnessesPolicy: {
+            mode: "invalid",
+            reason: "Stored allowed harnesses policy is invalid.",
+          },
+          allowedHarnessesError: "Stored allowed harnesses policy is invalid.",
+        });
+        expect(swDamaged).not.toHaveProperty("harnessSignInRefs");
+        expect(swDamaged).not.toHaveProperty("harnessSignIns");
+        expect(swDamaged).not.toHaveProperty("harnessSignInRefsError");
+
+        expect(swUnreadable).toMatchObject({
+          id: "unreadable-json",
+          harnessSignInCount: 0,
+          harnessSignInStatus: "invalid",
+        });
+        expect(swUnreadable).not.toHaveProperty("harnessSignInRefs");
+        expect(swUnreadable).not.toHaveProperty("harnessSignIns");
+        expect(swUnreadable).not.toHaveProperty("harnessSignInRefsError");
+      } finally {
+        setRoutingDbPathForTests(null);
+      }
+    });
+
+    it("repairs a damaged harnessSignInRefs list on pools.update when resending its readable entries, and refuses [] on damaged allowedHarnesses", async () => {
+      const dbPath = join(stateDir, "routing.db");
+      setRoutingDbPathForTests(dbPath);
+      try {
+        const refA = "google-antigravity:pc-1";
+        expect((await invoke("pools.create", { name: "Repair Pool", accountOrder: ["anthropic:sub"] })).ok).toBe(true);
+        closeRoutingStore();
+
+        const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+        const { DatabaseSync } = requireNodeSqlite();
+        const db = new DatabaseSync(dbPath);
+        db.prepare(
+          `UPDATE account_pools SET harness_sign_in_refs_json = ?, allowed_harnesses_json = ? WHERE id = 'repair-pool'`,
+        ).run(JSON.stringify([refA, "corrupt-entry"]), JSON.stringify(["arc", "bogus-harness"]));
+        db.close();
+
+        // Resending [] for damaged allowedHarnesses must return INVALID_REQUEST rather than silently keeping the corrupt column.
+        const badEmptyRepair = await invoke("pools.update", { id: "repair-pool", allowedHarnesses: [] });
+        expect(badEmptyRepair.ok).toBe(false);
+        expect(badEmptyRepair.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+
+        // Resending the readable part of damaged harnessSignInRefs repairs the column and clears harnessSignInRefsError.
+        const repaired = await invoke("pools.update", {
+          id: "repair-pool",
+          harnessSignInRefs: [refA],
+        });
+        expect(repaired.ok).toBe(true);
+        expect(repaired.payload?.pool).toMatchObject({
+          id: "repair-pool",
+          harnessSignInRefs: [refA],
+        });
+        expect(repaired.payload?.pool).not.toHaveProperty("harnessSignInRefsError");
+        // Omitted allowedHarnesses remained untouched.
+        expect(repaired.payload?.pool).toMatchObject({
+          allowedHarnessesError: expect.stringContaining("bogus-harness"),
+        });
+      } finally {
+        setRoutingDbPathForTests(null);
+      }
+    });
   });
 
   describe("expectedRevision optimistic concurrency on pools.update", () => {
