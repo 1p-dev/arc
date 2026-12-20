@@ -25,6 +25,7 @@ import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { buildSessionRouteDecision, resolveSessionTemporaryFallback } from "../../agents/routing/route-decision.js";
 import { resolveRoute } from "../../agents/routing/router.js";
+import { resolvedPoolOfRoute } from "../../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import {
@@ -72,6 +73,7 @@ import {
 } from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
+import { splitExplicitModelRef } from "../../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -901,17 +903,52 @@ export async function isSessionWorkInFlight(sessionKey: string, context: Gateway
   return Boolean(activity.activeRunId || activity.queuedRunPending || activity.acceptPending);
 }
 
+function resolveWireModelOverride(entry?: { providerOverride?: string; modelOverride?: string }): {
+  providerOverride: string | null;
+  modelOverride: string | null;
+} {
+  const rawModel = entry?.modelOverride?.trim();
+  const rawProvider = entry?.providerOverride?.trim();
+  if (!rawModel) {
+    return { providerOverride: rawProvider || null, modelOverride: null };
+  }
+  if (rawProvider) {
+    return { providerOverride: rawProvider, modelOverride: rawModel };
+  }
+  const split = splitExplicitModelRef(rawModel);
+  if (split) {
+    return { providerOverride: split.provider, modelOverride: split.model };
+  }
+  return { providerOverride: null, modelOverride: rawModel };
+}
+
 export async function resolveChatActivitySnapshot(sessionKey: string, context: GatewayRequestContext) {
   const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+  const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
+  const resolvedRoute = resolveRoute({
+    cfg,
+    context: chatRoutingContext({
+      sessionKey: canonicalKey ?? sessionKey,
+      agentId,
+      entry,
+    }),
+  });
   // A legacy chat opened here is upgraded to the current Player One session version
   // (sessions/legacy-session-version.ts), so its history gets the usage ledger.
   upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
   // The page opening a chat reads its pin here (chat.activity, and the atomic
   // sessions.messages.open), so the pin is brought up to date on the row in
-  // hand before it is reported: a superseded model shows as its successor and
-  // an API-key pin as the subscription the next turn will run on. Persisted
-  // once, off this response, while the stored entry still names the old pin.
-  reconcileSessionModelPin({ entry, cfg, storePath, sessionKey: canonicalKey ?? sessionKey });
+  // hand before it is reported against the chat's active pool. A read never
+  // persists a lazy repin back to disk (only a turn may re-pin).
+  reconcileSessionModelPin({
+    entry,
+    cfg,
+    storePath,
+    sessionKey: canonicalKey ?? sessionKey,
+    ...(resolvedRoute.poolId ? { poolId: resolvedRoute.poolId } : {}),
+    resolvedPool: resolvedPoolOfRoute(resolvedRoute),
+    persistRepin: false,
+  });
   const sessionId = entry?.sessionId;
   const rawMessages = readSessionActivityTailMessages(sessionId, storePath, entry?.sessionFile);
   const activeRunId = findActiveChatRunId(context, sessionKey);
@@ -947,7 +984,6 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   // Effort/fast state for the composer chip: the effective level plus its
   // provenance, so a model switch can distinguish an inherited default from
   // an explicit chat override.
-  const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
   const catalog = await context.loadGatewayModelCatalog();
   const activityThinking = resolveSessionThinkingState({
     cfg,
@@ -955,14 +991,6 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     agentId,
     catalog,
     sessionKey,
-  });
-  const resolvedRoute = resolveRoute({
-    cfg,
-    context: chatRoutingContext({
-      sessionKey: canonicalKey ?? sessionKey,
-      agentId,
-      entry,
-    }),
   });
   const resolveModelLabel = (provider: string, model: string): string | undefined =>
     catalog.find((item) => item.provider === provider && item.id === model)?.name;
@@ -974,6 +1002,7 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   });
   const temporaryFallback = resolveSessionTemporaryFallback(entry);
   const repinNotice = entry?.repinNotice;
+  const wireOverride = resolveWireModelOverride(entry);
 
   return {
     sessionKey,
@@ -988,8 +1017,8 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     // cheap chat.activity tail read instead of the whole-transcript
     // chat.history (the open/poll path now fetches messages via the paged
     // chat.history.page and run-state + overrides from here).
-    providerOverride: entry?.providerOverride ?? null,
-    modelOverride: entry?.modelOverride ?? null,
+    providerOverride: wireOverride.providerOverride,
+    modelOverride: wireOverride.modelOverride,
     // Who pinned it when it was not the operator, for the composer's chip.
     modelInitiatedBy: entry?.modelInitiatedBy ?? null,
     // What chose the chat's model, from its own records (agents/routing/chosen-by.ts):
@@ -1163,9 +1192,26 @@ export const chatHandlers: GatewayRequestHandlers = {
     const perfLog = process.env.PLAYER_ONE_CHAT_HISTORY_PERF === "1";
     const perfStart = perfLog ? Date.now() : 0;
     const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+    const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
+    const historyRoute = resolveRoute({
+      cfg,
+      context: chatRoutingContext({
+        sessionKey: canonicalKey ?? sessionKey,
+        agentId,
+        entry,
+      }),
+    });
     // The same pin reconciliation as the activity read, for the clients that
-    // still open a chat through chat.history.
-    reconcileSessionModelPin({ entry, cfg, storePath, sessionKey: canonicalKey ?? sessionKey });
+    // still open a chat through chat.history. Never persists a lazy repin.
+    reconcileSessionModelPin({
+      entry,
+      cfg,
+      storePath,
+      sessionKey: canonicalKey ?? sessionKey,
+      ...(historyRoute.poolId ? { poolId: historyRoute.poolId } : {}),
+      resolvedPool: resolvedPoolOfRoute(historyRoute),
+      persistRepin: false,
+    });
     upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
     const sessionId = entry?.sessionId;
     const hardMax = 1000;
@@ -1204,11 +1250,12 @@ export const chatHandlers: GatewayRequestHandlers = {
         `[chat.history perf] session=${sessionKey} raw=${historyPage?.totalCount ?? 0} returned=${rawMessages.length} readMs=${readMs} totalMs=${totalMs} outKB=${Math.round(outBytes / 1024)}`,
       );
     }
+    const catalog = await context.loadGatewayModelCatalog();
     const thinking = resolveSessionThinkingState({
       cfg,
       entry,
-      agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
-      catalog: await context.loadGatewayModelCatalog(),
+      agentId,
+      catalog,
       sessionKey,
     });
     const verboseLevel = entry?.verboseLevel ?? cfg.agents?.defaults?.verboseDefault;
@@ -1246,6 +1293,17 @@ export const chatHandlers: GatewayRequestHandlers = {
       hold: getTurnHoldForSession(canonicalKey) ?? getTurnHoldForSession(sessionKey) ?? null,
     });
 
+    const wireOverride = resolveWireModelOverride(entry);
+    const resolveHistoryModelLabel = (provider: string, model: string): string | undefined =>
+      catalog.find((item) => item.provider === provider && item.id === model)?.name;
+    const historyDecision = buildSessionRouteDecision({
+      entry,
+      route: historyRoute,
+      resolveModelLabel: resolveHistoryModelLabel,
+      effort: thinking.level ?? undefined,
+    });
+    const historyTempFb = resolveSessionTemporaryFallback(entry);
+
     respond(true, {
       sessionKey,
       sessionId,
@@ -1268,31 +1326,13 @@ export const chatHandlers: GatewayRequestHandlers = {
       acceptPending,
       autoContinuationPending,
       sessionActivity,
-      providerOverride: entry?.providerOverride ?? null,
-      modelOverride: entry?.modelOverride ?? null,
+      providerOverride: wireOverride.providerOverride,
+      modelOverride: wireOverride.modelOverride,
       modelInitiatedBy: entry?.modelInitiatedBy ?? null,
       modelChosenBy: sessionModelChosenBy(entry) ?? null,
-      ...(() => {
-        const historyRoute = resolveRoute({
-          cfg,
-          context: chatRoutingContext({
-            sessionKey: canonicalKey ?? sessionKey,
-            agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
-            entry,
-          }),
-        });
-        const decision = buildSessionRouteDecision({
-          entry,
-          route: historyRoute,
-          effort: thinking.level ?? undefined,
-        });
-        const tempFb = resolveSessionTemporaryFallback(entry);
-        return {
-          ...(decision ? { routeDecision: decision } : {}),
-          ...(tempFb ? { temporaryFallback: tempFb } : {}),
-          ...(entry?.repinNotice ? { repinNotice: entry.repinNotice } : {}),
-        };
-      })(),
+      ...(historyDecision ? { routeDecision: historyDecision } : {}),
+      ...(historyTempFb ? { temporaryFallback: historyTempFb } : {}),
+      ...(entry?.repinNotice ? { repinNotice: entry.repinNotice } : {}),
     });
   },
   "chat.abort": ({ params, respond, context, client }) => {
