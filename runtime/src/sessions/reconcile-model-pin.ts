@@ -339,6 +339,12 @@ export function reconcileSessionModelPinDetailed(params: {
   storePath?: string;
   sessionKey?: string;
   poolId?: string;
+  /**
+   * Whether a lazy repin (Case 3) may be persisted back to the session store.
+   * Turn paths leave this true; read paths (`chat.activity`, `chat.history`)
+   * pass `false` so merely opening a chat never rewrites its stored pin.
+   */
+  persistRepin?: boolean;
   deps?: ReconcileSessionModelPinDeps;
 }): ReconcileSessionModelPinResult {
   const empty: ReconcileSessionModelPinResult = {
@@ -557,7 +563,7 @@ export function reconcileSessionModelPinDetailed(params: {
           },
         });
         entry.repinNotice = repinNotice;
-        if (params.storePath && params.sessionKey) {
+        if (params.persistRepin !== false && params.storePath && params.sessionKey) {
           persistRepinCas({
             storePath: params.storePath,
             sessionKey: params.sessionKey,
@@ -593,6 +599,7 @@ export function reconcileSessionModelPin(params: {
   storePath?: string;
   sessionKey?: string;
   poolId?: string;
+  persistRepin?: boolean;
   deps?: ReconcileSessionModelPinDeps;
 }): boolean {
   return reconcileSessionModelPinDetailed(params).changed;
