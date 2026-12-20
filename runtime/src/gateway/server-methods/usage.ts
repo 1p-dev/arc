@@ -3,6 +3,7 @@ import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
 import { isUsageSnapshotBlockedByWindows } from "../../agents/cooldown/strategies/usage-meter.js";
+import { resolveProjectIdsForAgentIds } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { harnessSignIns } from "../../agents/harnesses/sign-in.js";
 import type { OwnSignInUsageEntry } from "../../agents/harnesses/types.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
@@ -27,7 +28,7 @@ import {
   resolveExistingUsageSessionFile,
   type DiscoveredSession,
 } from "../../infra/session-cost-usage.js";
-import { DEFAULT_PROJECT_ID, listProjectIdsForEntities } from "../../projects/store.js";
+import { listProjectIdsForEntities } from "../../projects/store.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { buildUsageAggregateTail, mergeUsageDailyLatency, mergeUsageLatency } from "../../shared/usage-aggregates.js";
 import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } from "../../shared/usage-types.js";
@@ -232,14 +233,7 @@ function attachOwnSignInProjectIds(
     }
   }
   return entries.map((entry) => {
-    const projectIds = [
-      ...new Set(
-        entry.signIn.agentIds.flatMap((agentId) => {
-          const linked = linksByAgent.get(agentId);
-          return linked && linked.length > 0 ? linked : [DEFAULT_PROJECT_ID];
-        }),
-      ),
-    ].toSorted();
+    const projectIds = resolveProjectIdsForAgentIds(entry.signIn.agentIds, linksByAgent);
     return {
       ...entry,
       signIn: {

@@ -165,4 +165,80 @@ describe("selectAuthProfile", () => {
       isProbe: false,
     });
   });
+
+  it("demotes an account past its plan's own stop behind open accounts on walks and failovers, including chooseMove", () => {
+    const now = Date.now();
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:limited": { type: "api_key", provider: "anthropic", key: "sk-l" }, // secret-scan-ok: test fixture
+        "anthropic:pro": { type: "api_key", provider: "anthropic", key: "sk-p" }, // secret-scan-ok: test fixture
+        "anthropic:max": { type: "api_key", provider: "anthropic", key: "sk-m" }, // secret-scan-ok: test fixture
+      },
+      order: { anthropic: ["anthropic:limited", "anthropic:pro", "anthropic:max"] },
+      usageStats: {
+        "anthropic:limited": { usageCooldownUntil: now + HOUR, usageCooldownReason: "rate-limit-burst" },
+      },
+    };
+    const isPastPlanStop = (id: string) => id === "anthropic:pro";
+
+    // Plain walk (no chooseMove, e.g. harness endpoint): skips pro and picks open max first.
+    const plain = selectAuthProfile({ store, provider: "anthropic", now, isPastPlanStop });
+    expect(plain.profileId).toBe("anthropic:max");
+    expect(plain.order).toEqual(["anthropic:max", "anthropic:pro", "anthropic:limited"]);
+
+    // Failover with chooseMove (e.g. fill pool): chooseMove only receives open tier-1 accounts while any exist.
+    const seenByMove: string[][] = [];
+    const moved = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      preferredProfile: "anthropic:limited",
+      preferredSource: "auto",
+      chooseMove: (avail) => {
+        seenByMove.push([...avail]);
+        return avail[0];
+      },
+      now,
+      isPastPlanStop,
+    });
+    expect(seenByMove).toEqual([["anthropic:max"]]);
+    expect(moved.profileId).toBe("anthropic:max");
+
+    // Cooled user pin yields to open max, skipping pro.
+    const pinYield = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      preferredProfile: "anthropic:limited",
+      preferredSource: "user",
+      now,
+      isPastPlanStop,
+    });
+    expect(pinYield.profileId).toBe("anthropic:max");
+    expect(pinYield.yieldedFromPin).toBe("anthropic:limited");
+
+    // Healthy user pin on pro past stop is still honoured first.
+    const healthyPin = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      preferredProfile: "anthropic:pro",
+      preferredSource: "user",
+      now,
+      isPastPlanStop,
+    });
+    expect(healthyPin.profileId).toBe("anthropic:pro");
+    expect(healthyPin.yieldedFromPin).toBeUndefined();
+
+    // When every open account is excluded/cooled, tries pro last rather than failing the turn.
+    const lastResort = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      preferredProfile: "anthropic:limited",
+      preferredSource: "auto",
+      exclude: new Set(["anthropic:max"]),
+      now,
+      isPastPlanStop,
+    });
+    expect(lastResort.profileId).toBe("anthropic:pro");
+    expect(lastResort.allInCooldown).toBe(false);
+  });
 });
