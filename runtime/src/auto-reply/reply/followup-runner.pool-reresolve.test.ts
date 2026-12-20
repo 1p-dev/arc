@@ -12,7 +12,7 @@ import { createProject, setSessionProjectId, updateProject } from "../../project
 const state = vi.hoisted(() => ({
   runEmbeddedPiAgentMock: vi.fn(),
   runWithModelFallbackMock: vi.fn(),
-  resolveRunModelFallbacksOverrideMock: vi.fn(() => [] as string[]),
+  resolveRunModelFallbacksOverrideMock: vi.fn((_params: unknown) => [] as string[]),
 }));
 
 vi.mock("../../agents/agent-scope.js", async (importOriginal) => {
@@ -164,9 +164,9 @@ describe("queued follow-up run pool re-resolution", () => {
     const embeddedCall = state.runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as { poolId?: string };
     expect(embeddedCall?.poolId).toBe("pool-new");
 
-    const overrideCall = state.resolveRunModelFallbacksOverrideMock.mock.calls.at(-1)?.[0] as {
-      resolvedPool?: { poolId: string; source: string };
-    };
+    const overrideCall = state.resolveRunModelFallbacksOverrideMock.mock.calls.at(-1)?.[0] as
+      | { resolvedPool?: { poolId: string; source: string } }
+      | undefined;
     expect(overrideCall?.resolvedPool).toEqual({ poolId: "pool-new", source: "project" });
   });
 });
