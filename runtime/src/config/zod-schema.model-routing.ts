@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CHAIN_ENTRY_THINKING_LEVELS, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
+import { describeChainEntryError, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import { isVoiceOnlyProvider, providerOfModelRef, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 import { AUTO_NOTE_MAX_CHARS, ROUTING_ON_LIMIT } from "./types.model-routing.js";
 
@@ -10,31 +10,25 @@ import { AUTO_NOTE_MAX_CHARS, ROUTING_ON_LIMIT } from "./types.model-routing.js"
 // keys are rejected, so additions must land in types + schema together.
 
 /**
- * One chain entry: `provider/model[@profile][ [level] ]` (canon/chain-entry.ts).
- * A bracketed token outside the level vocabulary is refused HERE, before the
- * write, because the router would otherwise drop the entry as unparseable at
- * resolution and the operator would learn of the typo from a shrunken chain.
+ * One chain entry: `provider/model[@profile][ [level][,harness=<id>] ]`
+ * (canon/chain-entry.ts). Any malformed or unknown thinking level or harness
+ * preference is refused HERE, before the write, because the router would
+ * otherwise drop the entry as unparseable at resolution.
  */
 export const ChainEntrySchema = z
   .string()
   .min(1)
   .superRefine((value, ctx) => {
-    const { ref, invalidThinking } = splitTrailingThinkingLevel(value);
-    if (invalidThinking !== undefined) {
+    const parsed = splitTrailingThinkingLevel(value);
+    const entryError = describeChainEntryError(value, parsed);
+    if (entryError !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message:
-          `"${value}": "${invalidThinking}" is not a thinking level. ` +
-          `Use one of ${CHAIN_ENTRY_THINKING_LEVELS.join(", ")}, or omit the brackets for the default.`,
-      });
-    } else if (!ref) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `"${value}": a thinking level needs a model in front of it.`,
+        message: entryError,
       });
     } else {
       // Player One Voice only transcribes voice: no chain, pick or route may name it.
-      const provider = providerOfModelRef(ref);
+      const provider = providerOfModelRef(parsed.ref);
       if (provider && isVoiceOnlyProvider(provider)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: `"${value}": ${voiceOnlyProviderRefusal(provider)}` });
       }

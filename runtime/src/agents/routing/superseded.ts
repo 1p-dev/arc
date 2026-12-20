@@ -17,7 +17,7 @@
 // the successor is already in the chain, the rewritten entry is dropped and the
 // earlier one wins, so a chain never names one model twice.
 
-import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { chainEntryDedupeKey, formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedSuccessor } from "../../catalog/curated-models.js";
 import type { RoutingListRef } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -28,9 +28,9 @@ const log = createSubsystemLogger("model-router");
 
 /** The entry pointed at its successor, or undefined when its model is current or unknown. */
 export function supersedeChainEntry(entry: string): string | undefined {
-  const { ref, thinking, invalidThinking } = splitTrailingThinkingLevel(entry);
-  // A malformed level is the compiler's to report; never rewrite around it.
-  if (invalidThinking !== undefined) {
+  const { ref, thinking, harness, invalidThinking, invalidHarness } = splitTrailingThinkingLevel(entry);
+  // A malformed level or harness is the compiler's to report; never rewrite around it.
+  if (invalidThinking !== undefined || invalidHarness !== undefined) {
     return undefined;
   }
   const { model: bareRef, profile: rawProfile } = splitTrailingAuthProfile(ref);
@@ -45,13 +45,14 @@ export function supersedeChainEntry(entry: string): string | undefined {
   if (!successor) {
     return undefined;
   }
-  return formatChainEntry(`${provider}/${successor}${profile}`, thinking);
+  return formatChainEntry(`${provider}/${successor}${profile}`, thinking, harness ?? null);
 }
 
 /**
  * The chain with superseded entries replaced, or undefined when nothing
  * changed. Duplicates the rewrite would create are dropped (first entry wins);
- * duplicates the operator wrote are left as they were.
+ * duplicates the operator wrote are left as they were. Same model on two
+ * different harnesses stays two entries in order.
  */
 export function supersedeChain(models: readonly string[]): string[] | undefined {
   let changed = false;
@@ -60,7 +61,7 @@ export function supersedeChain(models: readonly string[]): string[] | undefined 
   for (const entry of models) {
     const replaced = supersedeChainEntry(entry);
     const next = replaced ?? entry;
-    const key = splitTrailingThinkingLevel(next).ref.toLowerCase();
+    const key = chainEntryDedupeKey(next);
     const earlierWasRewritten = seen.get(key);
     if (earlierWasRewritten !== undefined) {
       if (replaced !== undefined || earlierWasRewritten) {

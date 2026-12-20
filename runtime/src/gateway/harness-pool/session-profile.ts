@@ -64,6 +64,9 @@ const defaultReads: SessionProfileReads = {
 /** A chain entry (`provider/model[@account][ [level] ]`) as a candidate; undefined for one that names no provider. */
 export function chainEntryCandidate(entry: string): HarnessModelCandidate | undefined {
   const parsed = splitTrailingThinkingLevel(entry);
+  if (parsed.invalidThinking !== undefined || parsed.invalidHarness !== undefined) {
+    return undefined;
+  }
   const { model: rawRef, profile } = splitTrailingAuthProfile(parsed.ref);
   const ref = rawRef.trim();
   const profileId = profile?.trim() || undefined;
