@@ -264,14 +264,15 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
           })
         }
         onBack={() => (split ? navigate(inboxPathFor({ tab: listTab })) : toList ? toList() : navigate(inboxPathFor({ tab: listTab })))}
-        frame={({ controls, tabs, list, pane }) =>
-          pane !== undefined ? (
-            <div className="flex h-full min-h-0 flex-col bg-background">
-              <div className="shrink-0">{tabs}</div>
-              <div className="shrink-0 px-[var(--page-gutter)] pb-4 pt-2">
-                <PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />
-              </div>
-              <div className="flex min-h-0 flex-1 border-t border-border">
+        frame={({ controls, tabs, list, pane }) => (
+          <PageShell
+            stickyHeader={tabs}
+            fullBleedHeader
+            fillBody={pane !== undefined}
+            pageHeader={<PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />}
+          >
+            {pane !== undefined ? (
+              <div className="mt-6 flex min-h-0 flex-1 border-t border-border">
                 <div data-inbox-list-pane="" className="flex h-full shrink-0 flex-col border-r border-border" style={{ width: INBOX_SPLIT_LIST_PX }}>
                   {list}
                 </div>
@@ -279,17 +280,11 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
                   {pane}
                 </div>
               </div>
-            </div>
-          ) : (
-            <PageShell
-              stickyHeader={tabs}
-              fullBleedHeader
-              pageHeader={<PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />}
-            >
+            ) : (
               <div className="-mx-3 max-w-[880px]">{list}</div>
-            </PageShell>
-          )
-        }
+            )}
+          </PageShell>
+        )}
       />
     </div>
   );

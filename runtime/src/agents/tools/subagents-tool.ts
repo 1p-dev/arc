@@ -3,7 +3,7 @@ import type { SubagentTargetResolution } from "../../auto-reply/reply/subagents-
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
-import { MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree-limits.js";
+import { MAX_SUBTREE_DEPTH } from "../../sessions/session-lineage.js";
 import { type AgentCompactionOffer, offerRunAgentCompaction } from "../pi-embedded-runner/run/agent-compaction-seam.js";
 import {
   formatPinPreview,

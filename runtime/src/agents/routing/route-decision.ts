@@ -161,20 +161,40 @@ export function buildSessionRouteDecision(params: {
       }
     }
     if (provider && model) {
-      const label = params.resolveModelLabel?.(provider, model);
-      const effectiveModel: RouteDecisionEffectiveModel = {
-        provider,
-        model,
-        ...(label ? { label } : {}),
-        ...(params.effort ? { effort: params.effort } : {}),
-      };
-      if (entry?.modelInitiatedBy === "auto") {
-        return { source: "auto", label: `Auto (${poolName})`, effectiveModel };
+      const atIdx = model.indexOf("@");
+      const bareModel = atIdx > 0 ? model.slice(0, atIdx).trim() : model;
+      const isSystemRepin =
+        Boolean(entry?.repinNotice) &&
+        entry!.repinNotice!.newModel.trim().toLowerCase() === `${provider}/${bareModel}`.toLowerCase();
+      if (!isSystemRepin) {
+        const label = params.resolveModelLabel?.(provider, model);
+        const effectiveModel: RouteDecisionEffectiveModel = {
+          provider,
+          model,
+          ...(label ? { label } : {}),
+          ...(params.effort ? { effort: params.effort } : {}),
+        };
+        if (entry?.modelInitiatedBy === "auto") {
+          return { source: "auto", label: `Auto (${poolName})`, effectiveModel };
+        }
+        if (entry?.modelInitiatedBy === "agent") {
+          return { source: "session_pin", label: "Pinned by agent", effectiveModel };
+        }
+        return { source: "session_pin", label: "Pinned by you", effectiveModel };
       }
-      if (entry?.modelInitiatedBy === "agent") {
-        return { source: "session_pin", label: "Pinned by agent", effectiveModel };
+      if (!route || route.source === "none") {
+        const label = params.resolveModelLabel?.(provider, bareModel);
+        return {
+          source: "default_list",
+          label: "Default model list",
+          effectiveModel: {
+            provider,
+            model: bareModel,
+            ...(label ? { label } : {}),
+            ...(params.effort ? { effort: params.effort } : {}),
+          },
+        };
       }
-      return { source: "session_pin", label: "Pinned by you", effectiveModel };
     }
   }
 

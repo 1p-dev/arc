@@ -46,14 +46,20 @@ export function placeMovingSession(params: {
 }
 
 /**
- * A quiet session's free move (part 6). When the session's cache has gone cold (`cacheColdAt` has passed: its next
- * request is a full write anywhere) and its account is the placer's own (`auto`), the placer may move it: under
- * `fill`, it is placed again like a new session and moves when the first available account in order that is not at its
- * limit differs from the current one; under `spread` and `reserve`, it moves off an account past its stop point on a
- * current reading onto another account with room. Written on the row as the placer's choice, with the move. Returns
- * the new account, or undefined when the session stays: a warm cache, an account named on purpose, already on the fill
- * target, an account under its stop point or unread (spread/reserve), or no available account with room. The caller
- * persists the row.
+ * A turn-start move for an auto-placed session (part 6).
+ *
+ * - When the session's cache has gone cold (`cacheColdAt` has passed: its next request is a full write anywhere), the
+ *   placer may move it for free (`cause: "cache_cold"`): under `fill`, when the first non-limit account in order
+ *   differs from the current one; under `spread` and `reserve`, off an account past its stop point on a current
+ *   reading onto another account with room.
+ * - Under `spread` and `reserve`, an `auto` session on a plan whose provider declares an early stop
+ *   (`profile.stopNewAt`, e.g. Claude Pro at 75%) that is past that stop on a current reading also evacuates at turn
+ *   start even while warm (`cause: "plan_stop"`, paying one full cache write) when another account has room, so one
+ *   busy session cannot run a Pro to 100%.
+ *
+ * Pinned sessions (`authProfileOverrideSource !== "auto"`), plans without a provider `stopNewAt` while warm (Max),
+ * warm `fill` sessions, unread/stale accounts, and sessions with no other open account stay put. The caller persists
+ * the row.
  */
 export function moveColdSessionAccount(params: {
   entry: SessionEntry;
@@ -73,15 +79,19 @@ export function moveColdSessionAccount(params: {
   if (!current || entry.authProfileOverrideSource !== "auto" || store.profiles[current]?.provider !== provider) {
     return undefined;
   }
-  if (params.cacheColdAt === undefined || now < params.cacheColdAt) {
-    return undefined;
-  }
   const deps = params.deps ?? liveDeps(cfg);
   const strategy = resolvePlacementStrategy(cfg, params.poolId ? { poolId: params.poolId } : undefined);
-  if (
+  const isCold = params.cacheColdAt !== undefined && now >= params.cacheColdAt;
+  const currentCandidate = candidateOf({ store, provider, profileId: current, now, deps });
+  const stopLeft = placementStopPercentLeft(cfg);
+  const pastOwnPlanStop =
     strategy !== "fill" &&
-    !isPastStopPoint(candidateOf({ store, provider, profileId: current, now, deps }), placementStopPercentLeft(cfg))
-  ) {
+    currentCandidate.profile.stopNewAt !== undefined &&
+    isPastStopPoint(currentCandidate, stopLeft);
+  if (!isCold && !pastOwnPlanStop) {
+    return undefined;
+  }
+  if (strategy !== "fill" && !pastOwnPlanStop && !isPastStopPoint(currentCandidate, stopLeft)) {
     return undefined;
   }
   const order = resolveAuthProfileOrder({
@@ -118,7 +128,7 @@ export function moveColdSessionAccount(params: {
   entry.authProfileOverride = next;
   entry.authProfileOverrideSource = "auto";
   entry.authProfileOverrideCompactionCount = entry.compactionCount ?? 0;
-  entry.authProfileMove = { from: current, to: next, at: now, cause: "cache_cold" };
+  entry.authProfileMove = { from: current, to: next, at: now, cause: isCold ? "cache_cold" : "plan_stop" };
   entry.updatedAt = now;
   return next;
 }

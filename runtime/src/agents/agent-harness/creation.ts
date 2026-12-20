@@ -26,11 +26,17 @@
  * the container is the limit (`harnessScopeVerdict`).
  */
 
-import { harnessDefinition, type HarnessId, harnessIdOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import {
+  harnessDefinition,
+  type HarnessId,
+  harnessIdOf,
+  harnessRunsOnOwnSignIn,
+  isMachineSignedInHarness,
+} from "../../canon/harnesses/index.js";
 import { isMachineSignInHome } from "../../canon/machine-sign-in.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
-import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
+import { LOCAL_MACHINE_NAME, type MachineRecord, type SidekickMachine } from "../../machines/types.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
 import { harnessDefaultEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
@@ -81,6 +87,8 @@ export type HarnessCreationDeps = HarnessCreatorDeps &
   ProfileChoiceDeps & {
     /** The machines list's record of that name (`machines/store.ts`). */
     readMachine: (name: string) => MachineRecord | undefined;
+    /** The machines list, for naming paired computers when a machine-signed-in harness has none chosen. */
+    listMachines?: () => readonly MachineRecord[];
     /**
      * For a harness agent made with no model and no routing profile: whether its harness brings one, else the first model its
      * account list can serve, from `among` when it names some (`gateway/harness-pool/default-model.ts`). Absent: no
@@ -161,6 +169,8 @@ export type HarnessBlockContext = {
   readOnlySupported?: (harness: HarnessId) => boolean;
   /** The machines list, for a machine the block names; without it, every machine is unknown. */
   readMachine?: (name: string) => MachineRecord | undefined;
+  /** The machines list, for naming paired computers when a machine-signed-in harness has none chosen. */
+  listMachines?: () => readonly MachineRecord[];
   /** Whether a routing profile of that id exists; without it, every well-formed id does. */
   routingProfileExists?: (id: string) => boolean;
 };
@@ -188,7 +198,7 @@ export function parseHarnessBlock(
       `A harness agent runs on ${CREATABLE_HARNESSES.join(" or ")} for now: harness.name is one of them.`,
     );
   }
-  const machine = readMachineField(block.machine, ctx);
+  const machine = readMachineField(block.machine, harness, ctx);
   if (isRefusal(machine)) {
     return machine;
   }
@@ -413,6 +423,60 @@ export async function signInHomePlatformRefusal(
 
 /** The longest machine name the block may give; the machines list's names are shorter. */
 const MAX_MACHINE_NAME = 64;
+/** At most this many paired computers are listed by name in a missing-computer refusal. */
+const MAX_LISTED_COMPUTERS = 5;
+
+function formatPairedComputerChoices(names: readonly string[]): string {
+  if (names.length === 1) {
+    return `${names[0]} is the only one paired`;
+  }
+  if (names.length <= MAX_LISTED_COMPUTERS) {
+    return `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+  }
+  return `${names.slice(0, MAX_LISTED_COMPUTERS).join(", ")} and ${names.length - MAX_LISTED_COMPUTERS} more`;
+}
+
+function readPairedComputerNames(listMachines?: () => readonly MachineRecord[]): string[] | undefined {
+  if (!listMachines) {
+    return undefined;
+  }
+  try {
+    return listMachines()
+      .filter((machine): machine is SidekickMachine => machine.kind === "sidekick")
+      .map((machine) => machine.name)
+      .toSorted((a, b) => a.localeCompare(b));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Shared refusal when creating an agent on a machine-signed-in harness without a paired computer,
+ * or updating one in a way that would clear its computer. Never guesses a computer and never reads
+ * any installation-wide default computer setting.
+ */
+export function machineSignedInComputerRefusal(
+  harness: HarnessId,
+  params: { action: "create" | "update"; listMachines?: () => readonly MachineRecord[] },
+): HarnessCreationRefusal {
+  const displayName = harnessDefinition(harness).displayName;
+  const done = params.action === "create" ? "Nothing was created." : "Nothing was changed.";
+  const prefix = `${displayName} runs only on a paired computer where its own sign-in was made`;
+  const paired = readPairedComputerNames(params.listMachines);
+  if (paired === undefined) {
+    return refuse("harness_machine_required", `${prefix}, so choose the computer for this agent. ${done}`);
+  }
+  if (paired.length === 0) {
+    return refuse(
+      "harness_machine_required",
+      `${prefix}, and no computer is paired yet. Pair one through Sidekick and add it to the machines list, then choose it. ${done}`,
+    );
+  }
+  return refuse(
+    "harness_machine_required",
+    `${prefix}, so choose the computer for this agent: ${formatPairedComputerChoices(paired)}. ${done}`,
+  );
+}
 
 /**
  * Where it runs: null for this installation (`local` is the same), or a
@@ -420,7 +484,11 @@ const MAX_MACHINE_NAME = 64;
  * operator sets it; an agent keeps the one the operator set and changes it
  * never, since a computer is the operator's to give.
  */
-function readMachineField(raw: unknown, ctx: HarnessBlockContext): string | null | HarnessCreationRefusal {
+function readMachineField(
+  raw: unknown,
+  harness: HarnessId,
+  ctx: HarnessBlockContext,
+): string | null | HarnessCreationRefusal {
   if (raw !== undefined && raw !== null && typeof raw !== "string") {
     return refuse(
       "invalid_harness",
@@ -429,12 +497,19 @@ function readMachineField(raw: unknown, ctx: HarnessBlockContext): string | null
   }
   const name = typeof raw === "string" ? raw.trim() : "";
   const machine = name === "" || name === LOCAL_MACHINE_NAME ? null : name;
-  if (machine === (ctx.current?.machine ?? null)) {
+  const currentMachine = ctx.current?.machine ?? null;
+  if (machine === null && isMachineSignedInHarness(harness) && (ctx.current === undefined || currentMachine !== null)) {
+    return machineSignedInComputerRefusal(harness, {
+      action: ctx.current === undefined ? "create" : "update",
+      listMachines: ctx.listMachines,
+    });
+  }
+  if (machine === currentMachine) {
     return machine;
   }
   const machineRefusal = harnessSettingRefusal(ctx.creator, {
     field: "machine",
-    before: ctx.current?.machine ?? null,
+    before: currentMachine,
     after: machine,
   });
   if (machineRefusal) {
@@ -515,6 +590,7 @@ export async function planHarnessCreation(
     creator,
     mcpServers,
     readMachine: deps.readMachine,
+    ...(deps.listMachines ? { listMachines: deps.listMachines } : {}),
     ...(deps.routingProfileExists ? { routingProfileExists: deps.routingProfileExists } : {}),
   });
   if (!parsed.ok) {
