@@ -57,7 +57,7 @@ export function AccountFilterPopover({
           align: "end",
           "data-account-filter-popover": "",
           className:
-            "flex w-56 flex-col p-1.5 max-h-[min(22rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
+            "flex w-56 flex-col p-1.5 max-h-[min(18.5rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
         }}
         sheetClassName="px-2 pb-4"
         trigger={

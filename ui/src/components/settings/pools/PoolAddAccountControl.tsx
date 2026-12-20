@@ -83,7 +83,7 @@ export function PoolAddAccountControl({
         align: "end",
         "data-pool-add-account-popover": "",
         className:
-          "flex w-[min(26rem,calc(100vw-1rem))] flex-col p-1.5 max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
+          "flex w-[min(26rem,calc(100vw-1rem))] flex-col p-1.5 max-h-[min(18.5rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
       }}
       sheetClassName="px-2 pb-4"
       trigger={
