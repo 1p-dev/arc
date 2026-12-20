@@ -910,7 +910,7 @@ describe("account_pools canonical revision and atomic expected check", () => {
         name: "Studio",
         isDefault: false,
         accountOrder: ["anthropic:a", "openai:b"],
-        disabledKinds: { "image-generation": true, tts: true },
+        disabledKinds: { "image-generation": true, "spoken-replies": true },
         strategy: { kind: "auto", models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5"] },
         placement: "fill",
         harnessSignInRefs: ["google-antigravity:node-1", "google-antigravity:node-2~home-a"],
@@ -941,7 +941,7 @@ describe("account_pools canonical revision and atomic expected check", () => {
     const reorderedSets = writeAccountPool(
       {
         ...saved,
-        disabledKinds: { tts: true, "image-generation": true },
+        disabledKinds: { "spoken-replies": true, "image-generation": true },
         allowedHarnesses: ["claude", "arc"],
       },
       { now: 2_000 },
@@ -970,7 +970,7 @@ describe("account_pools canonical revision and atomic expected check", () => {
       ["accountOrder member", { ...base, accountOrder: ["anthropic:a"] }],
       ["accountOrder order", { ...base, accountOrder: ["openai:b", "anthropic:a"] }],
       ["disabledKinds cleared", { ...base, disabledKinds: undefined }],
-      ["disabledKinds changed", { ...base, disabledKinds: { tts: true } }],
+      ["disabledKinds changed", { ...base, disabledKinds: { "spoken-replies": true } }],
       ["strategy kind", { ...base, strategy: { kind: "inherit" } }],
       ["strategy profile", { ...base, strategy: { kind: "profile", profileId: "fast" } }],
       [
