@@ -21,8 +21,9 @@
  * the rule above, a paired computer or not.
  */
 
-import { harnessDefinitionOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import { harnessDefinitionOf, harnessRunsOnOwnSignIn, isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { PoolHarnessAllowance } from "../../gateway/harness-pool/allowed-harnesses.js";
 import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -83,6 +84,12 @@ export type HarnessEndpointDeps = {
     now: number;
     pinnedModel?: string;
   }) => Promise<OwnSignInAccountFacts | undefined>;
+  /** Enforces the settled pool's `allowedHarnesses` policy on start and resume. */
+  poolAllowed?: (params: {
+    harness: string;
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+  }) => Promise<PoolHarnessAllowance>;
   now?: () => number;
 };
 
@@ -103,6 +110,7 @@ export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
     }
   },
   ownSignInAccount: async (params) => await (await loadRuntime()).readOwnSignInAccountFacts(params),
+  poolAllowed: async (params) => await (await loadRuntime()).checkHarnessSessionPoolAllowed(params),
 };
 
 type RouteHarnessSessionParams = {
@@ -229,6 +237,27 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
       why: "this installation's harness backend cannot point it at Arc's endpoint",
       fix: "It cannot run here.",
     });
+  }
+  if (deps.poolAllowed && isHarnessId(harness)) {
+    let allowance: PoolHarnessAllowance;
+    try {
+      allowance = await deps.poolAllowed({ harness, cfg: params.cfg, sessionKey });
+    } catch (error) {
+      log.warn(
+        `evt=harness-endpoint-pool-allowance-unread session=${sessionKey} harness=${harness} error=${String(error)}`,
+      );
+      allowance = {
+        ok: false,
+        code: "pool_unreadable",
+        error: "Could not read the account pool for this session. Nothing was started.",
+      };
+    }
+    if (!allowance.ok) {
+      return await unrouted({
+        why: allowance.error.replace(/\.\s*Nothing was started\.?$/u, ""),
+        fix: "Update the account pool's Allowed harnesses setting or choose another pool.",
+      });
+    }
   }
   // What the session started on is its for its life: its process was spawned with that profile in its address and that
   // model in its settings, so a later turn reads its models through the same profile and keeps the same model, surface

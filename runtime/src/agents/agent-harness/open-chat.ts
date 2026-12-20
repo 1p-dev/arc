@@ -26,18 +26,25 @@
  */
 
 import { resolveSessionStorePathForAcp } from "../../acp/runtime/session-meta.js";
-import { harnessDefinition } from "../../canon/harnesses/index.js";
+import { harnessDefinition, isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { checkPoolAllowsHarness } from "../../gateway/harness-pool/allowed-harnesses.js";
+import {
+  resolveEffectiveHarnessPool,
+  resolveHarnessScopeForSession,
+} from "../../gateway/harness-pool/effective-pool.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
-import { harnessChatOpenRefusal } from "../harness-permissions/index.js";
+import { harnessChatOpenRefusal, isAcpEnabledByPolicy } from "../harness-permissions/index.js";
 import { boundHarnessTargetConflict } from "./bound-target.js";
+import { resolveSessionStartTarget } from "./session-target-decision.js";
 import { resolveHarnessAgentTarget } from "./start-target.js";
 
 const log = createSubsystemLogger("agent-harness");
@@ -67,6 +74,8 @@ export type OpenHarnessChatDeps = {
    * (`open-chat`'s `byPerson` path only, never in shared `acpManager.initializeSession`).
    */
   stampOperatorOrigin?: (params: { cfg: PlayerOneConfig; sessionKey: string }) => Promise<void>;
+  /** Optional auth profile store override for tests. */
+  store?: AuthProfileStore;
 };
 
 async function stampDashboardHarnessOperatorOrigin(params: {
@@ -184,12 +193,55 @@ export async function openHarnessAgentChat(
     }
   }
   if (existingEntry?.acp) {
+    const boundHarness =
+      storedTarget.status === "valid"
+        ? storedTarget.target.harness
+        : isHarnessId(existingEntry.acp.agent)
+          ? existingEntry.acp.agent
+          : undefined;
+    if (boundHarness) {
+      const resumeScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+      const effectivePool = resolveEffectiveHarnessPool({
+        harness: boundHarness,
+        ...(resumeScope ? { scope: resumeScope } : {}),
+        ...(deps.store ? { store: deps.store } : {}),
+        cfg: params.cfg,
+      });
+      const allowance = checkPoolAllowsHarness(effectivePool, boundHarness);
+      if (!allowance.ok) {
+        return { kind: "refused", message: allowance.error };
+      }
+    }
     return { kind: "ready" };
   }
   if (resolved.kind === "refused") {
     return { kind: "refused", message: resolved.error };
   }
-  const { target } = resolved;
+  if (!params.byPerson || !isAcpEnabledByPolicy(params.cfg)) {
+    const preRefusal = harnessChatOpenRefusal({
+      cfg: params.cfg,
+      agentId,
+      harness: resolved.target.harness,
+      byPerson: params.byPerson,
+    });
+    if (preRefusal) {
+      return { kind: "refused", message: preRefusal };
+    }
+  }
+  const poolScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+  const decision = await resolveSessionStartTarget({
+    agentId,
+    cfg: params.cfg,
+    ...(poolScope ? { poolScope } : {}),
+    ...(deps.store ? { store: deps.store } : {}),
+  });
+  if (decision.kind === "none") {
+    return { kind: "none" };
+  }
+  if (decision.kind === "refused") {
+    return { kind: "refused", message: decision.error };
+  }
+  const { target } = decision;
   // Who may open one is the harness rules' (`harness-permissions/start.ts`).
   const refusal = harnessChatOpenRefusal({
     cfg: params.cfg,
@@ -202,13 +254,17 @@ export async function openHarnessAgentChat(
   }
   const picked = params.model?.trim();
   const pickedEffort = params.effort?.trim();
-  let model = target.row.model ?? undefined;
-  let pinned = false;
-  let effort: string | undefined;
+  let model = target.switched && !picked && target.entryModel ? target.entryModel : (target.row.model ?? undefined);
+  let pinned = Boolean(target.switched && !picked && target.entryModel);
+  let effort: string | undefined = target.switched && !pickedEffort ? target.entryThinking : undefined;
   let effortFromAgentDefault: true | undefined;
   // The list is read only when something must be checked against it: a pick, or the agent's default effort.
-  if (picked || pickedEffort || target.row.effort) {
-    const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey: params.sessionKey });
+  if (picked || pickedEffort || (!effort && target.row.effort)) {
+    const models = await (deps.models ?? harnessChatModels)({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      harness: target.harness,
+    });
     if (!models) {
       // Its row could not be read again: the pick is not taken on trust.
       return {

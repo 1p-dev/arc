@@ -27,6 +27,7 @@ import {
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
+import type { HarnessId } from "../canon/harnesses/index.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
@@ -48,7 +49,7 @@ import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
-import { resolveHarnessAgentTarget } from "./agent-harness/start-target.js";
+import { resolveSessionStartTarget } from "./agent-harness/session-target-decision.js";
 import {
   harnessSpawnRequesterRefusal,
   isAcpEnabledByPolicy,
@@ -70,8 +71,10 @@ const ACP_SPAWN_SOURCE_TOOL = "sessions_spawn";
 
 export type SpawnAcpParams = {
   task: string;
-  /** The harness agent (`agent-harness/`): its chat is keyed by this id, and runs on the harness its row names. */
+  /** The harness agent (`agent-harness/`): its chat is keyed by this id, and runs on the harness decided at start. */
   agentId: string;
+  /** Internal target harness override already decided by a start door; not exposed on tools or RPCs. */
+  harness?: HarnessId;
   label?: string;
   /**
    * A few words naming the job, from the spawning agent. Becomes the child
@@ -340,29 +343,60 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   }
 
   // A harness agent's chat is keyed and stored by its own id, and runs on the
-  // harness its row names, in its home (round contract 3; plan
-  // `harness-agents`, decisions 2 and 4).
+  // harness decided for this start, in its home.
   const targetAgentId = normalizeAgentId(params.agentId);
-  const harnessAgent = resolveHarnessAgentTarget({ agentId: targetAgentId, folder: params.cwd });
-  if (harnessAgent.kind === "none") {
+  const effectiveProjectId =
+    params.projectId ??
+    (() => {
+      try {
+        return getSessionProjectId(requesterInternalKey)?.trim();
+      } catch {
+        return undefined;
+      }
+    })();
+  const inheritedPoolId = resolveInheritedPoolIdForChild({
+    parentSessionPoolId: requesterEntry?.poolId,
+    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
+    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
+    parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
+    parentProjectId: effectiveProjectId,
+  });
+  const harnessDecision = await resolveSessionStartTarget({
+    agentId: targetAgentId,
+    cfg,
+    folder: params.cwd,
+    ...(params.harness ? { requestedHarness: params.harness } : {}),
+    poolScope: {
+      agentId: targetAgentId,
+      ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
+      ...(inheritedPoolId ? { sessionPoolId: inheritedPoolId, sessionPoolAssignedBy: "inherited" as const } : {}),
+    },
+    forAgent: true,
+  });
+  if (harnessDecision.kind === "none") {
     return {
       status: "error",
       error: `${targetAgentId} runs on no coding harness, so no harness session is started for it.`,
     };
   }
-  if (harnessAgent.kind === "refused") {
+  if (harnessDecision.kind === "refused") {
     return {
-      status: "error",
-      error: harnessAgent.error,
+      status:
+        harnessDecision.code === "acp_disabled" || harnessDecision.code === "acp_harness_not_allowed"
+          ? "forbidden"
+          : "error",
+      error: harnessDecision.error,
     };
   }
-  const { target } = harnessAgent;
+  const { target } = harnessDecision;
   const acpAgentId = target.harness;
   // On a paired computer the folder is the transport's to pick there (lane B):
   // no folder of this installation is made, checked or given for it.
   const requestedCwd = target.machine === null ? target.cwd : undefined;
-  const explicitModel = params.model?.trim() || undefined;
+  const explicitModel = params.model?.trim() || (target.switched ? target.entryModel : undefined) || undefined;
   const requestedModel = explicitModel ?? target.row.model ?? undefined;
+  const requestedEffort = params.effort ?? (target.switched ? target.entryThinking : undefined);
   const agentPolicyError = resolveAcpAgentPolicyError(cfg, acpAgentId);
   if (agentPolicyError) {
     return {
@@ -440,22 +474,6 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
-  const inheritedPoolId = resolveInheritedPoolIdForChild({
-    parentSessionPoolId: requesterEntry?.poolId,
-    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
-    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
-    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
-    parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
-    parentProjectId:
-      params.projectId ??
-      (() => {
-        try {
-          return getSessionProjectId(requesterInternalKey)?.trim();
-        } catch {
-          return undefined;
-        }
-      })(),
-  });
   try {
     await callGateway({
       method: "sessions.patch",
@@ -517,7 +535,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       cwd: spawnCwd,
       model: requestedModel,
       ...(explicitModel ? { pinModel: true, modelInitiatedBy: "agent" as const } : {}),
-      ...(params.effort ? { effort: params.effort } : {}),
+      ...(requestedEffort ? { effort: requestedEffort } : {}),
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;

@@ -1,5 +1,8 @@
 // The heavy half of a harness session's endpoint route, loaded on the first harness that routes: it reaches the
 // accounts, the routing table, the key store and the seat listener, which no other session needs.
+import { isHarnessId } from "../../canon/harnesses/index.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { checkPoolAllowsHarness, type PoolHarnessAllowance } from "../../gateway/harness-pool/allowed-harnesses.js";
 import type { OwnSignInAccountFacts } from "./own-sign-in-account.js";
 export { harnessPoolRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 export { readHarnessEndpointModels } from "../../gateway/harness-pool/served-models.js";
@@ -8,6 +11,26 @@ export {
   ensureHarnessSessionKey,
   harnessSessionWasRouted,
 } from "../../seat-keys/harness-session.js";
+
+/** Enforce the settled pool's `allowedHarnesses` policy for a session's harness on start and resume. */
+export async function checkHarnessSessionPoolAllowed(params: {
+  harness: string;
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+}): Promise<PoolHarnessAllowance> {
+  if (!isHarnessId(params.harness)) {
+    return { ok: true };
+  }
+  const { resolveEffectiveHarnessPool, resolveHarnessScopeForSession } =
+    await import("../../gateway/harness-pool/effective-pool.js");
+  const scope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey });
+  const effective = resolveEffectiveHarnessPool({
+    harness: params.harness,
+    ...(scope ? { scope } : {}),
+    cfg: params.cfg,
+  });
+  return checkPoolAllowsHarness(effective, params.harness);
+}
 
 /** The halt standing on a harness session's row, with its lead; none when it is not stopped or will not read. */
 export async function harnessSessionStop(sessionKey: string): Promise<{ haltedAt: number; lead?: string } | undefined> {
