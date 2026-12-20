@@ -560,12 +560,13 @@ export class AcpSessionManager {
     })?.entry;
     const target = readSessionTarget({ sessionKey, entry });
     if (target.status === "invalid") {
+      log.warn(`evt=acp_session_target_invalid session=${sessionKey} error=${target.error}`);
       return {
         kind: "stale",
         sessionKey,
         error: new AcpRuntimeError(
           "ACP_SESSION_INIT_FAILED",
-          `Stored session target for ${sessionKey} is invalid (${target.error}). Start a new chat.`,
+          "This chat's recorded run place can't be read; open a new chat.",
         ),
       };
     }
@@ -2074,6 +2075,8 @@ export class AcpSessionManager {
       // even when the stored target is invalid or bound to native execution.
       const cached = resolutionError ? this.runtimeCache.peek(normalizeActorKey(sessionKey)) : null;
       if (resolutionError && !cached) {
+        this.releaseKeyFiles(sessionKey, "closed");
+        this.endHarnessEndpointKey(sessionKey);
         if (input.requireAcpSession ?? true) {
           throw resolutionError;
         }
