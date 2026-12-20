@@ -99,17 +99,49 @@ type ParsedEntryRef = { bare: string; provider: string; modelId: string; profile
 type Refusal = { ok: false; code: string; error: string };
 const no = (code: string, error: string): Refusal => ({ ok: false, code, error });
 
-function readCandidateEntries(
-  row: AgentHarnessRow,
-  projectId: string | undefined,
-  table: ModelRoutingConfig,
-): string[] {
-  if (row.routingProfile) {
-    return [...(table.lists?.[row.routingProfile]?.models ?? [])];
+export type StartCandidateEntry = {
+  raw: string;
+  harness?: ChainEntryHarness;
+};
+
+/**
+ * Resolve the ordered routing entries considered at session start, before the
+ * target harness is chosen (reusable for both harness agents and ordinary agents).
+ *
+ * Precedence:
+ * 1. An explicit `routingProfile` on the agent stays ahead of every rule.
+ * 2. Table order (first match wins, no reordering or merging):
+ *    - For a harness agent (`harness` provided), a matching rule is taken ONLY if
+ *      it names the agent's own `harness:<name>` scope OR carries at least one
+ *      valid explicit `[harness=...]` entry. An agent-only or project-only rule
+ *      with no harness entry is skipped so Auto starts stay unchanged.
+ *    - For an ordinary agent (`harness` omitted), the first matching rule wins.
+ */
+export function readStartCandidateEntries(params: {
+  agentId: string;
+  harness?: HarnessId;
+  routingProfile?: string | null;
+  projectId?: string;
+  table: ModelRoutingConfig;
+}): StartCandidateEntry[] {
+  const toEntries = (models: readonly string[]): StartCandidateEntry[] =>
+    models.map((raw) => {
+      const parsed = splitTrailingThinkingLevel(raw);
+      const validHarness =
+        parsed.invalidThinking === undefined && parsed.invalidHarness === undefined ? parsed.harness : undefined;
+      return validHarness ? { raw, harness: validHarness } : { raw };
+    });
+
+  if (params.routingProfile) {
+    return toEntries(params.table.lists?.[params.routingProfile]?.models ?? []);
   }
-  const scope = harnessRoutingScope(row.harness);
-  const ctx: RoutingContext = { agentId: row.agentId, ...(projectId ? { projectId } : {}), scope };
-  for (const rule of table.rules ?? []) {
+  const scope = params.harness ? harnessRoutingScope(params.harness) : undefined;
+  const ctx: RoutingContext = {
+    agentId: params.agentId,
+    ...(params.projectId ? { projectId: params.projectId } : {}),
+    ...(scope ? { scope } : {}),
+  };
+  for (const rule of params.table.rules ?? []) {
     if (
       rule.enabled === false ||
       !rule.when.every((p) => {
@@ -119,17 +151,9 @@ function readCandidateEntries(
     ) {
       continue;
     }
-    const models = listRefModels(table, rule.use);
-    const namesAgent = rule.when.some(
-      (p) =>
-        p.provider === "agent" && (Array.isArray(p.value) ? p.value.includes(row.agentId) : p.value === row.agentId),
-    );
-    if (
-      ruleNamesScope(rule, scope) ||
-      namesAgent ||
-      models.some((m) => splitTrailingThinkingLevel(m).harness !== undefined)
-    ) {
-      return models;
+    const entries = toEntries(listRefModels(params.table, rule.use));
+    if (!scope || ruleNamesScope(rule, scope) || entries.some((entry) => entry.harness !== undefined)) {
+      return entries;
     }
   }
   return [];
@@ -370,7 +394,13 @@ export async function resolveSessionStartTarget(
     entries = params.routingEntries;
   } else {
     try {
-      entries = readCandidateEntries(row, poolScope.projectId, (deps.readTable ?? readRoutingTable)());
+      entries = readStartCandidateEntries({
+        agentId: row.agentId,
+        harness: row.harness,
+        routingProfile: row.routingProfile,
+        ...(poolScope.projectId ? { projectId: poolScope.projectId } : {}),
+        table: (deps.readTable ?? readRoutingTable)(),
+      }).map((entry) => entry.raw);
     } catch {
       entries = [];
     }

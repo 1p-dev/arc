@@ -163,6 +163,155 @@ describe("resolveSessionStartTarget: Auto unchanged", () => {
       expect(decided.target.entryModel).toBeUndefined();
     }
   });
+
+  it("keeps Auto unchanged across all five rule-lookup rows and respects table order and project Run on", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+    const proj = createProject({ name: "Proj Lookup" });
+    writeAccountPool({
+      id: "lookup-pool",
+      name: "Lookup Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:plan", "openai-codex:plan"],
+      strategy: { kind: "inherit" },
+    });
+    writeAgentPool("coder-a", "lookup-pool");
+    const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC, "openai-codex:plan": PLAN_CODEX });
+
+    // 1) Rule naming the agent with NO harness entry must NOT hijack a harness agent.
+    writeRoutingTable({
+      rules: [
+        {
+          id: "agent-chat-only",
+          when: [{ provider: "agent", value: "coder-a" }],
+          use: { models: ["openai-codex/gpt-5.4"] },
+        },
+      ],
+    });
+    const agentOnlyRule = await resolveSessionStartTarget({
+      agentId: "coder-a",
+      cfg: {},
+      poolScope: { projectId: proj.id },
+      store,
+    });
+    expect(agentOnlyRule.kind).toBe("target");
+    if (agentOnlyRule.kind === "target") {
+      expect(agentOnlyRule.target.harness).toBe("claude");
+      expect(agentOnlyRule.target.switched).toBe(false);
+      expect(agentOnlyRule.target.entryModel).toBeUndefined();
+    }
+
+    // 2) Harness's own scope rule with NO harness entry keeps Auto unchanged.
+    writeRoutingTable({
+      rules: [
+        {
+          id: "harness-claude",
+          when: [{ provider: "scope", value: "harness:claude" }],
+          use: { models: ["anthropic/claude-opus-5-5"] },
+        },
+      ],
+    });
+    const scopeOnlyRule = await resolveSessionStartTarget({
+      agentId: "coder-a",
+      cfg: {},
+      poolScope: { projectId: proj.id },
+      store,
+    });
+    expect(scopeOnlyRule.kind).toBe("target");
+    if (scopeOnlyRule.kind === "target") {
+      expect(scopeOnlyRule.target.harness).toBe("claude");
+      expect(scopeOnlyRule.target.switched).toBe(false);
+      expect(scopeOnlyRule.target.entryModel).toBeUndefined();
+    }
+
+    // 3) No rule at all keeps Auto unchanged.
+    writeRoutingTable({ rules: [] });
+    const noRule = await resolveSessionStartTarget({
+      agentId: "coder-a",
+      cfg: {},
+      poolScope: { projectId: proj.id },
+      store,
+    });
+    expect(noRule.kind).toBe("target");
+    if (noRule.kind === "target") {
+      expect(noRule.target.harness).toBe("claude");
+      expect(noRule.target.switched).toBe(false);
+      expect(noRule.target.entryModel).toBeUndefined();
+    }
+
+    // 4) First match wins in table order: earlier harness:claude scope rule beats later project Run on rule.
+    writeRoutingTable({
+      rules: [
+        {
+          id: "harness-claude",
+          when: [{ provider: "scope", value: "harness:claude" }],
+          use: { models: ["anthropic/claude-opus-5-5"] },
+        },
+        {
+          id: "proj-codex",
+          when: [{ provider: "project", value: proj.id }],
+          use: { models: ["openai-codex/gpt-5.4[harness=codex]"] },
+        },
+      ],
+    });
+    const scopeFirstWins = await resolveSessionStartTarget({
+      agentId: "coder-a",
+      cfg: {},
+      poolScope: { projectId: proj.id },
+      store,
+    });
+    expect(scopeFirstWins.kind).toBe("target");
+    if (scopeFirstWins.kind === "target") {
+      expect(scopeFirstWins.target.harness).toBe("claude");
+      expect(scopeFirstWins.target.switched).toBe(false);
+    }
+
+    // 5) Project rule with explicit [harness=codex] wins when no earlier matching rule sits above it.
+    writeRoutingTable({
+      rules: [
+        {
+          id: "proj-codex",
+          when: [{ provider: "project", value: proj.id }],
+          use: { models: ["openai-codex/gpt-5.4[harness=codex]"] },
+        },
+      ],
+    });
+    const projRunOn = await resolveSessionStartTarget({
+      agentId: "coder-a",
+      cfg: {},
+      poolScope: { projectId: proj.id },
+      store,
+    });
+    expect(projRunOn.kind).toBe("target");
+    if (projRunOn.kind === "target") {
+      expect(projRunOn.target.harness).toBe("codex");
+      expect(projRunOn.target.switched).toBe(true);
+      expect(projRunOn.target.entryModel).toBe("openai-codex/gpt-5.4");
+    }
+
+    // 6) Agent's own routingProfile stays ahead of every rule (even a project rule with [harness=codex]).
+    await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "claude"), routingProfile: "my-profile" });
+    writeRoutingTable({
+      lists: { "my-profile": { label: "Mine", models: ["anthropic/claude-opus-5-5"] } },
+      rules: [
+        {
+          id: "proj-codex",
+          when: [{ provider: "project", value: proj.id }],
+          use: { models: ["openai-codex/gpt-5.4[harness=codex]"] },
+        },
+      ],
+    });
+    const profileAhead = await resolveSessionStartTarget({
+      agentId: "coder-a",
+      cfg: {},
+      poolScope: { projectId: proj.id },
+      store,
+    });
+    expect(profileAhead.kind).toBe("target");
+    if (profileAhead.kind === "target") {
+      expect(profileAhead.target.harness).toBe("claude");
+      expect(profileAhead.target.switched).toBe(false);
+    }
+  });
 });
 
 describe("resolveSessionStartTarget: ordinary, arc, and machine-signed-in refusals", () => {
