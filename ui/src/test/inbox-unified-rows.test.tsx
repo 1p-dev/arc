@@ -96,6 +96,7 @@ vi.mock("@/lib/inbox/useInboxList", async () => ({
 
 import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { openInbox } from "@/lib/inbox/inbox-open";
 import { whenLabel } from "@/components/inbox-unified/inbox-items";
 import { INBOX_PANEL_WIDTH } from "@/components/inbox-unified/InboxSurfaces";
 
@@ -412,5 +413,48 @@ describe("A row reads on its own", () => {
     openPanel();
     expect(within(row("entry:working") as HTMLElement).getByText("You replied · working").getAttribute("data-inbox-state")).toBe("working");
     expect(within(row("entry:answered-back") as HTMLElement).getByText("New reply").getAttribute("data-inbox-state")).toBe("new");
+  });
+});
+
+describe("The Inbox panel opened from an app iframe", () => {
+  it("moves focus onto the panel surface so Escape closes it and returns focus to the iframe", async () => {
+    setInboxEntries([entry("from-app", { question: "Approve the rollout?" })]);
+    const view = renderInboxApp();
+    const frame = document.createElement("iframe");
+    frame.title = "Live arc";
+    frame.tabIndex = 0;
+    view.container.appendChild(frame);
+    frame.focus();
+    expect(document.activeElement).toBe(frame);
+
+    act(() => openInbox());
+    const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
+    expect(panel).not.toBeNull();
+    // Focus leaves the app iframe onto the dialog container itself (no child button focus ring), so Escape reaches the dialog.
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+
+    fireEvent.keyDown(panel, { key: "Escape" });
+    await waitFor(() => expect(panelOpen()).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(frame));
+  });
+
+  it("also closes on Escape and returns focus to the iframe when opened directly on an entry", async () => {
+    setInboxEntries([entry("from-activity", { question: "Ship the migration?" })]);
+    const view = renderInboxApp();
+    const frame = document.createElement("iframe");
+    frame.title = "Live arc";
+    frame.tabIndex = 0;
+    view.container.appendChild(frame);
+    frame.focus();
+    expect(document.activeElement).toBe(frame);
+
+    act(() => openInbox("from-activity"));
+    const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
+    expect(panel).not.toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+
+    fireEvent.keyDown(panel, { key: "Escape" });
+    await waitFor(() => expect(panelOpen()).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(frame));
   });
 });

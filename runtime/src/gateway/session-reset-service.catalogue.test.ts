@@ -310,6 +310,23 @@ describe("a reset harness chat's account pin", () => {
     expect(stickyAccountOf("ak_reset_session", "anthropic", "conv-old")).toBeUndefined();
     expect(stickyAccountOf("ak_other_session", "anthropic")).toBe("anthropic:d2");
   });
+
+  it("drops poolInheritedFromOperator alongside poolId and poolAssignedBy across performGatewaySessionReset", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    const { storePath } = loadSessionEntry(HARNESS_CHAT);
+    await SessionStore.update(storePath, HARNESS_CHAT, async () => ({
+      poolId: "pool-client",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
+    }));
+
+    const next = await reset(HARNESS_CHAT);
+    expect(next).not.toBe(first);
+    const after = loadSessionEntry(HARNESS_CHAT).entry;
+    expect(after?.poolId).toBeUndefined();
+    expect(after?.poolAssignedBy).toBeUndefined();
+    expect(after?.poolInheritedFromOperator).toBeUndefined();
+  });
 });
 
 describe("pending run_notice endpoints on reset and Trash", () => {

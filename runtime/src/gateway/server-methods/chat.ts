@@ -25,6 +25,7 @@ import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { buildSessionRouteDecision, resolveSessionTemporaryFallback } from "../../agents/routing/route-decision.js";
 import { resolveRoute } from "../../agents/routing/router.js";
+import { resolvedPoolOfRoute } from "../../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import {
@@ -932,8 +933,6 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
       entry,
     }),
   });
-  const effectivePoolId =
-    (resolvedRoute.source !== "none" ? resolvedRoute.poolId : undefined) ?? (entry?.poolId?.trim() || undefined);
   // A legacy chat opened here is upgraded to the current Player One session version
   // (sessions/legacy-session-version.ts), so its history gets the usage ledger.
   upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
@@ -946,7 +945,8 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     cfg,
     storePath,
     sessionKey: canonicalKey ?? sessionKey,
-    ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
+    ...(resolvedRoute.poolId ? { poolId: resolvedRoute.poolId } : {}),
+    resolvedPool: resolvedPoolOfRoute(resolvedRoute),
     persistRepin: false,
   });
   const sessionId = entry?.sessionId;
@@ -1201,8 +1201,6 @@ export const chatHandlers: GatewayRequestHandlers = {
         entry,
       }),
     });
-    const effectivePoolId =
-      (historyRoute.source !== "none" ? historyRoute.poolId : undefined) ?? (entry?.poolId?.trim() || undefined);
     // The same pin reconciliation as the activity read, for the clients that
     // still open a chat through chat.history. Never persists a lazy repin.
     reconcileSessionModelPin({
@@ -1210,7 +1208,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       cfg,
       storePath,
       sessionKey: canonicalKey ?? sessionKey,
-      ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
+      ...(historyRoute.poolId ? { poolId: historyRoute.poolId } : {}),
+      resolvedPool: resolvedPoolOfRoute(historyRoute),
       persistRepin: false,
     });
     upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
