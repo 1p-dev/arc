@@ -989,7 +989,8 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     }
     const account = resolveCooldownAccountDisplayName({
       entry,
-      provider: entry?.providerOverride ?? resolvedRoute.provider,
+      provider:
+        entry?.providerOverride ?? (resolvedRoute.source !== "none" ? resolvedRoute.primary.provider : undefined),
     });
     return {
       until: new Date(untilMs).toISOString(),

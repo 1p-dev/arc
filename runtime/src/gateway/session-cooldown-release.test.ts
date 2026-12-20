@@ -168,7 +168,6 @@ beforeEach(async () => {
     usageStats: {
       [COOLED_PROFILE_ID]: {
         cooldownUntil: resetAt,
-        cooldownReason: "rate_limit",
       },
     },
   };
