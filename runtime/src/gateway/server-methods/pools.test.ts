@@ -931,5 +931,46 @@ describe("pools.* RPC handlers", () => {
         setRoutingDbPathForTests(null);
       }
     });
+
+    it("repairs a damaged harnessSignInRefs list on pools.update when resending its readable entries, and refuses [] on damaged allowedHarnesses", async () => {
+      const dbPath = join(stateDir, "routing.db");
+      setRoutingDbPathForTests(dbPath);
+      try {
+        const refA = "google-antigravity:pc-1";
+        expect((await invoke("pools.create", { name: "Repair Pool", accountOrder: ["anthropic:sub"] })).ok).toBe(true);
+        closeRoutingStore();
+
+        const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+        const { DatabaseSync } = requireNodeSqlite();
+        const db = new DatabaseSync(dbPath);
+        db.prepare(
+          `UPDATE account_pools SET harness_sign_in_refs_json = ?, allowed_harnesses_json = ? WHERE id = 'repair-pool'`,
+        ).run(JSON.stringify([refA, "corrupt-entry"]), JSON.stringify(["arc", "bogus-harness"]));
+        db.close();
+
+        // Resending [] for damaged allowedHarnesses must return INVALID_REQUEST rather than silently keeping the corrupt column.
+        const badEmptyRepair = await invoke("pools.update", { id: "repair-pool", allowedHarnesses: [] });
+        expect(badEmptyRepair.ok).toBe(false);
+        expect(badEmptyRepair.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+
+        // Resending the readable part of damaged harnessSignInRefs repairs the column and clears harnessSignInRefsError.
+        const repaired = await invoke("pools.update", {
+          id: "repair-pool",
+          harnessSignInRefs: [refA],
+        });
+        expect(repaired.ok).toBe(true);
+        expect(repaired.payload?.pool).toMatchObject({
+          id: "repair-pool",
+          harnessSignInRefs: [refA],
+        });
+        expect(repaired.payload?.pool).not.toHaveProperty("harnessSignInRefsError");
+        // Omitted allowedHarnesses remained untouched.
+        expect(repaired.payload?.pool).toMatchObject({
+          allowedHarnessesError: expect.stringContaining("bogus-harness"),
+        });
+      } finally {
+        setRoutingDbPathForTests(null);
+      }
+    });
   });
 });

@@ -640,11 +640,15 @@ function sameStringList(incoming: unknown, stored: readonly string[] | undefined
  * - `undefined` (omitted): leaves the stored column byte-for-byte untouched (`NULL` on insert).
  * - `null`: clears the stored column to `NULL`.
  * - array equal to the stored column as it currently reads: leaves the raw stored column byte-for-byte untouched
- *   (so spreading a read `AccountPool` never rewrites or fails on unloaded providers or unreadable values).
+ *   (so spreading a read `AccountPool` never rewrites or fails on unloaded providers or unreadable values),
+ *   unless `opts.repair` is true and the stored column currently has a read error (explicit repair paths).
  * - any other value: validates strictly and overwrites the stored column.
  * Carried error fields (`allowedHarnessesError`, `harnessSignInRefsError`) are ignored and change nothing.
  */
-export function writeAccountPool(pool: AccountPoolWrite, opts?: { position?: number; now?: number }): AccountPool {
+export function writeAccountPool(
+  pool: AccountPoolWrite,
+  opts?: { position?: number; now?: number; repair?: boolean },
+): AccountPool {
   const handle = openRoutingStoreHandle();
   if (!handle) {
     throw new Error("routing store unavailable");
@@ -693,13 +697,16 @@ export function writeAccountPool(pool: AccountPoolWrite, opts?: { position?: num
                 }
               ).max_pos + 1;
     const createdAt = existing?.created_at ?? now;
+    const existingHarnessSignInRefs =
+      existing !== undefined ? parseStoredHarnessSignInRefs(existing.harness_sign_in_refs_json) : undefined;
     if (pool.harnessSignInRefs === undefined) {
       persistedHarnessSignInRefsJson = existing?.harness_sign_in_refs_json ?? null;
     } else if (pool.harnessSignInRefs === null) {
       persistedHarnessSignInRefsJson = null;
     } else if (
       existing !== undefined &&
-      sameStringList(pool.harnessSignInRefs, parseStoredHarnessSignInRefs(existing.harness_sign_in_refs_json).refs)
+      !(opts?.repair && existingHarnessSignInRefs?.error) &&
+      sameStringList(pool.harnessSignInRefs, existingHarnessSignInRefs?.refs)
     ) {
       persistedHarnessSignInRefsJson = existing.harness_sign_in_refs_json;
     } else {
@@ -707,16 +714,16 @@ export function writeAccountPool(pool: AccountPoolWrite, opts?: { position?: num
       persistedHarnessSignInRefsJson = nextHarnessSignInRefs ? JSON.stringify(nextHarnessSignInRefs) : null;
     }
 
+    const existingAllowedHarnesses =
+      existing !== undefined ? parseStoredAllowedHarnesses(existing.allowed_harnesses_json) : undefined;
     if (pool.allowedHarnesses === undefined) {
       persistedAllowedHarnessesJson = existing?.allowed_harnesses_json ?? null;
     } else if (pool.allowedHarnesses === null) {
       persistedAllowedHarnessesJson = null;
     } else if (
       existing !== undefined &&
-      sameStringList(
-        pool.allowedHarnesses,
-        parseStoredAllowedHarnesses(existing.allowed_harnesses_json).allowedHarnesses,
-      )
+      !(opts?.repair && existingAllowedHarnesses?.error) &&
+      sameStringList(pool.allowedHarnesses, existingAllowedHarnesses?.allowedHarnesses)
     ) {
       persistedAllowedHarnessesJson = existing.allowed_harnesses_json;
     } else {

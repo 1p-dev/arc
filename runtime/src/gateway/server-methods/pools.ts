@@ -714,17 +714,20 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
     // before strict validation (allowing re-saves as shown when a stored ref's provider is currently unloaded).
     let pool: AccountPool;
     try {
-      pool = writeAccountPool({
-        id: existing.id,
-        name,
-        isDefault: existing.isDefault,
-        accountOrder,
-        ...(disabledKinds ? { disabledKinds } : {}),
-        strategy,
-        ...(placement ? { placement } : {}),
-        ...(hasHarnessSignInRefs ? { harnessSignInRefs: params.harnessSignInRefs as string[] | null } : {}),
-        ...(hasAllowedHarnesses ? { allowedHarnesses: params.allowedHarnesses as PoolHarnessId[] | null } : {}),
-      });
+      pool = writeAccountPool(
+        {
+          id: existing.id,
+          name,
+          isDefault: existing.isDefault,
+          accountOrder,
+          ...(disabledKinds ? { disabledKinds } : {}),
+          strategy,
+          ...(placement ? { placement } : {}),
+          ...(hasHarnessSignInRefs ? { harnessSignInRefs: params.harnessSignInRefs as string[] | null } : {}),
+          ...(hasAllowedHarnesses ? { allowedHarnesses: params.allowedHarnesses as PoolHarnessId[] | null } : {}),
+        },
+        { repair: true },
+      );
     } catch (writeErr) {
       if (
         writeErr instanceof Error &&

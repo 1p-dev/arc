@@ -243,19 +243,19 @@ export function applyPoolHarnessSignInsChange(
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
-  const writePool = deps.writePool ?? writeAccountPool;
   const nextRefs = params.harnessSignInRefs && params.harnessSignInRefs.length > 0 ? params.harnessSignInRefs : null;
   const nextPool: AccountPoolWrite = {
     ...basePoolWrite(existing),
     harnessSignInRefs: nextRefs,
   };
-  const saved =
-    writePool(nextPool) ??
-    ({
-      ...existing,
-      ...(nextRefs ? { harnessSignInRefs: nextRefs } : { harnessSignInRefs: undefined }),
-      harnessSignInRefsError: undefined,
-    } as AccountPool);
+  const saved = deps.writePool
+    ? (deps.writePool(nextPool) ??
+      ({
+        ...existing,
+        ...(nextRefs ? { harnessSignInRefs: nextRefs } : { harnessSignInRefs: undefined }),
+        harnessSignInRefsError: undefined,
+      } as AccountPool))
+    : writeAccountPool(nextPool, { repair: true });
   if (!deps.writePool) {
     finishOperatorPoolsWrite();
   }
@@ -301,18 +301,18 @@ export function applyPoolAllowedHarnessesChange(
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
-  const writePool = deps.writePool ?? writeAccountPool;
   const nextPool: AccountPoolWrite = {
     ...basePoolWrite(existing),
     allowedHarnesses: params.allowedHarnesses,
   };
-  const saved =
-    writePool(nextPool) ??
-    ({
-      ...existing,
-      ...(params.allowedHarnesses ? { allowedHarnesses: params.allowedHarnesses } : { allowedHarnesses: undefined }),
-      allowedHarnessesError: undefined,
-    } as AccountPool);
+  const saved = deps.writePool
+    ? (deps.writePool(nextPool) ??
+      ({
+        ...existing,
+        ...(params.allowedHarnesses ? { allowedHarnesses: params.allowedHarnesses } : { allowedHarnesses: undefined }),
+        allowedHarnessesError: undefined,
+      } as AccountPool))
+    : writeAccountPool(nextPool, { repair: true });
   if (!deps.writePool) {
     finishOperatorPoolsWrite();
   }
