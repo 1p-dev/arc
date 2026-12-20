@@ -144,6 +144,44 @@ describe("routeDecision wire contract", () => {
       retryAt: 123456,
     });
   });
+
+  it("does not label a system repin onto the route default as an operator session_pin", () => {
+    const decision = buildSessionRouteDecision({
+      entry: {
+        sessionId: "s3",
+        updatedAt: 1,
+        providerOverride: "anthropic",
+        modelOverride: "claude-opus-5-5",
+        repinNotice: {
+          oldModel: "anthropic/claude-fable-5-2",
+          newModel: "anthropic/claude-opus-5-5",
+          reason: "Not in pool",
+          at: 1,
+        },
+      } as SessionEntry,
+      route: route({
+        source: "rule",
+        matchedRuleId: "agent-manager",
+        routeDecision: {
+          source: "rule",
+          label: "Agent model rule",
+          effectiveModel: { provider: "anthropic", model: "claude-opus-5-5", label: "Claude Opus 5.5" },
+        },
+      }),
+      resolveModelLabel: () => "Claude Opus 5.5",
+      effort: "high",
+    });
+    expect(decision).toEqual({
+      source: "rule",
+      label: "Agent model rule",
+      effectiveModel: {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        label: "Claude Opus 5.5",
+        effort: "high",
+      },
+    });
+  });
 });
 
 describe("kind-resolver pool accountOrder and availability verdicts", () => {

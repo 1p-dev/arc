@@ -42,6 +42,7 @@ export type HarnessCaller = {
   /** Explicit or inherited account pool stamped on the session row (`SessionEntry.poolId`). */
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  sessionPoolInheritedFromOperator?: true;
   /** The session's row says it is waiting for an account to come back (`acp.waiting`, `acp/harness-wait.ts`). */
   waitingUntil?: number;
   /**
@@ -103,6 +104,8 @@ export function resolveHarnessCaller(
     const projectId = liveProjectId || seat.projectId?.trim() || undefined;
     const sessionPoolId = entry?.poolId?.trim() || undefined;
     const sessionPoolAssignedBy = sessionPoolId ? entry?.poolAssignedBy : undefined;
+    const sessionPoolInheritedFromOperator =
+      sessionPoolId && entry?.poolInheritedFromOperator === true ? true : undefined;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
     const pins = Object.entries(harnessAccountsOf(entry));
     const accounts = Object.fromEntries(pins.map(([provider, pin]) => [provider, pin.profileId]));
@@ -123,6 +126,7 @@ export function resolveHarnessCaller(
       ...(projectId ? { projectId } : {}),
       ...(sessionPoolId ? { sessionPoolId } : {}),
       ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
+      ...(sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
       ...(waiting ? { waitingUntil: waiting.until } : {}),
       ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
       ...(Object.keys(accountConversations).length > 0 ? { accountConversations } : {}),
