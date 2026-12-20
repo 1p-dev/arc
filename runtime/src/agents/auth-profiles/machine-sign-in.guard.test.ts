@@ -289,6 +289,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/model-auth-label.ts": { mentions: 1, does: "its own label" },
   "src/agents/models-config.providers.ts": { mentions: 1, does: "skipped as a provider's auth" },
   "src/agents/providers/player-one-plans-own-chat.ts": { mentions: 2, does: "ineligible" },
+  "src/agents/routing/pool-operator-write.ts": {
+    mentions: 1,
+    does: "filtered out when seeding or synthesizing Default Pool",
+  },
   "src/agents/routing/router.ts": { mentions: 3, does: "skipped" },
   "src/agents/tools/account-usage-load.ts": { mentions: 1, does: "listed apart; no read" },
   "src/auto-reply/reply/directive-handling.auth.ts": { mentions: 2, does: "its own label" },

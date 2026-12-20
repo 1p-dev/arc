@@ -609,7 +609,7 @@ describe("account_pools store", () => {
     });
     removeGeminiCliHarnessMigration.run({
       log: { info: () => {}, warn: () => {} },
-    } as Parameters<typeof removeGeminiCliHarnessMigration.run>[0]);
+    } as unknown as Parameters<typeof removeGeminiCliHarnessMigration.run>[0]);
     expect(readAccountPool("gemini-cli-pool")).toBeUndefined();
     expect(readDefaultAccountPool()).toMatchObject({
       accountOrder: ["anthropic:a", "anthropic:a-reconnected", "openai:b-migrated", "google:orphan"],
