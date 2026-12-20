@@ -416,14 +416,24 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
     const persisted = new Map<string, Record<string, unknown>>();
     const manager = new AcpSessionManager({
       ...DEFAULT_DEPS,
-      readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
-      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = persisted.get(sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath: "", sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
         const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
         if (nextAcp === undefined) {
           return current as never;
         }
-        const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
+        const row = {
+          sessionId: `sid-${sessionKey}`,
+          updatedAt: Date.now(),
+          acp: nextAcp,
+          ...(sessionTarget ? { sessionTarget } : {}),
+        };
         persisted.set(sessionKey, row);
         return row as never;
       },
@@ -944,14 +954,24 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     const persisted = new Map<string, Record<string, unknown>>();
     const manager = new AcpSessionManager({
       ...DEFAULT_DEPS,
-      readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
-      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = persisted.get(sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath: "", sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
         const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
         if (nextAcp === undefined) {
           return current as never;
         }
-        const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
+        const row = {
+          sessionId: `sid-${sessionKey}`,
+          updatedAt: Date.now(),
+          acp: nextAcp,
+          ...(sessionTarget ? { sessionTarget } : {}),
+        };
         persisted.set(sessionKey, row);
         return row as never;
       },
@@ -1044,14 +1064,24 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     let sawSeatBeforeTurnInitFailure = false;
     const manager = new AcpSessionManager({
       ...DEFAULT_DEPS,
-      readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
-      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = persisted.get(sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath: "", sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
         const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
         if (nextAcp === undefined) {
           return current as never;
         }
-        const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
+        const row = {
+          sessionId: `sid-${sessionKey}`,
+          updatedAt: Date.now(),
+          acp: nextAcp,
+          ...(sessionTarget ? { sessionTarget } : {}),
+        };
         persisted.set(sessionKey, row);
         return row as never;
       },
@@ -1202,14 +1232,24 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     const persisted = new Map<string, Record<string, unknown>>();
     const manager = new AcpSessionManager({
       ...DEFAULT_DEPS,
-      readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
-      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = persisted.get(sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath: "", sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
         const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
         if (nextAcp === undefined) {
           return current as never;
         }
-        const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
+        const row = {
+          sessionId: `sid-${sessionKey}`,
+          updatedAt: Date.now(),
+          acp: nextAcp,
+          ...(sessionTarget ? { sessionTarget } : {}),
+        };
         persisted.set(sessionKey, row);
         return row as never;
       },
