@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveTeamCaller } from "../agents/tools/teams/caller.js";
 import { isPageId } from "../apps/pages.js";
-import { getAppsService } from "../apps/service.js";
+import { readAppPages } from "../apps/placements.js";
 import type { AppPage } from "../apps/types.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { fetchWithSsrFGuard, type GuardedFetchOptions } from "../infra/net/fetch-guard.js";
@@ -530,7 +530,7 @@ export async function resolvePanelSource(
       return resolveAppTabSource(source as PanelAppSource, deps);
     case "page": {
       const { pageId } = source as PanelPageSource;
-      const pages = await (deps.listPages ?? (() => getAppsService().listPages()))();
+      const pages = deps.listPages ? await deps.listPages() : readAppPages();
       if (!pages.some((page) => page.id === pageId)) {
         return refuse("page_not_found", `There is no page "${pageId}".`);
       }

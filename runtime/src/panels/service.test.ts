@@ -491,4 +491,24 @@ describe("a configurable page in a tab", () => {
       expect.objectContaining({ id: "t2", kind: "page", title: "Ops", source: { pageId: "ops-board" } }),
     ]);
   });
+
+  it("resolves built-in pages through the default readAppPages store lookup without AppsService", async () => {
+    const opened = await service.open({
+      sessionKey: KEY,
+      kind: "page",
+      title: "Dashboard",
+      source: { pageId: "dashboard" },
+      opener: operator,
+    });
+    expect(opened.ok && opened.change.tab).toMatchObject({ kind: "page", source: { pageId: "dashboard" } });
+
+    const missing = await service.open({
+      sessionKey: KEY,
+      kind: "page",
+      title: "Missing",
+      source: { pageId: "no-such-page" },
+      opener: operator,
+    });
+    expect(missing).toMatchObject({ ok: false, code: "page_not_found" });
+  });
 });
