@@ -27,6 +27,7 @@ import {
   placeApp,
   placementsEqual,
   placesOf,
+  readAppPages,
   readAppPlacements,
   unplaceApp,
   updateAppPlacements,
@@ -78,16 +79,60 @@ export function createAppsService(
   const db = deps.db ?? (() => getPlayerOneDb());
   const log = deps.log ?? appsLog();
 
+  /** Resolves manifest titles for any app refs whose page title is still empty before writing `apps.pages`. */
+  async function resolvePageTitles(
+    extraRefs: readonly AppRef[] = [],
+    knownTitles?: ReadonlyMap<string, string>,
+  ): Promise<Map<string, string>> {
+    const titles = new Map<string, string>(knownTitles);
+    const needed = new Map<string, AppRef>();
+    for (const page of readAppPages(db())) {
+      if (page.title.trim().length > 0 && page.items.every((item) => item.title.trim().length > 0)) {
+        continue;
+      }
+      for (const item of page.items) {
+        if (item.what.kind === "app") {
+          const key = appRefKey(item.what.ref);
+          if (!titles.has(key)) {
+            needed.set(key, item.what.ref);
+          }
+        }
+      }
+    }
+    for (const ref of extraRefs) {
+      const key = appRefKey(ref);
+      if (!titles.has(key)) {
+        needed.set(key, ref);
+      }
+    }
+    await Promise.all(
+      [...needed.entries()].map(async ([key, ref]) => {
+        const entry = await getApp(ref, roots).catch(() => null);
+        if (entry?.ok) {
+          titles.set(key, entry.manifest.title);
+        }
+      }),
+    );
+    return titles;
+  }
+
   /** Writes the placements `change` answers, and emits only when they differ from what was stored. */
-  function changePlacements<R extends { ok: boolean; placements?: AppPlacements }>(
+  async function changePlacements<R extends { ok: boolean; placements?: AppPlacements }>(
     change: (current: AppPlacements) => R,
-  ): R {
+    opts?: { extraRefs?: readonly AppRef[]; knownTitles?: ReadonlyMap<string, string> },
+  ): Promise<R> {
+    const titles = await resolvePageTitles(opts?.extraRefs, opts?.knownTitles);
+    const resolveTitle = (ref: AppRef) => titles.get(appRefKey(ref));
     let changed = false;
-    const result = updateAppPlacements((current) => {
-      const next = change(current);
-      changed = next.ok && next.placements !== undefined && !placementsEqual(current, next.placements);
-      return next;
-    }, db());
+    const result = updateAppPlacements(
+      (current) => {
+        const next = change(current);
+        changed = next.ok && next.placements !== undefined && !placementsEqual(current, next.placements);
+        return next;
+      },
+      db(),
+      { resolveTitle },
+    );
     if (changed) {
       emitAppsChanged();
     }
@@ -279,7 +324,10 @@ export function createAppsService(
         invalidateAppCache(params.ref);
         // An open copy of the app ends with its folder: its credential goes, and that closes its sockets.
         sessions().revokeForApp(params.ref);
-        updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db());
+        const titles = await resolvePageTitles();
+        updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db(), {
+          resolveTitle: (ref) => titles.get(appRefKey(ref)),
+        });
         emitAppsChanged();
       }
       return { ...result, places };
@@ -299,14 +347,15 @@ export function createAppsService(
           message: `This app lists only ${entry.manifest.places.join(", ")} in its manifest's places.`,
         };
       }
-      const result: PlaceResult = changePlacements((current) => placeApp(current, params));
+      const knownTitles = new Map<string, string>([[appRefKey(params.ref), entry.manifest.title]]);
+      const result: PlaceResult = await changePlacements((current) => placeApp(current, params), { knownTitles });
       if (!result.ok) {
         return result;
       }
       return { ok: true, placements: await view(result.placements) };
     },
     async unplace(params) {
-      const result = changePlacements((current) => ({ ok: true, placements: unplaceApp(current, params) }));
+      const result = await changePlacements((current) => ({ ok: true, placements: unplaceApp(current, params) }));
       return { ok: true, placements: await view(result.placements) };
     },
     placements: async () => view(readAppPlacements(db())),

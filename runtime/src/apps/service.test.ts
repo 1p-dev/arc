@@ -2,10 +2,11 @@ import { rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { readUiPrefs } from "../ui-prefs/store.js";
+import { readUiPrefs, updateUiPref } from "../ui-prefs/store.js";
 import { createAppCredentialStore } from "./app-credential.js";
 import { goodFiles, PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 import { onAppsChanged } from "./events.js";
+import { APP_PAGES_PREFS_KEY, type AppPagesState } from "./pages.js";
 import { APP_PLACEMENTS_PREFS_KEY, EMPTY_APP_PLACEMENTS, updateAppPlacements } from "./placements.js";
 import { createAppsService } from "./service.js";
 
@@ -41,6 +42,42 @@ describe("the apps service", () => {
       placements: { page: [{ key: "arc/pulse", title: "App pulse", missing: false }] },
     });
     expect(readUiPrefs()[APP_PLACEMENTS_PREFS_KEY]).toMatchObject({ v: 1, page: [pulse] });
+  });
+
+  it("writes apps.pages with filled titles alongside v1 apps.placements when upgrading from v1-only storage", async () => {
+    writeAppFolder(fixture.arc, "long-app", {
+      places: ["page"],
+      title: "A Manifest Title That Is Longer Than Twenty Four Characters",
+    });
+    updateUiPref(APP_PLACEMENTS_PREFS_KEY, () => ({
+      v: 1,
+      page: [
+        { source: "arc", name: "long-app" },
+        { source: "arc", name: "gone-app" },
+      ],
+      panel: [],
+      tile: [],
+      window: [],
+    }));
+    updateUiPref(APP_PAGES_PREFS_KEY, () => null);
+    const service = createAppsService({ roots: fixture.roots });
+    await service.place({ ref: { source: "arc", name: "pulse" }, place: "page" });
+    expect(readUiPrefs()[APP_PLACEMENTS_PREFS_KEY]).toMatchObject({
+      v: 1,
+      page: [
+        { source: "arc", name: "long-app" },
+        { source: "arc", name: "gone-app" },
+        { source: "arc", name: "pulse" },
+      ],
+    });
+    const storedPages = readUiPrefs()[APP_PAGES_PREFS_KEY] as AppPagesState;
+    expect(storedPages.v).toBe(1);
+    expect(storedPages.pages.map((p) => [p.id, p.title])).toEqual([
+      ["long-app", "A Manifest Title That Is"],
+      ["gone-app", "gone-app"],
+      ["pulse", "App pulse"],
+    ]);
+    expect(storedPages.pages.every((p) => p.title.length > 0 && p.items.every((i) => i.title.length > 0))).toBe(true);
   });
 
   it("removing an app also unplaces it; the dry run names the places it would leave", async () => {

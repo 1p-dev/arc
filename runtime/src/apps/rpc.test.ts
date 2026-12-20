@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { PROJECT_A } from "./apps.test-helpers.js";
-import { APPS_WRITE_SCOPE_METHODS, createAppsHandlers } from "./rpc.js";
+import { APPS_PAGES_METHODS, APPS_WRITE_SCOPE_METHODS, createAppsHandlers } from "./rpc.js";
 import type { AppsService } from "./service.js";
 
 function fakeService(): AppsService {
@@ -33,6 +33,20 @@ describe("the apps.* gateway methods", () => {
     expect(Object.keys(createAppsHandlers({ service: fakeService })).toSorted()).toEqual(
       [...APPS_WRITE_SCOPE_METHODS].toSorted(),
     );
+  });
+
+  it("export the five apps.pages.* method names without registering handlers yet", () => {
+    expect([...APPS_PAGES_METHODS]).toEqual([
+      "apps.pages.list",
+      "apps.pages.create",
+      "apps.pages.update",
+      "apps.pages.delete",
+      "apps.pages.reset",
+    ]);
+    const handlers = createAppsHandlers({ service: fakeService });
+    for (const method of APPS_PAGES_METHODS) {
+      expect(handlers[method], method).toBeUndefined();
+    }
   });
 
   it("are all WRITE, none admin", () => {

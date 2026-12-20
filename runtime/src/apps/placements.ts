@@ -1,10 +1,17 @@
 /**
  * Where the operator placed Arc apps: on the menu as Pages (`page`), in the tabs' add menu as Side panels (`panel`),
- * on the Dashboard as tiles (`tile`) and as Windows of their own URL (`window`). The operator's own layout, so it is kept in `ui.prefs` under
- * `apps.placements`, the store `panels.side` and the chat folders use: it follows them to every browser and the
- * backup already carries it. Per operator, not per project: the menu and the Dashboard are global.
+ * on the Dashboard as tiles (`tile`) and as Windows of their own URL (`window`). The operator's own layout, so it is
+ * kept in `ui.prefs` under `apps.placements`, the store `panels.side` and the chat folders use: it follows them to
+ * every browser and the backup already carries it. Per operator, not per project: the menu and the Dashboard are
+ * global.
  *
- * One writer: this module, through `updateUiPref`. `ui.prefs.set` refuses the key (`RESERVED_UI_PREFS_KEYS`).
+ * `apps.placements` stays version 1 (`page: AppRef[]`). Configurable pages live in their own reserved `ui.prefs` key,
+ * `apps.pages` (`{ v: 1, pages: AppPage[] }`, `pages.ts`), while `apps.placements.page` mirrors the `onMenu: true`
+ * one-item app pages in page order, updated in the same DB transaction. An older build's writes to `apps.placements`
+ * never touch `apps.pages` and are reconciled on read.
+ *
+ * One writer: this module, through `updateUiPrefs`. `ui.prefs.set` refuses both `apps.placements` and `apps.pages`
+ * (`RESERVED_UI_PREFS_KEYS`).
  *
  * Reads forgive, as `parsePanelsState` does: a stored value that does not parse reads as nothing placed, and a bad
  * line is dropped on its own. A ref to an app that is gone is kept (a project restore brings it back) and answered
@@ -13,16 +20,37 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import { assertProjectId } from "../projects/store.js";
-import { readUiPrefs, updateUiPref } from "../ui-prefs/store.js";
-import { isAppName } from "./manifest.js";
-import { APP_PLACES, appRefKey, emptyPlaceLists, sameAppRef, type AppPlace, type AppRef } from "./types.js";
+import { readUiPrefs, updateUiPrefs, type UiPrefs } from "../ui-prefs/store.js";
+import { emitAppsChanged } from "./events.js";
+import {
+  APP_PAGES_PREFS_KEY,
+  fillMissingPageTitles,
+  mirrorPageRefs,
+  pagesEqual,
+  pagesFromRefs,
+  parseAppPages,
+  readAppRef,
+  readProjectId,
+  reconcilePagesWithRefs,
+  syncPagesFromRefs,
+} from "./pages.js";
+import {
+  APP_PLACES,
+  appRefKey,
+  emptyPlaceLists,
+  sameAppRef,
+  type AppPage,
+  type AppPlace,
+  type AppRef,
+} from "./types.js";
+
+export { readAppRef, readProjectId };
 
 export const APP_PLACEMENTS_PREFS_KEY = "apps.placements";
 /** The most apps in one place. */
 export const APP_PLACEMENTS_MAX = 20;
 
-/** One ordered list per place. A stored value from before a place existed reads that place as empty. */
+/** One ordered list per place (v1). A stored value from before a place existed reads that place as empty. */
 export type AppPlacements = { v: 1 } & Record<AppPlace, AppRef[]>;
 
 /** Nothing placed. Never mutated: every change here makes a new value. */
@@ -43,33 +71,14 @@ function storedOrDefault(stored: unknown): AppPlacements {
   return stored === undefined ? DEFAULT_APP_PLACEMENTS : parseAppPlacements(stored);
 }
 
-/** A ref from outside (a stored value, an RPC frame, a tool call), or null. */
-export function readAppRef(value: unknown): AppRef | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
+/** Reads `apps.pages` from a `ui.prefs` snapshot, deriving from v1 `page` refs when absent and reconciling when present. */
+function readPagesFromPrefs(prefs: UiPrefs): AppPage[] {
+  const placements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
+  const storedPages = prefs[APP_PAGES_PREFS_KEY];
+  if (storedPages === undefined) {
+    return pagesFromRefs(placements.page);
   }
-  const raw = value as Record<string, unknown>;
-  const name = raw.name;
-  if (!isAppName(name)) {
-    return null;
-  }
-  if (raw.source === "arc") {
-    return { source: "arc", name };
-  }
-  if (raw.source === "project") {
-    const projectId = readProjectId(raw.projectId);
-    return projectId ? { source: "project", projectId, name } : null;
-  }
-  return null;
-}
-
-/** A project id in the shape the project store requires, or null. */
-export function readProjectId(value: unknown): string | null {
-  try {
-    return assertProjectId(value);
-  } catch {
-    return null;
-  }
+  return reconcilePagesWithRefs(parseAppPages(storedPages).pages, placements.page);
 }
 
 export function isAppPlace(value: unknown): value is AppPlace {
@@ -151,23 +160,81 @@ export function readAppPlacements(db: DatabaseSync = getPlayerOneDb()): AppPlace
   return storedOrDefault(readUiPrefs(db)[APP_PLACEMENTS_PREFS_KEY]);
 }
 
+/** Reads configurable pages, deriving from v1 `apps.placements.page` when absent and reconciling when present. */
+export function readAppPages(db: DatabaseSync = getPlayerOneDb()): AppPage[] {
+  return readPagesFromPrefs(readUiPrefs(db));
+}
+
+export type UpdateAppPlacementsOptions = {
+  /** Resolves an app's manifest title for any upgraded/placed page whose title is still empty before writing. */
+  resolveTitle?: (ref: AppRef) => string | undefined;
+};
+
 /**
- * Reads, changes and writes the placements in one transaction. `change` answers the new value, or a refusal that
- * leaves the stored value as it was.
+ * Reads, changes and writes `apps.placements` (v1) and `apps.pages` in one DB transaction. `change` answers the new
+ * placements, or a refusal that leaves the stored values as they were. Never writes an empty page or item title to
+ * `apps.pages`: any empty title is filled from `options.resolveTitle` (cut to 24 characters) or the page's id.
  */
 export function updateAppPlacements<R extends { ok: boolean; placements?: AppPlacements }>(
   change: (current: AppPlacements) => R,
   db: DatabaseSync = getPlayerOneDb(),
+  options?: UpdateAppPlacementsOptions,
 ): R {
   let result: R | undefined;
-  updateUiPref(
-    APP_PLACEMENTS_PREFS_KEY,
-    (stored) => {
-      const current = storedOrDefault(stored);
-      result = change(current);
-      return result.ok && result.placements ? result.placements : current;
-    },
-    db,
-  );
+  updateUiPrefs((prefs) => {
+    const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
+    const currentPages = readPagesFromPrefs(prefs);
+    const next = change(currentPlacements);
+    const nextPlacements = next.ok && next.placements ? next.placements : currentPlacements;
+    const syncedPages = syncPagesFromRefs(currentPages, nextPlacements.page);
+    const filledPages = fillMissingPageTitles(syncedPages, options?.resolveTitle);
+    const mirroredPlacements: AppPlacements = {
+      ...nextPlacements,
+      page: mirrorPageRefs(filledPages, APP_PLACEMENTS_MAX),
+    };
+    result = next.ok && next.placements ? { ...next, placements: mirroredPlacements } : next;
+    return {
+      [APP_PLACEMENTS_PREFS_KEY]: mirroredPlacements,
+      [APP_PAGES_PREFS_KEY]: { v: 1, pages: filledPages },
+    };
+  }, db);
+  return result as R;
+}
+
+/**
+ * Reads, changes and writes `apps.pages` and its v1 `apps.placements.page` mirror in one DB transaction. Never writes
+ * an empty page or item title. Emits `apps.changed` when the stored pages or mirrored placements changed.
+ */
+export function updateAppPages<R extends { ok: boolean; pages?: AppPage[] }>(
+  change: (current: AppPage[]) => R,
+  db: DatabaseSync = getPlayerOneDb(),
+  options?: UpdateAppPlacementsOptions,
+): R {
+  let result: R | undefined;
+  let changed = false;
+  updateUiPrefs((prefs) => {
+    const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
+    const currentPages = readPagesFromPrefs(prefs);
+    const next = change(currentPages);
+    const nextPages = next.ok && next.pages ? next.pages : currentPages;
+    const filledPages = fillMissingPageTitles(nextPages, options?.resolveTitle);
+    const mirroredPlacements: AppPlacements = {
+      ...currentPlacements,
+      page: mirrorPageRefs(filledPages, APP_PLACEMENTS_MAX),
+    };
+    const filledCurrent = fillMissingPageTitles(currentPages, options?.resolveTitle);
+    changed =
+      next.ok &&
+      next.pages !== undefined &&
+      (!pagesEqual(filledCurrent, filledPages) || !placementsEqual(currentPlacements, mirroredPlacements));
+    result = next.ok && next.pages ? { ...next, pages: filledPages } : next;
+    return {
+      [APP_PAGES_PREFS_KEY]: { v: 1, pages: filledPages },
+      [APP_PLACEMENTS_PREFS_KEY]: mirroredPlacements,
+    };
+  }, db);
+  if (changed) {
+    emitAppsChanged();
+  }
   return result as R;
 }

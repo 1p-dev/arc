@@ -235,4 +235,18 @@ describe("the relay between an app's port and the app's own connection", () => {
     expect(request).not.toHaveBeenCalled();
     expect(port.sent).toEqual([]);
   });
+
+  it("ignores unwired count messages while keeping view messages intact", async () => {
+    const port = fakePort();
+    const request = vi.fn(async () => ok({}));
+    const onView = vi.fn();
+    relayAppPort(port, { request }, { onView });
+    port.deliver({ t: "count", view: "tasks", n: 3 });
+    port.deliver({ t: "view", query: "tab=tasks" });
+    await flush();
+    expect(onView).toHaveBeenCalledTimes(1);
+    expect(onView).toHaveBeenCalledWith("tab=tasks");
+    expect(request).not.toHaveBeenCalled();
+    expect(port.sent).toEqual([]);
+  });
 });
