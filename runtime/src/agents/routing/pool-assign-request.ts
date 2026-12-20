@@ -19,7 +19,12 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { PlacementStrategy } from "../auth-profiles/placer.js";
 import { emitRouteEvent } from "./events.js";
 import { isRoutingStorePoolsLost } from "./pool-fence-seen.js";
-import { finishOperatorPoolsWrite } from "./pool-operator-write.js";
+import {
+  buildDefaultPoolLegacySeedParams,
+  finishOperatorPoolsWrite,
+  safeReadAuthStoreForPools,
+  synthesizeDefaultPoolFromAuthStore,
+} from "./pool-operator-write.js";
 import {
   type AccountPool,
   type AccountPoolWrite,
@@ -129,27 +134,33 @@ function assertLivePoolMatches(
   }
 }
 
-function resolveExistingPoolForOperatorEdit(poolId: string, readPool: typeof readAccountPool): AccountPool | undefined {
-  return (
-    readPool(poolId) ??
-    (poolId === DEFAULT_ACCOUNT_POOL_ID
-      ? isRoutingStorePoolsLost()
-        ? {
-            id: DEFAULT_ACCOUNT_POOL_ID,
-            name: DEFAULT_ACCOUNT_POOL_NAME,
-            isDefault: true,
-            accountOrder: [],
-            strategy: { kind: "inherit" as const },
-          }
-        : (seedDefaultAccountPoolFromLegacy().pool ?? {
-            id: DEFAULT_ACCOUNT_POOL_ID,
-            name: DEFAULT_ACCOUNT_POOL_NAME,
-            isDefault: true,
-            accountOrder: [],
-            strategy: { kind: "inherit" as const },
-          })
-      : undefined)
-  );
+function resolveExistingPoolForOperatorEdit(
+  poolId: string,
+  readPool: typeof readAccountPool,
+  opts?: { readOnly?: boolean },
+): AccountPool | undefined {
+  const existing = readPool(poolId);
+  if (existing) {
+    return existing;
+  }
+  if (poolId !== DEFAULT_ACCOUNT_POOL_ID) {
+    return undefined;
+  }
+  if (isRoutingStorePoolsLost()) {
+    return {
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" as const },
+    };
+  }
+  const store = safeReadAuthStoreForPools();
+  if (opts?.readOnly) {
+    return synthesizeDefaultPoolFromAuthStore(store);
+  }
+  const seeded = seedDefaultAccountPoolFromLegacy(buildDefaultPoolLegacySeedParams(store));
+  return seeded.pool ?? synthesizeDefaultPoolFromAuthStore(store);
 }
 
 function basePoolWrite(existing: AccountPool): AccountPoolWrite {
@@ -175,7 +186,7 @@ export function applyPoolPlacementChange(
   deps: Pick<ApplyPoolAssignDeps, "readPool" | "writePool"> = {},
 ): { ok: true; pool: AccountPool } | { ok: false; message: string } {
   const readPool = deps.readPool ?? readAccountPool;
-  const existing = resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  const existing = resolveExistingPoolForOperatorEdit(params.poolId, readPool, { readOnly: Boolean(deps.writePool) });
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
@@ -227,23 +238,24 @@ export function applyPoolHarnessSignInsChange(
       throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
     }
   }
-  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  const existing =
+    live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool, { readOnly: Boolean(deps.writePool) });
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
-  const writePool = deps.writePool ?? writeAccountPool;
   const nextRefs = params.harnessSignInRefs && params.harnessSignInRefs.length > 0 ? params.harnessSignInRefs : null;
   const nextPool: AccountPoolWrite = {
     ...basePoolWrite(existing),
     harnessSignInRefs: nextRefs,
   };
-  const saved =
-    writePool(nextPool) ??
-    ({
-      ...existing,
-      ...(nextRefs ? { harnessSignInRefs: nextRefs } : { harnessSignInRefs: undefined }),
-      harnessSignInRefsError: undefined,
-    } as AccountPool);
+  const saved = deps.writePool
+    ? (deps.writePool(nextPool) ??
+      ({
+        ...existing,
+        ...(nextRefs ? { harnessSignInRefs: nextRefs } : { harnessSignInRefs: undefined }),
+        harnessSignInRefsError: undefined,
+      } as AccountPool))
+    : writeAccountPool(nextPool, { repair: true });
   if (!deps.writePool) {
     finishOperatorPoolsWrite();
   }
@@ -284,22 +296,23 @@ export function applyPoolAllowedHarnessesChange(
       throw new PermissionRequestStaleError(POOL_CHANGED_STALE_MESSAGE, "pool-changed");
     }
   }
-  const existing = live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool);
+  const existing =
+    live ?? resolveExistingPoolForOperatorEdit(params.poolId, readPool, { readOnly: Boolean(deps.writePool) });
   if (!existing) {
     return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
   }
-  const writePool = deps.writePool ?? writeAccountPool;
   const nextPool: AccountPoolWrite = {
     ...basePoolWrite(existing),
     allowedHarnesses: params.allowedHarnesses,
   };
-  const saved =
-    writePool(nextPool) ??
-    ({
-      ...existing,
-      ...(params.allowedHarnesses ? { allowedHarnesses: params.allowedHarnesses } : { allowedHarnesses: undefined }),
-      allowedHarnessesError: undefined,
-    } as AccountPool);
+  const saved = deps.writePool
+    ? (deps.writePool(nextPool) ??
+      ({
+        ...existing,
+        ...(params.allowedHarnesses ? { allowedHarnesses: params.allowedHarnesses } : { allowedHarnesses: undefined }),
+        allowedHarnessesError: undefined,
+      } as AccountPool))
+    : writeAccountPool(nextPool, { repair: true });
   if (!deps.writePool) {
     finishOperatorPoolsWrite();
   }

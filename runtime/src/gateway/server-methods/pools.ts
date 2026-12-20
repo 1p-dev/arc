@@ -78,6 +78,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { listProjects, updateProject } from "../../projects/store.js";
 import { countLiveApiKeysByPool } from "../api-keys-store.js";
+import { isPlatformCallerClient } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
@@ -111,6 +112,8 @@ export type PoolHarnessSignInRefView = {
   available: boolean;
 };
 
+export type PoolHarnessSignInStatus = "none" | "available" | "partial" | "unavailable" | "invalid";
+
 export type PoolListRow = AccountPool & {
   readyCount?: number;
   accountCount: number;
@@ -122,7 +125,88 @@ export type PoolListRow = AccountPool & {
   allowedHarnessesPolicy: PoolAllowedHarnessesPolicy;
   /** Resolved status for each stored `harnessSignInRefs` entry (missing sign-ins stay stored and read as unavailable). */
   harnessSignIns?: PoolHarnessSignInRefView[];
+  /** Software-caller-only count of configured harness sign-ins (omitted for operator callers). */
+  harnessSignInCount?: number;
+  /** Software-caller-only aggregate harness sign-in status (omitted for operator callers). */
+  harnessSignInStatus?: PoolHarnessSignInStatus;
 };
+
+const SOFTWARE_CALLER_INVALID_ALLOWED_HARNESSES_REASON = "Stored allowed harnesses policy is invalid.";
+
+function summarizePoolHarnessSignInStatus(
+  harnessSignIns: readonly PoolHarnessSignInRefView[] | undefined,
+  hasReadError: boolean,
+): PoolHarnessSignInStatus {
+  if (hasReadError) {
+    return "invalid";
+  }
+  if (!harnessSignIns || harnessSignIns.length === 0) {
+    return "none";
+  }
+  const availableCount = harnessSignIns.filter((entry) => entry.available).length;
+  if (availableCount === harnessSignIns.length) {
+    return "available";
+  }
+  return availableCount > 0 ? "partial" : "unavailable";
+}
+
+function buildPoolListRow(params: {
+  pool: AccountPool;
+  store: AuthProfileStore | null;
+  apiKeyCounts: ReadonlyMap<string, number>;
+  now: number;
+  redactSignInDetails?: boolean;
+}): PoolListRow {
+  const { pool, store, apiKeyCounts, now, redactSignInDetails } = params;
+  const accountOrder = filterOutMachineProfiles(pool.accountOrder, store);
+  const visiblePool = accountOrder.length === pool.accountOrder.length ? pool : { ...pool, accountOrder };
+  const rawAllowedHarnessesPolicy = resolvePoolAllowedHarnessesPolicy(visiblePool);
+  const harnessSignIns = resolvePoolHarnessSignIns(visiblePool.harnessSignInRefs, store, now);
+
+  if (redactSignInDetails) {
+    const {
+      allowedHarnesses: _rawAllowedHarnesses,
+      allowedHarnessesError: _rawAllowedHarnessesError,
+      harnessSignInRefs: _rawHarnessSignInRefs,
+      harnessSignInRefsError: rawHarnessSignInRefsError,
+      ...safePool
+    } = visiblePool;
+    const allowedHarnessesPolicy: PoolAllowedHarnessesPolicy =
+      rawAllowedHarnessesPolicy.mode === "invalid"
+        ? { mode: "invalid", reason: SOFTWARE_CALLER_INVALID_ALLOWED_HARNESSES_REASON }
+        : rawAllowedHarnessesPolicy;
+    return {
+      ...safePool,
+      ...(allowedHarnessesPolicy.mode === "restricted"
+        ? { allowedHarnesses: [...allowedHarnessesPolicy.harnesses] }
+        : {}),
+      ...(rawAllowedHarnessesPolicy.mode === "invalid"
+        ? { allowedHarnessesError: SOFTWARE_CALLER_INVALID_ALLOWED_HARNESSES_REASON }
+        : {}),
+      allowedHarnessesPolicy,
+      accountCount: accountOrder.length,
+      readyCount: countReadyAccounts(accountOrder, store, now),
+      apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
+      payerSummary: describePoolPayer(visiblePool),
+      harnessSignInCount: harnessSignIns?.length ?? 0,
+      harnessSignInStatus: summarizePoolHarnessSignInStatus(harnessSignIns, Boolean(rawHarnessSignInRefsError)),
+    };
+  }
+
+  const { allowedHarnesses: _rawAllowedHarnesses, ...poolWithoutRawAllowed } = visiblePool;
+  return {
+    ...poolWithoutRawAllowed,
+    ...(rawAllowedHarnessesPolicy.mode === "restricted"
+      ? { allowedHarnesses: [...rawAllowedHarnessesPolicy.harnesses] }
+      : {}),
+    allowedHarnessesPolicy: rawAllowedHarnessesPolicy,
+    accountCount: accountOrder.length,
+    readyCount: countReadyAccounts(accountOrder, store, now),
+    apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
+    payerSummary: describePoolPayer(visiblePool),
+    ...(harnessSignIns ? { harnessSignIns } : {}),
+  };
+}
 
 function resolvePoolHarnessSignIns(
   refs: readonly string[] | undefined,
@@ -400,7 +484,7 @@ function listUnpooledProfileIds(
   return out;
 }
 
-const listPools: GatewayRequestHandler = ({ respond }) => {
+const listPools: GatewayRequestHandler = ({ respond, client }) => {
   try {
     const store = safeReadAuthStore();
     const now = Date.now();
@@ -409,25 +493,10 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
     const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
     const pools = hasDefault ? stored : [defaultFallback, ...stored];
     const apiKeyCounts = safeCountLiveApiKeysByPool(now);
-    const rows: PoolListRow[] = pools.map((pool) => {
-      const accountOrder = filterOutMachineProfiles(pool.accountOrder, store);
-      const visiblePool = accountOrder.length === pool.accountOrder.length ? pool : { ...pool, accountOrder };
-      const allowedHarnessesPolicy = resolvePoolAllowedHarnessesPolicy(visiblePool);
-      const { allowedHarnesses: _rawAllowedHarnesses, ...poolWithoutRawAllowed } = visiblePool;
-      const harnessSignIns = resolvePoolHarnessSignIns(visiblePool.harnessSignInRefs, store, now);
-      return {
-        ...poolWithoutRawAllowed,
-        ...(allowedHarnessesPolicy.mode === "restricted"
-          ? { allowedHarnesses: [...allowedHarnessesPolicy.harnesses] }
-          : {}),
-        allowedHarnessesPolicy,
-        accountCount: accountOrder.length,
-        readyCount: countReadyAccounts(accountOrder, store, now),
-        apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
-        payerSummary: describePoolPayer(visiblePool),
-        ...(harnessSignIns ? { harnessSignIns } : {}),
-      };
-    });
+    const redactSignInDetails = isPlatformCallerClient(client);
+    const rows: PoolListRow[] = pools.map((pool) =>
+      buildPoolListRow({ pool, store, apiKeyCounts, now, redactSignInDetails }),
+    );
     const unpooledProfileIds = listUnpooledProfileIds(rows, store);
     // Every agent's own pool (bounded by agent count), so Agent settings read the binding without a request each.
     respond(
@@ -645,17 +714,20 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
     // before strict validation (allowing re-saves as shown when a stored ref's provider is currently unloaded).
     let pool: AccountPool;
     try {
-      pool = writeAccountPool({
-        id: existing.id,
-        name,
-        isDefault: existing.isDefault,
-        accountOrder,
-        ...(disabledKinds ? { disabledKinds } : {}),
-        strategy,
-        ...(placement ? { placement } : {}),
-        ...(hasHarnessSignInRefs ? { harnessSignInRefs: params.harnessSignInRefs as string[] | null } : {}),
-        ...(hasAllowedHarnesses ? { allowedHarnesses: params.allowedHarnesses as PoolHarnessId[] | null } : {}),
-      });
+      pool = writeAccountPool(
+        {
+          id: existing.id,
+          name,
+          isDefault: existing.isDefault,
+          accountOrder,
+          ...(disabledKinds ? { disabledKinds } : {}),
+          strategy,
+          ...(placement ? { placement } : {}),
+          ...(hasHarnessSignInRefs ? { harnessSignInRefs: params.harnessSignInRefs as string[] | null } : {}),
+          ...(hasAllowedHarnesses ? { allowedHarnesses: params.allowedHarnesses as PoolHarnessId[] | null } : {}),
+        },
+        { repair: true },
+      );
     } catch (writeErr) {
       if (
         writeErr instanceof Error &&

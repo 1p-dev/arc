@@ -12,9 +12,26 @@
     "docs": "https://api-dashboard.search.brave.com/app/documentation",
     "keys": "https://api-dashboard.search.brave.com/app/keys",
     "terms": "https://api-dashboard.search.brave.com/terms-of-service",
-    // The Search API privacy notice, read 2026-11-16: query logs are kept "90 days" for billing, troubleshooting and abuse
-    // prevention, with "Option for Zero Data Retention (Enterprise clients)". It says nothing about training.
+    // The Search API privacy notice (updated 2026-11-03, read 2026-12-20): query logs are kept up to 90 days for
+    // billing, troubleshooting, abuse prevention and legal obligations, with "Option for Zero Data Retention
+    // (Enterprise clients)". It says nothing about training. The literal "Queries never shared or trained on"
+    // wording comes from https://brave.com/search/api/, and ToS §9(b) limits Brave's query license to providing the
+    // Search Results and performing under the agreement.
     "dataUse": "https://api-dashboard.search.brave.com/privacy-policy",
+  },
+  // Read 2026-12-20: https://api-dashboard.search.brave.com/privacy-policy (updated 2026-11-03; enumerates sole
+  // query-log retention purposes without mentioning training), https://api-dashboard.search.brave.com/terms-of-service
+  // (§9(b) License to Search Query Data), and https://brave.com/search/api/ ("Queries never shared or trained on").
+  // `billingNote` keeps the block readable by older lenient runtimes (checkAccountReadableByLenientRuntimes).
+  "account": {
+    "billingNote": "Billed per 1,000 requests from prepaid Brave Search API credits ($5 in free monthly credits).",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "no",
+        "link": "https://api-dashboard.search.brave.com/privacy-policy",
+      },
+    },
   },
   "models": [],
   "superseded": {},

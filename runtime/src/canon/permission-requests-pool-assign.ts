@@ -818,9 +818,9 @@ function describePoolAllowedHarnessesChange(change: PoolAssignRequestChange): st
   const next = change.allowedHarnesses && change.allowedHarnesses.length > 0 ? change.allowedHarnesses : null;
   if (change.previousAllowedHarnessesInvalid) {
     if (!next) {
-      return `repair allowed harnesses for ${target} from invalid to all compatible`;
+      return `widen which harnesses ${target} may run on from none allowed (invalid stored value) to all compatible`;
     }
-    return `repair allowed harnesses for ${target} from invalid to ${formatCappedList(next)}`;
+    return `widen which harnesses ${target} may run on from none allowed (invalid stored value) to ${formatCappedList(next)}`;
   }
   const prev =
     change.previousAllowedHarnesses && change.previousAllowedHarnesses.length > 0

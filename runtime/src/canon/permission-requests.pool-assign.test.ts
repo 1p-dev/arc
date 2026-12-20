@@ -973,5 +973,35 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       expect(text).toContain("narrow");
       expect(text).toContain("claude");
     }
+
+    // Invalid stored value (none allowed) -> all compatible: must say widening from none allowed (invalid stored value) to all compatible.
+    const widenFromInvalidToAll = normalizePermissionRequestChange({
+      ...base,
+      previousAllowedHarnessesInvalid: true,
+      allowedHarnesses: null,
+    });
+    expect(widenFromInvalidToAll.ok).toBe(true);
+    if (widenFromInvalidToAll.ok) {
+      const text = describePermissionChangeAsked(widenFromInvalidToAll.change);
+      expect(text).toBe(
+        "widen which harnesses account pool G1 (paid by G1 (g1)) may run on from none allowed (invalid stored value) to all compatible",
+      );
+      expect(text.toLowerCase()).not.toContain("repair");
+    }
+
+    // Invalid stored value (none allowed) -> specific list: also widens from none allowed (invalid stored value).
+    const widenFromInvalidToList = normalizePermissionRequestChange({
+      ...base,
+      previousAllowedHarnessesInvalid: true,
+      allowedHarnesses: ["arc", "claude"],
+    });
+    expect(widenFromInvalidToList.ok).toBe(true);
+    if (widenFromInvalidToList.ok) {
+      const text = describePermissionChangeAsked(widenFromInvalidToList.change);
+      expect(text).toBe(
+        "widen which harnesses account pool G1 (paid by G1 (g1)) may run on from none allowed (invalid stored value) to arc and claude",
+      );
+      expect(text.toLowerCase()).not.toContain("repair");
+    }
   });
 });
