@@ -27,12 +27,14 @@ const state = vi.hoisted(() => ({
       name: "Default Pool",
       isDefault: true,
       accountOrder: [],
+      strategy: { kind: "inherit" },
     },
     "team-pool": {
       id: "team-pool",
       name: "Team Pool",
       isDefault: false,
       accountOrder: ["anthropic:via:cliproxy:a5"],
+      strategy: { kind: "inherit" },
     },
   } as Record<string, AccountPool>,
   authStore: {
@@ -49,6 +51,8 @@ const state = vi.hoisted(() => ({
           adapter: "cliproxy",
           connectionProfileId: "cliproxy:default",
           prefix: "a5/",
+          ref: "auth-a5",
+          label: "CLIProxyAPI",
         },
       },
       "cliproxy:default": {
@@ -57,7 +61,7 @@ const state = vi.hoisted(() => ({
         key: "router-key",
       },
     },
-  } as unknown as AuthProfileStore,
+  } as AuthProfileStore,
   activeRunId: null as string | null,
 }));
 
@@ -162,6 +166,7 @@ beforeEach(() => {
     name: "Team Pool",
     isDefault: false,
     accountOrder: ["anthropic:via:cliproxy:a5"],
+    strategy: { kind: "inherit" },
   };
 });
 
@@ -235,6 +240,7 @@ describe("chat.activity session view model preserves operator pin", () => {
       name: "Team Pool",
       isDefault: false,
       accountOrder: [],
+      strategy: { kind: "inherit" },
     };
     state.stored[key] = {
       sessionId: "sess-plan",
@@ -308,7 +314,7 @@ describe("chat.activity session view model preserves operator pin", () => {
         response = { ok, payload: payload as Record<string, unknown> };
       },
       context: makeContext(),
-    } as Parameters<(typeof chatHandlers)["chat.history"]>[0]);
+    } as unknown as Parameters<(typeof chatHandlers)["chat.history"]>[0]);
 
     expect(response?.ok).toBe(true);
     expect(response?.payload?.providerOverride).toBe("anthropic");
@@ -334,6 +340,7 @@ describe("chat.activity session view model preserves operator pin", () => {
       name: "Team Pool",
       isDefault: false,
       accountOrder: [],
+      strategy: { kind: "inherit" },
     };
     state.stored[key] = {
       sessionId: "sess-plan",
@@ -351,7 +358,7 @@ describe("chat.activity session view model preserves operator pin", () => {
         response = { ok, payload: payload as Record<string, unknown> };
       },
       context: makeContext(),
-    } as Parameters<(typeof chatHandlers)["chat.history"]>[0]);
+    } as unknown as Parameters<(typeof chatHandlers)["chat.history"]>[0]);
     await new Promise((resolve) => setTimeout(resolve, 25));
 
     expect(response?.ok).toBe(true);
