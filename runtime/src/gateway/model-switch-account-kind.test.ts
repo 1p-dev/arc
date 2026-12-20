@@ -4,14 +4,22 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
-import { makeInMemorySessionManager } from "../agents/pi-embedded-runner.sanitize-session-history.test-harness.js";
+import {
+  makeInMemorySessionManager,
+  type SessionEntry,
+} from "../agents/pi-embedded-runner.sanitize-session-history.test-harness.js";
 import { sanitizeSessionHistory } from "../agents/pi-embedded-runner/google.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../agents/providers/virtual-account-adapter.js";
 import { readHistoryPage } from "./chat-history-index.js";
 import { readSessionMessages } from "./session-utils.fs.js";
 
 const tmpDirs: string[] = [];
 
 afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
   for (const dir of tmpDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -19,6 +27,20 @@ afterEach(() => {
 
 describe("switch notice accountKind for router subscription accounts", () => {
   it("resolves canonical accountKind='subscription' on a router virtual subscription profile alongside api-key transport mode", async () => {
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "anthropic", displayName: "Claude", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "err",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    });
     const store: AuthProfileStore = {
       version: 1,
       profiles: {
@@ -33,6 +55,8 @@ describe("switch notice accountKind for router subscription accounts", () => {
             adapter: "cliproxy",
             connectionProfileId: "cliproxy:default",
             prefix: "a5/",
+            ref: "auth-a5",
+            label: "CLIProxyAPI",
           },
         },
         "cliproxy:default": {
@@ -51,11 +75,11 @@ describe("switch notice accountKind for router subscription accounts", () => {
     });
 
     expect(resolved.mode).toBe("api-key");
-    expect((resolved as { accountKind?: string }).accountKind).toBe("subscription");
+    expect(resolved.accountKind).toBe("subscription");
   });
 
   it("writes accountKind into model-snapshot and surfaces it through both transcript readers", async () => {
-    const sessionEntries: unknown[] = [
+    const sessionEntries: SessionEntry[] = [
       {
         type: "custom",
         customType: "model-snapshot",
@@ -72,7 +96,7 @@ describe("switch notice accountKind for router subscription accounts", () => {
     const sessionManager = makeInMemorySessionManager(sessionEntries);
 
     await sanitizeSessionHistory({
-      messages: [{ role: "user", content: [{ type: "text", text: "resume" }] }],
+      messages: [{ role: "user", content: [{ type: "text", text: "resume" }], timestamp: 1 }],
       modelApi: "anthropic-messages",
       provider: "anthropic",
       modelId: "claude-fable-5-2",
@@ -80,13 +104,9 @@ describe("switch notice accountKind for router subscription accounts", () => {
       accountKind: "subscription",
       sessionManager,
       sessionId: "sess-router-sub",
-    } as Parameters<typeof sanitizeSessionHistory>[0] & { accountKind: "subscription" });
+    });
 
-    const snapshot = sessionEntries.at(-1) as {
-      type?: string;
-      customType?: string;
-      data?: Record<string, unknown>;
-    };
+    const snapshot = sessionEntries.at(-1);
     expect(snapshot).toMatchObject({
       type: "custom",
       customType: "model-snapshot",
@@ -97,7 +117,7 @@ describe("switch notice accountKind for router subscription accounts", () => {
         accountKind: "subscription",
       },
     });
-    expect(snapshot.data).not.toHaveProperty("profileId");
+    expect(snapshot?.data).not.toHaveProperty("profileId");
 
     // Verify both core and indexed transcript readers surface __playerOne.accountKind on the divider.
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "switch-account-kind-"));
