@@ -262,6 +262,7 @@ export function resolveEffectiveHarnessPool(
         ...(scope?.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
         ...(scope?.agentId ? { agentId: scope.agentId } : {}),
         ...(projectId ? { projectId } : {}),
+        fenceUnconfiguredProjectSessionPool: true,
       },
       {
         readProjectPoolPolicyStrict: readProjectPolicy,

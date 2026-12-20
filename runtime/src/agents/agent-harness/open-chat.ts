@@ -165,9 +165,12 @@ export async function openHarnessAgentChat(
   const existingEntry = params.readEntry();
   const storedTarget = readSessionTarget({ sessionKey: params.sessionKey, entry: existingEntry });
   if (storedTarget.status === "invalid") {
+    log.warn(
+      `evt=harness_agent_chat_target_invalid agent=${agentId} session=${params.sessionKey} error=${storedTarget.error}`,
+    );
     return {
       kind: "refused",
-      message: `This chat's stored execution target is invalid (${storedTarget.error}). Open a new chat instead.`,
+      message: "This chat's recorded run place can't be read; open a new chat.",
     };
   }
   if (storedTarget.status === "valid" && storedTarget.target.kind !== "harness") {
