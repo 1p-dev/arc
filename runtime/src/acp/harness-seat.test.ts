@@ -1217,7 +1217,7 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
       requireRuntimeBackend: () => ({ id: "arc", runtime: activeRuntime }),
       harnessEndpoint: {
         ...DEFAULT_DEPS.harnessEndpoint,
-        routingAccount: async () => undefined,
+        routingAccount: async () => "routes",
         wasRouted: async () => false,
         servedModels: async () => ({ main: "", served: [] }),
         stopOf: async () => undefined,
