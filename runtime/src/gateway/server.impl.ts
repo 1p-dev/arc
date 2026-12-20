@@ -1056,6 +1056,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const startupAuthConfigRead = await readConfigFileSnapshotForWrite({
     writerLabel: "gateway-startup-auth",
   });
+  if (!minimalTestGateway) {
+    const { healAuthProfileStoresAtBoot } = await import("../agents/auth-profiles/store-heal.js");
+    await healAuthProfileStoresAtBoot({ log: log.child("auth-store-heal") });
+  }
   const authBootstrap = await prepareGatewayStartupConfig({
     bootJobs,
     configSnapshot,

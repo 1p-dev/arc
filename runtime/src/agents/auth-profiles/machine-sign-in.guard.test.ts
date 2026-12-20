@@ -86,6 +86,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   },
   "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
   "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
+  "src/agents/auth-profiles/store-sidecar.ts": {
+    branches: 1,
+    machine: "api_key check skips non-api_key entries when detecting stripped stores without a sidecar",
+  },
   "src/agents/auth-profiles/store.ts": { branches: 10, machine: "parsed apart; no inline secret; saved as is" },
   "src/agents/availability/evaluate.ts": {
     branches: 2,
@@ -278,6 +282,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
     does: "excluded from pool candidates and collected for one-time pool cleanup",
   },
   "src/agents/auth-profiles/routability.ts": { mentions: 2, does: "serves no kind" },
+  "src/agents/auth-profiles/store-sidecar.ts": {
+    mentions: 3,
+    does: "copies validated machine sign-ins into the non-secret sidecar and restores missing ones during a store heal",
+  },
   "src/agents/auth-profiles/store.ts": { mentions: 2, does: "parsed and saved as is" },
   "src/agents/availability/evaluate.ts": { mentions: 1, does: "skipped from candidates" },
   "src/agents/harness-permissions/settings.ts": { mentions: 1, does: "a harness's computer setting, not a credential" },

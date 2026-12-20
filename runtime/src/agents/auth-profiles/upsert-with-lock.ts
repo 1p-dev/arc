@@ -1,6 +1,13 @@
-import { saveJsonFileAtomicAsync } from "../../infra/json-file.js";
 import { AUTH_STORE_VERSION, log } from "./constants.js";
 import { resolveAuthStorePath } from "./paths.js";
+import {
+  coerceArcFormat,
+  healStrippedStoreFromSidecar,
+  readAuthStoreSidecar,
+  recordStoreHealEvent,
+  type StoreHealEvent,
+  writeAuthStoreWithSidecarAsync,
+} from "./store-sidecar.js";
 import {
   coerceAccountKindPlaces,
   coerceAccountPlace,
@@ -48,6 +55,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
   const othersUse = coerceAccountUse(record.othersUse);
   const accountUseSince = coerceAccountYesSince(record.accountUseSince);
   const ownerBilling = coerceOwnerBilling(record.ownerBilling);
+  const arcFormat = coerceArcFormat(record.arcFormat);
 
   return {
     // Plugin-owned keys (e.g. `accounts`) ride along so the upsert save
@@ -55,6 +63,7 @@ function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
     ...collectForeignStoreKeys(record),
     version:
       typeof record.version === "number" && Number.isFinite(record.version) ? record.version : AUTH_STORE_VERSION,
+    ...(arcFormat !== undefined ? { arcFormat } : {}),
     profiles,
     ...(order ? { order } : {}),
     ...(lastGood ? { lastGood } : {}),
@@ -99,11 +108,21 @@ export async function upsertAuthProfileWithLock(params: {
           return null;
         }
         const store = coerceAuthProfileStore(read.kind === "ok" ? read.raw : {});
+        let healedEvent: StoreHealEvent | undefined;
+        if (read.kind === "ok" && store.arcFormat === undefined) {
+          const sidecar = readAuthStoreSidecar(authPath);
+          if (sidecar) {
+            healedEvent = healStrippedStoreFromSidecar(store, sidecar).event;
+          }
+        }
         store.profiles[params.profileId] = params.credential;
-        await saveJsonFileAtomicAsync(authPath, store);
+        const saved = await writeAuthStoreWithSidecarAsync(authPath, store);
+        if (healedEvent) {
+          recordStoreHealEvent(healedEvent);
+        }
         // The running gateway reads the new account from disk, not from the snapshot frozen before it (#840).
         clearRuntimeAuthProfileStoreSnapshots();
-        return store;
+        return saved;
       },
     });
   } catch {
