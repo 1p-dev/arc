@@ -1400,7 +1400,7 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     });
   });
 
-  it("repairs a null-revision pool with harnessSignInRefsError by listing readable sign-ins and clearing with null (never resending readable entries)", async () => {
+  it("repairs a null-revision pool with harnessSignInRefsError by listing readable sign-ins and resending them (or null when none are readable)", async () => {
     const { container, updateCalls } = mountWithPools({
       pools: [
         makePool({
@@ -1427,15 +1427,37 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
             },
           ],
         }),
+        makePool({
+          id: "broken-empty",
+          name: "Broken Empty Sign-ins",
+          revision: null,
+          accountOrder: [ACCOUNT_CLAUDE.id],
+          harnessSignInRefsError: "Stored harnessSignInRefs is unreadable JSON.",
+          harnessSignIns: [],
+        }),
       ],
-      onUpdate: () => ({
+      onUpdate: (params) => ({
         ok: true,
         payload: {
           pool: makePool({
-            id: "broken",
-            name: "Broken Pool",
-            revision: "rev-signins-cleared",
+            id: String(params.id),
+            name: params.id === "broken" ? "Broken Pool" : "Broken Empty Sign-ins",
+            revision: `rev-signins-repaired-${String(params.id)}`,
             accountOrder: [ACCOUNT_CLAUDE.id],
+            ...(Array.isArray(params.harnessSignInRefs) && params.harnessSignInRefs.length > 0
+              ? {
+                  harnessSignIns: [
+                    {
+                      profileId: SIGN_IN_A.profileId!,
+                      provider: "google-antigravity",
+                      nodeId: SIGN_IN_A.nodeId,
+                      home: SIGN_IN_A.home,
+                      status: "signed-in",
+                      available: true,
+                    },
+                  ],
+                }
+              : {}),
           }),
         },
       }),
@@ -1445,7 +1467,7 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     fireEvent.click(container.querySelector('[data-pool-tab="broken"]')!);
 
     const notice = await waitForElement(container, '[data-pool-unreadable-revision="broken"]');
-    // Lists the readable sign-in inside the repair notice so the person can add it back after clearing.
+    // Lists the readable sign-in inside the repair notice and resends it to overwrite the read error.
     expect(notice.textContent).toContain("Workstation D1");
     expect(within(notice).getByRole("button", { name: /Reload/i })).toBeTruthy();
 
@@ -1454,12 +1476,22 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     fireEvent.click(repairBtn!);
 
     await waitFor(() => expect(updateCalls).toHaveLength(1));
-    expect(updateCalls[0]).toEqual({ id: "broken", harnessSignInRefs: null });
+    expect(updateCalls[0]).toEqual({ id: "broken", harnessSignInRefs: [SIGN_IN_A.profileId!] });
     expect("expectedRevision" in updateCalls[0]).toBe(false);
     await waitFor(() => expect(container.querySelector('[data-pool-unreadable-revision="broken"]')).toBeNull());
+
+    // When no readable sign-ins exist, repair sends harnessSignInRefs: null with no expectedRevision.
+    fireEvent.click(container.querySelector('[data-pool-tab="broken-empty"]')!);
+    const emptyNotice = await waitForElement(container, '[data-pool-unreadable-revision="broken-empty"]');
+    fireEvent.click(emptyNotice.querySelector("[data-pool-unreadable-repair]") as HTMLButtonElement);
+
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    expect(updateCalls[1]).toEqual({ id: "broken-empty", harnessSignInRefs: null });
+    expect("expectedRevision" in updateCalls[1]).toBe(false);
+    await waitFor(() => expect(container.querySelector('[data-pool-unreadable-revision="broken-empty"]')).toBeNull());
   });
 
-  it("repairs a null-revision pool with neither field error by sending pools.update with id only and no expectedRevision", async () => {
+  it("repairs a null-revision pool with neither field error by sending all four older fields explicitly and naming accounts and settings", async () => {
     const { container, updateCalls } = mountWithPools({
       pools: [
         makePool({
@@ -1467,13 +1499,16 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
           name: "Default Pool",
           isDefault: true,
           revision: "rev-d1",
-          accountOrder: [ACCOUNT_CLAUDE.id],
+          accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
         }),
         makePool({
           id: "broken",
           name: "Broken Pool",
           revision: null,
-          accountOrder: [ACCOUNT_CLAUDE.id],
+          accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+          disabledKinds: { "image-generation": true },
+          strategy: { kind: "auto" },
+          placement: "fill",
           allowedHarnessesPolicy: { mode: "all-compatible" },
         }),
       ],
@@ -1484,7 +1519,10 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
             id: "broken",
             name: "Broken Pool",
             revision: "rev-rewritten",
-            accountOrder: [ACCOUNT_CLAUDE.id],
+            accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+            disabledKinds: { "image-generation": true },
+            strategy: { kind: "auto" },
+            placement: "fill",
             allowedHarnessesPolicy: { mode: "all-compatible" },
           }),
         },
@@ -1495,16 +1533,85 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     fireEvent.click(container.querySelector('[data-pool-tab="broken"]')!);
 
     const notice = await waitForElement(container, '[data-pool-unreadable-revision="broken"]');
+    expect(notice.textContent).toContain(
+      "Some saved settings for Broken Pool couldn't be read. Arc is already using this pool as shown here; saving stores it as shown.",
+    );
+    expect(notice.textContent).toContain("Claude Work");
+    expect(notice.textContent).toContain("OpenAI Main");
+    expect(notice.textContent).toContain("Auto");
+    expect(notice.textContent).toContain("Fill");
+    expect(notice.textContent).toContain("Making images");
     expect(within(notice).getByRole("button", { name: /Reload/i })).toBeTruthy();
+
     const repairBtn = notice.querySelector("[data-pool-unreadable-repair]") as HTMLButtonElement | null;
     expect(repairBtn).not.toBeNull();
-
     fireEvent.click(repairBtn!);
 
     await waitFor(() => expect(updateCalls).toHaveLength(1));
-    expect(updateCalls[0]).toEqual({ id: "broken" });
+    expect(updateCalls[0]).toEqual({
+      id: "broken",
+      accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+      disabledKinds: { "image-generation": true },
+      strategy: { kind: "auto" },
+      placement: "fill",
+    });
     expect("expectedRevision" in updateCalls[0]).toBe(false);
     await waitFor(() => expect(container.querySelector('[data-pool-unreadable-revision="broken"]')).toBeNull());
+  });
+
+  it("warns plainly when legacy-columns repair has an empty accountOrder, sends null for unset switches/placement, and shows runtime refusals verbatim", async () => {
+    const runtimeRefusal = "Refused: cannot leave Claude Work in no pool.";
+    const { container, updateCalls } = mountWithPools({
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id],
+        }),
+        makePool({
+          id: "empty-broken",
+          name: "Empty Broken",
+          revision: null,
+          accountOrder: [],
+          strategy: { kind: "inherit" },
+          allowedHarnessesPolicy: { mode: "all-compatible" },
+        }),
+      ],
+      onUpdate: () => ({
+        ok: false,
+        error: { message: runtimeRefusal },
+      }),
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="empty-broken"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="empty-broken"]')!);
+
+    const notice = await waitForElement(container, '[data-pool-unreadable-revision="empty-broken"]');
+    expect(notice.textContent).toContain(
+      "Some saved settings for Empty Broken couldn't be read. Arc is already using this pool as shown here; saving stores it as shown.",
+    );
+    expect(notice.textContent).toMatch(/no accounts in effect/i);
+    expect(notice.textContent).toMatch(/adding accounts before saving/i);
+
+    const repairBtn = notice.querySelector("[data-pool-unreadable-repair]") as HTMLButtonElement;
+    fireEvent.click(repairBtn);
+
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({
+      id: "empty-broken",
+      accountOrder: [],
+      disabledKinds: null,
+      strategy: { kind: "inherit" },
+      placement: null,
+    });
+    expect("expectedRevision" in updateCalls[0]).toBe(false);
+
+    await waitFor(() => {
+      expect(notice.querySelector("[data-pool-unreadable-error]")?.textContent).toBe(runtimeRefusal);
+    });
+    expect(state.toast.error).toHaveBeenCalledWith(runtimeRefusal);
   });
 
   it("keeps showing the repair notice for what remains when revision is still null after one repair", async () => {
@@ -1601,7 +1708,7 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     fireEvent.click(repairBtn2);
 
     await waitFor(() => expect(updateCalls).toHaveLength(2));
-    expect(updateCalls[1]).toEqual({ id: "broken", harnessSignInRefs: null });
+    expect(updateCalls[1]).toEqual({ id: "broken", harnessSignInRefs: [SIGN_IN_A.profileId!] });
     expect("expectedRevision" in updateCalls[1]).toBe(false);
 
     // Revision is now a string -> notice drops cleanly.

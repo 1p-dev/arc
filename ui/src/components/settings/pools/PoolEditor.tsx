@@ -72,6 +72,7 @@ export interface PoolEditorProps {
   onDismissConflict?: () => void;
   onRepairPool?: () => Promise<void> | void;
   onReloadPool?: () => Promise<void> | void;
+  repairError?: string | null;
 }
 
 /**
@@ -129,6 +130,7 @@ export function PoolEditor({
   onDismissConflict,
   onRepairPool,
   onReloadPool,
+  repairError = null,
 }: PoolEditorProps) {
   const multiPool = !embedded && poolsSupported && pools.length > 1;
   const revisionUnreadable = Boolean(poolsSupported && activePool && activePool.revision === null);
@@ -146,7 +148,8 @@ export function PoolEditor({
         <PoolUnreadableRevisionNotice
           pool={activePool}
           busy={savingPool}
-          nameOfSignIn={conflictFormatContext?.nameOfSignIn}
+          formatContext={conflictFormatContext}
+          errorMessage={repairError}
           onRepair={onRepairPool}
           onReload={onReloadPool}
         />

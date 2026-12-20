@@ -337,10 +337,10 @@ export function formatPoolAssignAllowedHarnesses(
   harnesses: readonly string[] | null | undefined,
   invalid?: true,
 ): string {
-  if (invalid) return "Invalid (stored value could not be read)";
+  if (invalid) return "None allowed (invalid stored value)";
   if (harnesses === null) return "All compatible";
   if (harnesses === undefined) return "Not reported";
-  if (harnesses.length === 0) return "Invalid (stored value could not be read)";
+  if (harnesses.length === 0) return "None allowed (invalid stored value)";
   return harnesses.map((id) => poolHarnessLabel(id)).join(", ");
 }
 
@@ -379,6 +379,14 @@ export function poolAssignAppliesTo(change: PoolAssignChange): string {
     return `Harness sign-ins for ${change.poolName}`;
   }
   if (change.targetKind === "allowed-harnesses") {
+    if (change.previousAllowedHarnessesInvalid) {
+      const target = `account pool ${change.poolName} (paid by ${change.payerSummary})`;
+      const nextWords =
+        change.allowedHarnesses && change.allowedHarnesses.length > 0
+          ? change.allowedHarnesses.map((id) => poolHarnessLabel(id)).join(", ")
+          : "all compatible";
+      return `widen which harnesses ${target} may run on from none allowed (invalid stored value) to ${nextWords}`;
+    }
     return `Allowed harnesses for ${change.poolName}: ${formatPoolAssignAllowedHarnesses(change.allowedHarnesses)}`;
   }
   if (change.targetKind === "project") return projectScope(change);

@@ -520,17 +520,29 @@ export type PoolRepairPlan = {
   description: string;
   reason?: string;
   readableSignIns?: Array<{ profileId: string; label: string }>;
+  writtenAccounts?: Array<{ id: string; label: string }>;
+  writtenSettings?: {
+    strategy: string;
+    placement: string;
+    disabledKinds: string[];
+  };
 };
 
 /**
  * Choose the single repair write for a pool whose `revision` is `null`, based on
  * what the row reports as broken (`allowedHarnessesError`, `harnessSignInRefsError`,
- * or neither). Always omits `expectedRevision` and never sends readable sign-in
- * entries back (the store keeps an equal list untouched).
+ * or older legacy columns). Always omits `expectedRevision`.
+ *
+ * - `allowed-harnesses`: resets to `null` (all compatible).
+ * - `harness-sign-ins`: resends readable entries when any exist (the runtime writes
+ *   them over a read error), or `null` when none are readable.
+ * - `legacy-columns`: explicitly sends all four older fields (`accountOrder`,
+ *   `disabledKinds`, `strategy`, `placement`) exactly as the row shows them; never
+ *   sends `{ id }` alone.
  */
 export function planNullRevisionRepair(
   pool: AccountPool,
-  nameOfSignIn?: (profileId: string) => string | undefined,
+  formatContext?: Partial<PoolConflictFormatContext>,
 ): PoolRepairPlan {
   const allowedError =
     pool.allowedHarnessesError ??
@@ -548,8 +560,21 @@ export function planNullRevisionRepair(
   if (pool.harnessSignInRefsError) {
     const readableSignIns = (pool.harnessSignIns ?? []).map((entry) => ({
       profileId: entry.profileId,
-      label: nameOfSignIn?.(entry.profileId) ?? (entry.home ? `~/${entry.home}` : entry.nodeId || entry.profileId),
+      label:
+        formatContext?.nameOfSignIn?.(entry.profileId) ??
+        (entry.home ? `~/${entry.home}` : entry.nodeId || entry.profileId),
     }));
+    const readableIds = readableSignIns.map((entry) => entry.profileId);
+    if (readableIds.length > 0) {
+      return {
+        kind: "harness-sign-ins",
+        input: { id: pool.id, harnessSignInRefs: readableIds },
+        buttonLabel: "Keep readable sign-ins",
+        description: `Stored harness sign-ins for ${pool.name} could not be read completely. Saving keeps the readable sign-ins shown below and drops unreadable entries without signing out any computer.`,
+        reason: pool.harnessSignInRefsError,
+        readableSignIns,
+      };
+    }
     return {
       kind: "harness-sign-ins",
       input: { id: pool.id, harnessSignInRefs: null },
@@ -560,10 +585,35 @@ export function planNullRevisionRepair(
     };
   }
 
+  const disabledKindsList: RoutingKind[] = [];
+  const disabledKindsRecord: Partial<Record<RoutingKind, true>> = {};
+  for (const kind of ROUTING_KINDS) {
+    if (pool.disabledKinds?.[kind] === true) {
+      disabledKindsList.push(kind);
+      disabledKindsRecord[kind] = true;
+    }
+  }
+  const writtenAccounts = pool.accountOrder.map((id) => ({
+    id,
+    label: formatContext?.nameOfAccount?.(id) ?? id,
+  }));
+
   return {
     kind: "legacy-columns",
-    input: { id: pool.id },
-    buttonLabel: "Repair saved settings",
-    description: `Some older saved settings for ${pool.name} could not be read, so saving is paused. Repairing rewrites them from what this pool already runs on.`,
+    input: {
+      id: pool.id,
+      accountOrder: [...pool.accountOrder],
+      disabledKinds: disabledKindsList.length > 0 ? disabledKindsRecord : null,
+      strategy: pool.strategy,
+      placement: pool.placement ?? null,
+    },
+    buttonLabel: "Save shown settings",
+    description: `Some saved settings for ${pool.name} couldn't be read. Arc is already using this pool as shown here; saving stores it as shown.`,
+    writtenAccounts,
+    writtenSettings: {
+      strategy: summarizePoolStrategy(pool.strategy, formatContext?.profiles ?? []),
+      placement: placementLabel(pool.placement),
+      disabledKinds: disabledKindsList.map((kind) => ROUTING_KIND_LABELS[kind]),
+    },
   };
 }

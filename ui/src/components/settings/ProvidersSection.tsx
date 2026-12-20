@@ -673,6 +673,7 @@ export function ProvidersSection({
   const [createPoolOpen, setCreatePoolOpen] = useState(false);
   const [savingPool, setSavingPool] = useState(false);
   const [conflictsByPool, setConflictsByPool] = useState<Record<string, PoolConflictState>>({});
+  const [repairErrorsByPool, setRepairErrorsByPool] = useState<Record<string, string>>({});
   // D-1207: the one ask when an account leaves a pool (Remove, or a pool delete that would leave accounts in
   // no pool), and what happened when it stopped part way.
   const [membershipAsk, setMembershipAsk] = useState<PoolMembershipAsk | null>(null);
@@ -721,6 +722,7 @@ export function ProvidersSection({
     [displayPools, activePoolId, defaultPoolId],
   );
   const activeConflict = activePool ? (conflictsByPool[activePool.id] ?? null) : null;
+  const activeRepairError = activePool ? (repairErrorsByPool[activePool.id] ?? null) : null;
 
   const adoptPoolRow = useCallback(
     (row: AccountPool) => {
@@ -1738,31 +1740,47 @@ export function ProvidersSection({
     handlePoolConflictError,
   ]);
 
+  const clearPoolRepairError = useCallback((poolId: string) => {
+    setRepairErrorsByPool((prev) => {
+      if (!(poolId in prev)) return prev;
+      const next = { ...prev };
+      delete next[poolId];
+      return next;
+    });
+  }, []);
+
   const handleReloadPool = useCallback(async () => {
-    if (activePool) clearPoolConflict(activePool.id);
+    if (activePool) {
+      clearPoolConflict(activePool.id);
+      clearPoolRepairError(activePool.id);
+    }
     await reloadPools();
-  }, [activePool, clearPoolConflict, reloadPools]);
+  }, [activePool, clearPoolConflict, clearPoolRepairError, reloadPools]);
 
   const handleRepairPool = useCallback(async () => {
     if (!activePool || activePool.revision !== null) return;
-    const plan = planNullRevisionRepair(activePool, nameOfSignIn);
+    const plan = planNullRevisionRepair(activePool, conflictFormatContext);
+    clearPoolRepairError(activePool.id);
     setSavingPool(true);
     try {
       // Repair writes omit `expectedRevision` and never combine with other edits.
       const repaired = await updateAccountPool(gw, plan.input);
       adoptPoolRow(repaired);
       clearPoolConflict(repaired.id);
+      clearPoolRepairError(repaired.id);
       if (typeof repaired.revision === "string") {
         toast.success(`Repaired ${repaired.name}.`);
       } else {
         toast.info(`${repaired.name} still needs another repair step.`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not repair pool.");
+      const message = err instanceof Error ? err.message : "Could not repair pool.";
+      setRepairErrorsByPool((prev) => ({ ...prev, [activePool.id]: message }));
+      toast.error(message);
     } finally {
       setSavingPool(false);
     }
-  }, [activePool, nameOfSignIn, gw, adoptPoolRow, clearPoolConflict]);
+  }, [activePool, conflictFormatContext, gw, adoptPoolRow, clearPoolConflict, clearPoolRepairError]);
 
   const handleReauthSignIn = useCallback(
     async (signIn: MachineSignInRecord) => {
@@ -3977,6 +3995,7 @@ export function ProvidersSection({
           }}
           onRepairPool={handleRepairPool}
           onReloadPool={handleReloadPool}
+          repairError={activeRepairError}
         />
       )}
 

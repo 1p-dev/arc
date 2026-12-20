@@ -20,17 +20,19 @@ import {
 export function PoolUnreadableRevisionNotice({
   pool,
   busy = false,
-  nameOfSignIn,
+  formatContext,
+  errorMessage,
   onRepair,
   onReload,
 }: {
   pool: AccountPool;
   busy?: boolean;
-  nameOfSignIn?: (profileId: string) => string | undefined;
+  formatContext?: Partial<PoolConflictFormatContext>;
+  errorMessage?: string | null;
   onRepair?: () => Promise<void> | void;
   onReload?: () => Promise<void> | void;
 }) {
-  const plan = planNullRevisionRepair(pool, nameOfSignIn);
+  const plan = planNullRevisionRepair(pool, formatContext);
 
   return (
     <Notice tone="danger" accent role="alert" data-pool-unreadable-revision={pool.id} data-pool-repair-kind={plan.kind}>
@@ -46,7 +48,7 @@ export function PoolUnreadableRevisionNotice({
         {plan.kind === "harness-sign-ins" && plan.readableSignIns && plan.readableSignIns.length > 0 ? (
           <div className="space-y-1 text-xs" data-pool-unreadable-readable-signins>
             <p className="font-medium text-foreground">
-              Readable sign-ins currently in {pool.name} (note these to add back):
+              Readable sign-ins that will be saved in {pool.name}:
             </p>
             <ul className="list-disc space-y-0.5 pl-4">
               {plan.readableSignIns.map((entry) => (
@@ -54,6 +56,39 @@ export function PoolUnreadableRevisionNotice({
               ))}
             </ul>
           </div>
+        ) : null}
+        {plan.kind === "legacy-columns" ? (
+          <div className="space-y-1.5 text-xs" data-pool-unreadable-legacy-summary>
+            {plan.writtenAccounts && plan.writtenAccounts.length > 0 ? (
+              <div className="space-y-0.5" data-pool-unreadable-written-accounts>
+                <p className="font-medium text-foreground">Accounts that will be saved (in order):</p>
+                <ol className="list-decimal space-y-0.5 pl-4">
+                  {plan.writtenAccounts.map((account) => (
+                    <li key={account.id}>{account.label}</li>
+                  ))}
+                </ol>
+              </div>
+            ) : (
+              <p className="font-medium text-foreground" data-pool-unreadable-empty-accounts>
+                This pool has no accounts in effect. We suggest adding accounts before saving.
+              </p>
+            )}
+            {plan.writtenSettings ? (
+              <p className="text-muted-foreground" data-pool-unreadable-written-settings>
+                <span className="font-medium text-foreground">Settings that will be saved:</span> Routing:{" "}
+                {plan.writtenSettings.strategy} · Placement: {plan.writtenSettings.placement} ·{" "}
+                {plan.writtenSettings.disabledKinds.length > 0
+                  ? `Turned off: ${plan.writtenSettings.disabledKinds.join(", ")}`
+                  : "All capabilities on"}
+                .
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {errorMessage ? (
+          <p role="alert" className="text-xs font-medium text-destructive" data-pool-unreadable-error>
+            {errorMessage}
+          </p>
         ) : null}
         {onRepair || onReload ? (
           <div className="flex flex-wrap items-center gap-2 pt-0.5">

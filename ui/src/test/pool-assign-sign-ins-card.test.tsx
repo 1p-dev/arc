@@ -3,7 +3,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatPoolAssignAllowedHarnesses, readPoolAssignChange } from "@/components/permissions/pool-assign-change";
+import {
+  formatPoolAssignAllowedHarnesses,
+  poolAssignAppliesTo,
+  readPoolAssignChange,
+} from "@/components/permissions/pool-assign-change";
 import type { GatewayClient } from "@/gateway/client";
 import {
   PermissionRequestStaleError,
@@ -117,7 +121,8 @@ describe("readPoolAssignChange for harness-sign-ins and allowed-harnesses", () =
     ).toBeUndefined();
 
     // Formatting [] or undefined must never claim "All compatible".
-    expect(formatPoolAssignAllowedHarnesses([])).toBe("Invalid (stored value could not be read)");
+    expect(formatPoolAssignAllowedHarnesses([])).toBe("None allowed (invalid stored value)");
+    expect(formatPoolAssignAllowedHarnesses(undefined, true)).toBe("None allowed (invalid stored value)");
     expect(formatPoolAssignAllowedHarnesses(undefined)).toBe("Not reported");
     expect(formatPoolAssignAllowedHarnesses(null)).toBe("All compatible");
   });
@@ -377,7 +382,8 @@ describe("PermissionRequestNoticeCard PoolAssignTerms (harness-sign-ins and allo
 
     rerender(
       card({
-        question: "Nova asks to repair allowed harnesses for account pool G1",
+        question:
+          "Nova asks to widen which harnesses account pool G1 (paid by G1 accounts) may run on from none allowed (invalid stored value) to all compatible",
         change: {
           kind: "pool-assign",
           poolId: "g1",
@@ -392,8 +398,69 @@ describe("PermissionRequestNoticeCard PoolAssignTerms (harness-sign-ins and allo
       }),
     );
 
-    expect(container.querySelector('[data-pool-fact="previous-allowed-harnesses"]')?.textContent).toContain("Invalid");
+    expect(container.querySelector('[data-pool-fact="previous-allowed-harnesses"]')?.textContent).toBe(
+      "None allowed (invalid stored value)",
+    );
     expect(container.querySelector('[data-pool-fact="new-allowed-harnesses"]')?.textContent).toBe("All compatible");
+    expect(container.querySelector("[data-pool-assign-allowed-widening]")?.textContent).toContain(
+      "widen which harnesses account pool G1 may run on from none allowed (invalid stored value) to all compatible",
+    );
+
+    const invalidToAll = readPoolAssignChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 accounts",
+      targetKind: "allowed-harnesses",
+      targetId: "g1",
+      coversChildren: false,
+      allowedHarnesses: null,
+      previousAllowedHarnessesInvalid: true,
+    })!;
+    expect(poolAssignAppliesTo(invalidToAll)).toBe(
+      "widen which harnesses account pool G1 (paid by G1 accounts) may run on from none allowed (invalid stored value) to all compatible",
+    );
+
+    rerender(
+      card({
+        question:
+          "Nova asks to widen which harnesses account pool G1 (paid by G1 accounts) may run on from none allowed (invalid stored value) to arc and claude",
+        change: {
+          kind: "pool-assign",
+          poolId: "g1",
+          poolName: "G1",
+          payerSummary: "G1 accounts",
+          targetKind: "allowed-harnesses",
+          targetId: "g1",
+          coversChildren: false,
+          allowedHarnesses: ["arc", "claude"],
+          previousAllowedHarnessesInvalid: true,
+        },
+      }),
+    );
+
+    expect(container.querySelector('[data-pool-fact="previous-allowed-harnesses"]')?.textContent).toBe(
+      "None allowed (invalid stored value)",
+    );
+    expect(container.querySelector('[data-pool-fact="new-allowed-harnesses"]')?.textContent).toBe("Arc, Claude Code");
+    expect(container.querySelector("[data-pool-assign-allowed-widening]")?.textContent).toContain(
+      "widen which harnesses account pool G1 may run on from none allowed (invalid stored value) to Arc, Claude Code",
+    );
+
+    const invalidToList = readPoolAssignChange({
+      kind: "pool-assign",
+      poolId: "g1",
+      poolName: "G1",
+      payerSummary: "G1 accounts",
+      targetKind: "allowed-harnesses",
+      targetId: "g1",
+      coversChildren: false,
+      allowedHarnesses: ["arc", "claude"],
+      previousAllowedHarnessesInvalid: true,
+    })!;
+    expect(poolAssignAppliesTo(invalidToList)).toBe(
+      "widen which harnesses account pool G1 (paid by G1 accounts) may run on from none allowed (invalid stored value) to Arc, Claude Code",
+    );
 
     // When previousAllowedHarnesses is omitted (undefined), omit Before rather than claiming "All compatible".
     rerender(

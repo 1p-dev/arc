@@ -120,7 +120,7 @@ export type UpdateAccountPoolInput = {
   id: string;
   name?: string;
   accountOrder?: string[];
-  disabledKinds?: Partial<Record<RoutingKind, true>>;
+  disabledKinds?: Partial<Record<RoutingKind, true>> | null;
   strategy?: AccountPoolStrategy;
   placement?: AccountPoolPlacement | null;
   /** Machine sign-in references (`undefined` untouched, `null` cleared). */

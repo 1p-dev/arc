@@ -167,7 +167,7 @@ function AllowedHarnessesTerms({ change }: { change: PoolAssignChange }) {
   const nextWords = formatPoolAssignAllowedHarnesses(change.allowedHarnesses);
 
   return (
-    <div className="mt-1.5" data-pool-assign-terms="allowed-harnesses">
+    <div className="mt-1.5 space-y-1.5" data-pool-assign-terms="allowed-harnesses">
       <dl data-pool-payer-facts className="rounded-sm bg-muted px-3 py-2">
         <TermsRow term="Account pool" testId="pool">
           {change.poolName}
@@ -184,6 +184,12 @@ function AllowedHarnessesTerms({ change }: { change: PoolAssignChange }) {
           {nextWords}
         </TermsRow>
       </dl>
+      {change.previousAllowedHarnessesInvalid ? (
+        <p className="text-xs text-muted-foreground" data-pool-assign-allowed-widening>
+          Approving will widen which harnesses account pool {change.poolName} may run on from none allowed (invalid
+          stored value) to {change.allowedHarnesses ? nextWords : "all compatible"}.
+        </p>
+      ) : null}
     </div>
   );
 }
