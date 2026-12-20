@@ -46,6 +46,9 @@ export function pageItemSlotKey(item: PageItem): string {
 }
 
 export const DEFAULT_DASHBOARD_PAGE_ID = "dashboard";
+export const APP_PAGE_TITLE_MAX_CHARS = 24;
+export const APP_PAGE_ITEMS_MAX = 12;
+export const APP_PAGES_MAX = 20;
 
 /** Live arc's declared views shown as tabs on the Dashboard page (`runtime/assets/apps/arc-live/app.json`). */
 export const LIVE_ARC_DASHBOARD_VIEWS = ["activity", "organization", "tasks", "decisions"] as const;
@@ -69,22 +72,107 @@ export function isLiveArcDashboardView(value: string | null | undefined): value 
 }
 
 /**
+ * Applies the Dashboard no-flash arc filter to any stored Dashboard page: Live arc's `organization`, `tasks`, and
+ * `decisions` views hide while arc state is settling or when no arc runs, unless `keepItemId` pins a deep-linked tab.
+ * All other items (Dashboard, Activity, custom apps) remain untouched.
+ */
+export function filterDashboardPageItems(
+  page: AppPage,
+  hasArc: boolean,
+  keepItemId?: string | null,
+): AppPage {
+  if (hasArc) return page;
+  return {
+    ...page,
+    items: page.items.filter((item) => {
+      if (item.what.kind !== "app") return true;
+      if (item.what.ref.source !== "arc" || item.what.ref.name !== ARC_LIVE_APP_NAME) return true;
+      if (keepItemId && item.id === keepItemId) return true;
+      return !item.what.view || !ARC_ONLY_VIEWS.has(item.what.view);
+    }),
+  };
+}
+
+/**
  * The default Dashboard page for the current project scope: Dashboard and Activity always show, while
  * Organization, Tasks, and Decisions hide when the selected project has no arc (or before arc presence settles).
  * `keepItemId` keeps a deep-linked arc tab (such as `/dashboard/tasks`) in place while settling so it never redirects
  * or flashes DashboardHome before the runtime answers.
  */
 export function buildDefaultDashboardPage(hasArc: boolean, keepItemId?: string | null): AppPage {
-  return {
-    id: DEFAULT_DASHBOARD_PAGE_ID,
-    title: "Dashboard",
-    onMenu: true,
-    items: hasArc
-      ? [...DEFAULT_DASHBOARD_ITEMS]
-      : DEFAULT_DASHBOARD_ITEMS.filter((item) => {
-          if (item.what.kind !== "app") return true;
-          if (keepItemId && item.id === keepItemId) return true;
-          return !item.what.view || !ARC_ONLY_VIEWS.has(item.what.view);
-        }),
-  };
+  return filterDashboardPageItems(
+    {
+      id: DEFAULT_DASHBOARD_PAGE_ID,
+      title: "Dashboard",
+      onMenu: true,
+      items: [...DEFAULT_DASHBOARD_ITEMS],
+    },
+    hasArc,
+    keepItemId,
+  );
+}
+
+/** Route for a configurable page, optionally pointing at one of its tabs. */
+export function pageHref(pageId: string, itemId?: string | null): string {
+  const base = pageId === DEFAULT_DASHBOARD_PAGE_ID ? "/dashboard" : `/pages/${pageId}`;
+  return itemId ? `${base}/${itemId}` : base;
+}
+
+/** Whether two page items point at the same Arc page or app (+ view). */
+export function pageItemSameTarget(a: PageItemWhat, b: PageItemWhat): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "arc" && b.kind === "arc") return a.page === b.page;
+  if (a.kind === "app" && b.kind === "app") {
+    return pageAppRefKey(a.ref) === pageAppRefKey(b.ref) && (a.view ?? "") === (b.view ?? "");
+  }
+  return false;
+}
+
+/** Derives a valid lowercase slug id (`^[a-z][a-z0-9-]{0,39}$`) from a tab or page title. */
+export function slugFromTitle(title: string, fallback = "tab"): string {
+  const cleaned = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const prefixed = /^[a-z]/.test(cleaned) ? cleaned : cleaned.length > 0 ? `${fallback}-${cleaned}` : fallback;
+  return prefixed.slice(0, 40).replace(/-+$/, "") || fallback;
+}
+
+/** Derives a unique slug id within `existingIds` (appending `-2`, `-3`, ... on collision). */
+export function uniqueSlugId(base: string, existingIds: ReadonlySet<string>): string {
+  if (!existingIds.has(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${n}`;
+    const maxPrefix = Math.max(1, 40 - suffix.length);
+    const prefix = base.slice(0, maxPrefix).replace(/-+$/, "") || base[0] || "t";
+    const candidate = `${prefix}${suffix}`;
+    if (!existingIds.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * Every own page shows in every project's sidebar, except a page holding only one project's own app (scoped to this
+ * project), which shows in that project.
+ */
+export function pageVisibleInProject(
+  page: AppPage,
+  scope: { enabled: boolean; allProjects: boolean; scopeProjectId?: string },
+): boolean {
+  if (!scope.enabled || scope.allProjects || !scope.scopeProjectId) return true;
+  if (page.items.length !== 1) return true;
+  const only = page.items[0];
+  if (only.what.kind !== "app" || only.what.ref.source !== "project") return true;
+  if (only.scope === "site") return true;
+  return only.what.ref.projectId === scope.scopeProjectId;
+}
+
+/** Slot keys for any Live arc items on a page (used to pre-mount the shared frame hidden on Dashboard load). */
+export function liveArcSlotKeys(page: AppPage): string[] {
+  const keys = new Set<string>();
+  for (const item of page.items) {
+    if (item.what.kind === "app" && item.what.ref.source === "arc" && item.what.ref.name === ARC_LIVE_APP_NAME) {
+      keys.add(pageItemSlotKey(item));
+    }
+  }
+  return [...keys];
 }

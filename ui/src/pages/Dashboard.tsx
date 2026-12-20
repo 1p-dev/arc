@@ -6,8 +6,14 @@ import {
   inboxHrefForOldLink,
   liveArcHrefForDashboardSearch,
 } from "@/components/dashboard/dashboard-links";
-import { PageView } from "@/components/pages/PageView";
-import { buildDefaultDashboardPage } from "@/components/pages/page-types";
+import { EditablePageView } from "@/components/pages/EditablePageView";
+import {
+  buildDefaultDashboardPage,
+  DEFAULT_DASHBOARD_PAGE_ID,
+  filterDashboardPageItems,
+  liveArcSlotKeys,
+} from "@/components/pages/page-types";
+import { useAppPages } from "@/components/pages/useAppPages";
 import { useProject } from "@/contexts/ProjectContext";
 import type { AppAddress } from "@/lib/app-routes";
 import { defineAssist } from "@/site-assist/schema";
@@ -65,17 +71,24 @@ function DashboardPageBody({ itemId }: { itemId?: string }) {
   const navigate = useNavigate();
   const { allProjects } = useProject();
   const arcTarget = useArcTarget();
+  const { pages } = useAppPages();
   // Authoritative report from Live arc (`PlayerOne.setCount("arc", 1 | 0)`); null until the frame has reported.
   const [reportedHasArc, setReportedHasArc] = useState<boolean | null>(null);
   const settling = reportedHasArc === null && !arcTarget.settled;
   const hasArc = reportedHasArc ?? targetHasArc(arcTarget, allProjects === true);
 
-  const page = useMemo(
-    () => buildDefaultDashboardPage(hasArc, settling ? itemId : null),
-    [hasArc, settling, itemId],
+  const storedPage = useMemo(
+    () => pages.find((entry) => entry.id === DEFAULT_DASHBOARD_PAGE_ID) ?? buildDefaultDashboardPage(true),
+    [pages],
   );
-  const firstId = page.items[0]?.id ?? "dashboard";
-  const activeId = itemId && page.items.some((item) => item.id === itemId) ? itemId : firstId;
+  const displayPage = useMemo(
+    () => filterDashboardPageItems(storedPage, hasArc, settling ? itemId : null),
+    [storedPage, hasArc, settling, itemId],
+  );
+  const eagerSlotKeys = useMemo(() => (hasArc ? liveArcSlotKeys(displayPage) : []), [displayPage, hasArc]);
+
+  const firstId = displayPage.items[0]?.id ?? "dashboard";
+  const activeId = itemId && displayPage.items.some((item) => item.id === itemId) ? itemId : firstId;
 
   const handleSelectItem = useCallback(
     (nextId: string) => {
@@ -91,12 +104,14 @@ function DashboardPageBody({ itemId }: { itemId?: string }) {
   }, []);
 
   return (
-    <PageView
-      page={page}
+    <EditablePageView
+      displayPage={displayPage}
+      storedPage={storedPage}
       activeItemId={activeId}
       onSelectItem={handleSelectItem}
       underCorner
       arcTarget={arcTarget}
+      eagerSlotKeys={eagerSlotKeys}
       onAppCount={handleAppCount}
     />
   );
