@@ -659,7 +659,7 @@ describe("fail-closed on read and zero routing behavior change", () => {
     ).toEqual({ hasChain: true, thinking: "high" });
   });
 
-  it("returns identical router output with and without a harness preference (same route, pool, account, effort)", () => {
+  it("preserves identical model/pool/account/effort while keeping repeated models on distinct harnesses in compileChain", () => {
     freshStores({ connectFakeProvider: true });
     writeRoutingTable({
       lists: {
@@ -685,7 +685,9 @@ describe("fail-closed on read and zero routing behavior change", () => {
     expect(plainRoute.source).toBe("rule");
     expect(harnessRoute.source).toBe("rule");
     expect(harnessRoute.primary).toEqual(plainRoute.primary);
-    expect(harnessRoute.fallbacks).toEqual(plainRoute.fallbacks);
+    expect(harnessRoute.fallbacks).toEqual([`${FAKE_MODEL}@player-one-dev-fake:work`, FAKE_MODEL_2]);
+    expect(harnessRoute.primaryHarness).toBe("claude");
+    expect(harnessRoute.entryHarnesses).toEqual(["claude", "arc", "codex"]);
     expect(harnessRoute.thinking).toEqual(plainRoute.thinking);
     expect(harnessRoute.primaryProfileId).toBe("player-one-dev-fake:work");
     expect(harnessRoute.primaryProfileId).toEqual(plainRoute.primaryProfileId);
@@ -729,10 +731,7 @@ describe("fail-closed on read and zero routing behavior change", () => {
     expect(harnessRoute.thinking).toEqual(plainRoute.thinking);
   });
 
-  // Intentional tripwire: pins that routing does NOT read or act on the entry's
-  // harness preference yet. When the later harness-selection step wires routing
-  // to honor harness preferences, this test is expected to go red on purpose.
-  it("pins that routing does not read or act on the harness preference yet", () => {
+  it("preserves per-entry harness preferences and keeps repeated models on different harnesses distinct in compileChain", () => {
     freshStores({ connectFakeProvider: true });
     const parsedClaude = splitTrailingThinkingLevel(`${FAKE_MODEL}[high,harness=claude]`);
     const parsedAntigravity = splitTrailingThinkingLevel(`${FAKE_MODEL}[high,harness=antigravity]`);
@@ -756,6 +755,13 @@ describe("fail-closed on read and zero routing behavior change", () => {
           when: [{ provider: "agent", value: "agent-auto" }],
           use: { models: [`${FAKE_MODEL}[high]`] },
         },
+        {
+          id: "pref-both",
+          when: [{ provider: "agent", value: "agent-both" }],
+          use: {
+            models: [`${FAKE_MODEL}[high,harness=claude]`, `${FAKE_MODEL}[medium,harness=codex]`],
+          },
+        },
       ],
     });
     flushRouterCaches();
@@ -763,15 +769,26 @@ describe("fail-closed on read and zero routing behavior change", () => {
     const claudeRoute = resolveRoute({ cfg: {}, context: { agentId: "agent-claude" } });
     const antigravityRoute = resolveRoute({ cfg: {}, context: { agentId: "agent-antigravity" } });
     const autoRoute = resolveRoute({ cfg: {}, context: { agentId: "agent-auto" } });
+    const bothRoute = resolveRoute({ cfg: {}, context: { agentId: "agent-both" } });
 
-    // Strip rule-id metadata only: the resolved model, fallbacks, effort, and fields are identical.
-    const stripRuleMeta = (r: typeof autoRoute) => {
-      const { matchedRuleId: _m, routeDecision: _d, ...rest } = r;
-      return rest;
-    };
-    expect(stripRuleMeta(claudeRoute)).toEqual(stripRuleMeta(autoRoute));
-    expect(stripRuleMeta(antigravityRoute)).toEqual(stripRuleMeta(autoRoute));
-    expect("harness" in claudeRoute).toBe(false);
-    expect("harness" in antigravityRoute).toBe(false);
+    expect(autoRoute.source).toBe("rule");
+    expect(autoRoute.primaryHarness).toBeUndefined();
+    expect(autoRoute.entryHarnesses).toBeUndefined();
+
+    expect(claudeRoute.source).toBe("rule");
+    expect(claudeRoute.primary).toEqual(autoRoute.primary);
+    expect(claudeRoute.primaryHarness).toBe("claude");
+    expect(claudeRoute.entryHarnesses).toEqual(["claude"]);
+
+    expect(antigravityRoute.source).toBe("rule");
+    expect(antigravityRoute.primary).toEqual(autoRoute.primary);
+    expect(antigravityRoute.primaryHarness).toBe("antigravity");
+    expect(antigravityRoute.entryHarnesses).toEqual(["antigravity"]);
+
+    expect(bothRoute.source).toBe("rule");
+    expect(bothRoute.primary).toEqual({ provider: "player-one-dev-fake", model: "echo-32k" });
+    expect(bothRoute.fallbacks).toEqual([FAKE_MODEL]);
+    expect(bothRoute.primaryHarness).toBe("claude");
+    expect(bothRoute.entryHarnesses).toEqual(["claude", "codex"]);
   });
 });
