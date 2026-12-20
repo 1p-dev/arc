@@ -1782,9 +1782,6 @@ describe("routing tool set_pool_placement", () => {
         };
         writeFileSync(join(tempDir, "auth-profiles.json"), JSON.stringify(store), "utf8");
         writeRoutingTable({
-          version: 1,
-          default: [],
-          rules: [],
           providerOrder: ["openai", "anthropic"],
         });
 
