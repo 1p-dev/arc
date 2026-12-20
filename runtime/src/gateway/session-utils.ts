@@ -68,6 +68,7 @@ import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../rou
 import { resolveSessionAccount } from "../sessions/session-account.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf, leadLinkOf } from "../sessions/session-lineage.js";
+import { readSessionTarget } from "../sessions/session-target.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getTrashedChatCurrentSessionIds, trashStoreRevision } from "../trash/store.js";
@@ -91,6 +92,7 @@ import {
 import type {
   GatewayAgentRow,
   GatewaySessionRow,
+  GatewaySessionTargetView,
   GatewaySessionsDefaults,
   SessionsListResult,
 } from "./session-utils.types.js";
@@ -135,6 +137,7 @@ export {
 export type {
   GatewayAgentRow,
   GatewaySessionRow,
+  GatewaySessionTargetView,
   GatewaySessionsDefaults,
   SessionsListResult,
   SessionsPatchResult,
@@ -995,6 +998,39 @@ export function resolveSessionModelIdentityRef(
   return { provider: resolved.provider, model: resolved.model };
 }
 
+function projectGatewaySessionTarget(
+  sessionKey: string,
+  entry: SessionEntry | undefined,
+): GatewaySessionTargetView | undefined {
+  const read = readSessionTarget({ sessionKey, entry });
+  if (read.status === "absent") {
+    return undefined;
+  }
+  if (read.status === "invalid") {
+    return { kind: "unreadable" };
+  }
+  if (read.target.kind === "native") {
+    return { kind: "native", harness: read.target.harness };
+  }
+  if (read.target.place.kind === "gateway") {
+    return {
+      kind: "harness",
+      harness: read.target.harness,
+      place: "gateway",
+    };
+  }
+  return {
+    kind: "harness",
+    harness: read.target.harness,
+    place: "sidekick",
+    computer: {
+      name: read.target.place.name,
+      nodeId: read.target.place.nodeId,
+    },
+    ...(read.target.signIn?.home ? { signInHome: read.target.signIn.home } : {}),
+  };
+}
+
 export function buildGatewaySessionRow(params: {
   cfg: PlayerOneConfig;
   storePath: string;
@@ -1137,6 +1173,7 @@ export function buildGatewaySessionRow(params: {
   }
 
   const turnHold = getTurnHoldForSession(key);
+  const sessionTarget = projectGatewaySessionTarget(key, entry);
   return {
     key,
     spawnedBy: entry?.spawnedBy,
@@ -1207,6 +1244,7 @@ export function buildGatewaySessionRow(params: {
       : {}),
     loadedTools: entry?.loadedTools,
     loadedSkills: entry?.loadedSkills,
+    ...(sessionTarget ? { sessionTarget } : {}),
   };
 }
 

@@ -60,6 +60,7 @@ import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { isTopLevelMarker, leadKeyOf, leadLinkOf } from "../../sessions/session-lineage.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
@@ -181,6 +182,20 @@ const sessionDeleteLog = createSubsystemLogger("sessions/delete");
  * `session_index.pin`'s pinned count from 23 to 24. A key with no id must not
  * address a row, and must not make one.
  */
+/**
+ * Strip the runtime-internal raw `sessionTarget` (which carries paired node ids and sign-in
+ * profile ids) before returning a raw `SessionEntry` from gateway RPC answers (`sessions.create`,
+ * `sessions.patch`, `sessions.repoint`, `sessions.reset`). Operator screens read the display-safe
+ * `sessionTarget` view on `GatewaySessionRow` instead.
+ */
+function omitRawSessionTarget(entry: SessionEntry): SessionEntry {
+  if (entry.sessionTarget === undefined) {
+    return entry;
+  }
+  const { sessionTarget: _omitted, ...rest } = entry;
+  return rest;
+}
+
 function requireSessionKey(key: unknown, respond: RespondFn, fieldName = "key"): string | null {
   const raw =
     typeof key === "string" ? key : typeof key === "number" ? String(key) : typeof key === "bigint" ? String(key) : "";
@@ -1030,7 +1045,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     setTurnBackgroundHold("operator", p.paused ? p.reason?.trim() || "paused by the operator" : null);
     respond(true, { paused: p.paused }, undefined);
   },
-  "sessions.list": async ({ params, respond }) => {
+  "sessions.list": async ({ params, respond, client }) => {
     if (!assertValidParams(params, validateSessionsListParams, "sessions.list", respond)) {
       return;
     }
@@ -1050,7 +1065,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // full page with stale usage fields never starves chat.history.page and
     // friends while it builds rows, which was the visible half of issue #372.
     const result = await listSessionsPageCooperatively({ cfg, opts: p });
+    const withholdSessionTarget =
+      appIsTheOperator(client) === false || resolveCallerIdentity(client).kind === "api-key";
     if (result.sessions.length > 0) {
+      if (withholdSessionTarget) {
+        for (const row of result.sessions) {
+          delete row.sessionTarget;
+        }
+      }
       // Attach each row's project in one batched lookup (never one call per row) so All-projects views can show it.
       try {
         const projectIds = getSessionProjectIds(result.sessions.map((row) => row.key));
@@ -1502,9 +1524,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         cached: runMeta?.cached === true,
       });
 
-    // The row without the record of its last turn, which holds the run's
-    // sender, prompt additions and exec settings and is the runtime's own.
-    const { lastTurn: _lastTurn, ...entry } = created.entry;
+    // The row without the record of its last turn (which holds the run's sender,
+    // prompt additions and exec settings) or raw `sessionTarget` (internal target
+    // metadata with node and sign-in profile ids; screens read the row view).
+    const { lastTurn: _lastTurn, sessionTarget: _sessionTarget, ...entry } = created.entry;
     respond(
       true,
       {
@@ -1717,7 +1740,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       ok: true,
       path: storePath,
       key: target.canonicalKey,
-      entry: applied.entry,
+      entry: omitRawSessionTarget(applied.entry),
       resolved: {
         modelProvider: resolved.provider,
         model: resolved.model,
@@ -1809,7 +1832,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       if (releasedCooldown) {
         const refreshed = loadSessionEntry(target.canonicalKey).entry;
         if (refreshed) {
-          result.entry = refreshed;
+          result.entry = omitRawSessionTarget(refreshed);
         }
       }
     }
@@ -2029,6 +2052,30 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             // does not; that is one transcript either way.
             !isSamePath(sourceTranscriptPath, effectiveTargetTranscriptPath));
         const conversationChanged = existing?.sessionId !== newSessionId || transcriptIdentityChanged;
+        if (existing?.sessionTarget !== undefined) {
+          const targetState = readSessionTarget({ sessionKey: primaryKey, entry: existing });
+          if (targetState.status === "invalid") {
+            sessionDeleteLog.warn(
+              `evt=sessions_repoint_target_invalid session=${primaryKey} error=${targetState.error}`,
+            );
+            return {
+              ok: false,
+              error: errorShape(
+                ErrorCodes.INVALID_REQUEST,
+                "This chat's recorded run place can't be read; open a new chat.",
+              ),
+            } as const;
+          }
+          if (conversationChanged && targetState.status === "valid" && targetState.target.kind === "harness") {
+            return {
+              ok: false,
+              error: errorShape(
+                ErrorCodes.INVALID_REQUEST,
+                "sessions.repoint cannot repoint a harness-bound session to a different transcript; adopt the transcript under a new session key instead.",
+              ),
+            } as const;
+          }
+        }
         repointedConversationChanged = conversationChanged;
         const transcriptUsage = !conversationChanged
           ? {}
@@ -2137,7 +2184,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         created,
         restoredArchive,
         linksVerified,
-        entry: entryAfter,
+        entry: entryAfter ? omitRawSessionTarget(entryAfter) : entryAfter,
       },
       undefined,
     );
@@ -2322,7 +2369,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, result.error);
       return;
     }
-    respond(true, { ok: true, key: result.key, entry: result.entry }, undefined);
+    respond(true, { ok: true, key: result.key, entry: omitRawSessionTarget(result.entry) }, undefined);
     emitSessionsChanged(context, {
       sessionKey: result.key,
       reason,

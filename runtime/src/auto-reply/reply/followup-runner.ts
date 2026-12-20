@@ -17,8 +17,13 @@ import {
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
+import {
+  resolveActivePoolForContext,
+  sessionRowPoolInput,
+  type ResolvedPoolRef,
+} from "../../agents/routing/active-pool.js";
 import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
-import type { SessionEntry } from "../../config/sessions.js";
+import { SessionStore, type SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
 import {
@@ -27,6 +32,7 @@ import {
   emitAgentEvent,
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
+import { readSessionProjectId } from "../../projects/pool-read.js";
 import { defaultRuntime } from "../../runtime.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
@@ -191,6 +197,27 @@ export function createFollowupRunner(params: {
       let fallbackProvider = queued.run.provider;
       let fallbackModel = queued.run.model;
       let activeSessionEntry = (sessionKey ? sessionStore?.[sessionKey] : undefined) ?? sessionEntry;
+      // Re-resolve the queued run's pool fresh from the live session row and live project policy
+      // so any pool or project change made while the run sat in the queue takes effect on start.
+      const liveSessionKey = queued.run.sessionKey ?? sessionKey;
+      const liveSessionRow =
+        (storePath && liveSessionKey ? SessionStore.get(storePath, liveSessionKey) : undefined) ?? activeSessionEntry;
+      const liveProjectId = liveSessionKey ? readSessionProjectId(liveSessionKey) : undefined;
+      const freshRunPool = liveSessionKey
+        ? resolveActivePoolForContext({
+            ...sessionRowPoolInput(liveSessionRow),
+            agentId: queued.run.agentId,
+            ...(liveProjectId ? { projectId: liveProjectId } : {}),
+          })
+        : undefined;
+      const runResolvedPool: ResolvedPoolRef | undefined = freshRunPool
+        ? { poolId: freshRunPool.poolId, source: freshRunPool.source }
+        : queued.run.resolvedPool;
+      const runPoolId = freshRunPool
+        ? freshRunPool.source === "default" && !freshRunPool.pool
+          ? undefined
+          : freshRunPool.poolId
+        : queued.run.poolId;
       activeSessionEntry = await runMemoryReminderIfNeeded({
         cfg: queued.run.config,
         provider: queued.run.provider,
@@ -238,7 +265,7 @@ export function createFollowupRunner(params: {
             skillsSnapshot: queued.run.skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
-            ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+            ...(runPoolId ? { poolId: runPoolId } : {}),
             ...(() => {
               const rawAuth = resolveRunAuthProfile(queued.run, candidate.provider).authProfileId;
               const allowed = candidate.allowedProfileIds;
@@ -279,7 +306,7 @@ export function createFollowupRunner(params: {
           ...(queued.run.primaryAllowedProfileIds
             ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
             : {}),
-          ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+          ...(runPoolId ? { poolId: runPoolId } : {}),
           // What the turn is for the accounts it may use (T-1206), from the facts its run reads.
           turnContext: readTurnUseContextOfRun({
             sessionKey: queued.run.sessionKey,
@@ -304,7 +331,7 @@ export function createFollowupRunner(params: {
             ...(queued.run.primaryAllowedProfileIds
               ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
               : {}),
-            ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+            ...(runResolvedPool ? { resolvedPool: runResolvedPool } : runPoolId ? { poolId: runPoolId } : {}),
           }),
           ...(priorTrace ? { priorTrace } : {}),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
@@ -379,7 +406,7 @@ export function createFollowupRunner(params: {
                 onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,
-                ...(queued.run.poolId ? { poolId: queued.run.poolId } : {}),
+                ...(runPoolId ? { poolId: runPoolId } : {}),
                 ...(runOptions?.allowedProfileIds !== undefined
                   ? {
                       allowedProfileIds: runOptions.allowedProfileIds,
