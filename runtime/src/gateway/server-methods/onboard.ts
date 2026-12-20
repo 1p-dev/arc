@@ -62,6 +62,7 @@ import {
 import { curatedProviderOffers, routerAccountCatalogueProviderId } from "../../catalog/provider-offers.js";
 import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
+import { notifyFoldFirstModelWatcher } from "../../knowledge/fold-first-model-reindex.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { afterChatUseMayHaveStarted } from "../player-one-plans-own-account.js";
@@ -344,6 +345,7 @@ function signInThrewMessage(stage: "start" | "finish", error: unknown): string {
  */
 function broadcastProviderAuthChanged(context: { broadcast?: (event: string, payload: unknown) => void }): void {
   invalidateHelloOnboardingCache();
+  notifyFoldFirstModelWatcher("auth:providers.changed");
   try {
     context.broadcast?.("config.changed", { reasons: ["auth:providers.changed"] });
   } catch {

@@ -106,16 +106,25 @@ function isLive(run: ReplyRun, now: number): boolean {
 }
 
 export function replyWorkOf(runs: ReplyRuns, now: number): ReplyWork | null {
-  let starting = false;
-  let waiting = false;
+  let latestStartedSince = -Infinity;
   for (const run of runs.values()) {
     if (!isLive(run, now)) continue;
-    if (run.started) return "running";
-    if (run.ahead === true && now - run.since >= REPLY_WAIT_GRACE_MS) waiting = true;
-    else starting = true;
+    if (run.started && run.since > latestStartedSince) latestStartedSince = run.since;
   }
-  if (starting) return "starting";
-  return waiting ? "waiting" : null;
+  let running = false;
+  let starting = false;
+  for (const run of runs.values()) {
+    if (!isLive(run, now)) continue;
+    if (run.started) {
+      running = true;
+    } else if (run.ahead === true && now - run.since >= REPLY_WAIT_GRACE_MS && run.since >= latestStartedSince) {
+      return "waiting";
+    } else {
+      starting = true;
+    }
+  }
+  if (running) return "running";
+  return starting ? "starting" : null;
 }
 
 /** When `replyWorkOf` next changes with time alone (the grace, the end hold, the ceiling), or null. */
