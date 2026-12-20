@@ -577,9 +577,15 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
   const abortController = new AbortController();
   let queue: Promise<void> = Promise.resolve();
 
+  // Read mutable watcher state through getters so checks after an `await` read
+  // live state without TypeScript carrying pre-await narrowing across it.
+  const isStopped = (): boolean => stopped;
+  const isLatched = (): boolean => knownUsable === true;
+  const isBaselineSettled = (): boolean => knownUsable !== null;
+
   const enqueue = (task: () => Promise<void>): void => {
     queue = queue.then(async () => {
-      if (stopped) {
+      if (isStopped()) {
         return;
       }
       await task();
@@ -615,7 +621,7 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
     void (async () => {
       try {
         const waited = await raceWithAbort(waitForBootDiscovery(BOOT_DISCOVERY_BACKGROUND_WAIT_MS).catch(() => true));
-        if (waited.aborted || stopped || knownUsable !== null) {
+        if (waited.aborted || isStopped() || isBaselineSettled()) {
           waitingForBootDiscovery = false;
           return;
         }
@@ -624,12 +630,12 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
       }
       enqueue(async () => {
         waitingForBootDiscovery = false;
-        if (stopped || knownUsable !== null) {
+        if (isStopped() || isBaselineSettled()) {
           return;
         }
         try {
           const usable = await checkUsable();
-          if (stopped || knownUsable !== null) {
+          if (isStopped() || isBaselineSettled()) {
             return;
           }
           knownUsable = usable;
@@ -655,7 +661,7 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
   };
 
   const evaluateTransition = async (reason?: string): Promise<void> => {
-    if (stopped || knownUsable === true) {
+    if (isStopped() || isLatched()) {
       return;
     }
     let nowUsable: boolean;
@@ -665,7 +671,7 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
       logger.warn?.(`[fold-first-model-reindex] could not check chat model availability: ${errorMessage(err)}`);
       return;
     }
-    if (stopped || knownUsable === true) {
+    if (isStopped() || isLatched()) {
       return;
     }
     if (knownUsable === null) {
@@ -706,12 +712,12 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
         } catch {
           discoverySettled = true;
         }
-        if (stopped || knownUsable === true) {
+        if (isStopped() || isLatched()) {
           return;
         }
         try {
           const usable = await checkUsable();
-          if (stopped || knownUsable === true) {
+          if (isStopped() || isLatched()) {
             return;
           }
           if (usable) {
@@ -732,7 +738,7 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
       });
     },
     notify(reason?: string) {
-      if (stopped || knownUsable === true) {
+      if (isStopped() || isLatched()) {
         return;
       }
       pendingReason = reason ?? pendingReason;
