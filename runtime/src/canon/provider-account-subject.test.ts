@@ -67,24 +67,63 @@ describe("describeProviderAccount", () => {
     ).toEqual({ provider: "Claude", account: "FRANK", subject: "Claude (FRANK)" });
   });
 
-  it("falls back to the sign-in email before the profile id", () => {
-    expect(describeProviderAccount({ provider: "xai", profileId: "xai:default", email: "d4@example.com" }).subject).toBe(
-      "xAI (d4@example.com)",
-    );
-    // The operator's own name still wins over the address.
+  it("never exposes sign-in emails, falling back to plain kind or provider instead", () => {
+    expect(
+      describeProviderAccount({
+        provider: "xai",
+        profileId: "xai:default",
+        email: "user@example.com",
+        accountKind: "subscription",
+      }),
+    ).toEqual({ provider: "xAI", subject: "xAI (sign-in)" });
+    expect(
+      describeProviderAccount({ provider: "xai", profileId: "xai:default", email: "user@example.com" }).subject,
+    ).toBe("xAI");
+    // An email accidentally passed via accountName is suppressed too.
+    expect(
+      describeProviderAccount({
+        provider: "xai",
+        profileId: "xai:default",
+        accountName: "user@example.com",
+        accountKind: "api",
+      }).subject,
+    ).toBe("xAI (API key)");
+    // The operator's own name still wins over the kind fallback.
     expect(
       describeProviderAccount({
         provider: "xai",
         profileId: "xai:default",
         accountName: "Grok work",
-        email: "d4@example.com",
+        email: "user@example.com",
+        accountKind: "subscription",
       }).subject,
     ).toBe("xAI (Grok work)");
+    // A short operator label like "me@" (not an email address) is kept.
+    expect(
+      describeProviderAccount({
+        provider: "xai",
+        profileId: "xai:default",
+        accountName: "me@",
+        accountKind: "subscription",
+      }).subject,
+    ).toBe("xAI (me@)");
   });
 
-  it("falls back to the profile id only when nothing else names the account", () => {
-    // The 2026-09-15 report: this row said "default" and nothing else.
-    expect(describeProviderAccount({ provider: "xai", profileId: "xai:default" }).subject).toBe("xAI (default)");
+  it("never falls back to raw profile ids (UUIDs, :default, or email-shaped ids), using plain kind instead", () => {
+    const uuidId = "anthropic:5eed0002-7e57-4a22-8b0b-c0ffee000002";
+    expect(describeProviderAccount({ provider: "anthropic", profileId: uuidId, accountKind: "subscription" })).toEqual({
+      provider: "Claude",
+      subject: "Claude (sign-in)",
+    });
+    expect(describeProviderAccount({ provider: "anthropic", profileId: uuidId, accountKind: "api" }).subject).toBe(
+      "Claude (API key)",
+    );
+    expect(describeProviderAccount({ provider: "anthropic", profileId: uuidId }).subject).toBe("Claude");
+    expect(describeProviderAccount({ provider: "xai", profileId: "xai:default" }).subject).toBe("xAI");
+    expect(
+      describeProviderAccount({ provider: "anthropic", profileId: "anthropic:user@example.com", accountKind: "oauth" })
+        .subject,
+    ).toBe("Claude (sign-in)");
   });
 
   it("never renders the account alone, and never stutters the provider", () => {
@@ -95,15 +134,19 @@ describe("describeProviderAccount", () => {
   });
 
   it("recovers the provider from the profile id when the credential has none", () => {
-    // `credential?.provider ?? profileId.split(":")[0]` is how the auth layer
-    // fills this in; an empty provider must not become the subject.
-    expect(describeProviderAccount({ profileId: "openai-codex:work" }).subject).toBe("ChatGPT subscription (work)");
+    expect(describeProviderAccount({ profileId: "openai-codex:work" }).subject).toBe("ChatGPT subscription");
+    expect(describeProviderAccount({ profileId: "openai-codex:work", accountKind: "subscription" }).subject).toBe(
+      "ChatGPT subscription (sign-in)",
+    );
     expect(describeProviderAccount({}).subject).toBe("Provider");
     expect(describeProviderAccount({ provider: "", profileId: "" }).subject).toBe("Provider");
   });
 
   it("exposes the subject alone for callers that only interpolate it", () => {
-    expect(providerAccountSubject({ provider: "xai", profileId: "xai:default" })).toBe("xAI (default)");
+    expect(providerAccountSubject({ provider: "xai", profileId: "xai:default", accountKind: "subscription" })).toBe(
+      "xAI (sign-in)",
+    );
+    expect(providerAccountSubject({ provider: "xai", profileId: "xai:default" })).toBe("xAI");
   });
 });
 
@@ -126,7 +169,7 @@ describe(":via: virtual-account profile display formatting", () => {
     expect(accountLabelFromProfileId("google-antigravity:via:cliproxy:a8")).toBe("a8");
   });
 
-  it("formats :via: accounts with human display name + via <label>", () => {
+  it("formats :via: accounts with human display name or plain kind + via <label>, never raw prefix", () => {
     expect(
       describeProviderAccount({
         provider: "anthropic",
@@ -145,14 +188,22 @@ describe(":via: virtual-account profile display formatting", () => {
       describeProviderAccount({
         provider: "anthropic",
         profileId: "anthropic:via:cliproxy:a1",
+        accountKind: "subscription",
       }).subject,
-    ).toBe("Claude (a1) · via CLIProxyAPI");
+    ).toBe("Claude (sign-in) · via CLIProxyAPI");
+
+    expect(
+      describeProviderAccount({
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+      }).subject,
+    ).toBe("Claude · via CLIProxyAPI");
 
     expect(
       describeProviderAccount({
         profileId: "google-antigravity:via:cliproxy:a8",
       }).subject,
-    ).toBe("Google Antigravity (a8) · via CLIProxyAPI");
+    ).toBe("Google Antigravity · via CLIProxyAPI");
 
     expect(
       describeProviderAccount({
@@ -173,7 +224,7 @@ describe(":via: virtual-account profile display formatting", () => {
     ).toBe("Claude (Team) · via CLIProxyAPI");
   });
 
-  it("formats provider tool card labels without raw via:cliproxy:a1 while preserving direct profiles", () => {
+  it("formats provider tool card labels without raw profile ids or emails", () => {
     expect(
       formatToolAccountName({
         profileId: "anthropic:via:cliproxy:a1",
@@ -190,7 +241,7 @@ describe(":via: virtual-account profile display formatting", () => {
         provider: "google-antigravity",
         providerDisplayName: "Google Antigravity",
       }),
-    ).toBe("Google Antigravity (a8) · via CLIProxyAPI");
+    ).toBe("Google Antigravity · via CLIProxyAPI");
 
     expect(
       formatToolAccountName({
@@ -202,10 +253,20 @@ describe(":via: virtual-account profile display formatting", () => {
 
     expect(
       formatToolAccountName({
+        profileId: "openai:5eed0002-7e57-4a22-8b0b-c0ffee000002",
+        provider: "openai",
+        providerDisplayName: "OpenAI",
+        email: "owner@example.com",
+        accountKind: "api",
+      }),
+    ).toBe("OpenAI (API key)");
+
+    expect(
+      formatToolAccountName({
         profileId: "openai:work",
         provider: "openai",
         providerDisplayName: "OpenAI",
       }),
-    ).toBe("OpenAI (work)");
+    ).toBe("OpenAI");
   });
 });
