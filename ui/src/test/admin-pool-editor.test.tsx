@@ -948,4 +948,34 @@ describe("ProvidersSection pool tab editor integration", () => {
     expect(headerRow).not.toBeNull();
     expect(headerRow!.contains(statusLink)).toBe(true);
   });
+
+  it("gives PoolAdvancedSection controls and capability rows 44px coarse-pointer tap targets", async () => {
+    render(
+      <MemoryRouter>
+        <PoolAdvancedSection
+          pool={POOL_G1}
+          multiPool
+          profiles={[]}
+          boundKeys={[]}
+          busy={false}
+          onSavePatch={vi.fn()}
+          onDeletePool={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(document.querySelector("[data-pool-advanced-trigger]") as HTMLButtonElement);
+
+    const nameInput = document.querySelector("[data-pool-advanced-name]") as HTMLElement;
+    const strategyTrigger = document.querySelector("[data-pool-strategy-select]") as HTMLElement;
+    const placementTrigger = document.querySelector("[data-pool-placement-select]") as HTMLElement;
+    const chatSwitch = document.querySelector('[data-pool-kind-switch="chat"]') as HTMLElement;
+
+    expect(nameInput.className).toContain("[@media(pointer:coarse)]:min-h-11");
+    expect(strategyTrigger.className).toContain("[@media(pointer:coarse)]:min-h-11");
+    expect(placementTrigger.className).toContain("[@media(pointer:coarse)]:min-h-11");
+    const switchLabel = chatSwitch.closest("label");
+    expect(switchLabel).not.toBeNull();
+    expect(switchLabel!.className).toContain("[@media(pointer:coarse)]:min-h-11");
+  });
 });

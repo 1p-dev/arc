@@ -241,7 +241,7 @@ export function PoolAdvancedSection({
                           commitName();
                         }
                       }}
-                      className="h-9 max-w-xs text-sm"
+                      className="h-9 max-w-xs text-sm [@media(pointer:coarse)]:min-h-11"
                       data-pool-advanced-name
                     />
                     {nameDraft.trim() !== pool.name && nameDraft.trim().length > 0 ? (
@@ -276,7 +276,7 @@ export function PoolAdvancedSection({
                   >
                     <SelectTrigger
                       id={`pool-strategy-${pool.id}`}
-                      className="flex h-9 max-w-sm text-sm"
+                      className="flex h-9 max-w-sm text-sm [@media(pointer:coarse)]:min-h-11"
                       data-pool-strategy-select
                     >
                       <SelectValue />
@@ -296,7 +296,10 @@ export function PoolAdvancedSection({
                         void onSavePatch({ strategy: { kind: "profile", profileId: nextId } })
                       }
                     >
-                      <SelectTrigger className="flex h-9 max-w-xs text-sm" data-pool-profile-select>
+                      <SelectTrigger
+                        className="flex h-9 max-w-xs text-sm [@media(pointer:coarse)]:min-h-11"
+                        data-pool-profile-select
+                      >
                         <SelectValue placeholder="Choose a routing profile" />
                       </SelectTrigger>
                       <SelectContent>
@@ -353,7 +356,7 @@ export function PoolAdvancedSection({
                 >
                   <SelectTrigger
                     id={`pool-placement-${pool.id}`}
-                    className="flex h-9 max-w-sm text-sm"
+                    className="flex h-9 max-w-sm text-sm [@media(pointer:coarse)]:min-h-11"
                     data-pool-placement-select
                   >
                     <SelectValue />
@@ -397,9 +400,9 @@ export function PoolAdvancedSection({
                   {ROUTING_KINDS.map((kind) => {
                     const enabled = disabledKinds[kind] !== true;
                     return (
-                      <div
+                      <label
                         key={kind}
-                        className="flex items-center justify-between gap-2 border-b border-border/50 py-2"
+                        className="flex cursor-pointer items-center justify-between gap-2 border-b border-border/50 py-2 [@media(pointer:coarse)]:min-h-11"
                       >
                         <span className="truncate text-xs font-medium text-foreground">
                           {ROUTING_KIND_LABELS[kind]}
@@ -411,7 +414,7 @@ export function PoolAdvancedSection({
                           aria-label={`${ROUTING_KIND_LABELS[kind]} enabled in ${pool.name}`}
                           data-pool-kind-switch={kind}
                         />
-                      </div>
+                      </label>
                     );
                   })}
                 </div>
@@ -448,8 +451,8 @@ export function PoolAdvancedSection({
 
       {!pool.isDefault && onDeletePool ? (
         <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-          <AlertDialogContent data-pool-delete-confirm>
-            <AlertDialogHeader>
+          <AlertDialogContent className="w-[calc(100vw-2rem)] rounded-2xl" data-pool-delete-confirm>
+            <AlertDialogHeader className="text-left">
               <AlertDialogTitle>Delete {pool.name}?</AlertDialogTitle>
               <AlertDialogDescription asChild>
                 <div className="space-y-3 text-sm text-muted-foreground">
@@ -481,13 +484,15 @@ export function PoolAdvancedSection({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel className="[@media(pointer:coarse)]:min-h-11">
+                Cancel
+              </AlertDialogCancel>
               <AlertDialogAction
-                className={
-                  effectiveBoundKeyCount > 0
-                    ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    : undefined
-                }
+                className={cn(
+                  "[@media(pointer:coarse)]:min-h-11",
+                  effectiveBoundKeyCount > 0 &&
+                    "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+                )}
                 onClick={() => {
                   setConfirmDelete(false);
                   void onDeletePool(pool.id);
