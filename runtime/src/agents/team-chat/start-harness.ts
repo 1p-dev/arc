@@ -126,15 +126,17 @@ function defaultComputerSupportsOpenKeys(nodeId: string): boolean {
   return getAcpRuntimeBackend("arc")?.runtime.computerSupportsOpenKeys?.(nodeId) === true;
 }
 
-const DEFAULT_DEPS: StartHarnessDeps = {
-  spawn: spawnAcpDirect,
-  mayStartHarness: sessionMayStartHarness,
-  startOutsideRouting,
-  arcTeams: {
-    read: readArcTeamEntryFromStore,
-    write: writeArcTeam,
-  },
-};
+function defaultStartHarnessDeps(): StartHarnessDeps {
+  return {
+    spawn: spawnAcpDirect,
+    mayStartHarness: sessionMayStartHarness,
+    startOutsideRouting,
+    arcTeams: {
+      read: readArcTeamEntryFromStore,
+      write: writeArcTeam,
+    },
+  };
+}
 
 type Answer = { status: string; error?: string } & Record<string, unknown>;
 
@@ -208,7 +210,7 @@ function startedWhere(subject: HarnessStartSubject): Record<string, string> {
 export async function startHarnessTeammate(
   args: Record<string, unknown>,
   options: AgentChatRuntimeOptions,
-  deps: StartHarnessDeps = DEFAULT_DEPS,
+  deps: StartHarnessDeps = defaultStartHarnessDeps(),
 ): Promise<Answer> {
   const read = readSubject(args);
   if (!read.ok) {

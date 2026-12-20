@@ -6,6 +6,14 @@
  * keeping legacy `providerOrder` and per-provider `accountOrder` intact.
  */
 
+import {
+  isPoolHarnessId,
+  normalizePoolAllowedHarnessesList,
+  POOL_HARNESS_IDS,
+  POOL_NATIVE_HARNESS_ID,
+  type PoolHarnessId,
+} from "../../canon/harnesses/pool-harnesses.js";
+import { parseMachineSignInRef } from "../../canon/machine-sign-in.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -57,6 +65,14 @@ export type AccountPoolStrategy =
   | { kind: "profile"; profileId: string }
   | { kind: "auto"; models?: string[] };
 
+export { isPoolHarnessId, POOL_HARNESS_IDS, POOL_NATIVE_HARNESS_ID, type PoolHarnessId };
+
+/** Fail-closed policy interpretation of a pool's `allowedHarnesses` restriction. */
+export type PoolAllowedHarnessesPolicy =
+  | { mode: "all-compatible" }
+  | { mode: "restricted"; harnesses: readonly PoolHarnessId[] }
+  | { mode: "invalid"; reason: string };
+
 export type AccountPool = {
   /** Stable id: "default" for the built-in Default Pool; generated slug/id for user-created pools. */
   id: string;
@@ -72,6 +88,43 @@ export type AccountPool = {
   strategy: AccountPoolStrategy;
   /** Optional per-pool account placement strategy override; undefined inherits install-wide `auth.placement.strategy`. */
   placement?: PlacementStrategy;
+  /**
+   * Ordered list of machine sign-in account ids referenced by this pool (`<provider>:<nodeId>[~<home>]`).
+   * Kept strictly out of `accountOrder`: machine sign-ins belong to their machine, never the routed account list.
+   */
+  harnessSignInRefs?: string[];
+  /**
+   * Optional exact set of permitted harness ids (`"arc"` or a built-in `HarnessId`).
+   * Absent (`undefined`, without `allowedHarnessesError`) means all compatible harnesses are permitted.
+   */
+  allowedHarnesses?: PoolHarnessId[];
+  /**
+   * Present when stored `allowed_harnesses_json` was empty, contained unknown/invalid ids, or was unreadable.
+   * Always paired with `allowedHarnesses: []` so downstream readers fail closed and never treat it as "all compatible".
+   */
+  allowedHarnessesError?: string;
+  /** Present when stored `harness_sign_in_refs_json` was unreadable or contained invalid entries. */
+  harnessSignInRefsError?: string;
+};
+
+/**
+ * Input shape for `writeAccountPool`:
+ * - `undefined` (omitted): keep stored column byte-for-byte untouched (`NULL` on insert).
+ * - `null`: clear stored column to `NULL`.
+ * - array equal to the stored column as it reads now: keep stored column byte-for-byte untouched.
+ * - any other value: validate strictly and overwrite stored column.
+ * Read-only error fields (`allowedHarnessesError`, `harnessSignInRefsError`) are ignored on write.
+ */
+export type AccountPoolWrite = Omit<
+  AccountPool,
+  "harnessSignInRefs" | "allowedHarnesses" | "allowedHarnessesError" | "harnessSignInRefsError"
+> & {
+  harnessSignInRefs?: string[] | null;
+  allowedHarnesses?: PoolHarnessId[] | null;
+  /** Ignored on write; allowed here only so spreading a read `AccountPool` type-checks. */
+  allowedHarnessesError?: string;
+  /** Ignored on write; allowed here only so spreading a read `AccountPool` type-checks. */
+  harnessSignInRefsError?: string;
 };
 
 type AccountPoolRow = {
@@ -82,6 +135,8 @@ type AccountPoolRow = {
   disabled_kinds_json: string | null;
   strategy_json: string;
   placement?: string | null;
+  harness_sign_in_refs_json?: string | null;
+  allowed_harnesses_json?: string | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -213,9 +268,191 @@ function parseStoredPlacement(raw: string | null | undefined): PlacementStrategy
   }
 }
 
+/**
+ * Strictly validate and deduplicate an ordered list of machine sign-in account ids at write boundaries.
+ * Accepts `undefined` or `null` (clears to none) or an array of canonical `<provider>:<nodeId>[~<home>]` ids.
+ * Rejects non-strings, objects/credentials, virtual `:via:` ids, ordinary accounts, invalid node ids, and invalid homes.
+ */
+export function normalizeAccountPoolHarnessSignInRefs(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("invalid_account_pool_harness_sign_in_refs: expected an array of machine sign-in account ids");
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of value) {
+    const parsed = parseMachineSignInRef(entry);
+    if (!parsed) {
+      throw new Error(
+        "invalid_account_pool_harness_sign_in_refs: every entry must be a valid machine sign-in account id (<provider>:<nodeId>[~<home>])",
+      );
+    }
+    if (!seen.has(parsed.profileId)) {
+      seen.add(parsed.profileId);
+      out.push(parsed.profileId);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Strictly validate an optional pool `allowedHarnesses` restriction at write boundaries.
+ * `undefined` or `null` clears the restriction ("all compatible").
+ * An empty array, non-array, non-string element, or unknown harness id is refused (empty is never treated as "all").
+ */
+export function normalizeAccountPoolAllowedHarnesses(value: unknown): PoolHarnessId[] | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  const normalized = normalizePoolAllowedHarnessesList(value);
+  if (!normalized.ok) {
+    throw new Error(`invalid_account_pool_allowed_harnesses: ${normalized.reason}`);
+  }
+  return normalized.harnesses;
+}
+
+const MAX_INVALID_SIGN_IN_REF_SAMPLES = 3;
+const MAX_INVALID_SIGN_IN_REF_SAMPLE_LEN = 40;
+
+function formatUnreadableSignInEntry(entry: unknown): string {
+  let rendered: string;
+  if (typeof entry === "string") {
+    rendered = entry;
+  } else {
+    try {
+      rendered = JSON.stringify(entry) ?? String(entry);
+    } catch {
+      rendered = String(entry);
+    }
+  }
+  const singleLine = rendered
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const clipped =
+    singleLine.length > MAX_INVALID_SIGN_IN_REF_SAMPLE_LEN
+      ? `${singleLine.slice(0, MAX_INVALID_SIGN_IN_REF_SAMPLE_LEN - 3)}...`
+      : singleLine || "(empty)";
+  return JSON.stringify(clipped);
+}
+
+function parseStoredHarnessSignInRefs(raw: string | null | undefined): {
+  refs?: string[];
+  error?: string;
+} {
+  if (raw === null || raw === undefined) {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      refs: [],
+      error: `Stored harnessSignInRefs is unreadable JSON (${formatUnreadableSignInEntry(raw)}).`,
+    };
+  }
+  if (!Array.isArray(parsed)) {
+    return {
+      refs: [],
+      error: `Stored harnessSignInRefs is not a list (${formatUnreadableSignInEntry(parsed)}).`,
+    };
+  }
+  const seen = new Set<string>();
+  const refs: string[] = [];
+  let invalidCount = 0;
+  const invalidSamples: string[] = [];
+  for (const entry of parsed) {
+    // On READ validate shape only: dynamically registered machine sign-in providers may not be loaded yet,
+    // and a stored ref for an unloaded provider must still read back (as unavailable) rather than blanking the list.
+    const valid = parseMachineSignInRef(entry, { requireRegisteredProvider: false });
+    if (!valid) {
+      invalidCount += 1;
+      if (invalidSamples.length < MAX_INVALID_SIGN_IN_REF_SAMPLES) {
+        invalidSamples.push(formatUnreadableSignInEntry(entry));
+      }
+      continue;
+    }
+    if (!seen.has(valid.profileId)) {
+      seen.add(valid.profileId);
+      refs.push(valid.profileId);
+    }
+  }
+  if (invalidCount > 0) {
+    const more = invalidCount > invalidSamples.length ? `, and ${invalidCount - invalidSamples.length} more` : "";
+    return {
+      refs,
+      error: `Stored harnessSignInRefs contains ${invalidCount} invalid reference(s): ${invalidSamples.join(", ")}${more}.`,
+    };
+  }
+  return refs.length > 0 ? { refs } : {};
+}
+
+function parseStoredAllowedHarnesses(raw: string | null | undefined): {
+  allowedHarnesses?: PoolHarnessId[];
+  error?: string;
+} {
+  if (raw === null || raw === undefined) {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      allowedHarnesses: [],
+      error: "Stored allowedHarnesses is unreadable JSON; failing closed instead of treating it as all compatible.",
+    };
+  }
+  const normalized = normalizePoolAllowedHarnessesList(parsed);
+  if (!normalized.ok) {
+    return {
+      allowedHarnesses: [],
+      error: `Stored allowedHarnesses is invalid (${normalized.reason}); failing closed instead of treating it as all compatible.`,
+    };
+  }
+  return { allowedHarnesses: normalized.harnesses };
+}
+
+/**
+ * Resolve a pool's `allowedHarnesses` fail-closed:
+ * - Absent (and no stored error) -> `{ mode: "all-compatible" }`
+ * - Non-empty valid list -> `{ mode: "restricted", harnesses }`
+ * - Empty list, unknown id, or stored read error -> `{ mode: "invalid", reason }` (never `"all-compatible"`).
+ */
+export function resolvePoolAllowedHarnessesPolicy(
+  pool: Pick<AccountPool, "allowedHarnesses" | "allowedHarnessesError">,
+): PoolAllowedHarnessesPolicy {
+  if (pool.allowedHarnessesError) {
+    return { mode: "invalid", reason: pool.allowedHarnessesError };
+  }
+  if (pool.allowedHarnesses === undefined) {
+    return { mode: "all-compatible" };
+  }
+  try {
+    const normalized = normalizeAccountPoolAllowedHarnesses(pool.allowedHarnesses);
+    if (!normalized || normalized.length === 0) {
+      return {
+        mode: "invalid",
+        reason: "Allowed harnesses list is empty; empty never means all compatible.",
+      };
+    }
+    return { mode: "restricted", harnesses: normalized };
+  } catch (err) {
+    return {
+      mode: "invalid",
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 function rowToAccountPool(row: AccountPoolRow): AccountPool {
   const disabledKinds = parseStoredDisabledKinds(row.disabled_kinds_json);
   const placement = parseStoredPlacement(row.placement);
+  const signInRefs = parseStoredHarnessSignInRefs(row.harness_sign_in_refs_json);
+  const allowed = parseStoredAllowedHarnesses(row.allowed_harnesses_json);
   return {
     id: row.id,
     name: row.name,
@@ -224,6 +461,10 @@ function rowToAccountPool(row: AccountPoolRow): AccountPool {
     ...(disabledKinds ? { disabledKinds } : {}),
     strategy: parseStoredStrategy(row.strategy_json),
     ...(placement ? { placement } : {}),
+    ...(signInRefs.refs !== undefined ? { harnessSignInRefs: signInRefs.refs } : {}),
+    ...(signInRefs.error ? { harnessSignInRefsError: signInRefs.error } : {}),
+    ...(allowed.allowedHarnesses !== undefined ? { allowedHarnesses: allowed.allowedHarnesses } : {}),
+    ...(allowed.error ? { allowedHarnessesError: allowed.error } : {}),
   };
 }
 
@@ -350,7 +591,7 @@ export function listAccountPools(): AccountPool[] {
   }
   const rows = handle
     .stmt(
-      `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement
+      `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, harness_sign_in_refs_json, allowed_harnesses_json
        FROM account_pools
        ORDER BY is_default DESC, position ASC, created_at ASC, id ASC`,
     )
@@ -370,7 +611,7 @@ export function readAccountPool(id: string): AccountPool | undefined {
   }
   const row = handle
     .stmt(
-      `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement
+      `SELECT id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, harness_sign_in_refs_json, allowed_harnesses_json
        FROM account_pools
        WHERE id = ?`,
     )
@@ -383,12 +624,31 @@ export function readDefaultAccountPool(): AccountPool | undefined {
   return readAccountPool(DEFAULT_ACCOUNT_POOL_ID);
 }
 
+function sameStringList(incoming: unknown, stored: readonly string[] | undefined): boolean {
+  if (!Array.isArray(incoming) || stored === undefined || incoming.length !== stored.length) {
+    return false;
+  }
+  return incoming.every((item, index) => typeof item === "string" && item === stored[index]);
+}
+
 /**
  * Create or update an account pool atomically.
  * Enforces built-in default invariants: `id === "default"` is always default,
  * and non-default IDs can never claim `isDefault: true`.
+ *
+ * Preservation semantics for `harnessSignInRefs` and `allowedHarnesses` (checked inside the write transaction):
+ * - `undefined` (omitted): leaves the stored column byte-for-byte untouched (`NULL` on insert).
+ * - `null`: clears the stored column to `NULL`.
+ * - array equal to the stored column as it currently reads: leaves the raw stored column byte-for-byte untouched
+ *   (so spreading a read `AccountPool` never rewrites or fails on unloaded providers or unreadable values),
+ *   unless `opts.repair` is true and the stored column currently has a read error (explicit repair paths).
+ * - any other value: validates strictly and overwrites the stored column.
+ * Carried error fields (`allowedHarnessesError`, `harnessSignInRefsError`) are ignored and change nothing.
  */
-export function writeAccountPool(pool: AccountPool, opts?: { position?: number; now?: number }): AccountPool {
+export function writeAccountPool(
+  pool: AccountPoolWrite,
+  opts?: { position?: number; now?: number; repair?: boolean },
+): AccountPool {
   const handle = openRoutingStoreHandle();
   if (!handle) {
     throw new Error("routing store unavailable");
@@ -403,12 +663,26 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
   const disabledKinds = normalizeAccountPoolDisabledKinds(pool.disabledKinds);
   const strategy = normalizeAccountPoolStrategy(pool.strategy);
   const placement = normalizeAccountPoolPlacement(pool.placement);
+
   const now = opts?.now ?? Date.now();
+  let persistedHarnessSignInRefsJson: string | null = null;
+  let persistedAllowedHarnessesJson: string | null = null;
 
   handle.db.exec("BEGIN IMMEDIATE");
   try {
-    const existing = handle.db.prepare(`SELECT position, created_at FROM account_pools WHERE id = ?`).get(id) as
-      | { position: number; created_at: number }
+    const existing = handle.db
+      .prepare(
+        `SELECT position, created_at, harness_sign_in_refs_json, allowed_harnesses_json
+         FROM account_pools
+         WHERE id = ?`,
+      )
+      .get(id) as
+      | {
+          position: number;
+          created_at: number;
+          harness_sign_in_refs_json: string | null;
+          allowed_harnesses_json: string | null;
+        }
       | undefined;
     const position =
       opts?.position !== undefined
@@ -423,11 +697,44 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
                 }
               ).max_pos + 1;
     const createdAt = existing?.created_at ?? now;
+    const existingHarnessSignInRefs =
+      existing !== undefined ? parseStoredHarnessSignInRefs(existing.harness_sign_in_refs_json) : undefined;
+    if (pool.harnessSignInRefs === undefined) {
+      persistedHarnessSignInRefsJson = existing?.harness_sign_in_refs_json ?? null;
+    } else if (pool.harnessSignInRefs === null) {
+      persistedHarnessSignInRefsJson = null;
+    } else if (
+      existing !== undefined &&
+      !(opts?.repair && existingHarnessSignInRefs?.error) &&
+      sameStringList(pool.harnessSignInRefs, existingHarnessSignInRefs?.refs)
+    ) {
+      persistedHarnessSignInRefsJson = existing.harness_sign_in_refs_json ?? null;
+    } else {
+      const nextHarnessSignInRefs = normalizeAccountPoolHarnessSignInRefs(pool.harnessSignInRefs);
+      persistedHarnessSignInRefsJson = nextHarnessSignInRefs ? JSON.stringify(nextHarnessSignInRefs) : null;
+    }
+
+    const existingAllowedHarnesses =
+      existing !== undefined ? parseStoredAllowedHarnesses(existing.allowed_harnesses_json) : undefined;
+    if (pool.allowedHarnesses === undefined) {
+      persistedAllowedHarnessesJson = existing?.allowed_harnesses_json ?? null;
+    } else if (pool.allowedHarnesses === null) {
+      persistedAllowedHarnessesJson = null;
+    } else if (
+      existing !== undefined &&
+      !(opts?.repair && existingAllowedHarnesses?.error) &&
+      sameStringList(pool.allowedHarnesses, existingAllowedHarnesses?.allowedHarnesses)
+    ) {
+      persistedAllowedHarnessesJson = existing.allowed_harnesses_json ?? null;
+    } else {
+      const nextAllowedHarnesses = normalizeAccountPoolAllowedHarnesses(pool.allowedHarnesses);
+      persistedAllowedHarnessesJson = nextAllowedHarnesses ? JSON.stringify(nextAllowedHarnesses) : null;
+    }
     handle.db
       .prepare(
         `INSERT INTO account_pools
-           (id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (id, name, is_default, account_order_json, disabled_kinds_json, strategy_json, placement, harness_sign_in_refs_json, allowed_harnesses_json, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            is_default = excluded.is_default,
@@ -435,6 +742,8 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
            disabled_kinds_json = excluded.disabled_kinds_json,
            strategy_json = excluded.strategy_json,
            placement = excluded.placement,
+           harness_sign_in_refs_json = excluded.harness_sign_in_refs_json,
+           allowed_harnesses_json = excluded.allowed_harnesses_json,
            position = excluded.position,
            updated_at = excluded.updated_at`,
       )
@@ -446,6 +755,8 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
         disabledKinds ? JSON.stringify(disabledKinds) : null,
         JSON.stringify(strategy),
         placement ?? null,
+        persistedHarnessSignInRefsJson,
+        persistedAllowedHarnessesJson,
         position,
         createdAt,
         now,
@@ -457,15 +768,17 @@ export function writeAccountPool(pool: AccountPool, opts?: { position?: number; 
   }
   handle.bump();
   observePoolFence();
-  return {
+  return rowToAccountPool({
     id,
     name,
-    isDefault,
-    accountOrder,
-    ...(disabledKinds ? { disabledKinds } : {}),
-    strategy,
-    ...(placement ? { placement } : {}),
-  };
+    is_default: isDefault ? 1 : 0,
+    account_order_json: JSON.stringify(accountOrder),
+    disabled_kinds_json: disabledKinds ? JSON.stringify(disabledKinds) : null,
+    strategy_json: JSON.stringify(strategy),
+    placement: placement ?? null,
+    harness_sign_in_refs_json: persistedHarnessSignInRefsJson,
+    allowed_harnesses_json: persistedAllowedHarnessesJson,
+  });
 }
 
 /**
