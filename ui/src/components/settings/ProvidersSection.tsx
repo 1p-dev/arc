@@ -91,6 +91,7 @@ import {
   orderAccountsForPool,
   parseVirtualVia,
   reorderFlatIds,
+  spliceReorderedAccountIds,
   type VirtualAccountVia,
 } from "@/lib/accountPoolDisplay";
 import { PoolHeaderStrip } from "@/components/settings/pools/PoolHeaderStrip";
@@ -1343,10 +1344,10 @@ export function ProvidersSection({
       const targetPoolId = activePool?.id ?? defaultPoolId;
       const beforePool = activePool;
       const expectedRevision = expectedRevisionFor(beforePool);
-      const hiddenOrderIds = beforePool
-        ? beforePool.accountOrder.filter((id) => !fullIds.includes(id))
-        : [];
-      const nextPoolOrder = hiddenOrderIds.length > 0 ? [...nextIds, ...hiddenOrderIds] : nextIds;
+      const nextPoolOrder =
+        poolsSupported && beforePool
+          ? spliceReorderedAccountIds(beforePool.accountOrder, nextIds)
+          : nextIds;
       const attempt: PoolAttemptedEdit = {
         kind: "reorder",
         movedId: fromRow.id,

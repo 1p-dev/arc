@@ -318,6 +318,35 @@ export function reorderFlatIds(ids: readonly string[], fromIndex: number, toInde
   return next;
 }
 
+/**
+ * Place reordered visible account ids back into the slots they held in `poolOrder`,
+ * leaving every hidden id (router connections, unknown/unloaded entries) at its original index.
+ */
+export function spliceReorderedAccountIds(
+  poolOrder: readonly string[],
+  reorderedVisibleIds: readonly string[],
+): string[] {
+  const visibleSet = new Set(reorderedVisibleIds);
+  const consumed = new Set<string>();
+  let cursor = 0;
+  const merged: string[] = [];
+  for (const id of poolOrder) {
+    if (!visibleSet.has(id)) {
+      merged.push(id);
+      continue;
+    }
+    if (consumed.has(id)) continue;
+    consumed.add(id);
+    if (cursor < reorderedVisibleIds.length) {
+      merged.push(reorderedVisibleIds[cursor++]);
+    }
+  }
+  while (cursor < reorderedVisibleIds.length) {
+    merged.push(reorderedVisibleIds[cursor++]);
+  }
+  return merged;
+}
+
 /** Derive legacy `providerOrder` + per-provider `accountOrder` from a flat list (fallback when `pools.update` is absent). */
 export function deriveLegacyOrderFromFlat(
   orderedRows: ReadonlyArray<{ id: string; provider: string }>,

@@ -1607,4 +1607,88 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
     // Revision is now a string -> notice drops cleanly.
     await waitFor(() => expect(container.querySelector('[data-pool-unreadable-revision="broken"]')).toBeNull());
   });
+
+  it("keeps a hidden router connection at its original index when dragging accounts around it", async () => {
+    const routerAccount = {
+      id: "cliproxy:default",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      routerType: "cliproxy",
+      customName: "CLIProxyAPI",
+      baseUrl: "https://router.example.test/v1",
+    };
+
+    const { container, updateCalls } = mountWithPools({
+      providers: [ACCOUNT_CLAUDE, routerAccount, ACCOUNT_OPENAI],
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id, routerAccount.id, ACCOUNT_OPENAI.id],
+        }),
+        makePool({
+          id: "g1",
+          name: "G1",
+          revision: "rev-1",
+          accountOrder: [ACCOUNT_CLAUDE.id, routerAccount.id, ACCOUNT_OPENAI.id],
+        }),
+      ],
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="g1"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="g1"]')!);
+    await waitFor(() => expect(container.querySelector(`[data-routing-row="${ACCOUNT_OPENAI.id}"]`)).not.toBeNull());
+
+    // Drag the second visible account (OpenAI Main) above the first (Claude Work).
+    // The router sits at index 1 between them and must keep index 1.
+    const openAiGrip = screen.getByRole("button", { name: /Reorder OpenAI Main/i });
+    fireEvent.keyDown(openAiGrip, { key: "ArrowUp", altKey: true });
+
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({
+      id: "g1",
+      accountOrder: [ACCOUNT_OPENAI.id, routerAccount.id, ACCOUNT_CLAUDE.id],
+      expectedRevision: "rev-1",
+    });
+  });
+
+  it("keeps a hidden unknown id at the start of accountOrder when dragging visible accounts", async () => {
+    const unknownId = "legacy:hidden-account";
+
+    const { container, updateCalls } = mountWithPools({
+      providers: [ACCOUNT_CLAUDE, ACCOUNT_OPENAI],
+      pools: [
+        makePool({
+          id: "default",
+          name: "Default Pool",
+          isDefault: true,
+          revision: "rev-d1",
+          accountOrder: [ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+        }),
+        makePool({
+          id: "g1",
+          name: "G1",
+          revision: "rev-1",
+          accountOrder: [unknownId, ACCOUNT_CLAUDE.id, ACCOUNT_OPENAI.id],
+        }),
+      ],
+    });
+
+    await waitFor(() => expect(container.querySelector('[data-pool-tab="g1"]')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-pool-tab="g1"]')!);
+    await waitFor(() => expect(container.querySelector(`[data-routing-row="${ACCOUNT_OPENAI.id}"]`)).not.toBeNull());
+
+    const openAiGrip = screen.getByRole("button", { name: /Reorder OpenAI Main/i });
+    fireEvent.keyDown(openAiGrip, { key: "ArrowUp", altKey: true });
+
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({
+      id: "g1",
+      accountOrder: [unknownId, ACCOUNT_OPENAI.id, ACCOUNT_CLAUDE.id],
+      expectedRevision: "rev-1",
+    });
+  });
 });
