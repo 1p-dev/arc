@@ -21,9 +21,12 @@ type ProviderStatusTabLike = {
  * below that basis; its name is cut with an ellipsis instead (min-w-0).
  */
 const PROVIDER_STATUS_TAB_BASE_CLASS =
-  "group/tile relative flex h-16 flex-[1_0_96px] min-w-0 snap-start flex-col items-center justify-center gap-1 "
-  + "rounded-[9px] px-2 text-xs font-normal transition-[background-color,box-shadow] duration-150 "
+  "group/tile relative flex h-16 snap-start flex-col items-center justify-center gap-1 "
+  + "rounded-[9px] text-xs font-normal transition-[background-color,box-shadow] duration-150 "
   + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar";
+const PROVIDER_STATUS_TAB_DEFAULT_WIDTH_CLASS = "flex-[1_0_96px] min-w-0 px-2";
+/** Named tabs widen naturally to fit the operator's full name without truncating it. */
+const PROVIDER_STATUS_TAB_WIDE_WIDTH_CLASS = "flex-[1_0_auto] min-w-[96px] px-2.5";
 const PROVIDER_STATUS_TAB_REST_CLASS = "bg-transparent hover:bg-accent dark:hover:bg-background";
 const PROVIDER_STATUS_TAB_SELECTED_CLASS = "bg-card shadow-surface";
 const PROVIDER_STATUS_TAB_HEALTHY_CLASS = "text-foreground";
@@ -55,12 +58,15 @@ export function firstDegradedProviderTabValue(
 export function providerStatusTabClassName({
   degraded,
   selected,
+  wide = false,
 }: {
   degraded: boolean;
   selected: boolean;
+  wide?: boolean;
 }): string {
   return [
     PROVIDER_STATUS_TAB_BASE_CLASS,
+    wide ? PROVIDER_STATUS_TAB_WIDE_WIDTH_CLASS : PROVIDER_STATUS_TAB_DEFAULT_WIDTH_CLASS,
     degraded ? PROVIDER_STATUS_TAB_DEGRADED_CLASS : PROVIDER_STATUS_TAB_HEALTHY_CLASS,
     selected ? PROVIDER_STATUS_TAB_SELECTED_CLASS : PROVIDER_STATUS_TAB_REST_CLASS,
   ].join(" ");

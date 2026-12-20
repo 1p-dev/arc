@@ -3,6 +3,7 @@ import type { Context, Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { heldCatalogue, replaceCatalogue } from "../../catalog/catalogue-holder.js";
 import {
   curatedEffortSpec,
   curatedRequestShape,
@@ -373,16 +374,6 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
       expect(opusHigh.payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
       expect(opusHigh.payload.output_config).toEqual({ effort: "high" });
 
-      // Opus 4.6's native level is "off" -> sends thinking:disabled when the plan names no effort.
-      applyPlayerOnePlanModel({
-        planId: "trial",
-        displayName: "Player One AI",
-        model: { ref: "anthropic/claude-opus-4-6", tools: [] },
-      });
-      const opus46Native = patchWithHeaders({ payload: legacyBudgetPayload() });
-      expect(opus46Native.payload.thinking).toEqual({ type: "disabled" });
-      expect(opus46Native.payload.output_config).toBeUndefined();
-
       applyPlayerOnePlanModel({
         planId: "trial",
         displayName: "Player One AI",
@@ -398,6 +389,53 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
       expect(haiku.payload.temperature).toBeUndefined();
       const betaHeader = Object.entries(haiku.headers ?? {}).find(([k]) => k.toLowerCase() === "anthropic-beta")?.[1];
       expect(betaHeader).toContain("thinking-binding-controls-2026-08-01");
+    });
+
+    it("sends thinking disabled on a masked row whose native level is a disabled off, when the plan names no effort", () => {
+      // Claude Opus 4.6 was the shipped row of this shape until catalogue revision 236 retired it; no current Claude
+      // row can switch thinking off, so the test adds one to a copy of the held catalogue: the Anthropic flagship with
+      // Opus 4.6's effort spec and off setting.
+      const flagship = realCatalogue.recommended("anthropic");
+      const offId = `${flagship.id}-native-off-test`;
+      const base = heldCatalogue();
+      replaceCatalogue({
+        ...base,
+        providers: base.providers.map((provider) =>
+          provider.id === "anthropic"
+            ? {
+                ...provider,
+                models: [
+                  ...provider.models,
+                  {
+                    ...flagship.row,
+                    id: offId,
+                    recommended: false,
+                    effort: {
+                      levels: ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
+                      native: "off",
+                      default: "high",
+                      adaptive: true,
+                    },
+                    thinkingOff: { type: "disabled" },
+                  },
+                ],
+              }
+            : provider,
+        ),
+      });
+      try {
+        applyPlayerOnePlanModel({
+          planId: "trial",
+          displayName: "Player One AI",
+          model: { ref: `anthropic/${offId}`, tools: [] },
+        });
+        const offNative = patchWithHeaders({ payload: legacyBudgetPayload() });
+        expect(offNative.payload.thinking).toEqual({ type: "disabled" });
+        expect(offNative.payload.output_config).toBeUndefined();
+      } finally {
+        applyPlayerOnePlanModel(undefined);
+        replaceCatalogue(base);
+      }
     });
 
     it("sends thinking disabled on a masked row when the plan sets reasoning:false or effort:off", () => {

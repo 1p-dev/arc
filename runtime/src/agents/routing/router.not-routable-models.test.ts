@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
+import { bundledCatalogue, currentCatalogue, replaceCatalogue } from "../../catalog/catalogue-holder.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { RoutingListRef } from "../../config/types.model-routing.js";
@@ -316,46 +318,80 @@ describe("manualOnly catalogue rows", () => {
 
   it("skips curated manualOnly rows, otherIds aliases, and configured manualOnly flags when unprimed", () => {
     freshStore();
-    connect("anthropic");
+    connect("openai");
     _routerInternals.primedCatalogForTests = null;
-    const baseModel = {
-      reasoning: true,
-      input: ["text"] as Array<"text">,
-      cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
-      contextWindow: 1000000,
-      maxTokens: 128000,
-    };
-    const cfg = {
-      models: {
-        providers: {
-          anthropic: {
-            baseUrl: "https://api.anthropic.com",
-            models: [
-              { id: "claude-opus-4-6", name: "Claude Opus 4.6", ...baseModel },
-              { id: "opus-4.6", name: "Opus 4.6 Alias", ...baseModel },
-              { id: "custom-manual", name: "Custom Manual", manualOnly: true, ...baseModel },
-              { id: "model-b", name: "Model B", ...baseModel },
-            ],
+    // The real manualOnly row (GPT-6.3 Astra) carries no otherIds; give it one in a copy of the catalogue so the alias
+    // path stays tested (Claude Opus 4.6's `opus-4.6` was the real one until catalogue revision 236 retired it).
+    const manualRow = realCatalogue.where(
+      "a manualOnly row on openai",
+      (row) => row.provider === "openai" && row.manualOnly === true,
+    );
+    const alias = `${manualRow.id}-alias-test`;
+    const base = currentCatalogue();
+    replaceCatalogue({
+      ...base,
+      providers: base.providers.map((provider) =>
+        provider.id === "openai"
+          ? {
+              ...provider,
+              models: provider.models.map((row) =>
+                row.id === manualRow.id ? { ...row, otherIds: [...(row.otherIds ?? []), alias] } : row,
+              ),
+            }
+          : provider,
+      ),
+    });
+    flushRouterCaches();
+    try {
+      const baseModel = {
+        reasoning: true,
+        input: ["text"] as Array<"text">,
+        cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+        contextWindow: 1000000,
+        maxTokens: 128000,
+      };
+      const cfg = {
+        models: {
+          providers: {
+            openai: {
+              baseUrl: "https://api.openai.com/v1",
+              models: [
+                { id: manualRow.id, name: "Manual row", ...baseModel },
+                { id: alias, name: "Manual row alias", ...baseModel },
+                { id: "custom-manual", name: "Custom Manual", manualOnly: true, ...baseModel },
+                { id: "model-b", name: "Model B", ...baseModel },
+              ],
+            },
           },
         },
-      },
-    } as unknown as PlayerOneConfig;
-    expect(chainOf(resolveRoute({ cfg, context: {} }))).toEqual([B]);
+      } as unknown as PlayerOneConfig;
+      expect(chainOf(resolveRoute({ cfg, context: {} }))).toEqual(["openai/model-b"]);
 
-    const onlyManualCfg = {
-      models: {
-        providers: {
-          anthropic: {
-            baseUrl: "https://api.anthropic.com",
-            models: [
-              { id: "claude-opus-4-6", name: "Claude Opus 4.6", ...baseModel },
-              { id: "opus-4.6", name: "Opus 4.6 Alias", ...baseModel },
-              { id: "custom-manual", name: "Custom Manual", manualOnly: true, ...baseModel },
-            ],
+      const onlyManualCfg = {
+        models: {
+          providers: {
+            openai: {
+              baseUrl: "https://api.openai.com/v1",
+              models: [
+                { id: manualRow.id, name: "Manual row", ...baseModel },
+                { id: alias, name: "Manual row alias", ...baseModel },
+                { id: "custom-manual", name: "Custom Manual", manualOnly: true, ...baseModel },
+              ],
+            },
           },
         },
-      },
-    } as unknown as PlayerOneConfig;
-    expect(chainOf(resolveRoute({ cfg: onlyManualCfg, context: {} }))).toEqual([]);
+      } as unknown as PlayerOneConfig;
+      expect(chainOf(resolveRoute({ cfg: onlyManualCfg, context: {} }))).toEqual([]);
+      // The alias alone, without its row beside it, is still kept out.
+      const aliasOnlyCfg = {
+        models: {
+          providers: { openai: { baseUrl: "https://api.openai.com/v1", models: [{ id: alias, ...baseModel }] } },
+        },
+      } as unknown as PlayerOneConfig;
+      expect(chainOf(resolveRoute({ cfg: aliasOnlyCfg, context: {} }))).toEqual([]);
+    } finally {
+      replaceCatalogue(bundledCatalogue());
+      flushRouterCaches();
+    }
   });
 });

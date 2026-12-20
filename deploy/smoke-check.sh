@@ -9,16 +9,18 @@
 # Environment:
 #   BASE_URL             Target URL (default: http://localhost:${HTTP_PORT:-8080})
 #   SMOKE_TIMEOUT_S      Seconds to wait for /health to report ready (default: 180)
+#   SMOKE_UI_TIMEOUT_S   Seconds to retry GET / and UI security headers (default: 10)
 #   SMOKE_CHECK_DOCKER   1 to verify compose container health if docker is present (default: 1)
-#   SMOKE_CHECK_FOLD     1 to also verify Fold /health via docker compose exec (default: auto)
+#   SMOKE_CHECK_FOLD     0 to skip the Fold (memory search) checks (default: 1; Fold is part of Arc)
 #   SMOKE_CHECK_VOICE    1 to also verify /voice-bot/health through Traefik (default: auto)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 
-# Load HTTP_PORT / optional flags from deploy/.env when present (without clobbering
-# variables already set in the caller's environment).
+# Read HTTP_PORT from deploy/.env (takes precedence over a shell HTTP_PORT)
+# and optional SMOKE_* flags without exporting secrets from .env.
+ENV_HTTP_PORT=""
 if [[ -f "$SCRIPT_DIR/.env" ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
@@ -28,14 +30,70 @@ if [[ -f "$SCRIPT_DIR/.env" ]]; then
       val="${BASH_REMATCH[2]}"
       val="${val#\"}" ; val="${val%\"}"
       val="${val#\'}" ; val="${val%\'}"
-      if [[ -z "${!key+x}" ]]; then
+      if [[ "$key" == "HTTP_PORT" ]]; then
+        ENV_HTTP_PORT="$val"
+      elif [[ "$key" == SMOKE_* && -z "${!key+x}" ]]; then
         export "$key=$val"
       fi
     fi
   done < "$SCRIPT_DIR/.env"
 fi
 
-BASE_URL="${1:-${BASE_URL:-http://localhost:${HTTP_PORT:-8080}}}"
+# Variables owned by .env (secrets, service wiring, and Compose steering).
+# Unset before calling `docker compose` so host shell exports never redirect
+# the smoke check to another project or compose file.
+COMPOSE_UNSET_VARS=(
+  ARC_VERSION
+  HTTP_PORT
+  COMPOSE_FILE
+  COMPOSE_PATH_SEPARATOR
+  COMPOSE_PROJECT_NAME
+  COMPOSE_PROFILES
+  COMPOSE_ENV_FILES
+  COMPOSE_IGNORE_ORPHANS
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_CONTENT_HOST
+  PLAYER_ONE_ROUTER_URL
+  PLAYER_ONE_ROUTER_HOST
+  SEARCH_INDEXER_API_KEY
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  VOICE_BOT_LOG_LEVEL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
+run_compose() {
+  (
+    unset "${COMPOSE_UNSET_VARS[@]}"
+    docker compose "$@"
+  )
+}
+
+EFFECTIVE_HTTP_PORT="${ENV_HTTP_PORT:-${HTTP_PORT:-8080}}"
+BASE_URL="${1:-${BASE_URL:-http://localhost:${EFFECTIVE_HTTP_PORT}}}"
 BASE_URL="${BASE_URL%/}"
 TIMEOUT_S="${SMOKE_TIMEOUT_S:-180}"
 CHECK_DOCKER="${SMOKE_CHECK_DOCKER:-1}"
@@ -60,10 +118,14 @@ warn() {
   printf '[WARN] %s\n' "$1" >&2
 }
 
-# shellcheck disable=SC2016
-MSG_FOLD_NO_EMBEDDING='Fold has no embedding provider, so its memory search is off. Add OLLAMA_URL (your own Ollama) or GOOGLE_API_KEY (a free Gemini key) to .env and run `docker compose up -d` (see README, "Fold embedding provider").'
-# shellcheck disable=SC2016
-MSG_FOLD_EMBEDDING_FAILING='Fold'"'"'s embedding provider is not answering, so its memory search is off. Check OLLAMA_URL or GOOGLE_API_KEY in .env, then run `docker compose up -d`.'
+# The key placeholder is named in words, never as NAME=<value>: log redactors eat that shape.
+MSG_FOLD_NO_EMBEDDING='Fold has no embedding provider, so Arc'"'"'s memory search can'"'"'t work. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d'
+MSG_FOLD_EMBEDDING_ERRORS='Fold'"'"'s embedding provider has reported errors, so memory search may not work. Check the key or Ollama URL in .env, then run: docker compose up -d'
+MSG_FOLD_PROVIDERS_UNREADABLE='Could not read Fold'"'"'s embedding providers (GET /providers/embedding).'
+MSG_FOLD_WAITING_AI_ACCOUNT='Waiting for an AI account. Indexing starts by itself within a minute of connecting one.'
+# The fold entrypoint prints this marker when it refuses a mount wider than workspaces.
+FOLD_REFUSED_MARK='FATAL: Fold will not start: this Docker is too old'
+MSG_FOLD_REFUSED='Fold refused to start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold. Arc itself is running; only Fold memory search is off.'
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || { echo "FATAL: missing required command: $1" >&2; exit 2; }
@@ -98,17 +160,50 @@ else
 fi
 
 # 2. Check the Web UI index page + core security headers.
+#    A restored stack's UI route can register late in Traefik, so retry within
+#    a bounded window (default 10 s, every 1 s) before failing.
+UI_TIMEOUT_S="${SMOKE_UI_TIMEOUT_S:-10}"
 ui_headers="$(mktemp)"
 ui_body="$(mktemp)"
 trap 'rm -f "$ui_headers" "$ui_body"' EXIT
-ui_code="$(curl -sS --max-time 10 -D "$ui_headers" -o "$ui_body" -w '%{http_code}' "$BASE_URL/" 2>/dev/null || echo 000)"
-if [[ "$ui_code" == "200" ]] && grep -q '<div id="root"' "$ui_body"; then
+ui_deadline=$((SECONDS + UI_TIMEOUT_S))
+ui_code="000"
+ui_html_ok=0
+ui_headers_ok=0
+while :; do
+  : > "$ui_headers"
+  : > "$ui_body"
+  ui_remaining=$((ui_deadline - SECONDS))
+  if (( ui_remaining < 1 )); then
+    ui_remaining=1
+  elif (( ui_remaining > 5 )); then
+    ui_remaining=5
+  fi
+  ui_code="$(curl -sS --max-time "$ui_remaining" -D "$ui_headers" -o "$ui_body" -w '%{http_code}' "$BASE_URL/" 2>/dev/null || echo 000)"
+  ui_html_ok=0
+  ui_headers_ok=0
+  if [[ "$ui_code" == "200" ]] && grep -q '<div id="root"' "$ui_body"; then
+    ui_html_ok=1
+  fi
+  if grep -qi '^content-security-policy:' "$ui_headers" && grep -qi '^x-content-type-options:.*nosniff' "$ui_headers"; then
+    ui_headers_ok=1
+  fi
+  if (( ui_html_ok == 1 && ui_headers_ok == 1 )); then
+    break
+  fi
+  if (( SECONDS >= ui_deadline )); then
+    break
+  fi
+  sleep 1
+done
+
+if (( ui_html_ok == 1 )); then
   ok "GET / served Web UI HTML (HTTP 200)"
 else
   fail "GET / did not serve expected Web UI HTML (HTTP $ui_code)"
 fi
 
-if grep -qi '^content-security-policy:' "$ui_headers" && grep -qi '^x-content-type-options:.*nosniff' "$ui_headers"; then
+if (( ui_headers_ok == 1 )); then
   ok "Web UI sends Content-Security-Policy and X-Content-Type-Options: nosniff"
 else
   fail "Web UI missing expected security headers (CSP / X-Content-Type-Options)"
@@ -137,8 +232,8 @@ fi
 
 # 5. Optional Docker Compose container checks when running beside docker-compose.yml.
 if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/docker-compose.yml" ]]; then
-  if docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running >/dev/null 2>&1; then
-    running_services="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running 2>/dev/null || true)"
+  if run_compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running >/dev/null 2>&1; then
+    running_services="$(run_compose -f "$SCRIPT_DIR/docker-compose.yml" ps --services --status running 2>/dev/null || true)"
     for svc in traefik ui gateway search-indexer; do
       if grep -qx "$svc" <<<"$running_services"; then
         ok "Compose service '$svc' is running"
@@ -157,41 +252,92 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
       fi
     fi
 
-    # Check optional fold profile when running or requested.
-    if [[ "${SMOKE_CHECK_FOLD:-auto}" == "1" ]] || grep -qx "fold" <<<"$running_services"; then
-      # `docker compose up` returns as soon as the fold container starts, before
-      # Fold listens, so wait for it like the gateway, with its own SMOKE_TIMEOUT_S.
-      fold_started=$SECONDS
-      fold_deadline=$((SECONDS + TIMEOUT_S))
-      fold_healthy=0
-      while :; do
-        if docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -sf http://127.0.0.1:3030/health >/dev/null 2>&1; then
-          fold_healthy=1
-          break
+    # Fold is part of Arc. Without an embedding provider, or when Docker is too old
+    # to limit Fold to workspaces, it is held on purpose (see docker-compose.yml),
+    # so say that plainly rather than wait for /health.
+    if [[ "${SMOKE_CHECK_FOLD:-1}" != "0" ]]; then
+      fold_compose=(run_compose -f "$SCRIPT_DIR/docker-compose.yml")
+      # Read only this container start's logs: an older start's refusal must not count.
+      fold_log_args=(logs --no-color --no-log-prefix --tail 200)
+      fold_cid="$("${fold_compose[@]}" ps -a -q fold 2>/dev/null | head -n 1 || true)"
+      if [[ -n "$fold_cid" ]]; then
+        fold_started_at="$(docker inspect -f '{{.State.StartedAt}}' "$fold_cid" 2>/dev/null || true)"
+        if [[ -n "$fold_started_at" && "$fold_started_at" != 0001-01-01* ]]; then
+          fold_log_args+=(--since "$fold_started_at")
         fi
-        if (( SECONDS >= fold_deadline )); then
-          break
-        fi
-        sleep 2
-      done
-      fold_waited=$((SECONDS - fold_started))
-      if (( fold_healthy == 1 )); then
-        ok "Fold container /health returned 200 (after ${fold_waited}s)"
-        # Fold's readiness lists an "embeddings" check: degraded with no provider
-        # (memory search off) or with a failing one. A warning, never a failure.
-        ready_body="$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready 2>/dev/null || true)"
-        embed_check="$(grep -o '"name":"embeddings","status":"[a-z]*"[^}]*' <<<"$ready_body" | head -n 1 || true)"
-        if [[ "$embed_check" == *'"status":"healthy"'* ]]; then
-          ok "Fold has an embedding provider"
-        elif [[ "$embed_check" == *"No embedding providers configured"* ]]; then
-          warn "$MSG_FOLD_NO_EMBEDDING"
-        elif [[ -n "$embed_check" ]]; then
-          warn "$MSG_FOLD_EMBEDDING_FAILING"
-        else
-          warn "Could not read Fold's embedding status from /health/ready."
-        fi
+      fi
+      fold_logs_refused() {
+        local fold_logs
+        fold_logs="$("${fold_compose[@]}" "${fold_log_args[@]}" fold 2>/dev/null || true)"
+        # Only a line that starts with the marker counts, never a quote of it.
+        [[ $'\n'"$fold_logs" == *$'\n'"$FOLD_REFUSED_MARK"* ]]
+      }
+      # shellcheck disable=SC2016  # the provider test is expanded by the container's shell
+      if fold_logs_refused; then
+        fail "$MSG_FOLD_REFUSED"
+      elif ! grep -qx "fold" <<<"$running_services"; then
+        fail "Compose service 'fold' is not running"
+      # Only the exit status leaves the container: no key is printed.
+      elif ! "${fold_compose[@]}" exec -T fold sh -c '[ -n "${GOOGLE_API_KEY:-}${OPENROUTER_API_KEY:-}${OLLAMA_URL:-}" ]' >/dev/null 2>&1; then # secret-scan-ok: variable names only
+        fail "$MSG_FOLD_NO_EMBEDDING"
       else
-        fail "Fold container /health check failed after waiting ${fold_waited}s"
+        # `docker compose up` returns as soon as the fold container starts, before
+        # Fold listens, so wait for it like the gateway, with its own SMOKE_TIMEOUT_S.
+        fold_started=$SECONDS
+        fold_deadline=$((SECONDS + TIMEOUT_S))
+        fold_healthy=0
+        fold_refused=0
+        while :; do
+          if "${fold_compose[@]}" exec -T fold curl -sf http://127.0.0.1:3030/health >/dev/null 2>&1; then
+            fold_healthy=1
+            break
+          fi
+          # A Fold that refused its mount never answers: say so at once rather than wait.
+          if fold_logs_refused; then
+            fold_refused=1
+            break
+          fi
+          if (( SECONDS >= fold_deadline )); then
+            break
+          fi
+          sleep 2
+        done
+        fold_waited=$((SECONDS - fold_started))
+        if (( fold_healthy == 1 )); then
+          ok "Fold container /health returned 200 (after ${fold_waited}s)"
+          # The admin token stays inside the container: .env's FOLD_TOKEN, or the
+          # one the gateway made on the fold-secret volume. curl reads the header
+          # from stdin (-K -), so the token is never on a command line that host
+          # `ps` would show.
+          # shellcheck disable=SC2016  # expanded by the container's shell
+          providers_body="$("${fold_compose[@]}" exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s --max-time 10 -K - http://127.0.0.1:3030/providers/embedding' 2>/dev/null || true)"
+          fold_has_embedding=0
+          if [[ "$providers_body" != \[* ]]; then
+            warn "$MSG_FOLD_PROVIDERS_UNREADABLE"
+          elif ! grep -q '"enabled":true' <<<"$providers_body"; then
+            fail "$MSG_FOLD_NO_EMBEDDING"
+          elif grep -q '"last_error":"' <<<"$providers_body"; then
+            fold_has_embedding=1
+            ok "Fold has an embedding provider"
+            warn "$MSG_FOLD_EMBEDDING_ERRORS"
+          else
+            fold_has_embedding=1
+            ok "Fold has an embedding provider"
+          fi
+          if (( fold_has_embedding == 1 )); then
+            # Ask the gateway's own models.list RPC (as uid node, using PLAYER_ONE_GATEWAY_TOKEN
+            # from the container environment, never on a command line) whether any chat model
+            # provider is connected. If unreachable or unreadable, print nothing extra.
+            models_state="$("${fold_compose[@]}" exec -T -u node gateway sh -c 'PLAYER_ONE_NO_RESPAWN=1 node /app/1p.mjs gateway call models.list --json --timeout 10000 2>/dev/null | node -e "const d = JSON.parse(require(\"fs\").readFileSync(0, \"utf8\")); if (!Array.isArray(d.models)) process.exit(2); process.stdout.write(d.models.some((m) => m && m.connected === true && m.chatCapable !== false) ? \"connected\" : \"none\");"' 2>/dev/null || true)"
+            if [[ "$models_state" == "none" ]]; then
+              warn "$MSG_FOLD_WAITING_AI_ACCOUNT"
+            fi
+          fi
+        elif (( fold_refused == 1 )); then
+          fail "$MSG_FOLD_REFUSED"
+        else
+          fail "Fold container /health check failed after waiting ${fold_waited}s"
+        fi
       fi
     fi
   fi

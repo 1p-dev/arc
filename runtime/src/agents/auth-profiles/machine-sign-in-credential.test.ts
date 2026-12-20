@@ -8,6 +8,7 @@ import {
   nodeIdOfMachineSignInProfile,
 } from "../../canon/machine-sign-in.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
+import { checkOnboardStatus } from "./onboard-status.js";
 import { loadAuthProfileStoreForAgent, saveAuthProfileStore } from "./store.js";
 import type { MachineSignInCredential } from "./types.js";
 
@@ -117,5 +118,28 @@ describe("a sign-in held on a computer in the account store", () => {
     expect(load().profiles).toEqual({ "openai:default": apiKey });
     writeDisk({ "openai:default": apiKey, [ID]: MACHINE });
     expect(load().profiles).toEqual({ "openai:default": apiKey, [ID]: MACHINE });
+  });
+
+  it("surfaces metadata.displayName as customName on the onboard provider row and machineSignIn row", () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "machine-sign-in-onboard-"));
+    try {
+      const defaultAgentDir = path.join(stateDir, "agents", "default", "agent");
+      fs.mkdirSync(defaultAgentDir, { recursive: true });
+      const named: MachineSignInCredential = {
+        ...MACHINE,
+        metadata: { ...MACHINE.metadata, displayName: "Antigravity d1" },
+      };
+      fs.writeFileSync(
+        path.join(defaultAgentDir, "auth-profiles.json"),
+        JSON.stringify({ version: 1, profiles: { [ID]: named } }),
+        "utf8",
+      );
+      const status = checkOnboardStatus(stateDir, { activePlugins: [] });
+      const row = status.providers.find((entry) => entry.id === ID);
+      expect(row?.customName).toBe("Antigravity d1");
+      expect(row?.machineSignIn?.customName).toBe("Antigravity d1");
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

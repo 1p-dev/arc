@@ -948,8 +948,8 @@ describe("model-selection", () => {
         contextWindow: 200000,
         maxTokens: 8192,
       };
-      // Use a current non-manualOnly Anthropic row here (manualOnly rows like
-      // claude-opus-4-6 are intentionally skipped from implicit defaults and
+      // Use a current non-manualOnly Anthropic row here (manualOnly rows, such as
+      // gpt-6.3-astra, are intentionally skipped from implicit defaults and
       // covered separately in router.not-routable-models.test.ts).
       const anthropicModel = {
         id: "claude-opus-5-5",

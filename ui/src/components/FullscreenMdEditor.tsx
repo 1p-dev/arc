@@ -6,6 +6,7 @@ import {
   EditorToolbar,
 } from "@/components/MarkdownEditor";
 import { ActionButtons, AutoGrowTextarea, ModeToggle } from "@/components/md-editor-controls";
+import "@/components/markdown/file-editor.css";
 
 // ---------------------------------------------------------------------------
 // Full-viewport markdown editor modal (portal)
@@ -78,7 +79,7 @@ export function FullscreenMdEditor({
               <div className="bg-card border border-border rounded-xl shadow-sm">
                 <div className="p-8">
                   <MarkdownEditorContent
-                    className="prose prose-base dark:prose-invert max-w-none min-h-[60vh] focus:outline-none"
+                    className="prose prose-base dark:prose-invert md-file-editor max-w-none min-h-[60vh] focus:outline-none"
                     placeholder="Start writing..."
                   />
                 </div>

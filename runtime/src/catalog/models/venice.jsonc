@@ -225,46 +225,6 @@
       // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Anonymized: proxied to Anthropic, at Anthropic's own price. https://api.venice.ai/api/v1/models (read
-    // 2026-11-29): claude-opus-4-6, availableContextTokens 1000000, maxCompletionTokens 128000, $5 in, $25 out, $0.50
-    // cache read, $6.25 cache write ($10 one-hour), reasoningEffortOptions ["low", "medium", "high", "max"],
-    // defaultReasoningEffort "medium". Restored 2026-11-29 for explicit selection; Venice's recommended model stays
-    // unchanged.
-    {
-      "id": "claude-opus-4-6",
-      "name": "Claude Opus 4.6",
-      "family": "claude-opus-4.6",
-      "manualOnly": true,
-      "minRuntimeVersion": "4.0.45",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": ["text", "image"],
-      // https://api.venice.ai/api/v1/models: availableContextTokens 1000000, maxCompletionTokens 128000.
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      // https://api.venice.ai/api/v1/models, read 2026-11-29: $5 in, $25 out, $0.50 cache read, $6.25 cache write.
-      "cost": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
-      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 6,
-      // speed 3 at low.
-      "grades": { "power": 6, "speed": 3, "speedBasis": "estimate" },
-      "tokenizerFamily": "venice-anthropic-pre-4.7",
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      // https://api.venice.ai/api/v1/models: reasoningEffortOptions low to max; defaultReasoningEffort medium.
-      "effort": {
-        "levels": ["low", "medium", "high"],
-        "native": "medium",
-        "default": "medium",
-        "note": "Effort is reasoning_effort low, medium or high on Venice (default medium).",
-      },
-      // Claude Opus 4.6's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-02-05",
-      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) through Venice",
-      "description": "Claude Opus 4.6 on Venice: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output and vision. Uses the pre-4.7 tokenizer. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $5/$25 per 1M tokens, $0.50 cache reads, $6.25 cache writes.",
-      "docs": "https://venice.ai/models/claude-opus-4-6",
-      // Anthropic's model page, "Reliable knowledge cutoff": May 2025
-      // (platform.claude.com/docs/en/models/opus-4-6/overview)
-      "knowledgeCutoff": "2025-05",
-    },
     // Anonymized: proxied to OpenAI. The flat cost shape holds one rate, so the rows carry the standard rate. Venice
     // bills a request above 272K input tokens at its extended rate: Sol $4/$15 ($0.40 cache read, $5 write), Luna
     // $0.20/$0.75 ($0.02 read, $0.25 write) (https://api.venice.ai/api/v1/models, pricing.extended, read 2026-10-27).
@@ -601,8 +561,14 @@
     // the same or less and is better. Prices per 1M tokens from https://api.venice.ai/api/v1/models on 2026-09-24.
     //
     // Claude Opus 4.5: $5/$25, $0.50 cache read, $6.25 write, 198K context -> Opus 5.5 ($4/$20, $0.20, $5, 1M).
-    // Claude Opus 4.6 restored as a current row on 2026-11-29.
     "claude-opus-4-5": "claude-opus-5-5",
+    // Claude Opus 4.6 retired from Arc on 2026-12-17 (operator: "Retire it", for every install). On Venice it was $5/$25,
+    // $0.50 cache read, $6.25 write, 1M context, 128K output, efforts low/medium/high (read 2026-11-29); Opus 5.5 here is
+    // $4/$20, $0.20, $5, with the same context, output, inputs and efforts, and the newer model.
+    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
+    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
+    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
+    "claude-opus-4-6": "claude-opus-5-5",
     // Claude Sonnet 5 -> Sonnet 5.5 (2026-10-07): at Venice's list of 2026-10-27 both are $2 in and $10 out with a
     // $2.50 cache write, and Sonnet 5.5's cache read is $0.10 against Sonnet 5's $0.20 (https://api.venice.ai/api/v1/models).
     // On 2026-09-28 Sonnet 5.5 cost more here, so Sonnet 5 stayed. Both have a 1M context; Sonnet 5.5 returns 128K output

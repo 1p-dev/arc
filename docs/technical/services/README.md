@@ -91,7 +91,7 @@ State: shipped, part of the standard runtime image. A bare-metal host installs t
 
 ## Other containers in the deployment
 
-`deploy/docker-compose.yml` wires four more containers that are not part of `services/`: Traefik, routing by path prefix to the UI or the runtime; the built static web UI; and optional Fold (`--profile fold`), the memory store ([Fold](../memory/fold.md)), with its Qdrant vector store, separate images the runtime reaches over HTTP using `FOLD_URL` and `FOLD_TOKEN`. Fold is pointed back at the runtime's `/v1` endpoint as its model provider, so its indexing runs on the installation's own accounts. Without `FOLD_URL` the features that use it report themselves not configured.
+`deploy/docker-compose.yml` wires four more containers that are not part of `services/`: Traefik, routing by path prefix to the UI or the runtime; the built static web UI; and Fold, the memory store ([Fold](../memory/fold.md)) and part of Arc, with its Qdrant vector store, separate images the runtime reaches over HTTP using `FOLD_URL` and `FOLD_TOKEN`. Fold is pointed back at the runtime's `/v1` endpoint as its model provider, so its summaries run on the installation's own accounts; its embeddings use the one embedding provider set in `.env`. Without `FOLD_URL` the features that use it report themselves not configured.
 
 ## What a complete installation runs
 

@@ -110,15 +110,35 @@ describe("reply-work: what the entry shows", () => {
     expect(nextReplyWorkChangeAt(runs, t0 + REPLY_SIGN_CEILING_MS)).toBeNull();
   });
 
-  it("runs while any of two replies runs, and keeps a tracked run's state when it is noted again", () => {
+  it("says waiting while a newer reply is queued behind a running reply, and keeps a tracked run's state when noted again", () => {
     let runs = noteReplyRunWork(NO_REPLY_RUNS, "run-a", t0);
     runs = markReplyRunStarted(runs, "run-a");
     // The second reply queues behind the first, on the same session.
     runs = markReplyRunAhead(noteReplyRunWork(runs, "run-b", t0 + 5_000), "run-b", true);
-    expect(replyWorkOf(runs, t0 + 10_000)).toBe("running");
+    // Inside the second reply's grace window, keep the plain sign so a fast hand-over doesn't flash.
+    expect(replyWorkOf(runs, t0 + 5_000 + REPLY_WAIT_GRACE_MS - 1)).toBe("running");
+    // Past the grace window, the queued reply says waiting even while the earlier reply still runs.
+    expect(replyWorkOf(runs, t0 + 5_000 + REPLY_WAIT_GRACE_MS)).toBe("waiting");
+    expect(replyWorkOf(runs, t0 + 40_000)).toBe("waiting");
     expect(noteReplyRunWork(runs, "run-a", t0 + 9_000)).toBe(runs);
-    runs = dropRunsEndedBefore(markReplyRunEnded(runs, "run-a", t0 + 20_000), t0 + 21_000);
-    expect(replyWorkOf(runs, t0 + 21_000)).toBe("waiting");
+    // Still waiting across the earlier reply's end and drop, until the queued reply itself starts.
+    runs = markReplyRunEnded(runs, "run-a", t0 + 60_000);
+    expect(replyWorkOf(runs, t0 + 60_100)).toBe("waiting");
+    runs = dropRunsEndedBefore(runs, t0 + 60_500);
+    expect(replyWorkOf(runs, t0 + 60_500)).toBe("waiting");
+    runs = markReplyRunStarted(runs, "run-b");
+    expect(replyWorkOf(runs, t0 + 61_000)).toBe("running");
+  });
+
+  it("stays plain when a newer reply has nothing ahead, and runs if a newer reply started after an earlier unstarted one", () => {
+    let runs = markReplyRunStarted(noteReplyRunWork(NO_REPLY_RUNS, "run-a", t0), "run-a");
+    runs = markReplyRunAhead(noteReplyRunWork(runs, "run-b", t0 + 5_000), "run-b", false);
+    expect(replyWorkOf(runs, t0 + 10_000)).toBe("running");
+
+    // If an earlier run's start frame was missed, a newer run that has started still reads running.
+    let missed = markReplyRunAhead(noteReplyRunWork(NO_REPLY_RUNS, "run-old", t0), "run-old", true);
+    missed = markReplyRunStarted(noteReplyRunWork(missed, "run-new", t0 + 10_000), "run-new");
+    expect(replyWorkOf(missed, t0 + 15_000)).toBe("running");
   });
 
   it("ignores frames of runs it does not track", () => {

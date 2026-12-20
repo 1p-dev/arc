@@ -3036,3 +3036,17 @@ html[data-presentation="sidebar"] {
   width: var(--chat-text-reply);
   height: var(--chat-text-reply);
 }
+
+/* Suppress CSS animations and transitions while the document is hidden
+   (lib/page-hidden.ts). While hidden, Chromium's DocumentTimeline does not
+   tick, so CSS animations and transitions started on rows that later unmount
+   pin their detached DOM subtrees until the tab is shown again. Includes
+   ::before and ::after so pseudo-element glows (such as .search-border-glow)
+   are covered too. Leaving visible rendering and reduced-motion untouched. */
+html[data-page-hidden],
+html[data-page-hidden] *,
+html[data-page-hidden] *::before,
+html[data-page-hidden] *::after {
+  animation: none !important;
+  transition: none !important;
+}

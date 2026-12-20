@@ -1,3 +1,4 @@
+import { TELEPHONY_TRANSPORT } from "../live-session-origin.js";
 /**
  * The typed entries a telephone call writes into its chat, and the call data
  * they carry. The names are the ones settled in
@@ -13,8 +14,7 @@
 import type { VoiceSessionRecord } from "../sessions.js";
 import { TELEPHONY_SENDER_NAME } from "./caller-turn.js";
 
-/** The transport a phone call registers its voice session under. */
-export const TELEPHONY_TRANSPORT = "telephony";
+export { TELEPHONY_TRANSPORT };
 
 export const TELEPHONY_CALL_DIRECTIONS = ["inbound", "outbound"] as const;
 export type TelephonyCallDirection = (typeof TELEPHONY_CALL_DIRECTIONS)[number];

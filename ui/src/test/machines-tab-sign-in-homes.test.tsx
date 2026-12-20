@@ -291,4 +291,70 @@ describe("Machines tab fallback (no machines.list) with two sign-in homes on one
       errors.mockRestore();
     }
   });
+
+  it("shows custom sign-in names on Machines tab and saves inline renames through providers.setAccountName", async () => {
+    const signInsState: HarnessesSignInsListResponse = {
+      now: NOW,
+      harness: "antigravity",
+      signIns: [
+        {
+          ...SIGN_INS.signIns[0],
+          profileId: "google-antigravity:node-wsl",
+          customName: "Antigravity d1",
+        },
+        {
+          ...SIGN_INS.signIns[1],
+          home: "agy2-home",
+          profileId: "google-antigravity:node-wsl~agy2-home",
+        },
+      ],
+    };
+    const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "machines.list") return { ok: true, payload: MACHINES };
+      if (method === "harnesses.signIns.list") return { ok: true, payload: signInsState };
+      if (method === "harnesses.quota.get") return { ok: true, payload: QUOTA };
+      if (method === "harnesses.overview.get") return { ok: true, payload: { now: NOW, coders: [], projects: [], availableMachines: [] } };
+      if (method === "harnesses.pool.get") return { ok: true, payload: POOL_VIEW };
+      if (method === "agents.list") return { ok: true, payload: { agents: [] } };
+      if (method === "providers.setAccountName") {
+        const target = signInsState.signIns.find((s) => s.profileId === params?.profileId);
+        if (target) target.customName = typeof params?.name === "string" ? params.name : undefined;
+        return { ok: true, payload: { ok: true, profileId: params?.profileId, name: params?.name ?? null } };
+      }
+      return { ok: false, error: { message: `unknown method ${method}` } };
+    });
+    const gw = {
+      status: "connected",
+      error: null,
+      request,
+      on: vi.fn(() => () => {}),
+      onStatus: vi.fn(() => () => {}),
+    } as never;
+
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gw}>
+          <MachinesFromWire />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    const own = await signInRow("wsl-box:default");
+    expect(own).toHaveTextContent("Antigravity d1");
+    expect(own).toHaveTextContent("first@example.com");
+
+    const home = await signInRow("wsl-box:home:agy2-home");
+    fireEvent.click(within(home).getByRole("button", { name: "Rename second@example.com" }));
+    const input = within(home).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "Antigravity d2" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("providers.setAccountName", {
+        profileId: "google-antigravity:node-wsl~agy2-home",
+        name: "Antigravity d2",
+      }),
+    );
+    await waitFor(() => expect(home).toHaveTextContent("Antigravity d2"));
+  });
 });

@@ -351,51 +351,6 @@
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html",
       "knowledgeCutoff": "2026-06",
     },
-    // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-4-6.html (read
-    // 2026-11-29): Claude Opus 4.6, Active, launched 5 Feb 2026, EOL no sooner than 5 Feb 2027; 1M context, 128K
-    // output; text and image in; Global cross-Region id global.anthropic.claude-opus-4-6-v1 across 33 commercial
-    // regions (no In-Region id); explicit prompt caching in system, messages and tools, 5 minutes or 1 hour. Effort
-    // and thinking from https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-adaptive-thinking.html
-    // (read 2026-11-29): thinking off by default, `thinking.type: "disabled"` turns it off, adaptive thinking supports
-    // low, medium, high (default) and max (no xhigh). Price (Global), AWS Price List AmazonBedrockFoundationModels
-    // version 20261123095841 (read 2026-11-29 for us-east-1, eu-central-1 and ap-northeast-1, uniform across regions):
-    // $5/$25, one-hour cache write $10 (five-minute $6.25), cache read $0.50; Regional/Geo 1.1x ($5.50/$27.50).
-    // Restored 2026-11-29 for explicit selection; Opus 5.5 stays recommended.
-    {
-      "id": "global.anthropic.claude-opus-4-6-v1",
-      "name": "Claude Opus 4.6",
-      "family": "claude-opus-4.6",
-      "manualOnly": true,
-      "minRuntimeVersion": "4.0.45",
-      "api": "bedrock-converse-stream",
-      "reasoning": true,
-      "input": ["text", "image"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 10 },
-      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 6,
-      // speed 3 at minimal.
-      "grades": { "power": 6, "speed": 3, "speedBasis": "estimate" },
-      "tokenizerFamily": "anthropic-pre-4.7",
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
-        "native": "off",
-        "default": "high",
-        "adaptive": true,
-        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort.",
-      },
-      "compat": { "anthropicAdaptiveThinking": true },
-      "thinkingOff": { "type": "disabled" },
-      // Converse cache points: system, tools and the last user turn, one hour (card: 5 minutes or 1 hour).
-      "params": { "cachePoint": { "type": "default", "ttl": "1h" } },
-      "releasedAt": "2026-02-05",
-      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) for explicit selection",
-      "description": "Claude Opus 4.6 (5 Feb 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision and adaptive thinking (off by default, effort up to max). Uses the pre-4.7 tokenizer. Bedrock's Global price, $5/$25 per 1M tokens with $0.50 cache reads and $10 one-hour cache writes.",
-      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-4-6.html",
-      // The card: "Knowledge cutoff: May 2025".
-      "knowledgeCutoff": "2025-05",
-    },
     // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5-3.html (read 2026-10-15): GLM 5.3,
     // launched on Bedrock 5 Oct 2026 with at least 45 days' EOL notice; 1M context, 128K output; text in only;
     // cross-Region only (global.zai.glm-5.3 or us.zai.glm-5.3), callable from us-east-1, us-east-2 and us-west-2.
@@ -785,9 +740,16 @@
   // Global ones included (catalog/model-routing-check.ts), and dispatch refuses it with a message naming the row to
   // choose. Opus 4.1 has no Global id.
   "superseded": {
-    // Opus 4.6 (global.anthropic.claude-opus-4-6-v1) restored as a current row on 2026-11-29; other older Opus Global
-    // profiles stay superseded to Opus 5.5.
+    // Older Opus Global profiles -> Opus 5.5. Opus 4.6 (global.anthropic.claude-opus-4-6-v1), a current row again from
+    // 2026-11-29, was retired from Arc on 2026-12-17 (operator: "Retire it", for every install): Global $5/$25, $0.50 cache reads, $10
+    // one-hour writes (AWS Price List, read 2026-11-29) against Opus 5.5's $4/$20, $0.20, $8, the same 1M context, 128K
+    // output and inputs. Opus 5.5 cannot switch thinking off (4.6 could), as on anthropic.jsonc, where the operator's
+    // decision moves the pins.
     "global.anthropic.claude-opus-4-5-20251101-v1:0": "global.anthropic.claude-opus-5-5",
+    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
+    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
+    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
+    "global.anthropic.claude-opus-4-6-v1": "global.anthropic.claude-opus-5-5",
     "global.anthropic.claude-opus-4-7": "global.anthropic.claude-opus-5-5",
     "global.anthropic.claude-opus-4-8": "global.anthropic.claude-opus-5-5",
     "global.anthropic.claude-opus-5": "global.anthropic.claude-opus-5-5",

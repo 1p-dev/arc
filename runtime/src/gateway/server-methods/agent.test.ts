@@ -11,6 +11,7 @@ import { noteRunQueued, resetQueuedRunsForTest } from "../../agents/pi-embedded-
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import { CANCELLED_TURN_MESSAGE, CommandLaneClearedError } from "../../process/command-queue.js";
 import { resolveTurnSurface } from "../../routing/turn-surface.js";
 import { INTER_SESSION_NOT_STATED } from "../../sessions/input-provenance.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -1010,6 +1011,33 @@ describe("gateway agent handler", () => {
     ]);
     expect(mocks.emitAgentEvent.mock.invocationCallOrder[0]).toBeLessThan(
       respond.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
+  it("tells the person a turn cancelled in its queue was cancelled, not that a provider failed", async () => {
+    const runId = "agent-lane-cleared";
+    primeMainAgentRun();
+    mocks.persistChatRequestFailureInSessionLane.mockReset();
+    mocks.persistChatRequestFailureInSessionLane.mockResolvedValueOnce({ ok: true, recorded: true });
+    mocks.emitAgentEvent.mockClear();
+    mocks.agentCommand.mockRejectedValueOnce(new CommandLaneClearedError("session:agent:main:main"));
+    const respond = vi.fn();
+
+    await invokeAgent(
+      { message: "Carry on", agentId: "main", sessionKey: "agent:main:main", idempotencyKey: runId },
+      { respond, reqId: runId },
+    );
+
+    await waitForAssertion(() => expect(mocks.emitAgentEvent).toHaveBeenCalledTimes(1));
+    expect(mocks.emitAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId,
+        stream: "lifecycle",
+        data: expect.objectContaining({ phase: "error", error: CANCELLED_TURN_MESSAGE }),
+      }),
+    );
+    expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({ rawError: CANCELLED_TURN_MESSAGE }),
     );
   });
 

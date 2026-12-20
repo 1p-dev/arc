@@ -190,28 +190,6 @@ describe("the request shaper on the shipped catalogue", () => {
     // Every row, every level, every input, both credentials.
     expect(compared).toBe(rows.length * LEVELS.length * INPUTS.length * 2);
   });
-
-  it("sends thinking disabled and omits sampling controls for restored claude-opus-4-6 at off", () => {
-    for (const apiKey of [API_KEY, OAUTH_TOKEN]) {
-      const { payload, headers } = send(
-        { provider: "anthropic", id: "claude-opus-4-6" },
-        "off",
-        {
-          thinking: { type: "enabled", budget_tokens: 16384 },
-          temperature: 0.7,
-          top_p: 0.9,
-          top_k: 5,
-          output_config: { effort: "high", format: { type: "json_schema" } },
-        },
-        apiKey,
-      );
-      expect(payload).toEqual({
-        thinking: { type: "disabled" },
-        output_config: { format: { type: "json_schema" } },
-      });
-      expect(headers).toBeUndefined();
-    }
-  });
 });
 
 describe("the request shaper, field by field (fixture)", () => {
@@ -260,6 +238,29 @@ describe("the request shaper, field by field (fixture)", () => {
       thinking: { type: "disabled" },
       output_config: { effort: "low" },
     });
+  });
+
+  it("sends thinking disabled at off over an incoming thinking setting, with no effort or sampling controls", () => {
+    // Claude Opus 4.6's shape, the one shipped Claude row with a disabled off setting until catalogue revision 236.
+    for (const apiKey of [API_KEY, OAUTH_TOKEN]) {
+      const { payload, headers } = send(
+        disabled(),
+        "off",
+        {
+          thinking: { type: "enabled", budget_tokens: 16384 },
+          temperature: 0.7,
+          top_p: 0.9,
+          top_k: 5,
+          output_config: { effort: "high", format: { type: "json_schema" } },
+        },
+        apiKey,
+      );
+      expect(payload).toEqual({
+        thinking: { type: "disabled" },
+        output_config: { format: { type: "json_schema" } },
+      });
+      expect(headers).toBeUndefined();
+    }
   });
 
   it("holds an off setting's effort to its ceiling, and says so once", () => {

@@ -13,9 +13,12 @@ import {
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
+import { AccountRowName } from "@/components/settings/AccountRowName";
 import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { useGateway } from "@/gateway/hooks";
+import { invalidateProviderUsage } from "@/gateway/providerUsage";
 import {
   lookupSignInQuota,
   useHarnessManagerSource,
@@ -79,11 +82,29 @@ export function MachinesTab({
   error: string | null;
   reload: (opts?: { forceProbe?: boolean }) => Promise<void>;
 }) {
+  const gw = useGateway();
   const source = useHarnessManagerSource();
   const [editingMachine, setEditingMachine] = useState<MachineListItem | null>(null);
   const [savingLimit, setSavingLimit] = useState(false);
   const [reauthingId, setReauthingId] = useState<string | null>(null);
+  const [renamingSignInId, setRenamingSignInId] = useState<string | null>(null);
   const [showUnlisted, setShowUnlisted] = useState(false);
+
+  const handleRenameSignIn = async (profileId: string, name: string) => {
+    const customName = name.trim();
+    const response = await gw.request("providers.setAccountName", {
+      profileId,
+      name: customName || null,
+    });
+    if (!response.ok) {
+      const message = response.error?.message ?? "The connection name could not be saved.";
+      toast.error(message);
+      throw new Error(message);
+    }
+    invalidateProviderUsage();
+    toast.success(customName ? `Connection named ${customName}.` : "Connection name removed.");
+    await reload();
+  };
 
   const handleSaveSeatLimit = async (limit: number | null) => {
     if (!editingMachine) return;
@@ -355,6 +376,13 @@ export function MachinesTab({
                         : signIn.signedIn
                           ? "Signed in"
                           : "Not signed in");
+                    const customName = signIn.customName?.trim() || undefined;
+                    const primaryLabel = customName || displayLabel;
+                    const metaParts = [
+                      customName && signIn.email ? signIn.email : undefined,
+                      signIn.plan,
+                      isoLabel,
+                    ].filter(Boolean);
                     const limitHitsText = `${signIn.limitHitsToday} ${
                       signIn.limitHitsToday === 1 ? "limit hit" : "limit hits"
                     } today`;
@@ -364,21 +392,34 @@ export function MachinesTab({
                         key={signIn.id}
                         data-machine-signin={signIn.id}
                         data-machine-signin-warning={warning ? "" : undefined}
-                        className="space-y-1"
+                        className="group space-y-1"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <HarnessLogo id={signIn.harness} name="Antigravity CLI" />
-                            <span
-                              className={cn(
-                                "text-xs font-semibold",
-                                signIn.signedIn || signIn.probeStatus === "offline" ? "text-foreground" : "text-destructive",
-                              )}
-                            >
-                              {displayLabel}
-                            </span>
+                            {signIn.profileId ? (
+                              <AccountRowName
+                                name={primaryLabel}
+                                customName={customName}
+                                defaultName={displayLabel}
+                                editing={renamingSignInId === signIn.id}
+                                onEditingChange={(open) => setRenamingSignInId(open ? signIn.id : null)}
+                                onRename={(nextName) => handleRenameSignIn(signIn.profileId!, nextName)}
+                              />
+                            ) : (
+                              <span
+                                className={cn(
+                                  "text-xs font-semibold",
+                                  signIn.signedIn || signIn.probeStatus === "offline"
+                                    ? "text-foreground"
+                                    : "text-destructive",
+                                )}
+                              >
+                                {primaryLabel}
+                              </span>
+                            )}
                             <span className="text-xs text-muted-foreground">
-                              {[signIn.plan, isoLabel].filter(Boolean).join(" · ")}
+                              {metaParts.join(" · ")}
                             </span>
                           </div>
 

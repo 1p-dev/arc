@@ -3726,21 +3726,22 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     };
   }
 
-  // A delivered reply may have no run id: a repeat of a reply whose turn has already run has no dispatch left to
-  // read. It records none (no run would ever match a made-up one), and its thread pointer keeps the earlier pointer's
-  // run id for the same message, else the message id, which the pointer uses only to name its rows.
+  // Only a reply's first delivery adds its thread pointer. A repeat of the same message (the same idempotency key)
+  // leaves the thread exactly as it was: the earlier pointer keeps its time and its place. Its time is the reader's
+  // lower bound for finding the operator's row, so a pointer re-stamped with the repeat's time would read as empty,
+  // and the exchange would drop out of the entry and of the next reply's "Recent inbox thread".
+  // A delivered reply may have no run id (a repeat whose turn has already run has no dispatch left to read): it records
+  // none, since no run would ever match a made-up one, and a new pointer names its rows by the message id instead.
   const existingThread = entryForDelivery.thread ?? [];
-  const earlierPointer = existingThread.find((p) => p.userMessageId === delivered.userMessageId);
+  const isRepeat = existingThread.some((p) => p.userMessageId === delivered.userMessageId);
   const pointer: InboxThreadPointer = {
     sessionKey: resolved.sessionKey,
     sessionId: delivered.sessionId || resolved.sessionId,
-    runId: delivered.runId || earlierPointer?.runId || delivered.userMessageId,
+    runId: delivered.runId || delivered.userMessageId,
     userMessageId: delivered.userMessageId,
     at: replyTurnAt,
   };
-  const nextThread = [...existingThread.filter((p) => p.userMessageId !== pointer.userMessageId), pointer].slice(
-    -MAX_INBOX_THREAD_POINTERS,
-  );
+  const nextThread = isRepeat ? existingThread : [...existingThread, pointer].slice(-MAX_INBOX_THREAD_POINTERS);
 
   const written = db
     .prepare(
