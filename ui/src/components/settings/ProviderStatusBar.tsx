@@ -109,7 +109,7 @@ export function ProviderStatusBar() {
           align: "start",
           "data-provider-status-popover": "",
           className:
-            "flex w-64 flex-col p-1.5 max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
+            "flex w-64 flex-col p-1.5 max-h-[min(26rem,var(--radix-popover-content-available-height,calc(100dvh-24px)))]",
         }}
         sheetClassName="px-2 pb-4"
         trigger={
@@ -154,7 +154,7 @@ export function ProviderStatusBar() {
                   rel="noreferrer noopener"
                   title={`${name} status page`}
                   data-provider-status-entry={id}
-                  className="flex items-center justify-between gap-2.5 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+                  className="flex items-center justify-between gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <ProviderLogo providerId={id} name={name} className="h-5 w-5 shrink-0" />
