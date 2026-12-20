@@ -209,7 +209,7 @@ function emptyAssociations(): Candidate["associations"] {
   };
 }
 
-function normaliseEndpoint(endpoint: string | null | undefined): string {
+export function normaliseEndpoint(endpoint: string | null | undefined): string {
   const value = endpoint?.trim();
   if (!value) {
     return "default";

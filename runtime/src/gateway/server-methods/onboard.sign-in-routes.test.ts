@@ -146,6 +146,11 @@ const ownAccountHook = vi.hoisted(() => ({
 }));
 vi.mock("../player-one-plans-own-account.js", () => ownAccountHook);
 
+const foldFirstModelHook = vi.hoisted(() => ({
+  notifyFoldFirstModelWatcher: vi.fn(),
+}));
+vi.mock("../../knowledge/fold-first-model-reindex.js", () => foldFirstModelHook);
+
 const { onboardHandlers } = await import("./onboard.js");
 const { accountBackfillAttempts, backfillAccountProfiles } =
   await import("../../agents/auth-profiles/account-identity.js");
@@ -197,6 +202,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     clearDeviceSignInsForTests();
     accountBackfillAttempts().clear();
     ownAccountHook.afterChatUseMayHaveStarted.mockClear();
+    foldFirstModelHook.notifyFoldFirstModelWatcher.mockClear();
   });
 
   afterEach(() => {
@@ -286,6 +292,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
       });
       const { profileId } = cbRespond.mock.calls[0][1] as { profileId: string };
       expect(broadcast).toHaveBeenCalledOnce();
+      expect(foldFirstModelHook.notifyFoldFirstModelWatcher).toHaveBeenCalledWith("auth:providers.changed");
       expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({
         profileId,
         wasRoutableForChat: false,
@@ -595,6 +602,7 @@ describe("onboard interactive sign-in routes (real handlers + bundled extensions
     expect(JSON.stringify(doneStatus.mock.calls)).not.toContain(DEVICE_CODE);
 
     const { profileId } = doneStatus.mock.calls[0][1] as { profileId: string };
+    expect(foldFirstModelHook.notifyFoldFirstModelWatcher).toHaveBeenCalledWith("auth:providers.changed");
     expect(ownAccountHook.afterChatUseMayHaveStarted).toHaveBeenCalledExactlyOnceWith({
       profileId,
       wasRoutableForChat: false,
