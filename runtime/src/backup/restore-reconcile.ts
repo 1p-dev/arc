@@ -67,7 +67,8 @@ const liveDeps: ReconcileDeps = {
     const { foldAttach } = await import("../knowledge/fold-manager.js");
     // The row still names the source's Fold project, which does not exist on
     // this instance's Fold; the attach finds it missing and creates one here.
-    await foldAttach({ workspaceId, ...(subdir ? { subdir } : {}) });
+    // It was indexed on the source, so the restore indexes it again here.
+    await foldAttach({ workspaceId, ...(subdir ? { subdir } : {}), initialIndex: true });
   },
   attachMemorySpacesFold: async (slugs) => {
     const { attachFoldToDiscoveredMemorySystems } = await import("../knowledge/memory-system-manage.js");

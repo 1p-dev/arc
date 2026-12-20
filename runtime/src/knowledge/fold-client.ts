@@ -1017,7 +1017,10 @@ export class FoldClient {
    */
   async updateProject(
     idOrSlug: string,
-    params: Partial<Pick<FoldProject, "name" | "description" | "include" | "exclude">>,
+    params: Partial<Pick<FoldProject, "name" | "description" | "include" | "exclude">> & {
+      /** Largest file to index, in bytes; overrides the server default for this project. 0 clears it. */
+      max_file_bytes?: number;
+    },
   ): Promise<FoldProject> {
     return this.request("PUT", `/projects/${encodeURIComponent(idOrSlug)}`, params);
   }
@@ -1171,8 +1174,8 @@ export class FoldClient {
     return this.request("DELETE", `/projects/${encodeURIComponent(idOrSlug)}/pause`);
   }
 
-  async getJob(jobId: string): Promise<FoldJobInfo> {
-    return this.request("GET", `/status/jobs/${encodeURIComponent(jobId)}`);
+  async getJob(jobId: string, signal?: AbortSignal): Promise<FoldJobInfo> {
+    return this.request("GET", `/status/jobs/${encodeURIComponent(jobId)}`, undefined, undefined, signal);
   }
 
   /**
@@ -1199,7 +1202,10 @@ export class FoldClient {
    * (servers >= 0.5.12). Reserve force for "the index is wrong / re-summarise
    * everything"; never fire it in a loop.
    */
-  async reindexProject(idOrSlug: string, opts?: { force?: boolean }): Promise<FoldReindexResponse> {
+  async reindexProject(
+    idOrSlug: string,
+    opts?: { force?: boolean; signal?: AbortSignal },
+  ): Promise<FoldReindexResponse> {
     const requestedForce = opts?.force === true;
     const response = await this.request<{
       job_id: string;
@@ -1208,7 +1214,13 @@ export class FoldClient {
       requested_force?: boolean;
       effective_force?: boolean;
       deduplicated?: boolean;
-    }>("POST", `/projects/${encodeURIComponent(idOrSlug)}/reindex`, requestedForce ? { force: true } : undefined);
+    }>(
+      "POST",
+      `/projects/${encodeURIComponent(idOrSlug)}/reindex`,
+      requestedForce ? { force: true } : undefined,
+      undefined,
+      opts?.signal,
+    );
 
     const deduplicated = response.deduplicated ?? /already (?:queued|in progress)/iu.test(response.message);
     let effectiveForce = typeof response.effective_force === "boolean" ? response.effective_force : null;
@@ -1219,7 +1231,7 @@ export class FoldClient {
     // they may have joined an active force pass.
     if (effectiveForce === null && response.job_id && (requestedForce || deduplicated)) {
       try {
-        const job = await this.getJob(response.job_id);
+        const job = await this.getJob(response.job_id, opts?.signal);
         const jobForce = job.metadata?.force;
         effectiveForce = typeof jobForce === "boolean" ? jobForce : null;
       } catch {

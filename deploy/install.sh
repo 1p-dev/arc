@@ -7,9 +7,10 @@
 # Unattended install:
 #   curl -fsSL https://1p.dev/install | bash -s -- \
 #     --non-interactive --password-file /path/to/pw \
-#     --url https://arc.example.com --with-fold --no-voice --install-docker
-#   (add --fold-ollama-url <url> or --fold-embedding-key-file <path> to give
-#   Fold an embedding provider for its memory search)
+#     --url https://arc.example.com --no-voice --install-docker \
+#     --fold-gemini-key-file /path/to/gemini-key
+#   (Arc's memory search, Fold, needs one embedding provider: a Gemini key file,
+#   --fold-openrouter-key-file <path>, or your own Ollama with --fold-ollama-url <url>)
 #
 # Sends no telemetry. Never writes ARC_VERSION=latest. Never overwrites .env.
 
@@ -120,35 +121,60 @@ MSG_PROMPT_USERNAME='Operator username [admin]: '
 MSG_PROMPT_PASSWORD='Operator password (input hidden): '
 MSG_PROMPT_PASSWORD_CONFIRM='Confirm operator password: '
 MSG_PROMPT_URL='Public address where you will open Arc [http://localhost:8080]: '
-MSG_PROMPT_FOLD='Add Fold Community semantic memory? [Y/n] '
 MSG_PROMPT_VOICE='Add real-time voice calls? [y/N] '
 
-# shellcheck disable=SC2016
-MSG_PROMPT_FOLD_EMBEDDING='Fold memory search needs an embedding provider. Choose one:
-  1) Your own Ollama (stays on your machines) - URL, e.g. http://host.docker.internal:11434
-     (run `ollama pull nomic-embed-text` there first)
-  2) A free Google Gemini API key - note: this sends your text to Google for embedding
-  3) Skip for now'
-MSG_PROMPT_FOLD_EMBEDDING_CHOICE='Choice [1/2/3, default 3]: '
+MSG_PROMPT_FOLD_EMBEDDING='Arc'"'"'s memory search (Fold) needs an embedding provider: it turns your text
+into numbers so Arc can find things by meaning. Choose one:
+  1) A Google Gemini API key (free tier; sends your text to Google)
+  2) An OpenRouter API key (paid; sends your text to OpenRouter)
+  3) Your own Ollama (stays on your machines; you run it and pull the model)'
+MSG_PROMPT_FOLD_EMBEDDING_CHOICE='Choice [1/2/3]: '
+MSG_FOLD_GEMINI_STEPS='To get a free Gemini API key:
+  1. Open https://aistudio.google.com/apikey and sign in with a Google account.
+  2. Click "Create API key", then copy the key.
+  3. Paste it below.
+The free tier costs nothing; its limits are shown in AI Studio. On the free
+tier Google may use what you send to improve its products.'
+MSG_PROMPT_FOLD_GEMINI_KEY='Gemini API key (input hidden): '
+MSG_PROMPT_FOLD_OPENROUTER_KEY='OpenRouter API key from https://openrouter.ai/keys (input hidden): '
+MSG_FOLD_OLLAMA_NOTE='Ollama must be running where Fold can reach it, with the model pulled:
+  ollama pull nomic-embed-text'
 MSG_PROMPT_FOLD_OLLAMA_URL='Ollama URL [http://host.docker.internal:11434]: '
-MSG_PROMPT_FOLD_GEMINI_KEY='Gemini API key from https://aistudio.google.com/apikey (input hidden, Enter to skip): '
 MSG_FOLD_EMBEDDING_CHOICE_INVALID='Please enter 1, 2 or 3.'
-# shellcheck disable=SC2016
-MSG_FOLD_EMBEDDING_SKIPPED='Fold memory search is off until you add an embedding provider (OLLAMA_URL or GOOGLE_API_KEY) to .env and run `docker compose up -d`. Arc'"'"'s built-in search still works.'
+MSG_FOLD_KEY_EMPTY='A key is needed. Paste it, or press Ctrl+C to stop.'
+MSG_FOLD_REQUIRED="Error: Fold memory search is part of Arc and can't be left out."
+MSG_FOLD_EMBEDDING_MISSING='Error: Arc'"'"'s memory search needs an embedding provider. Re-run with one of:
+  --fold-gemini-key-file <path>      a Google Gemini API key (free: https://aistudio.google.com/apikey)
+  --fold-openrouter-key-file <path>  an OpenRouter API key
+  --fold-ollama-url <url>            your own Ollama, e.g. http://host.docker.internal:11434
+Nothing was changed.'
 MSG_FOLD_OLLAMA_CHECK_FMT='Checking that Ollama answers at %s ...'
 # shellcheck disable=SC2016  # backticks are literal text
 MSG_FOLD_OLLAMA_UNREACHABLE_FMT='Warning: Ollama did not answer at %s. Fold memory search will not work until it does (start Ollama and run `ollama pull nomic-embed-text`). The install carries on.'
 MSG_FOLD_OLLAMA_URL_INVALID_FMT='Invalid Ollama URL "%s": use http://host:port or https://host:port.'
-MSG_FOLD_EMBEDDING_BOTH='Choose one Fold embedding provider: pass --fold-ollama-url or --fold-embedding-key-file, not both.'
+MSG_FOLD_EMBEDDING_BOTH='Choose one embedding provider for Fold: pass only one of --fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url.'
 MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT='Cannot read Fold embedding key file: %s'
 MSG_FOLD_EMBEDDING_KEY_FILE_EMPTY_FMT='Fold embedding key file is empty: %s'
+MSG_FOLD_SUMMARY_FMT='Memory search (Fold) is part of Arc; it uses %s for embeddings.'
 
 MSG_PASSWORD_MISMATCH='Passwords did not match. Try again.'
 MSG_PASSWORD_EMPTY='Password cannot be empty. Try again.'
 
 MSG_NO_TTY='Cannot prompt because no terminal is attached.
-Re-run with --non-interactive and pass the required flags (--password or --password-file, and optionally --url, --username, --with-fold/--no-fold, --fold-ollama-url or --fold-embedding-key-file, --with-voice/--no-voice, --install-docker).
+Re-run with --non-interactive and pass the required flags (--password or --password-file, and optionally --url, --username, an embedding provider (--fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url), --with-voice/--no-voice, --install-docker).
 Run install.sh --help for all options.'
+
+MSG_PROMPT_EOF='Input ended before an answer was given; stopping without writing .env.
+For an unattended install, re-run with --non-interactive and the required flags (--password-file, and one embedding provider: --fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url).
+Run install.sh --help for all options.'
+
+MSG_PROMPT_TOO_MANY_INVALID='Too many invalid answers; stopping without writing .env.
+For an unattended install, re-run with --non-interactive and the required flags (--password-file, and one embedding provider: --fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url).
+Run install.sh --help for all options.'
+
+MSG_UPGRADE_PROMPT_EOF_FMT='No answer: stopping. Nothing was changed.
+To upgrade without prompts, run:
+  cd %s && ./upgrade.sh v%s'
 
 MSG_STEP_DOWNLOAD_FMT='Downloading Arc deploy files (v%s)...'
 MSG_STEP_WRITE_ENV_FMT='Writing %s/.env (permissions 600) with generated secrets...'
@@ -172,6 +198,13 @@ Check what happened:
   docker compose ps
   docker compose logs --tail 100 gateway
   ./smoke-check.sh'
+
+MSG_COLIMA_PORT_FORWARD_FAILED_FMT='Arc is running in Colima, but Docker'\''s port forward from Colima to this Mac isn'\''t answering on http://localhost:%s.
+Your configuration is saved in %s/.env.
+
+Restart Colima, then run the smoke check:
+  %s
+  cd %s && ./smoke-check.sh'
 
 # ============================================================================
 # DEFAULTS AND CONSTANTS
@@ -206,9 +239,10 @@ OPT_PASSWORD_FILE=""
 OPT_URL=""
 OPT_URL_SET=0
 OPT_PORT=""
-OPT_WITH_FOLD=""
 OPT_FOLD_OLLAMA_URL=""
-OPT_FOLD_EMBEDDING_KEY_FILE=""
+OPT_FOLD_GEMINI_KEY_FILE=""
+OPT_FOLD_OPENROUTER_KEY_FILE=""
+OPT_FOLD_PROVIDER_FLAGS=0
 OPT_WITH_VOICE=""
 OPT_INSTALL_DOCKER=0
 OPT_COLIMA_MEMORY=8
@@ -240,7 +274,10 @@ cleanup() {
     rm -f "$TMP_ENV_FILE"
   fi
 }
-trap cleanup EXIT INT TERM
+# Ctrl-C or TERM stops the install: cleanup runs from the EXIT trap. (A trap that
+# ran cleanup on INT or TERM would let the script carry on afterwards.)
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # ============================================================================
 # HELPERS
@@ -258,12 +295,16 @@ Options:
   --password-file <path>    Read initial operator password from file
   --url <url>               Public browser URL (default: http://localhost:8080)
   --port <port>             Host HTTP port for Traefik (default: 8080)
-  --with-fold               Enable Fold Community semantic memory
-  --no-fold                 Disable Fold Community semantic memory
-  --fold-ollama-url <url>   Fold embeddings from your own Ollama (e.g. http://host.docker.internal:11434)
-  --fold-embedding-key-file <path>
-                            Read a Google Gemini API key for Fold embeddings from file
-                            (sends your text to Google for embedding)
+  --fold-gemini-key-file <path>
+                            Embedding provider for Arc's memory search (Fold): read a
+                            Google Gemini API key from file (free tier; sends your
+                            text to Google). Get one at https://aistudio.google.com/apikey
+  --fold-openrouter-key-file <path>
+                            Embedding provider: read an OpenRouter API key from file
+                            (paid; sends your text to OpenRouter)
+  --fold-ollama-url <url>   Embedding provider: your own Ollama
+                            (e.g. http://host.docker.internal:11434)
+                            One of these three is required.
   --with-voice              Enable real-time voice calls
   --no-voice                Disable real-time voice calls
   --install-docker          Consent to installing Docker / Colima if missing
@@ -401,26 +442,42 @@ prompt_line() {
   local prompt="$1"
   local out_var="$2"
   local secret="${3:-0}"
+  local eof_msg="${4:-$MSG_PROMPT_EOF}"
   local line_reply=""
+  local rc=0
   if ! can_prompt; then
     die "$MSG_NO_TTY" 2
   fi
   if [[ -t 0 ]]; then
     if (( secret == 1 )); then
-      read -r -s -p "$prompt" line_reply
+      read -r -s -p "$prompt" line_reply || rc=$?
       printf '\n'
     else
-      read -r -p "$prompt" line_reply
+      read -r -p "$prompt" line_reply || rc=$?
     fi
   else
     if (( secret == 1 )); then
-      printf '%s' "$prompt" > /dev/tty
-      read -r -s line_reply < /dev/tty
-      printf '\n' > /dev/tty
+      printf '%s' "$prompt" > /dev/tty 2>/dev/null || rc=$?
+      if (( rc == 0 )); then
+        read -r -s line_reply < /dev/tty || rc=$?
+        printf '\n' > /dev/tty 2>/dev/null || true
+      fi
     else
-      printf '%s' "$prompt" > /dev/tty
-      read -r line_reply < /dev/tty
+      printf '%s' "$prompt" > /dev/tty 2>/dev/null || rc=$?
+      if (( rc == 0 )); then
+        read -r line_reply < /dev/tty || rc=$?
+      fi
     fi
+  fi
+  if (( rc != 0 )); then
+    if (( secret == 0 )); then
+      if [[ -t 0 ]]; then
+        printf '\n'
+      else
+        printf '\n' > /dev/tty 2>/dev/null || true
+      fi
+    fi
+    die "$eof_msg" 2
   fi
   line_reply="${line_reply%$'\r'}"
   printf -v "$out_var" '%s' "$line_reply"
@@ -429,8 +486,9 @@ prompt_line() {
 prompt_yes_no() {
   local prompt="$1"
   local default_ans="$2" # y or n
+  local eof_msg="${3:-$MSG_PROMPT_EOF}"
   local reply=""
-  prompt_line "$prompt" reply 0
+  prompt_line "$prompt" reply 0 "$eof_msg"
   reply="${reply#"${reply%%[![:space:]]*}"}"
   reply="${reply%"${reply##*[![:space:]]}"}"
   if [[ -z "$reply" ]]; then
@@ -443,7 +501,65 @@ prompt_yes_no() {
   esac
 }
 
+# Variables owned by .env (secrets, service wiring, and Compose steering).
+# Unset before calling `docker compose` so host shell exports never override
+# .env; documented staging image overrides (PLAYER_ONE_*_IMAGE, FOLD_IMAGE,
+# FOLD_VERSION, TRAEFIK_IMAGE, QDRANT_IMAGE) remain shell-settable.
+COMPOSE_UNSET_VARS=(
+  ARC_VERSION
+  HTTP_PORT
+  COMPOSE_FILE
+  COMPOSE_PATH_SEPARATOR
+  COMPOSE_PROJECT_NAME
+  COMPOSE_PROFILES
+  COMPOSE_ENV_FILES
+  COMPOSE_IGNORE_ORPHANS
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_CONTENT_HOST
+  PLAYER_ONE_ROUTER_URL
+  PLAYER_ONE_ROUTER_HOST
+  SEARCH_INDEXER_API_KEY
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  VOICE_BOT_LOG_LEVEL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
 run_docker() {
+  if [[ "${1:-}" == "compose" ]]; then
+    (
+      unset "${COMPOSE_UNSET_VARS[@]}"
+      if (( USE_SUDO_DOCKER == 1 )); then
+        sudo docker "$@"
+      else
+        docker "$@"
+      fi
+    )
+    return $?
+  fi
   if (( USE_SUDO_DOCKER == 1 )); then
     sudo docker "$@"
   else
@@ -925,6 +1041,130 @@ docker_update_hint() {
   fi
 }
 
+# Extract a Colima profile name from a Docker context or daemon name
+# ("colima" / "colima-default" -> "default", "colima-<profile>" -> "<profile>").
+colima_profile_from_name() {
+  local name="$1"
+  case "$name" in
+    colima|colima-default)
+      printf 'default'
+      return 0
+      ;;
+    colima-?*)
+      printf '%s' "${name#colima-}"
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# Extract a Colima profile name from DOCKER_HOST when it points at Colima.
+colima_profile_from_docker_host() {
+  local host="$1"
+  if [[ "$host" =~ (^|/)\.?colima/([^/]+)/docker\.sock ]]; then
+    printf '%s' "${BASH_REMATCH[2]}"
+    return 0
+  fi
+  if [[ "$host" == *colima* ]]; then
+    printf 'default'
+    return 0
+  fi
+  return 1
+}
+
+# Print the active Colima profile name ("default" or "<profile>") and return 0
+# when macOS is talking to a Colima Docker daemon. Returns 1 for Linux, WSL2,
+# Docker Desktop, OrbStack, Rancher Desktop, Lima, Finch, or remote daemons.
+colima_active_profile() {
+  local os="$1"
+  [[ "$os" == "macos" ]] || return 1
+  command -v colima >/dev/null 2>&1 || return 1
+
+  local docker_os docker_name docker_ctx profile=""
+  docker_os="$(run_docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)"
+  case "$docker_os" in
+    *"Docker Desktop"*|*"OrbStack"*|*"Rancher Desktop"*) return 1 ;;
+  esac
+
+  # DOCKER_HOST overrides the active Docker context, so check it first when set.
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    docker_name="$(run_docker info --format '{{.Name}}' 2>/dev/null || true)"
+    if profile="$(colima_profile_from_name "$docker_name")"; then
+      printf '%s' "$profile"
+      return 0
+    fi
+    if profile="$(colima_profile_from_docker_host "$DOCKER_HOST")"; then
+      printf '%s' "$profile"
+      return 0
+    fi
+    return 1
+  fi
+
+  docker_ctx="$(run_docker context show 2>/dev/null || true)"
+  if profile="$(colima_profile_from_name "$docker_ctx")"; then
+    printf '%s' "$profile"
+    return 0
+  fi
+
+  # For default, empty, or other contexts, require positive proof from the daemon name.
+  docker_name="$(run_docker info --format '{{.Name}}' 2>/dev/null || true)"
+  if profile="$(colima_profile_from_name "$docker_name")"; then
+    printf '%s' "$profile"
+    return 0
+  fi
+  return 1
+}
+
+# On macOS with Colima, a VM that has been running across Mac sleep can lose its
+# host port forward while containers inside the VM keep serving. Probe the host
+# port briefly after `docker compose up -d`; probing "/" hits Traefik/static UI
+# (independent of gateway warm-up latency) and any HTTP status proves the forward
+# works. If nothing answers while traefik is running, stop with plain instructions
+# rather than hanging in smoke.
+check_colima_host_port() {
+  local os="$1"
+  local install_dir="$2"
+  local http_port="$3"
+  local colima_profile=""
+
+  colima_profile="$(colima_active_profile "$os")" || return 0
+
+  local wait_s="${ARC_INSTALL_COLIMA_PORT_WAIT_S:-10}"
+  if [[ ! "$wait_s" =~ ^[0-9]+$ ]]; then
+    wait_s=10
+  fi
+
+  local deadline=$((SECONDS + wait_s))
+  local http_code=""
+  while :; do
+    http_code="$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://localhost:${http_port}/" 2>/dev/null || true)"
+    if [[ "$http_code" =~ ^[1-5][0-9][0-9]$ ]]; then
+      return 0
+    fi
+    if (( SECONDS >= deadline )); then
+      break
+    fi
+    sleep 1
+  done
+
+  local running_services=""
+  running_services="$(
+    if cd "$install_dir" 2>/dev/null; then
+      run_docker compose ps --services --status running 2>/dev/null || true
+    fi
+  )"
+  if grep -qx "traefik" <<< "$running_services"; then
+    local restart_cmd="colima restart"
+    if [[ -n "$colima_profile" && "$colima_profile" != "default" ]]; then
+      restart_cmd="colima restart ${colima_profile}"
+    fi
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_COLIMA_PORT_FORWARD_FAILED_FMT" "$http_port" "$install_dir" "$restart_cmd" "$install_dir")" 1
+  fi
+}
+
 # ============================================================================
 # VERSION RESOLUTION AND DEPLOY FILE DOWNLOAD
 # ============================================================================
@@ -1068,64 +1308,132 @@ valid_ollama_url() {
   [[ "$1" =~ ^https?://[A-Za-z0-9._~:@%/-]+$ ]]
 }
 
-# Fold's embedding provider, chosen once when Fold is on. Sets FOLD_OLLAMA_URL or
-# FOLD_GOOGLE_API_KEY (at most one); both empty means skipped. The key is read
-# from a file or hidden input, never from the command line, and never printed.
-FOLD_OLLAMA_URL=""
-FOLD_GOOGLE_API_KEY=""
-choose_fold_embedding() {
-  if [[ -n "$OPT_FOLD_OLLAMA_URL" ]]; then
-    FOLD_OLLAMA_URL="${OPT_FOLD_OLLAMA_URL%/}"
-    return 0
-  fi
-  if [[ -n "$OPT_FOLD_EMBEDDING_KEY_FILE" ]]; then
-    # shellcheck disable=SC2059
-    [[ -r "$OPT_FOLD_EMBEDDING_KEY_FILE" && ! -d "$OPT_FOLD_EMBEDDING_KEY_FILE" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT" "$OPT_FOLD_EMBEDDING_KEY_FILE")" 2
-    # Same as a typed key: an API key holds no whitespace, so drop all of it.
-    FOLD_GOOGLE_API_KEY="$(tr -d '[:space:]' < "$OPT_FOLD_EMBEDDING_KEY_FILE")"
-    # shellcheck disable=SC2059
-    [[ -n "$FOLD_GOOGLE_API_KEY" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_EMPTY_FMT" "$OPT_FOLD_EMBEDDING_KEY_FILE")" 2
-    return 0
-  fi
-  can_prompt || return 0
+# Fold's embedding provider: exactly one, always. Sets FOLD_EMBED_VAR (the .env
+# name Fold reads: GOOGLE_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL) and
+# FOLD_EMBED_VALUE. Keys are read from a file or hidden input, never from the
+# command line, and never printed. OpenAI is not offered: Fold would also turn
+# the same key on as an LLM with no switch to stop it, and OpenRouter serves the
+# same embedding model.
+FOLD_EMBED_VAR=""
+FOLD_EMBED_VALUE=""
 
-  local choice="" url_input="" key_input=""
-  if [[ -t 0 ]]; then
-    printf '%s\n' "$MSG_PROMPT_FOLD_EMBEDDING"
-  else
-    printf '%s\n' "$MSG_PROMPT_FOLD_EMBEDDING" > /dev/tty
+# Reads an API key file into FOLD_EMBED_VALUE, or stops.
+read_fold_key_file() {
+  local path="$1"
+  # shellcheck disable=SC2059
+  [[ -r "$path" && ! -d "$path" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_UNREADABLE_FMT" "$path")" 2
+  # Same as a typed key: an API key holds no whitespace, so drop all of it.
+  FOLD_EMBED_VALUE="$(tr -d '[:space:]' < "$path")"
+  # shellcheck disable=SC2059
+  [[ -n "$FOLD_EMBED_VALUE" ]] || die "$(printf "$MSG_FOLD_EMBEDDING_KEY_FILE_EMPTY_FMT" "$path")" 2
+}
+
+# The provider from flags, if one was given. Runs before any change, so a bad
+# key file stops the install with nothing done.
+fold_embedding_from_flags() {
+  if [[ -n "$OPT_FOLD_OLLAMA_URL" ]]; then
+    FOLD_EMBED_VAR="OLLAMA_URL"
+    FOLD_EMBED_VALUE="${OPT_FOLD_OLLAMA_URL%/}"
+  elif [[ -n "$OPT_FOLD_GEMINI_KEY_FILE" ]]; then
+    FOLD_EMBED_VAR="GOOGLE_API_KEY"
+    read_fold_key_file "$OPT_FOLD_GEMINI_KEY_FILE"
+  elif [[ -n "$OPT_FOLD_OPENROUTER_KEY_FILE" ]]; then
+    FOLD_EMBED_VAR="OPENROUTER_API_KEY"
+    read_fold_key_file "$OPT_FOLD_OPENROUTER_KEY_FILE"
   fi
+}
+
+# Asks for a key until one is given (hidden input), stopping after 3 empty answers.
+prompt_fold_key() {
+  local prompt="$1"
+  local key_input=""
+  local attempts=0
+  while :; do
+    prompt_line "$prompt" key_input 1
+    key_input="${key_input//[[:space:]]/}"
+    if [[ -n "$key_input" ]]; then
+      FOLD_EMBED_VALUE="$key_input"
+      return 0
+    fi
+    attempts=$((attempts + 1))
+    if (( attempts >= 3 )); then
+      die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+    fi
+    printf '%s\n' "$MSG_FOLD_KEY_EMPTY"
+  done
+}
+
+# Prints to the person running the installer, whether stdin is a terminal or the script.
+say_to_tty() {
+  if [[ -t 0 ]]; then
+    printf '%s\n' "$1"
+  else
+    printf '%s\n' "$1" > /dev/tty 2>/dev/null || die "$MSG_PROMPT_EOF" 2
+  fi
+}
+
+# Always asks when no flag chose one; there is no skip.
+choose_fold_embedding() {
+  [[ -n "$FOLD_EMBED_VAR" ]] && return 0
+  # Unattended runs without a flag were stopped before any change.
+  can_prompt || die "$MSG_FOLD_EMBEDDING_MISSING" 2
+
+  local choice="" url_input=""
+  local attempts=0 url_attempts=0
+  say_to_tty "$MSG_PROMPT_FOLD_EMBEDDING"
   while :; do
     prompt_line "$MSG_PROMPT_FOLD_EMBEDDING_CHOICE" choice 0
     choice="${choice//[[:space:]]/}"
     case "$choice" in
       1)
+        say_to_tty "$MSG_FOLD_GEMINI_STEPS"
+        FOLD_EMBED_VAR="GOOGLE_API_KEY"
+        prompt_fold_key "$MSG_PROMPT_FOLD_GEMINI_KEY"
+        return 0
+        ;;
+      2)
+        FOLD_EMBED_VAR="OPENROUTER_API_KEY"
+        prompt_fold_key "$MSG_PROMPT_FOLD_OPENROUTER_KEY"
+        return 0
+        ;;
+      3)
+        say_to_tty "$MSG_FOLD_OLLAMA_NOTE"
+        url_attempts=0
         while :; do
           prompt_line "$MSG_PROMPT_FOLD_OLLAMA_URL" url_input 0
           url_input="${url_input//[[:space:]]/}"
           [[ -n "$url_input" ]] || url_input="http://host.docker.internal:11434"
           if valid_ollama_url "$url_input"; then
-            FOLD_OLLAMA_URL="${url_input%/}"
+            FOLD_EMBED_VAR="OLLAMA_URL"
+            FOLD_EMBED_VALUE="${url_input%/}"
             return 0
           fi
           # shellcheck disable=SC2059
           printf "$MSG_FOLD_OLLAMA_URL_INVALID_FMT\n" "$url_input"
+          url_attempts=$((url_attempts + 1))
+          if (( url_attempts >= 3 )); then
+            die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+          fi
         done
         ;;
-      2)
-        prompt_line "$MSG_PROMPT_FOLD_GEMINI_KEY" key_input 1
-        key_input="${key_input//[[:space:]]/}"
-        FOLD_GOOGLE_API_KEY="$key_input"
-        return 0
-        ;;
-      ''|3)
-        return 0
-        ;;
       *)
+        attempts=$((attempts + 1))
+        if (( attempts >= 3 )); then
+          die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+        fi
         printf '%s\n' "$MSG_FOLD_EMBEDDING_CHOICE_INVALID"
         ;;
     esac
   done
+}
+
+# The provider's name for the summary line.
+fold_embedding_label() {
+  case "$FOLD_EMBED_VAR" in
+    GOOGLE_API_KEY) printf 'Google Gemini' ;;
+    OPENROUTER_API_KEY) printf 'OpenRouter' ;;
+    OLLAMA_URL) printf 'your Ollama at %s' "$FOLD_EMBED_VALUE" ;;
+  esac
 }
 
 # Non-fatal: is the chosen Ollama answering? Checked from the host, so the
@@ -1153,8 +1461,7 @@ write_env_file() {
   local password="$4"
   local public_url="$5"
   local http_port="$6"
-  local with_fold="$7"
-  local with_voice="$8"
+  local with_voice="$7"
 
   local fold_version="$DEFAULT_FOLD_VERSION"
   local qdrant_image="$DEFAULT_QDRANT_IMAGE"
@@ -1172,10 +1479,8 @@ write_env_file() {
     [[ -n "$v" ]] && traefik_image="$v"
   fi
 
+  # Fold and qdrant have no profile: they are part of Arc and always start.
   local profiles=()
-  if [[ "$with_fold" == "1" ]]; then
-    profiles+=("fold")
-  fi
   if [[ "$with_voice" == "1" ]]; then
     profiles+=("voice-bot")
   fi
@@ -1188,27 +1493,21 @@ write_env_file() {
   if (( OPT_DRY_RUN == 1 )); then
     printf '[dry-run] write %q (mode 600): ARC_VERSION=%s TRAEFIK_IMAGE=%s COMPOSE_PROFILES=%q PLAYER_ONE_SEED_USERNAME=%q PLAYER_ONE_PUBLIC_URL=%q HTTP_PORT=%s' \
       "${install_dir}/.env" "$version" "$traefik_image" "$compose_profiles" "$username" "$public_url" "$http_port"
-    if [[ "$with_fold" == "1" ]]; then
-      printf ' FOLD_VERSION=%s QDRANT_IMAGE=%s' "$fold_version" "$qdrant_image"
-      if [[ -n "$FOLD_OLLAMA_URL" ]]; then
-        printf ' OLLAMA_URL=%q' "$FOLD_OLLAMA_URL"
-      elif [[ -n "$FOLD_GOOGLE_API_KEY" ]]; then
-        printf ' GOOGLE_API_KEY=<set, not shown>'
-      else
-        printf ' (no Fold embedding provider)'
-      fi
+    printf ' FOLD_VERSION=%s QDRANT_IMAGE=%s' "$fold_version" "$qdrant_image"
+    if [[ "$FOLD_EMBED_VAR" == "OLLAMA_URL" ]]; then
+      printf ' OLLAMA_URL=%q' "$FOLD_EMBED_VALUE"
+    else
+      printf ' %s=<set, not shown>' "$FOLD_EMBED_VAR"
     fi
     printf '\n'
     return 0
   fi
 
-  local gw_token internal_secret search_key fold_token=""
+  local gw_token internal_secret search_key fold_token
   gw_token="$(generate_hex_secret)" # secret-scan-ok: generated at runtime via openssl
   internal_secret="$(generate_hex_secret)" # secret-scan-ok: generated at runtime via openssl
   search_key="$(generate_hex_secret)" # secret-scan-ok: generated at runtime via openssl
-  if [[ "$with_fold" == "1" ]]; then
-    fold_token="$(generate_fold_token)" # secret-scan-ok: generated at runtime via openssl
-  fi
+  fold_token="$(generate_fold_token)" # secret-scan-ok: generated at runtime via openssl
 
   local env_file="${install_dir}/.env"
   # Write a private temp file in the same folder, then rename it into place: a
@@ -1233,20 +1532,18 @@ write_env_file() {
       printf 'PLAYER_ONE_PUBLIC_URL=%s\n' "$(format_env_value "$public_url")"
       printf 'HTTP_PORT=%s\n' "$(format_env_value "$http_port")"
       printf 'SEARCH_INDEXER_API_KEY=%s\n' "$(format_env_value "$search_key")"
-      if [[ "$with_fold" == "1" ]]; then
-        printf '\n# Fold Community semantic memory\n'
-        printf 'FOLD_URL=http://fold:3030\n'
-        printf 'FOLD_TOKEN=%s\n' "$(format_env_value "$fold_token")"
-        printf 'FOLD_VERSION=%s\n' "$(format_env_value "$fold_version")"
-        printf 'QDRANT_IMAGE=%s\n' "$(format_env_value "$qdrant_image")"
-        if [[ -n "$FOLD_OLLAMA_URL" ]]; then
-          printf '# Fold embeddings from your own Ollama (needs: ollama pull nomic-embed-text)\n'
-          printf 'OLLAMA_URL=%s\n' "$(format_env_value "$FOLD_OLLAMA_URL")"
-        elif [[ -n "$FOLD_GOOGLE_API_KEY" ]]; then
-          printf '# Fold embeddings from Google Gemini (sends your text to Google)\n'
-          printf 'GOOGLE_API_KEY=%s\n' "$(format_env_value "$FOLD_GOOGLE_API_KEY")"
-        fi
-      fi
+      printf '\n# Fold Community: Arc'"'"'s memory search\n'
+      printf 'FOLD_URL=http://fold:3030\n'
+      printf 'FOLD_TOKEN=%s\n' "$(format_env_value "$fold_token")"
+      printf 'FOLD_VERSION=%s\n' "$(format_env_value "$fold_version")"
+      printf 'QDRANT_IMAGE=%s\n' "$(format_env_value "$qdrant_image")"
+      printf '# Fold'"'"'s embedding provider (exactly one). Changing it later needs a reindex.\n'
+      case "$FOLD_EMBED_VAR" in
+        GOOGLE_API_KEY) printf '# Google Gemini (sends your text to Google)\n' ;;
+        OPENROUTER_API_KEY) printf '# OpenRouter (sends your text to OpenRouter)\n' ;;
+        OLLAMA_URL) printf '# Your own Ollama (needs: ollama pull nomic-embed-text)\n' ;;
+      esac
+      printf '%s=%s\n' "$FOLD_EMBED_VAR" "$(format_env_value "$FOLD_EMBED_VALUE")"
       if [[ "$with_voice" == "1" ]]; then
         printf '\n# Real-time voice bot\n'
         printf 'VOICE_BOT_URL=ws://voice-bot:7860/tunnel\n'
@@ -1305,21 +1602,28 @@ parse_args() {
         shift 2
         ;;
       --with-fold)
-        OPT_WITH_FOLD="1"
+        # Fold is always installed; kept so older install commands still run.
         shift
         ;;
       --no-fold)
-        OPT_WITH_FOLD="0"
-        shift
+        die "$MSG_FOLD_REQUIRED" 2
         ;;
       --fold-ollama-url)
         [[ $# -ge 2 ]] || die "Missing value for --fold-ollama-url" 2
         OPT_FOLD_OLLAMA_URL="$2"
+        OPT_FOLD_PROVIDER_FLAGS=$((OPT_FOLD_PROVIDER_FLAGS + 1))
         shift 2
         ;;
-      --fold-embedding-key-file)
-        [[ $# -ge 2 ]] || die "Missing value for --fold-embedding-key-file" 2
-        OPT_FOLD_EMBEDDING_KEY_FILE="$2"
+      --fold-gemini-key-file|--fold-embedding-key-file)
+        [[ $# -ge 2 ]] || die "Missing value for $1" 2
+        OPT_FOLD_GEMINI_KEY_FILE="$2"
+        OPT_FOLD_PROVIDER_FLAGS=$((OPT_FOLD_PROVIDER_FLAGS + 1))
+        shift 2
+        ;;
+      --fold-openrouter-key-file)
+        [[ $# -ge 2 ]] || die "Missing value for --fold-openrouter-key-file" 2
+        OPT_FOLD_OPENROUTER_KEY_FILE="$2"
+        OPT_FOLD_PROVIDER_FLAGS=$((OPT_FOLD_PROVIDER_FLAGS + 1))
         shift 2
         ;;
       --with-voice)
@@ -1402,7 +1706,7 @@ parse_args() {
   if [[ -n "$OPT_OS_OVERRIDE" && "$OPT_DRY_RUN" != "1" ]]; then
     die "Error: --os may only be used together with --dry-run." 2
   fi
-  if [[ -n "$OPT_FOLD_OLLAMA_URL" && -n "$OPT_FOLD_EMBEDDING_KEY_FILE" ]]; then
+  if (( OPT_FOLD_PROVIDER_FLAGS > 1 )); then
     die "$MSG_FOLD_EMBEDDING_BOTH" 2
   fi
   if [[ -n "$OPT_FOLD_OLLAMA_URL" ]]; then
@@ -1473,6 +1777,9 @@ main() {
       (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
       (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")
       [[ -n "$OPT_TARBALL_URL" ]] && upgrade_args+=("--tarball-url" "$OPT_TARBALL_URL")
+      [[ -n "$OPT_FOLD_GEMINI_KEY_FILE" ]] && upgrade_args+=("--fold-gemini-key-file" "$OPT_FOLD_GEMINI_KEY_FILE")
+      [[ -n "$OPT_FOLD_OPENROUTER_KEY_FILE" ]] && upgrade_args+=("--fold-openrouter-key-file" "$OPT_FOLD_OPENROUTER_KEY_FILE")
+      [[ -n "$OPT_FOLD_OLLAMA_URL" ]] && upgrade_args+=("--fold-ollama-url" "$OPT_FOLD_OLLAMA_URL")
       cleanup
       exec "${install_dir}/upgrade.sh" "${upgrade_args[@]}"
     fi
@@ -1482,14 +1789,19 @@ main() {
 
     if [[ -n "$target_version" && "$current_ver" != "unknown" ]] && [[ "$(semver_cmp "$target_version" "$current_ver")" == "1" ]]; then
       if can_prompt && [[ -x "${install_dir}/upgrade.sh" ]]; then
-        local upgrade_prompt
+        local upgrade_prompt upgrade_eof_msg
         # shellcheck disable=SC2059
         upgrade_prompt="$(printf "$MSG_ALREADY_INSTALLED_NEWER_PROMPT_FMT" "$current_ver" "$target_version")"
-        if prompt_yes_no "$upgrade_prompt" "y"; then
+        # shellcheck disable=SC2059
+        upgrade_eof_msg="$(printf "$MSG_UPGRADE_PROMPT_EOF_FMT" "$install_dir" "$target_version")"
+        if prompt_yes_no "$upgrade_prompt" "y" "$upgrade_eof_msg"; then
           local upgrade_args=("v${target_version}" "--dir" "$install_dir")
           (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
           (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")
           [[ -n "$OPT_TARBALL_URL" ]] && upgrade_args+=("--tarball-url" "$OPT_TARBALL_URL")
+          [[ -n "$OPT_FOLD_GEMINI_KEY_FILE" ]] && upgrade_args+=("--fold-gemini-key-file" "$OPT_FOLD_GEMINI_KEY_FILE")
+          [[ -n "$OPT_FOLD_OPENROUTER_KEY_FILE" ]] && upgrade_args+=("--fold-openrouter-key-file" "$OPT_FOLD_OPENROUTER_KEY_FILE")
+          [[ -n "$OPT_FOLD_OLLAMA_URL" ]] && upgrade_args+=("--fold-ollama-url" "$OPT_FOLD_OLLAMA_URL")
           exec "${install_dir}/upgrade.sh" "${upgrade_args[@]}"
         fi
       fi
@@ -1509,6 +1821,13 @@ main() {
     if ! (( OPT_DRY_RUN == 1 && OPT_NON_INTERACTIVE == 1 )); then
       die "$MSG_NO_TTY" 2
     fi
+  fi
+
+  # Arc's memory search needs an embedding provider. Read a flag's key file now,
+  # and stop an unattended run that has none, before anything is changed.
+  fold_embedding_from_flags
+  if [[ -z "$FOLD_EMBED_VAR" ]] && ! can_prompt; then
+    die "$MSG_FOLD_EMBEDDING_MISSING" 2
   fi
 
   # 5. Preflight checks (RAM, disk, tools) before installing Docker or downloading.
@@ -1555,15 +1874,24 @@ main() {
     if (( OPT_DRY_RUN == 1 && OPT_NON_INTERACTIVE == 1 )); then
       password="dry-run-placeholder"
     elif can_prompt; then
+      local pw_attempts=0
       while :; do
         local pw1="" pw2=""
         prompt_line "$MSG_PROMPT_PASSWORD" pw1 1
         if [[ -z "$pw1" ]]; then
+          pw_attempts=$((pw_attempts + 1))
+          if (( pw_attempts >= 3 )); then
+            die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+          fi
           printf '%s\n' "$MSG_PASSWORD_EMPTY"
           continue
         fi
         prompt_line "$MSG_PROMPT_PASSWORD_CONFIRM" pw2 1
         if [[ "$pw1" != "$pw2" ]]; then
+          pw_attempts=$((pw_attempts + 1))
+          if (( pw_attempts >= 3 )); then
+            die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+          fi
           printf '%s\n' "$MSG_PASSWORD_MISMATCH"
           continue
         fi
@@ -1588,21 +1916,7 @@ main() {
     http_port="$(extract_port_from_url "$public_url")"
   fi
 
-  local with_fold="$OPT_WITH_FOLD"
-  if [[ -z "$with_fold" ]]; then
-    if can_prompt; then
-      if prompt_yes_no "$MSG_PROMPT_FOLD" "y"; then
-        with_fold="1"
-      else
-        with_fold="0"
-      fi
-    else
-      with_fold="1"
-    fi
-  fi
-  if [[ "$with_fold" == "1" ]]; then
-    choose_fold_embedding
-  fi
+  choose_fold_embedding
 
   local with_voice="$OPT_WITH_VOICE"
   if [[ -z "$with_voice" ]]; then
@@ -1620,9 +1934,9 @@ main() {
   # 9. Write .env (mode 600) with generated secrets and pinned versions.
   # shellcheck disable=SC2059
   printf "$MSG_STEP_WRITE_ENV_FMT\n" "$install_dir"
-  write_env_file "$install_dir" "$target_version" "$username" "$password" "$public_url" "$http_port" "$with_fold" "$with_voice"
-  if [[ "$with_fold" == "1" && -n "$FOLD_OLLAMA_URL" ]]; then
-    check_fold_ollama "$FOLD_OLLAMA_URL"
+  write_env_file "$install_dir" "$target_version" "$username" "$password" "$public_url" "$http_port" "$with_voice"
+  if [[ "$FOLD_EMBED_VAR" == "OLLAMA_URL" ]]; then
+    check_fold_ollama "$FOLD_EMBED_VALUE"
   fi
 
   # 10. Pull images, start stack, and smoke-check.
@@ -1647,6 +1961,7 @@ main() {
       run_docker compose up -d
     )
     if (( OPT_SKIP_SMOKE == 0 )); then
+      check_colima_host_port "$os" "$install_dir" "$http_port"
       printf '%s\n' "$MSG_STEP_SMOKE"
       if ! (
         cd "$install_dir"
@@ -1660,9 +1975,8 @@ main() {
 
   # shellcheck disable=SC2059
   printf "$MSG_SUCCESS_FMT\n" "$target_version" "$public_url" "$public_url" "$username" "$install_dir"
-  if [[ "$with_fold" == "1" && -z "$FOLD_OLLAMA_URL" && -z "$FOLD_GOOGLE_API_KEY" ]]; then
-    printf '\n%s\n' "$MSG_FOLD_EMBEDDING_SKIPPED"
-  fi
+  # shellcheck disable=SC2059
+  printf "\n$MSG_FOLD_SUMMARY_FMT\n" "$(fold_embedding_label)"
 }
 
 main "$@"

@@ -8,6 +8,12 @@ export type FoldStatus = {
   url?: string;
   healthy?: boolean;
   version?: string;
+  /**
+   * True only on a self-hosted Compose install (`PLAYER_ONE_DEPLOY=compose`).
+   * Absent everywhere else, hosted included: hints that need a shell in the
+   * install folder show only when this is true.
+   */
+  selfHosted?: boolean;
   /** The sweep's cached reading for every Fold source. `checkedAt` null means no pass has run yet. */
   unindexed?: {
     sources: FoldUnindexedBlock[];
@@ -784,6 +790,8 @@ export function createFoldApi(gateway: GatewayClient) {
       description?: string;
       include?: string[];
       exclude?: string[];
+      /** Queue the first index when the attach makes a new Fold project. */
+      initialIndex?: boolean;
     }) => requestPayload<FoldProject>(gateway, "fold.attach", params),
 
     detachWorkspace: (workspaceId: string) =>

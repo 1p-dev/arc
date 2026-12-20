@@ -1,12 +1,14 @@
 # Self-hosting Arc (Player One)
 
-Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) paired with a static web UI (`ui`), a Traefik reverse proxy (`traefik`), and a SQLite FTS5 full-text search indexer (`search-indexer`). Optional Docker Compose profiles add semantic memory search (`fold` + `qdrant`) and real-time voice calls (`voice-bot`).
+Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) paired with a static web UI (`ui`), a Traefik reverse proxy (`traefik`), a SQLite FTS5 full-text search indexer (`search-indexer`), and memory search by meaning (Fold Community: `fold` + `qdrant`), which is part of Arc. An optional Docker Compose profile adds real-time voice calls (`voice-bot`).
 
 ## Prerequisites
 
 - **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution).
-- At least 8 GiB of RAM (16 GiB recommended if enabling Fold Community and voice, or building from source) and at least 15 GiB of free disk space.
+- At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space.
+- **An embedding provider for memory search**, which the install needs: a Google Gemini API key (free tier; see [Getting a free Gemini API key](#getting-a-free-gemini-api-key)), an OpenRouter API key, or your own Ollama. See [Memory search (Fold)](#memory-search-fold).
 - `curl`, `tar`, and `openssl`. Docker Engine 26.0 or later with Docker Compose 2.26.0 or later is required (the `fold` service mounts one subpath of a volume, which older versions reject for the whole Compose file). The one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking, and `install.sh` and `upgrade.sh` stop before changing anything on an older Docker, naming the versions found and how to update.
+- `install.sh`, `upgrade.sh` and `restore.sh` act on whatever Docker your shell points at (your Docker context or `DOCKER_HOST`); check with `docker context show`.
 - An AI model provider account (API key or subscription) to connect in the app once it is up. Nothing answers until a provider is connected, and credentials are stored in the encrypted vault from the UI rather than in plaintext `.env` files.
 
 ## One-line install (recommended)
@@ -24,11 +26,11 @@ To install a specific release or run unattended, pass flags directly to the scri
 ```bash
 curl -fsSL https://1p.dev/install | bash -s -- \
   --non-interactive --install-docker --username admin --password-file /path/to/password \
-  --url https://arc.example.com --with-fold --no-voice \
-  --fold-ollama-url http://host.docker.internal:11434
+  --url https://arc.example.com --no-voice \
+  --fold-gemini-key-file /path/to/gemini-key
 ```
 
-When you choose Fold, the installer asks once for its embedding provider: your own Ollama URL, a free Google Gemini API key (hidden input), or skip. Unattended installs pass `--fold-ollama-url <url>` or `--fold-embedding-key-file <path>` (a file holding the Gemini key; the key itself never goes on the command line). See [Fold embedding provider](#fold-embedding-provider).
+Memory search (Fold Community) is part of Arc, and it needs an embedding provider. The installer always asks for one, and the install doesn't finish without it: a Google Gemini API key, an OpenRouter API key, or your own Ollama (keys are typed with hidden input). Unattended installs pass exactly one of `--fold-gemini-key-file <path>`, `--fold-openrouter-key-file <path>` or `--fold-ollama-url <url>`; a key is read from a file, never from the command line. Without one of these flags an unattended install stops before changing anything. See [Memory search (Fold)](#memory-search-fold).
 
 ## Upgrading
 
@@ -44,6 +46,15 @@ The upgrade script shows the release notes, offers a full backup of Arc and Fold
 - **Database changes only go forward; going back needs this backup.**
 - Pass `--backup` to back up without prompting, or `--no-backup` to skip the backup.
 - Moving to an older version is refused unless you pass `--restore <backup-dir>`.
+- The upgrade checks RAM and free disk first, with the installer's limits (8 GiB, 15 GiB). Pass `--force-preflight` to go on anyway.
+
+**Fold comes with the upgrade.** An Arc installed without Fold gets Fold and qdrant on its next upgrade, with no `.env` step: the gateway makes Fold's token itself (see [Fold's token](#folds-token)). Fold still needs an embedding provider. If `.env` has none, `./upgrade.sh` stops before changing anything and names the flag to add one, for example:
+
+```bash
+./upgrade.sh v4.2.0 --fold-gemini-key-file ~/gemini-key
+```
+
+An upgrade run by an `upgrade.sh` from an older release can't ask for a provider. Fold then waits, and the smoke check at the end fails with a line saying how to add one; Arc itself keeps working. Put your key in `.env` as `GOOGLE_API_KEY` (or set `OPENROUTER_API_KEY` or `OLLAMA_URL` instead) and run `docker compose up -d`.
 
 ## Restoring a backup
 
@@ -71,7 +82,7 @@ cd ~/arc
    cp .env.example .env
    ```
 
-3. **Fill in the five required values in `deploy/.env`:**
+3. **Fill in the five required values and one embedding provider in `deploy/.env`:**
 
    | Variable | What to set |
    | --- | --- |
@@ -81,7 +92,7 @@ cd ~/arc
    | `PLAYER_ONE_SEED_PASSWORD` | Strong password for the initial operator account |
    | `PLAYER_ONE_PUBLIC_URL` | Browser-facing URL (`http://localhost:8080` locally, or `https://arc.example.com` behind TLS) |
 
-   Everything else in `.env.example` is optional and works untouched.
+   Then set exactly one embedding provider for memory search: `GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL` (see [Memory search (Fold)](#memory-search-fold)). Everything else in `.env.example` is optional and works untouched.
 
 4. **Start the stack:**
 
@@ -111,8 +122,8 @@ cd ~/arc
 | `ui` | default | `80` | — | Static single-page web app served by nginx with per-build CSP headers. |
 | `gateway` | default | `18789` | — | Arc runtime, including the embedded `player-one-vault` credential broker and the document toolchain. |
 | `search-indexer` | default | `4318` | — | SQLite FTS5 full-text search index over chats, jobs, agents, skills, and workspace files. |
-| `fold` | `fold` | `3030` | — | Optional semantic memory indexer (`--profile fold`). |
-| `qdrant` | `fold` | `6333`, `6334` | — | Vector store backing `fold` (`--profile fold`). |
+| `fold` | default | `3030` | — | Memory search by meaning (Fold Community), part of Arc. Waits, unhealthy, until it has an embedding provider. |
+| `qdrant` | default | `6333`, `6334` | — | Vector store backing `fold`. |
 | `voice-bot` | `voice-bot` | `7860` | — | Optional real-time voice gateway exposed at `/voice-bot` (`--profile voice-bot`). |
 
 ### What else is in the system
@@ -128,46 +139,121 @@ cd ~/arc
   docker build -t player-one-sandbox-browser:bookworm-slim -f runtime/Dockerfile.sandbox-browser runtime
   ```
 
-## Optional profiles
+## Memory search (Fold)
 
-### Fold semantic memory (`--profile fold`)
+Fold Community is part of Arc. It indexes your workspaces so Arc can find things by meaning, and it always runs beside the gateway, together with Arc's full-text search (`search-indexer`).
 
-Arc runs cleanly without Fold: when `FOLD_URL` is unset, every Fold hook skips silently and `context_search` uses the bundled SQLite FTS5 `search-indexer` and local catalogues.
+Fold turns text into vectors with an **embedding provider**, and it needs exactly one. No model is bundled; a local model is your choice, through your own Ollama. Fold's summaries use Arc's own model through the gateway (`LLM_PROVIDER_ARC_*`), whichever embedding provider you pick.
 
 **What Fold can read:** your workspaces only (uploads, imports and agent memory notes), read-only. Fold's container mounts just the `workspaces` folder of `player-one-home` and runs as the gateway's own user (uid 1000), so it never sees the vault keys, sign-in stores, settings (`1p.json`, `.env`) or chat histories. Files a sandboxed agent keeps private to its own user stay unreadable to Fold as well.
 
-**First index:** Fold indexes each project once, on its next index pass (a change in it, or a rebuild). The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
+**First index:** Memory search starts indexing by itself within a minute of connecting an AI account after sign-in. When your first usable chat model connects, Arc queues one incremental (non-force) pass across the Fold projects it manages, picking up any files added before an AI account was connected; further models, edits and reconnects do not re-queue. After that, changes are pushed as files are written, and a gateway restart only retries projects whose Fold health report shows failed files. The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
 
-To enable semantic memory search with Fold and Qdrant:
+Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
 
-1. Ensure you have pull access to `ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}` (or set `FOLD_IMAGE` to point at a custom Fold image).
-2. In `deploy/.env`, set `FOLD_URL=http://fold:3030` and generate `FOLD_TOKEN`:
+| Provider | `.env` variable | Model (768 dimensions) | Cost | Where your text goes |
+| --- | --- | --- | --- | --- |
+| Google Gemini | `GOOGLE_API_KEY` | `gemini-embedding-001` | Free tier | Google. On the free tier, Google may use what you send to improve its products. |
+| OpenRouter | `OPENROUTER_API_KEY` | `openai/text-embedding-3-small` | Paid | OpenRouter, which passes it to the model's provider (OpenAI). |
+| Your own Ollama | `OLLAMA_URL`, for example `http://host.docker.internal:11434` | `nomic-embed-text` (run `ollama pull nomic-embed-text` there first) | Your own hardware | Stays on your machines. The `fold` service maps `host.docker.internal` to the Docker host, on Linux too. |
+
+OpenAI keys are not offered: Fold would also use an OpenAI key as a language model, with no switch to stop that, and OpenRouter serves the same embedding model with it turned off. Fold doesn't receive the gateway's `OPENAI_API_KEY`.
+
+Without a provider, Fold waits: the `fold` container stays up but unhealthy, its log says what to do, and it indexes nothing, so no useless placeholder vectors are stored. `./smoke-check.sh` fails until a provider is set. Arc's full-text search keeps working meanwhile.
+
+### Getting a free Gemini API key
+
+1. Open https://aistudio.google.com/apikey and sign in with a Google account.
+2. Click **Create API key**, then copy the key.
+3. Paste it when the installer asks (the input is hidden), or save it in a file only you can read and pass `--fold-gemini-key-file <path>`:
 
    ```bash
-   printf "fold_%s_%s\n" "$(openssl rand -hex 4)" "$(openssl rand -base64 32 | tr -d '/+=' | head -c 32)"
+   (umask 077; cat > ~/gemini-key)   # paste the key, press Enter, then Ctrl+D
    ```
 
-3. Give Fold an embedding provider in `deploy/.env` (see [Fold embedding provider](#fold-embedding-provider)).
-4. Start the stack with the `fold` profile:
+The Gemini API's free tier costs nothing; its rate limits are shown in AI Studio. On the free tier, Google may use what you send to improve its products; a key on a paid (billing-enabled) project is not used that way.
 
-   ```bash
-   docker compose --profile fold up -d
-   ```
+### Adding a provider later
 
-#### Fold embedding provider
+If Fold has never had a provider (it is waiting, and `./smoke-check.sh` says so), put one line in `.env`, for example your key as `GOOGLE_API_KEY`, then run `docker compose up -d`. Fold starts and takes it. A new key for the same provider works the same way, or with `./upgrade.sh <version> --fold-gemini-key-file <path>` (or the OpenRouter or Ollama flag) at your next upgrade.
 
-Fold needs an embedding provider; summaries use Arc's own model. Fold's semantic search turns text into vectors with an embedding provider, and Fold Community has no built-in one. Without a provider, Fold starts and Arc keeps working, but Fold memory search is off: Fold-backed searches return an error, not results. Arc's built-in search (the SQLite FTS5 `search-indexer`) still works. Fold's summaries and other LLM calls go through Arc's own model via the gateway passthrough (`LLM_PROVIDER_PLAYER_ONE_*`), which needs no extra key.
+### Changing the embedding provider
 
-Choose one provider and set it in `deploy/.env`:
+> **Not yet run on a real install.** The command and the steps follow Fold Community's code and will be checked on a test machine.
 
-1. **Your own Ollama** (stays on your machines): `OLLAMA_URL=http://host.docker.internal:11434`, after running `ollama pull nomic-embed-text` on that machine. The `fold` service maps `host.docker.internal` to the Docker host, so an Ollama on the same host works on Linux as well as Docker Desktop and Colima.
-2. **A free Google Gemini API key**: `GOOGLE_API_KEY=<key>`, from [Google AI Studio](https://aistudio.google.com/apikey). Note: this sends your text to Google for embedding.
+Fold keeps the provider it first started with, and vectors from different models don't mix, so a version upgrade refuses to switch. A switch rebuilds only the vectors (`qdrant-data`) from the summaries Fold already holds: embedding calls only, no calls to your language model. **Never remove `fold-data`:** it holds Fold's project registrations, which Arc points at, memories with no file behind them, and the summaries.
 
-Fold also reads `OPENAI_API_KEY` and `OPENROUTER_API_KEY` for embeddings. If you set more than one, Fold indexes with the first in this order: Gemini, OpenAI, OpenRouter, Ollama.
+Memory search returns nothing for a project until its rebuild has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)). Then, from your install folder, pass the new provider's flag:
 
-Then run `docker compose up -d`. `./smoke-check.sh` prints a warning (not a failure) while Fold has no working embedding provider.
+```bash
+cd ~/arc
+./upgrade.sh --switch-embedding-provider --fold-ollama-url http://host.docker.internal:11434
+```
 
-Set the provider before Fold's first start with one: Fold copies it from `.env` into its own database then, and later picks up only a new key for that same provider. To add or switch to a different provider later, use Fold's provider API (`/providers/embedding`; see Fold Community's provider docs) and reindex, since vectors from different providers don't mix.
+First it estimates what the rebuild sends, and to which provider and `.env` variable, counting the way Fold's rebuild works: for each indexed chunk, the whole source lines it covers plus its summary; for any other memory, its text. It reads every indexed file once inside the Fold container (a few minutes on a very large install), and only the total leaves it. It shows a range, from bytes ÷ 4 to bytes ÷ 1.5 tokens (the provider's own count may differ), and the high end's cost at published prices for Gemini and OpenRouter; an Ollama rebuild has no API cost. Files with very long lines (exports, minified JSON) can make this tens of millions of tokens, which a paid key bills for. A Fold release whose rebuild caps each row at 12,288 bytes is counted with that cap. `--verbose` also prints the byte total, the cap and the Fold version. Then it asks once (y/N, with the number of projects; `--yes` skips the question), removes Fold's old provider, removes `qdrant-data` only, writes the new provider to `.env` and empties the other two (the previous `.env` is kept as `.env.pre-switch.<time>`, mode 600), starts Arc, and rebuilds every project's vectors, waiting until each has finished. Fold's token stays inside the Fold container throughout.
+
+**Stopping cancels the rebuild.** Fold's rebuild jobs ignore a project pause and start again by themselves after a rate limit, so they would keep spending on a paid key. Ctrl-C, or any failure part way, cancels every rebuild job the command started and lists them. Start it again with `./upgrade.sh --rebuild-embeddings`, which shows the same estimate and asks first.
+
+**Rows that couldn't be rebuilt in place.** If Fold defers any rows (for example, files indexed under an older chunker or a different chunk size), the command waits for Fold's follow-up reindex to finish and then reports, per project, how many rows in how many files couldn't be rebuilt and the command to run a forced full rebuild (`POST /projects/<id>/reindex` with `{"force":true}`). A forced rebuild re-summarises every file in that project (using LLM tokens as well as embeddings), so `./upgrade.sh` never runs it automatically.
+
+#### By hand
+
+The same steps, one block at a time:
+
+```bash
+cd ~/arc
+
+# 1. Remove Fold's current embedding provider (Fold's token stays inside the container, off every command line).
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+for id in $(api http://127.0.0.1:3030/providers/embedding | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
+  api -o /dev/null -w "removed provider $id: HTTP %{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id"
+done'
+
+# 2. Stop Fold and qdrant, and remove the vectors only (never arc_fold-data).
+docker compose stop fold qdrant
+docker compose rm -f qdrant
+docker volume rm arc_qdrant-data
+```
+
+3. In `.env`, set the new provider's variable (`GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL`) and empty the other two.
+
+```bash
+# 4. Start again: Fold takes the new provider from .env.
+docker compose up -d
+./smoke-check.sh
+
+# 5. Rebuild each project's vectors from its stored summaries.
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+off=0
+while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ]; do
+  for id in $ids; do
+    api -o /dev/null -w "rebuilding project $id: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/projects/$id/heal"
+  done
+  off=$((off + 100))
+done'
+```
+
+To stop a rebuild by hand, cancel its jobs. Pausing a project does not stop them:
+
+```bash
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+for job in $(api "http://127.0.0.1:3030/status/jobs?status=active&job_type=heal_embeddings&limit=100" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
+  api -o /dev/null -w "cancelled $job: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/status/jobs/$job/cancel"
+done'
+```
+
+Run it again until it cancels nothing.
+
+If you set `COMPOSE_PROJECT_NAME` in `.env`, use that name instead of `arc` in `arc_qdrant-data`.
+
+### Fold's token
+
+The installer writes `FOLD_TOKEN` to `.env`. An Arc without one (installed before Fold was always part of it) gets one from the gateway on its first start, kept in the `fold-secret` volume (mode 600); only the gateway and Fold mount it, Fold read-only. A `FOLD_TOKEN` in `.env` always wins. `./upgrade.sh` and `./restore.sh` carry `fold-secret` with `fold-data`.
+
+## Optional profiles
 
 ### Voice bot (`--profile voice-bot`)
 
@@ -192,6 +278,8 @@ To enable real-time voice calls in the same Compose stack:
 
 ## Environment reference by service
 
+Secrets, provider keys, and service wiring come from `.env` only; shell exports of those names are ignored (image overrides such as `PLAYER_ONE_*_IMAGE` and `FOLD_IMAGE`, `HTTP_PORT`, Traefik host labels, and `ui` build arguments remain Compose-interpolated).
+
 ### Runtime (`gateway`)
 
 | Variable | Required | Default | Description |
@@ -201,7 +289,7 @@ To enable real-time voice calls in the same Compose stack:
 | `PLAYER_ONE_SEED_USERNAME` | Required | `admin` | Username for the initial operator account seeded on first boot. |
 | `PLAYER_ONE_SEED_PASSWORD` | Required | — | Password for the initial operator account seeded on first boot. |
 | `PLAYER_ONE_PUBLIC_URL` | Required | `http://localhost:8080` | Browser-facing base URL (no trailing slash), used for redirects, webhooks, and OAuth callbacks. |
-| `PLAYER_ONE_GATEWAY_URL` | Optional | `${PLAYER_ONE_PUBLIC_URL}` | Explicit browser-facing runtime URL when different from `PLAYER_ONE_PUBLIC_URL`. |
+| `PLAYER_ONE_GATEWAY_URL` | Optional | *(empty)* | Browser-facing websocket URL. Empty means `ws(s)://<PLAYER_ONE_PUBLIC_URL host>/ws`. Set it only when the browser must reach the runtime elsewhere, and include the `/ws` path. |
 | `PLAYER_ONE_CONTENT_URL` | Optional | *(empty)* | Isolated origin URL for agent-hosted web pages (for example `https://pages.example.net`). |
 | `PLAYER_ONE_CONTENT_HOST` | Optional | `content.invalid` | Hostname matching `PLAYER_ONE_CONTENT_URL`, routed to `gateway` by Traefik. |
 | `PLAYER_ONE_ROUTER_URL` | Optional | *(empty)* | Isolated origin URL for the model-router management UI (distinct from UI and content origins). |
@@ -209,8 +297,8 @@ To enable real-time voice calls in the same Compose stack:
 | `PLAYER_ONE_GATEWAY_IMAGE` | Optional | `ghcr.io/1p-dev/arc/gateway:${ARC_VERSION}` | Container image tag for `gateway` (requires `ARC_VERSION` unless overridden). |
 | `SEARCH_INDEXER_URL` | Optional | `http://search-indexer:4318` | Internal URL of `search-indexer` (fixed in Compose). |
 | `SEARCH_INDEXER_API_KEY` | Optional | *(empty)* | Shared key guarding `search-indexer` write routes. |
-| `FOLD_URL` | Optional | *(empty)* | Internal URL of Fold (`http://fold:3030` when using `--profile fold`). Unset disables Fold cleanly. |
-| `FOLD_TOKEN` | Optional | *(empty)* | Fold admin token (`fold_<8-hex>_<secret>`), used when `FOLD_URL` is set. |
+| `FOLD_URL` | Optional | `http://fold:3030` | Internal URL of Fold. Leave it as it is. |
+| `FOLD_TOKEN` | Optional | *(made by the gateway)* | Fold admin token (`fold_<8-hex>_<secret>`). The installer writes one; without it the gateway makes one on the `fold-secret` volume. See [Fold's token](#folds-token). |
 | `FOLD_WORKSPACE_PREFIX` | Optional | `/player-one/workspaces` | Path inside the Fold container where runtime workspaces are mounted. Keep the default with the bundled `fold` service, which mounts workspaces there. |
 | `VOICE_BOT_URL` | Optional | *(empty)* | Internal WebSocket tunnel URL (`ws://voice-bot:7860/tunnel` with `--profile voice-bot`). |
 | `VOICE_BOT_PUBLIC_URL` | Optional | *(empty)* | Browser-facing voice bot URL (`https://arc.example.com/voice-bot`). |
@@ -219,6 +307,7 @@ To enable real-time voice calls in the same Compose stack:
 | `PLAYER_ONE_STATE_DIR` | Internal | `/data/state` | Container path for persistent runtime state. |
 | `PLAYER_ONE_VAULT_KEY_FILE` | Internal | `/home/node/.1p/vault-keys/keyring.json` | Vault key-encryption-key path (stored on `player-one-home`, separate from `vault.db` on `player-one-state`). |
 | `PLAYER_ONE_VAULT_AUTO_INIT` | Internal | `1` | Auto-initialise the vault keyring on a fresh volume. |
+| `PLAYER_ONE_DEPLOY` | Internal | `compose` | Marks the gateway as a self-hosted Compose install, so Arc can show hints that need a shell in the install folder. Set in `docker-compose.yml`, not `.env`. |
 
 ### Search indexer (`search-indexer`)
 
@@ -238,25 +327,34 @@ To enable real-time voice calls in the same Compose stack:
 | `SEARCH_INDEXER_WORKSPACE_BASE_PATH` | Internal | `/player-one/workspaces` | Workspace root read by the indexer. |
 | `SEARCH_INDEXER_HOME_DIR` | Internal | `/home/node` | Runtime user's home directory path for path matching. |
 
-### Fold (`fold`, `--profile fold`)
+### Fold (`fold`)
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `FOLD_TOKEN` | Required with profile | — | Admin bootstrap token and API key (`fold_<8-hex>_<secret>`). |
+| `FOLD_TOKEN` | Optional | *(made by the gateway)* | Admin bootstrap token and API key (`fold_<8-hex>_<secret>`); see [Fold's token](#folds-token). |
 | `FOLD_VERSION` | Optional | `0.6.3` | Pinned Fold Community tag used by default (`ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}`). |
 | `FOLD_IMAGE` | Optional | `ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}` | Override the Fold container image directly (leave unset to follow `FOLD_VERSION`). |
-| `OLLAMA_URL` | One embedding provider needed for search | *(empty)* | Your own Ollama for Fold's embeddings (`nomic-embed-text`), e.g. `http://host.docker.internal:11434`. See [Fold embedding provider](#fold-embedding-provider). |
-| `GOOGLE_API_KEY` | One embedding provider needed for search | *(empty)* | Free Google Gemini API key for Fold's embeddings (sends your text to Google). |
-| `OPENAI_API_KEY` | Optional | *(empty)* | OpenAI key for Fold's embeddings. |
-| `OPENROUTER_API_KEY` | Optional | *(empty)* | OpenRouter key for Fold's embeddings only. Fold's LLM calls always use the gateway passthrough below. |
+| `GOOGLE_API_KEY` | Exactly one of these three | *(empty)* | Google Gemini API key for Fold's embeddings (free tier; sends your text to Google). See [Memory search (Fold)](#memory-search-fold). |
+| `OPENROUTER_API_KEY` | Exactly one of these three | *(empty)* | OpenRouter key for Fold's embeddings only (paid). Fold's LLM calls always use the gateway passthrough below. |
+| `OLLAMA_URL` | Exactly one of these three | *(empty)* | Your own Ollama for Fold's embeddings (`nomic-embed-text`), e.g. `http://host.docker.internal:11434`. |
 | `PORT` | Internal | `3030` | HTTP listen port inside the Compose network. |
 | `DATABASE_PATH` | Internal | `/data/fold.db` | Fold SQLite metadata database on `fold-data`. |
 | `QDRANT_URL` | Internal | `http://qdrant:6334` | Qdrant gRPC endpoint. |
 | `FILE_WATCHER_ENABLED` | Internal | `false` | Keeps indexing driven by the runtime's change notifier. |
 | `INDEXING_MAX_FILE_BYTES` | Optional | `2097152` (2 MiB) | Files larger than this are skipped (Fold records the skip) instead of being embedded and summarised. |
-| `LLM_PROVIDER_PLAYER_ONE_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
+| `INDEXING_CONCURRENCY` | Optional | *(empty; Fold default `4`)* | Files indexed at once. **Known issue:** Fold's LLM timeout is a fixed 60 s, so if Arc's own chat model is a slow local model, files can fail to index while the job still says completed; set both this and `CHUNK_SUMMARY_CONCURRENCY` to `1` to avoid it. |
+| `CHUNK_SUMMARY_CONCURRENCY` | Optional | *(empty; Fold default `6`)* | Summary LLM calls in flight at once. **Known issue:** set both this and `INDEXING_CONCURRENCY` to `1` if Arc's own chat model is a slow local model (see above). |
+| `LLM_PROVIDER_ARC_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
 
-### Qdrant (`qdrant`, `--profile fold`)
+**When a file is missing from search:** Files pushed to Fold by Arc (`notify-changes`) aren't flagged in Fold's health when they fail yet, so if a file you added is still missing (for example after a slow local model timed out), run a non-force reindex on that project. On screen, click **Index changes** on the memory space's Fold tab (`/manage/memories/<slug>/fold`), or ask the assistant to reindex that workspace (the **Reindex** button in a workspace's Fold panel runs a full re-index rather than an incremental pass). From the command line, send a non-force `POST /projects/<id>/reindex` with the token kept on stdin inside the Fold container:
+
+```bash
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+api -o /dev/null -w "reindex: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/projects/<id>/reindex"'
+```
+
+### Qdrant (`qdrant`)
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
@@ -310,8 +408,9 @@ All persistent data lives in Docker named volumes declared in `deploy/docker-com
 | `player-one-state` | `gateway:/data/state`, `search-indexer:/data/state:ro` | Live `1p.json` config, SQLite databases (`1p.db`, `sessions.db`, `vault.db`, `jobs/orchestration.db`, `usage.db`, `journal.db`), service credentials, cron state, and persistent tool installs under `/data/state/tools`. | **No** — holds all instance state, chats, and encrypted secrets. |
 | `player-one-tools` | `gateway:/data/tools` | Legacy tools mount preserved for older layouts. | Yes, if empty. |
 | `search-indexer-data` | `search-indexer:/data` | `search-indexer.db` SQLite FTS5 index. | **Yes** — rebuilt automatically from `player-one-home` and `player-one-state` on next start. |
-| `fold-data` | `fold:/data` | `fold.db` semantic index metadata (when `--profile fold` is used). | **Yes** — re-indexed from workspaces (requires re-embedding). |
-| `qdrant-data` | `qdrant:/qdrant/storage` | Qdrant vector collections (when `--profile fold` is used). | **Yes** — rebuilt alongside `fold-data`. |
+| `fold-data` | `fold:/data` | `fold.db`: Fold's project registrations (Arc points at them), memories with no file behind them, summaries, users and tokens. | **No** — Arc's links to Fold and memories with no file would be lost. |
+| `qdrant-data` | `qdrant:/qdrant/storage` | Qdrant vector collections. | **Yes**, then rebuild the vectors (step 5 of [Changing the embedding provider](#changing-the-embedding-provider)). |
+| `fold-secret` | `gateway:/run/fold-secret`, `fold:/run/fold-secret:ro` | Fold's admin token when `.env` has no `FOLD_TOKEN`. | **Yes**, with the stack stopped — the gateway makes a new token on its next start. |
 
 Note that `vault-keys/keyring.json` lives on `player-one-home` while `vault.db` lives on `player-one-state`, so backing up `player-one-state` alone never exposes both the encrypted database and its wrapping key in one archive. Keep backups of both volumes when you want a restorable full-instance snapshot, and store the keyring backup securely.
 
@@ -354,3 +453,5 @@ docker compose logs --tail 100 search-indexer traefik ui
 ```
 
 If `gateway` stays unhealthy past 90 seconds, check `docker compose logs gateway` for pre-flight errors (`deploy/start.sh` and `deploy/docker-setup.mjs` log every boot phase with UTC timestamps).
+
+On macOS with Colima, if `docker compose ps` shows Arc running but `http://localhost:8080` does not answer (often after the Mac has slept), run `colima restart` and then `./smoke-check.sh`.

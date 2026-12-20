@@ -79,6 +79,7 @@ import { startEventLoopMonitor } from "../infra/event-loop-monitor.js";
 import { captureHeapSnapshot, pruneHeapSnapshots, startHeapSnapshotRetentionTimer } from "../infra/heap-snapshot.js";
 import { registerSteadyReportListener } from "../infra/steady-block-profiler.js";
 import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
+import { reindexFailedFoldProjectsOnStartup } from "../knowledge/fold-first-model-reindex.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { startComponentVersionRefresh } from "../platform/component-versions.js";
 import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
@@ -446,7 +447,13 @@ export function runPlayerOneBootSequence({
   // One caller per process now; the old __aaStartupGate race (concurrent
   // ensureCoreAgents + ensureAgentWorkspaces creating duplicate workspace
   // rows per agent, 2026-04-20) cannot recur.
-  bootJobs.start("core-agents:provision", async (signal) => {
+  // The fold-heal block's agent-workspace attach reads the workspace rows this
+  // job registers, so it waits for this job to settle (either way) first.
+  let markAgentWorkspacesSettled: () => void = () => undefined;
+  const agentWorkspacesSettled = new Promise<void>((resolve) => {
+    markAgentWorkspacesSettled = resolve;
+  });
+  const provisionCoreAgents = async (signal: AbortSignal): Promise<void> => {
     await bootRun("core-agents:provision", () => {
       signal.throwIfAborted();
       return ensureCoreAgents(log, { signal });
@@ -528,23 +535,9 @@ export function runPlayerOneBootSequence({
           log.info(`[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`);
         }
         await workspaceAutoPinMain(resolveDefaultAgentId(config));
-        signal.throwIfAborted();
-
-        // Auto-attach Fold to every agent workspace's `fold/` subdir if it
-        // isn't already attached. Best-effort; never blocks startup. Skips
-        // silently when Fold is not configured (no FOLD_URL).
-        try {
-          const { ensureFoldAttachedForAgentWorkspaces } = await import("../knowledge/fold-manager.js");
-          const fa = await bootTime("fold:auto-attach", () => ensureFoldAttachedForAgentWorkspaces(log));
-          if (fa.attached > 0) {
-            log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
-          }
-          if (fa.failed > 0) {
-            log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
-          }
-        } catch (err) {
-          log.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
+        // The Fold auto-attach of agent workspaces runs in the fold-heal block
+        // below, once Fold answers: here it ran before the fold container was
+        // up (compose starts Fold after the gateway is healthy) and failed.
       }
 
       signal.throwIfAborted();
@@ -618,7 +611,8 @@ export function runPlayerOneBootSequence({
       }
       log.warn(`[workspace] agent workspace registration failed: ${textFromUnknown(err)}`);
     }
-  });
+  };
+  bootJobs.start("core-agents:provision", (signal) => provisionCoreAgents(signal).finally(markAgentWorkspacesSettled));
 
   // Bootstrap: ensure default workspace exists and migrate legacy job dirs.
   // Routed through the boot limiter to de-contend with the other boot tasks.
@@ -833,6 +827,35 @@ export function runPlayerOneBootSequence({
         return;
       }
       signal.throwIfAborted();
+      // On a restart Fold may answer at once, before core-agents:provision has
+      // registered the agent workspaces: wait for it, or the attach misses
+      // the new ones until the next boot.
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: true });
+        void agentWorkspacesSettled.then(() => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        });
+      });
+      signal.throwIfAborted();
+      // Attach Fold to every agent workspace's `fold/` subdir that has no
+      // project yet, now that Fold answers. A new project queues its first
+      // index (foldAttach's initialIndex). Best effort, every boot; an
+      // attached workspace is skipped.
+      try {
+        const { ensureFoldAttachedForAgentWorkspaces } = await import("../knowledge/fold-manager.js");
+        const fa = await bootTimeLate("fold-heal:auto-attach", () => ensureFoldAttachedForAgentWorkspaces(log));
+        if (fa.attached > 0) {
+          log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
+        }
+        if (fa.failed > 0) {
+          log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
+        }
+      } catch (err) {
+        log.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      signal.throwIfAborted();
       const sweep = await bootTimeLate("fold-heal:binding-sweep", () =>
         runFoldBindingHealSweep({ mainWorkspace: mainWs, logger: log }),
       );
@@ -883,6 +906,25 @@ export function runPlayerOneBootSequence({
             signal: retrySignal,
             logger: log,
           }),
+        );
+      }
+      // Retry failed initial-index files at gateway start ONLY when a usable
+      // chat model is connected and the project's `/projects/:id/health` report
+      // shows failed files. A normal restart with nothing failed queues zero
+      // reindexes. Push-route failures carry no `index_failed` marker in Fold
+      // today, so this boot check covers walk-path failures only; the
+      // first-model watcher is the main cover.
+      signal.throwIfAborted();
+      try {
+        await bootTimeLate("fold-heal:failed-files-reindex", () =>
+          reindexFailedFoldProjectsOnStartup({ logger: log, signal }),
+        );
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        log.warn(
+          `[fold-startup-reindex] failed-files reindex check failed: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
       // One-time no-chunks marker heal (pre-fold-0.5.50 backlog). Waits out

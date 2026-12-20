@@ -6,13 +6,14 @@
 #   # or build locally from this repository:
 #   docker compose up -d --build
 #
+# Fold Community (memory search) and qdrant are part of Arc and always start.
+# Fold needs one embedding provider in .env (see README, "Memory search").
+#
 # Requires Docker Engine 26.0+ and Docker Compose 2.26.0+ (the fold service mounts
 # one subpath of a volume, which older versions reject for the whole file).
 #
-# Optional profiles:
-#   docker compose --profile fold up -d
+# Optional profile:
 #   docker compose --profile voice-bot up -d
-#   docker compose --profile fold --profile voice-bot up -d
 #
 # Full documentation: deploy/README.md
 
@@ -176,55 +177,42 @@ services:
       - "traefik.http.routers.hooks.priority=10"
       # Keep these labels in step with runtime/src/gateway/player-one-http/front-door-routes.test.ts.
       - "traefik.http.services.gateway.loadbalancer.server.port=18789"
+    env_file:
+      - path: .env
+        required: false
     environment:
-      # Required configuration (all five values must be set in deploy/.env)
-      PLAYER_ONE_GATEWAY_TOKEN: "${PLAYER_ONE_GATEWAY_TOKEN:?Set PLAYER_ONE_GATEWAY_TOKEN in deploy/.env}" # secret-scan-ok: env interpolation only
-      PLAYER_ONE_INTERNAL_SECRET: "${PLAYER_ONE_INTERNAL_SECRET:?Set PLAYER_ONE_INTERNAL_SECRET in deploy/.env}" # secret-scan-ok: env interpolation only
-      PLAYER_ONE_SEED_USERNAME: "${PLAYER_ONE_SEED_USERNAME:?Set PLAYER_ONE_SEED_USERNAME in deploy/.env}"
-      PLAYER_ONE_SEED_PASSWORD: "${PLAYER_ONE_SEED_PASSWORD:?Set PLAYER_ONE_SEED_PASSWORD in deploy/.env}" # secret-scan-ok: env interpolation only
-      PLAYER_ONE_PUBLIC_URL: "${PLAYER_ONE_PUBLIC_URL:?Set PLAYER_ONE_PUBLIC_URL in deploy/.env}"
-
-      # Browser-facing runtime base URL (defaults to PLAYER_ONE_PUBLIC_URL)
-      PLAYER_ONE_GATEWAY_URL: "${PLAYER_ONE_GATEWAY_URL:-${PLAYER_ONE_PUBLIC_URL}}"
-
-      # Optional isolated origins
-      PLAYER_ONE_CONTENT_URL: "${PLAYER_ONE_CONTENT_URL:-}"
-      PLAYER_ONE_ROUTER_URL: "${PLAYER_ONE_ROUTER_URL:-}"
-
-      # Optional voice bot tunnel (set when using --profile voice-bot)
-      VOICE_BOT_URL: "${VOICE_BOT_URL:-}"
-      VOICE_BOT_PUBLIC_URL: "${VOICE_BOT_PUBLIC_URL:-}"
-
-      # Optional model provider import hints (one-click import on first boot;
-      # credentials are stored in the encrypted vault via the Accounts page)
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-} # secret-scan-ok: env interpolation only
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-} # secret-scan-ok: env interpolation only
-
-      # Optional messaging channels
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-} # secret-scan-ok: env interpolation only
-      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-} # secret-scan-ok: env interpolation only
-      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-} # secret-scan-ok: env interpolation only
-      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-} # secret-scan-ok: env interpolation only
+      # Required and optional gateway settings (PLAYER_ONE_GATEWAY_TOKEN,
+      # PLAYER_ONE_INTERNAL_SECRET, PLAYER_ONE_SEED_USERNAME,
+      # PLAYER_ONE_SEED_PASSWORD, PLAYER_ONE_PUBLIC_URL, PLAYER_ONE_GATEWAY_URL,
+      # PLAYER_ONE_CONTENT_URL, PLAYER_ONE_ROUTER_URL, VOICE_BOT_URL,
+      # VOICE_BOT_PUBLIC_URL, ANTHROPIC_API_KEY, OPENAI_API_KEY, channel tokens,
+      # SEARCH_INDEXER_API_KEY, FOLD_URL, FOLD_TOKEN, FOLD_WORKSPACE_PREFIX)
+      # come from .env via env_file above so host shell exports never override
+      # them. start.sh defaults FOLD_URL (http://fold:3030) and
+      # FOLD_WORKSPACE_PREFIX (/player-one/workspaces), makes a FOLD_TOKEN on
+      # fold-secret when .env has none, and refuses missing required settings.
 
       # Full-text search indexer (SQLite FTS5)
       SEARCH_INDEXER_URL: http://search-indexer:4318
-      SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-} # secret-scan-ok: env interpolation only
-
-      # Optional Fold semantic indexing (set FOLD_URL=http://fold:3030 and
-      # FOLD_TOKEN when enabling --profile fold; leave unset to run without Fold)
-      FOLD_URL: ${FOLD_URL:-}
-      FOLD_TOKEN: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
-      FOLD_WORKSPACE_PREFIX: ${FOLD_WORKSPACE_PREFIX:-/player-one/workspaces}
 
       # Container paths
       PLAYER_ONE_STATE_DIR: /data/state
       PLAYER_ONE_VAULT_KEY_FILE: /home/node/.1p/vault-keys/keyring.json
       PLAYER_ONE_VAULT_AUTO_INIT: "1"
       HOME: /home/node
+      PLAYER_ONE_DEPLOY: compose
+
+      # Keep Fold's embedding provider settings out of the gateway container
+      # (start.sh also unsets them so the runtime never sees Fold's keys).
+      GOOGLE_API_KEY: "" # secret-scan-ok: clears Fold embedding key from env_file
+      OPENROUTER_API_KEY: "" # secret-scan-ok: clears Fold embedding key from env_file
+      OLLAMA_URL: ""
     volumes:
       - player-one-home:/home/node/.1p
       - player-one-state:/data/state
       - player-one-tools:/data/tools
+      # Holds only Fold's admin token; the gateway and fold are the only mounts.
+      - fold-secret:/run/fold-secret # secret-scan-ok: volume name and path only
     shm_size: "512mb"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:18789/health"]
@@ -241,7 +229,12 @@ services:
     restart: unless-stopped
     networks:
       - arc
+    env_file:
+      - path: .env
+        required: false
     environment:
+      # SEARCH_INDEXER_API_KEY comes from .env via env_file above so host shell
+      # exports never override it.
       SEARCH_INDEXER_PORT: "4318"
       SEARCH_INDEXER_DB_PATH: /data/search-indexer.db
       SEARCH_INDEXER_GATEWAY_URL: http://gateway:18789
@@ -255,8 +248,21 @@ services:
       SEARCH_INDEXER_PLUGIN_DB_PATH: /data/state/jobs/orchestration.db
       SEARCH_INDEXER_WORKSPACE_BASE_PATH: /player-one/workspaces
       SEARCH_INDEXER_HOME_DIR: /home/node
-      SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-} # secret-scan-ok: env interpolation only
       SEARCH_INDEXER_GATEWAY_HEALTH_URL: http://gateway:18789/health
+      # Clear secrets loaded from .env that do not belong to search-indexer.
+      PLAYER_ONE_GATEWAY_TOKEN: "" # secret-scan-ok: clears non-indexer key from env_file
+      PLAYER_ONE_INTERNAL_SECRET: "" # secret-scan-ok: clears non-indexer key from env_file
+      PLAYER_ONE_SEED_USERNAME: ""
+      PLAYER_ONE_SEED_PASSWORD: "" # secret-scan-ok: clears non-indexer key from env_file
+      FOLD_TOKEN: "" # secret-scan-ok: clears non-indexer key from env_file
+      GOOGLE_API_KEY: "" # secret-scan-ok: clears non-indexer key from env_file
+      OPENROUTER_API_KEY: "" # secret-scan-ok: clears non-indexer key from env_file
+      OPENAI_API_KEY: "" # secret-scan-ok: clears non-indexer key from env_file
+      ANTHROPIC_API_KEY: "" # secret-scan-ok: clears non-indexer key from env_file
+      TELEGRAM_BOT_TOKEN: "" # secret-scan-ok: clears non-indexer key from env_file
+      DISCORD_BOT_TOKEN: "" # secret-scan-ok: clears non-indexer key from env_file
+      SLACK_BOT_TOKEN: "" # secret-scan-ok: clears non-indexer key from env_file
+      SLACK_APP_TOKEN: "" # secret-scan-ok: clears non-indexer key from env_file
     volumes:
       - player-one-home:/player-one:ro
       - player-one-state:/data/state:ro
@@ -265,17 +271,17 @@ services:
       gateway:
         condition: service_healthy
 
-  # ── Optional: Fold semantic memory (--profile fold) ───
+  # ── Fold Community: Arc's memory search ───────────────
   fold:
-    profiles: ["fold"]
     image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
     restart: unless-stopped
     user: "0:0"
+    env_file:
+      - path: .env
+        required: false
     entrypoint:
       - /bin/sh
       - -c
-      # Fold treats an empty embedding variable as a configured provider and seeds
-      # it on first start, which then blocks a key added later. Unset empty ones.
       # Compose older than 2.26 accepts volume.subpath but ignores it and mounts the
       # whole home volume, keys included. Refuse to start unless /player-one holds
       # only the workspaces folder and that folder is not the volume's root (its
@@ -283,40 +289,65 @@ services:
       # Any failure to look, including an unlistable workspaces folder, also refuses.
       # A refusal holds the container up and unhealthy (sleep, never exit), so it does
       # not restart in a loop and `docker compose ps` and the smoke check show it.
+      # Fold's admin token is FOLD_TOKEN from .env (loaded via env_file, never from
+      # the host shell), or else the one the gateway made on the fold-secret volume.
+      # LLM_PROVIDER_ARC_API_KEY is derived from PLAYER_ONE_GATEWAY_TOKEN in .env.
+      # Fold treats an empty embedding variable as a configured provider and seeds
+      # it on first start, which then blocks a key added later. Unset empty ones.
+      # With no provider at all Fold would index with placeholder vectors that are
+      # useless for search, so it waits instead: up but unhealthy (sleep, never
+      # exit, so no restart loop), with one plain line in its log, until a
+      # provider is in .env and `docker compose up -d` recreates it. Both holds keep
+      # the shell as PID 1 with a TERM trap, so `docker compose stop` ends them at
+      # once with exit 0 (a bare `exec sleep` as PID 1 ignores TERM and is killed
+      # with 137, which upgrade.sh's backup treats as an unclean stop).
       # Fold runs as uid:gid 1000:1000, the gateway's own user, because the gateway
       # writes workspace folders 700 and files 600. Starting as root first lets it
       # hand fold-data to that user on every start, which also moves an install
       # whose Fold ran as the image's own `fold` user (uid 999) over without data loss.
-      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; refuse_wide_mount() { echo "FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold." >&2; exec sleep infinity; }; [ ! -L /player-one ] && [ ! -L /player-one/workspaces ] || refuse_wide_mount; fold_top="$$(ls -A /player-one 2>/dev/null)" || refuse_wide_mount; [ "$$fold_top" = "workspaces" ] && [ -d /player-one/workspaces ] || refuse_wide_mount; ls -A /player-one/workspaces >/dev/null 2>&1 || refuse_wide_mount; for fold_marker in vault-keys 1p.json workspaces; do if [ -e "/player-one/workspaces/$$fold_marker" ] || [ -L "/player-one/workspaces/$$fold_marker" ]; then refuse_wide_mount; fi; done; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENAI_API_KEY:-}" ] || unset OPENAI_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; find /data \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 -- {} + || { echo "FATAL: cannot give /data to uid 1000" >&2; exit 1; }; export HOME=/data; exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'
+      - 'refuse_wide_mount() { echo "FATAL: Fold will not start: this Docker is too old to limit Fold to your workspaces (it would see your keys). Update to Docker Engine 26.0 and Docker Compose 2.26 or later, then run docker compose up -d --force-recreate fold." >&2; trap ''kill $$fold_wait 2>/dev/null; exit 0'' TERM INT; sleep infinity & fold_wait=$$!; wait $$fold_wait; exit 0; }; [ ! -L /player-one ] && [ ! -L /player-one/workspaces ] || refuse_wide_mount; fold_top="$$(ls -A /player-one 2>/dev/null)" || refuse_wide_mount; [ "$$fold_top" = "workspaces" ] && [ -d /player-one/workspaces ] || refuse_wide_mount; ls -A /player-one/workspaces >/dev/null 2>&1 || refuse_wide_mount; for fold_marker in vault-keys 1p.json workspaces; do if [ -e "/player-one/workspaces/$$fold_marker" ] || [ -L "/player-one/workspaces/$$fold_marker" ]; then refuse_wide_mount; fi; done; if [ -n "$${FOLD_TOKEN:-}" ]; then ADMIN_BOOTSTRAP_TOKEN="$$FOLD_TOKEN"; ADMIN_API_KEY="$$FOLD_TOKEN"; export ADMIN_BOOTSTRAP_TOKEN ADMIN_API_KEY; elif [ -z "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] && [ -r /run/fold-secret/token ]; then ADMIN_BOOTSTRAP_TOKEN="$$(cat /run/fold-secret/token)"; ADMIN_API_KEY="$$ADMIN_BOOTSTRAP_TOKEN"; export ADMIN_BOOTSTRAP_TOKEN ADMIN_API_KEY; fi; [ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: Fold has no admin token: set FOLD_TOKEN in .env, or start the gateway so it makes one" >&2; exit 1; }; if [ -n "$${PLAYER_ONE_GATEWAY_TOKEN:-}" ]; then LLM_PROVIDER_ARC_API_KEY="$$PLAYER_ONE_GATEWAY_TOKEN"; export LLM_PROVIDER_ARC_API_KEY; fi; export INDEXING_MAX_FILE_BYTES="$${INDEXING_MAX_FILE_BYTES:-2097152}"; [ -n "$${INDEXING_CONCURRENCY:-}" ] || unset INDEXING_CONCURRENCY; [ -n "$${CHUNK_SUMMARY_CONCURRENCY:-}" ] || unset CHUNK_SUMMARY_CONCURRENCY; [ -n "$${GOOGLE_API_KEY:-}" ] || unset GOOGLE_API_KEY; [ -n "$${OPENROUTER_API_KEY:-}" ] || unset OPENROUTER_API_KEY; [ -n "$${OLLAMA_URL:-}" ] || unset OLLAMA_URL; if [ -z "$${GOOGLE_API_KEY:-}$${OPENROUTER_API_KEY:-}$${OLLAMA_URL:-}" ]; then echo "Fold is waiting for an embedding provider, so memory search in Arc is off. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d" >&2; trap ''kill $$fold_wait 2>/dev/null; exit 0'' TERM INT; sleep infinity & fold_wait=$$!; wait $$fold_wait; exit 0; fi; find /data \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 -- {} + || { echo "FATAL: cannot give /data to uid 1000" >&2; exit 1; }; unset FOLD_TOKEN FOLD_URL FOLD_WORKSPACE_PREFIX PLAYER_ONE_GATEWAY_TOKEN PLAYER_ONE_INTERNAL_SECRET PLAYER_ONE_SEED_USERNAME PLAYER_ONE_SEED_PASSWORD PLAYER_ONE_PUBLIC_URL PLAYER_ONE_GATEWAY_URL PLAYER_ONE_CONTENT_URL PLAYER_ONE_CONTENT_HOST PLAYER_ONE_ROUTER_URL PLAYER_ONE_ROUTER_HOST VOICE_BOT_URL VOICE_BOT_PUBLIC_URL VOICE_BOT_LOG_LEVEL SEARCH_INDEXER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN ARC_VERSION FOLD_VERSION FOLD_IMAGE TRAEFIK_IMAGE QDRANT_IMAGE HTTP_PORT COMPOSE_PROFILES COMPOSE_PROJECT_NAME VITE_API_URL VITE_SITE_URL VITE_AUTH_MODE VITE_ENABLE_DEVELOPMENT; export HOME=/data; exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold' # secret-scan-ok: variable names and a token file path only
     networks:
       - arc
     extra_hosts:
       # Lets a host Ollama be reached as http://host.docker.internal:11434 on Linux too.
       - "host.docker.internal:host-gateway"
     environment:
+      # GOOGLE_API_KEY, OPENROUTER_API_KEY, OLLAMA_URL, INDEXING_MAX_FILE_BYTES,
+      # INDEXING_CONCURRENCY, and CHUNK_SUMMARY_CONCURRENCY come from .env via
+      # env_file above so host shell exports never override them.
       PORT: "3030"
       DATABASE_PATH: /data/fold.db
       QDRANT_URL: http://qdrant:6334
-      ADMIN_BOOTSTRAP_TOKEN: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
-      ADMIN_API_KEY: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
-      # Embedding provider for Fold's semantic search: set one in .env (see README).
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-} # secret-scan-ok: env interpolation only
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-} # secret-scan-ok: env interpolation only
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-} # secret-scan-ok: env interpolation only
-      OLLAMA_URL: ${OLLAMA_URL:-}
+      # Derived in the entrypoint from FOLD_TOKEN (in .env) or /run/fold-secret/token,
+      # and PLAYER_ONE_GATEWAY_TOKEN (in .env).
+      ADMIN_BOOTSTRAP_TOKEN: "" # secret-scan-ok: derived in entrypoint from FOLD_TOKEN or fold-secret
+      ADMIN_API_KEY: "" # secret-scan-ok: derived in entrypoint from FOLD_TOKEN or fold-secret
       OPENROUTER_LLM_ENABLED: "false"
-      # Route Fold's LLM calls through the runtime's passthrough agent.
-      LLM_PROVIDER_PLAYER_ONE_TYPE: openai_compat
-      LLM_PROVIDER_PLAYER_ONE_BASE_URL: http://gateway:18789/v1
-      LLM_PROVIDER_PLAYER_ONE_MODEL: agent:passthrough
-      LLM_PROVIDER_PLAYER_ONE_API_KEY: "${PLAYER_ONE_GATEWAY_TOKEN}"
-      LLM_PROVIDER_PLAYER_ONE_PRIORITY: "1"
+      # Route Fold's LLM calls through the runtime's passthrough agent. Fold takes the
+      # label up to the next underscore, so it must stay one word (ARC).
+      LLM_PROVIDER_ARC_TYPE: openai_compat
+      LLM_PROVIDER_ARC_BASE_URL: http://gateway:18789/v1
+      LLM_PROVIDER_ARC_MODEL: agent:passthrough
+      LLM_PROVIDER_ARC_API_KEY: "" # secret-scan-ok: derived in entrypoint from PLAYER_ONE_GATEWAY_TOKEN
+      LLM_PROVIDER_ARC_PRIORITY: "1"
       # Indexing is driven by the runtime's change notifier rather than an in-container watcher.
       FILE_WATCHER_ENABLED: "false"
-      # Files over this size are skipped (with a skip record) rather than embedded and summarised.
-      INDEXING_MAX_FILE_BYTES: ${INDEXING_MAX_FILE_BYTES:-2097152}
+      # Clear gateway-only secrets loaded from .env so they never enter the fold container.
+      # OPENAI_API_KEY is also unset in the entrypoint: Fold would otherwise turn it on
+      # as an LLM with no switch to stop that, and it is the gateway's model key.
+      PLAYER_ONE_INTERNAL_SECRET: "" # secret-scan-ok: clears non-Fold key from env_file
+      PLAYER_ONE_SEED_USERNAME: ""
+      PLAYER_ONE_SEED_PASSWORD: "" # secret-scan-ok: clears non-Fold key from env_file
+      SEARCH_INDEXER_API_KEY: "" # secret-scan-ok: clears non-Fold key from env_file
+      OPENAI_API_KEY: "" # secret-scan-ok: clears non-Fold key from env_file
+      ANTHROPIC_API_KEY: "" # secret-scan-ok: clears non-Fold key from env_file
+      TELEGRAM_BOT_TOKEN: "" # secret-scan-ok: clears non-Fold key from env_file
+      DISCORD_BOT_TOKEN: "" # secret-scan-ok: clears non-Fold key from env_file
+      SLACK_BOT_TOKEN: "" # secret-scan-ok: clears non-Fold key from env_file
+      SLACK_APP_TOKEN: "" # secret-scan-ok: clears non-Fold key from env_file
     volumes:
       - fold-data:/data
+      - fold-secret:/run/fold-secret:ro # secret-scan-ok: volume name and path only
       # Workspaces only, read-only. The rest of player-one-home (the vault keyring,
       # auth stores, settings) is not in this container at all; never widen this.
       - type: volume
@@ -339,7 +370,6 @@ services:
       retries: 3
 
   qdrant:
-    profiles: ["fold"]
     image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.13.6}
     restart: unless-stopped
     environment:
@@ -389,6 +419,7 @@ volumes:
   player-one-tools:
   search-indexer-data:
   fold-data:
+  fold-secret:
   qdrant-data:
 
 networks:

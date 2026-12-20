@@ -56,7 +56,7 @@ describe("Knowledge tab on an unindexed Workspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Index workspace" }));
     await waitFor(() => expect(onIndexed).toHaveBeenCalledTimes(1));
-    expect(fold.attachWorkspace).toHaveBeenCalledWith({ workspaceId: "ws-1" });
+    expect(fold.attachWorkspace).toHaveBeenCalledWith({ workspaceId: "ws-1", initialIndex: true });
   });
 
   it("does not index when the confirmation is cancelled", () => {
