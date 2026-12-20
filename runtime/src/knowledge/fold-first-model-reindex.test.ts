@@ -281,7 +281,9 @@ describe("hasUsableChatModel", () => {
 describe("Trigger 1: first usable chat model connecting", () => {
   it("queues one non-force reindex per managed project on none -> one, and ignores second model, edits, and reconnects", async () => {
     let usable = false;
-    const reindexProject = vi.fn(async () => makeReindexResponse());
+    const reindexProject = vi.fn(async (_id: string, _opts?: { force?: boolean; signal?: AbortSignal }) =>
+      makeReindexResponse(),
+    );
     const logger = { info: vi.fn(), warn: vi.fn() };
     const watcher = createFoldFirstModelReindexWatcher({
       hasUsableChatModel: async () => usable,
@@ -863,7 +865,9 @@ describe("Trigger 2: gateway startup failed-files-only reindex", () => {
         report: makeReport({ files_failed: 0, files_skipped: 1, unindexed_by_reason: { tiny_file: 1 } }),
       };
     });
-    const reindexProject = vi.fn(async () => makeReindexResponse());
+    const reindexProject = vi.fn(async (_id: string, _opts?: { force?: boolean; signal?: AbortSignal }) =>
+      makeReindexResponse(),
+    );
     const logger = { info: vi.fn(), warn: vi.fn() };
 
     const result = await reindexFailedFoldProjectsOnStartup({
@@ -891,7 +895,9 @@ describe("Trigger 2: gateway startup failed-files-only reindex", () => {
         report: makeReport({ files_failed: 0 }),
       }),
     );
-    const reindexProject = vi.fn(async () => makeReindexResponse());
+    const reindexProject = vi.fn(async (_id: string, _opts?: { force?: boolean; signal?: AbortSignal }) =>
+      makeReindexResponse(),
+    );
     const logger = { info: vi.fn(), warn: vi.fn() };
 
     const result = await reindexFailedFoldProjectsOnStartup({
@@ -917,7 +923,9 @@ describe("Trigger 2: gateway startup failed-files-only reindex", () => {
         reason: "report_missing",
       }),
     );
-    const reindexProject = vi.fn(async () => makeReindexResponse());
+    const reindexProject = vi.fn(async (_id: string, _opts?: { force?: boolean; signal?: AbortSignal }) =>
+      makeReindexResponse(),
+    );
 
     const result = await reindexFailedFoldProjectsOnStartup({
       isConfigured: () => true,
@@ -943,7 +951,9 @@ describe("Trigger 2: gateway startup failed-files-only reindex", () => {
         report: makeReport({ files_failed: 1, unindexed_by_reason: { index_failed: 1 } }),
       };
     });
-    const reindexProject = vi.fn(async () => makeReindexResponse());
+    const reindexProject = vi.fn(async (_id: string, _opts?: { force?: boolean; signal?: AbortSignal }) =>
+      makeReindexResponse(),
+    );
 
     const result = await reindexFailedFoldProjectsOnStartup({
       isConfigured: () => true,
