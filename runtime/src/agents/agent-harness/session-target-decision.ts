@@ -84,6 +84,16 @@ export type ResolvedSessionStartTarget = Omit<HarnessAgentTarget, "row"> & {
 export type SessionStartTargetDecision =
   | { kind: "none" }
   | { kind: "target"; target: ResolvedSessionStartTarget; diagnostics: HarnessCandidateDiagnostic[] }
+  | {
+      kind: "native";
+      agentId: string;
+      harness: "arc";
+      settledPool?: { poolId: string; source: Exclude<EffectiveHarnessPoolSource, "legacy"> };
+      entryModel?: string;
+      entryThinking?: EffortLevel;
+      entryProfileId?: string;
+      diagnostics: HarnessCandidateDiagnostic[];
+    }
   | { kind: "refused"; code: string; error: string; unavailable?: true; diagnostics?: HarnessCandidateDiagnostic[] };
 
 export type SessionStartTargetParams = {
@@ -444,6 +454,22 @@ function makeOrdinaryTargetEvaluator(ctx: {
   };
 }
 
+type HarnessTargetEvalResult =
+  | { ok: true; kind: "target"; target: ResolvedSessionStartTarget }
+  | {
+      ok: true;
+      kind: "native";
+      native: {
+        agentId: string;
+        harness: "arc";
+        settledPool?: { poolId: string; source: Exclude<EffectiveHarnessPoolSource, "legacy"> };
+        entryModel?: string;
+        entryThinking?: EffortLevel;
+        entryProfileId?: string;
+      };
+    }
+  | Refusal;
+
 function makeTargetEvaluator(ctx: {
   baseTarget: HarnessAgentTarget;
   effectivePool: EffectiveHarnessPoolResult;
@@ -469,16 +495,53 @@ function makeTargetEvaluator(ctx: {
       return r ? (r.api ? { api: r.api } : {}) : undefined;
     });
 
-  return (
-    harness: ChainEntryHarness,
-    modelRef?: ParsedEntryRef,
-    thinking?: EffortLevel,
-  ): { ok: true; target: ResolvedSessionStartTarget } | Refusal => {
+  return (harness: ChainEntryHarness, modelRef?: ParsedEntryRef, thinking?: EffortLevel): HarnessTargetEvalResult => {
     if (harness === "arc") {
-      return no(
-        "native_arc_unsupported_for_harness_agent",
-        `${row.agentId} is a harness agent; running it natively on Arc (harness=arc) is not supported yet. Nothing was started.`,
-      );
+      const poolCheck = checkPoolAllowsHarness(effectivePool, "arc");
+      if (!poolCheck.ok) {
+        return poolCheck;
+      }
+      if (modelRef && row.models.length > 0 && !row.models.includes(modelRef.bare)) {
+        return no(
+          "agent_model_not_allowed",
+          `${modelRef.bare} is not in ${row.agentId}'s allowed models list. Nothing was started.`,
+        );
+      }
+      if (modelRef && !effectivePool.unreadable && effectivePool.source !== "legacy") {
+        const store = ctx.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        const targetProvider = normalizeProviderId(modelRef.provider);
+        const candidates = effectivePool.pool.accountOrder.filter((profileId) => {
+          if (modelRef.profileId && profileId !== modelRef.profileId) {
+            return false;
+          }
+          const cred = store.profiles[profileId];
+          if (!cred || normalizeProviderId(cred.provider) !== targetProvider) {
+            return false;
+          }
+          if (forAgent && !agentsMayUseAccount(store, profileId)) {
+            return false;
+          }
+          return accountConsentedForHarnessPool({ store, profileId, record: undefined });
+        });
+        if (candidates.length === 0) {
+          return no(
+            "pool_no_usable_account",
+            `No usable account in account pool "${effectivePool.pool.name}" can serve ${modelRef.bare} on Arc. Nothing was started.`,
+          );
+        }
+      }
+      return {
+        ok: true,
+        kind: "native",
+        native: {
+          agentId: row.agentId,
+          harness: "arc",
+          ...(settledPool ? { settledPool } : {}),
+          ...(modelRef ? { entryModel: modelRef.bare } : {}),
+          ...(thinking ? { entryThinking: thinking } : {}),
+          ...(modelRef?.profileId ? { entryProfileId: modelRef.profileId } : {}),
+        },
+      };
     }
     const switched = harness !== row.harness;
     if (!isAcpEnabledByPolicy(cfg)) {
@@ -596,6 +659,7 @@ function makeTargetEvaluator(ctx: {
     }
     return {
       ok: true,
+      kind: "target",
       target: {
         ...baseTarget,
         harness,
@@ -732,9 +796,12 @@ export async function resolveSessionStartTarget(
 
   if (params.requestedHarness) {
     const verdict = evaluate(params.requestedHarness);
-    return verdict.ok
-      ? { kind: "target", target: verdict.target, diagnostics: [] }
-      : { kind: "refused", code: verdict.code, error: verdict.error };
+    if (!verdict.ok) {
+      return { kind: "refused", code: verdict.code, error: verdict.error };
+    }
+    return verdict.kind === "native"
+      ? { kind: "native", ...verdict.native, diagnostics: [] }
+      : { kind: "target", target: verdict.target, diagnostics: [] };
   }
 
   let entries: readonly string[] = [];
@@ -759,9 +826,12 @@ export async function resolveSessionStartTarget(
   });
   if (!hasExplicitHarness) {
     const auto = evaluate(row.harness);
-    return auto.ok
-      ? { kind: "target", target: auto.target, diagnostics: [] }
-      : { kind: "refused", code: auto.code, error: auto.error };
+    if (!auto.ok) {
+      return { kind: "refused", code: auto.code, error: auto.error };
+    }
+    return auto.kind === "native"
+      ? { kind: "native", ...auto.native, diagnostics: [] }
+      : { kind: "target", target: auto.target, diagnostics: [] };
   }
 
   const diagnostics: HarnessCandidateDiagnostic[] = [];
@@ -774,7 +844,9 @@ export async function resolveSessionStartTarget(
     const targetHarness: ChainEntryHarness = p.harness ?? row.harness;
     const verdict = evaluate(targetHarness, parseEntryModelRef(p.ref), p.thinking);
     if (verdict.ok) {
-      return { kind: "target", target: verdict.target, diagnostics };
+      return verdict.kind === "native"
+        ? { kind: "native", ...verdict.native, diagnostics }
+        : { kind: "target", target: verdict.target, diagnostics };
     }
     diagnostics.push({ entry: raw, harness: targetHarness, code: verdict.code, reason: verdict.error });
     lastRefusal = verdict;

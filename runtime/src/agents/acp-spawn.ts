@@ -391,6 +391,12 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       error: `${targetAgentId} runs on no coding harness, so no harness session is started for it.`,
     };
   }
+  if (harnessDecision.kind === "native") {
+    return {
+      status: "error",
+      error: `${targetAgentId} is routed to run natively on Arc for this start, not on an external coding harness.`,
+    };
+  }
   if (harnessDecision.kind === "refused") {
     return {
       status:

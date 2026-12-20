@@ -964,6 +964,7 @@ export function createAgentChatRuntime(
       pin,
       ...(compaction ? { compaction } : {}),
       ...(pairWith ? { pairWith } : {}),
+      ...(args.__nativeSessionTarget === true ? { nativeSessionTarget: true as const } : {}),
     });
     if (!started.ok) {
       return started.result;

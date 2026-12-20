@@ -5,6 +5,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
+import { readHarnessAgentState } from "../agent-harness/execution-kind.js";
 import { isOrdinaryAgentAuthorizedForHarnessTarget } from "../agent-harness/ordinary-eligibility.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { readHarnessAgentForRefusal } from "./agent-reading.js";
@@ -75,6 +76,9 @@ export function harnessSessionKeyAuthority(params: {
     })
       ? "allowed"
       : "refused";
+  }
+  if (target.status === "valid" && target.target.kind === "native") {
+    return readHarnessAgentState(params.agentId) === "unreadable" ? "refused" : "not_a_harness_key";
   }
   return readHarnessAgentForRefusal(params.agentId) === "ordinary" ? "not_a_harness_key" : "refused";
 }

@@ -409,6 +409,13 @@ export async function startHarnessTeammate(
         if (targetDecision.kind === "refused") {
           return targetDecision;
         }
+        if (targetDecision.kind === "native") {
+          return {
+            kind: "refused" as const,
+            code: "native_arc_start_required",
+            error: `${subject.agentId} is routed to run natively on Arc for this start, not on a coding harness. Nothing was started.`,
+          };
+        }
         return targetDecision.kind === "target" ? targetDecision.target : undefined;
       })();
   if (decidedTarget && "kind" in decidedTarget && decidedTarget.kind === "refused") {

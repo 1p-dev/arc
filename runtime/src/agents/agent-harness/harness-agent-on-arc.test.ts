@@ -1,0 +1,299 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { resolveStorePath, SessionStore } from "../../config/sessions.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
+import { createSessionTarget, readSessionTarget } from "../../sessions/session-target.js";
+import { saveAuthProfileStore } from "../auth-profiles/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { harnessSessionKeyAuthority } from "../harness-permissions/index.js";
+import { writeAccountPool } from "../routing/pools-store.js";
+import { flushRouterCaches } from "../routing/router.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
+import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
+import { openHarnessAgentChat } from "./open-chat.js";
+import { eligibleHarnessesForEntry, resolveSessionStartTarget } from "./session-target-decision.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
+
+const PREV_STATE_DIR = process.env.PLAYER_ONE_STATE_DIR;
+const PREV_HOME = process.env.PLAYER_ONE_HOME;
+
+let scratch = "";
+let cfg: PlayerOneConfig = {};
+
+function makeStore(profiles: AuthProfileStore["profiles"], agentUse?: AuthProfileStore["agentUse"]): AuthProfileStore {
+  return {
+    version: 1,
+    profiles,
+    usageStats: {},
+    accountPlace: Object.fromEntries(Object.keys(profiles).map((id) => [id, "routable" as const])),
+    ...(agentUse ? { agentUse } : {}),
+  };
+}
+
+beforeEach(async () => {
+  closeRoutingStore();
+  closePlayerOneDb();
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), "arc-harness-on-arc-"));
+  process.env.PLAYER_ONE_HOME = path.join(scratch, "home");
+  process.env.PLAYER_ONE_STATE_DIR = path.join(scratch, "state");
+  fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+  setPlayerOneDbPathForTests(path.join(scratch, "state", "1p.db"));
+  setRoutingDbPathForTests(path.join(scratch, "state", "routing.db"));
+  flushRouterCaches();
+
+  cfg = {
+    acp: { enabled: true },
+    session: { store: path.join(scratch, "state", "agents", "{agentId}", "sessions", "sessions.json") },
+    agents: {
+      list: [{ id: "coder-a" }],
+    },
+  };
+  await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+});
+
+afterEach(() => {
+  closeRoutingStore();
+  setRoutingDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  flushRouterCaches();
+  if (PREV_STATE_DIR === undefined) {
+    delete process.env.PLAYER_ONE_STATE_DIR;
+  } else {
+    process.env.PLAYER_ONE_STATE_DIR = PREV_STATE_DIR;
+  }
+  if (PREV_HOME === undefined) {
+    delete process.env.PLAYER_ONE_HOME;
+  } else {
+    process.env.PLAYER_ONE_HOME = PREV_HOME;
+  }
+  if (scratch) {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => {
+  it("resolves harness=arc for a harness agent, enforces pool allowedHarnesses, agent model allowlist, and usable accounts, and keeps Auto unchanged", async () => {
+    const store = makeStore(
+      {
+        "anthropic:sub": { type: "oauth", provider: "anthropic", access: "tok", expires: Date.now() + 3600_000 },
+      },
+      { "anthropic:sub": { allowed: true, updatedAt: 1 } },
+    );
+    saveAuthProfileStore(store);
+
+    const project = createProject({ name: "Native Arc Proj" });
+    writeAccountPool({
+      id: "arc-pool",
+      name: "Arc Pool",
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:sub"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    updateProject(project.id, { defaultPoolId: "arc-pool", allowedPools: ["arc-pool"] });
+
+    // Auto (no explicit harness) stays on Claude Code unchanged.
+    const auto = await resolveSessionStartTarget(
+      {
+        agentId: "coder-a",
+        cfg,
+        poolScope: { projectId: project.id },
+        routingEntries: ["anthropic/claude-opus-4-6"],
+        store,
+      },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(auto.kind).toBe("target");
+    if (auto.kind === "target") {
+      expect(auto.target.harness).toBe("claude");
+    }
+
+    // Saved [harness=arc] resolves to kind: "native" on settled pool.
+    const routedNative = await resolveSessionStartTarget(
+      {
+        agentId: "coder-a",
+        cfg,
+        poolScope: { projectId: project.id },
+        routingEntries: ["anthropic/claude-opus-4-6[high,harness=arc]"],
+        store,
+      },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(routedNative).toMatchObject({
+      kind: "native",
+      agentId: "coder-a",
+      harness: "arc",
+      settledPool: { poolId: "arc-pool", source: "project" },
+      entryModel: "anthropic/claude-opus-4-6",
+      entryThinking: "high",
+    });
+
+    // eligibleHarnessesForEntry reports arc eligible.
+    const eligible = eligibleHarnessesForEntry(
+      { cfg, agentId: "coder-a", projectId: project.id, entry: "anthropic/claude-opus-4-6", store },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(eligible.harnesses.find((h) => h.harness === "arc")?.eligible).toBe(true);
+
+    // Agent models allowlist still binds on harness=arc.
+    await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "claude"), models: ["openai/gpt-5.4"] });
+    const modelDenied = await resolveSessionStartTarget(
+      {
+        agentId: "coder-a",
+        cfg,
+        poolScope: { projectId: project.id },
+        routingEntries: ["anthropic/claude-opus-4-6[harness=arc]"],
+        store,
+      },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(modelDenied).toMatchObject({ kind: "refused", code: "agent_model_not_allowed" });
+    await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+
+    // Pool allowedHarnesses excluding "arc" refuses harness=arc.
+    writeAccountPool({
+      id: "arc-pool",
+      name: "Arc Pool",
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:sub"],
+      allowedHarnesses: ["claude"],
+    });
+    const poolDenied = await resolveSessionStartTarget(
+      { agentId: "coder-a", cfg, poolScope: { projectId: project.id }, requestedHarness: "arc", store },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(poolDenied).toMatchObject({ kind: "refused", code: "pool_harness_not_allowed" });
+  });
+
+  it("authorizes a harness agent's non-ACP key only when runtime-recorded native sessionTarget exists and agent_harness is readable", () => {
+    const key = "agent:coder-a:chat:11111111-1111-4111-8111-111111111111";
+    const nativeTarget = createSessionTarget({
+      sessionKey: key,
+      kind: "native",
+      harness: "arc",
+      recordedAt: 1,
+    });
+    expect(nativeTarget.ok).toBe(true);
+    if (!nativeTarget.ok) {
+      return;
+    }
+
+    // Without recorded native sessionTarget -> refused (existing security contract).
+    expect(
+      harnessSessionKeyAuthority({
+        sessionKey: key,
+        entry: { sessionId: "s-1", updatedAt: 1 },
+        agentId: "coder-a",
+        cfg,
+      }),
+    ).toBe("refused");
+
+    // With recorded native sessionTarget -> allowed via isAuthorizedSessionAgent for registered agent.
+    const nativeEntry: SessionEntry = { sessionId: "s-1", updatedAt: 1, sessionTarget: nativeTarget.target };
+    expect(harnessSessionKeyAuthority({ sessionKey: key, entry: nativeEntry, agentId: "coder-a", cfg })).toBe(
+      "not_a_harness_key",
+    );
+    expect(isAuthorizedSessionAgent({ cfg, sessionKey: key, entry: nativeEntry })).toBe(true);
+    expect(isAuthorizedSessionAgent({ cfg: { agents: { list: [] } }, sessionKey: key, entry: nativeEntry })).toBe(
+      false,
+    );
+
+    // Unreadable agent_harness table fails closed even with native sessionTarget.
+    getPlayerOneDb().exec("DROP TABLE agent_harness");
+    expect(harnessSessionKeyAuthority({ sessionKey: key, entry: nativeEntry, agentId: "coder-a", cfg })).toBe(
+      "refused",
+    );
+  });
+
+  it("opens a native Arc chat for a harness agent on a non-ACP key, enforces pool allowedHarnesses on resume, and refuses native on an ACP key", async () => {
+    const store = makeStore({
+      "anthropic:sub": { type: "oauth", provider: "anthropic", access: "tok", expires: Date.now() + 3600_000 },
+    });
+    saveAuthProfileStore(store);
+
+    const project = createProject({ name: "Native Open Proj" });
+    writeAccountPool({
+      id: "arc-pool",
+      name: "Arc Pool",
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:sub"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    updateProject(project.id, { defaultPoolId: "arc-pool", allowedPools: ["arc-pool"] });
+    writeRoutingTable({
+      rules: [
+        {
+          id: "rule-proj-arc",
+          when: [{ provider: "project", value: project.id }],
+          use: { models: ["anthropic/claude-opus-4-6[harness=arc]"] },
+        },
+      ],
+    });
+
+    const nativeKey = "agent:coder-a:chat:22222222-2222-4222-8222-222222222222";
+    const acpKey = "agent:coder-a:acp:33333333-3333-4333-8333-333333333333";
+    setSessionProjectId(nativeKey, project.id);
+    setSessionProjectId(acpKey, project.id);
+
+    const acpInitCalled: string[] = [];
+    const opened = await openHarnessAgentChat(
+      { cfg, sessionKey: nativeKey, readEntry: () => undefined, byPerson: true },
+      {
+        initialize: async (p) => {
+          acpInitCalled.push(p.sessionKey);
+        },
+        store,
+      },
+    );
+    expect(opened).toEqual({ kind: "opened" });
+    expect(acpInitCalled).toHaveLength(0);
+
+    const storePath = resolveStorePath(cfg.session?.store, { agentId: "coder-a" });
+    const savedRow = SessionStore.get(storePath, nativeKey);
+    const readTarget = readSessionTarget({ sessionKey: nativeKey, entry: savedRow });
+    expect(readTarget).toMatchObject({
+      status: "valid",
+      target: { kind: "native", harness: "arc", sessionKey: nativeKey, agentId: "coder-a" },
+    });
+
+    // Resume on same native chat passes while "arc" is allowed, returning kind: "none" so native runner handles it.
+    const resumed = await openHarnessAgentChat(
+      { cfg, sessionKey: nativeKey, readEntry: () => savedRow, byPerson: true },
+      { initialize: async () => {}, store },
+    );
+    expect(resumed).toEqual({ kind: "none" });
+
+    // Remove "arc" from pool allowedHarnesses -> resume refused!
+    writeAccountPool({
+      id: "arc-pool",
+      name: "Arc Pool",
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:sub"],
+      allowedHarnesses: ["claude"],
+    });
+    const revoked = await openHarnessAgentChat(
+      { cfg, sessionKey: nativeKey, readEntry: () => savedRow, byPerson: true },
+      { initialize: async () => {}, store },
+    );
+    expect(revoked.kind).toBe("refused");
+
+    // Re-allow "arc": opening an :acp: key when rule picks harness=arc is refused plainly.
+    writeAccountPool({
+      id: "arc-pool",
+      name: "Arc Pool",
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:sub"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    const acpRefused = await openHarnessAgentChat(
+      { cfg, sessionKey: acpKey, readEntry: () => undefined, byPerson: true },
+      { initialize: async () => {}, store },
+    );
+    expect(acpRefused.kind).toBe("refused");
+  });
+});

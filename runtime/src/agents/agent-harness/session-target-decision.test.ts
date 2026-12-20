@@ -334,18 +334,14 @@ describe("resolveSessionStartTarget: ordinary, arc, and machine-signed-in refusa
     expect(native).toEqual({ kind: "none" });
   });
 
-  it("refuses harness=arc for a harness agent with a plain reason", async () => {
+  it("allows harness=arc for a harness agent when its settled pool allows Arc", async () => {
     await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
     const res = await resolveSessionStartTarget({
       agentId: "coder-a",
       cfg: {},
       requestedHarness: "arc",
     });
-    expect(res.kind).toBe("refused");
-    if (res.kind === "refused") {
-      expect(res.code).toBe("native_arc_unsupported_for_harness_agent");
-      expect(res.error).toMatch(/arc/i);
-    }
+    expect(res).toMatchObject({ kind: "native", agentId: "coder-a", harness: "arc" });
   });
 
   it("refuses switching to a machine-signed-in harness (antigravity) when the settled pool lists no sign-in on that computer", async () => {

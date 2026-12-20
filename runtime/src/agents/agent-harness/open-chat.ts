@@ -25,12 +25,16 @@
  * change of a harness chat's model and effort passes).
  */
 
+import crypto from "node:crypto";
 import { resolveSessionStorePathForAcp } from "../../acp/runtime/session-meta.js";
 import { harnessDefinition, isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { checkBoundHarnessSessionPoolPolicy } from "../../gateway/harness-pool/allowed-harnesses.js";
+import {
+  checkBoundHarnessSessionPoolPolicy,
+  checkPoolAllowsHarness,
+} from "../../gateway/harness-pool/allowed-harnesses.js";
 import {
   resolveEffectiveHarnessPool,
   resolveHarnessScopeForSession,
@@ -38,7 +42,8 @@ import {
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
-import { readSessionTarget } from "../../sessions/session-target.js";
+import { resolveSessionTargetForRowUpdate } from "../../sessions/session-target-start.js";
+import { createSessionTarget, readSessionTarget } from "../../sessions/session-target.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
@@ -332,6 +337,89 @@ export async function openHarnessAgentChat(
     return { kind: "refused", message: resolved.error };
   }
   if (!isAcpSessionKey(params.sessionKey)) {
+    const existingEntry = params.readEntry();
+    const storedTarget = readSessionTarget({ sessionKey: params.sessionKey, entry: existingEntry });
+    if (storedTarget.status === "invalid") {
+      log.warn(
+        `evt=harness_agent_chat_target_invalid agent=${agentId} session=${params.sessionKey} error=${storedTarget.error}`,
+      );
+      return {
+        kind: "refused",
+        message: "This chat's recorded run place can't be read; open a new chat.",
+      };
+    }
+    if (storedTarget.status === "valid" && storedTarget.target.kind === "native") {
+      const resumeScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+      const effectivePool = resolveEffectiveHarnessPool({
+        harness: resolved.kind === "target" ? resolved.target.row.harness : "claude",
+        ...(resumeScope ? { scope: resumeScope } : {}),
+        ...(deps.store ? { store: deps.store } : {}),
+        cfg: params.cfg,
+      });
+      const allowance = checkPoolAllowsHarness(effectivePool, "arc");
+      if (!allowance.ok) {
+        return { kind: "refused", message: allowance.error };
+      }
+      return { kind: "none" };
+    }
+    if (resolved.kind === "target" && !existingEntry?.acp && !existingEntry?.sessionId?.trim()) {
+      const poolScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+      const decision = await resolveSessionStartTarget({
+        agentId,
+        cfg: params.cfg,
+        ...(poolScope ? { poolScope } : {}),
+        ...(deps.store ? { store: deps.store } : {}),
+      });
+      if (decision.kind === "native") {
+        if (!params.byPerson) {
+          return {
+            kind: "refused",
+            message: `A chat with ${agentId} is opened by a person writing to it, or started with teammate start. Nothing was started.`,
+          };
+        }
+        const created = createSessionTarget({
+          sessionKey: params.sessionKey,
+          agentId,
+          kind: "native",
+          harness: "arc",
+        });
+        if (!created.ok) {
+          return { kind: "refused", message: created.error };
+        }
+        const { storePath } = resolveSessionStorePathForAcp({ cfg: params.cfg, sessionKey: params.sessionKey });
+        let writeError: string | undefined;
+        await SessionStore.mutate(storePath, params.sessionKey.trim().toLowerCase(), (current) => {
+          const baseRow: SessionEntry = current ?? {
+            sessionId: crypto.randomUUID(),
+            updatedAt: Date.now(),
+          };
+          const checked = resolveSessionTargetForRowUpdate({
+            sessionKey: params.sessionKey,
+            candidateTarget: created.target,
+            currentEntry: current,
+            nextEntry: baseRow,
+            ...(current?.sessionId ? { expectedSessionId: current.sessionId } : {}),
+          });
+          if (!checked.ok) {
+            writeError = checked.error;
+            return undefined;
+          }
+          return {
+            ...baseRow,
+            updatedAt: Date.now(),
+            sessionTarget: checked.target,
+            ...(baseRow.messageOrigin === undefined && !baseRow.operatorDeviceDenial
+              ? { messageOrigin: "operator" as const }
+              : {}),
+          };
+        });
+        if (writeError) {
+          return { kind: "refused", message: writeError };
+        }
+        log.info(`evt=harness_agent_native_chat_opened agent=${agentId} session=${params.sessionKey}`);
+        return { kind: "opened" };
+      }
+    }
     return {
       kind: "refused",
       message: `${agentId} runs on a coding harness, so its chats are harness chats (agent:${agentId}:acp:<id>), and this one is not. Open a new chat with it.`,
@@ -418,6 +506,12 @@ export async function openHarnessAgentChat(
   });
   if (decision.kind === "none") {
     return { kind: "none" };
+  }
+  if (decision.kind === "native") {
+    return {
+      kind: "refused",
+      message: `${agentId} is routed to run natively on Arc for this chat, which cannot run on a harness chat key. Open a regular chat instead.`,
+    };
   }
   if (decision.kind === "refused") {
     return { kind: "refused", message: decision.error };

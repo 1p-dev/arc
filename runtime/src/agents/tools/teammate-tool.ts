@@ -362,8 +362,44 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           });
         }
         if (named === "harness") {
-          // A harness agent, whose harness is configured on it (team-chat/start-harness.ts).
-          return jsonResult(await startHarnessTeammate(input, options ?? {}));
+          const harnessAgentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
+          const cfg = options?.loadConfig?.() ?? options?.config ?? loadConfig();
+          const starterKey = typeof options?.agentSessionKey === "string" ? options.agentSessionKey.trim() : "";
+          const projectId =
+            (typeof input.project === "string" && input.project.trim() ? input.project.trim() : undefined) ??
+            (starterKey
+              ? (() => {
+                  try {
+                    return getSessionProjectId(starterKey)?.trim() || undefined;
+                  } catch {
+                    return undefined;
+                  }
+                })()
+              : undefined);
+          if (harnessAgentId) {
+            const harnessDecision = await resolveSessionStartTarget({
+              agentId: harnessAgentId,
+              cfg,
+              ...(typeof input.folder === "string" && input.folder.trim() ? { folder: input.folder.trim() } : {}),
+              poolScope: { agentId: harnessAgentId, ...(projectId ? { projectId } : {}) },
+              forAgent: true,
+            });
+            if (harnessDecision.kind === "native") {
+              if (input.folder !== undefined || input.keys !== undefined) {
+                return jsonResult({
+                  status: "error",
+                  error:
+                    "folder and keys go with a coding harness, not a native Arc chat. Leave them out. Nothing was started.",
+                });
+              }
+              input.__nativeSessionTarget = true;
+            } else {
+              // A harness agent running on a coding harness (team-chat/start-harness.ts).
+              return jsonResult(await startHarnessTeammate(input, options ?? {}));
+            }
+          } else {
+            return jsonResult(await startHarnessTeammate(input, options ?? {}));
+          }
         }
         if (typeof input.agentId === "string" && input.agentId.trim() && !namesARemoteTeammate(input.agentId)) {
           const cfg = options?.loadConfig?.() ?? options?.config ?? loadConfig();
