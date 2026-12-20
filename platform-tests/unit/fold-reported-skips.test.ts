@@ -137,6 +137,7 @@ describe("reporting client-side skips to Fold", () => {
       "no_chunks",
       "summary_failed",
       "tiny_file",
+      "unreadable",
     ]);
     expect(isFoldReportableSkipReason("summary_failed")).toBe(true);
     expect(isFoldReportableSkipReason("quarantined")).toBe(false);

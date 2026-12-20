@@ -29,7 +29,7 @@ function formatBytes(bytes: number | null): string | null {
   return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-const BENIGN = new Set(["tiny_file", "no_chunks", "binary_file", "excluded_by_pattern"]);
+const BENIGN = new Set(["tiny_file", "no_chunks", "binary_file", "excluded_by_pattern", "unreadable"]);
 function isBenign(reason: string): boolean {
   return BENIGN.has(reason);
 }

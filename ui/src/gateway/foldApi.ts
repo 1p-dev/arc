@@ -291,6 +291,8 @@ export type FoldUnindexedFile = {
   reason: string;
   /** Which stage failed, for a failed file. Null for a deliberate skip. */
   failure_stage: string | null;
+  /** Stored error text for `index_failed` and `unreadable` rows; null for other skips. */
+  error?: string | null;
   /** Fold picks this file up again by itself on the next pass. Not something to act on. */
   transient: boolean;
   /** `client` means this instance never sent the file; `indexer` means Fold saw it and left it out. */
@@ -566,6 +568,7 @@ export const FOLD_SKIP_REASON_LABELS: Record<string, string> = {
   summary_failed: "failed to summarise",
   embedding_failed: "failed to embed",
   excluded_by_pattern: "excluded by a pattern",
+  unreadable: "couldn't be read (check file permissions)",
 };
 
 export function foldSkipReasonLabel(reason: string): string {
