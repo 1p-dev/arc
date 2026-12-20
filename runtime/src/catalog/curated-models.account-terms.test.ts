@@ -61,6 +61,9 @@ describe("the catalogue's Use in Arc terms, warnings and training facts (T-1206)
       google: "if_on",
       openrouter: "if_on",
       moonshot: "yes",
+      typesafe: "no",
+      brave: "no",
+      elevenlabs: "if_on",
     } as const;
     for (const [provider, trains] of Object.entries(apiExpected)) {
       const account = curatedProviderAccount(provider);
@@ -72,5 +75,16 @@ describe("the catalogue's Use in Arc terms, warnings and training facts (T-1206)
     expect(curatedProviderAccount("google")?.training?.apiKey?.steps?.length).toBeGreaterThanOrEqual(2);
     expect(curatedProviderAccount("openrouter")?.training?.apiKey?.steps?.length).toBeGreaterThanOrEqual(2);
     expect(curatedProviderAccount("moonshot")?.training?.apiKey?.steps?.length).toBeGreaterThanOrEqual(2);
+    expect(curatedProviderAccount("elevenlabs")?.training?.apiKey?.setting).toContain(
+      "Improve the models for everyone",
+    );
+    expect(curatedProviderAccount("elevenlabs")?.training?.apiKey?.steps?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("uses the updated plan billingNote on player-one-provider without client-key wording", () => {
+    const account = curatedProviderAccount("player-one-provider");
+    expect(account?.billingNote).toBe("Billed through Player One, under your Player One plan.");
+    expect(account?.billingNote).not.toMatch(/client key/i);
+    expect(account?.accountPlan).toBe(true);
   });
 });
