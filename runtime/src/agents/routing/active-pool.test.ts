@@ -267,6 +267,28 @@ describe("active-pool resolution hierarchy", () => {
       ),
     ).toBeUndefined();
   });
+
+  it("keeps a child session on the pool inherited from its parent agent when the project has no pool settings", () => {
+    const inherited = resolveInheritedPoolIdForChild({ parentAgentId: "designer", parentProjectId: "proj-none" }, deps);
+    expect(inherited).toBe("studio");
+
+    const childInherited = resolveActivePoolForContext(
+      {
+        sessionPoolId: inherited,
+        sessionPoolAssignedBy: "inherited",
+        agentId: "general",
+        projectId: "proj-none",
+      },
+      deps,
+    );
+    expect(childInherited).toMatchObject({ poolId: "studio", source: "session_inherited", exists: true });
+
+    const childPreCreation = resolveActivePoolForContext(
+      { parentPoolId: inherited, agentId: "general", projectId: "proj-none" },
+      deps,
+    );
+    expect(childPreCreation).toMatchObject({ poolId: "studio", source: "session_inherited", exists: true });
+  });
 });
 
 describe("cross-payer confirm guard (pure policy)", () => {
