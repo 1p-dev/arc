@@ -144,6 +144,33 @@ describe("resolving a model default", () => {
     expect(wrong.ok ? "" : wrong.reason).toContain("does not take 'max'");
   });
 
+  it("refuses an effort that is not a valid thinking level (such as harness=claude) without storing anything, while every real effort level still works", async () => {
+    const uncurated = { id: "uncurated-chat-model", name: "Uncurated Chat", provider: MINI.provider, connected: true };
+    state.models = [uncurated];
+    const ref = `${MINI.provider}/${uncurated.id}`;
+
+    const forged = await resolveModelDefault({ setting: "cheap", model: ref, effort: "harness=claude" });
+    expect(forged.ok).toBe(false);
+    expect(forged.ok ? "" : forged.reason).toContain("is not an effort level");
+
+    await expect(
+      applyModelDefaultChange({
+        kind: "model-default",
+        setting: "cheap",
+        provider: MINI.provider,
+        model: uncurated.id,
+        label: uncurated.name,
+        effort: "harness=claude",
+      }),
+    ).rejects.toThrow(/is not an effort level/);
+    expect(loopbackRequest).not.toHaveBeenCalledWith("config.patch", expect.anything());
+
+    for (const level of ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"] as const) {
+      const ok = await resolveModelDefault({ setting: "fast", model: ref, effort: level });
+      expect(ok).toMatchObject({ ok: true, resolved: { change: { setting: "fast", effort: level } } });
+    }
+  });
+
   it("carries the kind of account the job would run on, for the approval card", async () => {
     // A purpose list says it per provider; voice runs on an API-key account of the provider's connection.
     const speech = speechAnswer();
