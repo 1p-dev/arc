@@ -402,6 +402,15 @@ export interface SendMessageOptions {
   requireDurableOutbox?: boolean;
 }
 
+export interface CooldownWaitInfo {
+  /** ISO 8601 timestamp when the cooled account resets. */
+  until: string;
+  /** Accounts-page display name for the cooled account (never a raw profile id). */
+  account?: string;
+  /** Number of queued inputs waiting on the session. */
+  queuedCount: number;
+}
+
 export interface UseChatSyncResult {
   messages: RawChatMessage[];
   queuedMessages: QueuedChatMessagePreview[];
@@ -489,6 +498,8 @@ export interface UseChatSyncResult {
   sessionTemporaryFallback: TemporaryFallbackNotice | null;
   /** Additive one-time repinNotice from chat.activity. */
   sessionRepinNotice: RepinNotice | null;
+  /** Account cooldown wait state while the session waits for reset (`active: false`). */
+  cooldownWait: CooldownWaitInfo | null;
   /** Advance newest-applied-wins settings generation when a direct sessions.patch
    *  succeeds so an out-of-order chat.activity poll never reverts an applied pick. */
   notifyDirectSessionSettingsApplied: (applied: {
@@ -828,6 +839,7 @@ type SessionActivityState =
   | "queued"
   | "tool_continuation"
   | "waiting_for_user"
+  | "waiting_for_reset"
   | "failed"
   | "stopped"
   | "idle";
@@ -851,6 +863,8 @@ interface SessionActivityInfo {
   status?: string | null;
   /** The turn has made no progress for the runtime's stuck threshold (#778). */
   stuck: boolean;
+  /** Present when the session is parked waiting for a cooled account to reset. */
+  cooldownWait?: CooldownWaitInfo | null;
 }
 
 interface AutoContinuationPendingState extends AutoContinuationPendingInfo {
@@ -943,10 +957,28 @@ const SESSION_ACTIVITY_STATES = new Set<SessionActivityState>([
   "queued",
   "tool_continuation",
   "waiting_for_user",
+  "waiting_for_reset",
   "failed",
   "stopped",
   "idle",
 ]);
+
+function normalizeCooldownWait(raw: unknown): CooldownWaitInfo | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const data = raw as Record<string, unknown>;
+  const until = typeof data.until === "string" && data.until.trim() ? data.until.trim() : null;
+  if (!until) return null;
+  const account = typeof data.account === "string" && data.account.trim() ? data.account.trim() : undefined;
+  const queuedCount =
+    typeof data.queuedCount === "number" && Number.isFinite(data.queuedCount) && data.queuedCount >= 0
+      ? Math.floor(data.queuedCount)
+      : 0;
+  return {
+    until,
+    ...(account ? { account } : {}),
+    queuedCount,
+  };
+}
 
 function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
   if (!raw || typeof raw !== "object") return null;
@@ -961,6 +993,7 @@ function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
       ? data.active
       : state === "running" || state === "queued" || state === "tool_continuation";
   const autoContinuationPending = normalizeAutoContinuationPending(data.autoContinuationPending);
+  const cooldownWait = normalizeCooldownWait(data.cooldownWait);
   return {
     state,
     active,
@@ -973,6 +1006,7 @@ function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
     autoContinuationPending,
     status: typeof data.status === "string" ? data.status : null,
     stuck: Boolean(data.stuck && typeof data.stuck === "object"),
+    ...(cooldownWait ? { cooldownWait } : {}),
   };
 }
 
@@ -1715,6 +1749,7 @@ function noteRunCleared(
 function isAuthoritativeInactiveActivity(activity: SessionActivityInfo): boolean {
   return !activity.active && (
     activity.state === "waiting_for_user" ||
+    activity.state === "waiting_for_reset" ||
     activity.state === "failed" ||
     activity.state === "stopped" ||
     activity.state === "idle"
@@ -2929,6 +2964,7 @@ export function useChatSync(
     replyStuckRef.current = v;
     _setReplyStuck(v);
   }, []);
+  const [cooldownWait, setCooldownWait] = useState<CooldownWaitInfo | null>(null);
   // Streaming state
   const [isRunning, _setIsRunning] = useState(false);
   const isRunningRef = useRef(false);
@@ -3356,6 +3392,7 @@ export function useChatSync(
     logSessionKey?: string,
   ): boolean => {
     const key = logSessionKey ?? sessionKeyRef.current ?? undefined;
+    setCooldownWait(activity.state === "waiting_for_reset" ? (activity.cooldownWait ?? null) : null);
 
     if (activity.state === "tool_continuation" && activity.active) {
       const pending = activity.autoContinuationPending ?? { kind: "tools_load" };
@@ -3481,6 +3518,7 @@ export function useChatSync(
     lastWatchdogActivityProbeAtRef.current = 0;
     loadingOlderRef.current = null;
     setReplyStuck(false);
+    setCooldownWait(null);
     clearAutoContinuationPending("session-change", sessionKey ?? undefined);
     if (activityReconcileTimerRef.current) {
       clearTimeout(activityReconcileTimerRef.current);
@@ -3903,6 +3941,7 @@ export function useChatSync(
         const authoritativeInactive = Boolean(activity && !activity.active);
         const forceClearInactive =
           activity?.state === "waiting_for_user" ||
+          activity?.state === "waiting_for_reset" ||
           activity?.state === "failed" ||
           activity?.state === "stopped";
         if (
@@ -6491,6 +6530,7 @@ export function useChatSync(
     if (runId) cancelledRunIdsRef.current.add(runId);
     queuedSendGraceUntilRef.current = 0;
     clearAutoContinuationPending("cancel-run", key);
+    setCooldownWait(null);
     setIsRunning(false);
     activeRunIdRef.current = null;
     if (remoteAgentRef.current) setA2aRepliesAllowedUntil(null);
@@ -7517,6 +7557,7 @@ export function useChatSync(
     sessionRouteDecision,
     sessionTemporaryFallback,
     sessionRepinNotice,
+    cooldownWait,
     notifyDirectSessionSettingsApplied,
     sessionAccountBilling,
     hasMoreOlder,

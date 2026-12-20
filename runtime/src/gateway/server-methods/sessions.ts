@@ -116,6 +116,7 @@ import {
   validateSessionsSendParams,
 } from "../protocol/index.js";
 import { addChildBacklink, removeChildBacklink } from "../session-child-backlinks.js";
+import { releaseSessionCooldownWaitIfModelRoutable } from "../session-cooldown-release.js";
 import { sessionExistsRefusal } from "../session-create-only.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "../session-generation-identity.js";
 import {
@@ -1812,6 +1813,26 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             ),
           );
           return;
+        }
+      }
+    }
+    if (
+      !applied.modelRefused &&
+      (p.model !== undefined || applied.changes?.model !== undefined) &&
+      resolved.provider &&
+      resolved.model
+    ) {
+      const releasedCooldown = await releaseSessionCooldownWaitIfModelRoutable({
+        cfg,
+        sessionKey: target.canonicalKey,
+        entry: applied.entry,
+        provider: resolved.provider,
+        model: resolved.model,
+      }).catch(() => false);
+      if (releasedCooldown) {
+        const refreshed = loadSessionEntry(target.canonicalKey).entry;
+        if (refreshed) {
+          result.entry = omitRawSessionTarget(refreshed);
         }
       }
     }

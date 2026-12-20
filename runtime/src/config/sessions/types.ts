@@ -100,6 +100,8 @@ export type SessionAccountWaiting = {
   /** When the wait began. */
   since: number;
   reason: "all-accounts-resting";
+  /** Display name of the cooled account as shown on the Accounts page (never a raw profile id). */
+  account?: string;
 };
 
 /** A harness session's context fill (`SessionEntry.harnessContextFill`). */

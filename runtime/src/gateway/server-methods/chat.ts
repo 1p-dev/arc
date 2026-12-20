@@ -27,7 +27,11 @@ import { buildSessionRouteDecision, resolveSessionTemporaryFallback } from "../.
 import { resolveRoute } from "../../agents/routing/router.js";
 import { resolvedPoolOfRoute } from "../../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
-import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
+import {
+  countSessionInputQueueRows,
+  hasActiveQueuedSessionInput,
+  readSessionCooldownWait,
+} from "../../agents/session-input/store.js";
 import {
   connectionCarriesOwnerAuthority,
   resolveSessionOwnerAuthority,
@@ -111,7 +115,11 @@ import { type ChatImageContent, parseMessageWithAttachments } from "../chat-atta
 import { readHistoryPageAsync } from "../chat-history-index.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { stripEnvelopeFromMessage } from "../chat-sanitize.js";
-import { getGatewayComposerQueueService, readComposerQueueSnapshotForSession } from "../composer-queue-runtime.js";
+import {
+  clearCooldownWaitOnStopForSession,
+  getGatewayComposerQueueService,
+  readComposerQueueSnapshotForSession,
+} from "../composer-queue-runtime.js";
 import {
   appendInlineUserTurnRejectionSystemEntry,
   buildInlineUserTurnRejectionDetails,
@@ -148,6 +156,7 @@ import {
 } from "../protocol/index.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
 import { resolveSessionActivity } from "../session-activity.js";
+import { resolveCooldownAccountDisplayName } from "../session-cooldown-release.js";
 import { liftSessionHalt } from "../session-lifecycle-state.js";
 import {
   loadSessionEntry,
@@ -806,16 +815,18 @@ function findActiveChatRunId(context: GatewayRequestContext, sessionKey: string)
 
 function resolveQueuedRunPending(sessionKey: string, canonicalKey?: string, sessionId?: string): boolean {
   const keys = new Set([sessionKey, canonicalKey].filter((key): key is string => Boolean(key)));
+  const now = Date.now();
   // Behind the session's own turn, waiting on a busy global lane (the run's own
-  // record, queued-runs.ts, by either key or the session id), or not yet taken
-  // from the durable input queue.
+  // record, queued-runs.ts, by either key or the session id), or actively ready
+  // in the durable input queue (excluding rows parked on a future cooldown wait
+  // or paused after Stop).
   return (
     [...keys].some(
       (key) =>
         getQueuedCommandCount(resolveSessionLane(key)) > 0 ||
         isSessionRunQueued({ sessionKey: key }) ||
         isSessionWaitingInTurnBudget(key) ||
-        hasQueuedSessionInput(getPlayerOneDb(), key),
+        hasActiveQueuedSessionInput(getPlayerOneDb(), key, now),
     ) || isSessionRunQueued({ sessionId })
   );
 }
@@ -966,20 +977,9 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
       : persistedStatus === "running"
         ? null
         : persistedStatus;
+  const now = Date.now();
   const autoContinuationPending =
     activeRunId || queuedRunPending || acceptPending ? null : peekAutoContinuationPending(sessionKey);
-  const sessionActivity = resolveSessionActivity({
-    sessionKey,
-    activeRunId,
-    queuedRunPending,
-    acceptPending,
-    autoContinuationPending,
-    status,
-    messages: rawMessages.slice(-100),
-    hold: getTurnHoldForSession(canonicalKey) ?? getTurnHoldForSession(sessionKey) ?? null,
-    // The stuck-turn notice (#778), under the key the run registered with.
-    stuck: activeRunId ? (getStuckTurnNotice(canonicalKey ?? sessionKey) ?? getStuckTurnNotice(sessionKey)) : null,
-  });
 
   // Effort/fast state for the composer chip: the effective level plus its
   // provenance, so a model switch can distinguish an inherited default from
@@ -992,6 +992,55 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     catalog,
     sessionKey,
   });
+  const wireOverride = resolveWireModelOverride(entry);
+  const cooldownWait = (() => {
+    if (activeRunId || queuedRunPending || acceptPending || autoContinuationPending) {
+      return null;
+    }
+    const lookupKey = canonicalKey ?? sessionKey;
+    const entryUntil =
+      entry?.waiting && typeof entry.waiting.until === "number" && entry.waiting.until > now
+        ? entry.waiting.until
+        : null;
+    let queueWait: ReturnType<typeof readSessionCooldownWait> = null;
+    let queuedCount = 0;
+    try {
+      const db = getPlayerOneDb();
+      queueWait = readSessionCooldownWait(db, lookupKey, now);
+      queuedCount = queueWait ? queueWait.queuedCount : countSessionInputQueueRows(db, lookupKey);
+    } catch {
+      queueWait = null;
+      queuedCount = 0;
+    }
+    const untilMs = entryUntil ?? queueWait?.until ?? null;
+    if (untilMs === null) {
+      return null;
+    }
+    const account = resolveCooldownAccountDisplayName({
+      entry,
+      provider:
+        wireOverride.providerOverride ?? (resolvedRoute.source !== "none" ? resolvedRoute.primary.provider : undefined),
+    });
+    return {
+      until: new Date(untilMs).toISOString(),
+      ...(account ? { account } : {}),
+      queuedCount,
+    };
+  })();
+  const sessionActivity = resolveSessionActivity({
+    sessionKey,
+    activeRunId,
+    queuedRunPending,
+    acceptPending,
+    autoContinuationPending,
+    status,
+    messages: rawMessages.slice(-100),
+    hold: getTurnHoldForSession(canonicalKey) ?? getTurnHoldForSession(sessionKey) ?? null,
+    // The stuck-turn notice (#778), under the key the run registered with.
+    stuck: activeRunId ? (getStuckTurnNotice(canonicalKey ?? sessionKey) ?? getStuckTurnNotice(sessionKey)) : null,
+    cooldownWait,
+    now,
+  });
   const resolveModelLabel = (provider: string, model: string): string | undefined =>
     catalog.find((item) => item.provider === provider && item.id === model)?.name;
   const routeDecision = buildSessionRouteDecision({
@@ -1002,7 +1051,6 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   });
   const temporaryFallback = resolveSessionTemporaryFallback(entry);
   const repinNotice = entry?.repinNotice;
-  const wireOverride = resolveWireModelOverride(entry);
 
   return {
     sessionKey,
@@ -1115,8 +1163,11 @@ export function abortSessionRunsForComposerStop(params: {
     return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized") };
   }
   void import("../session-cooldown-wake.runtime.js")
-    .then(({ endSessionCooldownWait }) => endSessionCooldownWait(canonicalKey))
+    .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(canonicalKey))
     .catch(() => undefined);
+  const clearedQueue = !requester.isSoftware
+    ? clearCooldownWaitOnStopForSession(canonicalKey)
+    : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
   const stoppedRunId = stopChatRunNoClientStarted({
     context,
     ops,
@@ -1151,7 +1202,7 @@ export function abortSessionRunsForComposerStop(params: {
   );
   return {
     ok: true,
-    aborted: res.aborted || stoppedRunId !== undefined,
+    aborted: res.aborted || stoppedRunId !== undefined || clearedQueue.cleared,
     runIds,
     queue,
   };
@@ -1335,7 +1386,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       ...(entry?.repinNotice ? { repinNotice: entry.repinNotice } : {}),
     });
   },
-  "chat.abort": ({ params, respond, context, client }) => {
+  "chat.abort": async ({ params, respond, context, client }) => {
     if (!validateChatAbortParams(params)) {
       respond(
         false,
@@ -1411,11 +1462,18 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
         return;
       }
-      // A session waiting for an account reset has no run to stop: Stop ends the wait, so the reset never resumes it
-      // (#1211 review P1-1). Not awaited: the reply does not wait on the store.
-      void import("../session-cooldown-wake.runtime.js")
-        .then(({ endSessionCooldownWait }) => endSessionCooldownWait(abortQueueKey))
-        .catch(() => undefined);
+      // A session waiting for an account reset has no run to stop: Stop clears
+      // the waiting state (without marking the session killed), drops only
+      // regenerable advisory nudges, unparks surviving non-composer deliveries,
+      // pauses the person's own composer items, and broadcasts the change so
+      // the UI leaves waiting immediately.
+      const clearedQueue = !requester.isSoftware
+        ? clearCooldownWaitOnStopForSession(abortQueueKey)
+        : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+      const endedWait = await import("../session-cooldown-wake.runtime.js")
+        .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
+        .catch(() => false);
+      const clearedCooldownWait = Boolean(endedWait || clearedQueue.cleared);
       const stoppedRunId = stopChatRunNoClientStarted({
         context,
         ops,
@@ -1426,9 +1484,21 @@ export const chatHandlers: GatewayRequestHandlers = {
         alreadyStopped: res.runIds,
       });
       pauseComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
+      if (clearedCooldownWait) {
+        const connIds = context.getSessionEventSubscriberConnIds?.();
+        if (connIds && connIds.size > 0) {
+          context.broadcastToConnIds?.(
+            "sessions.changed",
+            { sessionKey: abortQueueKey, phase: "abort", ts: Date.now() },
+            connIds,
+            { dropIfSlow: true },
+          );
+        }
+      }
       respond(true, {
         ok: true,
-        aborted: res.aborted || stoppedRunId !== undefined,
+        aborted: res.aborted || stoppedRunId !== undefined || clearedCooldownWait,
+        ...(clearedCooldownWait ? { clearedCooldownWait: true } : {}),
         cancelled: false,
         pausedRunIds: res.pausedRunIds,
         runIds: stoppedRunId ? [...res.runIds, stoppedRunId] : res.runIds,
@@ -1454,7 +1524,15 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     const active = context.chatAbortControllers.get(runId);
     if (!active) {
-      // The page names the run it shows going, which may be one no client started (T-c205449d02e8).
+      // The page names the run it shows going, which may be one no client started,
+      // or the session may be parked in a cooldown wait with no active run.
+      const clearedQueue = !requester.isSoftware
+        ? clearCooldownWaitOnStopForSession(abortQueueKey)
+        : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
+      const endedWait = await import("../session-cooldown-wake.runtime.js")
+        .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
+        .catch(() => false);
+      const clearedCooldownWait = Boolean(endedWait || clearedQueue.cleared);
       const stoppedRunId = stopChatRunNoClientStarted({
         context,
         ops,
@@ -1465,7 +1543,23 @@ export const chatHandlers: GatewayRequestHandlers = {
         runId,
       });
       pauseComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
-      respond(true, { ok: true, aborted: stoppedRunId !== undefined, runIds: stoppedRunId ? [stoppedRunId] : [] });
+      if (clearedCooldownWait) {
+        const connIds = context.getSessionEventSubscriberConnIds?.();
+        if (connIds && connIds.size > 0) {
+          context.broadcastToConnIds?.(
+            "sessions.changed",
+            { sessionKey: abortQueueKey, phase: "abort", ts: Date.now() },
+            connIds,
+            { dropIfSlow: true },
+          );
+        }
+      }
+      respond(true, {
+        ok: true,
+        aborted: stoppedRunId !== undefined || clearedCooldownWait,
+        ...(clearedCooldownWait ? { clearedCooldownWait: true } : {}),
+        runIds: stoppedRunId ? [stoppedRunId] : [],
+      });
       return;
     }
     if (active.sessionKey !== rawSessionKey) {
