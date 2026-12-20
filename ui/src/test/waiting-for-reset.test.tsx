@@ -437,25 +437,12 @@ describe("chat waiting-for-reset runtime wiring", () => {
     expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
 
+    vi.mocked(toast).mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    // Discard is reversible via Undo toast: server clear does not fire immediately.
-    expect(gw.requests.some((r) => r.method === "chat.queue.clear")).toBe(false);
-    expect(screen.queryByText("Check the Saturday morning slots too.")).toBeNull();
-    expect(vi.mocked(toast)).toHaveBeenCalledWith(
-      "Discarded 1 queued message",
-      expect.objectContaining({
-        action: expect.objectContaining({ label: "Undo" }),
-      }),
-    );
-
-    // Undo restores the queued message without clearing on the server.
-    const lastToastCall = vi.mocked(toast).mock.calls.at(-1);
-    const undoAction = (lastToastCall?.[1] as { action?: { onClick?: () => void } } | undefined)?.action?.onClick;
-    await act(async () => {
-      undoAction?.();
+    await waitFor(() => {
+      expect(gw.requests.some((r) => r.method === "chat.queue.clear" && r.params.sessionKey === SESSION_KEY)).toBe(true);
     });
-    expect(screen.getByText("Check the Saturday morning slots too.")).toBeInTheDocument();
-    expect(gw.requests.some((r) => r.method === "chat.queue.clear")).toBe(false);
+    expect(vi.mocked(toast)).not.toHaveBeenCalled();
   });
 
   it("hides the waiting line and keeps normal Stop as soon as a real run starts", async () => {

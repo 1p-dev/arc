@@ -1,7 +1,6 @@
 // Queued-message draft handling and the queue panel shown above the composer.
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { toast } from "sonner";
+import { useCallback, useRef, useState, type PointerEvent } from "react";
 import {
   Clock,
   GripVertical,
@@ -123,8 +122,6 @@ function QueueWaitReason() {
   return <>{isCompacting ? "Tidying memory first" : "Waiting for this reply"}</>;
 }
 
-const DISCARD_UNDO_MS = 5_000;
-
 export const QueuedMessagesPanel = ({
   insideComposerFrame = false,
 }: {
@@ -132,7 +129,6 @@ export const QueuedMessagesPanel = ({
   insideComposerFrame?: boolean;
 }) => {
   const {
-    sessionKey,
     queuedMessages,
     removeQueuedMessage,
     moveQueuedMessage,
@@ -156,37 +152,11 @@ export const QueuedMessagesPanel = ({
   } | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [pendingEditId, setPendingEditId] = useState<string | null>(null);
-  const [pendingDiscardIds, setPendingDiscardIds] = useState<ReadonlySet<string> | null>(null);
-  const pendingDiscardRef = useRef<{
-    ids: ReadonlySet<string>;
-    timer: ReturnType<typeof setTimeout>;
-    toastId: string | number;
-    settled: boolean;
-    flush: () => void;
-  } | null>(null);
-  const queuedMessagesRef = useRef(queuedMessages);
-  queuedMessagesRef.current = queuedMessages;
-  const clearQueuedRef = useRef(clearQueuedMessages);
-  clearQueuedRef.current = clearQueuedMessages;
-  const removeQueuedRef = useRef(removeQueuedMessage);
-  removeQueuedRef.current = removeQueuedMessage;
-
-  useEffect(() => {
-    return () => {
-      pendingDiscardRef.current?.flush();
-    };
-  }, [sessionKey]);
-
-  const visibleQueuedMessages = pendingDiscardIds
-    ? queuedMessages.filter((queued) => !pendingDiscardIds.has(queued.id))
-    : queuedMessages;
-
-  const clearableMessages = visibleQueuedMessages.filter(
+  const hasClearableMessages = queuedMessages.some(
     (queued) =>
       queued.kind === "message" &&
       (queued.editable !== undefined ? queued.editable : queued.status !== "delivering"),
   );
-  const hasClearableMessages = clearableMessages.length > 0;
 
   const doEdit = useCallback((id: string) => {
     const queued = queuedMessages.find((q) => q.id === id);
@@ -209,66 +179,7 @@ export const QueuedMessagesPanel = ({
     clearQueuedMessages();
   };
 
-  const handleDiscardQueue = () => {
-    if (clearableMessages.length === 0) return;
-    pendingDiscardRef.current?.flush();
-    const ids = new Set(clearableMessages.map((q) => q.id));
-    setPendingDiscardIds(ids);
-
-    const entry = {
-      ids,
-      timer: undefined as unknown as ReturnType<typeof setTimeout>,
-      toastId: "" as string | number,
-      settled: false,
-      flush: () => {
-        if (entry.settled) return;
-        entry.settled = true;
-        clearTimeout(entry.timer);
-        if (pendingDiscardRef.current === entry) {
-          pendingDiscardRef.current = null;
-        }
-        toast.dismiss(entry.toastId);
-        setPendingDiscardIds(null);
-        const hasNewClearable = queuedMessagesRef.current.some(
-          (queued) =>
-            !entry.ids.has(queued.id) &&
-            queued.kind === "message" &&
-            (queued.editable !== undefined ? queued.editable : queued.status !== "delivering"),
-        );
-        if (hasNewClearable) {
-          for (const id of entry.ids) {
-            removeQueuedRef.current(id);
-          }
-        } else {
-          clearQueuedRef.current();
-        }
-      },
-    };
-
-    entry.timer = setTimeout(entry.flush, DISCARD_UNDO_MS);
-    const label =
-      ids.size === 1
-        ? "Discarded 1 queued message"
-        : `Discarded ${ids.size} queued messages`;
-    entry.toastId = toast(label, {
-      duration: DISCARD_UNDO_MS,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          if (entry.settled) return;
-          entry.settled = true;
-          clearTimeout(entry.timer);
-          if (pendingDiscardRef.current === entry) {
-            pendingDiscardRef.current = null;
-          }
-          setPendingDiscardIds(null);
-        },
-      },
-    });
-    pendingDiscardRef.current = entry;
-  };
-
-  if (visibleQueuedMessages.length === 0) return null;
+  if (queuedMessages.length === 0) return null;
 
   return (
     <>
@@ -303,7 +214,7 @@ export const QueuedMessagesPanel = ({
           <div className="flex min-w-0 items-center gap-1.5">
             <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="whitespace-nowrap font-medium text-foreground tabular-nums">
-              {visibleQueuedMessages.length} queued
+              {queuedMessages.length} queued
             </span>
             <span aria-hidden="true">·</span>
             <span className="whitespace-nowrap">Paused</span>
@@ -326,7 +237,7 @@ export const QueuedMessagesPanel = ({
             <Button
               type="button"
               variant="outline"
-              onClick={handleDiscardQueue}
+              onClick={handleClearQueue}
               disabled={!hasClearableMessages}
               className="h-11 px-4 text-xs hover:text-destructive sm:h-8 sm:px-3 max-sm:flex-1"
             >
@@ -338,7 +249,7 @@ export const QueuedMessagesPanel = ({
         <div className="grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-1 text-[11px] text-muted-foreground leading-none border-b border-border bg-muted/40">
           {reconnecting ? <RefreshCw className="h-3 w-3" aria-hidden="true" /> : <Clock className="h-3 w-3" aria-hidden="true" />}
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="whitespace-nowrap">{visibleQueuedMessages.length} queued</span>
+            <span className="whitespace-nowrap">{queuedMessages.length} queued</span>
             {reconnecting && (
               <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
                 <RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
@@ -398,7 +309,7 @@ export const QueuedMessagesPanel = ({
       )}
       {/* Queue items */}
       <div className="relative">
-      {visibleQueuedMessages.map((queued, index) => {
+      {queuedMessages.map((queued, index) => {
         const isSettingsChange = queued.kind === "session-settings";
         const text = queued.kind === "message" ? extractQueuedPreviewText(queued.preview) : "";
         const attachments = queued.kind === "message"
@@ -443,9 +354,9 @@ export const QueuedMessagesPanel = ({
         // Compute visual offset for non-dragged items that need to shift
         let shiftY = 0;
         if (dragState && !isDragging) {
-          const dragIdx = visibleQueuedMessages.findIndex((q) => q.id === dragState.id);
+          const dragIdx = queuedMessages.findIndex((q) => q.id === dragState.id);
           const deltaRows = Math.round((dragState.currentY - dragState.startY) / dragState.rowHeight);
-          const targetIdx = Math.max(0, Math.min(visibleQueuedMessages.length - 1, dragIdx + deltaRows));
+          const targetIdx = Math.max(0, Math.min(queuedMessages.length - 1, dragIdx + deltaRows));
           // Items between dragIdx and targetIdx shift to fill the gap
           if (dragIdx < targetIdx && index > dragIdx && index <= targetIdx) {
             shiftY = -dragState.rowHeight;
@@ -468,11 +379,11 @@ export const QueuedMessagesPanel = ({
         };
         const handleGripPointerUp = () => {
           if (!dragState || dragState.id !== queued.id) return;
-          const dragIdx = visibleQueuedMessages.findIndex((q) => q.id === dragState.id);
+          const dragIdx = queuedMessages.findIndex((q) => q.id === dragState.id);
           const deltaRows = Math.round((dragState.currentY - dragState.startY) / dragState.rowHeight);
-          const targetIdx = Math.max(0, Math.min(visibleQueuedMessages.length - 1, dragIdx + deltaRows));
+          const targetIdx = Math.max(0, Math.min(queuedMessages.length - 1, dragIdx + deltaRows));
           if (targetIdx !== dragIdx) {
-            moveQueuedMessage(queued.id, visibleQueuedMessages[targetIdx]!.id);
+            moveQueuedMessage(queued.id, queuedMessages[targetIdx]!.id);
           }
           setDragState(null);
         };

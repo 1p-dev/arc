@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { QueuedMessagesPanel } from "@/components/assistant-ui/thread/queued-messages";
 import type { QueuedChatMessagePreview } from "@/hooks/useChatSync";
@@ -72,10 +72,6 @@ describe("the queue panel's hold label", () => {
     vi.mocked(toast).mockClear();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("reads Reconnecting, not Paused, while the connection is down, and shows the reconnecting icon when both paused and reconnecting", () => {
     mocks.isQueueReconnecting = true;
     mocks.isQueuePaused = true;
@@ -87,8 +83,7 @@ describe("the queue panel's hold label", () => {
     expect(container.querySelector(".lucide-pause")).toBeNull();
   });
 
-  it.each(["user", "error"] as const)("reads Paused while the server holds the queue (%s) and offers Run now and reversible Discard", (reason) => {
-    vi.useFakeTimers();
+  it.each(["user", "error"] as const)("reads Paused while the server holds the queue (%s) and Discard clears at once with no toast", (reason) => {
     mocks.isQueuePaused = true;
     mocks.queuePauseReason = reason;
     render(<QueuedMessagesPanel />);
@@ -105,19 +100,8 @@ describe("the queue panel's hold label", () => {
     expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
 
     fireEvent.click(discard);
-    // Delayed clear: server is not called until the Undo window finishes.
-    expect(mocks.clearQueuedMessages).not.toHaveBeenCalled();
-    expect(vi.mocked(toast)).toHaveBeenCalledWith(
-      "Discarded 1 queued message",
-      expect.objectContaining({
-        action: expect.objectContaining({ label: "Undo" }),
-      }),
-    );
-
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
     expect(mocks.clearQueuedMessages).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast)).not.toHaveBeenCalled();
   });
 
   it("disables Discard on a paused queue when no rows can be cleared", () => {
