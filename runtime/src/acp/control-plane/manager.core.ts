@@ -5,6 +5,7 @@ import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { HARNESS_EFFORT_CATEGORY, harnessKeyFileDelivery } from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionTarget } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { withTimeout } from "../../infra/timeout.js";
@@ -15,6 +16,7 @@ import { getOperatorExtensions } from "../../plugins/operator-extensions/state.j
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import { buildHarnessSessionTargetForStart } from "../../sessions/session-target-start.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
 import { everyLiveHarnessKeyFile, liveHarnessKeyFiles } from "../../vault/harness-key-file-registry.js";
 import {
@@ -865,9 +867,27 @@ export class AcpSessionManager {
       }
       let handle: AcpRuntimeHandle;
       let start: HarnessSessionStart;
+      let sessionTarget: SessionTarget | undefined;
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
+      const isFreshStart = !initialEntry?.acp && !input.resumeSessionId?.trim();
       try {
         start = await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: requestedCwd, entry: initialEntry });
+        if (isFreshStart) {
+          const builtTarget = buildHarnessSessionTargetForStart({
+            sessionKey,
+            harness: agent,
+            computer: start.computer,
+          });
+          if (builtTarget.kind === "error") {
+            throw new AcpRuntimeError(
+              "ACP_SESSION_INIT_FAILED",
+              `Could not build session target for ${sessionKey}: ${builtTarget.error}`,
+            );
+          }
+          if (builtTarget.kind === "ok") {
+            sessionTarget = builtTarget.target;
+          }
+        }
         handle = await withAcpRuntimeErrorBoundary({
           run: async () =>
             await runtime.ensureSession({
@@ -947,6 +967,12 @@ export class AcpSessionManager {
           sessionKey,
           mutate: () => meta,
           ...(modelPin ? { modelPin } : {}),
+          ...(sessionTarget
+            ? {
+                sessionTarget,
+                ...(initialEntry?.sessionId ? { expectedSessionId: initialEntry.sessionId } : {}),
+              }
+            : {}),
           failOnError: true,
         });
         if (!persisted?.acp) {
@@ -2750,6 +2776,8 @@ export class AcpSessionManager {
     sessionKey: string;
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
     modelPin?: AcpSessionModelPin;
+    sessionTarget?: SessionTarget;
+    expectedSessionId?: string;
     failOnError?: boolean;
   }): Promise<SessionEntry | null> {
     try {
@@ -2758,6 +2786,8 @@ export class AcpSessionManager {
         sessionKey: params.sessionKey,
         mutate: params.mutate,
         ...(params.modelPin ? { modelPin: params.modelPin } : {}),
+        ...(params.sessionTarget ? { sessionTarget: params.sessionTarget } : {}),
+        ...(params.expectedSessionId ? { expectedSessionId: params.expectedSessionId } : {}),
       });
     } catch (error) {
       if (params.failOnError) {
