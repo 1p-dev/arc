@@ -204,6 +204,8 @@ MSG_DOCKER_UPDATE_LINUX_OTHER='Follow https://docs.docker.com/engine/install/ fo
 
 MSG_DOCKER_VERSION_UNKNOWN_FMT='Warning: could not read the Docker Engine or Compose version (found Engine "%s", Compose "%s"). Arc needs Engine %s+ and Compose %s+; carrying on.'
 
+MSG_REMOTE_DOCKER_REFUSED_FMT='Refusing to upgrade on a remote Docker endpoint (%s). Switch to a local Docker context (for example: docker context use default, or unset DOCKER_HOST), or re-run with --allow-remote-docker if that remote machine is where you want to upgrade Arc.'
+
 # ============================================================================
 # DEFAULTS AND STATE
 # ============================================================================
@@ -228,6 +230,7 @@ OPT_SKIP_SMOKE=0
 OPT_FORCE=0
 OPT_DRY_RUN=0
 OPT_FORCE_PREFLIGHT=0
+OPT_ALLOW_REMOTE_DOCKER=0
 OPT_FOLD_OLLAMA_URL=""
 OPT_FOLD_GEMINI_KEY_FILE=""
 OPT_FOLD_OPENROUTER_KEY_FILE=""
@@ -388,6 +391,7 @@ Options:
   --skip-smoke              Skip ./smoke-check.sh after restart
   --force                   Allow re-applying the same version
   --force-preflight         Continue despite low RAM or disk
+  --allow-remote-docker     Allow upgrading on a remote Docker endpoint (ssh:// or non-local tcp://)
   --fold-gemini-key-file <path>
                             Give Fold (Arc's memory search) a Google Gemini API key
                             from file (free tier; sends your text to Google)
@@ -2330,6 +2334,10 @@ parse_args() {
         OPT_FORCE_PREFLIGHT=1
         shift
         ;;
+      --allow-remote-docker)
+        OPT_ALLOW_REMOTE_DOCKER=1
+        shift
+        ;;
       --switch-embedding-provider)
         OPT_SWITCH_EMBEDDING=1
         shift
@@ -2408,6 +2416,110 @@ parse_args() {
   fi
 }
 
+# Resolve the effective Docker daemon endpoint: DOCKER_HOST if set, else the
+# active Docker context's endpoint.
+resolve_docker_endpoint() {
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    printf '%s' "$DOCKER_HOST"
+    return 0
+  fi
+  if command -v docker >/dev/null 2>&1; then
+    docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null | head -n 1 | tr -d '\r\n' || true
+  fi
+}
+
+# Return 0 if the Docker endpoint is local (empty, unix://, npipe://, or tcp://
+# targeting localhost, 127.0.0.1, or ::1). Return 1 for any remote endpoint.
+is_local_docker_endpoint() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  [[ -z "$raw" ]] && return 0
+
+  if [[ "$raw" != *"://"* ]]; then
+    return 1
+  fi
+  local scheme rest authority host
+  scheme="$(printf '%s' "${raw%%://*}" | tr '[:upper:]' '[:lower:]')"
+  rest="${raw#*://}"
+  case "$scheme" in
+    unix|npipe)
+      return 0
+      ;;
+    tcp)
+      authority="${rest%%/*}"
+      authority="${authority%%\?*}"
+      authority="${authority%%#*}"
+      authority="${authority##*@}"
+      if [[ "$authority" == \[*\]* ]]; then
+        host="${authority#\[}"
+        host="${host%%\]*}"
+      elif [[ "$authority" == *:*:* ]]; then
+        host="$authority"
+      else
+        host="${authority%%:*}"
+      fi
+      host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+      case "$host" in
+        localhost|127.0.0.1|::1) return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# Format a Docker endpoint as scheme://host only (never credentials, port, or path).
+format_docker_endpoint_safe() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  if [[ "$raw" != *"://"* ]]; then
+    local bare="${raw%%/*}"
+    bare="${bare%%\?*}"
+    bare="${bare%%#*}"
+    bare="${bare##*@}"
+    if [[ "$bare" == \[*\]* ]]; then
+      bare="${bare%%\]*}]"
+    elif [[ "$bare" != *:*:* ]]; then
+      bare="${bare%%:*}"
+    fi
+    printf '%s' "${bare:-<unknown>}"
+    return 0
+  fi
+  local scheme rest authority host
+  scheme="$(printf '%s' "${raw%%://*}" | tr '[:upper:]' '[:lower:]')"
+  rest="${raw#*://}"
+  authority="${rest%%/*}"
+  authority="${authority%%\?*}"
+  authority="${authority%%#*}"
+  authority="${authority##*@}"
+  if [[ "$authority" == \[*\]* ]]; then
+    host="${authority%%\]*}]"
+  elif [[ "$authority" == *:*:* ]]; then
+    host="[$authority]"
+  else
+    host="${authority%%:*}"
+  fi
+  printf '%s://%s' "$scheme" "${host:-<unknown>}"
+}
+
+check_remote_docker() {
+  if (( OPT_ALLOW_REMOTE_DOCKER == 1 )); then
+    return 0
+  fi
+  local endpoint
+  endpoint="$(resolve_docker_endpoint)"
+  if ! is_local_docker_endpoint "$endpoint"; then
+    local safe_endpoint
+    safe_endpoint="$(format_docker_endpoint_safe "$endpoint")"
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_REMOTE_DOCKER_REFUSED_FMT" "$safe_endpoint")" 1
+  fi
+}
+
 # First "N.N" or "N.N.N" in a version string ("Docker Compose version v2.30.0" -> 2.30.0).
 version_number() {
   if [[ "$1" =~ ([0-9]+\.[0-9]+(\.[0-9]+)?) ]]; then
@@ -2474,6 +2586,7 @@ docker_update_hint() {
 
 main() {
   parse_args "$@"
+  check_remote_docker
   TMP_WORK_DIR="$(mktemp -d)"
 
   if (( OPT_SWITCH_EMBEDDING == 1 || OPT_REBUILD_EMBEDDINGS == 1 )); then
@@ -2574,6 +2687,7 @@ main() {
     local restore_args=("$OPT_RESTORE_DIR" "--dir" "$install_dir")
     (( OPT_DRY_RUN == 1 )) && restore_args+=("--dry-run")
     (( OPT_SKIP_SMOKE == 1 )) && restore_args+=("--skip-smoke")
+    (( OPT_ALLOW_REMOTE_DOCKER == 1 )) && restore_args+=("--allow-remote-docker")
     cleanup
     exec "${install_dir}/restore.sh" "${restore_args[@]}"
   fi

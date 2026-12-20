@@ -8,7 +8,7 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 - At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space.
 - **An embedding provider for memory search**, which the install needs: a Google Gemini API key (free tier; see [Getting a free Gemini API key](#getting-a-free-gemini-api-key)), an OpenRouter API key, or your own Ollama. See [Memory search (Fold)](#memory-search-fold).
 - `curl`, `tar`, and `openssl`. Docker Engine 26.0 or later with Docker Compose 2.26.0 or later is required (the `fold` service mounts one subpath of a volume, which older versions reject for the whole Compose file). The one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking, and `install.sh` and `upgrade.sh` stop before changing anything on an older Docker, naming the versions found and how to update.
-- `install.sh`, `upgrade.sh` and `restore.sh` act on whatever Docker your shell points at (your Docker context or `DOCKER_HOST`); check with `docker context show`.
+- `install.sh`, `upgrade.sh` and `restore.sh` check the Docker endpoint in effect (`DOCKER_HOST` or the active Docker context) before changing anything, and refuse remote endpoints (`ssh://` or `tcp://` to another host) by default. Switch to a local Docker context (or unset `DOCKER_HOST`), or pass `--allow-remote-docker` if you intend to target that remote host.
 - An AI model provider account (API key or subscription) to connect in the app once it is up. Nothing answers until a provider is connected, and credentials are stored in the encrypted vault from the UI rather than in plaintext `.env` files.
 
 ## One-line install (recommended)

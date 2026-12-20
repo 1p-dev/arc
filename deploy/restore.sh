@@ -76,6 +76,8 @@ Inspect the logs:
   docker compose logs --tail 100 gateway
   ./smoke-check.sh'
 
+MSG_REMOTE_DOCKER_REFUSED_FMT='Refusing to restore on a remote Docker endpoint (%s). Switch to a local Docker context (for example: docker context use default, or unset DOCKER_HOST), or re-run with --allow-remote-docker if that remote machine is where you want to restore Arc.'
+
 # ============================================================================
 # DEFAULTS AND STATE
 # ============================================================================
@@ -87,6 +89,7 @@ OPT_BACKUP_DIR=""
 OPT_DIR="$SCRIPT_DIR"
 OPT_YES=0
 OPT_SKIP_SMOKE=0
+OPT_ALLOW_REMOTE_DOCKER=0
 OPT_DRY_RUN=0
 
 RESTORE_IN_PROGRESS=0
@@ -118,6 +121,8 @@ Options:
   --dir <path>    Install directory (default: directory containing restore.sh)
   --yes, -y       Skip overwrite confirmation prompt
   --skip-smoke    Skip ./smoke-check.sh after start
+  --allow-remote-docker
+                  Allow restoring on a remote Docker endpoint (ssh:// or non-local tcp://)
   --dry-run       Verify backup and print steps without changing live stack
   -h, --help      Show this help
 EOF
@@ -181,6 +186,110 @@ run_compose() {
     unset "${COMPOSE_UNSET_VARS[@]}"
     docker compose "$@"
   )
+}
+
+# Resolve the effective Docker daemon endpoint: DOCKER_HOST if set, else the
+# active Docker context's endpoint.
+resolve_docker_endpoint() {
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    printf '%s' "$DOCKER_HOST"
+    return 0
+  fi
+  if command -v docker >/dev/null 2>&1; then
+    docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null | head -n 1 | tr -d '\r\n' || true
+  fi
+}
+
+# Return 0 if the Docker endpoint is local (empty, unix://, npipe://, or tcp://
+# targeting localhost, 127.0.0.1, or ::1). Return 1 for any remote endpoint.
+is_local_docker_endpoint() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  [[ -z "$raw" ]] && return 0
+
+  if [[ "$raw" != *"://"* ]]; then
+    return 1
+  fi
+  local scheme rest authority host
+  scheme="$(printf '%s' "${raw%%://*}" | tr '[:upper:]' '[:lower:]')"
+  rest="${raw#*://}"
+  case "$scheme" in
+    unix|npipe)
+      return 0
+      ;;
+    tcp)
+      authority="${rest%%/*}"
+      authority="${authority%%\?*}"
+      authority="${authority%%#*}"
+      authority="${authority##*@}"
+      if [[ "$authority" == \[*\]* ]]; then
+        host="${authority#\[}"
+        host="${host%%\]*}"
+      elif [[ "$authority" == *:*:* ]]; then
+        host="$authority"
+      else
+        host="${authority%%:*}"
+      fi
+      host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+      case "$host" in
+        localhost|127.0.0.1|::1) return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# Format a Docker endpoint as scheme://host only (never credentials, port, or path).
+format_docker_endpoint_safe() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  if [[ "$raw" != *"://"* ]]; then
+    local bare="${raw%%/*}"
+    bare="${bare%%\?*}"
+    bare="${bare%%#*}"
+    bare="${bare##*@}"
+    if [[ "$bare" == \[*\]* ]]; then
+      bare="${bare%%\]*}]"
+    elif [[ "$bare" != *:*:* ]]; then
+      bare="${bare%%:*}"
+    fi
+    printf '%s' "${bare:-<unknown>}"
+    return 0
+  fi
+  local scheme rest authority host
+  scheme="$(printf '%s' "${raw%%://*}" | tr '[:upper:]' '[:lower:]')"
+  rest="${raw#*://}"
+  authority="${rest%%/*}"
+  authority="${authority%%\?*}"
+  authority="${authority%%#*}"
+  authority="${authority##*@}"
+  if [[ "$authority" == \[*\]* ]]; then
+    host="${authority%%\]*}]"
+  elif [[ "$authority" == *:*:* ]]; then
+    host="[$authority]"
+  else
+    host="${authority%%:*}"
+  fi
+  printf '%s://%s' "$scheme" "${host:-<unknown>}"
+}
+
+check_remote_docker() {
+  if (( OPT_ALLOW_REMOTE_DOCKER == 1 )); then
+    return 0
+  fi
+  local endpoint
+  endpoint="$(resolve_docker_endpoint)"
+  if ! is_local_docker_endpoint "$endpoint"; then
+    local safe_endpoint
+    safe_endpoint="$(format_docker_endpoint_safe "$endpoint")"
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_REMOTE_DOCKER_REFUSED_FMT" "$safe_endpoint")" 1
+  fi
 }
 
 read_env_value() {
@@ -385,6 +494,10 @@ parse_args() {
         OPT_SKIP_SMOKE=1
         shift
         ;;
+      --allow-remote-docker)
+        OPT_ALLOW_REMOTE_DOCKER=1
+        shift
+        ;;
       --dry-run)
         OPT_DRY_RUN=1
         shift
@@ -443,6 +556,8 @@ main() {
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PROJECT_MISMATCH_REFUSED_FMT" "$backup_dir" "$backup_env_project" "$project_name")" 1
   fi
+  # Refuse a remote Docker endpoint before prompting, pulling, or modifying volumes.
+  check_remote_docker
   volumes_csv="$(read_env_value "${backup_dir}/manifest.env" "VOLUMES_INCLUDED" || true)"
   public_url="$(read_env_value "${backup_dir}/.env" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
 
