@@ -13,6 +13,8 @@
  * changes nothing.
  */
 
+import { normalizePoolAllowedHarnessesList, type PoolHarnessId } from "./harnesses/pool-harnesses.js";
+import { isMachineSignInHome, parseMachineSignInRef } from "./machine-sign-in.js";
 import { DEFAULT_PLACEMENT_STOP_PERCENT_LEFT, normalizePlacementStopPercentLeft } from "./placement-stop.js";
 
 const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
@@ -21,6 +23,28 @@ export const PLACEMENT_STOP_TARGET_ID = "install";
 export const PLACEMENT_STOP_POOL_ID = "default";
 const POOL_ASSIGN_PLACEMENTS = ["spread", "fill", "reserve"] as const;
 export type PoolAssignPlacement = (typeof POOL_ASSIGN_PLACEMENTS)[number];
+export type PoolAssignAllowedHarness = PoolHarnessId;
+
+/** Display facts resolved at raise time for each machine sign-in being added to a pool. */
+export type PoolAssignAddedSignInSummary = {
+  profileId: string;
+  /** Operator-authored display name for the sign-in when set (display only, never used for comparison). */
+  displayName?: string;
+  /** Human display name of the harness (e.g. "Antigravity CLI"). */
+  harnessName: string;
+  /** Paired computer's display name (or node id fallback). */
+  computerName: string;
+  /** Sign-in home folder name when set; absent means default home. */
+  home?: string;
+  /** Account last seen signed in there, if known. */
+  account?: string;
+  /** Other pools that already reference this sign-in, each with its payer summary. */
+  otherPools?: string[];
+  /** Project names where harness agents currently use this sign-in. */
+  usedByProjects?: string[];
+  /** Derived projects outside the projects the target pool serves (omitted when the pool serves no project). */
+  otherProjectsWarning?: string[];
+};
 
 export type PoolAssignRequestChange = {
   kind: "pool-assign";
@@ -32,12 +56,21 @@ export type PoolAssignRequestChange = {
   payerSummary: string;
   /**
    * Whether the assignment targets a session/task, a newly spawned teammate, an agent default, a project, a pool's
-   * placement strategy, or the install's placement stop (`auth.placement.stopPercentLeft`, every pool).
+   * placement strategy, the install's placement stop (`auth.placement.stopPercentLeft`, every pool), a pool's harness
+   * sign-in references, or a pool's allowed harnesses list.
    */
-  targetKind: "session" | "spawn" | "agent" | "project" | "placement" | "placement-stop";
+  targetKind:
+    | "session"
+    | "spawn"
+    | "agent"
+    | "project"
+    | "placement"
+    | "placement-stop"
+    | "harness-sign-ins"
+    | "allowed-harnesses";
   /**
    * Session key (`session`), requesting parent session key (`spawn`), agent ID (`agent`), project ID (`project`), pool
-   * ID (`placement`), or `install` (`placement-stop`).
+   * ID (`placement`, `harness-sign-ins`, `allowed-harnesses`), or `install` (`placement-stop`).
    */
   targetId: string;
   /** Whether approval covers this task and its delegated children. */
@@ -46,6 +79,24 @@ export type PoolAssignRequestChange = {
   placement?: PoolAssignPlacement | null;
   /** Placement-stop scope only: percent left (0-50) at which an account takes no new session; `null` clears to the default. */
   stopPercentLeft?: number | null;
+  /** Harness-sign-ins scope only: ordered machine sign-in account ids (`null` clears all references without disconnecting). */
+  harnessSignInRefs?: string[] | null;
+  /** Harness-sign-ins scope only: stored sign-in refs at ask time (`null` when none); checked on approve. */
+  previousHarnessSignInRefs?: string[] | null;
+  /** Harness-sign-ins scope only: true when stored sign-in refs had a read error at ask time. */
+  previousHarnessSignInRefsInvalid?: true;
+  /** Harness-sign-ins scope only: resolved display facts for each sign-in being added. */
+  addedHarnessSignIns?: PoolAssignAddedSignInSummary[];
+  /** Harness-sign-ins scope only: short human labels for sign-ins being removed (keyed by profileId). */
+  removedHarnessSignInLabels?: Record<string, string>;
+  /** Harness-sign-ins scope only: true when the target pool serves no project at all. */
+  poolServesNoProject?: true;
+  /** Allowed-harnesses scope only: exact non-empty list of permitted harness ids (`null` resets to all compatible). */
+  allowedHarnesses?: PoolAssignAllowedHarness[] | null;
+  /** Allowed-harnesses scope only: stored allowed harnesses at ask time (`null` for all compatible); checked on approve. */
+  previousAllowedHarnesses?: PoolAssignAllowedHarness[] | null;
+  /** Allowed-harnesses scope only: true when stored allowed harnesses were unreadable/invalid at ask time. */
+  previousAllowedHarnessesInvalid?: true;
   /** Project ID where the cross-payer ask originated (or target project ID for `targetKind === "project"`). */
   projectId?: string;
   /** Project display name (optional). */
@@ -64,10 +115,170 @@ export type PoolAssignRequestChange = {
 
 const POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/u;
 const TARGET_ID_PATTERN = /^[^\s]{1,255}$/u;
+const CONTROL_CHARS_PATTERN = /\p{Cc}/u;
+const CARD_LIST_MAX_ITEMS = 5;
+const MAX_DISPLAY_LIST_ENTRIES = 50;
 
 function line(raw: unknown, max: number): string | undefined {
   const text = typeof raw === "string" ? raw.trim() : "";
   return text && text.length <= max && !/[\r\n]/u.test(text) ? text : undefined;
+}
+
+function displayLine(raw: unknown, max: number): string | undefined {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  return text && text.length <= max && !CONTROL_CHARS_PATTERN.test(text) ? text : undefined;
+}
+
+function normalizeDisplayStringList(
+  raw: unknown,
+  maxLen: number,
+  fieldName: string,
+): { ok: true; list: string[] | undefined } | { ok: false; reason: string } {
+  if (raw === undefined) {
+    return { ok: true, list: undefined };
+  }
+  if (!Array.isArray(raw) || raw.length > MAX_DISPLAY_LIST_ENTRIES) {
+    return {
+      ok: false,
+      reason: `${fieldName} must be an array of at most ${MAX_DISPLAY_LIST_ENTRIES} short single-line strings`,
+    };
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const parsed = displayLine(item, maxLen);
+    if (!parsed) {
+      return { ok: false, reason: `${fieldName} entries must be short single-line text without control characters` };
+    }
+    if (!seen.has(parsed)) {
+      seen.add(parsed);
+      out.push(parsed);
+    }
+  }
+  return { ok: true, list: out.length > 0 ? out : undefined };
+}
+
+function normalizeAddedHarnessSignIns(
+  raw: unknown,
+): { ok: true; list: PoolAssignAddedSignInSummary[] | undefined } | { ok: false; reason: string } {
+  if (raw === undefined) {
+    return { ok: true, list: undefined };
+  }
+  if (!Array.isArray(raw) || raw.length > MAX_DISPLAY_LIST_ENTRIES) {
+    return {
+      ok: false,
+      reason: `addedHarnessSignIns must be an array of at most ${MAX_DISPLAY_LIST_ENTRIES} sign-in summaries`,
+    };
+  }
+  const out: PoolAssignAddedSignInSummary[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return { ok: false, reason: "addedHarnessSignIns entries must be objects" };
+    }
+    const obj = entry as Record<string, unknown>;
+    const parsedRef = parseMachineSignInRef(obj.profileId, { requireRegisteredProvider: false });
+    if (!parsedRef) {
+      return { ok: false, reason: "addedHarnessSignIns.profileId must be a valid machine sign-in account id" };
+    }
+    const harnessName = displayLine(obj.harnessName, 64);
+    if (!harnessName) {
+      return { ok: false, reason: "addedHarnessSignIns.harnessName must be short single-line text" };
+    }
+    const computerName = displayLine(obj.computerName, 80);
+    if (!computerName) {
+      return { ok: false, reason: "addedHarnessSignIns.computerName must be short single-line text" };
+    }
+    let displayName: string | undefined;
+    if (obj.displayName !== undefined) {
+      displayName = displayLine(obj.displayName, 64);
+      if (!displayName) {
+        return {
+          ok: false,
+          reason: "addedHarnessSignIns.displayName must be short single-line text without control characters",
+        };
+      }
+    }
+    let home: string | undefined;
+    if (obj.home !== undefined) {
+      if (!isMachineSignInHome(obj.home)) {
+        return { ok: false, reason: "addedHarnessSignIns.home must be a valid sign-in home name" };
+      }
+      home = obj.home;
+    }
+    let account: string | undefined;
+    if (obj.account !== undefined) {
+      account = displayLine(obj.account, 120);
+      if (!account) {
+        return {
+          ok: false,
+          reason: "addedHarnessSignIns.account must be short single-line text without control characters",
+        };
+      }
+    }
+    const otherPools = normalizeDisplayStringList(obj.otherPools, 200, "addedHarnessSignIns.otherPools");
+    if (!otherPools.ok) {
+      return otherPools;
+    }
+    const usedByProjects = normalizeDisplayStringList(obj.usedByProjects, 120, "addedHarnessSignIns.usedByProjects");
+    if (!usedByProjects.ok) {
+      return usedByProjects;
+    }
+    const otherProjectsWarning = normalizeDisplayStringList(
+      obj.otherProjectsWarning,
+      120,
+      "addedHarnessSignIns.otherProjectsWarning",
+    );
+    if (!otherProjectsWarning.ok) {
+      return otherProjectsWarning;
+    }
+    if (!seen.has(parsedRef.profileId)) {
+      seen.add(parsedRef.profileId);
+      out.push({
+        profileId: parsedRef.profileId,
+        ...(displayName ? { displayName } : {}),
+        harnessName,
+        computerName,
+        ...(home ? { home } : {}),
+        ...(account ? { account } : {}),
+        ...(otherPools.list ? { otherPools: otherPools.list } : {}),
+        ...(usedByProjects.list ? { usedByProjects: usedByProjects.list } : {}),
+        ...(otherProjectsWarning.list ? { otherProjectsWarning: otherProjectsWarning.list } : {}),
+      });
+    }
+  }
+  return { ok: true, list: out.length > 0 ? out : undefined };
+}
+
+function normalizeRemovedSignInLabels(
+  raw: unknown,
+): { ok: true; map: Record<string, string> | undefined } | { ok: false; reason: string } {
+  if (raw === undefined) {
+    return { ok: true, map: undefined };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, reason: "removedHarnessSignInLabels must be a map of sign-in id to short text" };
+  }
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > MAX_DISPLAY_LIST_ENTRIES) {
+    return {
+      ok: false,
+      reason: `removedHarnessSignInLabels may have at most ${MAX_DISPLAY_LIST_ENTRIES} entries`,
+    };
+  }
+  const out: Record<string, string> = {};
+  for (const [key, value] of entries) {
+    const parsedKey = parseMachineSignInRef(key, { requireRegisteredProvider: false });
+    const parsedVal = displayLine(value, 160);
+    if (!parsedKey || !parsedVal) {
+      return {
+        ok: false,
+        reason: "removedHarnessSignInLabels entries must map valid sign-in ids to short single-line text",
+      };
+    }
+    out[parsedKey.profileId] = parsedVal;
+  }
+  return { ok: true, map: Object.keys(out).length > 0 ? out : undefined };
 }
 
 function normalizePoolId(raw: unknown): string | undefined {
@@ -120,13 +331,16 @@ export function normalizePoolAssignRequestChange(
     raw.targetKind === "agent" ||
     raw.targetKind === "project" ||
     raw.targetKind === "placement" ||
-    raw.targetKind === "placement-stop"
+    raw.targetKind === "placement-stop" ||
+    raw.targetKind === "harness-sign-ins" ||
+    raw.targetKind === "allowed-harnesses"
       ? raw.targetKind
       : undefined;
   if (!targetKind) {
     return {
       ok: false,
-      reason: 'targetKind must be "session", "spawn", "agent", "project", "placement", or "placement-stop"',
+      reason:
+        'targetKind must be "session", "spawn", "agent", "project", "placement", "placement-stop", "harness-sign-ins", or "allowed-harnesses"',
     };
   }
   const targetId = typeof raw.targetId === "string" ? raw.targetId.trim() : "";
@@ -152,6 +366,15 @@ export function normalizePoolAssignRequestChange(
   let previousAllowedPools: string[] | undefined;
   let placement: PoolAssignPlacement | null | undefined;
   let stopPercentLeft: number | null | undefined;
+  let harnessSignInRefs: string[] | null | undefined;
+  let previousHarnessSignInRefs: string[] | null | undefined;
+  let previousHarnessSignInRefsInvalid: true | undefined;
+  let addedHarnessSignIns: PoolAssignAddedSignInSummary[] | undefined;
+  let removedHarnessSignInLabels: Record<string, string> | undefined;
+  let poolServesNoProject: true | undefined;
+  let allowedHarnesses: PoolAssignAllowedHarness[] | null | undefined;
+  let previousAllowedHarnesses: PoolAssignAllowedHarness[] | null | undefined;
+  let previousAllowedHarnessesInvalid: true | undefined;
 
   if (targetKind === "placement-stop") {
     if (targetId !== PLACEMENT_STOP_TARGET_ID || poolId !== PLACEMENT_STOP_POOL_ID) {
@@ -187,6 +410,138 @@ export function normalizePoolAssignRequestChange(
       placement = raw.placement.trim().toLowerCase() as PoolAssignPlacement;
     } else {
       return { ok: false, reason: 'placement must be "spread", "fill", "reserve", or null' };
+    }
+  }
+
+  if (targetKind === "harness-sign-ins") {
+    if (targetId.toLowerCase() !== poolId) {
+      return { ok: false, reason: "targetId must match poolId on a harness-sign-ins pool-assign request" };
+    }
+    if (!("harnessSignInRefs" in raw) || raw.harnessSignInRefs === undefined) {
+      return {
+        ok: false,
+        reason:
+          "harness-sign-ins pool-assign requires harnessSignInRefs (array of machine sign-in account ids, or null)",
+      };
+    }
+    if (raw.harnessSignInRefs === null) {
+      harnessSignInRefs = null;
+    } else if (!Array.isArray(raw.harnessSignInRefs)) {
+      return { ok: false, reason: "harnessSignInRefs must be an array of machine sign-in account ids or null" };
+    } else {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of raw.harnessSignInRefs) {
+        const parsed = parseMachineSignInRef(item);
+        if (!parsed) {
+          return {
+            ok: false,
+            reason:
+              "harnessSignInRefs entries must be valid machine sign-in account ids (<provider>:<nodeId>[~<home>])",
+          };
+        }
+        if (!seen.has(parsed.profileId)) {
+          seen.add(parsed.profileId);
+          out.push(parsed.profileId);
+        }
+      }
+      harnessSignInRefs = out.length > 0 ? out : null;
+    }
+    if ("previousHarnessSignInRefs" in raw && raw.previousHarnessSignInRefs !== undefined) {
+      if (raw.previousHarnessSignInRefs === null) {
+        previousHarnessSignInRefs = null;
+      } else if (!Array.isArray(raw.previousHarnessSignInRefs)) {
+        return {
+          ok: false,
+          reason: "previousHarnessSignInRefs must be an array of machine sign-in account ids or null",
+        };
+      } else {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const item of raw.previousHarnessSignInRefs) {
+          const parsed = parseMachineSignInRef(item, { requireRegisteredProvider: false });
+          if (!parsed) {
+            return {
+              ok: false,
+              reason:
+                "previousHarnessSignInRefs entries must be valid machine sign-in account ids (<provider>:<nodeId>[~<home>])",
+            };
+          }
+          if (!seen.has(parsed.profileId)) {
+            seen.add(parsed.profileId);
+            out.push(parsed.profileId);
+          }
+        }
+        previousHarnessSignInRefs = out.length > 0 ? out : null;
+      }
+    }
+    if ("previousHarnessSignInRefsInvalid" in raw && raw.previousHarnessSignInRefsInvalid !== undefined) {
+      if (typeof raw.previousHarnessSignInRefsInvalid !== "boolean") {
+        return { ok: false, reason: "previousHarnessSignInRefsInvalid must be a boolean" };
+      }
+      if (raw.previousHarnessSignInRefsInvalid) {
+        previousHarnessSignInRefsInvalid = true;
+      }
+    }
+    const parsedAdded = normalizeAddedHarnessSignIns(raw.addedHarnessSignIns);
+    if (!parsedAdded.ok) {
+      return parsedAdded;
+    }
+    addedHarnessSignIns = parsedAdded.list;
+
+    const parsedRemovedLabels = normalizeRemovedSignInLabels(raw.removedHarnessSignInLabels);
+    if (!parsedRemovedLabels.ok) {
+      return parsedRemovedLabels;
+    }
+    removedHarnessSignInLabels = parsedRemovedLabels.map;
+
+    if ("poolServesNoProject" in raw && raw.poolServesNoProject !== undefined) {
+      if (typeof raw.poolServesNoProject !== "boolean") {
+        return { ok: false, reason: "poolServesNoProject must be a boolean" };
+      }
+      if (raw.poolServesNoProject) {
+        poolServesNoProject = true;
+      }
+    }
+  }
+
+  if (targetKind === "allowed-harnesses") {
+    if (targetId.toLowerCase() !== poolId) {
+      return { ok: false, reason: "targetId must match poolId on an allowed-harnesses pool-assign request" };
+    }
+    if (!("allowedHarnesses" in raw) || raw.allowedHarnesses === undefined) {
+      return {
+        ok: false,
+        reason: "allowed-harnesses pool-assign requires allowedHarnesses (non-empty array of harness ids, or null)",
+      };
+    }
+    if (raw.allowedHarnesses === null) {
+      allowedHarnesses = null;
+    } else {
+      const normalized = normalizePoolAllowedHarnessesList(raw.allowedHarnesses);
+      if (!normalized.ok) {
+        return { ok: false, reason: `allowedHarnesses: ${normalized.reason}` };
+      }
+      allowedHarnesses = normalized.harnesses;
+    }
+    if ("previousAllowedHarnesses" in raw && raw.previousAllowedHarnesses !== undefined) {
+      if (raw.previousAllowedHarnesses === null) {
+        previousAllowedHarnesses = null;
+      } else {
+        const normalized = normalizePoolAllowedHarnessesList(raw.previousAllowedHarnesses);
+        if (!normalized.ok) {
+          return { ok: false, reason: `previousAllowedHarnesses: ${normalized.reason}` };
+        }
+        previousAllowedHarnesses = normalized.harnesses;
+      }
+    }
+    if ("previousAllowedHarnessesInvalid" in raw && raw.previousAllowedHarnessesInvalid !== undefined) {
+      if (typeof raw.previousAllowedHarnessesInvalid !== "boolean") {
+        return { ok: false, reason: "previousAllowedHarnessesInvalid must be a boolean" };
+      }
+      if (raw.previousAllowedHarnessesInvalid) {
+        previousAllowedHarnessesInvalid = true;
+      }
     }
   }
 
@@ -281,6 +636,15 @@ export function normalizePoolAssignRequestChange(
       ...(previousAllowedPools ? { previousAllowedPools } : {}),
       ...(placement !== undefined ? { placement } : {}),
       ...(stopPercentLeft !== undefined ? { stopPercentLeft } : {}),
+      ...(harnessSignInRefs !== undefined ? { harnessSignInRefs } : {}),
+      ...(previousHarnessSignInRefs !== undefined ? { previousHarnessSignInRefs } : {}),
+      ...(previousHarnessSignInRefsInvalid ? { previousHarnessSignInRefsInvalid: true } : {}),
+      ...(addedHarnessSignIns ? { addedHarnessSignIns } : {}),
+      ...(removedHarnessSignInLabels ? { removedHarnessSignInLabels } : {}),
+      ...(poolServesNoProject ? { poolServesNoProject: true } : {}),
+      ...(allowedHarnesses !== undefined ? { allowedHarnesses } : {}),
+      ...(previousAllowedHarnesses !== undefined ? { previousAllowedHarnesses } : {}),
+      ...(previousAllowedHarnessesInvalid ? { previousAllowedHarnessesInvalid: true } : {}),
     },
   };
 }
@@ -290,6 +654,14 @@ function joinList(items: readonly string[]): string {
     return items[0] ?? "";
   }
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+function formatCappedList(items: readonly string[], limit = CARD_LIST_MAX_ITEMS): string {
+  if (items.length <= limit) {
+    return joinList(items);
+  }
+  const head = items.slice(0, limit).join(", ");
+  return `${head} and ${items.length - limit} more`;
 }
 
 function projectLabel(change: PoolAssignRequestChange): string {
@@ -363,6 +735,134 @@ function describePoolPlacementChange(change: PoolAssignRequestChange): string {
   return `set account placement for ${target} to ${change.placement}`;
 }
 
+function formatFallbackSignInRef(profileId: string): string {
+  const parsed = parseMachineSignInRef(profileId, { requireRegisteredProvider: false });
+  if (!parsed) {
+    return profileId;
+  }
+  const homeWords = parsed.home ? `home ${parsed.home}` : "default home";
+  return `${parsed.provider} on ${parsed.nodeId}, ${homeWords}`;
+}
+
+function formatAddedSignInForCard(
+  profileId: string,
+  detail: PoolAssignAddedSignInSummary | undefined,
+  poolServesNoProject: boolean,
+): string {
+  if (!detail) {
+    return formatFallbackSignInRef(profileId);
+  }
+  const homeWords = detail.home ? `home ${detail.home}` : "default home";
+  const accountWords = detail.account ? `, account ${detail.account}` : "";
+  const location = `${detail.harnessName} on ${detail.computerName}, ${homeWords}${accountWords}`;
+  const identity = detail.displayName ? `${detail.displayName} (${location})` : location;
+  const notes: string[] = [];
+  if (detail.otherPools && detail.otherPools.length > 0) {
+    notes.push(`already in ${formatCappedList(detail.otherPools)}`);
+  }
+  if (detail.usedByProjects && detail.usedByProjects.length > 0) {
+    if (poolServesNoProject) {
+      notes.push("this pool is not any project's pool");
+      notes.push(`used by agents in: ${formatCappedList(detail.usedByProjects)}`);
+    } else {
+      notes.push(`used by agents in: ${formatCappedList(detail.usedByProjects)}`);
+      if (detail.otherProjectsWarning && detail.otherProjectsWarning.length > 0) {
+        notes.push(`used by agents in another project: ${formatCappedList(detail.otherProjectsWarning)}`);
+      }
+    }
+  } else {
+    notes.push("no agent uses this sign-in yet");
+  }
+  return `${identity}; ${notes.join("; ")}`;
+}
+
+function describePoolHarnessSignInsChange(change: PoolAssignRequestChange): string {
+  const target = `account pool ${change.poolName} (paid by ${change.payerSummary})`;
+  const prev = change.previousHarnessSignInRefs ?? [];
+  const next = change.harnessSignInRefs ?? [];
+  const prevSet = new Set(prev);
+  const nextSet = new Set(next);
+  const added = next.filter((id) => !prevSet.has(id));
+  const removed = prev.filter((id) => !nextSet.has(id));
+  const addedById = new Map((change.addedHarnessSignIns ?? []).map((entry) => [entry.profileId, entry]));
+  const poolServesNoProject = Boolean(change.poolServesNoProject);
+
+  const addedLabels = added.map((id) => formatAddedSignInForCard(id, addedById.get(id), poolServesNoProject));
+  const removedLabels = removed.map((id) => change.removedHarnessSignInLabels?.[id] ?? formatFallbackSignInRef(id));
+
+  if (added.length > 0 && removed.length > 0) {
+    return (
+      `update harness sign-in references for ${target}: add ${formatCappedList(addedLabels)}; ` +
+      `remove ${formatCappedList(removedLabels)} (machines stay signed in)`
+    );
+  }
+  if (added.length > 0) {
+    const noun = added.length === 1 ? "reference" : "references";
+    return `add harness sign-in ${noun} to ${target}: ${formatCappedList(addedLabels)}`;
+  }
+  if (removed.length > 0) {
+    const noun = removed.length === 1 ? "reference" : "references";
+    return `remove harness sign-in ${noun} from ${target}: ${formatCappedList(removedLabels)} (machines stay signed in)`;
+  }
+  if (next.length === 0) {
+    return `remove harness sign-in references from ${target} (machines stay signed in)`;
+  }
+  if (prev.length === next.length && prev.some((id, index) => id !== next[index])) {
+    return `reorder harness sign-in references for ${target}`;
+  }
+  return `keep harness sign-in references unchanged for ${target}`;
+}
+
+function describePoolAllowedHarnessesChange(change: PoolAssignRequestChange): string {
+  const target = `account pool ${change.poolName} (paid by ${change.payerSummary})`;
+  const next = change.allowedHarnesses && change.allowedHarnesses.length > 0 ? change.allowedHarnesses : null;
+  if (change.previousAllowedHarnessesInvalid) {
+    if (!next) {
+      return `repair allowed harnesses for ${target} from invalid to all compatible`;
+    }
+    return `repair allowed harnesses for ${target} from invalid to ${formatCappedList(next)}`;
+  }
+  const prev =
+    change.previousAllowedHarnesses && change.previousAllowedHarnesses.length > 0
+      ? change.previousAllowedHarnesses
+      : null;
+
+  if (!prev && !next) {
+    return `keep allowed harnesses for ${target} at all compatible`;
+  }
+  if (!prev && next) {
+    return `narrow which harnesses ${target} may run on from all compatible to ${formatCappedList(next)}`;
+  }
+  if (prev && !next) {
+    return `widen which harnesses ${target} may run on from ${formatCappedList(prev)} to all compatible`;
+  }
+  const prevList = prev!;
+  const nextList = next!;
+  const prevSet = new Set(prevList);
+  const nextSet = new Set(nextList);
+  const added = nextList.filter((h) => !prevSet.has(h));
+  const removed = prevList.filter((h) => !nextSet.has(h));
+  if (added.length > 0 && removed.length === 0) {
+    return (
+      `widen which harnesses ${target} may run on from ${formatCappedList(prevList)} to ${formatCappedList(nextList)} ` +
+      `(adding ${formatCappedList(added)})`
+    );
+  }
+  if (removed.length > 0 && added.length === 0) {
+    return (
+      `narrow which harnesses ${target} may run on from ${formatCappedList(prevList)} to ${formatCappedList(nextList)} ` +
+      `(removing ${formatCappedList(removed)})`
+    );
+  }
+  if (added.length > 0 && removed.length > 0) {
+    return (
+      `change which harnesses ${target} may run on from ${formatCappedList(prevList)} to ${formatCappedList(nextList)} ` +
+      `(adding ${formatCappedList(added)}; removing ${formatCappedList(removed)})`
+    );
+  }
+  return `keep allowed harnesses for ${target} at ${formatCappedList(nextList)}`;
+}
+
 /** The card's plain words for a placement-stop change: "use accounts until 0% is left (default 3%)". */
 export function describePlacementStopChange(change: PoolAssignRequestChange): string {
   const left =
@@ -377,6 +877,12 @@ export function describePoolAssignChangeAsked(change: PoolAssignRequestChange): 
   }
   if (change.targetKind === "placement") {
     return describePoolPlacementChange(change);
+  }
+  if (change.targetKind === "harness-sign-ins") {
+    return describePoolHarnessSignInsChange(change);
+  }
+  if (change.targetKind === "allowed-harnesses") {
+    return describePoolAllowedHarnessesChange(change);
   }
   if (change.targetKind === "project") {
     return describeProjectPoolChange(change);
@@ -401,13 +907,23 @@ export function describePoolAssignRequestOutcome(
   change: PoolAssignRequestChange,
   status: "approved" | "denied" | "expired",
 ): string {
-  if (change.targetKind === "placement" || change.targetKind === "project" || change.targetKind === "placement-stop") {
+  if (
+    change.targetKind === "placement" ||
+    change.targetKind === "project" ||
+    change.targetKind === "placement-stop" ||
+    change.targetKind === "harness-sign-ins" ||
+    change.targetKind === "allowed-harnesses"
+  ) {
     const action =
       change.targetKind === "placement"
         ? describePoolPlacementChange(change)
         : change.targetKind === "placement-stop"
           ? describePlacementStopChange(change)
-          : describeProjectPoolChange(change);
+          : change.targetKind === "harness-sign-ins"
+            ? describePoolHarnessSignInsChange(change)
+            : change.targetKind === "allowed-harnesses"
+              ? describePoolAllowedHarnessesChange(change)
+              : describeProjectPoolChange(change);
     switch (status) {
       case "approved":
         return `The operator approved the request to ${action}. Continue the task.`;
