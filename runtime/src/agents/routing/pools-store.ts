@@ -1123,7 +1123,7 @@ export function writeAccountPool(
       !(opts?.repair && existingHarnessSignInRefs?.error) &&
       sameStringList(pool.harnessSignInRefs, existingHarnessSignInRefs?.refs)
     ) {
-      persistedHarnessSignInRefsJson = existing.harness_sign_in_refs_json;
+      persistedHarnessSignInRefsJson = existing.harness_sign_in_refs_json ?? null;
     } else {
       const nextHarnessSignInRefs = normalizeAccountPoolHarnessSignInRefs(pool.harnessSignInRefs);
       persistedHarnessSignInRefsJson = nextHarnessSignInRefs ? JSON.stringify(nextHarnessSignInRefs) : null;
@@ -1140,7 +1140,7 @@ export function writeAccountPool(
       !(opts?.repair && existingAllowedHarnesses?.error) &&
       sameStringList(pool.allowedHarnesses, existingAllowedHarnesses?.allowedHarnesses)
     ) {
-      persistedAllowedHarnessesJson = existing.allowed_harnesses_json;
+      persistedAllowedHarnessesJson = existing.allowed_harnesses_json ?? null;
     } else {
       const nextAllowedHarnesses = normalizeAccountPoolAllowedHarnesses(pool.allowedHarnesses);
       persistedAllowedHarnessesJson = nextAllowedHarnesses ? JSON.stringify(nextAllowedHarnesses) : null;
