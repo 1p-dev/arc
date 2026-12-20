@@ -142,6 +142,60 @@ describe("useInboxEntry: the working sign for a reply", () => {
     }
   });
 
+  it("shows waiting for the whole time a second reply queues behind this entry's still-running first reply", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({ id: "req-1", status: "pending" });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      // First reply starts running on the entry's session.
+      r.server.active = activeRuns([{ sessionKey: SESSION, runId: "run-first" }]);
+      Object.assign(r.server.request, answering("run-first"));
+      act(() => result.current.noteReplyRun("run-first", SESSION));
+      act(() => r.emitAgent(lifecycle("run-first", "start")));
+      expect(result.current.replyWork).toBe("running");
+
+      // Second reply is sent while the first turn is still running: it queues behind run-first.
+      Object.assign(r.server.request, answering("run-second"));
+      act(() => result.current.noteReplyRun("run-second", SESSION));
+      await waitFor(() => expect(r.calls.filter((c) => c.method === "sessions.active")).toHaveLength(2));
+      expect(result.current.replyWork).toBe("running");
+
+      // Once past the wait grace, the entry must show "waiting" for the entire time run-first keeps running.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_WAIT_GRACE_MS + 20);
+      });
+      expect(result.current.replyWork).toBe("waiting");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(result.current.replyWork).toBe("waiting");
+
+      // First turn finishes and its answer is read; the second turn has not started yet, so it stays waiting.
+      act(() => r.emitChat(chatEnd("run-first", "final", "First answer.")));
+      expect(result.current.replyWork).toBe("waiting");
+      r.server.messages = [{ id: "a-1", role: "agent", at: new Date().toISOString(), runId: "run-first", parts: [{ type: "text", text: "First answer." }] }];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      expect(result.current.replyWork).toBe("waiting");
+
+      // Second turn starts, then finishes and is read.
+      act(() => r.emitAgent(lifecycle("run-second", "start")));
+      expect(result.current.replyWork).toBe("running");
+      act(() => r.emitChat(chatEnd("run-second", "final", "Second answer.")));
+      Object.assign(r.server.request, { conversationState: "replied", agentRepliedAt: new Date().toISOString() });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      await waitFor(() => expect(result.current.replyWork).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the plain sign for an idle agent whose run is slow to start (Roll 159: the start came at 2.4 s)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
