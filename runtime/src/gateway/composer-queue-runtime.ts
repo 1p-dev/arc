@@ -1,4 +1,10 @@
-import { hasComposerQueueItemsOrPaused, readComposerQueueSnapshot } from "../agents/session-input/store.js";
+import {
+  clearSessionCooldownWaitOnStop,
+  hasComposerQueueItemsOrPaused,
+  readComposerQueueSnapshot,
+  releaseSessionCooldownWait,
+  type ClearCooldownWaitOnStopResult,
+} from "../agents/session-input/store.js";
 import type {
   ComposerQueueItemKind,
   ComposerQueuePauseReason,
@@ -90,6 +96,8 @@ export type GatewayComposerQueueService = {
     queue: QueueSnapshot;
   };
   notifySessionTurnEnded(sessionKey: string): void;
+  releaseCooldownWait?(sessionKey: string, opts?: { includeStopPaused?: boolean }): number;
+  clearCooldownWaitOnStop?(sessionKey: string): ClearCooldownWaitOnStopResult;
 };
 
 let boundComposerQueueService: GatewayComposerQueueService | null = null;
@@ -142,5 +150,27 @@ export function hasPendingComposerQueueOrPaused(sessionKey: string): boolean {
     return hasComposerQueueItemsOrPaused(getPlayerOneDb(), sessionKey);
   } catch {
     return false;
+  }
+}
+
+export function releaseCooldownWaitForSession(sessionKey: string, opts?: { includeStopPaused?: boolean }): number {
+  if (boundComposerQueueService?.releaseCooldownWait) {
+    return boundComposerQueueService.releaseCooldownWait(sessionKey, opts);
+  }
+  try {
+    return releaseSessionCooldownWait(getPlayerOneDb(), sessionKey, Date.now(), opts);
+  } catch {
+    return 0;
+  }
+}
+
+export function clearCooldownWaitOnStopForSession(sessionKey: string): ClearCooldownWaitOnStopResult {
+  if (boundComposerQueueService?.clearCooldownWaitOnStop) {
+    return boundComposerQueueService.clearCooldownWaitOnStop(sessionKey);
+  }
+  try {
+    return clearSessionCooldownWaitOnStop(getPlayerOneDb(), sessionKey, Date.now());
+  } catch {
+    return { droppedCount: 0, pausedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
   }
 }

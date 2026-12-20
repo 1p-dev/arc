@@ -548,7 +548,55 @@ export type QueuedSessionInput = {
   steerRejectReason?: string;
   /** Human-readable delivery or preprocessing issue. */
   deliveryIssue?: string;
+  /**
+   * Epoch ms while parked for an account cooldown wait (> 0), or 0 while paused
+   * by Stop after clearing a cooldown wait so durable deliveries survive Stop.
+   */
+  cooldownUntil?: number | null;
 };
+
+/**
+ * Advisory system nudges that are regenerable and safe for Stop to drop when
+ * clearing a parked cooldown wait. Messages from people or agents (and durable
+ * callbacks like locks, timers, or run results) are never in this set.
+ */
+export const REGENERABLE_SYSTEM_NUDGE_TYPES: ReadonlySet<SystemEntryType> = new Set([
+  "worker-overload",
+  "open-wait",
+  "context-notice",
+  "compaction-warning",
+]);
+
+export function isRegenerableSystemNudge(input: SessionInput): boolean {
+  return input.kind === "system" && REGENERABLE_SYSTEM_NUDGE_TYPES.has(input.type);
+}
+
+/**
+ * Whether a queued input carries operator/owner authority and may bypass an
+ * earlier cooldown-parked row. Uses the runtime's existing owner/operator
+ * markers (`ownerTurnAuthorized`, operator `steerProvenance`, operator-origin
+ * direct user input, or owner-authored composer `session-settings`), never
+ * `external_user` alone so an outside contact's message stays in FIFO.
+ */
+export function isOperatorCooldownBypassItem(
+  item: Pick<QueuedSessionInput, "composerItem" | "itemKind" | "payload">,
+): boolean {
+  if (item.composerItem && item.itemKind === "session-settings") {
+    return item.payload.composerAuthor?.kind === "owner";
+  }
+  const input = item.payload.input;
+  if (input.kind !== "user") {
+    return false;
+  }
+  if (input.teamChat !== undefined || input.inputProvenance?.kind === "inter_session") {
+    return false;
+  }
+  return (
+    item.payload.ownerTurnAuthorized === true ||
+    item.payload.steerProvenance?.origin === "operator" ||
+    input.inputProvenance?.origin === "operator"
+  );
+}
 
 /**
  * The one re-queue a consume-on-claim input gets when its turn could not start

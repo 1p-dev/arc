@@ -180,11 +180,14 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
       return { ok: true, queue: publish(params.sessionKey) };
     },
     resumeComposerQueue: (params) => {
+      const now = Date.now();
       store.setComposerQueuePaused({
         sessionKey: params.sessionKey,
         paused: false,
         pauseReason: null,
+        now,
       });
+      store.releaseCooldownWait(params.sessionKey, now, { includeStopPaused: true });
       return { ok: true, queue: publish(params.sessionKey) };
     },
     reorderComposerQueue: (params) => {
@@ -192,6 +195,8 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
       return { ok: true, queue: publish(params.sessionKey) };
     },
     notifySessionTurnEnded: () => {},
+    releaseCooldownWait: (sessionKey, opts) => store.releaseCooldownWait(sessionKey, Date.now(), opts),
+    clearCooldownWaitOnStop: (sessionKey) => store.clearCooldownWaitOnStop(sessionKey, Date.now()),
   };
 }
 
@@ -948,7 +953,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     respond(true, res, undefined);
   },
 
-  "chat.queue.resume": ({ params, respond, client }) => {
+  "chat.queue.resume": async ({ params, respond, context, client }) => {
     if (!validateChatQueueResumeParams(params)) {
       respond(
         false,
@@ -973,8 +978,22 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       respond(false, appRefusal.payload, appRefusal.error);
       return;
     }
+    const clearedWait = await import("../session-cooldown-wake.runtime.js")
+      .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(canonicalKey))
+      .catch(() => false);
     const service = resolveComposerQueueService();
     const res = service.resumeComposerQueue({ sessionKey: canonicalKey });
+    if (clearedWait) {
+      const connIds = context?.getSessionEventSubscriberConnIds?.();
+      if (connIds && connIds.size > 0) {
+        context?.broadcastToConnIds?.(
+          "sessions.changed",
+          { sessionKey: canonicalKey, phase: "patch", ts: Date.now() },
+          connIds,
+          { dropIfSlow: true },
+        );
+      }
+    }
     respond(true, res, undefined);
   },
 

@@ -337,7 +337,14 @@ const API_KEY_POOL_AND_MODELS_SCHEMA_VERSION = COMPOSER_QUEUE_SCHEMA_VERSION + 1
  * boot (D-687ad6f74548). Chained after the API key pool columns, never a literal.
  */
 export const MACHINES_USER_RULE_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_USER_RULE_SCHEMA_VERSION;
+/**
+ * Nullable `cooldown_until INTEGER` on `session_input_queue`: records when a
+ * row is parked on an account cooldown wait (> 0) or paused after Stop clears
+ * a cooldown wait (0), separate from short backoff retries. Additive nullable
+ * column only; older code ignores it and falls back to `available_at`.
+ */
+const SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION = MACHINES_USER_RULE_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -421,6 +428,9 @@ function ensureComposerQueueSchema(db: DatabaseSync): void {
   }
   if (!has("delivery_issue")) {
     db.exec("ALTER TABLE session_input_queue ADD COLUMN delivery_issue TEXT");
+  }
+  if (!has("cooldown_until")) {
+    db.exec("ALTER TABLE session_input_queue ADD COLUMN cooldown_until INTEGER");
   }
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_session_input_queue_composer
@@ -2438,6 +2448,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       unset_fields_json TEXT CHECK (unset_fields_json IS NULL OR json_valid(unset_fields_json)),
       steer_reject_reason TEXT,
       delivery_issue TEXT,
+      cooldown_until INTEGER,
       UNIQUE (session_key, idempotency_key)
     );
 

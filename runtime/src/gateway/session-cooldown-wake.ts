@@ -332,6 +332,31 @@ export function removeSessionCooldownWakeForHalt(sessionKey: string): string[] {
 }
 
 /**
+ * Clear a session's cooldown wait without marking it killed (used when a model
+ * switch to a routable model or Run now releases the parked wait). True when a
+ * wake or waiting state was cleared.
+ */
+export async function clearSessionCooldownWait(sessionKey: string): Promise<boolean> {
+  const cancelled = cancelSessionCooldownWake(sessionKey);
+  const loaded = loadSessionEntry(sessionKey);
+  if (!loaded.entry?.waiting && loaded.entry?.status !== "waiting") {
+    return cancelled;
+  }
+  await updateSessionStoreEntry({
+    storePath: loaded.storePath,
+    sessionKey: loaded.canonicalKey,
+    update: async (entry) =>
+      entry.waiting || entry.status === "waiting"
+        ? {
+            waiting: undefined,
+            ...(entry.status === "waiting" ? { status: undefined } : {}),
+          }
+        : null,
+  });
+  return true;
+}
+
+/**
  * The operator's Stop on a session that waits for an account reset, with no run to stop: its wake is cancelled and
  * its row no longer waits, so the reset never resumes it (#1211 review P1-1). True when it was waiting.
  */

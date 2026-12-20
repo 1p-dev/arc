@@ -14,6 +14,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { validateSessionsPatchParams, type SessionsPatchParams } from "../protocol/index.js";
+import { releaseSessionCooldownWaitIfModelRoutable } from "../session-cooldown-release.js";
 import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
@@ -114,6 +115,19 @@ export function createComposerSessionSettingsApplier(params: {
       });
       if (!applied.ok) {
         return { failed: applied.error.message || "Could not apply queued model settings." };
+      }
+      if (!applied.modelRefused && patchParams.model !== undefined) {
+        const nextProvider = applied.entry.providerOverride ?? applied.entry.modelProvider;
+        const nextModel = applied.entry.modelOverride ?? applied.entry.model;
+        if (nextProvider && nextModel) {
+          await releaseSessionCooldownWaitIfModelRoutable({
+            cfg,
+            sessionKey: canonicalKey,
+            entry: applied.entry,
+            provider: nextProvider,
+            model: nextModel,
+          }).catch(() => false);
+        }
       }
       if (ctx) {
         const connIds = ctx.getSessionEventSubscriberConnIds();

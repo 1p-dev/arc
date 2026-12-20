@@ -1170,7 +1170,13 @@ export function buildGatewaySessionRow(params: {
     totalTokens,
     totalTokensFresh,
     estimatedCostUsd,
-    status: turnHold ? "paused" : subagentRun ? subagentStatus : entry?.status,
+    status: turnHold
+      ? "paused"
+      : entry?.status === "waiting" && entry.waiting && entry.waiting.until > Date.now()
+        ? "waiting"
+        : subagentRun
+          ? subagentStatus
+          : entry?.status,
     ...(turnHold ? { pauseReason: turnHold.pauseReason } : {}),
     startedAt: subagentRun ? subagentStartedAt : entry?.startedAt,
     endedAt: subagentRun ? subagentEndedAt : entry?.endedAt,
@@ -1511,7 +1517,13 @@ export function buildSessionGroupMember(params: {
     ...(entry?.arcTeamsLed?.length ? { arcTeamsLed: entry.arcTeamsLed } : {}),
     ...(typeof entry?.arcApprovedAt === "number" ? { arcApprovedAt: entry.arcApprovedAt } : {}),
     task: run?.task,
-    status: turnHold ? "paused" : run ? resolveSubagentSessionStatus(run) : entry?.status,
+    status: turnHold
+      ? "paused"
+      : entry?.status === "waiting" && entry.waiting && entry.waiting.until > Date.now()
+        ? "waiting"
+        : run
+          ? resolveSubagentSessionStatus(run)
+          : entry?.status,
     ...(turnHold ? { pauseReason: turnHold.pauseReason } : {}),
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
     endedAt: run ? run.endedAt : entry?.endedAt,
