@@ -2012,11 +2012,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         if (existing?.sessionTarget !== undefined) {
           const targetState = readSessionTarget({ sessionKey: primaryKey, entry: existing });
           if (targetState.status === "invalid") {
+            sessionDeleteLog.warn(
+              `evt=sessions_repoint_target_invalid session=${primaryKey} error=${targetState.error}`,
+            );
             return {
               ok: false,
               error: errorShape(
                 ErrorCodes.INVALID_REQUEST,
-                `sessions.repoint refused because stored session target is invalid: ${targetState.error}`,
+                "This chat's recorded run place can't be read; open a new chat.",
               ),
             } as const;
           }
