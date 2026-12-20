@@ -85,7 +85,7 @@ function DashboardPageBody({ itemId }: { itemId?: string }) {
     () => filterDashboardPageItems(storedPage, hasArc, settling ? itemId : null),
     [storedPage, hasArc, settling, itemId],
   );
-  const eagerSlotKeys = useMemo(() => liveArcSlotKeys(displayPage), [displayPage]);
+  const eagerSlotKeys = useMemo(() => (hasArc ? liveArcSlotKeys(displayPage) : []), [displayPage, hasArc]);
 
   const firstId = displayPage.items[0]?.id ?? "dashboard";
   const activeId = itemId && displayPage.items.some((item) => item.id === itemId) ? itemId : firstId;
