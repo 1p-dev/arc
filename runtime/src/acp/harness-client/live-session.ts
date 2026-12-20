@@ -66,7 +66,7 @@ import {
 import { type HarnessSubagentRecorder, HarnessSubagentSessions } from "./subagent-sessions.js";
 import { ToolCallsInFlight } from "./tool-calls-in-flight.js";
 import type { AcpChannelKeyFiles, AcpLaunch, AcpLaunchKey, AcpTransport } from "./transport.js";
-import { describeHarnessFailure } from "./turn-failure.js";
+import { describeHarnessFailure, harnessFailureEndpoint } from "./turn-failure.js";
 
 const log = createSubsystemLogger("harness-client");
 
@@ -1016,7 +1016,14 @@ export class HarnessLiveSession {
       }
       // The adapter's answer may quote what it was sent, the session's credential in a header among it.
       const scrub = (text: string) => withoutHarnessSessionSecrets(this.plan.sessionKey, text);
-      const failure = scrub(describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }));
+      const failure = scrub(
+        describeHarnessFailure({
+          harness: definition.id,
+          command: definition.acp.command,
+          error,
+          endpoint: harnessFailureEndpoint(this.plan.sessionKey),
+        }),
+      );
       // The raw answer is not kept as the cause, since whatever logs the cause would log what it quoted.
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", failure, {
         cause: new Error(scrub(error instanceof Error ? error.message : String(error))),

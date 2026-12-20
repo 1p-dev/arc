@@ -24,7 +24,7 @@ import type { HarnessLiveSession } from "./live-session.js";
 import { harnessNoticeText, readHarnessFailureNotice, readHarnessUpdateNotice } from "./notices.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { usesSessionPromptSteering } from "./steering.js";
-import { describeHarnessFailure } from "./turn-failure.js";
+import { describeHarnessFailure, harnessFailureEndpoint } from "./turn-failure.js";
 
 const log = createSubsystemLogger("harness-client");
 
@@ -222,6 +222,7 @@ export async function* runHarnessTurn(params: {
                 harness: definition.id,
                 command: definition.acp.command,
                 error,
+                endpoint: harnessFailureEndpoint(session.plan.sessionKey),
               }),
             ),
           },
