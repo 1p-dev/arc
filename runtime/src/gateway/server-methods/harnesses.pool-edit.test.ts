@@ -242,11 +242,13 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
     expect(ok).toBe(false);
     expect(payload).toMatchObject({
       code: "harness_pool_account_in_other_project",
-      otherProject: "Beta",
-      harnessProject: "Alpha",
+      phrase: "in_your_plan",
     });
-    expect(error?.message).toContain("Beta");
-    expect(error?.message).toContain("Alpha");
+    // Non-operator refusal payload and message stay neutral and never leak the other project's name.
+    expect(payload).not.toHaveProperty("otherProject");
+    expect(payload).not.toHaveProperty("harnessProject");
+    expect(error?.message).not.toContain("Beta");
+    expect(error?.message).toMatch(/another project/i);
     expect(world.records.has("claude")).toBe(false);
 
     // Sibling writer harnesses.pool.order cannot insert another project's account either.

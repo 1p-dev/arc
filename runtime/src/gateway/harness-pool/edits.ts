@@ -255,19 +255,6 @@ export function editHarnessPool(params: {
           unresolved: true,
         };
       }
-    } else if (belongsElsewhere) {
-      let elsewhere = true;
-      try {
-        elsewhere = belongsElsewhere(edit.profileId);
-      } catch {
-        elsewhere = true;
-      }
-      if (elsewhere) {
-        otherProject = {
-          accountProject: "another project",
-          harnessProject: record?.poolId?.trim() || "Default Pool",
-        };
-      }
     }
     // Listed with a yes that still holds: moving it needs no new one.
     const listedYes = list.find((account) => account.profileId === edit.profileId && account.yes && !account.needsOk);

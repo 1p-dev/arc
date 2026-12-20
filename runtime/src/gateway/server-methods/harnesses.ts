@@ -27,6 +27,7 @@ import {
   isHarnessMachineReauthInProgress,
   startHarnessMachineSignInReauth,
 } from "../harness-pool/machine-sign-in-reauth.js";
+import { HARNESS_POOL_OTHER_PROJECT_CODE } from "../harness-pool/other-pools.js";
 import { readEffectiveHarnessPoolForSession, readHarnessOverview } from "../harness-pool/overview.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
@@ -144,21 +145,21 @@ const editHandler =
         deps: defaultHarnessPoolEditDeps(loadConfig()),
       });
       if (!outcome.ok) {
+        const neutralOtherProject = !operator && outcome.code === HARNESS_POOL_OTHER_PROJECT_CODE;
         const refusalPayload = {
           code: outcome.code,
           ...(outcome.phrase ? { phrase: outcome.phrase } : {}),
-          ...(outcome.otherProject ? { otherProject: outcome.otherProject } : {}),
-          ...(outcome.harnessProject ? { harnessProject: outcome.harnessProject } : {}),
-          ...(outcome.unresolvedProject ? { unresolvedProject: true } : {}),
+          ...(!neutralOtherProject && outcome.otherProject ? { otherProject: outcome.otherProject } : {}),
+          ...(!neutralOtherProject && outcome.harnessProject ? { harnessProject: outcome.harnessProject } : {}),
+          ...(!neutralOtherProject && outcome.unresolvedProject ? { unresolvedProject: true } : {}),
           ...(outcome.provider ? { provider: outcome.provider } : {}),
           ...(outcome.label ? { label: outcome.label } : {}),
           ...(outcome.fingerprint ? { fingerprint: outcome.fingerprint } : {}),
         };
-        respond(
-          false,
-          refusalPayload,
-          errorShape(ErrorCodes.INVALID_REQUEST, outcome.message, { details: refusalPayload }),
-        );
+        const message = neutralOtherProject
+          ? `${edit.action === "add" ? edit.profileId : "This account"} belongs to another project and requires the operator's approval on a card.`
+          : outcome.message;
+        respond(false, refusalPayload, errorShape(ErrorCodes.INVALID_REQUEST, message, { details: refusalPayload }));
         return;
       }
       if (outcome.changed) {

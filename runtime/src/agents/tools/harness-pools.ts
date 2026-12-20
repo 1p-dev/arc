@@ -8,7 +8,12 @@
  * Deferred like most tools: loaded on demand with tools_load.
  */
 
-import { BILLING_PHRASE_LABELS, isBillingPhrase, type BillingPhrase } from "../../canon/billing-phrase.js";
+import {
+  BILLING_PHRASE_LABELS,
+  isBillingPhrase,
+  phraseCanBill,
+  type BillingPhrase,
+} from "../../canon/billing-phrase.js";
 import {
   ENDPOINT_HARNESS_IDS,
   harnessDefinitionOf,
@@ -20,6 +25,12 @@ import {
   MAX_MACHINE_QUOTA_HOLD_PERCENT,
   normalizeQuotaHoldPercent,
 } from "../../canon/harnesses/quota-hold.js";
+import { readHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
+import {
+  formatOtherProjectRefusalReason,
+  type OtherProjectAccountInfo,
+  resolveHarnessPoolAccountOtherProject,
+} from "../../gateway/harness-pool/other-pools.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { HARNESS_NAME_PATTERN } from "../harness-scope.js";
 import { readRunOperatorText } from "../run-operator-text.js";
@@ -87,7 +98,14 @@ export type HarnessPoolsToolContext = {
   /** The run calling, for whether the operator's own message started it (`set`). */
   runId?: unknown;
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** Resolves project ownership for the operator's approval card (default reads the gateway's pool/project stores). */
+  resolveOtherProject?: (harness: string, profileId: string) => OtherProjectAccountInfo | undefined;
 };
+
+function defaultResolveOtherProjectForCard(harness: string, profileId: string): OtherProjectAccountInfo | undefined {
+  const poolId = readHarnessPoolRecord(harness)?.poolId;
+  return resolveHarnessPoolAccountOtherProject(poolId, profileId);
+}
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -260,49 +278,8 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
       : account.routerAccount?.type
         ? ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names a matching ${account.routerAccount.type} model.`
         : ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names one of ${account.provider}'s models.`;
-  // An account that can bill goes in only with the operator's yes; one listed whose yes still holds needs none.
-  if (account && account.canBill && (!listed || listed.state === "needs-ok")) {
-    const label = account.label ?? profileId;
-    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
-    const reason =
-      typeof params.reason === "string" && params.reason.trim()
-        ? params.reason.trim()
-        : `Adding ${label} to ${name}'s accounts, as you asked.`;
-    const asking = await askForAccess({
-      requesterId: agentId,
-      change: {
-        kind: "harness-pool",
-        harness,
-        harnessLabel: name,
-        profileId,
-        provider: account.provider,
-        label,
-        phrase: account.phrase,
-        ...(position !== undefined ? { position } : {}),
-        // The key it holds now: another one under the same id by the time of Allow is asked again.
-        ...(account.fingerprint ? { fingerprint: account.fingerprint } : {}),
-        ...(account.routerAccount?.type ? { routerType: account.routerAccount.type } : {}),
-        ...(account.routerAccount?.routerLabel ? { routerLabel: account.routerAccount.routerLabel } : {}),
-      },
-      reason,
-      sessionKey,
-      operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
-    });
-    if (!asking.ok) {
-      return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
-    }
-    return ok({
-      harness,
-      profileId,
-      asked: true,
-      pending: true,
-      requestId: asking.requestId,
-      question: asking.question,
-      ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
-      bills: bills(account.phrase),
-      note: `${asking.message} ${label} can bill (${bills(account.phrase)}), so it goes into ${name}'s accounts only with the operator's Allow on the card in this chat. Nothing changes until they answer.${elsewhere}`,
-    });
-  }
+  // Always let harnesses.pool.add decide what confirmation is needed: it refuses both other-project accounts (plan
+  // or billing) and same-project billing accounts without writing, so we raise one card covering every required yes.
   let added: { changed: boolean; list: ListEntry[] };
   try {
     added = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.add", {
@@ -321,9 +298,24 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
       const phrase: BillingPhrase =
         account?.phrase ?? (isBillingPhrase(refusal.details.phrase) ? refusal.details.phrase : "in_your_plan");
       const fingerprint = account?.fingerprint ?? refusal.details.fingerprint;
-      const otherProject = refusal.details.otherProject ?? "an unresolved project";
-      const harnessProject = refusal.details.harnessProject ?? name;
-      const otherProjectReason = refusal.message;
+      let otherInfo: OtherProjectAccountInfo | undefined;
+      try {
+        otherInfo = (ctx.resolveOtherProject ?? defaultResolveOtherProjectForCard)(harness, profileId);
+      } catch {
+        otherInfo = undefined;
+      }
+      const resolvedInfo: OtherProjectAccountInfo = otherInfo ?? {
+        accountProject: "an unresolved project",
+        harnessProject: name,
+        unresolved: true,
+      };
+      const otherProject = resolvedInfo.accountProject;
+      const harnessProject = resolvedInfo.harnessProject;
+      const otherProjectReason = formatOtherProjectRefusalReason({
+        profileId,
+        harnessLabel: name,
+        info: resolvedInfo,
+      });
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
       const reason =
         typeof params.reason === "string" && params.reason.trim()
@@ -355,19 +347,20 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
       if (!asking.ok) {
         return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
       }
+      const canBill = phraseCanBill(phrase);
+      const neutralNote = canBill
+        ? `${profileId} belongs to another project and can bill (${bills(phrase)}), so it goes into ${name}'s accounts only with the operator's Allow on the card in this chat.`
+        : `${profileId} belongs to another project, so it goes into ${name}'s accounts only with the operator's Allow on the card in this chat.`;
       return ok({
         harness,
         profileId,
         asked: true,
         pending: true,
         code: "harness_pool_account_in_other_project",
-        otherProject,
-        harnessProject,
         requestId: asking.requestId,
-        question: asking.question,
         ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
         bills: bills(phrase),
-        note: `${asking.message} ${otherProjectReason} Nothing changes until the operator approves on the card in this chat.${elsewhere}`,
+        note: `${asking.message} ${neutralNote} Nothing changes until they answer.${elsewhere}`,
       });
     }
     if (refusal?.details.code === "needs_yes") {

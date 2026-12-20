@@ -76,14 +76,14 @@ describe("the harness-pool card", () => {
       kind: "harness-pool",
       harness: "claude",
       harnessLabel: "Claude Code",
-      profileId: "anthropic:beta",
+      profileId: "anthropic:other",
       provider: "anthropic",
-      label: "Beta Sign-In",
+      label: "External Sign-In",
       phrase: "in_your_plan",
       code: "harness_pool_account_in_other_project",
-      otherProject: "Beta",
+      otherProject: "Orion",
       harnessProject: "Alpha",
-      otherProjectReason: "anthropic:beta belongs to Beta, not Alpha (Claude Code).",
+      otherProjectReason: "anthropic:other belongs to Orion, not Alpha (Claude Code).",
     });
     if (!parsed.ok) {
       throw new Error(parsed.reason);
@@ -91,19 +91,30 @@ describe("the harness-pool card", () => {
     expect(parsed.change).toMatchObject({
       kind: "harness-pool",
       harness: "claude",
-      profileId: "anthropic:beta",
+      profileId: "anthropic:other",
       phrase: "in_your_plan",
       code: "harness_pool_account_in_other_project",
-      otherProject: "Beta",
+      otherProject: "Orion",
       harnessProject: "Alpha",
     });
     const asked = describePermissionRequest({ requester: "Nova", target: "Nova", self: true }, parsed.change);
-    expect(asked).toContain("Beta");
+    expect(asked).toContain("Orion");
     expect(asked).toContain("Alpha");
     expect(asked).toContain("Claude Code");
-    expect(
-      describePermissionRequestOutcome({ requester: "Nova", target: "Nova", self: true }, parsed.change, "approved"),
-    ).toContain("Beta");
+    // Settlement outcomes sent back to the asking agent stay neutral and never leak the other project's name.
+    const approvedOutcome = describePermissionRequestOutcome(
+      { requester: "Nova", target: "Nova", self: true },
+      parsed.change,
+      "approved",
+    );
+    expect(approvedOutcome).toContain("another project");
+    expect(approvedOutcome).not.toContain("Orion");
+    const deniedOutcome = describePermissionRequestOutcome(
+      { requester: "Nova", target: "Nova", self: true },
+      parsed.change,
+      "denied",
+    );
+    expect(deniedOutcome).not.toContain("Orion");
   });
 });
 

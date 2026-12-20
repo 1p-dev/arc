@@ -176,7 +176,8 @@ export function describeHarnessPoolRequestOutcome(
   change: HarnessPoolRequestChange,
   status: "approved" | "denied" | "expired",
 ): string {
-  const fromProject = change.otherProject ? ` (from ${change.otherProject})` : "";
+  // Never leak another project's name back to the asking agent; only the operator's card names it.
+  const fromProject = change.otherProject ? " (from another project)" : "";
   switch (status) {
     case "approved":
       if (change.otherProject && !phraseCanBill(change.phrase)) {
