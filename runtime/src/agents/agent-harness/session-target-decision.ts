@@ -18,7 +18,11 @@ import {
 import { curatedRowsForProvider, type EffortLevel } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig } from "../../config/types.model-routing.js";
-import { checkPoolAllowsHarness, type PoolHarnessAllowance } from "../../gateway/harness-pool/allowed-harnesses.js";
+import {
+  checkPoolAllowsHarness,
+  type PoolHarnessAllowance,
+  resolvePoolMachineSignInForComputer,
+} from "../../gateway/harness-pool/allowed-harnesses.js";
 import {
   accountConsentedForHarnessPool,
   type EffectiveHarnessPoolDeps,
@@ -283,15 +287,6 @@ export async function resolveSessionStartTarget(
       );
     }
     const switched = harness !== row.harness;
-    if (switched && (isMachineSignedInHarness(harness) || isMachineSignedInHarness(row.harness))) {
-      const targetName = harnessDefinition(harness).displayName;
-      return no(
-        "machine_signed_in_switch_refused",
-        isMachineSignedInHarness(harness)
-          ? `Switching ${row.agentId} to ${targetName} is not enabled yet: a machine-signed-in harness requires a paired computer, an explicit sign-in home, and pool sign-in membership. Nothing was started.`
-          : `Switching ${row.agentId} from ${harnessDefinition(row.harness).displayName} to ${targetName} is not enabled yet. Nothing was started.`,
-      );
-    }
     if (!isAcpEnabledByPolicy(params.cfg)) {
       return no("acp_disabled", "ACP is disabled by policy (`acp.enabled=false`). Nothing was started.");
     }
@@ -316,20 +311,59 @@ export async function resolveSessionStartTarget(
           `${def.displayName} does not support read-only mode, so ${row.agentId} cannot run on it. Nothing was started.`,
         );
       }
-      if (baseTarget.machine !== null && def.mcp.arcMcp === "stdio-bridge" && def.mcp.serversInSession !== true) {
+      if (
+        baseTarget.machine !== null &&
+        def.mcp.arcMcp === "stdio-bridge" &&
+        def.mcp.serversInSession !== true &&
+        def.mcp.attachesAtOpen !== true
+      ) {
         return no(
           "harness_sidekick_session_isolation_unsupported",
           `${def.displayName} does not keep its MCP bridge inside its process session on a paired computer, so ${row.agentId} cannot run on it on ${baseTarget.machine.name}. Nothing was started.`,
         );
       }
     }
-    if (modelRef && isEndpointRoutedHarness(harness) && !effectivePool.unreadable) {
-      if (row.models.length > 0 && !row.models.includes(modelRef.bare)) {
-        return no(
-          "agent_model_not_allowed",
-          `${modelRef.bare} is not in ${row.agentId}'s allowed models list. Nothing was started.`,
-        );
+    if (modelRef && row.models.length > 0 && !row.models.includes(modelRef.bare)) {
+      return no(
+        "agent_model_not_allowed",
+        `${modelRef.bare} is not in ${row.agentId}'s allowed models list. Nothing was started.`,
+      );
+    }
+    let signInHome: string | undefined;
+    if (isMachineSignedInHarness(harness)) {
+      if (!switched) {
+        signInHome = row.signInHome || undefined;
+      } else {
+        if (baseTarget.machine === null) {
+          return no(
+            "machine_signed_in_computer_missing",
+            `${def.displayName} runs only on a paired computer, and ${row.agentId} has no paired computer configured. Nothing was started.`,
+          );
+        }
+        const resolvedSignIn = resolvePoolMachineSignInForComputer({
+          effectivePool,
+          harness,
+          machine: baseTarget.machine,
+          explicitHome: row.signInHome,
+        });
+        if (!resolvedSignIn.ok) {
+          return resolvedSignIn;
+        }
+        if (params.forAgent) {
+          const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+          if (!agentsMayUseAccount(store, resolvedSignIn.profileId)) {
+            const where = resolvedSignIn.home
+              ? `${baseTarget.machine.name} (~/${resolvedSignIn.home})`
+              : baseTarget.machine.name;
+            return no(
+              "pool_sign_in_agent_use_off",
+              `${def.displayName}'s sign-in on ${where} does not allow agents to use it. Nothing was started.`,
+            );
+          }
+        }
+        signInHome = resolvedSignIn.home;
       }
+    } else if (modelRef && isEndpointRoutedHarness(harness) && !effectivePool.unreadable) {
       const meta = lookupMeta(modelRef.provider, modelRef.modelId);
       if (def.endpoint?.surface && meta && surfaceForModel(def.endpoint.surface, meta) === undefined) {
         return no(
@@ -362,11 +396,10 @@ export async function resolveSessionStartTarget(
       ) {
         return no(
           "pool_no_usable_account",
-          `No usable account in ${settledPool ? `pool "${settledPool.poolId}"` : `${def.displayName}'s account list`} can serve ${modelRef.bare} on ${def.displayName}. Nothing was started.`,
+          `No usable account in ${settledPool ? `account pool "${effectivePool.source !== "legacy" ? effectivePool.pool.name : settledPool.poolId}"` : `${def.displayName}'s account list`} can serve ${modelRef.bare} on ${def.displayName}. Nothing was started.`,
         );
       }
     }
-    const signInHome = isMachineSignedInHarness(harness) && row.signInHome ? row.signInHome : undefined;
     return {
       ok: true,
       target: {

@@ -33,6 +33,7 @@ export function boundHarnessTargetConflict(params: {
     }
     if (
       isMachineSignedInHarness(bound.harness) &&
+      (resolved.row.harness === bound.harness || Boolean(resolved.row.signInHome)) &&
       (resolved.row.signInHome ?? undefined) !== (bound.signIn?.home ?? undefined)
     ) {
       return `bound to a different sign-in home than agent "${agentId}" currently uses`;

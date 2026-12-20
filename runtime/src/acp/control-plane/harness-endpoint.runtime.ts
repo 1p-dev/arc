@@ -1,8 +1,12 @@
 // The heavy half of a harness session's endpoint route, loaded on the first harness that routes: it reaches the
 // accounts, the routing table, the key store and the seat listener, which no other session needs.
-import { isHarnessId } from "../../canon/harnesses/index.js";
+import { type HarnessId, isHarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { checkPoolAllowsHarness, type PoolHarnessAllowance } from "../../gateway/harness-pool/allowed-harnesses.js";
+import type { HarnessSessionTarget, SessionEntry } from "../../config/sessions/types.js";
+import {
+  checkBoundHarnessSessionPoolPolicy,
+  type PoolHarnessAllowance,
+} from "../../gateway/harness-pool/allowed-harnesses.js";
 import type { OwnSignInAccountFacts } from "./own-sign-in-account.js";
 export { harnessPoolRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 export { readHarnessEndpointModels } from "../../gateway/harness-pool/served-models.js";
@@ -12,11 +16,12 @@ export {
   harnessSessionWasRouted,
 } from "../../seat-keys/harness-session.js";
 
-/** Enforce the settled pool's `allowedHarnesses` policy for a session's harness on start and resume. */
+/** Enforce the settled pool's `allowedHarnesses` (and bound sign-in membership for switched sessions) on start and resume. */
 export async function checkHarnessSessionPoolAllowed(params: {
   harness: string;
   cfg: PlayerOneConfig;
   sessionKey: string;
+  entry?: SessionEntry;
 }): Promise<PoolHarnessAllowance> {
   if (!isHarnessId(params.harness)) {
     return { ok: true };
@@ -29,7 +34,27 @@ export async function checkHarnessSessionPoolAllowed(params: {
     ...(scope ? { scope } : {}),
     cfg: params.cfg,
   });
-  return checkPoolAllowsHarness(effective, params.harness);
+  let boundTarget: HarnessSessionTarget | undefined;
+  let rowHarness: HarnessId | undefined;
+  if (isMachineSignedInHarness(params.harness)) {
+    const [{ readSessionTarget }, { readAcpSessionEntry }, { getAgentHarness }] = await Promise.all([
+      import("../../sessions/session-target.js"),
+      import("../runtime/session-meta.js"),
+      import("../../agents/agent-harness/store.js"),
+    ]);
+    const entry = params.entry ?? readAcpSessionEntry({ sessionKey: params.sessionKey, cfg: params.cfg })?.entry;
+    const state = readSessionTarget({ sessionKey: params.sessionKey, entry });
+    if (state.status === "valid" && state.target.kind === "harness") {
+      boundTarget = state.target;
+      rowHarness = getAgentHarness(state.target.agentId)?.harness;
+    }
+  }
+  return checkBoundHarnessSessionPoolPolicy({
+    effectivePool: effective,
+    harness: params.harness,
+    ...(boundTarget ? { boundTarget } : {}),
+    ...(rowHarness ? { rowHarness } : {}),
+  });
 }
 
 /** The halt standing on a harness session's row, with its lead; none when it is not stopped or will not read. */

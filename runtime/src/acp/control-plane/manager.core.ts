@@ -863,6 +863,7 @@ export class AcpSessionManager {
           // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
           starting: true,
           ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
+          ...(input.signInHome ? { signInHome: input.signInHome } : {}),
         });
       } catch (error) {
         // A harness agent on Arc's account that cannot go through Arc: nothing of the session is left behind.
@@ -882,6 +883,7 @@ export class AcpSessionManager {
           cwd: requestedCwd,
           entry: initialEntry,
           ...(isHarnessId(agent) ? { harness: agent } : {}),
+          ...(input.signInHome ? { signInHome: input.signInHome } : {}),
         });
         if (isFreshStart) {
           const builtTarget = buildHarnessSessionTargetForStart({
@@ -2954,6 +2956,7 @@ export class AcpSessionManager {
     entry?: SessionEntry;
     starting?: boolean;
     pinnedModel?: string;
+    signInHome?: string;
   }): Promise<boolean> {
     try {
       const agent = await this.harnessAgentRouting(
@@ -2961,6 +2964,7 @@ export class AcpSessionManager {
         params.cfg,
         params.entry,
         isHarnessId(params.agent) ? params.agent : undefined,
+        params.signInHome,
       );
       return await routeHarnessSession({
         ...params,
@@ -3091,6 +3095,7 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig,
     entry?: SessionEntry,
     harness?: HarnessId,
+    signInHome?: string,
   ): Promise<HarnessAgentRouting | undefined> {
     if (this.deps.harnessAgentRouting) {
       return await this.deps.harnessAgentRouting(sessionKey);
@@ -3102,6 +3107,7 @@ export class AcpSessionManager {
       cfg,
       entry: resolvedEntry,
       ...(harness ? { harness } : {}),
+      ...(signInHome ? { signInHome } : {}),
     });
   }
 
@@ -3112,6 +3118,7 @@ export class AcpSessionManager {
     cwd: string | undefined;
     entry?: SessionEntry;
     harness?: HarnessId;
+    signInHome?: string;
   }): Promise<HarnessSessionStart> {
     if (this.deps.harnessSessionStart) {
       return await this.deps.harnessSessionStart(params);

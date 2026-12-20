@@ -93,7 +93,7 @@ function assertBoundHarnessTargetMatchesResolved(params: {
  */
 export async function readHarnessAgentRouting(
   sessionKey: string,
-  opts?: { cfg?: PlayerOneConfig; entry?: SessionEntry; harness?: HarnessId },
+  opts?: { cfg?: PlayerOneConfig; entry?: SessionEntry; harness?: HarnessId; signInHome?: string },
 ): Promise<HarnessAgentRouting | undefined> {
   const boundTarget = readBoundHarnessSessionTarget({ sessionKey, cfg: opts?.cfg, entry: opts?.entry });
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
@@ -103,12 +103,14 @@ export async function readHarnessAgentRouting(
   }
   const row = agentId ? getAgentHarness(agentId) : undefined;
   const sessionHarness = boundTarget?.harness ?? opts?.harness ?? row?.harness;
+  const effectiveSignInHome =
+    boundTarget?.signIn?.home ?? opts?.signInHome ?? (row?.signInHome ? row.signInHome : undefined);
   return row
     ? {
         ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
         ...(row.machine ? { machine: row.machine } : {}),
-        ...(row.machine && row.signInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
-          ? { signInHome: row.signInHome }
+        ...(row.machine && effectiveSignInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
+          ? { signInHome: effectiveSignInHome }
           : {}),
       }
     : undefined;
@@ -120,6 +122,7 @@ export async function readHarnessSessionStart(params: {
   cwd: string | undefined;
   entry?: SessionEntry;
   harness?: HarnessId;
+  signInHome?: string;
 }): Promise<HarnessSessionStart> {
   const boundTarget = readBoundHarnessSessionTarget({
     sessionKey: params.sessionKey,
@@ -161,6 +164,10 @@ export async function readHarnessSessionStart(params: {
     arcSkill: handOver.arcSkill,
   };
   if (machine) {
+    const effectiveSignInHome =
+      boundTarget?.signIn?.home ??
+      params.signInHome ??
+      (resolved.target.row.signInHome ? resolved.target.row.signInHome : undefined);
     // On a paired computer the client finds the agent's folder there: no folder of this installation goes with it.
     return {
       additionalDirectories: [],
@@ -169,9 +176,7 @@ export async function readHarnessSessionStart(params: {
         name: machine.name,
         nodeId: machine.nodeId,
         reach: resolved.target.row.reach,
-        ...(isMachineSignedInHarness(sessionHarness) && resolved.target.row.signInHome
-          ? { home: resolved.target.row.signInHome }
-          : {}),
+        ...(isMachineSignedInHarness(sessionHarness) && effectiveSignInHome ? { home: effectiveSignInHome } : {}),
       },
       ...(mcp.servers.length > 0 ? { mcpServers: mcp.servers } : {}),
       handOver: deliveredHandOver,

@@ -348,13 +348,12 @@ describe("resolveSessionStartTarget: ordinary, arc, and machine-signed-in refusa
     }
   });
 
-  it("refuses cross-mode switching to and from a machine-signed-in harness (antigravity)", async () => {
+  it("refuses switching to a machine-signed-in harness (antigravity) when the settled pool lists no sign-in on that computer", async () => {
     await addSidekickMachine("dev-box", "node-dev-box-0002");
-    await setAgentHarness({ ...defaultAgentHarnessRow("pc-claude", "claude"), machine: "dev-box" });
     await setAgentHarness({
-      ...defaultAgentHarnessRow("pc-agy", "antigravity"),
+      ...defaultAgentHarnessRow("pc-claude", "claude"),
       machine: "dev-box",
-      signInHome: "agy-home",
+      reach: "computer",
     });
     const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC });
 
@@ -366,19 +365,8 @@ describe("resolveSessionStartTarget: ordinary, arc, and machine-signed-in refusa
     });
     expect(toAgy.kind).toBe("refused");
     if (toAgy.kind === "refused") {
-      expect(toAgy.code).toBe("machine_signed_in_switch_refused");
+      expect(toAgy.code).toBe("pool_sign_in_not_listed");
       expect(toAgy.error).toMatch(/sign-in/i);
-    }
-
-    const fromAgy = await resolveSessionStartTarget({
-      agentId: "pc-agy",
-      cfg: {},
-      requestedHarness: "claude",
-      store,
-    });
-    expect(fromAgy.kind).toBe("refused");
-    if (fromAgy.kind === "refused") {
-      expect(fromAgy.code).toBe("machine_signed_in_switch_refused");
     }
   });
 });

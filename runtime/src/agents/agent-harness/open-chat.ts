@@ -30,7 +30,7 @@ import { harnessDefinition, isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { checkPoolAllowsHarness } from "../../gateway/harness-pool/allowed-harnesses.js";
+import { checkBoundHarnessSessionPoolPolicy } from "../../gateway/harness-pool/allowed-harnesses.js";
 import {
   resolveEffectiveHarnessPool,
   resolveHarnessScopeForSession,
@@ -66,6 +66,7 @@ export type OpenHarnessChatDeps = {
     pinModel?: boolean;
     effort?: string;
     effortFromAgentDefault?: true;
+    signInHome?: string;
   }) => Promise<void>;
   /** The models the new chat may use; `harnessChatModels` when none is given. */
   models?: typeof harnessChatModels;
@@ -112,6 +113,7 @@ const DEFAULT_DEPS: OpenHarnessChatDeps = {
       ...(params.pinModel ? { pinModel: true } : {}),
       ...(params.effort ? { effort: params.effort } : {}),
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+      ...(params.signInHome ? { signInHome: params.signInHome } : {}),
       backendId: params.cfg.acp?.backend,
     });
   },
@@ -196,12 +198,10 @@ export async function openHarnessAgentChat(
     }
   }
   if (existingEntry?.acp) {
+    const validHarnessTarget =
+      storedTarget.status === "valid" && storedTarget.target.kind === "harness" ? storedTarget.target : undefined;
     const boundHarness =
-      storedTarget.status === "valid"
-        ? storedTarget.target.harness
-        : isHarnessId(existingEntry.acp.agent)
-          ? existingEntry.acp.agent
-          : undefined;
+      validHarnessTarget?.harness ?? (isHarnessId(existingEntry.acp.agent) ? existingEntry.acp.agent : undefined);
     if (boundHarness) {
       const resumeScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
       const effectivePool = resolveEffectiveHarnessPool({
@@ -210,7 +210,12 @@ export async function openHarnessAgentChat(
         ...(deps.store ? { store: deps.store } : {}),
         cfg: params.cfg,
       });
-      const allowance = checkPoolAllowsHarness(effectivePool, boundHarness);
+      const allowance = checkBoundHarnessSessionPoolPolicy({
+        effectivePool,
+        harness: boundHarness,
+        ...(validHarnessTarget ? { boundTarget: validHarnessTarget } : {}),
+        ...(resolved.kind === "target" ? { rowHarness: resolved.target.row.harness } : {}),
+      });
       if (!allowance.ok) {
         return { kind: "refused", message: allowance.error };
       }
@@ -307,6 +312,7 @@ export async function openHarnessAgentChat(
         ...(pinned ? { pinModel: true } : {}),
         ...(effort ? { effort } : {}),
         ...(effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+        ...(target.signInHome ? { signInHome: target.signInHome } : {}),
       });
       await (deps.stampOperatorOrigin ?? stampDashboardHarnessOperatorOrigin)({
         cfg: params.cfg,
