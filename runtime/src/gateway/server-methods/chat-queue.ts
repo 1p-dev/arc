@@ -559,7 +559,12 @@ export async function enqueueComposerQueueMessage(params: {
 
   // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
   const statedProvenance = composerStatedProvenance(params.client, canonicalKey);
-  const steerProvenance = hostedOwner ? undefined : composerSteerProvenance(params.client, canonicalKey);
+  const { editor, steerProvenance: editorSteerProvenance } = composerRowEditor(params.client, canonicalKey);
+  const steerProvenance = hostedOwner ? undefined : editorSteerProvenance;
+  const composerAuthor = {
+    ...editor,
+    ownerAuthority: editor.ownerAuthority || hostedOwner,
+  };
 
   const service = resolveComposerQueueService();
   const enqueued = service.enqueueComposerMessage({
@@ -587,6 +592,7 @@ export async function enqueueComposerQueueMessage(params: {
     ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
     ...(hostedOwner ? { ownerTurnAuthorized: true as const } : {}),
     ...(steerProvenance ? { steerProvenance } : {}),
+    composerAuthor,
   });
 
   if (enqueued.status !== "queued" || !enqueued.item) {

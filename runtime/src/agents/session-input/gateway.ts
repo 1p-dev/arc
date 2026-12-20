@@ -1551,6 +1551,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
+      composerAuthor?: ComposerRowAuthor;
     }) {
       const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
       return service.enqueueComposerMessage({

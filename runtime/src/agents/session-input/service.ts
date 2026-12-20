@@ -2563,6 +2563,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
+      composerAuthor?: ComposerRowAuthor;
     }): {
       status: "queued" | "duplicate" | "processed" | "dropped";
       deliveryId: string;
@@ -2584,6 +2585,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
         now: now(),
       });
       const queue =

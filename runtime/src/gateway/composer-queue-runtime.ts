@@ -33,6 +33,7 @@ export type GatewayComposerQueueService = {
     modelOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
     steerProvenance?: InputProvenance;
+    composerAuthor?: ComposerRowAuthor;
   }): {
     status: "queued" | "duplicate" | "processed" | "dropped";
     deliveryId: string;

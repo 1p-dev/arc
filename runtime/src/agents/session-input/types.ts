@@ -270,6 +270,11 @@ export type StoredSessionInputPayload = {
    * `chat.queue.enqueue`: who may remove it, and whose settings rows a later patch may merge into. Never caller supplied.
    */
   settingsAuthor?: ComposerRowAuthor;
+  /**
+   * Gateway-recorded author of a composer message row (`ComposerRowAuthor`), judged from the queuing connection at
+   * `chat.queue.enqueue`: carries server-verified `ownerAuthority` without relying on provenance origin strings.
+   */
+  composerAuthor?: ComposerRowAuthor;
 };
 
 /**
@@ -572,30 +577,29 @@ export function isRegenerableSystemNudge(input: SessionInput): boolean {
 }
 
 /**
- * Whether a queued input carries operator/owner authority and may bypass an
- * earlier cooldown-parked row. Uses the runtime's existing owner/operator
- * markers (`ownerTurnAuthorized`, operator `steerProvenance`, operator-origin
- * direct user input, or owner-authored composer `session-settings`), never
- * `external_user` alone so an outside contact's message stays in FIFO.
+ * Whether a queued input carries server-set operator/owner authorization and
+ * may bypass an earlier cooldown-parked row. Trusts only gateway-stamped
+ * `ownerTurnAuthorized` (`hasTrustedOwnerTurnAuthorization`), `runAuthority: "owner"`
+ * (`hasTrustedOwnerRunAuthority`), or composer rows whose server-recorded
+ * author carries `ownerAuthority: true` (`settingsAuthor` / `composerAuthor`).
+ * Never trusts provenance `origin` strings alone.
  */
 export function isOperatorCooldownBypassItem(
   item: Pick<QueuedSessionInput, "composerItem" | "itemKind" | "payload">,
 ): boolean {
-  if (item.composerItem && item.itemKind === "session-settings") {
-    return item.payload.composerAuthor?.kind === "owner";
+  if (hasTrustedOwnerTurnAuthorization(item.payload)) {
+    return true;
   }
-  const input = item.payload.input;
-  if (input.kind !== "user") {
-    return false;
+  if (hasTrustedOwnerRunAuthority(item.payload)) {
+    return true;
   }
-  if (input.teamChat !== undefined || input.inputProvenance?.kind === "inter_session") {
-    return false;
+  if (item.composerItem) {
+    if (item.itemKind === "session-settings") {
+      return item.payload.settingsAuthor?.ownerAuthority === true;
+    }
+    return item.payload.composerAuthor?.ownerAuthority === true;
   }
-  return (
-    item.payload.ownerTurnAuthorized === true ||
-    item.payload.steerProvenance?.origin === "operator" ||
-    input.inputProvenance?.origin === "operator"
-  );
+  return false;
 }
 
 /**

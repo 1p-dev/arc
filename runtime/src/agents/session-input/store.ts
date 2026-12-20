@@ -101,19 +101,27 @@ export function hasQueuedSessionInput(db: DatabaseSync, sessionKey: string): boo
 function ownerBypassSql(alias: string): string {
   return `(
     (
-      COALESCE(${alias}.composer_item, 0) = 1
-      AND COALESCE(${alias}.item_kind, '') = 'session-settings'
-      AND COALESCE(json_extract(${alias}.payload_json, '$.composerAuthor.kind'), '') = 'owner'
+      ${alias}.input_kind = 'user'
+      AND COALESCE(json_extract(${alias}.payload_json, '$.ownerTurnAuthorized') = 1, 0) = 1
+      AND COALESCE(json_extract(${alias}.payload_json, '$.runDispatchId'), '') <> ''
+      AND COALESCE(json_extract(${alias}.payload_json, '$.steerMode'), '') IN ('interrupt', 'defer')
+      AND COALESCE(json_extract(${alias}.payload_json, '$.input.inputProvenance.localAuthor.kind'), '') = 'owner'
     )
     OR (
-      ${alias}.input_kind = 'user'
-      AND json_extract(${alias}.payload_json, '$.input.teamChat') IS NULL
-      AND COALESCE(json_extract(${alias}.payload_json, '$.input.inputProvenance.kind'), '') <> 'inter_session'
-      AND (
-        COALESCE(json_extract(${alias}.payload_json, '$.ownerTurnAuthorized') = 1, 0) = 1
-        OR COALESCE(json_extract(${alias}.payload_json, '$.steerProvenance.origin'), '') = 'operator'
-        OR COALESCE(json_extract(${alias}.payload_json, '$.input.inputProvenance.origin'), '') = 'operator'
-      )
+      ${alias}.input_kind = 'system'
+      AND COALESCE(json_extract(${alias}.payload_json, '$.runAuthority'), '') = 'owner'
+      AND COALESCE(json_extract(${alias}.payload_json, '$.runDispatchId'), '') <> ''
+      AND COALESCE(json_extract(${alias}.payload_json, '$.steerMode'), '') = 'defer'
+    )
+    OR (
+      COALESCE(${alias}.composer_item, 0) = 1
+      AND COALESCE(${alias}.item_kind, '') = 'session-settings'
+      AND COALESCE(json_extract(${alias}.payload_json, '$.settingsAuthor.ownerAuthority') = 1, 0) = 1
+    )
+    OR (
+      COALESCE(${alias}.composer_item, 0) = 1
+      AND COALESCE(${alias}.item_kind, 'message') = 'message'
+      AND COALESCE(json_extract(${alias}.payload_json, '$.composerAuthor.ownerAuthority') = 1, 0) = 1
     )
   )`;
 }
@@ -1824,6 +1832,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
+      composerAuthor?: ComposerRowAuthor;
       now?: number;
       deliveryId?: string;
     }): {
@@ -1845,6 +1854,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
       };
       const payloadJson = JSON.stringify(payload);
       const attachmentsJson = normalizeAttachmentsJson(params.attachments);

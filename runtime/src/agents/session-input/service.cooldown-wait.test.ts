@@ -118,6 +118,7 @@ describe("session input cooldown wait", () => {
       },
       displayText: "Continue with the plan",
       steerMode: "defer",
+      composerAuthor: { ownerAuthority: true },
       steerProvenance: {
         kind: "external_user",
         sourceChannel: "webchat",
@@ -194,6 +195,44 @@ describe("session input cooldown wait", () => {
     expect(ran).toEqual(["worker-overload:nudge-1", "owner-hosted-msg-1", "worker-overload:nudge-1", "outsider-msg-1"]);
   });
 
+  it("keeps a user row with inputProvenance.origin='operator' but no server owner authorization parked in FIFO", async () => {
+    const ran: string[] = [];
+    const harness = createHarness(
+      vi.fn(async (item: QueuedSessionInput) => {
+        ran.push(item.idempotencyKey);
+        if (item.idempotencyKey === "worker-overload:nudge-1" && harness.clock < RETRY_AT) {
+          throw cooldownFailure();
+        }
+      }),
+    );
+
+    const parked = harness.service.deliver(workerOverloadNudge());
+    await harness.drain();
+    expect(ran).toEqual(["worker-overload:nudge-1"]);
+
+    // A user row carrying origin="operator" (e.g. a mislabeled harness reply)
+    // without server-set ownerTurnAuthorized or owner composerAuthor must NOT jump the park.
+    harness.clock = T0 + 30_000;
+    const spoofed = harness.service.deliver({
+      sessionKey: SESSION,
+      idempotencyKey: "coder-reply-origin-only-1",
+      steerMode: "defer",
+      input: {
+        kind: "user",
+        text: "Reply carrying origin operator without owner authorization",
+        inputProvenance: {
+          kind: "external_user",
+          origin: "operator",
+        },
+      },
+    });
+    await harness.drain();
+
+    expect(ran).toEqual(["worker-overload:nudge-1"]);
+    expect(harness.store.get(spoofed.deliveryId)).toBeDefined();
+    expect(harness.store.get(parked.deliveryId)).toBeDefined();
+  });
+
   it("fails an owner message once visibly without retrying or silently parking when the account is still cooled", async () => {
     const ownerAttempts: number[] = [];
     const harness = createHarness(
@@ -218,6 +257,7 @@ describe("session input cooldown wait", () => {
       },
       displayText: "Try running anyway",
       steerMode: "defer",
+      composerAuthor: { ownerAuthority: true },
       steerProvenance: {
         kind: "external_user",
         sourceChannel: "webchat",
