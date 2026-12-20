@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readAnthropicPlacementProfile } from "../../../extensions/anthropic-subscription/placement-profile.js";
 import type { PlacementReading } from "./placement-reading.js";
 import type { AuthProfileStore } from "./types.js";
@@ -8,6 +9,12 @@ const HOUR = 60 * 60 * 1000;
 
 const readings = vi.hoisted(() => new Map<string, PlacementReading>());
 const profileReads = vi.hoisted(() => ({ count: 0 }));
+const activeStore = vi.hoisted(() => ({ current: { version: 1, profiles: {} } as AuthProfileStore }));
+
+vi.mock("../auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth-profiles.js")>()),
+  ensureAuthProfileStore: () => activeStore.current,
+}));
 
 vi.mock("./placement-reading.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./placement-reading.js")>()),
@@ -27,7 +34,8 @@ vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => ({
   },
 }));
 
-vi.mock("../model-auth.js", () => ({
+vi.mock("../model-auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model-auth.js")>()),
   resolveApiKeyForProvider: async (params: { profileId?: string }) => ({
     apiKey: `sk-ant-api-${params.profileId ?? "env"}`, // secret-scan-ok: test fixture
     mode: "api_key",
@@ -39,6 +47,8 @@ const { isProfilePastPlanOwnStop, planOwnStopMatcher } = await import("./plan-ow
 const { selectAuthProfile } = await import("./select.js");
 const { placeMovingSession } = await import("./place-moving-session.js");
 const { createAccountWalk } = await import("../../gateway/protocol-proxy-account-walk.js");
+const { resolveCompactionAccount } = await import("../compaction-account.js");
+const { __testing: rotationTesting, runWithAuthProfileRotation } = await import("../auth-profile-rotation.js");
 
 const oauth = (name: string) => ({
   type: "oauth" as const,
@@ -79,9 +89,14 @@ const fresh = (fiveHour: number, week: number): PlacementReading => ({
 });
 
 describe("plan-own-stop live check and walk integration", () => {
+  afterEach(() => {
+    rotationTesting.setDepsForTest(null);
+  });
+
   beforeEach(() => {
     readings.clear();
     profileReads.count = 0;
+    activeStore.current = makeStore();
   });
 
   it("identifies a Pro past 75% on a fresh reading, ignores Max at 98% and stale or missing readings", () => {
@@ -186,5 +201,89 @@ describe("plan-own-stop live check and walk integration", () => {
       order.push(attempt.profileId);
     }
     expect(order).toEqual(["anthropic:d1", "anthropic:d3", "anthropic:via:cliproxy:a1"]);
+  });
+
+  it("skips a Pro past 75% on compaction-account's no-account path when an open Max exists, and tries Pro last when none does", () => {
+    activeStore.current = {
+      ...makeStore(),
+      order: { anthropic: ["anthropic:via:cliproxy:a1", "anthropic:d1"] },
+    };
+    readings.set("anthropic:via:cliproxy:a1", fresh(15, 80));
+    readings.set("anthropic:d1", fresh(25, 40));
+
+    // Unplaced session on an agent turn picks open Max d1, not Pro a1 past 75%.
+    expect(
+      resolveCompactionAccount({
+        cfg: {},
+        entry: { sessionId: "s-unplaced", updatedAt: 1 },
+        provider: "anthropic",
+        agentDir: "/test/agent",
+        personsOwnChat: false,
+      }),
+    ).toEqual({ profileId: "anthropic:d1" });
+
+    // When open Max d1 is cooled, falls back to Pro a1 (tier 2) rather than skipping compaction.
+    activeStore.current = {
+      ...makeStore(["anthropic:d1", "anthropic:d3"]),
+      order: { anthropic: ["anthropic:via:cliproxy:a1", "anthropic:d1"] },
+    };
+    expect(
+      resolveCompactionAccount({
+        cfg: {},
+        entry: { sessionId: "s-unplaced", updatedAt: 1 },
+        provider: "anthropic",
+        agentDir: "/test/agent",
+        personsOwnChat: false,
+      }),
+    ).toEqual({ profileId: "anthropic:via:cliproxy:a1" });
+  });
+
+  it("rotates past a Pro at 80% in runWithAuthProfileRotation when an open Max exists", async () => {
+    const store = makeStore();
+    readings.set("anthropic:via:cliproxy:a1", fresh(15, 80));
+    readings.set("anthropic:d1", fresh(25, 40));
+
+    rotationTesting.setDepsForTest({
+      loadAuthProfileStoreForRuntime: () => store,
+      getApiKeyForModel: async (params: { profileId?: string }) => ({
+        apiKey: `sk-fixture-${params.profileId}`, // secret-scan-ok: test fixture
+        profileId: params.profileId,
+        source: `profile:${params.profileId}`,
+        mode: "api-key" as const,
+      }),
+      prepareProviderRuntimeAuth: async () => undefined,
+    } as unknown as Parameters<typeof rotationTesting.setDepsForTest>[0]);
+
+    const seen: Array<string | undefined> = [];
+    const rotatedTo: string[] = [];
+    const model = {
+      provider: "anthropic",
+      id: "claude-haiku-4-5-20251001",
+      api: "anthropic-messages",
+    } as unknown as Model<Api>;
+
+    const result = await runWithAuthProfileRotation({
+      model,
+      preferredProfileId: "anthropic:d3",
+      fallback: { apiKey: "inherited" },
+      now: () => NOW,
+      onEvent: (event) => {
+        if (event.kind === "rotate") {
+          rotatedTo.push(event.to);
+        }
+      },
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        if (binding.profileId === "anthropic:d3") {
+          throw new Error("403 terminated");
+        }
+        return "ok";
+      },
+    });
+
+    expect(result).toBe("ok");
+    // Order is [d3, a1 (Pro 80%), d1 (Max 40%)]: rotation must skip a1 and serve on d1.
+    expect(seen).toEqual(["anthropic:d3", "anthropic:d1"]);
+    expect(rotatedTo).toEqual(["anthropic:d1"]);
   });
 });
