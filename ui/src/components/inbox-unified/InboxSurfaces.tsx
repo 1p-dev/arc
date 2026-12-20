@@ -1,6 +1,6 @@
 /**
  * The Inbox's forms, all drawing the one `InboxView`:
- * - the panel: about 80% of the window, a dialog on the floating tier over the page column, opened by `openInbox()`;
+ * - the panel: 90% of the window's width and 88% of its height, a dialog on the floating tier over the page column, opened by `openInbox()`;
  * - the phone's sheet: the corner's sheet (`BellSheet`), the Inbox above the corner's readouts;
  * - the page, from its sidebar row (`/inbox`, `/inbox/history`, `/inbox/others`, `/inbox/<entry>`).
  */
@@ -109,6 +109,8 @@ export function InboxPanelHost() {
 
 function InboxPanel() {
   const navigate = useNavigate();
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const { panel, tab, setTab, entry, openEntry, toList, close, onOwnStep, markedId } = usePanelPlace();
   return (
     <Dialog open={panel.open} onOpenChange={(next) => (next ? openInbox() : close())}>
@@ -118,15 +120,33 @@ function InboxPanel() {
               not (Frank, 17 Dec 2026: "it should be over the whole viewport"). */}
           <div aria-hidden="true" data-inbox-panel-dim="" className="pointer-events-auto fixed inset-0 bg-black/25 dark:bg-black/50" onClick={close} />
           <DialogPrimitive.Content
+            ref={contentRef}
             data-inbox-panel=""
             aria-describedby={undefined}
-            onOpenAutoFocus={(event) => event.preventDefault()}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              // Remember who held focus before opening (including an app iframe like Live arc, since this dialog has
+              // no DialogTrigger for Radix to return focus to) and pull focus onto the panel surface itself so Escape
+              // reaches Radix's DismissableLayer without painting a focus ring on a child button.
+              const prev = document.activeElement;
+              returnFocusRef.current = prev instanceof HTMLElement && prev !== document.body ? prev : null;
+              contentRef.current?.focus({ preventScroll: true });
+            }}
+            onCloseAutoFocus={(event) => {
+              const target = returnFocusRef.current;
+              returnFocusRef.current = null;
+              if (target && target.isConnected) {
+                event.preventDefault();
+                target.focus({ preventScroll: true });
+              }
+            }}
             // A toast's press (Dismiss's Undo) is not a press outside the panel: the panel stays open under it.
             onPointerDownOutside={(event) => {
               if (isToastPress(event.target)) event.preventDefault();
             }}
             className="pointer-events-auto fixed left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] bg-background shadow-floating outline-none"
-            style={{ width: "min(80vw, calc(100vw - 64px))", height: "80vh" }}
+            // 90% by 88% (Frank, 18 Dec 2026, "make the inbox width a bit bigger"); the entry's column stays 720.
+            style={{ width: INBOX_PANEL_WIDTH, height: INBOX_PANEL_HEIGHT }}
           >
             <DialogTitle className="sr-only">Inbox</DialogTitle>
             <DialogDescription className="sr-only">What needs you, and what happened.</DialogDescription>
@@ -140,6 +160,7 @@ function InboxPanel() {
               onOpenEntry={openEntry}
               onBack={toList}
               onOpenPage={() => {
+                returnFocusRef.current = null;
                 closeInbox();
                 // The page takes the entry's place in history rather than stacking on it.
                 navigate(entry ? inboxPathFor({ entryId: entry.id }) : inboxPathFor({ tab }), { replace: onOwnStep });
@@ -182,6 +203,10 @@ export function InboxPhoneSheet({ trigger, status }: { trigger: ReactElement; st
     </BellSheet>
   );
 }
+
+/** The panel's size over the page. */
+export const INBOX_PANEL_WIDTH = "min(90vw, calc(100vw - 64px))";
+export const INBOX_PANEL_HEIGHT = "88vh";
 
 /**
  * From this width of the page's own box the list and the open entry sit side by side: a 420px list leaves the entry
@@ -239,14 +264,15 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
           })
         }
         onBack={() => (split ? navigate(inboxPathFor({ tab: listTab })) : toList ? toList() : navigate(inboxPathFor({ tab: listTab })))}
-        frame={({ controls, tabs, list, pane }) =>
-          pane !== undefined ? (
-            <div className="flex h-full min-h-0 flex-col bg-background">
-              <div className="shrink-0">{tabs}</div>
-              <div className="shrink-0 px-[var(--page-gutter)] pb-4 pt-2">
-                <PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />
-              </div>
-              <div className="flex min-h-0 flex-1 border-t border-border">
+        frame={({ controls, tabs, list, pane }) => (
+          <PageShell
+            stickyHeader={tabs}
+            fullBleedHeader
+            fillBody={pane !== undefined}
+            pageHeader={<PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />}
+          >
+            {pane !== undefined ? (
+              <div className="mt-6 flex min-h-0 flex-1 border-t border-border">
                 <div data-inbox-list-pane="" className="flex h-full shrink-0 flex-col border-r border-border" style={{ width: INBOX_SPLIT_LIST_PX }}>
                   {list}
                 </div>
@@ -254,17 +280,11 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
                   {pane}
                 </div>
               </div>
-            </div>
-          ) : (
-            <PageShell
-              stickyHeader={tabs}
-              fullBleedHeader
-              pageHeader={<PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />}
-            >
+            ) : (
               <div className="-mx-3 max-w-[880px]">{list}</div>
-            </PageShell>
-          )
-        }
+            )}
+          </PageShell>
+        )}
       />
     </div>
   );

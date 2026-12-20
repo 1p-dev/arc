@@ -762,4 +762,84 @@ describe("ProviderStatusIndicator chat-header readout with Player One Trial (T-1
     expect(screen.getAllByText("98% left").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Player One AI trial")).toBeTruthy();
   });
+
+  it("widens named machine sign-in pop-over tabs so the full name renders without truncation and keeps computer in header subtitle", async () => {
+    const now = Date.now();
+    const prevUsage = state.usage;
+    try {
+      state.usage = {
+        data: {
+          updatedAt: now,
+          providers: [
+            {
+              provider: "antigravity",
+              displayName: "Google · work-linux",
+              profileId: "google-antigravity:node-wsl",
+              plan: "Google AI Ultra",
+              windows: [{ label: "Gemini Models · Week", usedPercent: 95 }],
+              signIn: {
+                harness: "antigravity",
+                nodeId: "node-wsl",
+                computerName: "work-linux",
+                customName: "Antigravity d1",
+                agentIds: ["agy-1"],
+                email: "d1@example.com",
+              },
+            } as unknown as ProviderUsageSnapshot,
+            {
+              provider: "antigravity",
+              displayName: "Google · work-win",
+              profileId: "google-antigravity:node-win",
+              plan: "Google AI Ultra",
+              windows: [{ label: "Gemini Models · Week", usedPercent: 10 }],
+              signIn: {
+                harness: "antigravity",
+                nodeId: "node-win",
+                computerName: "work-win",
+                agentIds: ["agy-win"],
+                email: "win@example.com",
+              },
+            } as unknown as ProviderUsageSnapshot,
+          ],
+        },
+        refreshing: false,
+        refetch: vi.fn(),
+      };
+      arrange({ accounts: { byProvider: {}, byProfile: {}, profiles: {}, providerIds: [] } });
+
+      renderReadout();
+      fireEvent.click(segment()!);
+      await screen.findByRole("tablist", { name: "Provider status" });
+
+      const namedTab = document.querySelector<HTMLElement>(
+        '[data-status-tab-value="provider:antigravity:node-wsl"]',
+      )!;
+      const unnamedTab = document.querySelector<HTMLElement>(
+        '[data-status-tab-value="provider:antigravity:node-win"]',
+      )!;
+
+      // Named tab widens naturally and never truncates its label.
+      expect(namedTab.dataset.tileWide).toBe("true");
+      expect(namedTab.className).toContain("flex-[1_0_auto]");
+      const namedLabel = namedTab.querySelector("[data-tile-name]") as HTMLElement;
+      expect(namedLabel.textContent).toBe("Antigravity d1");
+      expect(namedLabel.className).toContain("whitespace-nowrap");
+      expect(namedLabel.className).not.toContain("truncate");
+
+      // Unnamed tab keeps the compact 96px floor and truncation.
+      expect(unnamedTab.dataset.tileWide).toBeUndefined();
+      expect(unnamedTab.className).toContain("flex-[1_0_96px]");
+      const unnamedLabel = unnamedTab.querySelector("[data-tile-name]") as HTMLElement;
+      expect(unnamedLabel.textContent).toBe("work-win");
+      expect(unnamedLabel.className).toContain("truncate");
+
+      // Active detail header shows the custom name as title and keeps computer + email in subtitle.
+      expect(document.querySelector("[data-account-name]")?.textContent).toBe("Antigravity d1");
+      expect(document.querySelector("[data-account-subtitle]")?.textContent).toBe(
+        "Google\u00a0· work-linux\u00a0· d1@example.com",
+      );
+    } finally {
+      state.usage = prevUsage;
+    }
+  });
 });

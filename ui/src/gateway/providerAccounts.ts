@@ -469,6 +469,9 @@ export async function loadProviderAccounts(
               usageKinds[key] = { usageKind: p.usageKind, displayName: p.usageLabel ?? p.provider };
             }
           }
+          // Machine sign-ins (`type: "machine"`) stay in `profiles` for name/disable lookup but never enter `byProfile`,
+          // which drives pool/OAuth/via header chips (`buildProfileUsageChips`).
+          if (p.type === "machine") continue;
           if (!p.account && !p.customName && !via && extensionStatus !== "extension_not_installed") continue;
           // Tag the account with its profile id (onboard's per-profile entry id)
           // and provider so a chip can be matched back to it.

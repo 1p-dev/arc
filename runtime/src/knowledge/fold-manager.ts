@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "path";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { isWithin } from "../canon/paths.js";
+import { emitWorkspaceUpdated } from "../infra/domain-events/publishers.js";
 import { foldProjectClaim } from "../memory-space-registry/index-claims.js";
 import { memorySpaceIndexMadeHere, recordMemorySpaceIndexMade } from "../memory-space-registry/index-made.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
@@ -90,6 +91,16 @@ function foldPathContains(parent: string, child: string): boolean {
 // Attach Fold to a workspace (create project + store ID)
 // ---------------------------------------------------------------------------
 
+/**
+ * The `workspace.updated` action a Fold binding change carries. The workspace
+ * watcher re-reads the binding on it; the search indexer skips it, since the
+ * files themselves did not change.
+ */
+export const FOLD_BINDING_ACTION = "fold_binding";
+
+/** The largest file a workspace project made by `foldAttach` indexes: 2 MiB. */
+export const FOLD_NEW_PROJECT_MAX_FILE_BYTES = 2 * 1024 * 1024;
+
 export async function foldAttach(params: {
   workspaceId: string;
   slug?: string;
@@ -104,6 +115,20 @@ export async function foldAttach(params: {
    * Omit for legacy behaviour (index workspace root).
    */
   subdir?: string;
+  /**
+   * Queue one incremental index when this call CREATES the Fold project.
+   * Fold gives a new local project no initial scan and its watcher is off,
+   * so without this the files already in the folder are never indexed; only
+   * later changes reach Fold through the change notifier. An attach that
+   * finds its project already bound queues nothing.
+   *
+   * Callers pass it only where the cost is small or agreed: an agent's own
+   * `fold/` corpus, a restore of a workspace that was indexed before, and the
+   * Knowledge tab's "Index this workspace", whose dialog has told the
+   * operator that Fold reads every file. Any other attach of a workspace
+   * root leaves indexing to the operator, as before.
+   */
+  initialIndex?: boolean;
 }): Promise<FoldProject> {
   const client = await getFoldClient();
   if (!client) {
@@ -124,8 +149,16 @@ export async function foldAttach(params: {
   if (row.foldProjectId) {
     try {
       return await client.getProject(row.foldProjectId as string);
-    } catch {
-      // Fold project was deleted externally -- allow re-attach
+    } catch (err) {
+      // Only a confirmed not-found means the project was deleted externally,
+      // and only then is a new one made. Any other failure (Fold down, a
+      // timeout) must not replace a live binding with a duplicate project,
+      // which would also queue its first index: rethrow, as
+      // attachFoldToMemorySystem does.
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/\(404\)|not[_ ]?found/i.test(msg)) {
+        throw err;
+      }
     }
   }
 
@@ -190,6 +223,25 @@ export async function foldAttach(params: {
     throw lastCreateErr ?? new Error(`fold_slug_exhausted: no free Fold slug for workspace '${baseSlug}'`);
   }
 
+  // Cap the new project's file size before anything is indexed. Fold takes
+  // the cap only by update (its create request has no such field), and a
+  // per-project value overrides the server-wide default (25 MiB unless the
+  // install sets INDEXING_MAX_FILE_BYTES). Setting it here, on a project that
+  // holds nothing yet, prunes nothing; a server-wide cap instead applied to
+  // files already indexed on every project. Projects already bound are never
+  // touched. If the cap cannot be set, the first index is not queued: it
+  // would otherwise run at the server's larger default.
+  let capped = true;
+  try {
+    await client.updateProject(project.id, { max_file_bytes: FOLD_NEW_PROJECT_MAX_FILE_BYTES });
+  } catch (err) {
+    capped = false;
+    console.warn(
+      `[fold-attach] attached ${wsName} (${params.workspaceId}) but could not cap its file size, so its first index was not queued: ` +
+        (err instanceof Error ? err.message : String(err)),
+    );
+  }
+
   // Store the Fold project ID + subdir on the workspace row
   const now = new Date().toISOString();
   db.prepare("UPDATE workspaces SET foldProjectId = ?, foldSubdir = ?, updatedAt = ? WHERE id = ?").run(
@@ -198,6 +250,25 @@ export async function foldAttach(params: {
     now,
     params.workspaceId,
   );
+  // The workspace watcher keeps each workspace's Fold binding in memory and
+  // notifies Fold only for bound workspaces; without this event it went on
+  // seeing the workspace as unbound until the next restart, so files written
+  // after the attach never reached Fold.
+  emitWorkspaceUpdated(params.workspaceId, { action: FOLD_BINDING_ACTION });
+
+  if (params.initialIndex && capped) {
+    // Best effort: the attach itself has succeeded and is stored. A failed
+    // queue leaves the project as it was before this change (indexed on the
+    // next change or rebuild), so it is reported, not thrown.
+    try {
+      await client.reindexProject(project.id);
+    } catch (err) {
+      console.warn(
+        `[fold-attach] attached ${wsName} (${params.workspaceId}) but could not queue its first index: ` +
+          (err instanceof Error ? err.message : String(err)),
+      );
+    }
+  }
 
   return project;
 }
@@ -996,7 +1067,7 @@ export async function ensureFoldAttachedForAgentWorkspaces(
   let failed = 0;
   for (const row of eligibleRows) {
     try {
-      await foldAttach({ workspaceId: row.id, subdir: "fold" });
+      await foldAttach({ workspaceId: row.id, subdir: "fold", initialIndex: true });
       attached++;
       logger?.info?.(`[fold-auto-attach] attached agent workspace ${row.name} (${row.id}) to fold/`);
     } catch (err) {
@@ -1070,6 +1141,7 @@ export async function foldDetach(workspaceId: string): Promise<FoldWorkspaceDeta
     now,
     workspaceId,
   );
+  emitWorkspaceUpdated(workspaceId, { action: FOLD_BINDING_ACTION });
 
   return reason === undefined ? { detached: true, projectDeleted } : { detached: true, projectDeleted, reason };
 }

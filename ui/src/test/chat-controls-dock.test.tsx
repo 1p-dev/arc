@@ -331,8 +331,10 @@ describe("the dock's copies of the composer's column", () => {
     expect(composer).toContain(`"px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto"`);
     expect(composer).toContain(`"${COMPOSER_FOOT}"`);
     expect(composer).toContain("const flat = sidebarHidden || squeezed || isMobile || (inSidekickPanel && !!started);");
+    // An Inbox entry's reply box takes the entry card's column in both, from the one constant.
+    expect(composer).toContain(`: sheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto"`);
     expect(thread).toContain(
-      `const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto";`,
+      `const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : entrySheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto";`,
     );
     expect(thread).toContain("const composerFlat = sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);");
     // The read-only note's column, which the dock takes in a read-only chat.

@@ -110,6 +110,8 @@ export type OwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "prof
     /** The CLI's home on the computer when it is one of its own; none for the account's own home. */
     home?: string;
     computerName: string;
+    /** Operator-defined name for this sign-in (`metadata.displayName` on the machine sign-in account). */
+    customName?: string;
     agentIds: string[];
     /** Project ids the sign-in's agents belong to (derived server-side on `usage.status`). */
     projectIds?: string[];

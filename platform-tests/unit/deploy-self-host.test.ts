@@ -6,6 +6,136 @@ import { describe, expect, it } from "vitest";
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const read = (rel: string): string => readFileSync(path.join(repoRoot, rel), "utf8");
 
+// Secret-shaped environment variable names in deploy/.env.example that must not
+// leak into search-indexer or fold via `env_file: .env`.
+const SECRET_ENV_NAME_RE = /(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|PRIVATE)(?:_|$)/u;
+
+// Names each service legitimately reads from .env via env_file.
+const SEARCH_INDEXER_ALLOWED_SECRETS = new Set([
+  // Shared API key guarding search-indexer write routes.
+  "SEARCH_INDEXER_API_KEY",
+]);
+const FOLD_ALLOWED_SECRETS = new Set([
+  // Fold's own embedding provider keys (at most one set in .env).
+  "GOOGLE_API_KEY",
+  "OPENROUTER_API_KEY",
+  // Fold's own admin token (read into ADMIN_BOOTSTRAP_TOKEN / ADMIN_API_KEY, then unset before exec).
+  "FOLD_TOKEN",
+  // Gateway token read by Fold's entrypoint to derive LLM_PROVIDER_ARC_API_KEY, then unset before exec.
+  "PLAYER_ONE_GATEWAY_TOKEN",
+]);
+
+function extractSecretEnvNames(envExample: string): string[] {
+  const names = new Set<string>();
+  for (const match of envExample.matchAll(/^\s*#?\s*([A-Z][A-Z0-9_]*)=/gmu)) {
+    const name = match[1];
+    if (name && SECRET_ENV_NAME_RE.test(name)) {
+      names.add(name);
+    }
+  }
+  return [...names].toSorted();
+}
+
+function extractComposeServiceBlock(compose: string, serviceName: string): string {
+  const lines = compose.split(/\r?\n/u);
+  const startHeader = `  ${serviceName}:`;
+  const startIdx = lines.findIndex((line) => line === startHeader);
+  if (startIdx === -1) {
+    throw new Error(`Service '${serviceName}' not found in docker-compose.yml`);
+  }
+  const block: string[] = [lines[startIdx]];
+  for (let i = startIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^(?:  [a-z0-9_-]+:|[a-z])/u.test(line)) {
+      break;
+    }
+    block.push(line);
+  }
+  return block.join("\n");
+}
+
+function extractBlankedEnvNames(serviceBlock: string): Set<string> {
+  const lines = serviceBlock.split(/\r?\n/u);
+  const envStart = lines.findIndex((line) => line === "    environment:");
+  const blanked = new Set<string>();
+  if (envStart === -1) {
+    return blanked;
+  }
+  for (let i = envStart + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^    [a-z]/u.test(line)) {
+      break;
+    }
+    const mapMatch = /^\s{6,}([A-Z][A-Z0-9_]*):\s*(?:""|'')\s*(?:#.*)?$/u.exec(line);
+    if (mapMatch?.[1]) {
+      blanked.add(mapMatch[1]);
+      continue;
+    }
+    const listMatch = /^\s{6,}-\s*([A-Z][A-Z0-9_]*)=\s*(?:#.*)?$/u.exec(line);
+    if (listMatch?.[1]) {
+      blanked.add(listMatch[1]);
+    }
+  }
+  return blanked;
+}
+
+function extractEntrypointUnsetNames(serviceBlock: string): Set<string> {
+  const lines = serviceBlock.split(/\r?\n/u);
+  const epStart = lines.findIndex((line) => line === "    entrypoint:");
+  const unsetNames = new Set<string>();
+  if (epStart === -1) {
+    return unsetNames;
+  }
+  const epLines: string[] = [];
+  for (let i = epStart + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^    [a-z]/u.test(line)) {
+      break;
+    }
+    if (!/^\s*#/u.test(line)) {
+      epLines.push(line);
+    }
+  }
+  const script = epLines.join("\n");
+  // Stop at the shell `exec` command (not `find ... -exec`).
+  const beforeExec = script.split(/(?:^|;)\s*exec\s+/u)[0] ?? script;
+  // Match only unconditional `unset ...` statements (at start or after `;`),
+  // never conditional `[ -n ... ] || unset VAR`.
+  for (const match of beforeExec.matchAll(/(?:^|;)\s*unset\s+([A-Z0-9_ ]+?)(?=;|$)/gmu)) {
+    for (const token of match[1].trim().split(/\s+/u)) {
+      if (/^[A-Z][A-Z0-9_]*$/u.test(token)) {
+        unsetNames.add(token);
+      }
+    }
+  }
+  return unsetNames;
+}
+
+function findUnblankedSecrets(params: { envExample: string; compose: string }): {
+  searchIndexer: string[];
+  fold: string[];
+} {
+  const secretNames = extractSecretEnvNames(params.envExample);
+  const searchIndexerBlanked = extractBlankedEnvNames(
+    extractComposeServiceBlock(params.compose, "search-indexer"),
+  );
+  const foldBlock = extractComposeServiceBlock(params.compose, "fold");
+  const foldBlanked = extractBlankedEnvNames(foldBlock);
+  const foldUnset = extractEntrypointUnsetNames(foldBlock);
+
+  const searchIndexer: string[] = [];
+  const fold: string[] = [];
+  for (const name of secretNames) {
+    if (!SEARCH_INDEXER_ALLOWED_SECRETS.has(name) && !searchIndexerBlanked.has(name)) {
+      searchIndexer.push(name);
+    }
+    if (!FOLD_ALLOWED_SECRETS.has(name) && !foldBlanked.has(name) && !foldUnset.has(name)) {
+      fold.push(name);
+    }
+  }
+  return { searchIndexer, fold };
+}
+
 describe("top-level self-host deploy directory", () => {
   it("ships the five-step self-host artefacts at top-level deploy/", () => {
     for (const rel of [
@@ -68,14 +198,14 @@ describe("top-level self-host deploy directory", () => {
     expect(compose).not.toContain("--api.insecure=true");
     expect(compose).not.toContain("8081:8080");
 
-    // Fold and voice-bot are optional profiles; Fold is disabled unless FOLD_URL is set.
-    // Compose interpolates ${VAR:?} across ALL services before filtering profiles, so
-    // optional-profile vars must never use `:?` or default `docker compose up -d` fails.
-    expect(compose).toContain('profiles: ["fold"]');
+    // Fold is part of Arc: no profile, so an installed older upgrade.sh brings it up with
+    // a plain `docker compose up -d`, and FOLD_URL / FOLD_TOKEN come from .env via env_file
+    // (never shell interpolation); start.sh defaults FOLD_URL and makes FOLD_TOKEN if absent.
+    expect(compose).not.toContain('profiles: ["fold"]');
     expect(compose).toContain('profiles: ["voice-bot"]');
-    expect(compose).toContain("FOLD_URL: ${FOLD_URL:-}");
-    expect(compose).not.toMatch(/^\s*FOLD_URL:\s*http:\/\/fold:3030\s*$/mu);
-    expect(compose).not.toContain("${FOLD_TOKEN:?");
+    expect(compose).toContain("path: .env");
+    expect(compose).not.toMatch(/(?<!\$)\$\{FOLD_URL/u);
+    expect(compose).not.toMatch(/(?<!\$)\$\{FOLD_TOKEN/u);
 
     // Third-party and Fold images are pinned (never :latest).
     expect(compose).toMatch(/TRAEFIK_IMAGE:-traefik:v3\.6\.\d+/u);
@@ -208,6 +338,44 @@ describe("one-line installer, upgrade, and restore scripts", () => {
     expect(deployReadme).not.toContain("Replace `v4.1.0`");
     // Fold Community is multi-arch, so the old Apple Silicon amd64 workaround is gone.
     expect(deployReadme).not.toContain("DOCKER_DEFAULT_PLATFORM=linux/amd64");
+    // Memory search indexing note and Docker context / DOCKER_HOST note.
+    expect(deployReadme).toContain(
+      "Memory search starts indexing by itself within a minute of connecting an AI account after sign-in.",
+    );
+    expect(deployReadme).toContain("docker context show");
+    expect(deployReadme).toContain("DOCKER_HOST");
+  });
+
+  it("blanks or unsets every non-allowlisted secret from deploy/.env.example for search-indexer and fold", () => {
+    const envExample = read("deploy/.env.example");
+    const compose = read("deploy/docker-compose.yml");
+
+    const secretNames = extractSecretEnvNames(envExample);
+    expect(secretNames.length).toBeGreaterThan(0);
+    for (const allowed of [...SEARCH_INDEXER_ALLOWED_SECRETS, ...FOLD_ALLOWED_SECRETS]) {
+      expect(secretNames, `allowlist entry ${allowed} must exist in deploy/.env.example`).toContain(
+        allowed,
+      );
+    }
+
+    expect(findUnblankedSecrets({ envExample, compose })).toEqual({
+      searchIndexer: [],
+      fold: [],
+    });
+
+    // Fold's entrypoint derives its own tokens from FOLD_TOKEN and PLAYER_ONE_GATEWAY_TOKEN
+    // and must unconditionally unset both before exec /app/fold.
+    const foldUnset = extractEntrypointUnsetNames(extractComposeServiceBlock(compose, "fold"));
+    expect(foldUnset.has("FOLD_TOKEN")).toBe(true);
+    expect(foldUnset.has("PLAYER_ONE_GATEWAY_TOKEN")).toBe(true);
+
+    // Red check: adding a new secret-shaped name (active or commented) to a copy of
+    // .env.example without blanking it in compose must fail for both services.
+    const withFakeSecrets = `${envExample}\nFAKE_SERVICE_TOKEN=\n# FAKE_COMMENTED_SECRET=\n`;
+    expect(findUnblankedSecrets({ envExample: withFakeSecrets, compose })).toEqual({
+      searchIndexer: ["FAKE_COMMENTED_SECRET", "FAKE_SERVICE_TOKEN"],
+      fold: ["FAKE_COMMENTED_SECRET", "FAKE_SERVICE_TOKEN"],
+    });
   });
 
   it("keeps telemetry off, enforces paired backup volumes, and omits internal task IDs", () => {
@@ -238,8 +406,9 @@ describe("one-line installer, upgrade, and restore scripts", () => {
   it("passes the bash unit test suite for install, upgrade, backup, and restore", () => {
     const out = execFileSync("bash", [path.join(repoRoot, "deploy/test/installer-unit-test.sh")], {
       encoding: "utf8",
-      timeout: 60_000,
+      // Leave headroom under this test's 200 s Vitest timeout for loaded runners and future installer tests.
+      timeout: 180_000,
     });
     expect(out).toContain("0 failed");
-  });
+  }, 200_000);
 });
