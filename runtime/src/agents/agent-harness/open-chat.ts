@@ -164,13 +164,14 @@ export async function openHarnessAgentChat(
       message: "This chat's recorded run place can't be read; open a new chat.",
     };
   }
-  if (storedTarget.status === "valid" && storedTarget.target.kind !== "harness") {
-    return {
-      kind: "refused",
-      message: "This chat is bound to native Arc execution and cannot run as a harness chat. Open a new chat instead.",
-    };
-  }
   if (storedTarget.status === "valid") {
+    if (storedTarget.target.kind !== "harness") {
+      return {
+        kind: "refused",
+        message:
+          "This chat is bound to native Arc execution and cannot run as a harness chat. Open a new chat instead.",
+      };
+    }
     if (resolved.kind === "refused") {
       return { kind: "refused", message: resolved.error };
     }
