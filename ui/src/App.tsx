@@ -194,6 +194,7 @@ export const appRoutes = (
         <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
       </Route>
       <Route path="/dashboard" element={<DashboardPage />} />
+      <Route path="/dashboard/:itemId" element={<DashboardPage />} />
       {/* The Inbox: its list, /inbox/history, /inbox/others and /inbox/<entry id>; the corner's panel is the same. */}
       <Route path="/inbox" element={<InboxPage />} />
       <Route path="/inbox/:segment" element={<InboxPage />} />
@@ -205,8 +206,8 @@ export const appRoutes = (
       {/* Before :name -- a tag filter is not an agent. */}
       <Route path="/agents/tag/:tag" element={<Agents />} />
       <Route path="/agents/:name/*" element={<AgentDetail />} />
-      {/* T-1215 / D-1215: /activity redirects to Live arc's Activity tab; Activity.tsx stays until the inbox takes its asks. */}
-      <Route path="/activity" element={<Navigate to="/apps/arc/arc-live?tab=activity" replace />} />
+      {/* /activity redirects to the Dashboard page's Activity tab; Activity.tsx stays until the inbox retires it. */}
+      <Route path="/activity" element={<Navigate to="/dashboard/activity" replace />} />
       <Route path="/jobs" element={<JobSelector />} />
       {/* Job LIST views are routed, so each tab is a real
           URL with its own history entry. Nested under
