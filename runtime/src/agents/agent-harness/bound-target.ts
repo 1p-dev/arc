@@ -33,7 +33,7 @@ export function boundHarnessTargetConflict(params: {
   }
   if (bound.place.kind === "sidekick") {
     if (resolved.machine === null || resolved.machine.nodeId !== bound.place.nodeId) {
-      return `bound to paired computer "${bound.place.name}" and cannot run on another machine or the gateway`;
+      return `bound to paired computer "${bound.place.name}" and cannot run on another machine or this installation`;
     }
     if ((resolved.row.signInHome ?? undefined) !== (bound.signIn?.home ?? undefined)) {
       return `bound to a different sign-in home than agent "${agentId}" currently uses`;

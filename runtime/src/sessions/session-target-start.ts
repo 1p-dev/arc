@@ -8,6 +8,7 @@
 
 import { isHarnessId, isMachineSignedInHarness } from "../canon/harnesses/index.js";
 import type { HarnessSessionTarget, SessionTarget } from "../config/sessions/types.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createSessionTarget,
   isSameSessionTarget,
@@ -17,6 +18,8 @@ import {
   type SessionTargetValidationResult,
   validateSessionTargetForEntry,
 } from "./session-target.js";
+
+const log = createSubsystemLogger("sessions/target-start");
 
 export type HarnessStartComputer = {
   name: string;
@@ -104,13 +107,13 @@ export function resolveSessionTargetForRowUpdate(params: {
   if (params.currentEntry?.sessionTarget !== undefined) {
     const existing = readSessionTarget({ sessionKey: params.sessionKey, entry: params.currentEntry });
     if (existing.status !== "valid") {
+      log.warn(
+        `evt=session_target_start_existing_invalid session=${params.sessionKey} error=${existing.status === "invalid" ? existing.error : "unreadable"}`,
+      );
       return {
         ok: false,
         code: "existing_target_invalid",
-        error:
-          existing.status === "invalid"
-            ? `Existing stored session target is invalid: ${existing.error}`
-            : "Existing stored session target could not be read.",
+        error: "This chat's recorded run place can't be read; open a new chat.",
       };
     }
     const checked = validateSessionTargetForEntry({

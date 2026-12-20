@@ -66,6 +66,7 @@ import {
   resolveGatewaySessionStoreTarget,
   resolveSessionTranscriptCandidates,
 } from "../../../gateway/session-utils.js";
+import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { DEFAULT_PROJECT_ID } from "../../../projects/types.js";
 import {
   isAcpSessionKey,
@@ -83,6 +84,8 @@ import { readTranscript } from "../../../sessions/transcript-read.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { getTrashItem } from "../../../trash/store.js";
 import { resolveDefaultAgentId } from "../../agent-scope.js";
+
+const recoveryLog = createSubsystemLogger("sessions/recovery");
 import { isAuthorizedSessionAgent } from "../../session-agent-authority.js";
 import { runDeleteOp, runRestoreFromTrashOp, sessionDeleteMode, type SessionDeleteMode } from "./trash-ops.js";
 import { trashTurnRefusal, type TrashTurnContext } from "./trash-turn-gate.js";
@@ -326,7 +329,8 @@ async function adoptSession(params: {
     if (base?.sessionTarget !== undefined) {
       const targetState = readSessionTarget({ sessionKey: canonicalKey, entry: base });
       if (targetState.status === "invalid") {
-        throw new Error(`sessions.repoint refused because stored session target is invalid: ${targetState.error}`);
+        recoveryLog.warn(`evt=session_repoint_target_invalid session=${canonicalKey} error=${targetState.error}`);
+        throw new Error("This chat's recorded run place can't be read; open a new chat.");
       }
       if (lockedChanged && targetState.status === "valid" && targetState.target.kind === "harness") {
         throw new Error(
