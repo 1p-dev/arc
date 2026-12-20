@@ -273,4 +273,24 @@ describe("History outcomes for entries the runtime stores cancelled", () => {
     const dismissed = model.historyRowOf(served("d", { status: "dismissed", dismissedAt: CANCELLED_AT, cancelReason: "operator_dismissed" }), NOW);
     expect(dismissed.outcomeSummary).toBe("Dismissed · Ada was told");
   });
+
+  it("strips the runtime's withdrawal prefix so a withdrawn entry never says withdrawn twice", () => {
+    const outOfDate = model.historyRowOf(
+      served("w-out", { cancelReason: "withdrawn by the asking chat: out of date" }),
+      NOW,
+    );
+    expect(outOfDate.outcomeSummary).toBe("Withdrawn by Ada · out of date");
+
+    const answeredInChat = model.historyRowOf(
+      served("w-chat", { cancelReason: "withdrawn by the asking chat: the operator answered it in the chat" }),
+      NOW,
+    );
+    expect(answeredInChat.outcomeSummary).toBe("Withdrawn by Ada · the operator answered it in the chat");
+
+    const barePrefix = model.historyRowOf(
+      served("w-bare", { cancelReason: "withdrawn by the asking chat:" }),
+      NOW,
+    );
+    expect(barePrefix.outcomeSummary).toBe("Withdrawn by Ada");
+  });
 });
