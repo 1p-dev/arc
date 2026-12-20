@@ -1747,7 +1747,7 @@ for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
 done
 assert_contains "$fold_block" '      OPENAI_API_KEY: ""' "9a: fold service clears OPENAI_API_KEY from env_file (Fold would also turn it on as an LLM)"
 assert_contains "$fold_block" '"host.docker.internal:host-gateway"' "9a: fold service maps host.docker.internal to the Docker host"
-assert_not_contains "$fold_block" "EMBEDDING_DIMENSION" "9a: fold service leaves EMBEDDING_DIMENSION to Fold"
+assert_not_contains "$fold_block" "      EMBEDDING_DIMENSION:" "9a: fold service leaves EMBEDDING_DIMENSION to Fold"
 assert_not_contains "$fold_block" "profiles:" "9a: fold has no profile, so a plain docker compose up -d starts it"
 assert_not_contains "$qdrant_block" "profiles:" "9a: qdrant has no profile"
 assert_contains "$gateway_block" "      - path: .env" "9a: the gateway loads .env via env_file"
@@ -1784,8 +1784,9 @@ entry_line="${entry_line//\/run\/fold-secret\/token/${FOLD_SECRET_TEST_DIR}/toke
 entry_line="${entry_line//\/player-one/${WORK_ROOT}/guard-ok/player-one}"
 entry_line="${entry_line/find \/data/true}"
 entry_line="${entry_line//sleep infinity &/sleep 30 \&}"
-entry_line="${entry_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \/app\/fold/exec env}"
-if [[ "$entry_line" == *"exec env" && "$entry_line" == *"sleep 30 &"* && "$entry_line" == *"${FOLD_SECRET_TEST_DIR}/token"* && "$entry_line" == *"; true "* ]]; then
+REAL_ENV_BIN="$(command -v env)"
+entry_line="${entry_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs env -i \"\$@\" \/app\/fold/exec env -i \"\$@\" \"${REAL_ENV_BIN}\"}"
+if [[ "$entry_line" == *"exec env -i \"\$@\" \"${REAL_ENV_BIN}\"" && "$entry_line" == *"sleep 30 &"* && "$entry_line" == *"${FOLD_SECRET_TEST_DIR}/token"* && "$entry_line" == *"; true "* ]]; then
   pass "9b: fold entrypoint line found and made runnable"
 else
   fail "9b: fold entrypoint line not found or changed shape: ${entry_line}"
@@ -2218,6 +2219,13 @@ case "$args" in
     exit 0
     ;;
   *"exec -T fold sh -c tok="*"/providers/embedding"*) printf '%s' "${STUB_FOLD_PROVIDERS:-}" ;;
+  *"exec -T fold sh -c "*"/proc/1/environ"*)
+    if [[ -n "${STUB_FOLD_PID1_ENV_NAMES+x}" ]]; then
+      printf '%s\n' "$STUB_FOLD_PID1_ENV_NAMES"
+    else
+      printf '%s\n' GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL LLM_PROVIDER_ARC_API_KEY
+    fi
+    ;;
   *"exec -T -u node gateway sh -c "*"models.list"*)
     if [[ "${STUB_GATEWAY_MODELS_RC:-0}" != "0" ]]; then
       exit "${STUB_GATEWAY_MODELS_RC}"
@@ -2463,7 +2471,7 @@ assert_contains "$fold_block" 'export INDEXING_MAX_FILE_BYTES="$${INDEXING_MAX_F
 # Entrypoint: Fold itself runs as 1000:1000 (never root, never the image's uid 999), with no new privileges.
 # shellcheck disable=SC2016
 fold_entry="$(grep -F -- "- 'refuse_wide_mount()" <<< "$fold_block" | head -n 1)"
-assert_contains "$fold_entry" "exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /app/fold'" "10b: fold drops to uid:gid 1000:1000 to run Fold"
+assert_contains "$fold_entry" "exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs env -i \"\$\$@\" /app/fold'" "10b: fold drops to uid:gid 1000:1000 to run Fold"
 assert_not_contains "$fold_entry" "su -s" "10b: fold no longer runs as the image's fold user"
 assert_eq "$(grep -o '; exec setpriv ' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10b: Fold is started once, by setpriv"
 assert_eq "$(grep -o '; exec ' <<< "$fold_entry" | wc -l | tr -d ' ')" "1" "10b: setpriv is the only exec (both holds keep the shell as PID 1)"
@@ -2490,7 +2498,7 @@ own_line="${own_line%\'}"
 own_line="${own_line//\$\$/\$}"
 own_line="${own_line//\'\'/\'}"
 own_line="${own_line//\/data/${FOWN_DIR}/data}"
-own_line="${own_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \/app\/fold/echo FOLD-STARTED HOME=\$HOME}"
+own_line="${own_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs env -i \"\$@\" \/app\/fold/echo FOLD-STARTED HOME=\$HOME}"
 guard_base="$own_line"
 mkdir -p "${FOWN_DIR}/player-one/workspaces"
 own_line="${own_line//\/player-one/${FOWN_DIR}/player-one}"
@@ -4818,6 +4826,207 @@ PY
   assert_eq "$ttou_rc" "0" "11h: run_in_own_pgrp completes without hanging under stty tostop"
   assert_contains "$ttou_out" "TTOU_WRITE_OK" "11h: background process group writes to tty cleanly with SIGTTOU ignored"
 fi
+
+# ============================================================================
+# 14. Fold env allowlist and memory-search proof check
+# ============================================================================
+
+echo "=== 14. Fold env allowlist and memory-search proof check ==="
+
+# 14a. Every fixed name on the allowlist (both run-6 and only-on-some-paths) reaches Fold.
+ALLOW_FIXED_VARS=(
+  ADMIN_API_KEY
+  ADMIN_BOOTSTRAP_TOKEN
+  ANTHROPIC_MODEL
+  ANTHROPIC_OAUTH_TOKEN
+  ATTACHMENTS_PATH
+  CHUNK_SUMMARY_BATCH
+  CHUNK_SUMMARY_CONCURRENCY
+  DATABASE_PATH
+  EMBEDDING_DIMENSION
+  FILE_WATCHER_ENABLED
+  FOLD_FILE_WATCHER_ENABLED
+  FOLD_HEAL_ON_STARTUP
+  FOLD_LOCAL_ROOTS
+  FOLD_MAX_CONCURRENT_INDEX_JOBS
+  JOB_MAX_CONCURRENT_INDEXING
+  FOLD_PATH
+  GEMINI_API_KEY
+  GEMINI_EMBEDDING_BASE_URL
+  GEMINI_EMBEDDING_MODEL
+  GOOGLE_API_KEY
+  INDEXING_CONCURRENCY
+  INDEXING_MAX_CHUNK_BYTES
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_MIN_FILE_CHARS
+  LLM_REQUEST_TIMEOUT_SECS
+  MAX_ATTACHMENT_SIZE
+  OLLAMA_URL
+  OLLAMA_EMBEDDING_MODEL
+  OLLAMA_PRIORITY
+  OLLAMA_SEARCH_PRIORITY
+  OPENAI_MODEL
+  OPENAI_EMBEDDING_MODEL
+  OPENAI_COMPAT_API_KEY
+  OPENAI_COMPAT_BASE_URL
+  OPENAI_COMPAT_EXTRA_HEADERS
+  OPENAI_COMPAT_MODEL
+  OPENAI_COMPAT_PRIORITY
+  OPENROUTER_API_KEY
+  OPENROUTER_MODEL
+  OPENROUTER_EMBEDDING_MODEL
+  OPENROUTER_EMBEDDING_ENABLED
+  OPENROUTER_LLM_ENABLED
+  PORT
+  PUBLIC_URL
+  QDRANT_URL
+  QDRANT_COLLECTION_PREFIX
+  REPOS_PATH
+  SUMMARIES_PATH
+  SESSION_SECRET
+  SESSION_MAX_AGE
+  SQLITE_CACHE_SIZE_KB
+  SQLITE_MAX_CONNECTIONS
+  SQLITE_MMAP_SIZE_BYTES
+  TLS_CERT_PATH
+  TLS_KEY_PATH
+  HOST
+  HOSTNAME
+  RUST_LOG
+  HOME
+  PATH
+  TZ
+  SSL_CERT_FILE
+  SSL_CERT_DIR
+)
+
+allow_args=()
+for var in "${ALLOW_FIXED_VARS[@]}"; do
+  case "$var" in
+    PATH) ;;
+    HOME) ;;
+    ADMIN_API_KEY|ADMIN_BOOTSTRAP_TOKEN) allow_args+=("${var}=fold_allow001_tok") ;; # secret-scan-ok: fake test value
+    GOOGLE_API_KEY) allow_args+=("GOOGLE_API_KEY=gk_allow_test") ;; # secret-scan-ok: fake test value
+    *) allow_args+=("${var}=val_${var}") ;;
+  esac
+done
+
+# 14b/14c. Add prefix vars (must pass) and denied/unlisted vars (must be stripped).
+allow_args+=(
+  "LLM_PROVIDER_FOO_MODEL=local-qwen"
+  "LLM_PROVIDER_ARC_TYPE=openai_compat"
+  "AUTH_PROVIDER_OIDC_CLIENT_ID=oidc-client-1"
+  "NEW_SECRET_FOR_TEST=must_not_reach_fold"
+  "FOLD_TOKEN=fold_allow001_tok" # secret-scan-ok: fake test value
+  "FOLD_URL=http://fold:3030"
+  "PLAYER_ONE_GATEWAY_TOKEN=gw_derived_secret" # secret-scan-ok: fake test value
+  "PLAYER_ONE_INTERNAL_SECRET=internal_secret_drop" # secret-scan-ok: fake test value
+  "PLAYER_ONE_SEED_PASSWORD=seed_pw_drop" # secret-scan-ok: fake test value
+  "OPENAI_API_KEY=sk-gateway-hint-drop" # secret-scan-ok: fake test value
+  "ANTHROPIC_API_KEY=sk-ant-gateway-hint-drop" # secret-scan-ok: fake test value
+  "TELEGRAM_BOT_TOKEN=tg-drop"
+)
+
+set +e
+allow_env="$(run_entry "${allow_args[@]}")"
+allow_rc=$?
+set -e
+assert_eq "$allow_rc" "0" "14a: allowlisted fold entrypoint starts cleanly"
+for var in "${ALLOW_FIXED_VARS[@]}"; do
+  case "$var" in
+    PATH) assert_contains "$allow_env" "PATH=" "14a: allowlisted PATH reaches Fold" ;;
+    HOME) assert_contains "$allow_env" "HOME=/data" "14a: allowlisted HOME=/data reaches Fold" ;;
+    ADMIN_API_KEY|ADMIN_BOOTSTRAP_TOKEN) assert_contains "$allow_env" "${var}=fold_allow001_tok" "14a: allowlisted ${var} reaches Fold" ;; # secret-scan-ok: fake test value
+    GOOGLE_API_KEY) assert_contains "$allow_env" "GOOGLE_API_KEY=gk_allow_test" "14a: allowlisted GOOGLE_API_KEY reaches Fold" ;; # secret-scan-ok: fake test value
+    *) assert_contains "$allow_env" "${var}=val_${var}" "14a: allowlisted ${var} reaches Fold" ;;
+  esac
+done
+assert_contains "$allow_env" "LLM_PROVIDER_FOO_MODEL=local-qwen" "14b: LLM_PROVIDER_* prefix reaches Fold"
+assert_contains "$allow_env" "LLM_PROVIDER_ARC_TYPE=openai_compat" "14b: LLM_PROVIDER_ARC_TYPE reaches Fold"
+assert_contains "$allow_env" "LLM_PROVIDER_ARC_API_KEY=gw_derived_secret" "14b: derived LLM_PROVIDER_ARC_API_KEY reaches Fold" # secret-scan-ok: fake test value
+assert_contains "$allow_env" "AUTH_PROVIDER_OIDC_CLIENT_ID=oidc-client-1" "14b: AUTH_PROVIDER_* prefix reaches Fold"
+for denied in \
+  NEW_SECRET_FOR_TEST \
+  FOLD_TOKEN \
+  FOLD_URL \
+  PLAYER_ONE_GATEWAY_TOKEN \
+  PLAYER_ONE_INTERNAL_SECRET \
+  PLAYER_ONE_SEED_PASSWORD \
+  OPENAI_API_KEY \
+  ANTHROPIC_API_KEY \
+  TELEGRAM_BOT_TOKEN; do
+  assert_not_contains "$allow_env" "${denied}=" "14c: ${denied} does not reach Fold"
+done
+
+# 14d. Multiline value in an unlisted env var cannot spoof an allowlisted variable name.
+set +e
+inject_env="$(run_entry FOLD_TOKEN=fold_allow001_tok GOOGLE_API_KEY=gk_allow_test $'NEW_SECRET_FOR_TEST=line1\nLLM_PROVIDER_INJECTED=evil')" # secret-scan-ok: fake test value
+inject_rc=$?
+set -e
+assert_eq "$inject_rc" "0" "14d: multiline unlisted var does not break entrypoint"
+assert_not_contains "$inject_env" "NEW_SECRET_FOR_TEST=" "14d: unlisted multiline var is stripped"
+assert_not_contains "$inject_env" "LLM_PROVIDER_INJECTED=" "14d: newline-injected LLM_PROVIDER_* name does not spoof allowlist"
+
+# 14e. smoke-check.sh proof check: fails (not warns) if embedding is disabled or any
+#      configured Fold provider env name in .env fails to reach Fold PID 1, without printing values.
+ALLOW_SMK_DIR="${WORK_ROOT}/allow-smk"
+mkdir -p "$ALLOW_SMK_DIR"
+cp "${DEPLOY_DIR}/smoke-check.sh" "${DEPLOY_DIR}/docker-compose.yml" "$ALLOW_SMK_DIR/"
+cat > "${ALLOW_SMK_DIR}/.env" <<'ENVEOF'
+GOOGLE_API_KEY=super-secret-gemini-value-never-logged # secret-scan-ok: fake test value
+LLM_PROVIDER_LOCAL_TYPE=openai_compat
+LLM_PROVIDER_LOCAL_MODEL=qwen3
+OPENAI_COMPAT_BASE_URL=http://local-llm:8000/v1
+OPENAI_API_KEY=gateway-only-openai-hint-never-passed # secret-scan-ok: fake test value
+ANTHROPIC_API_KEY=gateway-only-anthropic-hint-never-passed # secret-scan-ok: fake test value
+ENVEOF
+# Strip inline comments from test .env lines so values are clean.
+sed -i 's/ # secret-scan-ok:.*$//' "${ALLOW_SMK_DIR}/.env"
+
+allow_smoke() {
+  PATH="${SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 "$@" "${ALLOW_SMK_DIR}/smoke-check.sh" http://arc.test 2>&1
+}
+
+PID1_NAMES_ALL=$'GOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL\nOPENAI_COMPAT_BASE_URL\nLLM_PROVIDER_ARC_API_KEY'
+set +e
+out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_ALL")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "14e: smoke-check passes when all configured Fold provider env names reach PID 1 (excluding gateway hints)"
+assert_contains "$out" "[PASS] Fold process environment received all provider settings configured in .env" "14e: smoke-check confirms provider env names reached Fold"
+assert_not_contains "$out" "super-secret-gemini-value-never-logged" "14e: smoke-check never prints secret values on pass"
+
+PID1_NAMES_MISSING_LLM=$'GOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nOPENAI_COMPAT_BASE_URL'
+set +e
+out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_MISSING_LLM")"
+rc=$?
+set -e
+assert_eq "$rc" "1" "14e: smoke-check fails (not warns) when an LLM_PROVIDER_* var from .env does not reach Fold PID 1"
+assert_contains "$out" "[FAIL] Fold process environment is missing provider setting(s) configured in .env: LLM_PROVIDER_LOCAL_MODEL" "14e: smoke-check names the missing LLM_PROVIDER_* variable"
+assert_not_contains "$out" "super-secret-gemini-value-never-logged" "14e: smoke-check never prints secret values on fail"
+assert_not_contains "$out" "qwen3" "14e: smoke-check never prints LLM_PROVIDER_* values on fail"
+
+PID1_NAMES_MISSING_FIXED=$'GOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL'
+set +e
+out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_MISSING_FIXED")"
+rc=$?
+set -e
+assert_eq "$rc" "1" "14e: smoke-check fails when a fixed Fold provider key from .env does not reach Fold PID 1"
+assert_contains "$out" "[FAIL] Fold process environment is missing provider setting(s) configured in .env: OPENAI_COMPAT_BASE_URL" "14e: smoke-check names the missing fixed provider variable"
+
+set +e
+out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="")"
+rc=$?
+set -e
+assert_eq "$rc" "1" "14e: smoke-check fails closed when Fold /proc/1/environ cannot be read"
+assert_contains "$out" "[FAIL] Could not read Fold process environment names (/proc/1/environ)" "14e: smoke-check explains unreadable /proc/1/environ"
+
+set +e
+out="$(allow_smoke env STUB_FOLD_PROVIDERS='[{"id":"p1","enabled": false}]' STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_ALL")"
+rc=$?
+set -e
+assert_eq "$rc" "1" "14e: smoke-check fails (not warns) when GET /providers/embedding has no enabled:true entry"
+assert_contains "$out" "[FAIL] Fold has no embedding provider" "14e: disabled embedding provider produces FAIL"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

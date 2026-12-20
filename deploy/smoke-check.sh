@@ -92,6 +92,53 @@ run_compose() {
   )
 }
 
+# Print ONLY the variable names (never values) of non-empty Fold LLM or
+# embedding provider settings configured in .env. Gateway-only import hints
+# (OPENAI_API_KEY, ANTHROPIC_API_KEY) are intentionally excluded from Fold.
+fold_expected_provider_env_names() {
+  local env_file="$1"
+  [[ -f "$env_file" ]] || return 0
+  awk '
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /^[[:space:]]*$/ || $0 ~ /^[[:space:]]*#/) next
+      line = $0
+      sub(/^[[:space:]]*export[[:space:]]+/, "", line)
+      eq = index(line, "=")
+      if (eq == 0) next
+      key = substr(line, 1, eq - 1)
+      val = substr(line, eq + 1)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+      if (key !~ /^[A-Za-z_][A-Za-z0-9_]*$/) next
+      if ((substr(val, 1, 1) == "\"" && substr(val, length(val), 1) == "\"") || \
+          (substr(val, 1, 1) == "\047" && substr(val, length(val), 1) == "\047")) {
+        if (length(val) >= 2) val = substr(val, 2, length(val) - 2)
+      }
+      seen[key] = (val != "")
+    }
+    END {
+      for (k in seen) {
+        if (!seen[k]) continue
+        if (k ~ /^LLM_PROVIDER_/ || \
+            k == "GOOGLE_API_KEY" || k == "GEMINI_API_KEY" || \
+            k == "GEMINI_EMBEDDING_BASE_URL" || k == "GEMINI_EMBEDDING_MODEL" || \
+            k == "OPENROUTER_API_KEY" || k == "OPENROUTER_MODEL" || \
+            k == "OPENROUTER_EMBEDDING_MODEL" || k == "OPENROUTER_EMBEDDING_ENABLED" || \
+            k == "OPENROUTER_LLM_ENABLED" || \
+            k == "OLLAMA_URL" || k == "OLLAMA_EMBEDDING_MODEL" || \
+            k == "OLLAMA_PRIORITY" || k == "OLLAMA_SEARCH_PRIORITY" || \
+            k == "OPENAI_MODEL" || k == "OPENAI_EMBEDDING_MODEL" || \
+            k == "OPENAI_COMPAT_API_KEY" || k == "OPENAI_COMPAT_BASE_URL" || \
+            k == "OPENAI_COMPAT_EXTRA_HEADERS" || k == "OPENAI_COMPAT_MODEL" || \
+            k == "OPENAI_COMPAT_PRIORITY" || \
+            k == "ANTHROPIC_MODEL" || k == "ANTHROPIC_OAUTH_TOKEN") {
+          print k
+        }
+      }
+    }
+  ' "$env_file" | sort -u
+}
+
 EFFECTIVE_HTTP_PORT="${ENV_HTTP_PORT:-${HTTP_PORT:-8080}}"
 BASE_URL="${1:-${BASE_URL:-http://localhost:${EFFECTIVE_HTTP_PORT}}}"
 BASE_URL="${BASE_URL%/}"
@@ -314,7 +361,7 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           fold_has_embedding=0
           if [[ "$providers_body" != \[* ]]; then
             warn "$MSG_FOLD_PROVIDERS_UNREADABLE"
-          elif ! grep -q '"enabled":true' <<<"$providers_body"; then
+          elif ! grep -Eq '"enabled"[[:space:]]*:[[:space:]]*true' <<<"$providers_body"; then
             fail "$MSG_FOLD_NO_EMBEDDING"
           elif grep -q '"last_error":"' <<<"$providers_body"; then
             fold_has_embedding=1
@@ -323,6 +370,29 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           else
             fold_has_embedding=1
             ok "Fold has an embedding provider"
+          fi
+          # Verify that every Fold provider setting configured in .env actually
+          # reached Fold's PID 1 environment after the allowlisted start.
+          # Compare variable names only: values never leave the container or reach logs.
+          expected_fold_env_names="$(fold_expected_provider_env_names "$SCRIPT_DIR/.env")"
+          if [[ -n "$expected_fold_env_names" ]]; then
+            fold_pid1_env_names="$("${fold_compose[@]}" exec -T fold sh -c 'tr "\n\0" " \n" < /proc/1/environ 2>/dev/null | grep -E "^[A-Za-z_][A-Za-z0-9_]*=" | cut -d= -f1 | sort -u' 2>/dev/null || true)"
+            if [[ -z "$fold_pid1_env_names" ]]; then
+              fail "Could not read Fold process environment names (/proc/1/environ) to verify configured provider settings reached Fold"
+            else
+              missing_fold_env_names=()
+              while IFS= read -r expected_name; do
+                [[ -z "$expected_name" ]] && continue
+                if ! grep -qxF "$expected_name" <<<"$fold_pid1_env_names"; then
+                  missing_fold_env_names+=("$expected_name")
+                fi
+              done <<<"$expected_fold_env_names"
+              if (( ${#missing_fold_env_names[@]} > 0 )); then
+                fail "Fold process environment is missing provider setting(s) configured in .env: ${missing_fold_env_names[*]}"
+              else
+                ok "Fold process environment received all provider settings configured in .env"
+              fi
+            fi
           fi
           if (( fold_has_embedding == 1 )); then
             # Ask the gateway's own models.list RPC (as uid node, using PLAYER_ONE_GATEWAY_TOKEN
