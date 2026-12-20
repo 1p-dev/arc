@@ -476,17 +476,18 @@ export async function openHarnessAgentChat(
       message: "This chat's recorded run place can't be read; open a new chat.",
     };
   }
-  if (storedTarget.status === "valid" && storedTarget.target.kind !== "harness") {
-    return {
-      kind: "refused",
-      message: "This chat is bound to native Arc execution and cannot run as a harness chat. Open a new chat instead.",
-    };
-  }
-  const acpMoveRefusal = midChatMoveRefusal(existingEntry, storedTarget);
-  if (acpMoveRefusal) {
-    return { kind: "refused", message: acpMoveRefusal };
-  }
   if (storedTarget.status === "valid") {
+    if (storedTarget.target.kind !== "harness") {
+      return {
+        kind: "refused",
+        message:
+          "This chat is bound to native Arc execution and cannot run as a harness chat. Open a new chat instead.",
+      };
+    }
+    const acpMoveRefusal = midChatMoveRefusal(existingEntry, storedTarget);
+    if (acpMoveRefusal) {
+      return { kind: "refused", message: acpMoveRefusal };
+    }
     if (resolved.kind === "refused") {
       return { kind: "refused", message: resolved.error };
     }
@@ -500,6 +501,11 @@ export async function openHarnessAgentChat(
         kind: "refused",
         message: `This chat is ${conflict}. Open a new chat instead.`,
       };
+    }
+  } else {
+    const acpMoveRefusal = midChatMoveRefusal(existingEntry, storedTarget);
+    if (acpMoveRefusal) {
+      return { kind: "refused", message: acpMoveRefusal };
     }
   }
   if (existingEntry?.acp) {

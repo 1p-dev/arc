@@ -93,7 +93,7 @@ export function isAuthorizedAcpSession(
   entry: SessionEntry | undefined,
   cfg?: PlayerOneConfig,
 ): boolean {
-  if (!entry?.sessionId?.trim() || !entry.acp || !isAcpSessionKey(sessionKey)) {
+  if (!sessionKey || !entry?.sessionId?.trim() || !entry.acp || !isAcpSessionKey(sessionKey)) {
     return false;
   }
   const target = readSessionTarget({ sessionKey, entry });

@@ -514,7 +514,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
     };
 
     const legacyManager = new AcpSessionManager({
-      ...({} as never),
+      ...DEFAULT_DEPS,
       readSessionEntry: () => ({
         cfg: BASE_CFG,
         storePath,
@@ -530,7 +530,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
     });
 
     const corruptManager = new AcpSessionManager({
-      ...({} as never),
+      ...DEFAULT_DEPS,
       readSessionEntry: () => ({
         cfg: BASE_CFG,
         storePath,
@@ -699,7 +699,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
         runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
       }),
     );
-    const runTurn = vi.fn(async function* () {
+    const runTurn = vi.fn<AcpRuntime["runTurn"]>(async function* () {
       yield { type: "done" as const };
     });
     const cancel = vi.fn(async () => {});
@@ -949,7 +949,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
     entries.set(SEEDED_CLAUDE_KEY, restoredEntry);
     let enteredTurn = false;
     let turnAborted = false;
-    runTurn.mockImplementationOnce(async function* (input: { signal?: AbortSignal }) {
+    runTurn.mockImplementationOnce(async function* (input) {
       enteredTurn = true;
       await new Promise<void>((resolve) => {
         if (input.signal?.aborted) {
@@ -1230,9 +1230,11 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
     expect(openRes.kind === "refused" ? openRes.message : "").not.toContain(rawOtherNodeId);
 
     const mgr = new AcpSessionManager({
+      ...DEFAULT_DEPS,
       readSessionEntry: () => ({
         storePath,
         cfg: BASE_CFG,
+        sessionKey: AGY_ACP_KEY,
         storeSessionKey: AGY_ACP_KEY,
         entry: damagedEntry,
         acp: damagedEntry.acp,
