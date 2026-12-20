@@ -50,7 +50,8 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
  * @aws-sdk/client-bedrock), not boundary violations. Raise this only with a measurement
  * showing the added modules are genuinely needed.
  */
-const MODULE_BUDGET = 4200;
+// +1 (4200 -> 4201): src/agents/routing/session-pool-rule.ts (shared session pool rule imported by active-pool.ts).
+const MODULE_BUDGET = 4201;
 
 type Graph = { inputs: string[]; chainTo: (target: string) => string };
 

@@ -61,6 +61,7 @@ import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { formatPinYieldNotice } from "../auth-profiles/pin-yield-notice.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
+import { accountKindOfStoredProfile } from "../auth-profiles/routability.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
@@ -1095,6 +1096,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             let thinkingSpentContinueAt: ThinkLevel | undefined;
             let apiKeyInfo: ApiKeyInfo | null = null;
             let credentialType: ApiKeyInfo["mode"] | undefined;
+            let accountKind: ApiKeyInfo["accountKind"];
             let lastProfileId: string | undefined;
             let runtimeAuthState: RuntimeAuthState | null = null;
             const latestCredentialRevisions = new Map<string, number>();
@@ -1467,6 +1469,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               apiKeyInfo = await resolveApiKeyForCandidate(candidate);
               credentialType = apiKeyInfo.mode;
               const resolvedProfileId = apiKeyInfo.profileId ?? candidate;
+              accountKind =
+                apiKeyInfo.accountKind ??
+                (resolvedProfileId ? accountKindOfStoredProfile(authStore, resolvedProfileId, modelId) : undefined);
               if (!apiKeyInfo.apiKey) {
                 if (apiKeyInfo.mode !== "aws-sdk") {
                   throw new Error(
@@ -2328,6 +2333,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                             ...(activePoolId ? { poolId: activePoolId } : {}),
                             ...(allowedProfileIds !== undefined ? { allowedProfileIds } : {}),
                             credentialType,
+                            accountKind,
                             authProfileIdSource:
                               preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
                             authStorage,
@@ -2461,6 +2467,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     lastProfileId && isProfileUnavailableForModel(authStore, lastProfileId, modelId),
                   ),
                   credentialType,
+                  accountKind,
                   authProfileIdSource:
                     preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
                   authStorage,
