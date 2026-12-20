@@ -206,6 +206,8 @@ export class HarnessLiveSession {
   private readonly serverPassword: string | undefined;
   /** Forgets the server password as one of the session's secrets its chat is masked of (`session-secrets.ts`). */
   private readonly releaseOnClose: () => void;
+  /** Removes this session's isolated per-session endpoint home when the session ends or dies before opening. */
+  private cleanupSessionHome: (() => Promise<void>) | undefined;
   /** Arc's uses of it under way: a turn from its start (before it opens) to its end, a control (`beginUse`). */
   private uses = 0;
   /** When it was last let go by a use, or made: how long it has been idle, for a reclaim or idle release. */
@@ -634,21 +636,50 @@ export class HarnessLiveSession {
       }
     }
     const opened = this.opened;
-    if (!opened) {
+    if (opened) {
+      if (harnessNeedsOwnProcess(this.plan.definition)) {
+        this.detach(opened, { streamEnded: true });
+        await opened.connection.stop();
+      } else {
+        if (opened.connection.alive && opened.connection.hasSessionCapability("close")) {
+          await opened.connection.request("session/close", { sessionId: this.sessionId }).catch(() => undefined);
+        }
+        await opened.connection
+          .stopTagged({ name: HARNESS_SESSION_TAG_ENV, value: harnessSessionTag(this.plan.sessionKey) })
+          .catch(() => 0);
+        this.detach(opened);
+      }
+    }
+    await this.removeSessionHome("closed");
+  }
+
+  private async installPrepared(prepared: PreparedHarnessOpen): Promise<void> {
+    if (prepared.cleanupSessionHome) {
+      this.cleanupSessionHome = prepared.cleanupSessionHome;
+    }
+    try {
+      await prepared.install?.();
+    } catch (error) {
+      if (!this.prompted) {
+        await this.removeSessionHome("install-failed");
+      }
+      throw error;
+    }
+  }
+
+  private async removeSessionHome(why: string): Promise<void> {
+    const cleanup = this.cleanupSessionHome;
+    if (!cleanup) {
       return;
     }
-    if (harnessNeedsOwnProcess(this.plan.definition)) {
-      this.detach(opened, { streamEnded: true });
-      await opened.connection.stop();
-      return;
+    this.cleanupSessionHome = undefined;
+    try {
+      await cleanup();
+    } catch (error) {
+      log.warn(
+        `evt=harness-session-home-cleanup-failed session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why} error=${JSON.stringify(String(error))}`,
+      );
     }
-    if (opened.connection.alive && opened.connection.hasSessionCapability("close")) {
-      await opened.connection.request("session/close", { sessionId: this.sessionId }).catch(() => undefined);
-    }
-    await opened.connection
-      .stopTagged({ name: HARNESS_SESSION_TAG_ENV, value: harnessSessionTag(this.plan.sessionKey) })
-      .catch(() => 0);
-    this.detach(opened);
   }
 
   private requireConnection(): HarnessConnection {
@@ -749,13 +780,25 @@ export class HarnessLiveSession {
     }
     const openedConnId = this.computerSide.connectionId();
     const first = await this.prepare();
-    await first.install?.();
-    const { prepared, connection } = await this.connectPrepared(first, keys);
+    await this.installPrepared(first);
+    let prepared: PreparedHarnessOpen;
+    let connection: HarnessConnection;
+    try {
+      ({ prepared, connection } = await this.connectPrepared(first, keys));
+    } catch (error) {
+      if (!this.prompted) {
+        await this.removeSessionHome("open-keys-failed");
+      }
+      throw error;
+    }
     const paths = connection.openKeyPaths;
     if (!paths || keys.some((key) => typeof paths[key.name] !== "string" || paths[key.name].length === 0)) {
       this.deps.release(connection, prepared.poolKey);
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
+      }
+      if (!this.prompted) {
+        await this.removeSessionHome("open-keys-missing");
       }
       throw new Error("the computer answered missing key paths at stream open");
     }
@@ -980,9 +1023,20 @@ export class HarnessLiveSession {
     const alreadyInstalled =
       this.pending?.installed === true && this.pending.connection.alive && this.pending.poolKey === first.poolKey;
     if (!alreadyInstalled) {
-      await first.install?.();
+      await this.installPrepared(first);
+    } else if (first.cleanupSessionHome) {
+      this.cleanupSessionHome = first.cleanupSessionHome;
     }
-    const { prepared, connection } = await this.connectPrepared(first);
+    let prepared: PreparedHarnessOpen;
+    let connection: HarnessConnection;
+    try {
+      ({ prepared, connection } = await this.connectPrepared(first));
+    } catch (error) {
+      if (!params.resume) {
+        await this.removeSessionHome("connect-failed");
+      }
+      throw error;
+    }
     this.joinConnection(connection);
     const sessionParams = prepared.deliverFor(
       {
@@ -1013,6 +1067,9 @@ export class HarnessLiveSession {
       this.deps.release(connection, prepared.poolKey);
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
+      }
+      if (!params.resume) {
+        await this.removeSessionHome("init-failed");
       }
       // The adapter's answer may quote what it was sent, the session's credential in a header among it.
       const scrub = (text: string) => withoutHarnessSessionSecrets(this.plan.sessionKey, text);
@@ -1111,6 +1168,9 @@ export class HarnessLiveSession {
         });
         this.ownTurns.end("closed");
         this.subagents.closed();
+        if (!this.prompted) {
+          void this.removeSessionHome("lost");
+        }
         this.sink?.lost(reason);
       },
     };
