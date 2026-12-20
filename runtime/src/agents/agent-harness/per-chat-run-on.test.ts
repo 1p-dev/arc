@@ -142,6 +142,7 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
     writeAccountPool({
       id: "pick-pool",
       name: "Pick Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub", "openai:sub"],
       allowedHarnesses: ["arc", "claude", "codex"],
@@ -201,6 +202,7 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
     writeAccountPool({
       id: "pick-pool",
       name: "Pick Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub"],
       allowedHarnesses: ["arc", "claude"],
@@ -293,6 +295,7 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
     writeAccountPool({
       id: "tm-pool",
       name: "TM Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub", "openai:sub"],
       allowedHarnesses: ["arc", "claude", "codex"],
@@ -301,32 +304,34 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
 
     // teammate tool refuses runOn on action=send (no mid-chat move) and refuses invalid runOn / missing agentId on start.
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config: cfg });
-    const sendRes = (await tool.execute("tc-1", {
+    const sendRes = await tool.execute("tc-1", {
       action: "send",
       sessionKey: "agent:planner:main",
       message: "switch please",
       runOn: "claude",
-    })) as { details: { status: string; error?: string } };
-    expect(sendRes.details.status).toBe("error");
-    expect(sendRes.details.error).toContain("does not accept runOn");
+    });
+    const sendDetails = sendRes.details as { status: string; error?: string };
+    expect(sendDetails.status).toBe("error");
+    expect(sendDetails.error).toContain("does not accept runOn");
 
-    const invalidRes = (await tool.execute("tc-2", {
+    const invalidRes = await tool.execute("tc-2", {
       action: "start",
       agentId: "planner",
       title: "Test",
       message: "Run",
       runOn: "not-a-harness",
-    })) as { details: { status: string; error?: string } };
-    expect(invalidRes.details.status).toBe("error");
+    });
+    expect((invalidRes.details as { status: string; error?: string }).status).toBe("error");
 
-    const missingAgentRes = (await tool.execute("tc-3", {
+    const missingAgentRes = await tool.execute("tc-3", {
       action: "start",
       title: "Test",
       message: "Run",
       runOn: "claude",
-    })) as { details: { status: string; error?: string } };
-    expect(missingAgentRes.details.status).toBe("error");
-    expect(missingAgentRes.details.error).toContain("agentId");
+    });
+    const missingDetails = missingAgentRes.details as { status: string; error?: string };
+    expect(missingDetails.status).toBe("error");
+    expect(missingDetails.error).toContain("agentId");
 
     // startHarnessTeammate honors explicit runOn="codex" on a Claude agent with no routing rule.
     const spawnedCalls: Array<Record<string, unknown>> = [];

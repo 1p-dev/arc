@@ -436,6 +436,7 @@ export async function startHarnessTeammate(
   if (resolvedDecidedTarget && (resolvedDecidedTarget.harness !== subject.harness || subject.isOrdinaryAgent)) {
     harness = resolvedDecidedTarget.harness;
     subject = { ...subject, harness };
+    const { agentUse: agentUseDeps } = deps;
     const switchedAgentUse = await harnessAgentUseRefusal(
       {
         agentId: subject.agentId,
@@ -445,7 +446,7 @@ export async function startHarnessTeammate(
         ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
         origin: { passedOn: true },
       },
-      ...(deps.agentUse ? [deps.agentUse] : []),
+      ...(agentUseDeps ? [agentUseDeps] : []),
     );
     if (switchedAgentUse) {
       return refuse(`${switchedAgentUse} Nothing was started.`, "forbidden");

@@ -83,7 +83,7 @@ function makeMachineStore(
     agentUse: Object.fromEntries(
       profiles
         .filter((p) => p.agentUse !== undefined)
-        .map((p) => [p.profileId, { allowed: p.agentUse as boolean, updatedAt: 1 }]),
+        .map((p) => [p.profileId, { allowed: p.agentUse as boolean, by: "operator", at: "2026-12-01T00:00:00.000Z" }]),
     ),
   };
 }
@@ -157,6 +157,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     writeAccountPool({
       id: "default",
       name: "Default Pool",
+      isDefault: true,
       strategy: { kind: "inherit" },
       accountOrder: [],
       allowedHarnesses: ["arc", "antigravity"],
@@ -197,6 +198,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     writeAccountPool({
       id: "default",
       name: "Default Pool",
+      isDefault: true,
       strategy: { kind: "inherit" },
       accountOrder: [],
       allowedHarnesses: ["arc", "antigravity"],
@@ -232,6 +234,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     writeAccountPool({
       id: "default",
       name: "Default Pool",
+      isDefault: true,
       strategy: { kind: "inherit" },
       accountOrder: [],
       allowedHarnesses: ["arc", "antigravity"],
@@ -256,6 +259,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     writeAccountPool({
       id: "default",
       name: "Default Pool",
+      isDefault: true,
       strategy: { kind: "inherit" },
       accountOrder: [],
       allowedHarnesses: ["arc", "antigravity"],
@@ -283,6 +287,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     writeAccountPool({
       id: "agy-pool",
       name: "Agy Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: [],
       allowedHarnesses: ["arc", "antigravity"],
@@ -394,6 +399,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     writeAccountPool({
       id: "agy-pool",
       name: "Agy Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: [],
       allowedHarnesses: ["arc", "antigravity"],
@@ -421,6 +427,7 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     writeAccountPool({
       id: "agy-pool",
       name: "Agy Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: [],
       allowedHarnesses: ["arc", "claude"],

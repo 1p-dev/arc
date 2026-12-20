@@ -76,7 +76,7 @@ function callHandler(
       params,
       client,
       isWebchatConnect: () => false,
-      respond: (ok, payload, error) => resolve({ ok, payload, error }),
+      respond: (ok: boolean, payload?: unknown, error?: unknown) => resolve({ ok, payload, error }),
       context: {} as GatewayRequestHandlerOptions["context"],
     });
   });

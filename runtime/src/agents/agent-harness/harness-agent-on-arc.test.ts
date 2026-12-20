@@ -83,7 +83,7 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
       {
         "anthropic:sub": { type: "oauth", provider: "anthropic", access: "tok", expires: Date.now() + 3600_000 },
       },
-      { "anthropic:sub": { allowed: true, updatedAt: 1 } },
+      { "anthropic:sub": { allowed: true, by: "operator", at: "2026-12-01T00:00:00.000Z" } },
     );
     saveAuthProfileStore(store);
 
@@ -91,6 +91,7 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
     writeAccountPool({
       id: "arc-pool",
       name: "Arc Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub"],
       allowedHarnesses: ["arc", "claude"],
@@ -155,10 +156,28 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
     expect(modelDenied).toMatchObject({ kind: "refused", code: "agent_model_not_allowed" });
     await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
 
+    // Account with "Use in Arc" turned off is refused for harness=arc.
+    const arcUseOffStore: AuthProfileStore = {
+      ...store,
+      arcUse: { "anthropic:sub": { allowed: false, by: "operator", at: "2026-12-01T00:00:00.000Z" } },
+    };
+    const arcUseDenied = await resolveSessionStartTarget(
+      {
+        agentId: "coder-a",
+        cfg,
+        poolScope: { projectId: project.id },
+        routingEntries: ["anthropic/claude-opus-4-6[harness=arc]"],
+        store: arcUseOffStore,
+      },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(arcUseDenied).toMatchObject({ kind: "refused", code: "pool_no_usable_account" });
+
     // Pool allowedHarnesses excluding "arc" refuses harness=arc.
     writeAccountPool({
       id: "arc-pool",
       name: "Arc Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub"],
       allowedHarnesses: ["claude"],
@@ -220,6 +239,7 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
     writeAccountPool({
       id: "arc-pool",
       name: "Arc Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub"],
       allowedHarnesses: ["arc", "claude"],
@@ -272,6 +292,7 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
     writeAccountPool({
       id: "arc-pool",
       name: "Arc Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub"],
       allowedHarnesses: ["claude"],
@@ -286,6 +307,7 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
     writeAccountPool({
       id: "arc-pool",
       name: "Arc Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub"],
       allowedHarnesses: ["arc", "claude"],

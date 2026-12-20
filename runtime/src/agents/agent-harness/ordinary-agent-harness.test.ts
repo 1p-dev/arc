@@ -145,6 +145,7 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     writeAccountPool({
       id: "default",
       name: "Default Pool",
+      isDefault: true,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub", "openai:sub"],
       allowedHarnesses: ["arc", "claude", "codex"],
@@ -152,6 +153,7 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     writeAccountPool({
       id: "claude-only-other",
       name: "Other Claude Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: [],
       allowedHarnesses: ["claude"],
@@ -461,6 +463,7 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     writeAccountPool({
       id: "proj-pool",
       name: "Project Pool",
+      isDefault: false,
       strategy: { kind: "inherit" },
       accountOrder: ["anthropic:sub"],
       allowedHarnesses: ["arc", "claude"],

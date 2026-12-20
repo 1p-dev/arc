@@ -50,9 +50,10 @@ import type { MachineRecord } from "../../machines/types.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { resolveAgentWorkspaceDir } from "../agent-scope.js";
 import { ensureAuthProfileStore } from "../auth-profiles.js";
+import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { agentsMayUseAccount } from "../auth-profiles/agent-use.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { isAcpAgentAllowedByPolicy, isAcpEnabledByPolicy } from "../harness-permissions/policy.js";
+import { isAcpAgentAllowedByPolicy, isAcpEnabledByPolicy } from "../harness-permissions/index.js";
 import { harnessRoutingScope } from "../harness-scope.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderId } from "../provider-id.js";
@@ -547,6 +548,9 @@ function makeTargetEvaluator(ctx: {
           }
           const cred = store.profiles[profileId];
           if (!cred || normalizeProviderId(cred.provider) !== targetProvider) {
+            return false;
+          }
+          if (accountUseRefusal(store, profileId) !== undefined) {
             return false;
           }
           if (forAgent && !agentsMayUseAccount(store, profileId)) {
