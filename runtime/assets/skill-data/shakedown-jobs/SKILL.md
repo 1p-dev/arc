@@ -88,7 +88,7 @@ A `timer` callback is the smallest unattended turn there is, and the two ways it
 
 | # | Probe | Observe |
 |---|---|---|
-| 0924.1 | Driver: `tools_load(["team_chat_display"])`, read it, set `compact`, run T.1, then set back what the read returned; a helper tries the same `tools_load` (#809) | the read gives the mode and `default: "show"`; the set returns `previous`; T.1 still passes under `compact`; the helper is refused `owner_only` |
+| 0924.1 | Driver: `tools_load(["team_chat_display"])`, read it, set `compact`, run T.1, then set back what the read returned; a helper tries the same `tools_load` (#809) | the read gives the mode and `default: "compact"`; the set returns `previous`; T.1 still passes under `compact`; the helper is refused `owner_only` |
 
 ## Reading a red result
 
