@@ -1209,6 +1209,91 @@ describe("createOpenAIWebSocketStreamFn", () => {
 
     const reply = () => assistantMsg([], [{ id: "call_1", name: "exec", args: { cmd: "ls" } }]);
 
+    describe("after a model change", () => {
+      /** Two requests on one session: the first to `first`, the second to `second`; returns the second as sent. */
+      async function acrossModels(
+        first: typeof modelStub,
+        second: typeof modelStub,
+        messages: (replyModel: string) => FakeMessage[],
+      ) {
+        const sessionId = `sess-switch-${first.id}-${second.id}-${first.provider}-${second.provider}`;
+        const streamFn = createOpenAIWebSocketStreamFn("sk-test", sessionId);
+        const send = async (model: typeof modelStub, msgs: FakeMessage[], response: ResponseObject) => {
+          const context = { systemPrompt: "You are helpful.", messages: msgs, tools: [] };
+          const stream = streamFn(model as Parameters<typeof streamFn>[0], context as Parameters<typeof streamFn>[1]);
+          await new Promise((r) => setImmediate(r));
+          const manager = MockManager.lastInstance!;
+          manager.setPreviousResponseId(response.id);
+          manager.simulateEvent({ type: "response.completed", response });
+          for await (const _ of await resolveStream(stream)) {
+            // consume
+          }
+        };
+        await send(first, [userMsg("Think about it")], makeResponseObject("resp_first", "Thought."));
+        await send(second, messages(first.id), makeResponseObject("resp_second", "Again."));
+        const manager = MockManager.lastInstance!;
+        expect(manager.sentEvents).toHaveLength(2);
+        return manager.sentEvents[1] as { previous_response_id?: string; input: Array<Record<string, unknown>> };
+      }
+
+      /** The first request's reply as the transcript keeps it, with its encrypted reasoning. */
+      const reasoningReply = (model: typeof modelStub): FakeMessage => ({
+        ...assistantMsg(["Thought."]),
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        content: [
+          {
+            type: "thinking",
+            thinking: "",
+            thinkingSignature: JSON.stringify({
+              type: "reasoning",
+              id: "rs_first",
+              summary: [],
+              encrypted_content: "fixture-encrypted-first-model",
+            }),
+          },
+          { type: "text", text: "Thought." },
+        ],
+      });
+      const other = { ...modelStub, id: OTHER_MODEL.id, name: OTHER_MODEL.row.name };
+
+      it("chains a next turn to the same model", async () => {
+        const sent = await acrossModels(modelStub, modelStub, () => [
+          userMsg("Think about it"),
+          reasoningReply(modelStub),
+          userMsg("and again"),
+        ]);
+        expect(sent.previous_response_id).toBe("resp_first");
+        expect(sent.input).toEqual([{ type: "message", role: "user", content: "and again" }]);
+      });
+
+      it("does not chain a next turn to another model, and sends the whole transcript", async () => {
+        const sent = await acrossModels(modelStub, other, () => [
+          userMsg("Think about it"),
+          reasoningReply(modelStub),
+          userMsg("and again"),
+        ]);
+        expect(sent).not.toHaveProperty("previous_response_id");
+        expect(sent.input).toEqual([
+          { type: "message", role: "user", content: "Think about it" },
+          { type: "message", role: "assistant", content: "Thought." },
+          { type: "message", role: "user", content: "and again" },
+        ]);
+        expect(JSON.stringify(sent)).not.toContain("fixture-encrypted-first-model");
+      });
+
+      it("does not chain across another provider of the same model id", async () => {
+        const sent = await acrossModels(modelStub, { ...modelStub, provider: "openai-codex" }, () => [
+          userMsg("Think about it"),
+          reasoningReply(modelStub),
+          userMsg("and again"),
+        ]);
+        expect(sent).not.toHaveProperty("previous_response_id");
+        expect(JSON.stringify(sent)).not.toContain("fixture-encrypted-first-model");
+      });
+    });
+
     it("sends a message steered in after the tool results, chained to the reply they answer", async () => {
       const sent = await secondRequest([
         userMsg("Run ls"),

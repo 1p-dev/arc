@@ -76,6 +76,11 @@ interface WsSession {
   manager: OpenAIWebSocketManager;
   /** Number of messages that were in context.messages at the END of the last streamFn call. */
   lastContextLength: number;
+  /**
+   * The model that produced the response the chain holds. A request to another model starts a fresh chain: the
+   * server would otherwise carry the earlier model's reasoning into it (`reasoningReplaysTo`).
+   */
+  lastModel?: { provider: string; api: string; id: string };
   /** True if the connection has been established at least once. */
   everConnected: boolean;
   /** True if the session is permanently broken (no more reconnect). */
@@ -827,8 +832,12 @@ export function createOpenAIWebSocketStreamFn(
       // would read it twice.
       let chainedTo: string | undefined;
 
+      const sameModelAsChain =
+        session.lastModel?.provider === model.provider &&
+        session.lastModel.api === model.api &&
+        session.lastModel.id === model.id;
       const newItems =
-        prevResponseId && session.lastContextLength > 0
+        prevResponseId && session.lastContextLength > 0 && sameModelAsChain
           ? incrementalInputItems(context.messages, session.lastContextLength, model)
           : undefined;
       if (prevResponseId && newItems) {
@@ -970,6 +979,7 @@ export function createOpenAIWebSocketStreamFn(
             cleanup();
             // Update session state
             session.lastContextLength = capturedContextLength;
+            session.lastModel = { provider: model.provider, api: model.api, id: model.id };
             // Build and emit the assistant message
             const assistantMsg = buildAssistantMessageFromResponse(event.response, {
               api: model.api,
