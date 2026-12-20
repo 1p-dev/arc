@@ -620,15 +620,10 @@ describe("session-target scoped persistence and concurrency", () => {
     } as SessionEntry);
 
     // Simulates gateway/session-reset-service.ts minting a replacement row with a new sessionId under the same key.
-    await SessionStore.upsert(
-      storePath,
-      NATIVE_KEY,
-      {
-        sessionId: "sess-new",
-        updatedAt: 20,
-      } as SessionEntry,
-      { preserveLoadState: false },
-    );
+    await SessionStore.replace(storePath, NATIVE_KEY, {
+      sessionId: "sess-new",
+      updatedAt: 20,
+    } as SessionEntry);
 
     const lateTarget = createSessionTarget({
       sessionKey: NATIVE_KEY,
@@ -841,16 +836,11 @@ describe("session-target scoped persistence and concurrency", () => {
     });
 
     // Corrupt existing stored target fails closed on both read and write.
-    await SessionStore.upsert(
-      storePath,
-      OTHER_ACP_KEY,
-      {
-        sessionId: "sess-corrupt",
-        updatedAt: 10,
-        sessionTarget: { version: 1, kind: "harness", harness: "gemini" } as unknown as SessionTarget,
-      } as SessionEntry,
-      { preserveLoadState: false },
-    );
+    await SessionStore.replace(storePath, OTHER_ACP_KEY, {
+      sessionId: "sess-corrupt",
+      updatedAt: 10,
+      sessionTarget: { version: 1, kind: "harness", harness: "gemini" } as unknown as SessionTarget,
+    } as SessionEntry);
     expect(readStoredSessionTarget({ sessionKey: OTHER_ACP_KEY, storePath })).toMatchObject({
       status: "invalid",
       code: "invalid_session_key",
