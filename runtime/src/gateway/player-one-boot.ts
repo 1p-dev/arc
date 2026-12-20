@@ -79,6 +79,7 @@ import { startEventLoopMonitor } from "../infra/event-loop-monitor.js";
 import { captureHeapSnapshot, pruneHeapSnapshots, startHeapSnapshotRetentionTimer } from "../infra/heap-snapshot.js";
 import { registerSteadyReportListener } from "../infra/steady-block-profiler.js";
 import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
+import { reindexFailedFoldProjectsOnStartup } from "../knowledge/fold-first-model-reindex.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { startComponentVersionRefresh } from "../platform/component-versions.js";
 import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
@@ -905,6 +906,25 @@ export function runPlayerOneBootSequence({
             signal: retrySignal,
             logger: log,
           }),
+        );
+      }
+      // Retry failed initial-index files at gateway start ONLY when a usable
+      // chat model is connected and the project's `/projects/:id/health` report
+      // shows failed files. A normal restart with nothing failed queues zero
+      // reindexes. Push-route failures carry no `index_failed` marker in Fold
+      // today, so this boot check covers walk-path failures only; the
+      // first-model watcher is the main cover.
+      signal.throwIfAborted();
+      try {
+        await bootTimeLate("fold-heal:failed-files-reindex", () =>
+          reindexFailedFoldProjectsOnStartup({ logger: log, signal }),
+        );
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        log.warn(
+          `[fold-startup-reindex] failed-files reindex check failed: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
       // One-time no-chunks marker heal (pre-fold-0.5.50 backlog). Waits out
