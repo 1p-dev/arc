@@ -1053,6 +1053,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // reconcile wrote die once with ConfigWriteConflictError (the 1.1 matrix's
   // F2: "Runtime failed to start" on the first boot of every token-less jump).
   coreBootMark("secrets-wiring");
+  if (!minimalTestGateway) {
+    const { checkAndDisarmOldClisAtBoot } = await import("./old-cli-disarm.js");
+    checkAndDisarmOldClisAtBoot({ log: log.child("old-cli-disarm") });
+  }
   const startupAuthConfigRead = await readConfigFileSnapshotForWrite({
     writerLabel: "gateway-startup-auth",
   });
