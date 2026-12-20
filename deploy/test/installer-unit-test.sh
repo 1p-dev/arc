@@ -3455,7 +3455,15 @@ fi
 shift
 case "$*" in
   "stop fold qdrant") rm -f "${S}/fold-up"; exit 0 ;;
-  "up -d") [[ "${STUB_SW_FOLD_STAYS_DOWN:-0}" == "1" ]] || touch "${S}/fold-up"; mkdir -p "${S}/volumes/arc_qdrant-data"; exit 0 ;;
+  "up -d")
+    if [[ "${STUB_SW_UP_FAIL:-0}" == "1" ]]; then
+      echo "stub: docker compose up -d failed" >&2
+      exit 1
+    fi
+    [[ "${STUB_SW_FOLD_STAYS_DOWN:-0}" == "1" ]] || touch "${S}/fold-up"
+    mkdir -p "${S}/volumes/arc_qdrant-data"
+    exit 0
+    ;;
   "exec -T fold curl -sf --max-time 10 http://127.0.0.1:3030/health") [[ -e "${S}/fold-up" ]]; exit $? ;;
   "exec -T fold sh -c "*)
     [[ -e "${S}/fold-up" ]] || exit 1
@@ -3920,6 +3928,15 @@ set -e
 assert_eq "$rc" "1" "10j: Fold not coming back fails the switch"
 assert_contains "$out" "Fold did not come back" "10j: the failure says so"
 assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10j: the failure names the rebuild"
+
+# 10j2. A failed `docker compose up -d` during switch still prints the rebuild hint.
+sw_setup
+set +e
+out="$(STUB_SW_UP_FAIL=1 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10j2: failed compose up -d fails the switch with exit 1"
+assert_contains "$out" "containers did not start or Fold did not come back" "10j2: failed compose up -d explains start failure"
+assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10j2: failed compose up -d prints rebuild hint"
 
 # 10m. Fold refusing the token (401): stop, never "0 projects".
 sw_setup

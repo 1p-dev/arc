@@ -94,7 +94,7 @@ MSG_SWITCH_STEP_REMOVE='Removing Fold'"'"'s old embedding provider...'
 MSG_SWITCH_STEP_WIPE='Stopping Fold and qdrant and removing the old vectors (qdrant-data only; Fold'"'"'s data is kept)...'
 MSG_SWITCH_STEP_ENV_FMT='Writing the new provider to %s (previous copy: %s)...'
 MSG_SWITCH_STEP_START='Starting Fold with the new provider...'
-MSG_SWITCH_START_FAILED='Error: Fold did not come back. Check docker compose logs fold, then finish with: ./upgrade.sh --rebuild-embeddings'
+MSG_SWITCH_START_FAILED='Error: containers did not start or Fold did not come back. Check docker compose logs fold, then finish with: ./upgrade.sh --rebuild-embeddings'
 MSG_REBUILD_STEP_FMT='Rebuilding vectors for %s project(s)...'
 MSG_REBUILD_PROGRESS_FMT='  %s of %s project(s) rebuilt'
 MSG_SWITCH_DONE_FMT='Done: Fold now uses %s for embeddings, and the vectors of %s project(s) were rebuilt.'
@@ -2257,7 +2257,7 @@ switch_embedding_provider() {
 
   # 4. Start: Fold seeds the new provider into its empty provider table.
   printf '%s\n' "$MSG_SWITCH_STEP_START"
-  (cd "$install_dir" && run_compose up -d >/dev/null)
+  (cd "$install_dir" && run_compose up -d >/dev/null) || die "$MSG_SWITCH_START_FAILED" 1
   wait_for_fold "$install_dir" || die "$MSG_SWITCH_START_FAILED" 1
 
   # 5. A heal per project rebuilds its vectors from the stored summaries.
