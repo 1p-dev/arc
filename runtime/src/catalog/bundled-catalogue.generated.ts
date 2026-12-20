@@ -12,7 +12,7 @@
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
   "revision": 237,
-  "news": "Added data-training facts for TypeSafe, Brave Search and ElevenLabs, and updated Player One Provider's billing note.",
+  "news": null,
   "newsHistory": [
     {
       "revision": 236,
@@ -243,8 +243,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "brave",
-      "sha256": "4ccfe0a6b1616ecdde4c7392c11394ffa41c1e45c08ced72ed7065fcfdda8926",
-      "url": "brave.4ccfe0a6b1616ecd.json"
+      "sha256": "f07b9b1b1e930e6a537eb9157cf4ea6aa4e20d3644a80eac16b4a3723feeca37",
+      "url": "brave.f07b9b1b1e930e6a.json"
     },
     {
       "id": "exa",
@@ -16056,7 +16056,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "training": {
       "apiKey": {
         "trains": "no",
-        "link": "https://brave.com/search/api/"
+        "link": "https://api-dashboard.search.brave.com/privacy-policy"
       }
     }
   },
