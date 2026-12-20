@@ -820,10 +820,16 @@ export const HISTORY_OUTCOME_LABELS: Readonly<Record<HistoryOutcomeKind, string>
   test: "Test",
 });
 
+/** Runtime's own wrapper on chat-initiated withdrawals (`own-questions.ts` `REASON_TEXT`). */
+const WITHDRAWN_BY_CHAT_PREFIX = /^withdrawn by the asking chat(?::\s*|\s*$)/i;
+
 function historyOutcomeSummary(req: Req, kind: HistoryOutcomeKind, agentName: string, settledMs: number | null): string {
   const atClock = settledMs !== null ? clock(settledMs) : "";
   const answerText = req && typeof req.answer === "string" ? plainLine(req.answer) : "";
   let reasonText = req && typeof req.cancelReason === "string" ? plainLine(req.cancelReason) : "";
+  if (kind === "withdrawn" && reasonText) {
+    reasonText = reasonText.replace(WITHDRAWN_BY_CHAT_PREFIX, "").trim();
+  }
   if (reasonText && isReasonCode(reasonText)) reasonText = "";
 
   if (kind === "info") return "Nothing to answer";
