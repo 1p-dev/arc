@@ -164,6 +164,18 @@ MSG_NO_TTY='Cannot prompt because no terminal is attached.
 Re-run with --non-interactive and pass the required flags (--password or --password-file, and optionally --url, --username, an embedding provider (--fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url), --with-voice/--no-voice, --install-docker).
 Run install.sh --help for all options.'
 
+MSG_PROMPT_EOF='Input ended before an answer was given; stopping without writing .env.
+For an unattended install, re-run with --non-interactive and the required flags (--password-file, and one embedding provider: --fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url).
+Run install.sh --help for all options.'
+
+MSG_PROMPT_TOO_MANY_INVALID='Too many invalid answers; stopping without writing .env.
+For an unattended install, re-run with --non-interactive and the required flags (--password-file, and one embedding provider: --fold-gemini-key-file, --fold-openrouter-key-file or --fold-ollama-url).
+Run install.sh --help for all options.'
+
+MSG_UPGRADE_PROMPT_EOF_FMT='No answer: stopping. Nothing was changed.
+To upgrade without prompts, run:
+  cd %s && ./upgrade.sh v%s'
+
 MSG_STEP_DOWNLOAD_FMT='Downloading Arc deploy files (v%s)...'
 MSG_STEP_WRITE_ENV_FMT='Writing %s/.env (permissions 600) with generated secrets...'
 MSG_STEP_PULL_FMT='Pulling images for v%s...'
@@ -262,7 +274,10 @@ cleanup() {
     rm -f "$TMP_ENV_FILE"
   fi
 }
-trap cleanup EXIT INT TERM
+# Ctrl-C or TERM stops the install: cleanup runs from the EXIT trap. (A trap that
+# ran cleanup on INT or TERM would let the script carry on afterwards.)
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # ============================================================================
 # HELPERS
@@ -427,26 +442,42 @@ prompt_line() {
   local prompt="$1"
   local out_var="$2"
   local secret="${3:-0}"
+  local eof_msg="${4:-$MSG_PROMPT_EOF}"
   local line_reply=""
+  local rc=0
   if ! can_prompt; then
     die "$MSG_NO_TTY" 2
   fi
   if [[ -t 0 ]]; then
     if (( secret == 1 )); then
-      read -r -s -p "$prompt" line_reply
+      read -r -s -p "$prompt" line_reply || rc=$?
       printf '\n'
     else
-      read -r -p "$prompt" line_reply
+      read -r -p "$prompt" line_reply || rc=$?
     fi
   else
     if (( secret == 1 )); then
-      printf '%s' "$prompt" > /dev/tty
-      read -r -s line_reply < /dev/tty
-      printf '\n' > /dev/tty
+      printf '%s' "$prompt" > /dev/tty 2>/dev/null || rc=$?
+      if (( rc == 0 )); then
+        read -r -s line_reply < /dev/tty || rc=$?
+        printf '\n' > /dev/tty 2>/dev/null || true
+      fi
     else
-      printf '%s' "$prompt" > /dev/tty
-      read -r line_reply < /dev/tty
+      printf '%s' "$prompt" > /dev/tty 2>/dev/null || rc=$?
+      if (( rc == 0 )); then
+        read -r line_reply < /dev/tty || rc=$?
+      fi
     fi
+  fi
+  if (( rc != 0 )); then
+    if (( secret == 0 )); then
+      if [[ -t 0 ]]; then
+        printf '\n'
+      else
+        printf '\n' > /dev/tty 2>/dev/null || true
+      fi
+    fi
+    die "$eof_msg" 2
   fi
   line_reply="${line_reply%$'\r'}"
   printf -v "$out_var" '%s' "$line_reply"
@@ -455,8 +486,9 @@ prompt_line() {
 prompt_yes_no() {
   local prompt="$1"
   local default_ans="$2" # y or n
+  local eof_msg="${3:-$MSG_PROMPT_EOF}"
   local reply=""
-  prompt_line "$prompt" reply 0
+  prompt_line "$prompt" reply 0 "$eof_msg"
   reply="${reply#"${reply%%[![:space:]]*}"}"
   reply="${reply%"${reply##*[![:space:]]}"}"
   if [[ -z "$reply" ]]; then
@@ -469,7 +501,65 @@ prompt_yes_no() {
   esac
 }
 
+# Variables owned by .env (secrets, service wiring, and Compose steering).
+# Unset before calling `docker compose` so host shell exports never override
+# .env; documented staging image overrides (PLAYER_ONE_*_IMAGE, FOLD_IMAGE,
+# FOLD_VERSION, TRAEFIK_IMAGE, QDRANT_IMAGE) remain shell-settable.
+COMPOSE_UNSET_VARS=(
+  ARC_VERSION
+  HTTP_PORT
+  COMPOSE_FILE
+  COMPOSE_PATH_SEPARATOR
+  COMPOSE_PROJECT_NAME
+  COMPOSE_PROFILES
+  COMPOSE_ENV_FILES
+  COMPOSE_IGNORE_ORPHANS
+  PLAYER_ONE_GATEWAY_TOKEN
+  PLAYER_ONE_INTERNAL_SECRET
+  PLAYER_ONE_SEED_USERNAME
+  PLAYER_ONE_SEED_PASSWORD
+  PLAYER_ONE_PUBLIC_URL
+  PLAYER_ONE_GATEWAY_URL
+  PLAYER_ONE_CONTENT_URL
+  PLAYER_ONE_CONTENT_HOST
+  PLAYER_ONE_ROUTER_URL
+  PLAYER_ONE_ROUTER_HOST
+  SEARCH_INDEXER_API_KEY
+  FOLD_URL
+  FOLD_TOKEN
+  FOLD_WORKSPACE_PREFIX
+  ADMIN_BOOTSTRAP_TOKEN
+  ADMIN_API_KEY
+  LLM_PROVIDER_ARC_API_KEY
+  GOOGLE_API_KEY
+  OPENROUTER_API_KEY
+  OLLAMA_URL
+  INDEXING_MAX_FILE_BYTES
+  INDEXING_CONCURRENCY
+  CHUNK_SUMMARY_CONCURRENCY
+  VOICE_BOT_URL
+  VOICE_BOT_PUBLIC_URL
+  VOICE_BOT_LOG_LEVEL
+  ANTHROPIC_API_KEY
+  OPENAI_API_KEY
+  TELEGRAM_BOT_TOKEN
+  DISCORD_BOT_TOKEN
+  SLACK_BOT_TOKEN
+  SLACK_APP_TOKEN
+)
+
 run_docker() {
+  if [[ "${1:-}" == "compose" ]]; then
+    (
+      unset "${COMPOSE_UNSET_VARS[@]}"
+      if (( USE_SUDO_DOCKER == 1 )); then
+        sudo docker "$@"
+      else
+        docker "$@"
+      fi
+    )
+    return $?
+  fi
   if (( USE_SUDO_DOCKER == 1 )); then
     sudo docker "$@"
   else
@@ -1253,16 +1343,21 @@ fold_embedding_from_flags() {
   fi
 }
 
-# Asks for a key until one is given (hidden input).
+# Asks for a key until one is given (hidden input), stopping after 3 empty answers.
 prompt_fold_key() {
   local prompt="$1"
   local key_input=""
+  local attempts=0
   while :; do
     prompt_line "$prompt" key_input 1
     key_input="${key_input//[[:space:]]/}"
     if [[ -n "$key_input" ]]; then
       FOLD_EMBED_VALUE="$key_input"
       return 0
+    fi
+    attempts=$((attempts + 1))
+    if (( attempts >= 3 )); then
+      die "$MSG_PROMPT_TOO_MANY_INVALID" 2
     fi
     printf '%s\n' "$MSG_FOLD_KEY_EMPTY"
   done
@@ -1273,7 +1368,7 @@ say_to_tty() {
   if [[ -t 0 ]]; then
     printf '%s\n' "$1"
   else
-    printf '%s\n' "$1" > /dev/tty
+    printf '%s\n' "$1" > /dev/tty 2>/dev/null || die "$MSG_PROMPT_EOF" 2
   fi
 }
 
@@ -1284,6 +1379,7 @@ choose_fold_embedding() {
   can_prompt || die "$MSG_FOLD_EMBEDDING_MISSING" 2
 
   local choice="" url_input=""
+  local attempts=0 url_attempts=0
   say_to_tty "$MSG_PROMPT_FOLD_EMBEDDING"
   while :; do
     prompt_line "$MSG_PROMPT_FOLD_EMBEDDING_CHOICE" choice 0
@@ -1302,6 +1398,7 @@ choose_fold_embedding() {
         ;;
       3)
         say_to_tty "$MSG_FOLD_OLLAMA_NOTE"
+        url_attempts=0
         while :; do
           prompt_line "$MSG_PROMPT_FOLD_OLLAMA_URL" url_input 0
           url_input="${url_input//[[:space:]]/}"
@@ -1313,9 +1410,17 @@ choose_fold_embedding() {
           fi
           # shellcheck disable=SC2059
           printf "$MSG_FOLD_OLLAMA_URL_INVALID_FMT\n" "$url_input"
+          url_attempts=$((url_attempts + 1))
+          if (( url_attempts >= 3 )); then
+            die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+          fi
         done
         ;;
       *)
+        attempts=$((attempts + 1))
+        if (( attempts >= 3 )); then
+          die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+        fi
         printf '%s\n' "$MSG_FOLD_EMBEDDING_CHOICE_INVALID"
         ;;
     esac
@@ -1684,10 +1789,12 @@ main() {
 
     if [[ -n "$target_version" && "$current_ver" != "unknown" ]] && [[ "$(semver_cmp "$target_version" "$current_ver")" == "1" ]]; then
       if can_prompt && [[ -x "${install_dir}/upgrade.sh" ]]; then
-        local upgrade_prompt
+        local upgrade_prompt upgrade_eof_msg
         # shellcheck disable=SC2059
         upgrade_prompt="$(printf "$MSG_ALREADY_INSTALLED_NEWER_PROMPT_FMT" "$current_ver" "$target_version")"
-        if prompt_yes_no "$upgrade_prompt" "y"; then
+        # shellcheck disable=SC2059
+        upgrade_eof_msg="$(printf "$MSG_UPGRADE_PROMPT_EOF_FMT" "$install_dir" "$target_version")"
+        if prompt_yes_no "$upgrade_prompt" "y" "$upgrade_eof_msg"; then
           local upgrade_args=("v${target_version}" "--dir" "$install_dir")
           (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
           (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")
@@ -1767,15 +1874,24 @@ main() {
     if (( OPT_DRY_RUN == 1 && OPT_NON_INTERACTIVE == 1 )); then
       password="dry-run-placeholder"
     elif can_prompt; then
+      local pw_attempts=0
       while :; do
         local pw1="" pw2=""
         prompt_line "$MSG_PROMPT_PASSWORD" pw1 1
         if [[ -z "$pw1" ]]; then
+          pw_attempts=$((pw_attempts + 1))
+          if (( pw_attempts >= 3 )); then
+            die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+          fi
           printf '%s\n' "$MSG_PASSWORD_EMPTY"
           continue
         fi
         prompt_line "$MSG_PROMPT_PASSWORD_CONFIRM" pw2 1
         if [[ "$pw1" != "$pw2" ]]; then
+          pw_attempts=$((pw_attempts + 1))
+          if (( pw_attempts >= 3 )); then
+            die "$MSG_PROMPT_TOO_MANY_INVALID" 2
+          fi
           printf '%s\n' "$MSG_PASSWORD_MISMATCH"
           continue
         fi

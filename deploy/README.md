@@ -8,6 +8,7 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 - At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space.
 - **An embedding provider for memory search**, which the install needs: a Google Gemini API key (free tier; see [Getting a free Gemini API key](#getting-a-free-gemini-api-key)), an OpenRouter API key, or your own Ollama. See [Memory search (Fold)](#memory-search-fold).
 - `curl`, `tar`, and `openssl`. Docker Engine 26.0 or later with Docker Compose 2.26.0 or later is required (the `fold` service mounts one subpath of a volume, which older versions reject for the whole Compose file). The one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking, and `install.sh` and `upgrade.sh` stop before changing anything on an older Docker, naming the versions found and how to update.
+- `install.sh`, `upgrade.sh` and `restore.sh` act on whatever Docker your shell points at (your Docker context or `DOCKER_HOST`); check with `docker context show`.
 - An AI model provider account (API key or subscription) to connect in the app once it is up. Nothing answers until a provider is connected, and credentials are stored in the encrypted vault from the UI rather than in plaintext `.env` files.
 
 ## One-line install (recommended)
@@ -146,7 +147,7 @@ Fold turns text into vectors with an **embedding provider**, and it needs exactl
 
 **What Fold can read:** your workspaces only (uploads, imports and agent memory notes), read-only. Fold's container mounts just the `workspaces` folder of `player-one-home` and runs as the gateway's own user (uid 1000), so it never sees the vault keys, sign-in stores, settings (`1p.json`, `.env`) or chat histories. Files a sandboxed agent keeps private to its own user stay unreadable to Fold as well.
 
-**First index:** Fold indexes each project once, on its next index pass (a change in it, or a rebuild). The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
+**First index:** Memory search starts indexing by itself within a minute of connecting an AI account after sign-in. When your first usable chat model connects, Arc queues one incremental (non-force) pass across the Fold projects it manages, picking up any files added before an AI account was connected; further models, edits and reconnects do not re-queue. After that, changes are pushed as files are written, and a gateway restart only retries projects whose Fold health report shows failed files. The summaries use your Arc model and the vectors use your embedding provider. Files over 2 MiB are skipped; raise `INDEXING_MAX_FILE_BYTES` in `.env` to include them. Rebuild a memory space to index its older files at once.
 
 Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-project `max_file_bytes`, set when Arc attaches the workspace). Lowering a project's `max_file_bytes`, or `INDEXING_MAX_FILE_BYTES`, later removes the memories of already-indexed files that are now over it. Raising it is safe.
 
@@ -178,17 +179,32 @@ If Fold has never had a provider (it is waiting, and `./smoke-check.sh` says so)
 
 ### Changing the embedding provider
 
-> **Not yet run on a real install.** These steps follow Fold Community's code and will be checked on a test machine.
+> **Not yet run on a real install.** The command and the steps follow Fold Community's code and will be checked on a test machine.
 
-Fold keeps the provider it first started with, and vectors from different models don't mix, so `./upgrade.sh` refuses to switch. Switching by hand rebuilds only the vectors (`qdrant-data`) from the summaries Fold already holds: embedding calls only, no calls to your language model. **Never remove `fold-data`:** it holds Fold's project registrations, which Arc points at, memories with no file behind them, and the summaries.
+Fold keeps the provider it first started with, and vectors from different models don't mix, so a version upgrade refuses to switch. A switch rebuilds only the vectors (`qdrant-data`) from the summaries Fold already holds: embedding calls only, no calls to your language model. **Never remove `fold-data`:** it holds Fold's project registrations, which Arc points at, memories with no file behind them, and the summaries.
 
-Memory search returns nothing for a project until its rebuild has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)). Run these from your install folder, one block at a time:
+Memory search returns nothing for a project until its rebuild has finished. Take a backup first (`./upgrade.sh` offers one, or see [Backing up](#backing-up)). Then, from your install folder, pass the new provider's flag:
+
+```bash
+cd ~/arc
+./upgrade.sh --switch-embedding-provider --fold-ollama-url http://host.docker.internal:11434
+```
+
+First it estimates what the rebuild sends, and to which provider and `.env` variable, counting the way Fold's rebuild works: for each indexed chunk, the whole source lines it covers plus its summary; for any other memory, its text. It reads every indexed file once inside the Fold container (a few minutes on a very large install), and only the total leaves it. It shows a range, from bytes ÷ 4 to bytes ÷ 1.5 tokens (the provider's own count may differ), and the high end's cost at published prices for Gemini and OpenRouter; an Ollama rebuild has no API cost. Files with very long lines (exports, minified JSON) can make this tens of millions of tokens, which a paid key bills for. A Fold release whose rebuild caps each row at 12,288 bytes is counted with that cap. `--verbose` also prints the byte total, the cap and the Fold version. Then it asks once (y/N, with the number of projects; `--yes` skips the question), removes Fold's old provider, removes `qdrant-data` only, writes the new provider to `.env` and empties the other two (the previous `.env` is kept as `.env.pre-switch.<time>`, mode 600), starts Arc, and rebuilds every project's vectors, waiting until each has finished. Fold's token stays inside the Fold container throughout.
+
+**Stopping cancels the rebuild.** Fold's rebuild jobs ignore a project pause and start again by themselves after a rate limit, so they would keep spending on a paid key. Ctrl-C, or any failure part way, cancels every rebuild job the command started and lists them. Start it again with `./upgrade.sh --rebuild-embeddings`, which shows the same estimate and asks first.
+
+**Rows that couldn't be rebuilt in place.** If Fold defers any rows (for example, files indexed under an older chunker or a different chunk size), the command waits for Fold's follow-up reindex to finish and then reports, per project, how many rows in how many files couldn't be rebuilt and the command to run a forced full rebuild (`POST /projects/<id>/reindex` with `{"force":true}`). A forced rebuild re-summarises every file in that project (using LLM tokens as well as embeddings), so `./upgrade.sh` never runs it automatically.
+
+#### By hand
+
+The same steps, one block at a time:
 
 ```bash
 cd ~/arc
 
 # 1. Remove Fold's current embedding provider (Fold's token stays inside the container, off every command line).
-docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
 api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
 for id in $(api http://127.0.0.1:3030/providers/embedding | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
   api -o /dev/null -w "removed provider $id: HTTP %{http_code}\n" -X DELETE "http://127.0.0.1:3030/providers/embedding/$id"
@@ -208,7 +224,7 @@ docker compose up -d
 ./smoke-check.sh
 
 # 5. Rebuild each project's vectors from its stored summaries.
-docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
 api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
 off=0
 while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4)"; [ -n "$ids" ]; do
@@ -218,6 +234,18 @@ while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -
   off=$((off + 100))
 done'
 ```
+
+To stop a rebuild by hand, cancel its jobs. Pausing a project does not stop them:
+
+```bash
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+for job in $(api "http://127.0.0.1:3030/status/jobs?status=active&job_type=heal_embeddings&limit=100" | grep -o "\"id\":\"[^\"]*\"" | cut -d\" -f4); do
+  api -o /dev/null -w "cancelled $job: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/status/jobs/$job/cancel"
+done'
+```
+
+Run it again until it cancels nothing.
 
 If you set `COMPOSE_PROJECT_NAME` in `.env`, use that name instead of `arc` in `arc_qdrant-data`.
 
@@ -249,6 +277,8 @@ To enable real-time voice calls in the same Compose stack:
 3. Connect speech-to-text and text-to-speech provider credentials inside the app.
 
 ## Environment reference by service
+
+Secrets, provider keys, and service wiring come from `.env` only; shell exports of those names are ignored (image overrides such as `PLAYER_ONE_*_IMAGE` and `FOLD_IMAGE`, `HTTP_PORT`, Traefik host labels, and `ui` build arguments remain Compose-interpolated).
 
 ### Runtime (`gateway`)
 
@@ -315,6 +345,14 @@ To enable real-time voice calls in the same Compose stack:
 | `INDEXING_CONCURRENCY` | Optional | *(empty; Fold default `4`)* | Files indexed at once. **Known issue:** Fold's LLM timeout is a fixed 60 s, so if Arc's own chat model is a slow local model, files can fail to index while the job still says completed; set both this and `CHUNK_SUMMARY_CONCURRENCY` to `1` to avoid it. |
 | `CHUNK_SUMMARY_CONCURRENCY` | Optional | *(empty; Fold default `6`)* | Summary LLM calls in flight at once. **Known issue:** set both this and `INDEXING_CONCURRENCY` to `1` if Arc's own chat model is a slow local model (see above). |
 | `LLM_PROVIDER_ARC_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
+
+**When a file is missing from search:** Files pushed to Fold by Arc (`notify-changes`) aren't flagged in Fold's health when they fail yet, so if a file you added is still missing (for example after a slow local model timed out), run a non-force reindex on that project. On screen, click **Index changes** on the memory space's Fold tab (`/manage/memories/<slug>/fold`), or ask the assistant to reindex that workspace (the **Reindex** button in a workspace's Fold panel runs a full re-index rather than an incremental pass). From the command line, send a non-force `POST /projects/<id>/reindex` with the token kept on stdin inside the Fold container:
+
+```bash
+docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
+api() { printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s -K - "$@"; }
+api -o /dev/null -w "reindex: HTTP %{http_code}\n" -X POST "http://127.0.0.1:3030/projects/<id>/reindex"'
+```
 
 ### Qdrant (`qdrant`)
 
