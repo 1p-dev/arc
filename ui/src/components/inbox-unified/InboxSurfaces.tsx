@@ -109,6 +109,8 @@ export function InboxPanelHost() {
 
 function InboxPanel() {
   const navigate = useNavigate();
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const { panel, tab, setTab, entry, openEntry, toList, close, onOwnStep, markedId } = usePanelPlace();
   return (
     <Dialog open={panel.open} onOpenChange={(next) => (next ? openInbox() : close())}>
@@ -118,9 +120,26 @@ function InboxPanel() {
               not (Frank, 17 Dec 2026: "it should be over the whole viewport"). */}
           <div aria-hidden="true" data-inbox-panel-dim="" className="pointer-events-auto fixed inset-0 bg-black/25 dark:bg-black/50" onClick={close} />
           <DialogPrimitive.Content
+            ref={contentRef}
             data-inbox-panel=""
             aria-describedby={undefined}
-            onOpenAutoFocus={(event) => event.preventDefault()}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              // Remember who held focus before opening (including an app iframe like Live arc, since this dialog has
+              // no DialogTrigger for Radix to return focus to) and pull focus onto the panel surface itself so Escape
+              // reaches Radix's DismissableLayer without painting a focus ring on a child button.
+              const prev = document.activeElement;
+              returnFocusRef.current = prev instanceof HTMLElement && prev !== document.body ? prev : null;
+              contentRef.current?.focus({ preventScroll: true });
+            }}
+            onCloseAutoFocus={(event) => {
+              const target = returnFocusRef.current;
+              returnFocusRef.current = null;
+              if (target && target.isConnected) {
+                event.preventDefault();
+                target.focus({ preventScroll: true });
+              }
+            }}
             // A toast's press (Dismiss's Undo) is not a press outside the panel: the panel stays open under it.
             onPointerDownOutside={(event) => {
               if (isToastPress(event.target)) event.preventDefault();
@@ -141,6 +160,7 @@ function InboxPanel() {
               onOpenEntry={openEntry}
               onBack={toList}
               onOpenPage={() => {
+                returnFocusRef.current = null;
                 closeInbox();
                 // The page takes the entry's place in history rather than stacking on it.
                 navigate(entry ? inboxPathFor({ entryId: entry.id }) : inboxPathFor({ tab }), { replace: onOwnStep });
