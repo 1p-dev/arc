@@ -337,6 +337,12 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner(
     "keepTarget",
     "state",
+    "store-strip-notice.json",
+    "The legacy-CLI auth-store strip alerts this instance already sent to its operator; the target tracks its own.",
+  ),
+  pathOwner(
+    "keepTarget",
+    "state",
     "call-answers-upgrade.json",
     "Whether this instance's call-answers upgrade has run, and the bell lines it still owes; the target runs and announces its own, so a restored copy never stops it.",
   ),

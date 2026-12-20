@@ -1846,6 +1846,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
       await announceKeptOutKeys();
       await announceAccountUse();
+      const { startStoreStripNoticeWatcher } = await import("./store-strip-notice.js");
+      await startStoreStripNoticeWatcher();
     });
   }
   // Each coding harness's own list of accounts, once: its pool as it stood before lists, so what served a harness
