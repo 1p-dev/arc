@@ -530,6 +530,7 @@ export type SessionEntry = {
   /**
    * The session's last move between accounts of one provider (account placement, part 6): the placer's choice when
    * its account hit a limit (`limit`), when its cache had gone cold on an account past its stop point (`cache_cold`),
+   * when an auto-placed session moved off a plan past its own early stop while warm (`plan_stop`),
    * or when an overflow compaction could only run on another account (`overflow`). `authProfileOverride` holds the
    * account it moved to; this says why, and from where.
    */
@@ -1281,7 +1282,7 @@ export type SessionLastRequest = {
 };
 
 /** Why a session's account last moved (`SessionEntry.authProfileMove`). */
-export type SessionAccountMoveCause = "limit" | "cache_cold" | "compaction" | "unavailable";
+export type SessionAccountMoveCause = "limit" | "cache_cold" | "plan_stop" | "compaction" | "unavailable";
 
 /** A session's move from one account to another, and when (epoch ms). */
 export type SessionAccountMove = {
