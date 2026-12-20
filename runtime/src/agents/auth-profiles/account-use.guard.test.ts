@@ -25,6 +25,7 @@ const NOT_A_USE_DECISION: Record<string, string> = {
   "src/agents/auth-profiles/integrity.ts": "store plumbing: prunes removed accounts",
   "src/agents/auth-profiles/migrate-saved-choices.ts": "store plumbing: moves saved choices",
   "src/agents/auth-profiles/migrate-virtual-accounts.ts": "store plumbing: carries the maps forward",
+  "src/agents/auth-profiles/store-sidecar.ts": "store plumbing: sidecar snapshot and stripped-store check",
   "src/agents/auth-profiles/store.ts": "store plumbing: load, merge, save",
   "src/agents/auth-profiles/upsert-with-lock.ts": "store plumbing: upsert",
   "src/agents/harness-permissions/agent-use-facts.runtime.ts":

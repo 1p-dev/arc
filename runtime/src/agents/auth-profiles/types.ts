@@ -249,6 +249,11 @@ export type RemovedProfileTombstone = {
 
 export type AuthProfileStore = {
   version: number;
+  /**
+   * Format stamp written by every Arc store save. Legacy fixed-payload CLI
+   * writers drop this field, allowing Arc to detect a foreign rewrite.
+   */
+  arcFormat?: number;
   profiles: Record<string, AuthProfileCredential>;
   /**
    * Optional per-agent preferred profile order overrides.

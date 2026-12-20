@@ -443,6 +443,9 @@ export const instanceApplier: EntityApplier = {
         hostedAppAddresses = prepared.addresses;
       }
       if (file.root === "home" && file.path === AUTH_PROFILES_PATH) {
+        // Note: `boot-restore.ts` removes any stale target `auth-profiles.arc.json`
+        // sidecar when moving this staged store into place, so restoring an older
+        // pre-`arcFormat` backup never grafts the target's old sidecar onto it.
         const live = readJsonOrNull(resolveUnderRoot(dir, AUTH_PROFILES_PATH));
         const merged = keepTargetPlatformProfiles(JSON.parse(readFileSync(staged, "utf-8")) as unknown, live);
         writeStagedFile(dir, staged, `${JSON.stringify(merged, null, 2)}\n`);

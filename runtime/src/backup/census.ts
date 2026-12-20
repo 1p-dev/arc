@@ -671,6 +671,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "agents/default/agent/auth-profiles.json",
     "The canonical auth store: provider accounts with values redacted and vault references intact unless secrets are ticked.",
   ),
+  pathOwner(
+    "rebuild",
+    "home",
+    "agents/default/agent/auth-profiles.arc.json",
+    "Non-secret Arc sections and machine sign-ins sidecar; rebuilt on the next auth store save.",
+  ),
   pathOwner("leave", "home", "agents/default/agent/*.lock.sqlite", "An auth-store lock file."),
   carry("home", "credentials", "Legacy credentials folder.", { secret: true }),
   carry("home", "exec-approvals.json", "Exec approval rules."),

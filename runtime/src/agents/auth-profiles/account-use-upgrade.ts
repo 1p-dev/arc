@@ -30,7 +30,14 @@ import {
 import { outsideLossWords } from "../../canon/routing-kinds.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { accountUse, setAccountUse } from "./account-use.js";
+import { resolveAuthStorePath } from "./paths.js";
 import { servedKindsOfStoredProfile, storedProfileCanBill } from "./routability.js";
+import {
+  hasAccountPlacesMigrationMarker,
+  hasAuthStoreSidecar,
+  isStoreStripped,
+  type StrippedStoreGuardContext,
+} from "./store-sidecar.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -126,8 +133,15 @@ function noticeKinds(store: AuthProfileStore, profileId: string): string[] | und
  * Record, in the store in hand, what the switches start as, and mark the store. Undefined when it ran before. Pure over
  * the store: the boot step below holds the lock.
  */
-export function recordAccountUsesInStore(store: AuthProfileStore, now: number): AccountUseUpgrade | undefined {
+export function recordAccountUsesInStore(
+  store: AuthProfileStore,
+  now: number,
+  guard?: StrippedStoreGuardContext,
+): AccountUseUpgrade | undefined {
   if (store.accountUseSince !== undefined) {
+    return undefined;
+  }
+  if (guard && isStoreStripped(store, guard)) {
     return undefined;
   }
   const at = new Date(now).toISOString();
@@ -296,22 +310,39 @@ export async function recordAccountUsesAtUpgrade(
   params: {
     agentDir?: string;
     now?: number;
+    hasPlacesMigrationMarker?: () => boolean;
     log?: { info: (message: string) => void; warn: (message: string) => void };
   } = {},
 ): Promise<AccountUseUpgrade | undefined> {
   let recorded: AccountUseUpgrade | undefined;
   let read = false;
+  let skippedStripped = false;
+  const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
+  const authPath = resolveAuthStorePath(agentDir);
+  const checkPlacesMarker = params.hasPlacesMigrationMarker ?? hasAccountPlacesMigrationMarker;
   try {
     await updateAuthProfileStoreWithLock({
-      agentDir: params.agentDir ?? resolvePlayerOneCodingAgentDir(),
+      agentDir,
       updater: (store) => {
         read = true;
-        recorded = recordAccountUsesInStore(store, params.now ?? Date.now());
+        const guard: StrippedStoreGuardContext = {
+          hasSidecar: hasAuthStoreSidecar(authPath),
+          hasPlacesMigrationMarker: checkPlacesMarker(),
+        };
+        if (store.accountUseSince === undefined && isStoreStripped(store, guard)) {
+          skippedStripped = true;
+          return false;
+        }
+        recorded = recordAccountUsesInStore(store, params.now ?? Date.now(), guard);
         return recorded !== undefined;
       },
     });
     if (!read) {
       params.log?.warn(`evt=${ACCOUNT_USE_RECORDED_EVENT}-skipped reason=store_unreadable`);
+      return undefined;
+    }
+    if (skippedStripped) {
+      params.log?.warn(`evt=${ACCOUNT_USE_RECORDED_EVENT}-skipped reason=store_stripped`);
       return undefined;
     }
     if (recorded) {
@@ -340,12 +371,23 @@ const agentStoresPersisting = new Set<string>();
  */
 export function upgradeAgentStoreOnFirstRead(
   params: { agentDir: string; store: AuthProfileStore },
-  deps: { persist?: (agentDir: string) => Promise<unknown>; now?: () => number } = {},
+  deps: {
+    persist?: (agentDir: string) => Promise<unknown>;
+    now?: () => number;
+    hasPlacesMigrationMarker?: () => boolean;
+  } = {},
 ): void {
   if (params.store.accountUseSince !== undefined || Object.keys(params.store.profiles ?? {}).length === 0) {
     return;
   }
-  recordAccountUsesInStore(params.store, (deps.now ?? Date.now)());
+  const guard: StrippedStoreGuardContext = {
+    hasSidecar: hasAuthStoreSidecar(resolveAuthStorePath(params.agentDir)),
+    hasPlacesMigrationMarker: (deps.hasPlacesMigrationMarker ?? hasAccountPlacesMigrationMarker)(),
+  };
+  if (isStoreStripped(params.store, guard)) {
+    return;
+  }
+  recordAccountUsesInStore(params.store, (deps.now ?? Date.now)(), guard);
   if (agentStoresPersisting.has(params.agentDir)) {
     return;
   }

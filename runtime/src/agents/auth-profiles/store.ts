@@ -11,12 +11,13 @@ import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { coerceSecretRef, isValidEnvSecretRefId } from "../../config/types.secrets.js";
 import { fileChangeStamp } from "../../infra/file-change-stamp.js";
-import { loadJsonFile, saveJsonFileAtomic, saveJsonFileAtomicAsync } from "../../infra/json-file.js";
+import { loadJsonFile } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { COPILOT_MODELS_METADATA_KEY } from "../providers/github-copilot-api.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
 import {
+  AUTH_STORE_ARC_FORMAT,
   AUTH_STORE_LOCK_OPTIONS,
   AUTH_STORE_STAGE_SLOW_MS,
   AUTH_STORE_VERSION,
@@ -33,6 +34,17 @@ import {
 } from "./machine-sign-in-credential.js";
 import { pruneModelCooldowns } from "./model-cooldowns.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
+import {
+  coerceArcFormat,
+  GATEWAY_STORE_KEYS,
+  healStrippedStoreFromSidecar,
+  noteReadOnlyStripDetected,
+  readAuthStoreSidecar,
+  recordStoreHealEvent,
+  type StoreHealEvent,
+  writeAuthStoreWithSidecarAsync,
+  writeAuthStoreWithSidecarSync,
+} from "./store-sidecar.js";
 import type { AccountKindPlaces, AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 import { sanitizeCredentialVirtualAccountFields } from "./virtual-account-fields.js";
 
@@ -56,6 +68,7 @@ type AuthProfileStoreLoadResult = {
   persistOnMutation: boolean;
   inheritedFromMain?: boolean;
   legacyPathToDelete?: string;
+  healedEvent?: StoreHealEvent;
 };
 
 function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions): boolean {
@@ -64,26 +77,6 @@ function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions)
 
 /** The credential types that hold (or point at) a secret. A `machine` entry is read apart (`parseMachineSignInEntry`). */
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
-
-/** Top-level auth-store keys the runtime owns and rewrites on save. */
-const GATEWAY_STORE_KEYS = new Set([
-  "version",
-  "profiles",
-  "order",
-  "lastGood",
-  "usageStats",
-  "operatorDisabled",
-  "accountPlace",
-  "accountKindPlaces",
-  "accountYes",
-  "accountYesSince",
-  "agentUse",
-  "arcUse",
-  "unattendedUse",
-  "othersUse",
-  "accountUseSince",
-  "ownerBilling",
-]);
 
 /**
  * Top-level keys the runtime does not own -- e.g. the player-one plugin's
@@ -368,6 +361,15 @@ export async function updateAuthProfileStoreWithLock(params: {
         if (updaterChanged || loaded.persistOnMutation) {
           reconcileAuthProfileStoreReferences(store);
           await saveAuthProfileStoreAsync(store, params.agentDir);
+          if (loaded.healedEvent) {
+            if (loaded.healedEvent.kind === "restored") {
+              const r = loaded.healedEvent.restored;
+              log.warn(
+                `evt=auth_store_healed machineSignIns=${r.machineSignIns} agentUse=${r.agentUse} accountUse=${r.accountUse} placesAndYeses=${r.placesAndYeses} operatorDisabled=${r.operatorDisabled} externalCliRemoved=${r.externalCliRemoved} ownerBilling=${r.ownerBilling} droppedOldCli=${r.droppedOldCliCount} droppedTombstoned=${r.droppedTombstonedCount}`,
+              );
+            }
+            recordStoreHealEvent(loaded.healedEvent);
+          }
           // A write that adds, removes or replaces an account drops the frozen runtime snapshots, as an OAuth sign-in
           // does, so the running gateway reads the accounts from disk from now on. The snapshot overlay refreshes only
           // availability state and settings: without this, an account written while the gateway runs (a Player One
@@ -608,9 +610,11 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
           {} as Record<string, string[]>,
         )
       : undefined;
+  const arcFormat = coerceArcFormat(record.arcFormat);
   return {
     ...collectForeignStoreKeys(record),
     version: Number(record.version ?? AUTH_STORE_VERSION),
+    ...(arcFormat !== undefined ? { arcFormat } : {}),
     profiles: normalized,
     order,
     lastGood:
@@ -857,10 +861,12 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     reconcileAuthProfileStoreReferences(base);
     return base;
   }
+  const mergedArcFormat = override.arcFormat ?? base.arcFormat;
   const merged: AuthProfileStore = {
     ...collectForeignStoreKeys(base),
     ...collectForeignStoreKeys(override),
     version: Math.max(base.version, override.version ?? base.version),
+    ...(mergedArcFormat !== undefined ? { arcFormat: mergedArcFormat } : {}),
     profiles: { ...base.profiles, ...override.profiles },
     order: mergeRecord(base.order, override.order),
     lastGood: mergeRecord(base.lastGood, override.lastGood),
@@ -1272,14 +1278,37 @@ function loadAuthProfileStoreForAgentDetailed(
   clearAuthStoreLoadError(authPath);
   if (state.status === "ok") {
     const asStore = state.store;
+    let healed = false;
+    let healedEvent: StoreHealEvent | undefined;
+    // Detect a legacy fixed-payload rewrite (arcFormat stripped while sidecar
+    // exists) BEFORE external CLI sync and reference reconciliation, so restored
+    // tombstones block CLI resurrection and restored machine sign-ins keep their
+    // agent-use switches.
+    if (asStore.arcFormat === undefined) {
+      const sidecar = readAuthStoreSidecar(authPath);
+      if (sidecar) {
+        const result = healStrippedStoreFromSidecar(asStore, sidecar);
+        healed = result.healed;
+        healedEvent = result.event;
+        if (!forMutation && healed && noteReadOnlyStripDetected(sidecar.savedAt)) {
+          log.warn(
+            "evt=auth_store_strip_detected_on_read (read-only load healed in memory; next locked write persists recovery)",
+          );
+        }
+      }
+    }
     // Loads are disk-read-only. A locked mutation may persist the same in-memory
-    // CLI reconciliation after it has reloaded the canonical file.
+    // CLI reconciliation and sidecar heal after it has reloaded the canonical file.
     const synced = syncExternalCli ? syncExternalCliCredentialsTimed(asStore, { log: !readOnly }) : false;
     reconcileAuthProfileStoreReferences(asStore);
-    if (!forMutation && !readOnly) {
+    if (!forMutation && !readOnly && !healed) {
       writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), asStore);
     }
-    return { store: asStore, persistOnMutation: synced };
+    return {
+      store: asStore,
+      persistOnMutation: synced || (forMutation && healed),
+      ...(forMutation && healedEvent ? { healedEvent } : {}),
+    };
   }
 
   // Fallback: expose main-agent credentials when a subagent has no local store.
@@ -1663,6 +1692,7 @@ function prepareAuthProfileStoreSave(
   const payload = {
     ...collectForeignStoreKeys(store),
     version: AUTH_STORE_VERSION,
+    arcFormat: AUTH_STORE_ARC_FORMAT,
     profiles,
     order: store.order ?? undefined,
     lastGood: store.lastGood ?? undefined,
@@ -1691,13 +1721,13 @@ function finalizeAuthProfileStoreSave(authPath: string, mtimeMs: number | null, 
 
 export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string): void {
   const { authPath, payload } = prepareAuthProfileStoreSave(store, agentDir);
-  saveJsonFileAtomic(authPath, payload);
-  finalizeAuthProfileStoreSave(authPath, readAuthStoreMtimeMs(authPath), payload);
+  const saved = writeAuthStoreWithSidecarSync(authPath, payload);
+  finalizeAuthProfileStoreSave(authPath, readAuthStoreMtimeMs(authPath), saved);
 }
 
 /** Off-loop atomic save for locked async writers (`updateAuthProfileStoreWithLock`). */
 export async function saveAuthProfileStoreAsync(store: AuthProfileStore, agentDir?: string): Promise<void> {
   const { authPath, payload } = prepareAuthProfileStoreSave(store, agentDir);
-  await saveJsonFileAtomicAsync(authPath, payload);
-  finalizeAuthProfileStoreSave(authPath, await readAuthStoreMtimeMsAsync(authPath), payload);
+  const saved = await writeAuthStoreWithSidecarAsync(authPath, payload);
+  finalizeAuthProfileStoreSave(authPath, await readAuthStoreMtimeMsAsync(authPath), saved);
 }

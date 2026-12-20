@@ -353,11 +353,16 @@ async function runStep(
     case "replaceDatabase": {
       assertStaged(step.from);
       const dir = rootDir(step.root, roots);
+      const staleSiblings =
+        step.kind === "moveFile" && step.root === "home" && step.to === "agents/default/agent/auth-profiles.json"
+          ? [resolveUnderRoot(dir, "agents/default/agent/auth-profiles.arc.json")]
+          : [];
       moveIntoPlace(
         dir,
         resolveUnderRoot(dir, step.from),
         resolveUnderRoot(dir, step.to),
         step.kind === "replaceDatabase",
+        staleSiblings,
       );
       return;
     }
@@ -400,9 +405,18 @@ async function runStep(
  * would otherwise be replayed onto the restored snapshot. Neither end may pass
  * through a link below the root `dir`.
  */
-export function moveIntoPlace(dir: string, from: string, to: string, database: boolean): void {
+export function moveIntoPlace(
+  dir: string,
+  from: string,
+  to: string,
+  database: boolean,
+  staleSiblings: readonly string[] = [],
+): void {
   assertNoSymlinkBelow(dir, from);
   assertNoSymlinkBelow(dir, to);
+  for (const sibling of staleSiblings) {
+    assertNoSymlinkBelow(dir, sibling);
+  }
   if (!existsSync(from)) {
     if (existsSync(to)) {
       return;
@@ -414,6 +428,9 @@ export function moveIntoPlace(dir: string, from: string, to: string, database: b
     for (const suffix of ["-wal", "-shm", "-journal"]) {
       rmSync(`${to}${suffix}`, { force: true });
     }
+  }
+  for (const sibling of staleSiblings) {
+    rmSync(sibling, { force: true });
   }
   renameSync(from, to);
 }
