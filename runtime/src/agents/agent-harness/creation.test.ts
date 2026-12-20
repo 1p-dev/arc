@@ -194,13 +194,26 @@ describe("the harness block", () => {
       expect(made).toMatchObject({ ok: false, error: "harness_model_needed" });
     });
 
-    it("makes an Antigravity CLI agent with no model and no computer, reading no list: its own sign-in brings its models", async () => {
-      // Its sessions still refuse to start until the operator sets its computer on the agent's page
-      // (`acp/control-plane/harness-endpoint.own-sign-in.test.ts`).
+    it("makes an Antigravity CLI agent with a paired computer and no model, reading no list: its own sign-in brings its models", async () => {
       const arcDefaultModel = vi.fn(async () => ({ own: false as const }));
-      const made = await plan({ name: "antigravity" }, OPERATOR, deps({ arcDefaultModel }));
-      expect(made).toMatchObject({ ok: true, plan: { row: { harness: "antigravity", model: null, machine: null } } });
+      const made = await plan({ name: "antigravity", machine: "runner-host" }, OPERATOR, deps({ arcDefaultModel }));
+      expect(made).toMatchObject({
+        ok: true,
+        plan: { row: { harness: "antigravity", model: null, machine: "runner-host" } },
+      });
       expect(arcDefaultModel).not.toHaveBeenCalled();
+
+      const refused = await plan(
+        { name: "antigravity" },
+        OPERATOR,
+        deps({ arcDefaultModel, listMachines: () => Object.values(MACHINES) }),
+      );
+      expect(refused).toEqual({
+        ok: false,
+        error: "harness_machine_required",
+        message:
+          "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: runner-host is the only one paired. Nothing was created.",
+      });
     });
 
     it("keeps the model it is given, reading no list for it", async () => {
