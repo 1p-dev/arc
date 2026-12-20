@@ -41,6 +41,7 @@ import {
 } from "./auth-profiles.js";
 import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
 import { attemptOAuthRefreshRescue } from "./auth-profiles/oauth-refresh-rescue.js";
+import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
 import { virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import {
   classifyProviderAccountFailure,
@@ -338,6 +339,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       rescueRetryProfileId = undefined;
     } else {
       const selectionStore = store;
+      const selectionNow = params.now?.();
       const selection = selectAuthProfile({
         cfg: params.cfg,
         store,
@@ -349,12 +351,13 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         exclude: tried,
         allowCooldownProbe: probeAvailable,
         routableFor: "chat",
+        isPastPlanStop: planOwnStopMatcher({ store, provider, cfg: params.cfg, now: selectionNow }),
         // The caller's active account is the one the chat is already running on
         // (a user's pin, or an account the walk admitted): a choice already made,
         // so the rotation keeps it even when it is kept out of automatic use.
         ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
         ...(chooseMove ? { chooseMove: (available: readonly string[]) => chooseMove(available, selectionStore) } : {}),
-        now: params.now?.(),
+        now: selectionNow,
       });
       const selected = selection.profileId;
       if (!selected || (selection.allInCooldown && !selection.isProbe)) {
@@ -469,6 +472,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       }
       lastError = error;
       tried.add(profileId);
+      const peekNow = params.now?.();
       const peek = selectAuthProfile({
         cfg: params.cfg,
         store,
@@ -480,11 +484,12 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         exclude: tried,
         allowCooldownProbe: probeAvailable,
         routableFor: "chat",
+        isPastPlanStop: planOwnStopMatcher({ store, provider, cfg: params.cfg, now: peekNow }),
         // The caller's active account is the one the chat is already running on
         // (a user's pin, or an account the walk admitted): a choice already made,
         // so the rotation keeps it even when it is kept out of automatic use.
         ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
-        now: params.now?.(),
+        now: peekNow,
       });
       params.onEvent?.({
         kind: "rotate",

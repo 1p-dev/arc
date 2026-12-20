@@ -446,6 +446,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
     parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
     parentProjectId:
@@ -463,6 +464,8 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       method: "sessions.patch",
       params: {
         key: sessionKey,
+        failIfExists: true,
+        initiatedBy: "agent",
         spawnedBy: requesterInternalKey,
         ...(inheritedPoolId ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const } : {}),
         messageOrigin: originToRecord(spawningTurnOrigin),

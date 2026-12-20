@@ -251,3 +251,12 @@ export function isPastStopPoint(candidate: PlacementCandidate, stopPercentLeft?:
   const [weighed] = weigh([candidate]);
   return weighed !== undefined && weighed.known && isPastStop(weighed, rulesOf({ stopPercentLeft }));
 }
+
+/**
+ * Whether an account whose provider declared an early stop (`profile.stopNewAt`, e.g. Claude Pro at 75%) is at or
+ * past that stop on a current reading. Returns false for plans without a provider `stopNewAt` (such as Max) and for
+ * stale or unread accounts, so only verified early-stop plans are held back or evacuated.
+ */
+export function isPastPlanOwnStop(candidate: PlacementCandidate, stopPercentLeft?: number): boolean {
+  return candidate.profile.stopNewAt !== undefined && isPastStopPoint(candidate, stopPercentLeft);
+}
