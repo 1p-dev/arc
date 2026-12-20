@@ -2,6 +2,7 @@ import { useCallback, useState, type CSSProperties, type ReactNode } from "react
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { LayoutDashboard, MoreHorizontal, Plus } from "lucide-react";
+import { toast } from "sonner";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
@@ -12,9 +13,11 @@ import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
 import { Button } from "@/components/ui/button";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
+import { useGateway } from "@/gateway/hooks";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { AppAddress } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
+import { WholeSiteConfirmAlertDialog } from "./PageConfirmDialogs";
 import {
   pageItemSlotKey,
   type AppPage,
@@ -22,6 +25,11 @@ import {
   type PageItem,
   type PageItemScope,
 } from "./page-types";
+import {
+  confirmAppSiteWide,
+  readSiteWideConfirmReason,
+  type SiteWideConfirmReason,
+} from "./site-wide-confirm";
 
 const backdropStyle: CSSProperties = {
   scrollbarGutter: "stable",
@@ -29,6 +37,9 @@ const backdropStyle: CSSProperties = {
 
 export type PageAppRenderProps = {
   slotKey: string;
+  pageId: string;
+  itemId: string;
+  itemTitle: string;
   appRef: AppAddress;
   scope: PageItemScope;
   /** The declared view the frame opened with (when `what.view` is present). */
@@ -39,6 +50,8 @@ export type PageAppRenderProps = {
   onCount: (view: string, n: number) => void;
   /** Optional Remove callback when the app is no longer installed. */
   onRemoveMissing?: () => void;
+  /** Optional callback to revert an unconfirmed whole-site tab back to This project. */
+  onKeepToProject?: () => void;
 };
 
 export interface PageViewProps {
@@ -54,6 +67,8 @@ export interface PageViewProps {
   onEditPage?: () => void;
   /** Removes a missing-app tab directly from its error notice. */
   onRemoveItem?: (itemId: string) => void;
+  /** Reverts a whole-site tab to `scope: "project"` when the operator chooses "Keep to this project" on a mint refusal. */
+  onKeepItemToProject?: (itemId: string) => void;
   /**
    * Slot keys to mount immediately (hidden when inactive) on first load.
    * Dashboard passes its shared Live arc slot so the Tasks count appears before any Live arc tab is visited.
@@ -89,6 +104,10 @@ function buildAppQuery(view: string | null, chat: string | null): string {
 function PageAppBody({
   name,
   appProjectId,
+  pageId,
+  itemId,
+  itemTitle,
+  siteWide = false,
   initialQuery,
   activeView,
   chat,
@@ -96,9 +115,14 @@ function PageAppBody({
   allowAllProjects = false,
   onCount,
   onRemoveMissing,
+  onKeepToProject,
 }: {
   name: string;
   appProjectId?: string | null;
+  pageId: string;
+  itemId: string;
+  itemTitle: string;
+  siteWide?: boolean;
   initialQuery: string;
   activeView: string | null;
   chat?: string | null;
@@ -106,11 +130,48 @@ function PageAppBody({
   allowAllProjects?: boolean;
   onCount: (view: string, n: number) => void;
   onRemoveMissing?: () => void;
+  onKeepToProject?: () => void;
 }) {
   const navigate = useNavigate();
   const phone = useIsMobile();
+  const gateway = useGateway();
+  const { projects, scopeProjectId, lastProjectId } = useProject();
   const chatProject = useAppProject(appProjectId === undefined ? (chat ?? null) : null);
   const project = appProjectId === undefined ? chatProject : appOwnProject(appProjectId);
+
+  const [fallbackConfirm, setFallbackConfirm] = useState<{
+    reason: SiteWideConfirmReason;
+    reopen: () => void;
+  } | null>(null);
+  const [confirmingFallback, setConfirmingFallback] = useState(false);
+
+  const appRef: AppAddress = appProjectId
+    ? { source: "project", projectId: appProjectId, name }
+    : { source: "arc", name };
+  const effectiveProjectId = appProjectId || scopeProjectId || lastProjectId || "";
+  const projectName =
+    (Array.isArray(projects)
+      ? projects.find((entry) => entry.id === effectiveProjectId)?.name
+      : undefined) || "Harness Testing";
+
+  const handleConfirmFallback = async () => {
+    if (!fallbackConfirm || confirmingFallback) return;
+    const current = fallbackConfirm;
+    setConfirmingFallback(true);
+    try {
+      await confirmAppSiteWide(gateway, appRef);
+      setFallbackConfirm(null);
+      current.reopen();
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Could not confirm whole-site access.",
+      );
+    } finally {
+      setConfirmingFallback(false);
+    }
+  };
 
   return (
     <div className="h-full w-full" data-page-app-frame={name}>
@@ -121,6 +182,9 @@ function PageAppBody({
             place="page"
             projectId={projectId}
             appProjectId={appProjectId ?? null}
+            pageId={pageId}
+            itemId={itemId}
+            siteWide={siteWide}
             chat={chat ?? null}
             pretend={pretend}
             allowAllProjects={allowAllProjects}
@@ -128,26 +192,56 @@ function PageAppBody({
             activeView={activeView}
             hideChrome
             onRemoveMissing={onRemoveMissing}
+            onSiteWideNotConfirmed={({ reason, reopen }) => {
+              setFallbackConfirm({ reason: readSiteWideConfirmReason(reason), reopen });
+            }}
             onCount={onCount}
             onOpen={(ask) => openInThisWindow(ask, navigate, window, undefined, { phone })}
           />
         )}
       </AppInProject>
+      {fallbackConfirm ? (
+        <WholeSiteConfirmAlertDialog
+          open
+          reason={fallbackConfirm.reason}
+          appTitle={itemTitle || name}
+          projectName={projectName}
+          busy={confirmingFallback}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setFallbackConfirm(null);
+          }}
+          onKeep={() => {
+            setFallbackConfirm(null);
+            onKeepToProject?.();
+          }}
+          onConfirm={handleConfirmFallback}
+        />
+      ) : null}
     </div>
   );
 }
 
 function BareLiveArcSlot({
+  pageId,
+  itemId,
+  itemTitle,
+  siteWide,
   initialView,
   activeView,
   onCount,
   onRemoveMissing,
+  onKeepToProject,
   target,
 }: {
+  pageId: string;
+  itemId: string;
+  itemTitle: string;
+  siteWide: boolean;
   initialView: string | null;
   activeView: string | null;
   onCount: (view: string, n: number) => void;
   onRemoveMissing?: () => void;
+  onKeepToProject?: () => void;
   target: ArcTargetState;
 }) {
   const { allProjects } = useProject();
@@ -168,82 +262,122 @@ function BareLiveArcSlot({
     );
   }
   const inAllProjects = allProjects === true;
-  if (target.pretend && !inAllProjects) {
+  if (target.pretend && !inAllProjects && !siteWide) {
     return (
       <PageAppBody
         key="pretend"
         name={ARC_LIVE_APP_NAME}
+        pageId={pageId}
+        itemId={itemId}
+        itemTitle={itemTitle}
         initialQuery={buildAppQuery(initialView, target.chat)}
         activeView={activeView}
         chat={target.chat}
         pretend
         onCount={onCount}
         onRemoveMissing={onRemoveMissing}
+        onKeepToProject={onKeepToProject}
       />
     );
   }
   const chat = target.pretend ? null : target.chat;
-  const openChat = inAllProjects ? chat : null;
+  const openChat = inAllProjects || siteWide ? chat : null;
   return (
     <PageAppBody
-      key="real"
+      key={siteWide ? "site-wide" : "real"}
       name={ARC_LIVE_APP_NAME}
+      pageId={pageId}
+      itemId={itemId}
+      itemTitle={itemTitle}
+      siteWide={siteWide}
       initialQuery={buildAppQuery(initialView, openChat)}
       activeView={activeView}
       chat={openChat}
       allowAllProjects
       onCount={onCount}
       onRemoveMissing={onRemoveMissing}
+      onKeepToProject={onKeepToProject}
     />
   );
 }
 
 function OwnArcTargetLiveArcSlot({
+  pageId,
+  itemId,
+  itemTitle,
+  siteWide,
   initialView,
   activeView,
   onCount,
   onRemoveMissing,
+  onKeepToProject,
 }: {
+  pageId: string;
+  itemId: string;
+  itemTitle: string;
+  siteWide: boolean;
   initialView: string | null;
   activeView: string | null;
   onCount: (view: string, n: number) => void;
   onRemoveMissing?: () => void;
+  onKeepToProject?: () => void;
 }) {
   const target = useArcTarget();
   return (
     <BareLiveArcSlot
+      pageId={pageId}
+      itemId={itemId}
+      itemTitle={itemTitle}
+      siteWide={siteWide}
       initialView={initialView}
       activeView={activeView}
       onCount={onCount}
       onRemoveMissing={onRemoveMissing}
+      onKeepToProject={onKeepToProject}
       target={target}
     />
   );
 }
 
 function DefaultPageApp({
+  pageId,
+  itemId,
+  itemTitle,
   appRef,
+  scope,
   initialView,
   activeView,
   onCount,
   onRemoveMissing,
+  onKeepToProject,
   arcTarget,
 }: PageAppRenderProps & { arcTarget?: ArcTargetState }) {
+  const siteWide = scope === "site";
   if (appRef.source === "arc" && appRef.name === ARC_LIVE_APP_NAME) {
     return arcTarget ? (
       <BareLiveArcSlot
+        pageId={pageId}
+        itemId={itemId}
+        itemTitle={itemTitle}
+        siteWide={siteWide}
         initialView={initialView}
         activeView={activeView}
         onCount={onCount}
         onRemoveMissing={onRemoveMissing}
+        onKeepToProject={onKeepToProject}
         target={arcTarget}
       />
     ) : (
       <OwnArcTargetLiveArcSlot
+        pageId={pageId}
+        itemId={itemId}
+        itemTitle={itemTitle}
+        siteWide={siteWide}
         initialView={initialView}
         activeView={activeView}
         onCount={onCount}
         onRemoveMissing={onRemoveMissing}
+        onKeepToProject={onKeepToProject}
       />
     );
   }
@@ -252,10 +386,15 @@ function DefaultPageApp({
     <PageAppBody
       name={appRef.name}
       appProjectId={appProjectId}
+      pageId={pageId}
+      itemId={itemId}
+      itemTitle={itemTitle}
+      siteWide={siteWide}
       initialQuery={buildAppQuery(initialView, null)}
       activeView={activeView}
       onCount={onCount}
       onRemoveMissing={onRemoveMissing}
+      onKeepToProject={onKeepToProject}
     />
   );
 }
@@ -278,6 +417,7 @@ export function PageView({
   onAddTab,
   onEditPage,
   onRemoveItem,
+  onKeepItemToProject,
   eagerSlotKeys,
   underCorner = false,
   arcTarget,
@@ -464,12 +604,16 @@ export function PageView({
       const removableItem = isActive && currentItem ? currentItem : item;
       const appProps: PageAppRenderProps = {
         slotKey,
+        pageId: page.id,
+        itemId: item.id,
+        itemTitle: item.title,
         appRef,
         scope: item.scope,
         initialView: record.initialView,
         activeView: record.lastActiveView,
         onCount: (view, n) => handleCount(slotKey, appRef, view, n),
         onRemoveMissing: onRemoveItem ? () => onRemoveItem(removableItem.id) : undefined,
+        onKeepToProject: onKeepItemToProject ? () => onKeepItemToProject(item.id) : undefined,
       };
       const inner = renderApp ? renderApp(appProps) : <DefaultPageApp {...appProps} arcTarget={arcTarget} />;
       content = hasTabRow ? inner : <div className="h-full w-full md:pt-14">{inner}</div>;

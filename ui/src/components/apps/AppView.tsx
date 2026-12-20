@@ -90,6 +90,11 @@ export type AppViewProps = AppSessionOptions & {
   hideChrome?: boolean;
   /** Optional Remove callback for a missing app inside a configurable page tab. */
   onRemoveMissing?: () => void;
+  /**
+   * Called when `apps.session.mint` refuses with `site_wide_not_confirmed` so the host page can show the matching
+   * one-time confirmation dialog for `reason`, record `apps.siteWide.confirm`, and call `reopen()`.
+   */
+  onSiteWideNotConfirmed?: (ask: { reason?: string; message: string; reopen: () => void }) => void;
   className?: string;
   /** Hears the app's state, for a place that shows the app's title around it. */
   onState?: (state: AppSessionState) => void;
@@ -133,6 +138,7 @@ export function AppView({
   activeView = null,
   hideChrome = false,
   onRemoveMissing,
+  onSiteWideNotConfirmed,
   className,
   onState,
   onLeave,
@@ -200,10 +206,26 @@ export function AppView({
   }, [onState, state]);
   const [query, setQuery] = useState(initialQuery);
   // Only a place with no frame showing (a notice) opens it again, so this never moves a frame that is on screen.
-  const reopen = () => {
+  const reopen = useCallback(() => {
     if (lastView.current !== null) setQuery(lastView.current);
     reopenSession();
-  };
+  }, [reopenSession]);
+  const onSiteWideNotConfirmedRef = useRef(onSiteWideNotConfirmed);
+  onSiteWideNotConfirmedRef.current = onSiteWideNotConfirmed;
+  const notifiedNotConfirmedRef = useRef<AppSessionState | null>(null);
+  useEffect(() => {
+    if (state.status !== "error" || state.code !== "site_wide_not_confirmed") {
+      notifiedNotConfirmedRef.current = null;
+      return;
+    }
+    if (notifiedNotConfirmedRef.current === state) return;
+    notifiedNotConfirmedRef.current = state;
+    onSiteWideNotConfirmedRef.current?.({
+      reason: state.reason,
+      message: state.message,
+      reopen,
+    });
+  }, [reopen, state]);
   const [fault, setFault] = useState<{ instanceId: string; message: string } | null>(null);
   const faultSession = state.status === "ready" ? state.session : state.status === "ended" ? state.session : undefined;
   const faultMessage = faultSession && fault?.instanceId === faultSession.instanceId ? fault.message : null;
@@ -218,6 +240,19 @@ export function AppView({
     body =
       state.code === "not_found" && onRemoveMissing ? (
         <Notice role="alert" message="This app is no longer here" actionLabel="Remove" onAction={onRemoveMissing} />
+      ) : state.code === "site_wide_not_confirmed" && onSiteWideNotConfirmed ? (
+        <Notice
+          role="alert"
+          message={state.message}
+          actionLabel={state.reason === "pretend_project" ? "Continue" : "Allow"}
+          onAction={() =>
+            onSiteWideNotConfirmed({
+              reason: state.reason,
+              message: state.message,
+              reopen,
+            })
+          }
+        />
       ) : (
         <Notice role="alert" message={state.message} />
       );

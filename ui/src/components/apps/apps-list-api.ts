@@ -33,6 +33,8 @@ export type AppListRow = {
   places: string[];
   views: AppManifestView[];
   problems: string[];
+  /** Where the app came from (`"arc"` or `"project"` for this installation's own apps; another value for downloaded apps). */
+  trust?: string;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -77,6 +79,7 @@ export function readAppListRows(payload: unknown): AppListRow[] {
     if (!ref || !key) continue;
     if (row.ok === true) {
       const manifest = record(row.manifest);
+      const trust = text(row.trust);
       rows.push({
         ok: true,
         key,
@@ -86,6 +89,7 @@ export function readAppListRows(payload: unknown): AppListRow[] {
         places: strings(manifest.places),
         views: readViews(manifest.views),
         problems: [],
+        ...(trust ? { trust } : {}),
       });
     } else {
       rows.push({ ok: false, key, ref, title: ref.name, description: "", places: [], views: [], problems: strings(row.problems) });

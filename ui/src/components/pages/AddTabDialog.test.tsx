@@ -208,10 +208,14 @@ describe("AddTabDialog", () => {
     expect(screen.getByText("Spend by project")).toBeInTheDocument();
     expect(screen.queryByText("Organization")).toBeNull();
 
-    // Pick Spend by project -> moves to tab-name step (without Works in)
+    // Pick Spend by project -> moves to tab-name and Works in step
     fireEvent.click(screen.getByText("Spend by project"));
     expect(screen.getByText("Add Spend by project")).toBeInTheDocument();
-    expect(screen.queryByText("Works in")).toBeNull();
+    expect(screen.getByText("Works in")).toBeInTheDocument();
+    expect(screen.getByText("Follows the project you pick in the sidebar.")).toBeInTheDocument();
+    expect(screen.getByText("Always sees every project.")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /This project/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Whole site/ })).not.toBeChecked();
 
     const nameInput = screen.getByLabelText("Tab name") as HTMLInputElement;
     expect(nameInput.value).toBe("Spend by project");
@@ -261,6 +265,161 @@ describe("AddTabDialog", () => {
           ref: { source: "project", projectId: P1, name: "spend-by-project" },
         },
       }),
+    );
+  });
+
+  it("writes scope: site directly when Whole site needs no confirmation", async () => {
+    const onAdd = vi.fn().mockResolvedValue(true);
+    const onCheck = vi.fn().mockResolvedValue(null);
+    const onConfirm = vi.fn();
+
+    render(
+      <AddTabDialog
+        open
+        onOpenChange={vi.fn()}
+        apps={APPS}
+        projects={PROJECTS}
+        existingItems={buildDefaultDashboardPage(true).items}
+        onAdd={onAdd}
+        onCheckWholeSiteConfirm={onCheck}
+        onConfirmWholeSite={onConfirm}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Spend by project"));
+    fireEvent.click(screen.getByRole("radio", { name: /Whole site/ }));
+    expect(screen.getByRole("radio", { name: /Whole site/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
+
+    await waitFor(() =>
+      expect(onAdd).toHaveBeenCalledWith({
+        id: "spend-by-project",
+        title: "Spend by project",
+        scope: "site",
+        what: {
+          kind: "app",
+          ref: { source: "project", projectId: P1, name: "spend-by-project" },
+        },
+      }),
+    );
+    expect(onCheck).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("shows the external-app confirm dialog when needed: Keep changes nothing, Allow records and adds", async () => {
+    const onAdd = vi.fn().mockResolvedValue(true);
+    const onConfirm = vi.fn().mockResolvedValue(true);
+    const onOpenChange = vi.fn();
+    const externalRef = { source: "project" as const, projectId: P1, name: "spend-by-project" };
+
+    render(
+      <AddTabDialog
+        open
+        onOpenChange={onOpenChange}
+        apps={APPS}
+        projects={PROJECTS}
+        existingItems={buildDefaultDashboardPage(true).items}
+        onAdd={onAdd}
+        onCheckWholeSiteConfirm={async () => ({
+          reason: "external_app",
+          appRef: externalRef,
+          appTitle: "Price watch",
+        })}
+        onConfirmWholeSite={onConfirm}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Spend by project"));
+    fireEvent.click(screen.getByRole("radio", { name: /Whole site/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Let Price watch see every project?")).toBeInTheDocument();
+    expect(within(dialog).getByText("This app will see every project. Allow?")).toBeInTheDocument();
+
+    // Keep to this project leaves scope at This project and calls neither confirm nor add
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep to this project" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByRole("radio", { name: /This project/ })).toBeChecked();
+
+    // Choosing Whole site again and clicking Allow records confirm, then adds with scope: site
+    fireEvent.click(screen.getByRole("radio", { name: /Whole site/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Allow" }));
+
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(externalRef));
+    await waitFor(() =>
+      expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ scope: "site" })),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows the test-project confirm dialog when needed: Keep changes nothing, Continue records and adds", async () => {
+    const onAdd = vi.fn().mockResolvedValue(true);
+    const onConfirm = vi.fn().mockResolvedValue(true);
+    const HT = "8f4a5dbc-6e7a-4b9c-9d2e-3f4a5b6c7d8e";
+    const probeRef = { source: "project" as const, projectId: HT, name: "probe-results" };
+    const appsWithProbe: AppListRow[] = [
+      ...APPS,
+      {
+        ok: true,
+        key: `project/${HT}/probe-results`,
+        ref: probeRef,
+        title: "Probe results",
+        description: "Test probe",
+        places: ["page"],
+        views: [],
+        problems: [],
+      },
+    ];
+
+    render(
+      <AddTabDialog
+        open
+        onOpenChange={vi.fn()}
+        apps={appsWithProbe}
+        projects={[...PROJECTS, { id: HT, name: "Harness Testing" }]}
+        existingItems={buildDefaultDashboardPage(true).items}
+        onAdd={onAdd}
+        onCheckWholeSiteConfirm={async () => ({
+          reason: "pretend_project",
+          appRef: probeRef,
+          appTitle: "Probe results",
+          projectName: "Harness Testing",
+        })}
+        onConfirmWholeSite={onConfirm}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Probe results"));
+    fireEvent.click(screen.getByRole("radio", { name: /Whole site/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Let Probe results see every project?")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Harness Testing keeps tests away from your real arc. Set to whole site, this app can read every project's records. Continue?",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep to this project" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onAdd).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Whole site/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add tab" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Continue" }));
+
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(probeRef));
+    await waitFor(() =>
+      expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ scope: "site" })),
     );
   });
 });

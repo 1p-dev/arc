@@ -14,6 +14,7 @@ import {
   type ArcPageId,
   type PageItem,
 } from "./page-types";
+import { useWholeSiteConfirm } from "./site-wide-confirm";
 import { useAllPageApps, useAppPages } from "./useAppPages";
 
 export interface EditablePageViewProps {
@@ -54,6 +55,7 @@ export function EditablePageView({
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const { apps } = useAllPageApps(addOpen || editOpen);
+  const { checkWholeSiteConfirm, confirmWholeSite } = useWholeSiteConfirm(apps);
 
   const handleAddTab = useCallback(
     async (newItem: PageItem): Promise<boolean> => {
@@ -85,6 +87,16 @@ export function EditablePageView({
     [handleUpdatePage, storedPage.id, storedPage.items],
   );
 
+  const handleKeepItemToProject = useCallback(
+    (itemId: string) => {
+      const nextItems = storedPage.items.map((item) =>
+        item.id === itemId ? { ...item, scope: "project" as const } : item,
+      );
+      void handleUpdatePage({ id: storedPage.id, items: nextItems });
+    },
+    [handleUpdatePage, storedPage.id, storedPage.items],
+  );
+
   const handleReset = useCallback(async () => {
     const updated = await resetPage(DEFAULT_DASHBOARD_PAGE_ID);
     if (updated) {
@@ -110,6 +122,7 @@ export function EditablePageView({
         onAddTab={() => setAddOpen(true)}
         onEditPage={() => setEditOpen(true)}
         onRemoveItem={handleRemoveItem}
+        onKeepItemToProject={handleKeepItemToProject}
         eagerSlotKeys={eagerSlotKeys}
         underCorner={underCorner}
         arcTarget={arcTarget}
@@ -124,6 +137,8 @@ export function EditablePageView({
         projects={projects}
         existingItems={storedPage.items}
         onAdd={handleAddTab}
+        onCheckWholeSiteConfirm={checkWholeSiteConfirm}
+        onConfirmWholeSite={confirmWholeSite}
       />
       <EditPageSheet
         open={editOpen}
@@ -138,6 +153,8 @@ export function EditablePageView({
         }}
         onReset={storedPage.id === DEFAULT_DASHBOARD_PAGE_ID ? handleReset : undefined}
         onDelete={storedPage.id !== DEFAULT_DASHBOARD_PAGE_ID ? handleDelete : undefined}
+        onCheckWholeSiteConfirm={checkWholeSiteConfirm}
+        onConfirmWholeSite={confirmWholeSite}
       />
     </>
   );

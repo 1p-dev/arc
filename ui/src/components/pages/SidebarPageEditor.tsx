@@ -6,6 +6,7 @@ import type { UpdateAppPageParams } from "./apps-pages-api";
 import { AddTabDialog } from "./AddTabDialog";
 import { EditPageSheet } from "./EditPageSheet";
 import type { AppPage, PageItem } from "./page-types";
+import { useWholeSiteConfirm } from "./site-wide-confirm";
 
 export interface SidebarPageEditorProps {
   page: AppPage;
@@ -24,6 +25,7 @@ export function SidebarPageEditor({ page, onClose, onUpdate, onDelete }: Sidebar
   const { enabled: projectsEnabled, projects } = useProject();
   const [apps, setApps] = useState<AppListRow[]>([]);
   const [addOpen, setAddOpen] = useState(false);
+  const { checkWholeSiteConfirm, confirmWholeSite } = useWholeSiteConfirm(apps);
 
   const projectIds = useMemo(
     () => allProjectIdsToRead({ enabled: projectsEnabled, projects }),
@@ -68,6 +70,8 @@ export function SidebarPageEditor({ page, onClose, onUpdate, onDelete }: Sidebar
           await onDelete();
           onClose();
         }}
+        onCheckWholeSiteConfirm={checkWholeSiteConfirm}
+        onConfirmWholeSite={confirmWholeSite}
       />
       <AddTabDialog
         open={addOpen}
@@ -78,6 +82,8 @@ export function SidebarPageEditor({ page, onClose, onUpdate, onDelete }: Sidebar
         projects={projects}
         existingItems={page.items}
         onAdd={handleAddTab}
+        onCheckWholeSiteConfirm={checkWholeSiteConfirm}
+        onConfirmWholeSite={confirmWholeSite}
       />
     </>
   );
