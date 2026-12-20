@@ -10,7 +10,11 @@
  * (`gateway/harness-pool/plan-account.ts`), so what it says is what a start would do.
  */
 
-import { type HarnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import {
+  type HarnessDefinition,
+  harnessRunsOnOwnSignIn,
+  isMachineSignedInHarness,
+} from "../../canon/harnesses/index.js";
 import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 import { satisfiesSemverRange } from "../../infra/semver-range.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
@@ -160,7 +164,9 @@ function agentCheck(harness: HarnessDefinition, agent: HarnessReadinessFacts["ag
       : `No harness agent runs ${harness.displayName} yet.`,
     fix: {
       by: "agent",
-      step: `Make one: agent_create with harness: { name: "${harness.id}" } and an id of its own, such as "${harness.id}-code": the harness's own id, "${harness.id}", is reserved.`,
+      step: isMachineSignedInHarness(harness.id)
+        ? `Ask the operator which paired computer it runs on, then make one: agent_create with harness: { name: "${harness.id}", machine: "<that computer's name>" } and an id of its own, such as "${harness.id}-code": the harness's own id, "${harness.id}", is reserved.`
+        : `Make one: agent_create with harness: { name: "${harness.id}" } and an id of its own, such as "${harness.id}-code": the harness's own id, "${harness.id}", is reserved.`,
     },
   };
 }

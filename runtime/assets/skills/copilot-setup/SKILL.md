@@ -41,7 +41,7 @@ Start a one-line session of a harness agent on GitHub Copilot CLI (`acp-router`;
 
 ## On a paired computer
 
-GitHub Copilot CLI runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets (`machines-sidekick` has the flow). It must be installed there (`npm i -g @github/copilot`, Node 22 or later, on the PATH of the account Sidekick runs as). It calls this installation's public address, on the same list, as on this machine; Arc's MCP reaches it through the same bridge.
+GitHub Copilot CLI runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer (`machines-sidekick` has the flow). It must be installed there (`npm i -g @github/copilot`, Node 22 or later, on the PATH of the account Sidekick runs as). It calls this installation's public address, on the same list, as on this machine; Arc's MCP reaches it through the same bridge.
 
 ## Do not
 
