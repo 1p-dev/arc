@@ -1,5 +1,6 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
+import type { AccountKind } from "../canon/account-kind.js";
 import type { RoutableKind } from "../canon/account-routability.js";
 import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import { formatCliCommand } from "../cli/command-format.js";
@@ -43,7 +44,12 @@ import {
   isCredentialExtensionInstalled,
   signInModeOfCredential,
 } from "./auth-profiles/extension-ready.js";
-import { AccountKeptOutError, type AccountUse, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
+import {
+  AccountKeptOutError,
+  type AccountUse,
+  accountKindOfStoredProfile,
+  onlyWhenPickedMessage,
+} from "./auth-profiles/routability.js";
 import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { FailoverError } from "./failover-error.js";
@@ -264,6 +270,8 @@ export type ResolvedProviderAuth = {
   profileId?: string;
   source: string;
   mode: "api-key" | "oauth" | "token" | "aws-sdk";
+  /** Canonical billing kind of the resolved account, independent of transport mode. */
+  accountKind?: AccountKind;
 };
 
 export function hasVaultCutoverForProvider(
@@ -489,11 +497,13 @@ export async function resolveApiKeyForProvider(params: {
       throw new Error(`No credentials found for profile "${profileId}".`);
     }
     const mode = store.profiles[profileId]?.type;
+    const accountKind = accountKindOfStoredProfile(store, profileId, params.modelId);
     return {
       apiKey: resolved.apiKey,
       profileId,
       source: `profile:${profileId}`,
       mode: mode === "oauth" ? "oauth" : mode === "token" ? "token" : "api-key",
+      ...(accountKind ? { accountKind } : {}),
     };
   }
 
@@ -586,11 +596,13 @@ export async function resolveApiKeyForProvider(params: {
       });
       if (resolved) {
         const mode = store.profiles[candidate]?.type;
+        const accountKind = accountKindOfStoredProfile(store, candidate, params.modelId);
         return {
           apiKey: resolved.apiKey,
           profileId: candidate,
           source: `profile:${candidate}`,
           mode: mode === "oauth" ? "oauth" : mode === "token" ? "token" : "api-key",
+          ...(accountKind ? { accountKind } : {}),
         };
       }
     } catch (err) {

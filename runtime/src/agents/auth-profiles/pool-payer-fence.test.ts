@@ -690,7 +690,7 @@ describe("chat-turn pool payer fence", () => {
     // router.ts fails closed with a plain operator message (never exposing raw "__unreadable__" sentinel).
     const route = resolveRoute({
       cfg: {},
-      context: { agentId: "main", sessionId: "agent:main:web:1", poolId: "pool-2" },
+      context: { agentId: "main", sessionId: "agent:main:web:1", poolId: "pool-2", sessionPoolAssignedBy: "operator" },
     });
     expect(route.source).toBe("none");
     if (route.source === "none") {
@@ -777,7 +777,12 @@ describe("chat-turn pool payer fence", () => {
       // An explicit named pool requested while routing.db cannot open still fails closed with plain text.
       const namedRoute = resolveRoute({
         cfg,
-        context: { agentId: "main", sessionId: "agent:main:web:named-closed", poolId: "pool-2" },
+        context: {
+          agentId: "main",
+          sessionId: "agent:main:web:named-closed",
+          poolId: "pool-2",
+          sessionPoolAssignedBy: "operator",
+        },
       });
       expect(namedRoute.source).toBe("none");
       if (namedRoute.source === "none") {
