@@ -43,7 +43,7 @@ export function HarnessLogo({ id, name, className }: { id: string; name: string;
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-semibold text-foreground",
+        "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[hsl(var(--tile-chip))] text-[10px] font-semibold text-foreground",
         className,
       )}
     >

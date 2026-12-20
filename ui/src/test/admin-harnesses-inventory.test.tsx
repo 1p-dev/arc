@@ -1180,4 +1180,43 @@ describe("Harnesses inventory and Set up", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).not.toMatch(/not detected/i);
   });
+
+  it("matches approved Harnesses wording and keeps 44px coarse-pointer targets on Antigravity detail", async () => {
+    const source = makeSource();
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText(/Supported harnesses and where each is installed, with native Arc built in/i);
+    expect(
+      screen.getByText(/Pool membership lives on each pool's tab in Accounts & Pools/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Native Windows supports one isolated sign-in store per computer \(multiple sessions can still share it\)\./i),
+    ).toBeInTheDocument();
+    unmount();
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/antigravity"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Signed-in machines");
+    const chips = container.querySelectorAll("[data-harness-chip]");
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip.className).toContain("[@media(pointer:coarse)]:min-h-11");
+    }
+    const quotaInput = container.querySelector("[data-harness-quota-hold-input]");
+    if (quotaInput) {
+      expect(quotaInput.className).toContain("[@media(pointer:coarse)]:min-h-11");
+    }
+  });
 });

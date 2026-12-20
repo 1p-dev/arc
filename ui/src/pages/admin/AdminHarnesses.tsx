@@ -100,7 +100,7 @@ const HARNESSES_ASSIST = defineAssist({
 const TAB_DESCRIPTIONS: Record<Exclude<HarnessesTopTab, "endpoints">, string> = {
   coders: "Every coding agent by project, the computer it runs on, what pays for it, and what is running now.",
   machines: "Computers harnesses run on, optional seat limits, and each machine's Antigravity sign-ins and quota.",
-  harnesses: "Supported harnesses, configured instances and sign-ins by computer, setup, and fallback defaults.",
+  harnesses: "Supported harnesses and where each is installed, with native Arc built in. Expand any harness to see instances by computer.",
 };
 
 type TabWarnings = {
@@ -218,7 +218,7 @@ function HarnessModeSelector({ open }: { open: string }) {
                 aria-current={active ? "page" : undefined}
                 data-harness-chip={id}
                 className={cn(
-                  "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-10",
+                  "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
                   active
                     ? "bg-card font-semibold text-foreground shadow-raised"
                     : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -246,7 +246,7 @@ function HarnessModeSelector({ open }: { open: string }) {
                 aria-current={active ? "page" : undefined}
                 data-harness-chip={id}
                 className={cn(
-                  "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-10",
+                  "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
                   active
                     ? "bg-card font-semibold text-foreground shadow-raised"
                     : "text-muted-foreground hover:bg-accent hover:text-foreground",

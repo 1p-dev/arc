@@ -166,7 +166,7 @@ function QuotaHoldRow({
             max={MAX_QUOTA_HOLD_PERCENT}
             step={1}
             aria-labelledby={titleId}
-            className="h-9 w-20 text-sm"
+            className="h-9 w-20 text-sm [@media(pointer:coarse)]:min-h-11"
             value={draft}
             disabled={saving}
             onChange={(event) => setDraft(event.target.value)}
@@ -266,7 +266,7 @@ export function HarnessMachinesSection({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[hsl(var(--tile-chip))] text-foreground">
                         <Laptop className="h-4 w-4" aria-hidden="true" />
                       </div>
                       <div className="min-w-0">
@@ -329,7 +329,7 @@ export function HarnessMachinesSection({
                   </button>
                   <Link
                     to="/admin/devices"
-                    className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
+                    className="inline-flex items-center text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
                   >
                     Remove in Devices
                   </Link>

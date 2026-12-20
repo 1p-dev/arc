@@ -245,7 +245,7 @@ function HarnessInventoryRow({
               data-harness-inventory-toggle={id}
               className="flex min-w-[min(100%,11rem)] flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
             >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--tile-chip))]">
                 <HarnessLogo id={id} name={name} />
               </div>
               <div className="min-w-0 flex-1">
@@ -624,8 +624,8 @@ function HarnessInventoryRow({
 
                             {inst.isWindows ? (
                               <p className="text-xs text-muted-foreground" data-windows-single-store-note>
-                                Native Windows supports one isolated sign-in store per computer (multiple concurrent
-                                sessions can still share it).
+                                Native Windows supports one isolated sign-in store per computer (multiple sessions can
+                                still share it).
                               </p>
                             ) : null}
                           </div>
@@ -915,8 +915,8 @@ export function HarnessesOverviewTab({
           <span className="font-medium text-foreground tabular-nums">
             {plural(totalHarnesses, "harness", "harnesses")}
           </span>{" "}
-          · Arc built in plus {plural(orderedExternalIds.length, "external harness", "external harnesses")} · Pools live
-          in Accounts &amp; Pools
+          · Arc built in plus {plural(orderedExternalIds.length, "external harness", "external harnesses")} · Pool
+          membership lives on each pool&apos;s tab in Accounts &amp; Pools
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -952,7 +952,7 @@ export function HarnessesOverviewTab({
           className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[hsl(var(--tile-chip))]">
               <img src={PLAYER_ONE_MARK_DATA_URI} alt="" aria-hidden="true" className="h-5 w-5 rounded" />
             </div>
             <div className="min-w-0">
