@@ -735,3 +735,40 @@ export function classifyProxyFailureForLog(params: {
     destination,
   };
 }
+
+/** A run of key-like characters this long in a reason is taken for a credential, whatever its prefix. */
+const KEY_LIKE_RUN_RE = /[A-Za-z0-9_-]{32,}/u;
+
+function usageSafeReasonPart(part: string, secrets?: readonly (string | undefined)[]): string {
+  const trimmed = part.trim();
+  if (
+    !trimmed ||
+    !SAFE_ERROR_CODE_RE.test(trimmed) ||
+    KEY_LIKE_RUN_RE.test(trimmed) ||
+    redactProxyFailureText(trimmed, secrets) !== trimmed
+  ) {
+    return "[redacted]";
+  }
+  return trimmed;
+}
+
+/**
+ * The failure's reason for usage.db's `error_reason`: the classified reason and, when the upstream named one, its error
+ * code (`rate_limit:rate_limit_error`). The reason can carry an error's own code (`Name:code`), which an upstream or a
+ * library sets to anything, so each part is kept only as a short plain token with no secret in it, and otherwise
+ * stored as `[redacted]`. Never the body: no key, token or email reaches the row.
+ */
+export function proxyFailureUsageReason(
+  details: Pick<ProxyFailureLogDetails, "reason" | "code">,
+  secrets?: readonly (string | undefined)[],
+): string {
+  const [head = "", ...rest] = details.reason.split(":");
+  const parts = [usageSafeReasonPart(head, secrets)];
+  if (rest.length > 0) {
+    parts.push(usageSafeReasonPart(rest.join(":"), secrets));
+  }
+  if (details.code) {
+    parts.push(usageSafeReasonPart(details.code, secrets));
+  }
+  return parts.join(":");
+}
