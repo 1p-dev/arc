@@ -674,6 +674,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             key={sessionKey ?? "none"}
             role="group"
             aria-label="Agents in this chat"
+            data-agent-strip-visible="true"
             // Fades in from a blur when it appears (operator, 2026-09-16), the
             // way the helpers map pops: the strip mounts only once a chat has
             // members, so the animation runs on each appearance and never on

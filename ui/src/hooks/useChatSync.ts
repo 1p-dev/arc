@@ -3356,6 +3356,7 @@ export function useChatSync(
       }
     }, timeoutMs);
 
+    setCooldownWait(null);
     setIsRunning(true);
     setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
     chatDebug.log("state", "auto-continuation-pending", {
@@ -3426,6 +3427,7 @@ export function useChatSync(
         streamGenRef.current += 1;
         resetStreamState();
       }
+      setCooldownWait(null);
       setIsRunning(true);
       setReplyStuck(activity.stuck);
       // No empty reply for a compaction: its card says what is happening.
@@ -3914,6 +3916,7 @@ export function useChatSync(
           activeRunIdRef.current = runId;
         }
         streamGenRef.current += 1;
+        setCooldownWait(null);
         setIsRunning(true);
         // Inject an empty streaming message so assistant-ui has an
         // in-progress message to render the thinking equalizer on.
@@ -4985,6 +4988,7 @@ export function useChatSync(
         chatDebug.log("state", "run-adopted", { sessionKey, runId: p.runId },
           `gen=${streamGenRef.current}`);
         setStreamingMessage(null);
+        setCooldownWait(null);
         setIsRunning(true);
         return;
       }
@@ -5178,6 +5182,7 @@ export function useChatSync(
           activeRunIdRef.current = null;
           noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, typeof p.runId === "string" ? p.runId : completedRunId);
           if (continuationPending) {
+            setCooldownWait(null);
             setIsRunning(true);
             setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
             scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "lifecycle-continuation-handoff");
@@ -5264,6 +5269,7 @@ export function useChatSync(
         liveToolFramesRef.current.clear();
         activeRunIdRef.current = payload.runId;
         streamGenRef.current += 1;
+        setCooldownWait(null);
         setIsRunning(true);
       }
       if (activeRunIdRef.current !== payload.runId) return;
@@ -5698,6 +5704,7 @@ export function useChatSync(
           activeRunIdRef.current = evt.runId;
           queuedSendGraceUntilRef.current = 0;
           streamGenRef.current += 1;
+          setCooldownWait(null);
           setIsRunning(true);
           // Inject empty streaming message so the thinking equalizer renders
           // while we wait for actual agent events to arrive.
@@ -5728,6 +5735,7 @@ export function useChatSync(
         activeRunIdRef.current = null;
         queuedSendGraceUntilRef.current = 0;
         streamGenRef.current += 1;
+        setCooldownWait(null);
         setIsRunning(true);
         // No run is tracked, so any overlay still up is an ended run's,
         // waiting for its end-of-run clear. The queued turn starts from a
@@ -5758,6 +5766,7 @@ export function useChatSync(
         });
         activeRunIdRef.current = null;
         streamGenRef.current += 1;
+        setCooldownWait(null);
         setIsRunning(true);
         setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
         chatDebug.log("state", "session-event-tool-continuation", { sessionKey, runId: evt.runId },
@@ -5805,6 +5814,7 @@ export function useChatSync(
           activeRunIdRef.current = null;
           noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, evt.runId);
           if (continuationPending) {
+            setCooldownWait(null);
             setIsRunning(true);
             setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
             scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "session-continuation-handoff");
@@ -6301,6 +6311,7 @@ export function useChatSync(
     } = params;
     const sendGen = ++streamGenRef.current;
     queuedSendGraceUntilRef.current = Date.now() + QUEUED_SEND_GRACE_MS;
+    setCooldownWait(null);
     setIsRunning(true);
     resetStreamState();
     setStreamingMessage({ role: "assistant", content: [], createdAt: new Date() });
@@ -6942,7 +6953,15 @@ export function useChatSync(
     const key = sessionKeyRef.current;
     if (!key) return;
     void gateway.request("chat.queue.resume", { sessionKey: key }).then((res) => {
-      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+      if (!res.ok) {
+        const message =
+          typeof res.error?.message === "string" && res.error.message.trim()
+            ? res.error.message.trim()
+            : "Couldn’t resume the queue. Please try again.";
+        toast.error(message);
+        return;
+      }
       setCooldownWait(null);
       const snapshot = normalizeQueueSnapshot(
         (res.payload as { queue?: unknown } | undefined)?.queue,

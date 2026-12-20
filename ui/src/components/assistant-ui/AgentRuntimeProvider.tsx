@@ -590,7 +590,7 @@ export function ChatRuntimeContextStack({
       <ChatPresenceSurfaceContext.Provider value={presenceSurface ?? "webchat"}>
       <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
       <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
-      <ChatCooldownWaitProvider value={cooldownWait}>
+      <ChatCooldownWaitProvider value={readOnly || isRunning ? null : cooldownWait}>
       <ChatReplyStuckContext.Provider value={replyStuck && isRunning}>
       <HostedChatContext.Provider value={hostedChatView}>
       <ChatSpeakerContactsContext.Provider value={speakerContacts}>
@@ -1875,7 +1875,7 @@ function ChatSessionRuntime({
       presenceSurface={presenceSurface}
       remoteAgent={remoteAgent}
       remoteReplyWaitingFor={remoteReplyWaitingFor}
-      cooldownWait={readOnly ? null : cooldownWait}
+      cooldownWait={readOnly || isRunning ? null : cooldownWait}
       replyStuck={replyStuck}
       isRunning={isRunning}
       hostedChatView={hostedChatView}

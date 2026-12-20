@@ -1954,6 +1954,7 @@ const Thread = ({
               // higher still on hover), and a stacking context here would cap
               // that lift.
               // The side panel is flat once the chat has started (composer.tsx, `flat`).
+              "group/above-composer",
               composerColumnClass,
               // Keep AgentSlider mounted so its shared group request can
               // resolve in parallel, but hide its avatars until the transcript

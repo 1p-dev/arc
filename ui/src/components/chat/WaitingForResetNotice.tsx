@@ -4,7 +4,7 @@ import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider"
 import { Button } from "@/components/ui/button";
 import { noticeClassName } from "@/components/ui/notice";
 import type { CooldownWaitInfo } from "@/hooks/useChatSync";
-import { formatExactInstant, formatRelativeInstant } from "@/lib/duration";
+import { formatExactInstant } from "@/lib/duration";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { requestModelSelection } from "@/lib/selectModelEvent";
 import { cn } from "@/lib/utils";
@@ -43,8 +43,15 @@ export interface WaitingForResetNoticeProps {
   className?: string;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function isSameCalendarDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function calendarDaysAhead(at: Date, today: Date): number {
+  const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  return Math.round((startOfDay(at) - startOfDay(today)) / DAY_MS);
 }
 
 function formatResetPhrase(
@@ -57,11 +64,39 @@ function formatResetPhrase(
   }
   const at = new Date(parsed);
   const today = new Date(now);
+  const clock = formatAvailabilityUntil(parsed);
   const exactTitle = formatExactInstant(parsed);
   if (isSameCalendarDay(at, today)) {
-    return { prefix: "at ", timeText: formatAvailabilityUntil(parsed), exactTitle };
+    return { prefix: "at ", timeText: clock, exactTitle };
   }
-  return { prefix: "", timeText: formatRelativeInstant(parsed, now, { midSentence: true }), exactTitle };
+  // Always name the day and clock time across calendar days (never a relative
+  // "in 45 minutes" that freezes stale right past midnight).
+  const days = calendarDaysAhead(at, today);
+  if (days === 1) {
+    return { prefix: "", timeText: `tomorrow at ${clock}`, exactTitle };
+  }
+  if (days === -1) {
+    return { prefix: "", timeText: `yesterday at ${clock}`, exactTitle };
+  }
+  if (Math.abs(days) < 7) {
+    return {
+      prefix: "",
+      timeText: `${at.toLocaleDateString(undefined, { weekday: "long" })} at ${clock}`,
+      exactTitle,
+    };
+  }
+  if (at.getFullYear() === today.getFullYear()) {
+    return {
+      prefix: "",
+      timeText: `${at.toLocaleDateString(undefined, { day: "numeric", month: "short" })} at ${clock}`,
+      exactTitle,
+    };
+  }
+  return {
+    prefix: "",
+    timeText: `${at.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} at ${clock}`,
+    exactTitle,
+  };
 }
 
 /**
@@ -130,7 +165,10 @@ export function WaitingForResetNotice({
 function ChatWaitingForResetLineInner({ cooldownWait }: { cooldownWait: CooldownWaitInfo }) {
   const { resumeQueue } = useChatComposer();
   return (
-    <div className="px-3 pb-2 sm:px-0">
+    <div
+      data-waiting-for-reset-slot="true"
+      className="relative z-[45] px-3 pb-2 sm:px-0 group-has-[[data-agent-strip-visible]]/above-composer:pt-5 sm:group-has-[[data-agent-strip-visible]]/above-composer:pt-4"
+    >
       <WaitingForResetNotice
         account={cooldownWait.account}
         until={cooldownWait.until}

@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { useAuiState } from "@assistant-ui/store";
 import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { SendOrCancel } from "@/components/assistant-ui/thread/composer";
@@ -16,16 +17,16 @@ import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { SessionProvider } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
-import { formatRelativeInstant } from "@/lib/duration";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { SELECT_MODEL_EVENT } from "@/lib/selectModelEvent";
 import type { QueueSnapshot } from "@/lib/server-composer-queue";
 
 vi.mock("sonner", () => ({
-  toast: {
+  toast: Object.assign(vi.fn(() => "toast-id"), {
     error: vi.fn(),
     success: vi.fn(),
-  },
+    dismiss: vi.fn(),
+  }),
 }));
 
 const SESSION_KEY = "agent:main:waiting-for-reset-test";
@@ -43,6 +44,7 @@ class WaitingForResetMockGateway {
 
   waiting: { until: string; account?: string; queuedCount: number } | null;
   queue: QueueSnapshot;
+  resumeFailure: { message: string } | null = null;
   requests: Array<{ method: string; params: Record<string, unknown> }> = [];
   handlers = new Map<string, Set<(payload: unknown) => void>>();
 
@@ -180,6 +182,9 @@ class WaitingForResetMockGateway {
           },
         };
       case "chat.queue.resume":
+        if (this.resumeFailure) {
+          return { ok: false, error: { code: "COOLDOWN", message: this.resumeFailure.message } };
+        }
         this.waiting = null;
         this.queue = { ...this.queue, paused: false, pauseReason: null, revision: this.queue.revision + 1 };
         return { ok: true, payload: { ok: true, queue: this.queue } };
@@ -279,7 +284,7 @@ describe("WaitingForResetNotice", () => {
   it("names the day when the reset falls on a later day", () => {
     const now = new Date(2026, 11, 20, 12, 15, 0).getTime();
     const tomorrowReset = new Date(2026, 11, 21, 16, 3, 0).getTime();
-    const expectedTomorrow = formatRelativeInstant(tomorrowReset, now, { midSentence: true });
+    const expectedTomorrowClock = formatAvailabilityUntil(tomorrowReset);
 
     const { rerender } = render(
       <WaitingForResetNotice
@@ -289,11 +294,11 @@ describe("WaitingForResetNotice", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent(`Waiting for D1 to reset ${expectedTomorrow}`);
-    expect(expectedTomorrow.toLowerCase()).toContain("tomorrow");
+    expect(screen.getByRole("status")).toHaveTextContent(`Waiting for D1 to reset tomorrow at ${expectedTomorrowClock}`);
 
     const laterWeekReset = new Date(2026, 11, 23, 9, 30, 0).getTime();
-    const expectedLaterWeek = formatRelativeInstant(laterWeekReset, now, { midSentence: true });
+    const expectedLaterWeekday = new Date(laterWeekReset).toLocaleDateString(undefined, { weekday: "long" });
+    const expectedLaterClock = formatAvailabilityUntil(laterWeekReset);
     rerender(
       <WaitingForResetNotice
         account="D1"
@@ -302,7 +307,27 @@ describe("WaitingForResetNotice", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent(`Waiting for D1 to reset ${expectedLaterWeek}`);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `Waiting for D1 to reset ${expectedLaterWeekday} at ${expectedLaterClock}`,
+    );
+  });
+
+  it("names the day and clock time even when a reset is just past midnight within the hour", () => {
+    const now = new Date(2026, 11, 20, 23, 30, 0).getTime();
+    const justPastMidnight = new Date(2026, 11, 21, 0, 15, 0).getTime();
+    const expectedClock = formatAvailabilityUntil(justPastMidnight);
+
+    render(
+      <WaitingForResetNotice
+        account="D1"
+        until={new Date(justPastMidnight).toISOString()}
+        now={now}
+      />,
+    );
+
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent(`Waiting for D1 to reset tomorrow at ${expectedClock}`);
+    expect(notice.textContent).not.toMatch(/in \d+ minutes?/i);
   });
 });
 
@@ -413,8 +438,122 @@ describe("chat waiting-for-reset runtime wiring", () => {
     expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    await waitFor(() => {
-      expect(gw.requests.some((r) => r.method === "chat.queue.clear" && r.params.sessionKey === SESSION_KEY)).toBe(true);
+    // Discard is reversible via Undo toast: server clear does not fire immediately.
+    expect(gw.requests.some((r) => r.method === "chat.queue.clear")).toBe(false);
+    expect(screen.queryByText("Check the Saturday morning slots too.")).toBeNull();
+    expect(vi.mocked(toast)).toHaveBeenCalledWith(
+      "Discarded 1 queued message",
+      expect.objectContaining({
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
+    );
+
+    // Undo restores the queued message without clearing on the server.
+    const lastToastCall = vi.mocked(toast).mock.calls.at(-1);
+    const undoAction = (lastToastCall?.[1] as { action?: { onClick?: () => void } } | undefined)?.action?.onClick;
+    await act(async () => {
+      undoAction?.();
     });
+    expect(screen.getByText("Check the Saturday morning slots too.")).toBeInTheDocument();
+    expect(gw.requests.some((r) => r.method === "chat.queue.clear")).toBe(false);
+  });
+
+  it("hides the waiting line and keeps normal Stop as soon as a real run starts", async () => {
+    const sameDayReset = new Date();
+    sameDayReset.setHours(23, 55, 0, 0);
+    const gw = new WaitingForResetMockGateway({
+      until: sameDayReset.toISOString(),
+      account: "D1",
+      queuedCount: 1,
+    });
+
+    renderWithRuntime(
+      gw,
+      <>
+        <RunIndicatorProbe />
+        <ChatWaitingForResetLine />
+        <SendOrCancel onSend={() => {}} />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("Waiting for D1 to reset");
+    });
+    expect(screen.getByTestId("run-indicator")).toHaveTextContent("idle");
+
+    // A real run starts on the session (e.g. owner bypass or model switch release).
+    await act(async () => {
+      gw.emit("sessions.changed", {
+        sessionKey: SESSION_KEY,
+        phase: "start",
+        runId: "run-real-1",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("run-indicator")).toHaveTextContent("running");
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop reply" })).toBeEnabled();
+  });
+
+  it("toasts an error and keeps the waiting line when Run now resolves with ok: false", async () => {
+    vi.mocked(toast.error).mockClear();
+    const sameDayReset = new Date();
+    sameDayReset.setHours(23, 55, 0, 0);
+    const gw = new WaitingForResetMockGateway({
+      until: sameDayReset.toISOString(),
+      account: "D1",
+      queuedCount: 1,
+    });
+    gw.resumeFailure = { message: "Account is still cooling" };
+
+    renderWithRuntime(
+      gw,
+      <>
+        <ChatWaitingForResetLine />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("Waiting for D1 to reset");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+
+    await waitFor(() => {
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Account is still cooling");
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Waiting for D1 to reset");
+  });
+
+  it("reserves top clearance and stacks above AgentSlider avatars when helpers are present", async () => {
+    const sameDayReset = new Date();
+    sameDayReset.setHours(23, 55, 0, 0);
+    const gw = new WaitingForResetMockGateway({
+      until: sameDayReset.toISOString(),
+      account: "D1",
+      queuedCount: 1,
+    });
+
+    const { container } = renderWithRuntime(
+      gw,
+      <div className="group/above-composer">
+        <div aria-hidden="false">
+          <div role="group" aria-label="Agents in this chat" data-agent-strip-visible="true" />
+        </div>
+        <ChatWaitingForResetLine />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("Waiting for D1 to reset");
+    });
+
+    const slot = container.querySelector('[data-waiting-for-reset-slot="true"]');
+    expect(slot).not.toBeNull();
+    expect(slot?.className).toContain("z-[45]");
+    expect(slot?.className).toContain("group-has-[[data-agent-strip-visible]]/above-composer:pt-5");
+    expect(slot?.className).toContain("sm:group-has-[[data-agent-strip-visible]]/above-composer:pt-4");
   });
 });
