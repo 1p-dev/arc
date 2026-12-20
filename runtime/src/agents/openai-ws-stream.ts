@@ -211,7 +211,20 @@ export function hasWsSession(sessionId: string): boolean {
 
 type AnyMessage = Message & { role: string; content: unknown };
 type AssistantMessageWithPhase = AssistantMessage & { phase?: OpenAIResponsesAssistantPhase };
-type ReplayModelInfo = { input?: ReadonlyArray<string> };
+/** What replay needs of the model a request goes to: its inputs, and who it is for signed reasoning. */
+type ReplayModelInfo = { input?: ReadonlyArray<string>; provider?: string; api?: string; id?: string };
+
+/**
+ * Whether an assistant message's signed or encrypted reasoning may be replayed to `target`: only to the model that made
+ * it, by provider, api and model id, as pi-ai's `transformMessages` decides on the HTTP path. A caller that names no
+ * target model keeps the old replay.
+ */
+function reasoningReplaysTo(message: { provider?: unknown; api?: unknown; model?: unknown }, target?: ReplayModelInfo) {
+  if (!target?.id) {
+    return true;
+  }
+  return message.provider === target.provider && message.api === target.api && message.model === target.id;
+}
 
 function toNonEmptyString(value: unknown): string | null {
   if (typeof value !== "string") {
@@ -414,6 +427,10 @@ export function convertMessagesToInputItems(messages: Message[], modelOverride?:
 
     if (m.role === "assistant") {
       const content = m.content;
+      const replaysReasoning = reasoningReplaysTo(
+        m as { provider?: unknown; api?: unknown; model?: unknown },
+        modelOverride,
+      );
       let assistantPhase = normalizeAssistantPhase(m.phase);
       if (Array.isArray(content)) {
         const textParts: string[] = [];
@@ -450,7 +467,8 @@ export function convertMessagesToInputItems(messages: Message[], modelOverride?:
 
           if (block.type === "thinking") {
             pushAssistantText();
-            const reasoningItem = parseThinkingSignature(block.thinkingSignature);
+            // Another model's reasoning item is dropped, never sent to this one.
+            const reasoningItem = replaysReasoning ? parseThinkingSignature(block.thinkingSignature) : null;
             if (reasoningItem) {
               items.push(reasoningItem);
             }
