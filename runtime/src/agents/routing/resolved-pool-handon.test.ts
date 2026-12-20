@@ -37,8 +37,8 @@ import { resolveEffectiveHarnessPool } from "../../gateway/harness-pool/effectiv
 import { writeHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
 import { sanitizeContext } from "../../gateway/server-methods/routing.js";
 import { applySessionsPatchToStore } from "../../gateway/sessions-patch.js";
-import { DEFAULT_PROJECT_ID, closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
-import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { DEFAULT_PROJECT_ID, createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
 import { reconcileSessionModelPinDetailed } from "../../sessions/reconcile-model-pin.js";
 import { resolveRunModelFallbacksOverride } from "../agent-scope.js";
 import {
@@ -52,7 +52,13 @@ import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from 
 import { type ActivePoolSource, UNREADABLE_ACTIVE_POOL_ID, resolveActivePoolForContext } from "./active-pool.js";
 import { createHelperModelChooser } from "./helper-model.runtime.js";
 import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool, writeAgentPool } from "./pools-store.js";
-import { autoProvidersInRoutingOrder, flushRouterCaches, resolveNeedPickOnAccount, resolveRoute } from "./router.js";
+import {
+  type ResolvedRoute,
+  autoProvidersInRoutingOrder,
+  flushRouterCaches,
+  resolveNeedPickOnAccount,
+  resolveRoute,
+} from "./router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
 useFixtureCatalogue();
@@ -398,7 +404,7 @@ describe("resolved-pool hand-on and provenance", () => {
       expect(chatResolved.source, `chat source: ${row.label}`).toBe(row.expectedChatSource);
 
       const chatRef = { poolId: chatResolved.poolId, source: chatResolved.source };
-      const expectedChatProvider = POOLS[row.expectedChatPoolId]!.provider;
+      const expectedChatProvider = POOLS[row.expectedChatPoolId].provider;
 
       // Re-pass resolvedPool into resolveActivePoolForContext.
       const reChat = resolveActivePoolForContext({
@@ -423,7 +429,7 @@ describe("resolved-pool hand-on and provenance", () => {
       expect(route.primary?.provider, `route primary provider: ${row.label}`).toBe(expectedChatProvider);
 
       // Re-pass into resolveNeedPickOnAccount (need pick on the session's account).
-      const expectedChatModel = POOLS[row.expectedChatPoolId]!.model;
+      const expectedChatModel = POOLS[row.expectedChatPoolId].model;
       const needPick = resolveNeedPickOnAccount({
         cfg,
         need: "fast",
@@ -445,9 +451,7 @@ describe("resolved-pool hand-on and provenance", () => {
         agentId: row.input.agentId,
         projectId: row.input.projectId,
       } as Parameters<typeof resolveModelForJob>[0]);
-      expect(job && "ref" in job ? job.ref.provider : undefined, `job provider: ${row.label}`).toBe(
-        expectedChatProvider,
-      );
+      expect(job?.ref?.provider, `job provider: ${row.label}`).toBe(expectedChatProvider);
 
       // Re-pass into jobAccount (titler & helper base account).
       const account = jobAccount({
@@ -510,7 +514,7 @@ describe("resolved-pool hand-on and provenance", () => {
                 : "session_explicit"
               : harnessResolved.source;
           const harnessRef = { poolId: harnessResolved.poolId, source: harnessSourceRef };
-          const expectedHarnessProvider = POOLS[row.expectedHarnessPoolId]!.provider;
+          const expectedHarnessProvider = POOLS[row.expectedHarnessPoolId].provider;
 
           const harnessRoute = resolveRoute({
             cfg,
@@ -786,11 +790,12 @@ describe("resolved-pool hand-on and provenance", () => {
       poolAssignedBy: "inherited",
       autoModelPending: true,
     };
-    const unseededRoute = {
-      source: "none" as const,
+    const unseededRoute: ResolvedRoute = {
+      source: "none",
+      fallbacks: [],
       reason: "no provider connected",
       poolId: undefined,
-      poolSource: "default" as const,
+      poolSource: "default",
       poolExists: true,
     };
     await askAutoBeforeTurn({
