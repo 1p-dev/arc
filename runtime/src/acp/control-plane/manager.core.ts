@@ -2049,6 +2049,8 @@ export class AcpSessionManager {
       // even when the stored target is invalid or bound to native execution.
       const cached = resolutionError ? this.runtimeCache.peek(normalizeActorKey(sessionKey)) : null;
       if (resolutionError && !cached) {
+        this.releaseKeyFiles(sessionKey, "closed");
+        this.endHarnessEndpointKey(sessionKey);
         if (input.requireAcpSession ?? true) {
           throw resolutionError;
         }
